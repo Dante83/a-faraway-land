@@ -16,8 +16,57 @@
       "url": "tiles/height/{lod}/{x}_{y}.png",
       "tileSize": 256,
       "maxLod": 1
+    },
+    "splat": {
+      "type": "splatmap-rgba",
+      "url": "tiles/splat/{lod}/{x}_{y}.png",
+      "tileSize": 256,
+      "maxLod": 1
     }
   },
-  "materials": [],
-  "layers": []
+  "materials": [
+    {
+      "name": "grass",
+      "albedo": "materials/grass/albedo.png",
+      "normal": "materials/grass/normal.png",
+      "orm": "materials/grass/orm.png",
+      "tiling": 8.0,
+      "heightBlend": 0.3
+    },
+    {
+      "name": "dirt",
+      "albedo": "materials/dirt/albedo.png",
+      "normal": "materials/dirt/normal.png",
+      "orm": "materials/dirt/orm.png",
+      "tiling": 8.0,
+      "heightBlend": 0.3
+    },
+    {
+      "name": "rock",
+      "albedo": "materials/rock/albedo.png",
+      "normal": "materials/rock/normal.png",
+      "orm": "materials/rock/orm.png",
+      "tiling": 8.0,
+      "heightBlend": 0.3
+    },
+    {
+      "name": "sand",
+      "albedo": "materials/sand/albedo.png",
+      "normal": "materials/sand/normal.png",
+      "orm": "materials/sand/orm.png",
+      "tiling": 8.0,
+      "heightBlend": 0.3
+    }
+  ],
+  "layers": [
+    {
+      "source": "splat",
+      "channelMap": {
+        "r": "grass",
+        "g": "dirt",
+        "b": "rock",
+        "a": "sand"
+      }
+    }
+  ]
 }

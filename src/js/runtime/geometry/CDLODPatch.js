@@ -1,10 +1,7 @@
 //A single CDLOD terrain patch. Reusable mesh — a (PATCH_RESOLUTION+1)² grid
-//of vertices in XZ over [0, 1]. The patch's world placement and Y displacement
-//are driven entirely by uniforms in TerrainMaterial. The same geometry is
-//shared across all patches (cached in a module-level variable).
-//
-//Phase C MVP: no CDLOD morph (single LOD selection per patch). Vertex-shader
-//morph between LOD levels lands in Phase C.2 / Phase D depending on need.
+//of vertices in XZ over [0, 1] plus a perimeter ring of skirt vertices.
+//Geometry is module-cached so all patch instances share one BufferGeometry;
+//per-patch state lives in the ShaderMaterial uniforms only.
 
 ALand.runtime = ALand.runtime || {};
 
@@ -18,18 +15,13 @@ ALand.runtime.getPatchGeometry = function(){
   var res = ALand.runtime.PATCH_RESOLUTION;
   var perSide = res + 1;
   var nMain = perSide * perSide;
-  var nSkirt = 4 * perSide; //one ring per side, corner verts doubled (harmless)
+  var nSkirt = 4 * perSide;
   var nVerts = nMain + nSkirt;
 
   var positions = new Float32Array(nVerts * 3);
-  //'skirt' attribute: 0 for main verts, 1 for skirt verts. Vertex shader
-  //subtracts (skirt * u_skirtDepth) from worldY so skirt verts hang straight
-  //down from their main-vert twins, filling the visual gap between adjacent
-  //patches without affecting the top surface.
   var skirtAttr = new Float32Array(nVerts);
 
   var idx = 0;
-  //Main grid (skirt=0)
   for(var y = 0; y <= res; y++){
     for(var x = 0; x <= res; x++){
       positions[idx * 3 + 0] = x / res;
@@ -40,8 +32,6 @@ ALand.runtime.getPatchGeometry = function(){
     }
   }
 
-  //Skirt verts: 4 rings of (res+1) verts, same XZ as the corresponding edge
-  //main vert. The shader pulls them down in Y at draw time.
   var skirtTopStart = idx;
   for(var x1 = 0; x1 <= res; x1++){
     positions[idx * 3 + 0] = x1 / res;
@@ -77,7 +67,6 @@ ALand.runtime.getPatchGeometry = function(){
 
   var indices = [];
 
-  //Main grid triangles (CCW from +Y for FrontSide culling)
   for(var y2 = 0; y2 < res; y2++){
     for(var x3 = 0; x3 < res; x3++){
       var a = y2 * perSide + x3;
@@ -88,10 +77,6 @@ ALand.runtime.getPatchGeometry = function(){
     }
   }
 
-  //Skirt strips. Winding chosen so each skirt's outward face is visible
-  //from outside the patch (so the skirt fills the gap from the camera's POV
-  //in normal viewing angles).
-  //Top edge (z=0), outward normal -Z
   for(var sx1 = 0; sx1 < res; sx1++){
     var m1 = sx1;
     var m2 = sx1 + 1;
@@ -99,7 +84,6 @@ ALand.runtime.getPatchGeometry = function(){
     var s2 = skirtTopStart + sx1 + 1;
     indices.push(m1, m2, s1, m2, s2, s1);
   }
-  //Bottom edge (z=res), outward normal +Z
   for(var sx2 = 0; sx2 < res; sx2++){
     var m1b = res * perSide + sx2;
     var m2b = m1b + 1;
@@ -107,7 +91,6 @@ ALand.runtime.getPatchGeometry = function(){
     var s2b = skirtBotStart + sx2 + 1;
     indices.push(m2b, m1b, s1b, m2b, s1b, s2b);
   }
-  //Left edge (x=0), outward normal -X
   for(var sz1 = 0; sz1 < res; sz1++){
     var m1l = sz1 * perSide;
     var m2l = m1l + perSide;
@@ -115,7 +98,6 @@ ALand.runtime.getPatchGeometry = function(){
     var s2l = skirtLeftStart + sz1 + 1;
     indices.push(m2l, m1l, s1l, m2l, s1l, s2l);
   }
-  //Right edge (x=res), outward normal +X
   for(var sz2 = 0; sz2 < res; sz2++){
     var m1r = sz2 * perSide + res;
     var m2r = m1r + perSide;
@@ -137,24 +119,50 @@ ALand.runtime.CDLODPatch = function(materialFactory){
   this.geometry = ALand.runtime.getPatchGeometry();
   this.material = materialFactory();
   this.mesh = new THREE.Mesh(this.geometry, this.material);
-  this.mesh.frustumCulled = false; //patch covers a large area, AABB on local geo is wrong
+  this.mesh.frustumCulled = false;
   this.lod = -1;
   this.tileX = 0;
   this.tileY = 0;
 };
 
-ALand.runtime.CDLODPatch.prototype.setTile = function(lod, tileX, tileY, tileSize, heightmapTexture, verticalOffset, verticalScale){
-  this.lod = lod;
-  this.tileX = tileX;
-  this.tileY = tileY;
+//Per-tile uniform update. Called when the director assigns this patch to a
+//(lod, tileX, tileY) and the corresponding heightmap (+ splatmap) tiles are
+//loaded in the caches. morphStart/morphEnd are world distances chosen by the
+//director per-LOD (e.g., last 30% of the LOD's distance band).
+ALand.runtime.CDLODPatch.prototype.setTile = function(opts){
+  this.lod = opts.lod;
+  this.tileX = opts.tileX;
+  this.tileY = opts.tileY;
   var u = this.material.uniforms;
-  var worldSize = tileSize * (1 << lod);
-  u.u_patchOrigin.value.set(tileX * worldSize, tileY * worldSize);
+  var worldSize = opts.tileSize * (1 << opts.lod);
+  u.u_patchOrigin.value.set(opts.tileX * worldSize, opts.tileY * worldSize);
   u.u_patchSize.value = worldSize;
-  u.u_heightmap.value = heightmapTexture;
-  u.u_heightmapTexelSize.value = 1 / tileSize;
-  u.u_verticalOffset.value = verticalOffset;
-  u.u_verticalScale.value = verticalScale;
+  u.u_heightmap.value = opts.heightmap;
+  u.u_heightmapTexelSize.value = 1 / opts.tileSize;
+  u.u_verticalOffset.value = opts.verticalOffset;
+  u.u_verticalScale.value = opts.verticalScale;
+  u.u_splatmap.value = opts.splatmap || null;
+  u.u_morphStart.value = (opts.morphStart !== undefined) ? opts.morphStart : 1e9;
+  u.u_morphEnd.value   = (opts.morphEnd   !== undefined) ? opts.morphEnd   : 1e9 + 1.0;
+};
+
+//Per-director material assignment. Called once when the MaterialLibrary
+//finishes loading; thereafter on each LOD reassignment in case a new patch
+//is acquired from the pool.
+ALand.runtime.CDLODPatch.prototype.setMaterials = function(library, channelLayers){
+  if(!library || !library.ready) return;
+  var u = this.material.uniforms;
+  u.u_albedoArray.value = library.albedoArray;
+  u.u_normalArray.value = library.normalArray;
+  u.u_ormArray.value    = library.ormArray;
+  u.u_layerR.value = (channelLayers && channelLayers.r !== undefined) ? channelLayers.r : -1;
+  u.u_layerG.value = (channelLayers && channelLayers.g !== undefined) ? channelLayers.g : -1;
+  u.u_layerB.value = (channelLayers && channelLayers.b !== undefined) ? channelLayers.b : -1;
+  u.u_layerA.value = (channelLayers && channelLayers.a !== undefined) ? channelLayers.a : -1;
+};
+
+ALand.runtime.CDLODPatch.prototype.setCameraPos = function(camPos){
+  this.material.uniforms.u_cameraPos.value.copy(camPos);
 };
 
 ALand.runtime.CDLODPatch.prototype.setVisible = function(visible){

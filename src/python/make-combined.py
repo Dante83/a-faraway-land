@@ -34,10 +34,13 @@ def main():
         'core/world-authority.js',
         'core/material-extensions.js',
         #Phase C runtime: shaders → material → patch → streaming → director → A-Frame glue.
+        #Phase D adds: MaterialLibrary, SplatmapDecoder.
         'runtime/shading/shaders.js',
         'runtime/shading/TerrainMaterial.js',
+        'runtime/shading/MaterialLibrary.js',
         'runtime/geometry/CDLODPatch.js',
         'runtime/streaming/HeightmapDecoder.js',
+        'runtime/streaming/SplatmapDecoder.js',
         'runtime/streaming/TileCache.js',
         'runtime/streaming/TileStreamer.js',
         'runtime/director/TerrainDirector.js',

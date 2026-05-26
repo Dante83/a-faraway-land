@@ -98,8 +98,59 @@ ALand.core.validateMap = function(mapJson){
     });
   }
 
-  if(!Array.isArray(mapJson.materials)) errors.push('map.materials must be an array');
-  if(!Array.isArray(mapJson.layers))    errors.push('map.layers must be an array');
+  //Materials: array of {name, albedo, normal, orm, [tiling], [heightBlend], [color]}.
+  //Names get cross-referenced from layer channelMaps below.
+  var materialNames = {};
+  if(!Array.isArray(mapJson.materials)){
+    errors.push('map.materials must be an array');
+  } else {
+    mapJson.materials.forEach(function(m, i){
+      if(typeof m !== 'object' || m === null){
+        errors.push('materials[' + i + '] must be an object');
+        return;
+      }
+      var label = 'materials[' + i + ']' + (typeof m.name === 'string' ? '("' + m.name + '")' : '');
+      if(typeof m.name !== 'string')   errors.push(label + '.name required (string)');
+      else                              materialNames[m.name] = i;
+      if(typeof m.albedo !== 'string') errors.push(label + '.albedo required (string)');
+      if(typeof m.normal !== 'string') errors.push(label + '.normal required (string)');
+      if(typeof m.orm    !== 'string') errors.push(label + '.orm required (string)');
+      if(m.tiling      !== undefined && typeof m.tiling      !== 'number') errors.push(label + '.tiling must be a number');
+      if(m.heightBlend !== undefined && typeof m.heightBlend !== 'number') errors.push(label + '.heightBlend must be a number');
+    });
+  }
+
+  //Layers: array of {source: sourceName, channelMap: {r,g,b,a: materialName}}.
+  //Cross-validates against sources + materials defined above.
+  if(!Array.isArray(mapJson.layers)){
+    errors.push('map.layers must be an array');
+  } else {
+    var sourceNames = (mapJson.sources && typeof mapJson.sources === 'object') ? Object.keys(mapJson.sources) : [];
+    mapJson.layers.forEach(function(l, i){
+      if(typeof l !== 'object' || l === null){
+        errors.push('layers[' + i + '] must be an object');
+        return;
+      }
+      if(typeof l.source !== 'string'){
+        errors.push('layers[' + i + '].source required (string)');
+      } else if(sourceNames.indexOf(l.source) === -1){
+        errors.push('layers[' + i + '].source "' + l.source + '" not in map.sources');
+      }
+      if(!l.channelMap || typeof l.channelMap !== 'object'){
+        errors.push('layers[' + i + '].channelMap required (object with r/g/b/a keys)');
+      } else {
+        ['r', 'g', 'b', 'a'].forEach(function(ch){
+          var name = l.channelMap[ch];
+          if(name === undefined) return; //optional per channel
+          if(typeof name !== 'string'){
+            errors.push('layers[' + i + '].channelMap.' + ch + ' must be a material name (string)');
+          } else if(!(name in materialNames)){
+            errors.push('layers[' + i + '].channelMap.' + ch + ' "' + name + '" not in map.materials');
+          }
+        });
+      }
+    });
+  }
 
   return {valid: errors.length === 0, errors: errors, warnings: warnings};
 };
@@ -493,20 +544,23 @@ ALand.core.MaterialExtensions.prototype.getPublished = function(name){
   return this.published[name] || null;
 };
 
-//Phase C terrain shaders, inlined as JS template strings.
-//Phase D switches to src/python/create-shader.py pipeline when shaders gain
-//splatmap, triplanar, and PBR layers. The "// @inject:foo" hookpoints survive
-//the switch unchanged — siblings register chunks against them via core/material-extensions.
+//Phase D terrain shaders, inlined as JS template strings.
+//Written for GLSL ES 3.00 (THREE.GLSL3) so we can use sampler2DArray for the
+//per-material PBR DataArrayTextures.
+//
+//Phase D.2 / E switches to src/python/create-shader.py pipeline when shaders
+//gain triplanar mapping, full PBR BRDF, height-blend, and atmospheric
+//scattering chunks. For now (Phase D MVP) the inline form is fine.
+//
+//Three.js auto-prepends: precision, in vec3 position, in vec3 normal, in vec2
+//uv, modelViewMatrix, projectionMatrix, etc. We declare our extra attributes
+//(skirt) and uniforms below.
 
 ALand.runtime = ALand.runtime || {};
 ALand.runtime.shaders = ALand.runtime.shaders || {};
 
-//Note: three.js ShaderMaterial auto-prepends `precision highp float;` and
-//`attribute vec3 position;` (plus normal/uv, modelViewMatrix, projectionMatrix,
-//etc.). Do NOT redeclare any of those — GLSL treats it as a redeclaration error.
-
 ALand.runtime.shaders.terrainVert = [
-  'attribute float skirt;',
+  'in float skirt;',
   '',
   'uniform vec2 u_patchOrigin;',
   'uniform float u_patchSize;',
@@ -516,23 +570,44 @@ ALand.runtime.shaders.terrainVert = [
   'uniform float u_verticalScale;',
   'uniform float u_skirtDepth;',
   '',
-  'varying vec3 v_worldPos;',
-  'varying vec3 v_normal;',
+  '// CDLOD morph between current LOD and its parent LOD. Snaps odd verts',
+  '// to the nearest even vert as morphT approaches 1, so the patch geometry',
+  '// collapses to match the parent vertex layout right before the LOD swap.',
+  '// MVP limit: morphs XZ only; sampled height comes from this LOD heightmap.',
+  '// Height popping at the actual transition stays small for low-frequency',
+  '// terrain (Phase D.2 can add parent-heightmap blending).',
+  'uniform float u_morphStart;',
+  'uniform float u_morphEnd;',
+  'uniform float u_patchResolution;',
+  'uniform vec3 u_cameraPos;',
+  '',
+  'out vec3 v_worldPos;',
+  'out vec3 v_normal;',
+  'out vec2 v_worldXZ;',
   '',
   'void main() {',
   '  vec2 localXZ = position.xz;',
-  '  vec2 worldXZ = u_patchOrigin + localXZ * u_patchSize;',
+  '  vec2 preWorldXZ = u_patchOrigin + localXZ * u_patchSize;',
   '',
-  '  float h = texture2D(u_heightmap, localXZ).r;',
+  '  // Morph factor (0 = full detail, 1 = collapsed to parent grid).',
+  '  float distToCam = distance(u_cameraPos.xz, preWorldXZ);',
+  '  float morphT = clamp((distToCam - u_morphStart) / max(0.001, u_morphEnd - u_morphStart), 0.0, 1.0);',
+  '  float parentRes = u_patchResolution * 0.5;',
+  '  vec2 parentXZ = floor(localXZ * parentRes + 0.5) / parentRes;',
+  '  vec2 morphedXZ = mix(localXZ, parentXZ, morphT);',
+  '',
+  '  vec2 worldXZ = u_patchOrigin + morphedXZ * u_patchSize;',
+  '',
+  '  float h = texture(u_heightmap, morphedXZ).r;',
   '  float worldY = u_verticalOffset + h * u_verticalScale;',
   '  worldY -= skirt * u_skirtDepth;',
   '',
-  '  // Sobel-style normal from heightmap neighbours.',
+  '  // Sobel normal from heightmap neighbours.',
   '  vec2 e = vec2(u_heightmapTexelSize, 0.0);',
-  '  float hL = texture2D(u_heightmap, clamp(localXZ - e.xy, 0.0, 1.0)).r;',
-  '  float hR = texture2D(u_heightmap, clamp(localXZ + e.xy, 0.0, 1.0)).r;',
-  '  float hD = texture2D(u_heightmap, clamp(localXZ - e.yx, 0.0, 1.0)).r;',
-  '  float hU = texture2D(u_heightmap, clamp(localXZ + e.yx, 0.0, 1.0)).r;',
+  '  float hL = texture(u_heightmap, clamp(morphedXZ - e.xy, 0.0, 1.0)).r;',
+  '  float hR = texture(u_heightmap, clamp(morphedXZ + e.xy, 0.0, 1.0)).r;',
+  '  float hD = texture(u_heightmap, clamp(morphedXZ - e.yx, 0.0, 1.0)).r;',
+  '  float hU = texture(u_heightmap, clamp(morphedXZ + e.yx, 0.0, 1.0)).r;',
   '  vec3 n = vec3(',
   '    (hL - hR) * u_verticalScale,',
   '    2.0 * u_heightmapTexelSize * u_patchSize,',
@@ -540,35 +615,83 @@ ALand.runtime.shaders.terrainVert = [
   '  );',
   '  v_normal = normalize(n);',
   '  v_worldPos = vec3(worldXZ.x, worldY, worldXZ.y);',
+  '  v_worldXZ = worldXZ;',
   '',
   '  gl_Position = projectionMatrix * modelViewMatrix * vec4(v_worldPos, 1.0);',
   '}'
 ].join('\n');
 
 ALand.runtime.shaders.terrainFrag = [
-  'varying vec3 v_worldPos;',
-  'varying vec3 v_normal;',
+  'precision highp float;',
+  'precision highp sampler2DArray;',
+  '',
+  'in vec3 v_worldPos;',
+  'in vec3 v_normal;',
+  'in vec2 v_worldXZ;',
+  '',
+  'uniform vec2 u_patchOrigin;',
+  'uniform float u_patchSize;',
+  '',
+  'uniform sampler2D u_splatmap;',
+  'uniform sampler2DArray u_albedoArray;',
+  'uniform sampler2DArray u_normalArray;',
+  'uniform sampler2DArray u_ormArray;',
+  '',
+  '// Splatmap channel → array layer index. -1 = channel unused.',
+  'uniform int u_layerR;',
+  'uniform int u_layerG;',
+  'uniform int u_layerB;',
+  'uniform int u_layerA;',
+  '',
+  '// World-space UV scale for material tiling. e.g., 1/16 = repeats every',
+  '// 16 world units. Phase D.2 can promote to per-layer tiling array.',
+  'uniform float u_materialUVScale;',
   '',
   'uniform vec3 u_lightDir;',
   'uniform vec3 u_lightColor;',
   'uniform vec3 u_ambient;',
-  'uniform vec3 u_baseColor;',
+  'uniform vec3 u_fallbackColor;',
+  '',
+  'out vec4 fragColor;',
+  '',
+  'vec3 sampleAlbedo(int layer, vec2 uv) {',
+  '  return texture(u_albedoArray, vec3(uv, float(layer))).rgb;',
+  '}',
   '',
   'void main() {',
+  '  vec2 localUV = (v_worldXZ - u_patchOrigin) / u_patchSize;',
+  '  vec4 weights = texture(u_splatmap, localUV);',
+  '  float wsum = weights.r + weights.g + weights.b + weights.a;',
+  '  if (wsum > 0.001) weights /= wsum;',
+  '',
+  '  vec2 matUV = v_worldXZ * u_materialUVScale;',
+  '',
+  '  vec3 col = vec3(0.0);',
+  '  bool any = false;',
+  '  if (u_layerR >= 0 && weights.r > 0.001) { col += sampleAlbedo(u_layerR, matUV) * weights.r; any = true; }',
+  '  if (u_layerG >= 0 && weights.g > 0.001) { col += sampleAlbedo(u_layerG, matUV) * weights.g; any = true; }',
+  '  if (u_layerB >= 0 && weights.b > 0.001) { col += sampleAlbedo(u_layerB, matUV) * weights.b; any = true; }',
+  '  if (u_layerA >= 0 && weights.a > 0.001) { col += sampleAlbedo(u_layerA, matUV) * weights.a; any = true; }',
+  '  if (!any) col = u_fallbackColor;',
+  '',
+  '  // Lambert lighting (full PBR BRDF deferred to Phase D.2).',
   '  vec3 n = normalize(v_normal);',
   '  float ndotl = max(0.0, dot(n, -u_lightDir));',
-  '  vec3 col = u_baseColor * (u_ambient + u_lightColor * ndotl);',
+  '  vec3 lit = col * (u_ambient + u_lightColor * ndotl);',
+  '',
   '  // @inject:atmosphericFog',
-  '  gl_FragColor = vec4(col, 1.0);',
+  '',
+  '  fragColor = vec4(lit, 1.0);',
   '}'
 ].join('\n');
 
-//TerrainMaterial wraps a THREE.ShaderMaterial built from the inline shaders
+//TerrainMaterial wraps a THREE.ShaderMaterial built from the GLSL3 shaders
 //in shading/shaders.js. Each CDLODPatch instance gets its own material so it
-//can have per-patch uniforms (origin, size, heightmap texture, etc.).
+//can hold per-patch heightmap/splatmap textures and per-LOD morph distances.
 //
-//If a MaterialExtensions registry is passed in opts, registered chunks are
-//spliced into the shader's "// @inject:foo" lines at construction time.
+//Per-director state (material DataArrayTextures, splatmap channel → layer
+//mapping, camera position) is uniform-updated by the director rather than
+//set at construct time, since materials load asynchronously.
 
 ALand.runtime = ALand.runtime || {};
 
@@ -576,21 +699,44 @@ ALand.runtime.TerrainMaterial = function(opts){
   opts = opts || {};
 
   this.uniforms = {
+    //Per-patch heightmap + bounds.
     u_patchOrigin:        {value: new THREE.Vector2(0, 0)},
     u_patchSize:          {value: 256},
     u_heightmap:          {value: null},
     u_heightmapTexelSize: {value: 1 / 256},
     u_verticalOffset:     {value: 0},
     u_verticalScale:      {value: 64},
-    //Skirt depth: how far below their natural height the perimeter skirt
-    //verts hang. Needs to be large enough to swallow any visible gap from
-    //float-precision drift, future LOD-transition pops, etc. 20 world units
-    //is plenty for the test world (verticalRange=64); tune per-world later.
     u_skirtDepth:         {value: 20.0},
+
+    //CDLOD morph (defaults: morph never triggers — very large distances).
+    u_morphStart:         {value: 1e9},
+    u_morphEnd:           {value: 1e9 + 1.0},
+    u_patchResolution:    {value: ALand.runtime.PATCH_RESOLUTION},
+    u_cameraPos:          {value: new THREE.Vector3()},
+
+    //Splatmap + per-material DataArrayTextures (set by director once loaded).
+    u_splatmap:           {value: null},
+    u_albedoArray:        {value: null},
+    u_normalArray:        {value: null},
+    u_ormArray:           {value: null},
+
+    //Splatmap channel → array layer index. -1 = unused channel.
+    u_layerR: {value: -1},
+    u_layerG: {value: -1},
+    u_layerB: {value: -1},
+    u_layerA: {value: -1},
+
+    //World-space material UV scale. 1/16 = texture repeats every 16 units.
+    //Phase D.2 promotes to a per-layer array.
+    u_materialUVScale:    {value: 1.0 / 16.0},
+
+    //Lighting (full PBR BRDF deferred to D.2).
     u_lightDir:           {value: new THREE.Vector3(0.3, -1.0, 0.2).normalize()},
     u_lightColor:         {value: new THREE.Color(1.0, 0.97, 0.9)},
     u_ambient:            {value: new THREE.Color(0.3, 0.32, 0.38)},
-    u_baseColor:          {value: new THREE.Color(0.45, 0.55, 0.4)}
+
+    //Used when no splatmap or no materials are bound yet (initial frames).
+    u_fallbackColor:      {value: new THREE.Color(0.45, 0.55, 0.4)}
   };
 
   var vertexSrc = ALand.runtime.shaders.terrainVert;
@@ -605,17 +751,138 @@ ALand.runtime.TerrainMaterial = function(opts){
     uniforms: this.uniforms,
     vertexShader: vertexSrc,
     fragmentShader: fragmentSrc,
-    side: THREE.FrontSide
+    side: THREE.FrontSide,
+    glslVersion: THREE.GLSL3   //needed for sampler2DArray + in/out keywords
   });
 };
 
-//A single CDLOD terrain patch. Reusable mesh — a (PATCH_RESOLUTION+1)² grid
-//of vertices in XZ over [0, 1]. The patch's world placement and Y displacement
-//are driven entirely by uniforms in TerrainMaterial. The same geometry is
-//shared across all patches (cached in a module-level variable).
+//Loads all materials referenced in map.json and packs them into three
+//THREE.DataArrayTextures (one per map type: albedo, normal, ORM). The
+//splatmap shader samples these by layer-index — splatmap channel R/G/B/A
+//maps to material name (via map.json layers[].channelMap) which maps to
+//array layer index (via this library's indexByName).
 //
-//Phase C MVP: no CDLOD morph (single LOD selection per patch). Vertex-shader
-//morph between LOD levels lands in Phase C.2 / Phase D depending on need.
+//v0.1 constraint: all materials must share the same resolution. Phase D.2
+//or later can lift this via either resize-on-load or per-material textures.
+
+ALand.runtime = ALand.runtime || {};
+
+ALand.runtime.MaterialLibrary = function(materials, baseUrl){
+  this.materials = materials || [];
+  this.baseUrl = baseUrl;
+  this.indexByName = {};
+  for(var i = 0; i < this.materials.length; i++){
+    this.indexByName[this.materials[i].name] = i;
+  }
+
+  this.ready = false;
+  this.albedoArray = null;
+  this.normalArray = null;
+  this.ormArray = null;
+
+  //Per-material parameters as Float32Arrays — passed as uniform arrays to the shader.
+  this.tiling      = new Float32Array(this.materials.length);
+  this.heightBlend = new Float32Array(this.materials.length);
+  for(var j = 0; j < this.materials.length; j++){
+    this.tiling[j]      = (this.materials[j].tiling      !== undefined) ? this.materials[j].tiling      : 4.0;
+    this.heightBlend[j] = (this.materials[j].heightBlend !== undefined) ? this.materials[j].heightBlend : 0.3;
+  }
+};
+
+ALand.runtime.MaterialLibrary.prototype.getIndex = function(name){
+  return this.indexByName[name];
+};
+
+ALand.runtime.MaterialLibrary.prototype._loadImage = function(url){
+  return new Promise(function(resolve, reject){
+    var img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onerror = function(){ reject(new Error('a-land: failed to load ' + url)); };
+    img.onload = function(){ resolve(img); };
+    img.src = url;
+  });
+};
+
+ALand.runtime.MaterialLibrary.prototype.load = function(){
+  var self = this;
+  var n = this.materials.length;
+  if(n === 0){
+    this.ready = true;
+    return Promise.resolve();
+  }
+
+  //Load all PBR maps in parallel.
+  var sets = this.materials.map(function(m){
+    return Promise.all([
+      self._loadImage(self.baseUrl + m.albedo),
+      self._loadImage(self.baseUrl + m.normal),
+      self._loadImage(self.baseUrl + m.orm)
+    ]).then(function(imgs){ return {albedo: imgs[0], normal: imgs[1], orm: imgs[2]}; });
+  });
+
+  return Promise.all(sets).then(function(imageSets){
+    var w = imageSets[0].albedo.width;
+    var h = imageSets[0].albedo.height;
+
+    //v0.1: enforce uniform resolution.
+    for(var i = 0; i < imageSets.length; i++){
+      var s = imageSets[i];
+      if(s.albedo.width !== w || s.albedo.height !== h ||
+         s.normal.width !== w || s.normal.height !== h ||
+         s.orm.width    !== w || s.orm.height    !== h){
+        throw new Error('a-land MaterialLibrary: all material textures must share resolution; ' +
+          self.materials[i].name + ' differs from material 0 (' + w + 'x' + h + ')');
+      }
+    }
+
+    var bytesPerLayer = w * h * 4;
+    var albedoData = new Uint8Array(bytesPerLayer * n);
+    var normalData = new Uint8Array(bytesPerLayer * n);
+    var ormData    = new Uint8Array(bytesPerLayer * n);
+
+    var canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    var ctx = canvas.getContext('2d');
+
+    var extract = function(img){
+      ctx.clearRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0);
+      return ctx.getImageData(0, 0, w, h).data;
+    };
+
+    for(var k = 0; k < imageSets.length; k++){
+      albedoData.set(extract(imageSets[k].albedo), k * bytesPerLayer);
+      normalData.set(extract(imageSets[k].normal), k * bytesPerLayer);
+      ormData.set(   extract(imageSets[k].orm),    k * bytesPerLayer);
+    }
+
+    self.albedoArray = ALand.runtime.MaterialLibrary._makeArrayTex(albedoData, w, h, n);
+    self.normalArray = ALand.runtime.MaterialLibrary._makeArrayTex(normalData, w, h, n);
+    self.ormArray    = ALand.runtime.MaterialLibrary._makeArrayTex(ormData,    w, h, n);
+
+    self.ready = true;
+    console.info('[a-land] MaterialLibrary loaded ' + n + ' materials (' + w + 'x' + h + ' each)');
+  });
+};
+
+ALand.runtime.MaterialLibrary._makeArrayTex = function(data, w, h, depth){
+  var tex = new THREE.DataArrayTexture(data, w, h, depth);
+  tex.format = THREE.RGBAFormat;
+  tex.type = THREE.UnsignedByteType;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.generateMipmaps = false; //Phase D MVP — add mipmaps later for distance views.
+  tex.needsUpdate = true;
+  return tex;
+};
+
+//A single CDLOD terrain patch. Reusable mesh — a (PATCH_RESOLUTION+1)² grid
+//of vertices in XZ over [0, 1] plus a perimeter ring of skirt vertices.
+//Geometry is module-cached so all patch instances share one BufferGeometry;
+//per-patch state lives in the ShaderMaterial uniforms only.
 
 ALand.runtime = ALand.runtime || {};
 
@@ -629,18 +896,13 @@ ALand.runtime.getPatchGeometry = function(){
   var res = ALand.runtime.PATCH_RESOLUTION;
   var perSide = res + 1;
   var nMain = perSide * perSide;
-  var nSkirt = 4 * perSide; //one ring per side, corner verts doubled (harmless)
+  var nSkirt = 4 * perSide;
   var nVerts = nMain + nSkirt;
 
   var positions = new Float32Array(nVerts * 3);
-  //'skirt' attribute: 0 for main verts, 1 for skirt verts. Vertex shader
-  //subtracts (skirt * u_skirtDepth) from worldY so skirt verts hang straight
-  //down from their main-vert twins, filling the visual gap between adjacent
-  //patches without affecting the top surface.
   var skirtAttr = new Float32Array(nVerts);
 
   var idx = 0;
-  //Main grid (skirt=0)
   for(var y = 0; y <= res; y++){
     for(var x = 0; x <= res; x++){
       positions[idx * 3 + 0] = x / res;
@@ -651,8 +913,6 @@ ALand.runtime.getPatchGeometry = function(){
     }
   }
 
-  //Skirt verts: 4 rings of (res+1) verts, same XZ as the corresponding edge
-  //main vert. The shader pulls them down in Y at draw time.
   var skirtTopStart = idx;
   for(var x1 = 0; x1 <= res; x1++){
     positions[idx * 3 + 0] = x1 / res;
@@ -688,7 +948,6 @@ ALand.runtime.getPatchGeometry = function(){
 
   var indices = [];
 
-  //Main grid triangles (CCW from +Y for FrontSide culling)
   for(var y2 = 0; y2 < res; y2++){
     for(var x3 = 0; x3 < res; x3++){
       var a = y2 * perSide + x3;
@@ -699,10 +958,6 @@ ALand.runtime.getPatchGeometry = function(){
     }
   }
 
-  //Skirt strips. Winding chosen so each skirt's outward face is visible
-  //from outside the patch (so the skirt fills the gap from the camera's POV
-  //in normal viewing angles).
-  //Top edge (z=0), outward normal -Z
   for(var sx1 = 0; sx1 < res; sx1++){
     var m1 = sx1;
     var m2 = sx1 + 1;
@@ -710,7 +965,6 @@ ALand.runtime.getPatchGeometry = function(){
     var s2 = skirtTopStart + sx1 + 1;
     indices.push(m1, m2, s1, m2, s2, s1);
   }
-  //Bottom edge (z=res), outward normal +Z
   for(var sx2 = 0; sx2 < res; sx2++){
     var m1b = res * perSide + sx2;
     var m2b = m1b + 1;
@@ -718,7 +972,6 @@ ALand.runtime.getPatchGeometry = function(){
     var s2b = skirtBotStart + sx2 + 1;
     indices.push(m2b, m1b, s1b, m2b, s1b, s2b);
   }
-  //Left edge (x=0), outward normal -X
   for(var sz1 = 0; sz1 < res; sz1++){
     var m1l = sz1 * perSide;
     var m2l = m1l + perSide;
@@ -726,7 +979,6 @@ ALand.runtime.getPatchGeometry = function(){
     var s2l = skirtLeftStart + sz1 + 1;
     indices.push(m2l, m1l, s1l, m2l, s1l, s2l);
   }
-  //Right edge (x=res), outward normal +X
   for(var sz2 = 0; sz2 < res; sz2++){
     var m1r = sz2 * perSide + res;
     var m2r = m1r + perSide;
@@ -748,24 +1000,50 @@ ALand.runtime.CDLODPatch = function(materialFactory){
   this.geometry = ALand.runtime.getPatchGeometry();
   this.material = materialFactory();
   this.mesh = new THREE.Mesh(this.geometry, this.material);
-  this.mesh.frustumCulled = false; //patch covers a large area, AABB on local geo is wrong
+  this.mesh.frustumCulled = false;
   this.lod = -1;
   this.tileX = 0;
   this.tileY = 0;
 };
 
-ALand.runtime.CDLODPatch.prototype.setTile = function(lod, tileX, tileY, tileSize, heightmapTexture, verticalOffset, verticalScale){
-  this.lod = lod;
-  this.tileX = tileX;
-  this.tileY = tileY;
+//Per-tile uniform update. Called when the director assigns this patch to a
+//(lod, tileX, tileY) and the corresponding heightmap (+ splatmap) tiles are
+//loaded in the caches. morphStart/morphEnd are world distances chosen by the
+//director per-LOD (e.g., last 30% of the LOD's distance band).
+ALand.runtime.CDLODPatch.prototype.setTile = function(opts){
+  this.lod = opts.lod;
+  this.tileX = opts.tileX;
+  this.tileY = opts.tileY;
   var u = this.material.uniforms;
-  var worldSize = tileSize * (1 << lod);
-  u.u_patchOrigin.value.set(tileX * worldSize, tileY * worldSize);
+  var worldSize = opts.tileSize * (1 << opts.lod);
+  u.u_patchOrigin.value.set(opts.tileX * worldSize, opts.tileY * worldSize);
   u.u_patchSize.value = worldSize;
-  u.u_heightmap.value = heightmapTexture;
-  u.u_heightmapTexelSize.value = 1 / tileSize;
-  u.u_verticalOffset.value = verticalOffset;
-  u.u_verticalScale.value = verticalScale;
+  u.u_heightmap.value = opts.heightmap;
+  u.u_heightmapTexelSize.value = 1 / opts.tileSize;
+  u.u_verticalOffset.value = opts.verticalOffset;
+  u.u_verticalScale.value = opts.verticalScale;
+  u.u_splatmap.value = opts.splatmap || null;
+  u.u_morphStart.value = (opts.morphStart !== undefined) ? opts.morphStart : 1e9;
+  u.u_morphEnd.value   = (opts.morphEnd   !== undefined) ? opts.morphEnd   : 1e9 + 1.0;
+};
+
+//Per-director material assignment. Called once when the MaterialLibrary
+//finishes loading; thereafter on each LOD reassignment in case a new patch
+//is acquired from the pool.
+ALand.runtime.CDLODPatch.prototype.setMaterials = function(library, channelLayers){
+  if(!library || !library.ready) return;
+  var u = this.material.uniforms;
+  u.u_albedoArray.value = library.albedoArray;
+  u.u_normalArray.value = library.normalArray;
+  u.u_ormArray.value    = library.ormArray;
+  u.u_layerR.value = (channelLayers && channelLayers.r !== undefined) ? channelLayers.r : -1;
+  u.u_layerG.value = (channelLayers && channelLayers.g !== undefined) ? channelLayers.g : -1;
+  u.u_layerB.value = (channelLayers && channelLayers.b !== undefined) ? channelLayers.b : -1;
+  u.u_layerA.value = (channelLayers && channelLayers.a !== undefined) ? channelLayers.a : -1;
+};
+
+ALand.runtime.CDLODPatch.prototype.setCameraPos = function(camPos){
+  this.material.uniforms.u_cameraPos.value.copy(camPos);
 };
 
 ALand.runtime.CDLODPatch.prototype.setVisible = function(visible){
@@ -812,6 +1090,46 @@ ALand.runtime.streaming.decodeHeightmapPng = function(url){
       resolve({texture: tex, width: img.width, height: img.height, data: single});
     };
     img.src = url;
+  });
+};
+
+//Decode an RGBA splatmap PNG into a THREE.Texture. Unlike the heightmap
+//decoder (which collapses to a single channel), this preserves all 4 channels
+//— each is a per-layer weight 0..255 (renormalised in shader to sum to 1).
+//
+//IMPORTANT: must NOT round-trip through a <canvas>. The canvas spec stores
+//pixels in premultiplied-alpha form, so any source pixel with alpha=0 loses
+//its RGB irrecoverably on the (drawImage → getImageData) round-trip. Our
+//splatmaps routinely have alpha=0 (the alpha channel is layer-A weight, often
+//zero across most of the map). We use createImageBitmap with
+//premultiplyAlpha: 'none' to keep the raw bytes intact, and upload the
+//ImageBitmap directly to WebGL with the unpack-premultiply flag off
+//(texture.premultiplyAlpha defaults to false in three.js).
+ALand.runtime = ALand.runtime || {};
+ALand.runtime.streaming = ALand.runtime.streaming || {};
+
+ALand.runtime.streaming.decodeSplatmapPng = function(url){
+  return fetch(url).then(function(r){
+    if(!r.ok) throw new Error('a-land: failed to load ' + url + ' (HTTP ' + r.status + ')');
+    return r.blob();
+  }).then(function(blob){
+    return createImageBitmap(blob, {
+      premultiplyAlpha: 'none',
+      colorSpaceConversion: 'none'
+    });
+  }).then(function(bitmap){
+    var tex = new THREE.Texture(bitmap);
+    tex.format = THREE.RGBAFormat;
+    tex.type = THREE.UnsignedByteType;
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.premultiplyAlpha = false;
+    tex.colorSpace = THREE.NoColorSpace;
+    tex.generateMipmaps = false;
+    tex.needsUpdate = true;
+    return {texture: tex, width: bitmap.width, height: bitmap.height, data: null};
   });
 };
 
@@ -894,6 +1212,10 @@ ALand.runtime.streaming.TileStreamer = function(opts){
   opts = opts || {};
   this.cache = opts.cache;
   this.maxConcurrent = opts.maxConcurrent || 4;
+  //Decoder fn(url) → Promise<{texture, width, height, data}>. Different
+  //sources use different decoders (heightmap PNG = single-channel; splatmap
+  //PNG = RGBA; future PNG16 / KTX2 = their own).
+  this.decoder = opts.decoder || ALand.runtime.streaming.decodeHeightmapPng;
   this.activeFetches = 0;
   this.queue = [];
   this.inFlight = new Set();
@@ -928,7 +1250,7 @@ ALand.runtime.streaming.TileStreamer.prototype._fetch = function(item){
   var self = this;
   this.activeFetches++;
   this.inFlight.add(item.tileId);
-  ALand.runtime.streaming.decodeHeightmapPng(item.url).then(function(tile){
+  this.decoder(item.url).then(function(tile){
     tile.lod = item.lod;
     tile.x = item.x;
     tile.y = item.y;
@@ -961,20 +1283,22 @@ ALand.runtime.streaming.TileStreamer.prototype.clearFailed = function(tileId){
 };
 
 //TerrainDirector orchestrates one a-land terrain instance.
-//Owns: WorldAuthority, MaterialExtensions registry, TileCache, TileStreamer,
-//and the visible CDLODPatch pool.
+//Owns: WorldAuthority, MaterialExtensions registry, MaterialLibrary,
+//per-source TileCaches + TileStreamers (height + splat), and the visible
+//CDLODPatch pool.
 //
 //Each tick:
 //  1. Read camera world position + compute motion factor.
 //  2. For each LOD level, walk a ring of tiles around the camera. A tile is
-//     "needed" at LOD L iff its distance-from-camera falls in LOD L's distance
-//     band (per ALand.core.tileMath.lodForDistance).
-//  3. Enqueue any needed-but-not-cached tiles into the streamer.
-//  4. Reconcile visible patches against needed tiles: release patches no
-//     longer needed; acquire patches for newly-loaded tiles.
+//     "needed" iff in-bounds AND its distance-from-camera falls in this LOD
+//     level's distance band (per ALand.core.tileMath.lodForDistance).
+//  3. Enqueue any needed-but-not-cached tiles into BOTH streamers
+//     (heightmap + splatmap if a splat source is declared).
+//  4. Reconcile patches: a patch becomes visible only when BOTH its height
+//     and (if splat source present) splat tiles are loaded. Per-LOD CDLOD
+//     morph distances + camera position uniform-pushed each frame.
 //
-//All scene-state mutations route through this.worldAuthority. Editor preview,
-//inter-component integration, and future sandboxed scripting all hook there.
+//All scene-state mutations route through this.worldAuthority.
 
 ALand.runtime = ALand.runtime || {};
 ALand.runtime.director = ALand.runtime.director || {};
@@ -987,17 +1311,30 @@ ALand.runtime.director.TerrainDirector = function(opts){
 
   this.mapJson = null;
   this.heightSource = null;
+  this.splatSource = null;
 
   this.worldAuthority = new ALand.core.WorldAuthority();
   this.materialExtensions = new ALand.core.MaterialExtensions();
-  this.cache = new ALand.runtime.streaming.TileCache(64);
-  this.streamer = new ALand.runtime.streaming.TileStreamer({
-    cache: this.cache,
-    maxConcurrent: 4
+
+  this.heightCache = new ALand.runtime.streaming.TileCache(64);
+  this.heightStreamer = new ALand.runtime.streaming.TileStreamer({
+    cache: this.heightCache,
+    maxConcurrent: 4,
+    decoder: ALand.runtime.streaming.decodeHeightmapPng
   });
 
+  this.splatCache = new ALand.runtime.streaming.TileCache(64);
+  this.splatStreamer = new ALand.runtime.streaming.TileStreamer({
+    cache: this.splatCache,
+    maxConcurrent: 4,
+    decoder: ALand.runtime.streaming.decodeSplatmapPng
+  });
+
+  this.materialLibrary = null;
+  this._channelLayers = null;
+
   //Distance bands for LOD selection. Index i = max distance for LOD i.
-  //Tuned for the test-world (512-unit square, ~64 unit verticalRange).
+  //Tuned for the test world (512-unit square).
   this.lodBands = opts.lodBands || [200, 700];
 
   this.patches = [];
@@ -1036,17 +1373,48 @@ ALand.runtime.director.TerrainDirector.prototype._onMapLoaded = function(mapJson
 
   this.mapJson = mapJson;
   this.heightSource = mapJson.sources && mapJson.sources.height;
+  this.splatSource  = mapJson.sources && mapJson.sources.splat;
+
   if(!this.heightSource){
     console.warn('[a-land] map.json has no "height" source; nothing to render');
     return;
   }
+
   this._ready = true;
-  console.info('[a-land] map.json loaded; world ' + mapJson.bounds.size + ', maxLod ' + this.heightSource.maxLod);
+  console.info('[a-land] map.json loaded; world ' + mapJson.bounds.size + ', heightMaxLod ' + this.heightSource.maxLod + (this.splatSource ? ', splat present' : ', no splat'));
+
+  //Kick off material library load.
+  if(mapJson.materials && mapJson.materials.length > 0){
+    var base = this.mapUrl.replace(/[^/]*$/, '');
+    this.materialLibrary = new ALand.runtime.MaterialLibrary(mapJson.materials, base);
+    var self = this;
+    this.materialLibrary.load().then(function(){
+      //Compute channel→layer index map from the first layer.
+      if(mapJson.layers && mapJson.layers.length > 0){
+        var l = mapJson.layers[0];
+        self._channelLayers = {r: -1, g: -1, b: -1, a: -1};
+        ['r', 'g', 'b', 'a'].forEach(function(ch){
+          var matName = l.channelMap && l.channelMap[ch];
+          if(matName){
+            var idx = self.materialLibrary.getIndex(matName);
+            if(idx !== undefined) self._channelLayers[ch] = idx;
+          }
+        });
+      }
+      //Push materials onto any patches already created (e.g., from earlier ticks).
+      for(var i = 0; i < self.patches.length; i++){
+        self.patches[i].setMaterials(self.materialLibrary, self._channelLayers);
+      }
+    })['catch'](function(err){
+      console.error('[a-land] MaterialLibrary load failed:', err.message);
+    });
+  }
 };
 
-ALand.runtime.director.TerrainDirector.prototype._urlForTile = function(lod, x, y){
+ALand.runtime.director.TerrainDirector.prototype._urlForTile = function(sourceName, lod, x, y){
+  var src = this.mapJson.sources[sourceName];
   var base = this.mapUrl.replace(/[^/]*$/, '');
-  return base + this.heightSource.url
+  return base + src.url
     .replace('{lod}', lod)
     .replace('{x}', x)
     .replace('{y}', y);
@@ -1057,6 +1425,9 @@ ALand.runtime.director.TerrainDirector.prototype._acquirePatch = function(){
     var p = this.patchPool.pop();
     this.patches.push(p);
     p.setVisible(true);
+    if(this.materialLibrary && this.materialLibrary.ready){
+      p.setMaterials(this.materialLibrary, this._channelLayers);
+    }
     return p;
   }
   var self = this;
@@ -1066,6 +1437,9 @@ ALand.runtime.director.TerrainDirector.prototype._acquirePatch = function(){
   });
   this.parentObject3D.add(patch.mesh);
   this.patches.push(patch);
+  if(this.materialLibrary && this.materialLibrary.ready){
+    patch.setMaterials(this.materialLibrary, this._channelLayers);
+  }
   return patch;
 };
 
@@ -1081,7 +1455,6 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
 
   this.camera.getWorldPosition(this._tmpCamPos);
 
-  //Motion factor: smoothed distance-per-frame. Used by upgrade-priority math.
   if(this._motionInitialized){
     var camDelta = this._tmpCamPos.distanceTo(this._lastCamPos);
     this._motionFactor = Math.min(1, this._motionFactor * 0.9 + camDelta * 0.01);
@@ -1098,28 +1471,20 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
   var maxLod = src.maxLod;
   var tileMath = ALand.core.tileMath;
   var bands = this.lodBands;
+  var worldBounds = this.mapJson.bounds.size;
 
-  //Decide which tiles cover the visible area at the appropriate LOD.
-  //Skip tiles whose footprint is entirely outside the painted bounds — the
-  //v0.1 world is finite (per the World Coordinate Model in PLAN.md). Future
-  //versions may extend infinitely (wrap, procedural, streaming-chain map
-  //files); at that point this bounds check becomes per-source policy.
-  var worldBounds = this.mapJson.bounds.size; //[width, depth]
   var neededTiles = {};
   for(var lod = 0; lod <= maxLod; lod++){
     var camTile = tileMath.worldToTile(camX, camZ, lod, tileSize);
-    //Ring radius: larger for higher LODs (coarse covers more world per tile).
     var ringRadius = lod === maxLod ? 4 : 2;
     for(var dy = -ringRadius; dy <= ringRadius; dy++){
       for(var dx = -ringRadius; dx <= ringRadius; dx++){
         var tx = camTile.x + dx;
         var ty = camTile.y + dy;
-        //Out-of-bounds tile? Skip — its file was never baked.
         var b = tileMath.tileBounds(tx, ty, lod, tileSize);
         if(b.maxX <= 0 || b.maxZ <= 0 || b.minX >= worldBounds[0] || b.minZ >= worldBounds[1]) continue;
         var d = tileMath.tileDistance(camX, camZ, tx, ty, lod, tileSize);
         var desiredLod = tileMath.lodForDistance(d, bands);
-        //Each tile claims itself only at its desired LOD — ensures one LOD owns each region.
         if(desiredLod !== lod) continue;
         var id = tileMath.tileId(lod, tx, ty);
         neededTiles[id] = {lod: lod, x: tx, y: ty, distance: d};
@@ -1127,17 +1492,20 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
     }
   }
 
-  //Enqueue not-yet-cached tiles. Priority: closer first.
   var self = this;
   Object.keys(neededTiles).forEach(function(id){
     var t = neededTiles[id];
     var idInt = parseInt(id, 10);
-    if(!self.cache.has(idInt)){
-      var prio = 100 / (1 + t.distance);
-      self.streamer.enqueue(idInt, self._urlForTile(t.lod, t.x, t.y), prio, t.lod, t.x, t.y);
+    var prio = 100 / (1 + t.distance);
+    if(!self.heightCache.has(idInt)){
+      self.heightStreamer.enqueue(idInt, self._urlForTile('height', t.lod, t.x, t.y), prio, t.lod, t.x, t.y);
+    }
+    if(self.splatSource && !self.splatCache.has(idInt)){
+      self.splatStreamer.enqueue(idInt, self._urlForTile('splat', t.lod, t.x, t.y), prio, t.lod, t.x, t.y);
     }
   });
-  this.streamer.tick();
+  this.heightStreamer.tick();
+  this.splatStreamer.tick();
 
   //Reconcile visible patches.
   var stillNeeded = {};
@@ -1158,16 +1526,47 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
   Object.keys(neededTiles).forEach(function(id){
     var idInt = parseInt(id, 10);
     if(stillNeeded[idInt]) return;
-    var tile = self.cache.get(idInt);
-    if(!tile) return; //not loaded yet — will appear on a future tick
+    var heightTile = self.heightCache.get(idInt);
+    if(!heightTile) return; //wait for heightmap
+    var splatTile = null;
+    if(self.splatSource){
+      splatTile = self.splatCache.get(idInt);
+      if(!splatTile) return; //wait for splatmap too
+    }
     var t = neededTiles[id];
+
+    //Morph distances: last 30% of this LOD's distance band is the morph zone.
+    //Max-LOD patches don't morph (no parent to collapse into) → leave defaults.
+    var morphStart, morphEnd;
+    if(t.lod < bands.length){
+      var bandMax = bands[t.lod];
+      var bandMin = (t.lod > 0) ? bands[t.lod - 1] : 0;
+      var bandWidth = bandMax - bandMin;
+      morphStart = bandMax - bandWidth * 0.3;
+      morphEnd = bandMax;
+    }
+
     var patch = self._acquirePatch();
-    patch.setTile(t.lod, t.x, t.y, tileSize, tile.texture, vOffset, vScale);
+    patch.setTile({
+      lod: t.lod,
+      tileX: t.x,
+      tileY: t.y,
+      tileSize: tileSize,
+      heightmap: heightTile.texture,
+      splatmap: splatTile ? splatTile.texture : null,
+      verticalOffset: vOffset,
+      verticalScale: vScale,
+      morphStart: morphStart,
+      morphEnd: morphEnd
+    });
   });
+
+  //Push camera position into uniforms for the morph calc.
+  for(var k = 0; k < this.patches.length; k++){
+    this.patches[k].setCameraPos(this._tmpCamPos);
+  }
 };
 
-//Public api surface exposed via sceneEl.components['land-terrain'].api.
-//Called by sibling a-* components (a-starry-sky, a-water, ...).
 ALand.runtime.director.TerrainDirector.prototype.isReady = function(){
   return this._ready;
 };
@@ -1176,11 +1575,10 @@ ALand.runtime.director.TerrainDirector.prototype.getHeightAt = function(worldX, 
   if(!this._ready) return 0;
   var src = this.heightSource;
   var tileMath = ALand.core.tileMath;
-  //Walk from highest detail to coarsest looking for a loaded tile.
   for(var lod = 0; lod <= src.maxLod; lod++){
     var tp = tileMath.worldToTile(worldX, worldZ, lod, src.tileSize);
     var id = tileMath.tileId(lod, tp.x, tp.y);
-    var tile = this.cache.get(id);
+    var tile = this.heightCache.get(id);
     if(tile){
       var b = tileMath.tileBounds(tp.x, tp.y, lod, src.tileSize);
       var u = (worldX - b.minX) / (b.maxX - b.minX);

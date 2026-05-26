@@ -1,17 +1,20 @@
-//Phase C terrain shaders, inlined as JS template strings.
-//Phase D switches to src/python/create-shader.py pipeline when shaders gain
-//splatmap, triplanar, and PBR layers. The "// @inject:foo" hookpoints survive
-//the switch unchanged — siblings register chunks against them via core/material-extensions.
+//Phase D terrain shaders, inlined as JS template strings.
+//Written for GLSL ES 3.00 (THREE.GLSL3) so we can use sampler2DArray for the
+//per-material PBR DataArrayTextures.
+//
+//Phase D.2 / E switches to src/python/create-shader.py pipeline when shaders
+//gain triplanar mapping, full PBR BRDF, height-blend, and atmospheric
+//scattering chunks. For now (Phase D MVP) the inline form is fine.
+//
+//Three.js auto-prepends: precision, in vec3 position, in vec3 normal, in vec2
+//uv, modelViewMatrix, projectionMatrix, etc. We declare our extra attributes
+//(skirt) and uniforms below.
 
 ALand.runtime = ALand.runtime || {};
 ALand.runtime.shaders = ALand.runtime.shaders || {};
 
-//Note: three.js ShaderMaterial auto-prepends `precision highp float;` and
-//`attribute vec3 position;` (plus normal/uv, modelViewMatrix, projectionMatrix,
-//etc.). Do NOT redeclare any of those — GLSL treats it as a redeclaration error.
-
 ALand.runtime.shaders.terrainVert = [
-  'attribute float skirt;',
+  'in float skirt;',
   '',
   'uniform vec2 u_patchOrigin;',
   'uniform float u_patchSize;',
@@ -21,23 +24,44 @@ ALand.runtime.shaders.terrainVert = [
   'uniform float u_verticalScale;',
   'uniform float u_skirtDepth;',
   '',
-  'varying vec3 v_worldPos;',
-  'varying vec3 v_normal;',
+  '// CDLOD morph between current LOD and its parent LOD. Snaps odd verts',
+  '// to the nearest even vert as morphT approaches 1, so the patch geometry',
+  '// collapses to match the parent vertex layout right before the LOD swap.',
+  '// MVP limit: morphs XZ only; sampled height comes from this LOD heightmap.',
+  '// Height popping at the actual transition stays small for low-frequency',
+  '// terrain (Phase D.2 can add parent-heightmap blending).',
+  'uniform float u_morphStart;',
+  'uniform float u_morphEnd;',
+  'uniform float u_patchResolution;',
+  'uniform vec3 u_cameraPos;',
+  '',
+  'out vec3 v_worldPos;',
+  'out vec3 v_normal;',
+  'out vec2 v_worldXZ;',
   '',
   'void main() {',
   '  vec2 localXZ = position.xz;',
-  '  vec2 worldXZ = u_patchOrigin + localXZ * u_patchSize;',
+  '  vec2 preWorldXZ = u_patchOrigin + localXZ * u_patchSize;',
   '',
-  '  float h = texture2D(u_heightmap, localXZ).r;',
+  '  // Morph factor (0 = full detail, 1 = collapsed to parent grid).',
+  '  float distToCam = distance(u_cameraPos.xz, preWorldXZ);',
+  '  float morphT = clamp((distToCam - u_morphStart) / max(0.001, u_morphEnd - u_morphStart), 0.0, 1.0);',
+  '  float parentRes = u_patchResolution * 0.5;',
+  '  vec2 parentXZ = floor(localXZ * parentRes + 0.5) / parentRes;',
+  '  vec2 morphedXZ = mix(localXZ, parentXZ, morphT);',
+  '',
+  '  vec2 worldXZ = u_patchOrigin + morphedXZ * u_patchSize;',
+  '',
+  '  float h = texture(u_heightmap, morphedXZ).r;',
   '  float worldY = u_verticalOffset + h * u_verticalScale;',
   '  worldY -= skirt * u_skirtDepth;',
   '',
-  '  // Sobel-style normal from heightmap neighbours.',
+  '  // Sobel normal from heightmap neighbours.',
   '  vec2 e = vec2(u_heightmapTexelSize, 0.0);',
-  '  float hL = texture2D(u_heightmap, clamp(localXZ - e.xy, 0.0, 1.0)).r;',
-  '  float hR = texture2D(u_heightmap, clamp(localXZ + e.xy, 0.0, 1.0)).r;',
-  '  float hD = texture2D(u_heightmap, clamp(localXZ - e.yx, 0.0, 1.0)).r;',
-  '  float hU = texture2D(u_heightmap, clamp(localXZ + e.yx, 0.0, 1.0)).r;',
+  '  float hL = texture(u_heightmap, clamp(morphedXZ - e.xy, 0.0, 1.0)).r;',
+  '  float hR = texture(u_heightmap, clamp(morphedXZ + e.xy, 0.0, 1.0)).r;',
+  '  float hD = texture(u_heightmap, clamp(morphedXZ - e.yx, 0.0, 1.0)).r;',
+  '  float hU = texture(u_heightmap, clamp(morphedXZ + e.yx, 0.0, 1.0)).r;',
   '  vec3 n = vec3(',
   '    (hL - hR) * u_verticalScale,',
   '    2.0 * u_heightmapTexelSize * u_patchSize,',
@@ -45,25 +69,72 @@ ALand.runtime.shaders.terrainVert = [
   '  );',
   '  v_normal = normalize(n);',
   '  v_worldPos = vec3(worldXZ.x, worldY, worldXZ.y);',
+  '  v_worldXZ = worldXZ;',
   '',
   '  gl_Position = projectionMatrix * modelViewMatrix * vec4(v_worldPos, 1.0);',
   '}'
 ].join('\n');
 
 ALand.runtime.shaders.terrainFrag = [
-  'varying vec3 v_worldPos;',
-  'varying vec3 v_normal;',
+  'precision highp float;',
+  'precision highp sampler2DArray;',
+  '',
+  'in vec3 v_worldPos;',
+  'in vec3 v_normal;',
+  'in vec2 v_worldXZ;',
+  '',
+  'uniform vec2 u_patchOrigin;',
+  'uniform float u_patchSize;',
+  '',
+  'uniform sampler2D u_splatmap;',
+  'uniform sampler2DArray u_albedoArray;',
+  'uniform sampler2DArray u_normalArray;',
+  'uniform sampler2DArray u_ormArray;',
+  '',
+  '// Splatmap channel → array layer index. -1 = channel unused.',
+  'uniform int u_layerR;',
+  'uniform int u_layerG;',
+  'uniform int u_layerB;',
+  'uniform int u_layerA;',
+  '',
+  '// World-space UV scale for material tiling. e.g., 1/16 = repeats every',
+  '// 16 world units. Phase D.2 can promote to per-layer tiling array.',
+  'uniform float u_materialUVScale;',
   '',
   'uniform vec3 u_lightDir;',
   'uniform vec3 u_lightColor;',
   'uniform vec3 u_ambient;',
-  'uniform vec3 u_baseColor;',
+  'uniform vec3 u_fallbackColor;',
+  '',
+  'out vec4 fragColor;',
+  '',
+  'vec3 sampleAlbedo(int layer, vec2 uv) {',
+  '  return texture(u_albedoArray, vec3(uv, float(layer))).rgb;',
+  '}',
   '',
   'void main() {',
+  '  vec2 localUV = (v_worldXZ - u_patchOrigin) / u_patchSize;',
+  '  vec4 weights = texture(u_splatmap, localUV);',
+  '  float wsum = weights.r + weights.g + weights.b + weights.a;',
+  '  if (wsum > 0.001) weights /= wsum;',
+  '',
+  '  vec2 matUV = v_worldXZ * u_materialUVScale;',
+  '',
+  '  vec3 col = vec3(0.0);',
+  '  bool any = false;',
+  '  if (u_layerR >= 0 && weights.r > 0.001) { col += sampleAlbedo(u_layerR, matUV) * weights.r; any = true; }',
+  '  if (u_layerG >= 0 && weights.g > 0.001) { col += sampleAlbedo(u_layerG, matUV) * weights.g; any = true; }',
+  '  if (u_layerB >= 0 && weights.b > 0.001) { col += sampleAlbedo(u_layerB, matUV) * weights.b; any = true; }',
+  '  if (u_layerA >= 0 && weights.a > 0.001) { col += sampleAlbedo(u_layerA, matUV) * weights.a; any = true; }',
+  '  if (!any) col = u_fallbackColor;',
+  '',
+  '  // Lambert lighting (full PBR BRDF deferred to Phase D.2).',
   '  vec3 n = normalize(v_normal);',
   '  float ndotl = max(0.0, dot(n, -u_lightDir));',
-  '  vec3 col = u_baseColor * (u_ambient + u_lightColor * ndotl);',
+  '  vec3 lit = col * (u_ambient + u_lightColor * ndotl);',
+  '',
   '  // @inject:atmosphericFog',
-  '  gl_FragColor = vec4(col, 1.0);',
+  '',
+  '  fragColor = vec4(lit, 1.0);',
   '}'
 ].join('\n');

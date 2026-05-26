@@ -60,8 +60,59 @@ ALand.core.validateMap = function(mapJson){
     });
   }
 
-  if(!Array.isArray(mapJson.materials)) errors.push('map.materials must be an array');
-  if(!Array.isArray(mapJson.layers))    errors.push('map.layers must be an array');
+  //Materials: array of {name, albedo, normal, orm, [tiling], [heightBlend], [color]}.
+  //Names get cross-referenced from layer channelMaps below.
+  var materialNames = {};
+  if(!Array.isArray(mapJson.materials)){
+    errors.push('map.materials must be an array');
+  } else {
+    mapJson.materials.forEach(function(m, i){
+      if(typeof m !== 'object' || m === null){
+        errors.push('materials[' + i + '] must be an object');
+        return;
+      }
+      var label = 'materials[' + i + ']' + (typeof m.name === 'string' ? '("' + m.name + '")' : '');
+      if(typeof m.name !== 'string')   errors.push(label + '.name required (string)');
+      else                              materialNames[m.name] = i;
+      if(typeof m.albedo !== 'string') errors.push(label + '.albedo required (string)');
+      if(typeof m.normal !== 'string') errors.push(label + '.normal required (string)');
+      if(typeof m.orm    !== 'string') errors.push(label + '.orm required (string)');
+      if(m.tiling      !== undefined && typeof m.tiling      !== 'number') errors.push(label + '.tiling must be a number');
+      if(m.heightBlend !== undefined && typeof m.heightBlend !== 'number') errors.push(label + '.heightBlend must be a number');
+    });
+  }
+
+  //Layers: array of {source: sourceName, channelMap: {r,g,b,a: materialName}}.
+  //Cross-validates against sources + materials defined above.
+  if(!Array.isArray(mapJson.layers)){
+    errors.push('map.layers must be an array');
+  } else {
+    var sourceNames = (mapJson.sources && typeof mapJson.sources === 'object') ? Object.keys(mapJson.sources) : [];
+    mapJson.layers.forEach(function(l, i){
+      if(typeof l !== 'object' || l === null){
+        errors.push('layers[' + i + '] must be an object');
+        return;
+      }
+      if(typeof l.source !== 'string'){
+        errors.push('layers[' + i + '].source required (string)');
+      } else if(sourceNames.indexOf(l.source) === -1){
+        errors.push('layers[' + i + '].source "' + l.source + '" not in map.sources');
+      }
+      if(!l.channelMap || typeof l.channelMap !== 'object'){
+        errors.push('layers[' + i + '].channelMap required (object with r/g/b/a keys)');
+      } else {
+        ['r', 'g', 'b', 'a'].forEach(function(ch){
+          var name = l.channelMap[ch];
+          if(name === undefined) return; //optional per channel
+          if(typeof name !== 'string'){
+            errors.push('layers[' + i + '].channelMap.' + ch + ' must be a material name (string)');
+          } else if(!(name in materialNames)){
+            errors.push('layers[' + i + '].channelMap.' + ch + ' "' + name + '" not in map.materials');
+          }
+        });
+      }
+    });
+  }
 
   return {valid: errors.length === 0, errors: errors, warnings: warnings};
 };

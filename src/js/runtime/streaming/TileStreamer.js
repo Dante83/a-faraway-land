@@ -14,6 +14,10 @@ ALand.runtime.streaming.TileStreamer = function(opts){
   opts = opts || {};
   this.cache = opts.cache;
   this.maxConcurrent = opts.maxConcurrent || 4;
+  //Decoder fn(url) → Promise<{texture, width, height, data}>. Different
+  //sources use different decoders (heightmap PNG = single-channel; splatmap
+  //PNG = RGBA; future PNG16 / KTX2 = their own).
+  this.decoder = opts.decoder || ALand.runtime.streaming.decodeHeightmapPng;
   this.activeFetches = 0;
   this.queue = [];
   this.inFlight = new Set();
@@ -48,7 +52,7 @@ ALand.runtime.streaming.TileStreamer.prototype._fetch = function(item){
   var self = this;
   this.activeFetches++;
   this.inFlight.add(item.tileId);
-  ALand.runtime.streaming.decodeHeightmapPng(item.url).then(function(tile){
+  this.decoder(item.url).then(function(tile){
     tile.lod = item.lod;
     tile.x = item.x;
     tile.y = item.y;

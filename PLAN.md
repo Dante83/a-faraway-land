@@ -235,9 +235,9 @@ a-land is designed to live in a scene alongside other a-\* components (a-starry-
 | Phase | Scope |
 |---|---|
 | A | Hybrid scaffold: sibling-style `src/js/` + python concat build → `dist/`, standalone Vite editor, hello-world script-tag example. **Done.** |
-| B | `core`: map-file schema + validator, tile math, custom-mip utility, **`PaintCommand` + per-image `History` primitives**, **world-authority mutation API surface** |
-| C | `runtime` MVP: CDLOD grid, bucket-hashed streaming, single-layer flat shading (mutations routed through world-authority) |
-| D | `runtime` shading: splatmap + DataArrayTexture + height-blend |
+| B | `core`: map-file schema + validator, tile math, custom-mip utility, `PaintCommand` + per-image `History` primitives, world-authority mutation API surface, material-extensions registry. **Done.** |
+| C | `runtime` MVP: CDLOD patch geometry with 1-cell skirts, bucket-hashed streaming with bounds filter + failed-fetch negative cache, edge-aligned heightmap bake, single-layer Lambert shading with Sobel normals, TerrainDirector wiring world-authority + api surface. **Done.** (CDLOD vertex-shader morph + LOD cross-fade deferred to D — folds naturally into the shader work.) |
+| D | `runtime` shading: splatmap + DataArrayTexture + height-blend, custom-mip generator wired into bake pipeline, PBR materials, atmospheric-fog injection point. **Plus CDLOD vertex-shader morph + LOD cross-fade rolled in from C.2.** |
 | E | `editor` MVP: paint mode (history-backed) + import-stamp mode + bake |
 | F | Electron shell, packaging for Linux / Win / Mac, polish |
 

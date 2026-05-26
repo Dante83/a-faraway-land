@@ -1,0 +1,14 @@
+# a-land shader build manifest for create-shader.py.
+# Populated in Phase D when terrain shaders arrive (PBR + splatmap + triplanar).
+#
+# Example structure (from a-starry-sky):
+#
+# base_glsl_dir: ../glsl
+# base_js_dir: ../js/runtime/materials
+# shaders:
+#   - template: terrain/terrain-template.js
+#     material: terrain/terrain-material.js
+#     vertex: terrain/terrain.vert
+#     fragment: terrain/terrain.frag
+
+shaders: []

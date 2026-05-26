@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>a-land hello-world</title>
+    <style>html, body { margin: 0; height: 100%; }</style>
+
+    <!-- A-Frame (CDN; swap for a local copy if working offline). -->
+    <script src="https://aframe.io/releases/1.7.0/aframe.min.js"></script>
+
+    <!--
+      DEV MODE: load each src/js/ file directly. Just refresh the browser
+      after editing any source file — no rebuild needed.
+      PROD MODE: comment out the block below and uncomment the dist line.
+      Load order MUST match src/python/make-combined.py's js_fil_names.
+    -->
+    <!-- <script src="../../dist/a-land.v0.1.0.js"></script> -->
+
+    <script src="../../src/js/ALand.js"></script>
+
+    <script src="../../src/js/core/version.js"></script>
+    <script src="../../src/js/core/schema.js"></script>
+    <script src="../../src/js/core/tile-math.js"></script>
+    <script src="../../src/js/core/mip-generator.js"></script>
+    <script src="../../src/js/core/history.js"></script>
+    <script src="../../src/js/core/world-authority.js"></script>
+    <script src="../../src/js/core/material-extensions.js"></script>
+
+    <script src="../../src/js/runtime/shading/shaders.js"></script>
+    <script src="../../src/js/runtime/shading/TerrainMaterial.js"></script>
+    <script src="../../src/js/runtime/geometry/CDLODPatch.js"></script>
+    <script src="../../src/js/runtime/streaming/HeightmapDecoder.js"></script>
+    <script src="../../src/js/runtime/streaming/TileCache.js"></script>
+    <script src="../../src/js/runtime/streaming/TileStreamer.js"></script>
+    <script src="../../src/js/runtime/director/TerrainDirector.js"></script>
+    <script src="../../src/js/runtime/components/land-terrain.js"></script>
+    <script src="../../src/js/runtime/primitives/a-land-terrain.js"></script>
+  </head>
+  <body>
+    <a-scene background="color: #87ceeb">
+      <!--
+        a-land-terrain represents the world coordinate frame itself, not an
+        object placed at a position. The user's position IS the camera's
+        position; tile streaming is driven by the camera's world-space XZ.
+
+        Loads the test world baked by src/python/bake-test-world.py.
+        WASD to walk, mouse to look.
+      -->
+      <a-land-terrain src="../test-world/map.json"></a-land-terrain>
+      <a-camera position="256 80 256"
+                wasd-controls="acceleration: 200"
+                look-controls="reverseMouseDrag: true"></a-camera>
+    </a-scene>
+  </body>
+</html>

@@ -1,0 +1,23 @@
+{
+  "version": "0.1.0",
+  "bounds": {
+    "size": [
+      512,
+      512
+    ],
+    "verticalRange": [
+      0,
+      64
+    ]
+  },
+  "sources": {
+    "height": {
+      "type": "heightmap-png",
+      "url": "tiles/height/{lod}/{x}_{y}.png",
+      "tileSize": 256,
+      "maxLod": 1
+    }
+  },
+  "materials": [],
+  "layers": []
+}

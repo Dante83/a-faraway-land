@@ -1,0 +1,19 @@
+# Dependencies
+node_modules/
+
+# Build caches (Vite dev server, etc.) — NOT dist/, that ships.
+.vite/
+.vite-temp/
+
+# Python bytecode (from running src/python/* scripts)
+__pycache__/
+*.pyc
+*.pyo
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+*.log
+*.swp
+.idea/
+.vscode/

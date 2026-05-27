@@ -11,46 +11,77 @@ ALand.runtime = ALand.runtime || {};
 ALand.runtime.TerrainMaterial = function(opts){
   opts = opts || {};
 
-  this.uniforms = {
-    //Per-patch heightmap + bounds.
-    u_patchOrigin:        {value: new THREE.Vector2(0, 0)},
-    u_patchSize:          {value: 256},
-    u_heightmap:          {value: null},
-    u_heightmapTexelSize: {value: 1 / 256},
-    u_verticalOffset:     {value: 0},
-    u_verticalScale:      {value: 64},
-    u_skirtDepth:         {value: 20.0},
+  //Merge Three.js's standard fog uniforms (fogColor, fogDensity, fogNear,
+  //fogFar) with our terrain-specific uniforms so the fog_pars_fragment
+  //chunk finds them where it expects. Together with `fog: true` on the
+  //ShaderMaterial below, this is what makes scene.fog (set via
+  //<a-scene fog="…">) flow through to the terrain shader unchanged from
+  //how a MeshStandardMaterial would handle it.
+  this.uniforms = THREE.UniformsUtils.merge([
+    THREE.UniformsLib.fog,
+    {
+      //Per-patch heightmap + bounds.
+      u_patchOrigin:        {value: new THREE.Vector2(0, 0)},
+      u_patchSize:          {value: 256},
+      u_heightmap:          {value: null},
+      u_heightmapTexelSize: {value: 1 / 256},
+      u_verticalOffset:     {value: 0},
+      u_verticalScale:      {value: 64},
+      u_skirtDepth:         {value: 20.0},
 
-    //CDLOD morph (defaults: morph never triggers — very large distances).
-    u_morphStart:         {value: 1e9},
-    u_morphEnd:           {value: 1e9 + 1.0},
-    u_patchResolution:    {value: ALand.runtime.PATCH_RESOLUTION},
-    u_cameraPos:          {value: new THREE.Vector3()},
+      //CDLOD morph (defaults: morph never triggers — very large distances).
+      u_morphStart:         {value: 1e9},
+      u_morphEnd:           {value: 1e9 + 1.0},
+      u_patchResolution:    {value: ALand.runtime.PATCH_RESOLUTION},
+      u_cameraPos:          {value: new THREE.Vector3()},
 
-    //Splatmap + per-material DataArrayTextures (set by director once loaded).
-    u_splatmap:           {value: null},
-    u_albedoArray:        {value: null},
-    u_normalArray:        {value: null},
-    u_ormArray:           {value: null},
+      //Parent-LOD heightmap, used during the morph zone so height + lighting
+      //transition smoothly to what the parent patch will render. Director binds
+      //self as the parent fallback when no parent tile is cached, which makes
+      //the mix(thisHeight, parentHeight, morphT) collapse to a no-op.
+      u_parentHeightmap:    {value: null},
+      u_parentOrigin:       {value: new THREE.Vector2(0, 0)},
+      u_parentSize:         {value: 256},
 
-    //Splatmap channel → array layer index. -1 = unused channel.
-    u_layerR: {value: -1},
-    u_layerG: {value: -1},
-    u_layerB: {value: -1},
-    u_layerA: {value: -1},
+      //Splatmap + per-material DataArrayTextures (set by director once loaded).
+      u_splatmap:           {value: null},
+      u_albedoArray:        {value: null},
+      u_normalArray:        {value: null},
+      u_ormArray:           {value: null},
 
-    //World-space material UV scale. 1/16 = texture repeats every 16 units.
-    //Phase D.2 promotes to a per-layer array.
-    u_materialUVScale:    {value: 1.0 / 16.0},
+      //Splatmap channel → array layer index. -1 = unused channel.
+      u_layerR: {value: -1},
+      u_layerG: {value: -1},
+      u_layerB: {value: -1},
+      u_layerA: {value: -1},
 
-    //Lighting (full PBR BRDF deferred to D.2).
-    u_lightDir:           {value: new THREE.Vector3(0.3, -1.0, 0.2).normalize()},
-    u_lightColor:         {value: new THREE.Color(1.0, 0.97, 0.9)},
-    u_ambient:            {value: new THREE.Color(0.3, 0.32, 0.38)},
+      //Per-channel material UV scale, one slot per splatmap channel R/G/B/A.
+      //Each entry = 1.0 / tiling (i.e. world units per texture repeat). Director
+      //fills this in from MaterialLibrary.tiling once materials load; default
+      //(1/16) is the previous global value so unbound channels still look sane.
+      u_layerTiling:        {value: new THREE.Vector4(1/16, 1/16, 1/16, 1/16)},
 
-    //Used when no splatmap or no materials are bound yet (initial frames).
-    u_fallbackColor:      {value: new THREE.Color(0.45, 0.55, 0.4)}
-  };
+      //Per-material vertex displacement scale (world units at h=1.0).
+      //Director sets this per patch — non-zero on LOD 0 only, because
+      //higher LODs have vertex spacing too coarse for material-scale
+      //displacement to be visible. Default 0 = no displacement.
+      u_displacementScale:  {value: 0.0},
+
+      //Direct light + ambient sky. Fragment shader does PBR (GGX) on top
+      //of the ambient/AO contribution.
+      u_lightDir:           {value: new THREE.Vector3(0.3, -1.0, 0.2).normalize()},
+      u_lightColor:         {value: new THREE.Color(1.0, 0.97, 0.9)},
+      u_ambient:            {value: new THREE.Color(0.3, 0.32, 0.38)},
+
+      //Distance over which material normal detail fades to flat. Tuned for the
+      //test world; raise both with bigger material textures or larger worlds.
+      u_detailFadeStart:    {value: 80.0},
+      u_detailFadeEnd:      {value: 300.0},
+
+      //Used when no splatmap or no materials are bound yet (initial frames).
+      u_fallbackColor:      {value: new THREE.Color(0.45, 0.55, 0.4)}
+    }
+  ]);
 
   var vertexSrc = ALand.runtime.shaders.terrainVert;
   var fragmentSrc = ALand.runtime.shaders.terrainFrag;
@@ -65,6 +96,7 @@ ALand.runtime.TerrainMaterial = function(opts){
     vertexShader: vertexSrc,
     fragmentShader: fragmentSrc,
     side: THREE.FrontSide,
-    glslVersion: THREE.GLSL3   //needed for sampler2DArray + in/out keywords
+    glslVersion: THREE.GLSL3,  //needed for sampler2DArray + in/out keywords
+    fog: true                  //let Three.js auto-bind scene.fog → our uniforms
   });
 };

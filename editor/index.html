@@ -3,19 +3,75 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>a-land editor</title>
-    <style>
-      body { font-family: system-ui, sans-serif; margin: 2rem; color: #ddd; background: #111; }
-      h1 { font-weight: 500; }
-      code { background: #222; padding: 0 .3rem; border-radius: 3px; }
-    </style>
+    <title>a-land editor &mdash; Phase E.1</title>
+    <link rel="stylesheet" href="./src/styles.css" />
+
+    <!-- Dogfood the runtime: same script tags as examples/hello-world. Vite
+         serves /dist and /examples from the project root (see vite.config.js). -->
+    <script src="https://aframe.io/releases/1.7.0/aframe.min.js"></script>
+    <script src="https://unpkg.com/aframe-fps-counter-component/dist/aframe-fps-counter-component.min.js"></script>
+
+    <script src="/src/js/ALand.js"></script>
+    <script src="/src/js/core/version.js"></script>
+    <script src="/src/js/core/schema.js"></script>
+    <script src="/src/js/core/tile-math.js"></script>
+    <script src="/src/js/core/mip-generator.js"></script>
+    <script src="/src/js/core/history.js"></script>
+    <script src="/src/js/core/world-authority.js"></script>
+    <script src="/src/js/core/material-extensions.js"></script>
+    <script src="/src/js/runtime/shading/shaders.js"></script>
+    <script src="/src/js/runtime/shading/TerrainMaterial.js"></script>
+    <script src="/src/js/runtime/shading/MaterialLibrary.js"></script>
+    <script src="/src/js/runtime/geometry/CDLODPatch.js"></script>
+    <script src="/src/js/runtime/streaming/HeightmapDecoder.js"></script>
+    <script src="/src/js/runtime/streaming/SplatmapDecoder.js"></script>
+    <script src="/src/js/runtime/streaming/TileCache.js"></script>
+    <script src="/src/js/runtime/streaming/TileStreamer.js"></script>
+    <script src="/src/js/runtime/director/TerrainDirector.js"></script>
+    <script src="/src/js/runtime/components/land-terrain.js"></script>
+    <script src="/src/js/runtime/components/aland-fly-controls.js"></script>
+    <script src="/src/js/runtime/primitives/a-land-terrain.js"></script>
+
+    <script src="/src/js/runtime/diagnostics/aland-stats.js"></script>
   </head>
   <body>
-    <h1>a-land editor &mdash; Phase A scaffold</h1>
-    <p>
-      Paint UI ships in Phase E. For now this is a placeholder confirming Vite serves a standalone app.
-      Cross-package sharing with the runtime happens via the built <code>dist/a-land.v0.1.0.js</code> bundle.
-    </p>
-    <script type="module" src="./src/main.js"></script>
+    <header id="toolstrip">
+      <span class="title">a-land &middot; Phase E.1</span>
+      <button id="btn-mode" class="mode-camera">Mode: Camera</button>
+      <button id="btn-save" disabled>Save</button>
+      <span id="status">Ready</span>
+    </header>
+
+    <aside id="sidebar">
+      <h2>Brush</h2>
+      <label>Radius
+        <input type="range" id="brush-radius" min="2" max="80" step="1" value="20" />
+        <output id="brush-radius-out">20</output>
+      </label>
+      <label>Strength (byte units)
+        <input type="range" id="brush-strength" min="-60" max="60" step="1" value="20" />
+        <output id="brush-strength-out">+20</output>
+      </label>
+      <p class="hint">
+        <strong>Camera mode</strong>: WASD to walk, drag mouse to look.<br/>
+        <strong>Paint mode</strong>: click to raise, Shift-click to lower.<br/>
+        Toggle with the Mode button or press <kbd>P</kbd>.
+      </p>
+    </aside>
+
+    <main id="viewport">
+      <a-scene background="color: #87ceeb"
+               fog="type: exponential; color: #87ceeb; density: 0.003"
+               embedded>
+        <a-land-terrain src="/examples/test-world/map.json"></a-land-terrain>
+        <a-camera position="256 80 256"
+                  wasd-controls="acceleration: 200"
+                  aland-fly-controls="speed: 60"
+                  look-controls="reverseMouseDrag: true"></a-camera>
+        <a-entity fps-counter aland-stats></a-entity>
+      </a-scene>
+    </main>
+
+    <script type="module" src="/editor/src/main.js"></script>
   </body>
 </html>

@@ -5,7 +5,7 @@
 
 ALand.runtime = ALand.runtime || {};
 
-ALand.runtime.PATCH_RESOLUTION = 32;
+ALand.runtime.PATCH_RESOLUTION = 256;
 
 ALand.runtime._patchGeometryCache = null;
 
@@ -144,12 +144,34 @@ ALand.runtime.CDLODPatch.prototype.setTile = function(opts){
   u.u_splatmap.value = opts.splatmap || null;
   u.u_morphStart.value = (opts.morphStart !== undefined) ? opts.morphStart : 1e9;
   u.u_morphEnd.value   = (opts.morphEnd   !== undefined) ? opts.morphEnd   : 1e9 + 1.0;
+
+  //Parent-LOD heightmap binding. If the director found a cached parent tile,
+  //bind it + its world bounds; otherwise fall back to self so the in-shader
+  //mix becomes a no-op. Self-fallback also covers max-LOD patches (no parent
+  //exists at LOD+1) and the first frames before parent tiles stream in.
+  if(opts.parentHeightmap){
+    var parentWorldSize = opts.tileSize * (1 << (opts.lod + 1));
+    var parentX = opts.tileX >> 1;
+    var parentY = opts.tileY >> 1;
+    u.u_parentHeightmap.value = opts.parentHeightmap;
+    u.u_parentOrigin.value.set(parentX * parentWorldSize, parentY * parentWorldSize);
+    u.u_parentSize.value = parentWorldSize;
+  } else {
+    u.u_parentHeightmap.value = opts.heightmap;
+    u.u_parentOrigin.value.set(opts.tileX * worldSize, opts.tileY * worldSize);
+    u.u_parentSize.value = worldSize;
+  }
+
+  //Vertex displacement is LOD-0 only — coarser LODs have mesh too sparse
+  //to make material-scale displacement worthwhile, and the morph zone in
+  //the shader fades it to 0 by the time we'd swap to LOD 1 anyway.
+  u.u_displacementScale.value = (opts.displacementScale !== undefined) ? opts.displacementScale : 0.0;
 };
 
 //Per-director material assignment. Called once when the MaterialLibrary
 //finishes loading; thereafter on each LOD reassignment in case a new patch
 //is acquired from the pool.
-ALand.runtime.CDLODPatch.prototype.setMaterials = function(library, channelLayers){
+ALand.runtime.CDLODPatch.prototype.setMaterials = function(library, channelLayers, channelTiling){
   if(!library || !library.ready) return;
   var u = this.material.uniforms;
   u.u_albedoArray.value = library.albedoArray;
@@ -159,6 +181,11 @@ ALand.runtime.CDLODPatch.prototype.setMaterials = function(library, channelLayer
   u.u_layerG.value = (channelLayers && channelLayers.g !== undefined) ? channelLayers.g : -1;
   u.u_layerB.value = (channelLayers && channelLayers.b !== undefined) ? channelLayers.b : -1;
   u.u_layerA.value = (channelLayers && channelLayers.a !== undefined) ? channelLayers.a : -1;
+  if(channelTiling){
+    u.u_layerTiling.value.set(
+      channelTiling.r, channelTiling.g, channelTiling.b, channelTiling.a
+    );
+  }
 };
 
 ALand.runtime.CDLODPatch.prototype.setCameraPos = function(camPos){

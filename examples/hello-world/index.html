@@ -9,6 +9,11 @@
     <!-- A-Frame (CDN; swap for a local copy if working offline). -->
     <script src="https://aframe.io/releases/1.7.0/aframe.min.js"></script>
 
+    <!-- Diagnostics: same fps-counter a-water uses (FPS, frame time, draw
+         calls, triangles) + our small aland-stats companion for patch + tile
+         counts. Strip both scripts for production. -->
+    <script src="https://unpkg.com/aframe-fps-counter-component/dist/aframe-fps-counter-component.min.js"></script>
+
     <!--
       DEV MODE: load each src/js/ file directly. Just refresh the browser
       after editing any source file — no rebuild needed.
@@ -37,10 +42,14 @@
     <script src="../../src/js/runtime/streaming/TileStreamer.js"></script>
     <script src="../../src/js/runtime/director/TerrainDirector.js"></script>
     <script src="../../src/js/runtime/components/land-terrain.js"></script>
+    <script src="../../src/js/runtime/components/aland-fly-controls.js"></script>
     <script src="../../src/js/runtime/primitives/a-land-terrain.js"></script>
+
+    <script src="../../src/js/runtime/diagnostics/aland-stats.js"></script>
   </head>
   <body>
-    <a-scene background="color: #87ceeb">
+    <a-scene background="color: #87ceeb"
+             fog="type: exponential; color: #87ceeb; density: 0.003">
       <!--
         a-land-terrain represents the world coordinate frame itself, not an
         object placed at a position. The user's position IS the camera's
@@ -52,7 +61,9 @@
       <a-land-terrain src="../test-world/map.json"></a-land-terrain>
       <a-camera position="256 80 256"
                 wasd-controls="acceleration: 200"
+                aland-fly-controls="speed: 60"
                 look-controls="reverseMouseDrag: true"></a-camera>
+      <a-entity fps-counter aland-stats></a-entity>
     </a-scene>
   </body>
 </html>

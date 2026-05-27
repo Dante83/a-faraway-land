@@ -11,4 +11,10 @@
 #     vertex: terrain/terrain.vert
 #     fragment: terrain/terrain.frag
 
-shaders: []
+base_glsl_dir: ../glsl
+base_js_dir: ../js
+shaders:
+  - template: runtime/shading/shaders.template.js
+    material: runtime/shading/shaders.js
+    vertex: terrain/terrain.vert
+    fragment: terrain/terrain.frag

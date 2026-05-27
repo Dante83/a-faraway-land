@@ -17,3 +17,9 @@ Thumbs.db
 *.swp
 .idea/
 .vscode/
+
+# Local content with unclear licensing. PBR material sets the user dropped
+# into examples/ for testing — exclude until we replace with known-CC0
+# (PolyHaven / AmbientCG) bundled with the repo.
+examples/materials/
+examples/test-world/materials/

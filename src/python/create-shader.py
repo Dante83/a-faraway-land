@@ -14,15 +14,12 @@ def ConvertGLSLToStringArray(glsl_string):
             if lineNumber == 0:
                 js_stringified_code += [''] #Empty newline at start
 
-            #Allows us to use ' in comments without breaking the code
-            #Also allows the use of inline variable strings to program our shaders
-            #on the fly.
-            if bool(re.search('\$\{.*\}', loc)):
-                js_stringified_code += [(' ' * n_leading_spaces) + "`" + loc.lstrip(' ') + "`,"]
-            elif bool(re.search("'", loc)):
-                js_stringified_code += [(' ' * n_leading_spaces) + '"' + loc.lstrip(' ') + '",']
-            else:
-                js_stringified_code += [(' ' * n_leading_spaces) + "'" + loc.lstrip(' ') + "',"]
+            #Quote each line as a single-quoted JS string. Escape backslashes
+            #first (so we don't double-escape our own escapes), then apostrophes.
+            #The earlier "pick a quote style that's not in the content" trick
+            #broke on lines containing BOTH ' and " (e.g., `"out of surface" foo's bar`).
+            content = loc.lstrip(' ').replace('\\', '\\\\').replace("'", "\\'")
+            js_stringified_code += [(' ' * n_leading_spaces) + "'" + content + "',"]
         else:
             js_stringified_code += [loc]
     return '\r\n'.join(js_stringified_code)
@@ -121,10 +118,10 @@ def ParseShader(yaml_structure):
             material_code = template_string
             if vertex_file != False:
                 js_stringified_vertex_code = ConvertGLSLToStringArray(update_vertex_file_code_string)
-                material_code = re.sub('\s+\{vertex_glsl\}', js_stringified_vertex_code, material_code)
+                material_code = re.sub(r'\s+\{vertex_glsl\}', js_stringified_vertex_code, material_code)
             if fragment_file != False:
                 js_stringified_fragment_code = ConvertGLSLToStringArray(update_fragment_file_code_string)
-                material_code = re.sub('\s+\{fragment_glsl\}', js_stringified_fragment_code, material_code)
+                material_code = re.sub(r'\s+\{fragment_glsl\}', js_stringified_fragment_code, material_code)
             w.write(material_code)
             print("Shader JS File updated at: " + time.strftime('%H:%M %Y-%m-%d'))
             print("-"*15)

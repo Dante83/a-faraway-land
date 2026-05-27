@@ -112,11 +112,16 @@ ALand.runtime.MaterialLibrary._makeArrayTex = function(data, w, h, depth){
   var tex = new THREE.DataArrayTexture(data, w, h, depth);
   tex.format = THREE.RGBAFormat;
   tex.type = THREE.UnsignedByteType;
-  tex.minFilter = THREE.LinearFilter;
+  //Trilinear sampling between mip levels. Mipmaps cut shimmer at distance
+  //and let the GPU pick a sane LOD per fragment based on UV derivatives.
+  //Anisotropy keeps grazing-angle texels (cliff faces, distant ground)
+  //from blurring more than they need to.
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = 8;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.generateMipmaps = false; //Phase D MVP — add mipmaps later for distance views.
+  tex.generateMipmaps = true;
   tex.needsUpdate = true;
   return tex;
 };

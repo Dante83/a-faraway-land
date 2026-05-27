@@ -27,33 +27,33 @@
   "materials": [
     {
       "name": "grass",
-      "albedo": "materials/grass/albedo.png",
-      "normal": "materials/grass/normal.png",
-      "orm": "materials/grass/orm.png",
+      "albedo": "../materials/grassy-meadow1-bl/grassy-meadow1_albedo.png",
+      "normal": "../materials/grassy-meadow1-bl/grassy-meadow1_normal-ogl.png",
+      "orm":    "../materials/grassy-meadow1-bl/grass-meadow-orm.png",
       "tiling": 8.0,
       "heightBlend": 0.3
     },
     {
       "name": "dirt",
-      "albedo": "materials/dirt/albedo.png",
-      "normal": "materials/dirt/normal.png",
-      "orm": "materials/dirt/orm.png",
+      "albedo": "../materials/dirtwithrocks-bl/dirtwithrocks_Base_Color.png",
+      "normal": "../materials/dirtwithrocks-bl/dirtwithrocks_Normal-ogl.png",
+      "orm":    "../materials/dirtwithrocks-bl/dirt-with-rocks-orm.png",
       "tiling": 8.0,
       "heightBlend": 0.3
     },
     {
       "name": "rock",
-      "albedo": "materials/rock/albedo.png",
-      "normal": "materials/rock/normal.png",
-      "orm": "materials/rock/orm.png",
+      "albedo": "../materials/dark-rough-rock1-bl/dark_rough_rock1_albedo.png",
+      "normal": "../materials/dark-rough-rock1-bl/dark_rough_rock1_Normal-ogl.png",
+      "orm":    "../materials/dark-rough-rock1-bl/dark-rough-rock-orm.png",
       "tiling": 8.0,
       "heightBlend": 0.3
     },
     {
       "name": "sand",
-      "albedo": "materials/sand/albedo.png",
-      "normal": "materials/sand/normal.png",
-      "orm": "materials/sand/orm.png",
+      "albedo": "../materials/Beach/coastbeach02.png",
+      "normal": "../materials/Beach/coastbeach02_n.png",
+      "orm":    "../materials/Beach/coastbeach02-orm.png",
       "tiling": 8.0,
       "heightBlend": 0.3
     }

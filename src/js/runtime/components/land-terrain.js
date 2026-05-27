@@ -25,16 +25,19 @@ AFRAME.registerComponent('land-terrain', {
         mapUrl: self.data.src
       });
 
-      //Public api surface for sibling a-* components.
-      //All lookups are optional + null-safe; a-land works standalone if no
-      //siblings are present (and vice versa).
+      //Public api surface for sibling a-* components (and the editor, which is
+      //a sibling that happens to be the same project). All lookups are optional
+      //and null-safe; a-land works standalone if no siblings are present.
       self.api = {
         isReady: function(){ return self.director.isReady(); },
         getHeightAt: function(x, z){ return self.director.getHeightAt(x, z); },
         getNormalAt: function(x, z){ return {x: 0, y: 1, z: 0}; }, //Phase C.2: real Sobel sample
         getMaterialMaskAt: function(){ return null; }, //Phase D
         worldAuthority: self.director.worldAuthority,
-        materialExtensions: self.director.materialExtensions
+        materialExtensions: self.director.materialExtensions,
+        //Editor hook (Phase E). Returns the director so the editor can raycast,
+        //apply brushes, and pull modified tiles back out for save.
+        getDirector: function(){ return self.director; }
       };
 
       console.info('[a-land] land-terrain Phase C director initialized; src=' + self.data.src);

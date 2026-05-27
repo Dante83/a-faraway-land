@@ -1,0 +1,99 @@
+/* Editor chrome. Phase E.1: minimal three-pane layout. The eventual
+   ATI-style tiled mosaic (toolstrip + asset browser + tabs + node graph)
+   grows from here. */
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  font-family: system-ui, -apple-system, sans-serif;
+  color: #ddd;
+  background: #111;
+  overflow: hidden;
+}
+
+body {
+  display: grid;
+  grid-template-columns: 1fr 280px;
+  grid-template-rows: 44px 1fr;
+  grid-template-areas:
+    "toolstrip toolstrip"
+    "viewport sidebar";
+  height: 100vh;
+}
+
+#toolstrip {
+  grid-area: toolstrip;
+  background: #1d1d1d;
+  border-bottom: 1px solid #2a2a2a;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 16px;
+  font-size: 13px;
+}
+
+#toolstrip .title { font-weight: 500; opacity: 0.85; margin-right: 8px; }
+#toolstrip button {
+  background: #2a2a2a;
+  color: #ddd;
+  border: 1px solid #3a3a3a;
+  border-radius: 4px;
+  padding: 5px 12px;
+  font-size: 12px;
+  cursor: pointer;
+}
+#toolstrip button:hover:not(:disabled) { background: #353535; }
+#toolstrip button:disabled { opacity: 0.4; cursor: default; }
+#toolstrip button#btn-mode.mode-paint {
+  background: #6b9b6b;
+  border-color: #7fb87f;
+  color: #fff;
+}
+#status { margin-left: auto; opacity: 0.7; font-size: 12px; }
+#status.dirty { color: #f0c060; }
+
+#sidebar kbd {
+  display: inline-block;
+  padding: 1px 5px;
+  background: #2a2a2a;
+  border: 1px solid #3a3a3a;
+  border-radius: 3px;
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+}
+#viewport.paint-mode { cursor: crosshair; }
+
+#sidebar {
+  grid-area: sidebar;
+  background: #181818;
+  border-left: 1px solid #2a2a2a;
+  padding: 16px;
+  overflow-y: auto;
+  font-size: 13px;
+}
+#sidebar h2 {
+  font-size: 12px;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  opacity: 0.7;
+  margin: 0 0 12px;
+}
+#sidebar label {
+  display: block;
+  margin-bottom: 14px;
+  font-size: 12px;
+  opacity: 0.85;
+}
+#sidebar input[type=range] { width: 100%; margin-top: 4px; }
+#sidebar output { display: inline-block; margin-left: 8px; opacity: 0.7; }
+#sidebar .hint { font-size: 11px; line-height: 1.45; opacity: 0.55; margin-top: 20px; }
+
+#viewport {
+  grid-area: viewport;
+  position: relative;
+  overflow: hidden;
+}
+#viewport a-scene { width: 100%; height: 100%; }

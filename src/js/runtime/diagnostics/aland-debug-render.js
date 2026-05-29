@@ -1,0 +1,105 @@
+//Render-debug toggle for terrain patches. Press the bound key to flip
+//between normal shading and wireframe so we can see triangle density.
+//
+//Usage: <a-entity aland-debug-render> in the scene (after the runtime scripts
+//and after a-land-terrain). Default key: backtick (`).
+//
+//Wireframe runs through the patch material's own shader, so vertex
+//displacement is respected — the lines you see ARE where the rendered
+//triangles sit, not a flat-plane projection.
+
+(function(){
+  if(typeof AFRAME === 'undefined'){
+    console.warn('[a-land] aland-debug-render: AFRAME not loaded; skipping');
+    return;
+  }
+
+  AFRAME.registerComponent('aland-debug-render', {
+    schema: {
+      selector: {type: 'string', default: 'a-land-terrain'},
+      key:      {type: 'string', default: '`'}
+    },
+
+    init: function(){
+      this._mode = 0;
+      this._lastPatchCount = 0;
+
+      var chip = document.createElement('div');
+      chip.id = 'aland-debug-render-chip';
+      chip.style.cssText = [
+        'position: fixed',
+        'bottom: 10px',
+        'right: 10px',
+        'padding: 4px 8px',
+        'background: rgba(0, 0, 0, 0.6)',
+        'color: #cfe8ff',
+        'font: 11px ui-monospace, Menlo, Consolas, monospace',
+        'border-radius: 3px',
+        'pointer-events: none',
+        'z-index: 9999'
+      ].join(';');
+      this._chip = chip;
+      document.body.appendChild(chip);
+      this._updateChip();
+
+      this._onKey = this._onKey.bind(this);
+      window.addEventListener('keydown', this._onKey);
+    },
+
+    _onKey: function(ev){
+      var t = ev.target;
+      if(t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
+      if(ev.key !== this.data.key) return;
+      this._mode = (this._mode + 1) % 2;
+      this._applyMode();
+      this._updateChip();
+    },
+
+    _updateChip: function(){
+      var labels = ['off', 'wireframe'];
+      this._chip.textContent = 'debug-render: ' + labels[this._mode] + '  (' + this.data.key + ' to cycle)';
+    },
+
+    _getDirector: function(){
+      var land = document.querySelector(this.data.selector);
+      var comp = land && land.components && land.components['land-terrain'];
+      return comp && comp.api && comp.api.getDirector && comp.api.getDirector();
+    },
+
+    _applyMode: function(){
+      var director = this._getDirector();
+      if(!director || !director.patches) return;
+      var wire = this._mode === 1;
+      for(var i = 0; i < director.patches.length; i++){
+        director.patches[i].material.wireframe = wire;
+      }
+      //Also touch pooled (currently-hidden) patches so they don't snap back to
+      //their old state when the director reuses them.
+      if(director.patchPool){
+        for(var j = 0; j < director.patchPool.length; j++){
+          director.patchPool[j].material.wireframe = wire;
+        }
+      }
+    },
+
+    //Director acquires + releases patches continuously as the camera moves.
+    //Cheap to re-apply only when patch count changes.
+    tick: function(){
+      if(this._mode === 0) return;
+      var director = this._getDirector();
+      if(!director || !director.patches) return;
+      if(director.patches.length === this._lastPatchCount) return;
+      this._applyMode();
+      this._lastPatchCount = director.patches.length;
+    },
+
+    remove: function(){
+      window.removeEventListener('keydown', this._onKey);
+      if(this._chip && this._chip.parentNode){
+        this._chip.parentNode.removeChild(this._chip);
+      }
+      this._mode = 0;
+      this._applyMode();
+    }
+  });
+})();

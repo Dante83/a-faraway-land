@@ -46,10 +46,11 @@
     <script src="../../src/js/runtime/primitives/a-land-terrain.js"></script>
 
     <script src="../../src/js/runtime/diagnostics/aland-stats.js"></script>
+    <script src="../../src/js/runtime/diagnostics/aland-debug-render.js"></script>
   </head>
   <body>
     <a-scene background="color: #87ceeb"
-             fog="type: exponential; color: #87ceeb; density: 0.003">
+             fog="type: exponential; color: #87ceeb; density: 0.0005">
       <!--
         a-land-terrain represents the world coordinate frame itself, not an
         object placed at a position. The user's position IS the camera's
@@ -59,11 +60,11 @@
         WASD to walk, mouse to look.
       -->
       <a-land-terrain src="../test-world/map.json"></a-land-terrain>
-      <a-camera position="256 80 256"
+      <a-camera position="500 160 500"
                 wasd-controls="acceleration: 200"
-                aland-fly-controls="speed: 60"
+                aland-fly-controls="speed: 120"
                 look-controls="reverseMouseDrag: true"></a-camera>
-      <a-entity fps-counter aland-stats></a-entity>
+      <a-entity fps-counter aland-stats aland-debug-render></a-entity>
     </a-scene>
   </body>
 </html>

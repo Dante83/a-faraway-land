@@ -23,3 +23,8 @@ Thumbs.db
 # (PolyHaven / AmbientCG) bundled with the repo.
 examples/materials/
 examples/test-world/materials/
+
+# Baked test world tile pyramid — regenerable from src/python/bake-test-world.py
+# (~4MB at 4096m world / 5 LODs). map.json stays tracked so consumers know
+# what to bake.
+examples/test-world/tiles/

@@ -2,12 +2,12 @@
   "version": "0.1.0",
   "bounds": {
     "size": [
-      512,
-      512
+      4096,
+      4096
     ],
     "verticalRange": [
       0,
-      64
+      220
     ]
   },
   "sources": {
@@ -15,13 +15,13 @@
       "type": "heightmap-png",
       "url": "tiles/height/{lod}/{x}_{y}.png",
       "tileSize": 256,
-      "maxLod": 1
+      "maxLod": 4
     },
     "splat": {
       "type": "splatmap-rgba",
       "url": "tiles/splat/{lod}/{x}_{y}.png",
       "tileSize": 256,
-      "maxLod": 1
+      "maxLod": 4
     }
   },
   "materials": [
@@ -29,7 +29,7 @@
       "name": "grass",
       "albedo": "../materials/grassy-meadow1-bl/grassy-meadow1_albedo.png",
       "normal": "../materials/grassy-meadow1-bl/grassy-meadow1_normal-ogl.png",
-      "orm":    "../materials/grassy-meadow1-bl/grass-meadow-orm.png",
+      "orm": "../materials/grassy-meadow1-bl/grass-meadow-orm.png",
       "tiling": 8.0,
       "heightBlend": 0.3
     },
@@ -37,7 +37,7 @@
       "name": "dirt",
       "albedo": "../materials/dirtwithrocks-bl/dirtwithrocks_Base_Color.png",
       "normal": "../materials/dirtwithrocks-bl/dirtwithrocks_Normal-ogl.png",
-      "orm":    "../materials/dirtwithrocks-bl/dirt-with-rocks-orm.png",
+      "orm": "../materials/dirtwithrocks-bl/dirt-with-rocks-orm.png",
       "tiling": 8.0,
       "heightBlend": 0.3
     },
@@ -45,7 +45,7 @@
       "name": "rock",
       "albedo": "../materials/dark-rough-rock1-bl/dark_rough_rock1_albedo.png",
       "normal": "../materials/dark-rough-rock1-bl/dark_rough_rock1_Normal-ogl.png",
-      "orm":    "../materials/dark-rough-rock1-bl/dark-rough-rock-orm.png",
+      "orm": "../materials/dark-rough-rock1-bl/dark-rough-rock-orm.png",
       "tiling": 8.0,
       "heightBlend": 0.3
     },
@@ -53,7 +53,7 @@
       "name": "sand",
       "albedo": "../materials/Beach/coastbeach02.png",
       "normal": "../materials/Beach/coastbeach02_n.png",
-      "orm":    "../materials/Beach/coastbeach02-orm.png",
+      "orm": "../materials/Beach/coastbeach02-orm.png",
       "tiling": 8.0,
       "heightBlend": 0.3
     }

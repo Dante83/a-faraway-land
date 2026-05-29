@@ -50,10 +50,10 @@ ALand.runtime.director.TerrainDirector = function(opts){
   this._channelLayers = null;
   this._channelTiling = null;
 
-  //Distance bands for LOD selection. Index i = max distance for LOD i.
-  //PATCH_RESOLUTION is high enough now (128) that LOD 0 mesh stays useful
-  //out to the full near-zone, so we keep the original wide LOD 0 band.
-  this.lodBands = opts.lodBands || [200, 700];
+  //Distance bands for LOD selection. Index i = max distance for LOD i;
+  //anything beyond bands[N-1] falls into LOD N (= maxLod). Geometric ramp
+  //out to ~5km horizon with dense near-LODs for close-up detail.
+  this.lodBands = opts.lodBands || [150, 500, 1500, 3500];
 
   this.patches = [];
   this.patchPool = [];

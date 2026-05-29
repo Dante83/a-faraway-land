@@ -7,13 +7,16 @@
 import os, json, math
 from PIL import Image
 
-WORLD_SIZE = 512        # world units (XZ square)
+WORLD_SIZE = 4096       # world units (XZ square)
 TILE_SIZE = 256         # pixels per tile (= world units per LOD-0 tile)
-MAX_LOD = 1             # LODs 0..MAX_LOD
-VERTICAL_RANGE = 64     # max height in world units
+MAX_LOD = 4             # LODs 0..MAX_LOD; 4096 = 256 * 2^4
+VERTICAL_RANGE = 220    # max height in world units (deep enough to feel like a world, not a snowglobe)
 SEED = 1337
-NOISE_OCTAVES = 4
-NOISE_BASE_FREQ = 4.0 / WORLD_SIZE
+NOISE_OCTAVES = 6
+NOISE_BASE_FREQ = 2.0 / WORLD_SIZE   # 2 continental cycles across the world
+# Bias terrain toward lowlands so we get more beach/valley area.
+# n01 ** ELEVATION_GAMMA — gamma > 1 squashes mid, expands low.
+ELEVATION_GAMMA = 1.4
 
 MATERIAL_RESOLUTION = 64
 
@@ -61,8 +64,10 @@ def fractal_noise(x, y):
 
 
 def sample_height_byte(world_x, world_z):
-    n = fractal_noise(world_x, world_z)
-    return max(0, min(255, int((n * 0.5 + 0.5) * 255)))
+    n = fractal_noise(world_x, world_z)              # ~[-1, 1]
+    n01 = max(0.0, min(1.0, n * 0.5 + 0.5))           # [0, 1]
+    n01 = n01 ** ELEVATION_GAMMA                      # bias toward lowlands
+    return max(0, min(255, int(n01 * 255)))
 
 
 def smoothstep(edge0, edge1, x):
@@ -71,13 +76,14 @@ def smoothstep(edge0, edge1, x):
 
 
 def material_weights_for_height(h_norm):
-    """Splatmap weights (grass, dirt, rock, sand) summing to 1.0 for h in [0, 1]."""
-    grass = 1.0 - smoothstep(0.15, 0.35, h_norm)
-    rock  = smoothstep(0.55, 0.75, h_norm)
+    """Splatmap weights (grass, dirt, rock, sand) summing to 1.0 for h in [0, 1].
+    Broader sand zone so beaches actually surface in valleys at the new scale."""
+    grass = 1.0 - smoothstep(0.20, 0.45, h_norm)
+    rock  = smoothstep(0.55, 0.80, h_norm)
     dirt  = max(0.0, 1.0 - grass - rock)
     sand  = 0.0
-    if h_norm < 0.08:
-        sand_amount = (0.08 - h_norm) / 0.08 * 0.6
+    if h_norm < 0.18:
+        sand_amount = (0.18 - h_norm) / 0.18
         sand  = sand_amount
         grass = max(0.0, grass - sand)
     total = grass + dirt + rock + sand
@@ -151,25 +157,50 @@ def bake_material(spec):
 
 
 def main():
+    import time
     print('Baking test world into {0}'.format(OUT_DIR))
+    print('  size {0}x{0} world units, {1} LOD levels, vertical range [0, {2}]'.format(
+        WORLD_SIZE, MAX_LOD + 1, VERTICAL_RANGE
+    ))
     os.makedirs(OUT_DIR, exist_ok=True)
 
+    t0 = time.time()
     height_tiles = 0
     splat_tiles = 0
     for lod in range(MAX_LOD + 1):
         lod_world_size = TILE_SIZE * (1 << lod)
         ntiles_x = max(1, math.ceil(WORLD_SIZE / lod_world_size))
         ntiles_z = max(1, math.ceil(WORLD_SIZE / lod_world_size))
+        lod_t0 = time.time()
         for ty in range(ntiles_z):
             for tx in range(ntiles_x):
                 bake_height_tile(lod, tx, ty); height_tiles += 1
                 bake_splat_tile(lod, tx, ty);  splat_tiles += 1
-    print('  height tiles: {0}'.format(height_tiles))
-    print('  splat tiles:  {0}'.format(splat_tiles))
+        print('  LOD {0}: {1}x{1} tiles in {2:.1f}s'.format(
+            lod, ntiles_x, time.time() - lod_t0
+        ))
+    print('  totals: {0} height + {1} splat tiles in {2:.1f}s'.format(
+        height_tiles, splat_tiles, time.time() - t0
+    ))
 
     for spec in MATERIALS:
         d = bake_material(spec)
-        print('  material: {0} -> {1}'.format(spec['name'], os.path.relpath(d, OUT_DIR)))
+        print('  procedural material: {0} -> {1}'.format(spec['name'], os.path.relpath(d, OUT_DIR)))
+
+    # Preserve any hand-edited materials + layers in an existing map.json.
+    # This lets the bake be re-run idempotently without losing the user's
+    # links to real PBR sets (which live outside the bake's control).
+    map_path = os.path.join(OUT_DIR, 'map.json')
+    existing_materials = None
+    existing_layers = None
+    if os.path.exists(map_path):
+        try:
+            with open(map_path) as f:
+                existing = json.load(f)
+            existing_materials = existing.get('materials')
+            existing_layers = existing.get('layers')
+        except Exception as e:
+            print('  warning: could not parse existing map.json ({0}); will overwrite'.format(e))
 
     map_json = {
         'version': '0.1.0',
@@ -188,7 +219,7 @@ def main():
                 'maxLod': MAX_LOD
             }
         },
-        'materials': [
+        'materials': existing_materials if existing_materials else [
             {
                 'name': m['name'],
                 'albedo': 'materials/{0}/albedo.png'.format(m['name']),
@@ -198,18 +229,17 @@ def main():
                 'heightBlend': m['heightBlend']
             } for m in MATERIALS
         ],
-        'layers': [
+        'layers': existing_layers if existing_layers else [
             {
                 'source': 'splat',
                 'channelMap': {'r': 'grass', 'g': 'dirt', 'b': 'rock', 'a': 'sand'}
             }
         ]
     }
-    map_path = os.path.join(OUT_DIR, 'map.json')
     with open(map_path, 'w') as f:
         json.dump(map_json, f, indent=2)
-    print('\nWrote map.json ({0} height + {1} splat tiles, {2} materials)'.format(
-        height_tiles, splat_tiles, len(MATERIALS)
+    print('\nWrote map.json (bounds + sources updated; materials/layers {0})'.format(
+        'preserved from previous map.json' if existing_materials else 'written from scratch'
     ))
 
 

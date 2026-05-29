@@ -182,6 +182,29 @@ ALand.runtime.director.TerrainDirector.prototype._releasePatch = function(patch)
   this.patchPool.push(patch);
 };
 
+//Recursive CDLOD node selection. Visits a quadtree node; either marks it
+//"needed" at its current LOD, or subdivides into its 4 children and recurses.
+//Skips nodes whose footprint lies entirely outside the world bounds.
+ALand.runtime.director.TerrainDirector.prototype._collectNeededTiles = function(
+  neededTiles, lod, tx, ty, camX, camZ, tileSize, worldBounds, bands
+){
+  var tileMath = ALand.core.tileMath;
+  var b = tileMath.tileBounds(tx, ty, lod, tileSize);
+  if(b.maxX <= 0 || b.maxZ <= 0 || b.minX >= worldBounds[0] || b.minZ >= worldBounds[1]) return;
+  var d = tileMath.tileDistance(camX, camZ, tx, ty, lod, tileSize);
+  var desiredLod = tileMath.lodForDistance(d, bands);
+  if(lod === 0 || desiredLod >= lod){
+    var id = tileMath.tileId(lod, tx, ty);
+    neededTiles[id] = {lod: lod, x: tx, y: ty, distance: d};
+    return;
+  }
+  var cx = tx * 2, cy = ty * 2;
+  this._collectNeededTiles(neededTiles, lod - 1, cx,     cy,     camX, camZ, tileSize, worldBounds, bands);
+  this._collectNeededTiles(neededTiles, lod - 1, cx + 1, cy,     camX, camZ, tileSize, worldBounds, bands);
+  this._collectNeededTiles(neededTiles, lod - 1, cx,     cy + 1, camX, camZ, tileSize, worldBounds, bands);
+  this._collectNeededTiles(neededTiles, lod - 1, cx + 1, cy + 1, camX, camZ, tileSize, worldBounds, bands);
+};
+
 ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta){
   if(!this._ready) return;
 
@@ -205,22 +228,19 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
   var bands = this.lodBands;
   var worldBounds = this.mapJson.bounds.size;
 
+  //Quadtree LOD selection. Start at the maxLod "root" tile(s) covering the
+  //world and recurse down: if the camera is far enough that this node's LOD
+  //is acceptable (desiredLod >= node.lod), render it; otherwise split into
+  //4 children at lod-1 and recurse. This guarantees exactly one LOD per world
+  //region (no boundary holes) and naturally subdivides the camera-containing
+  //subtree all the way to LOD 0 (no "tile contains camera → unrenderable").
   var neededTiles = {};
-  for(var lod = 0; lod <= maxLod; lod++){
-    var camTile = tileMath.worldToTile(camX, camZ, lod, tileSize);
-    var ringRadius = lod === maxLod ? 4 : 2;
-    for(var dy = -ringRadius; dy <= ringRadius; dy++){
-      for(var dx = -ringRadius; dx <= ringRadius; dx++){
-        var tx = camTile.x + dx;
-        var ty = camTile.y + dy;
-        var b = tileMath.tileBounds(tx, ty, lod, tileSize);
-        if(b.maxX <= 0 || b.maxZ <= 0 || b.minX >= worldBounds[0] || b.minZ >= worldBounds[1]) continue;
-        var d = tileMath.tileDistance(camX, camZ, tx, ty, lod, tileSize);
-        var desiredLod = tileMath.lodForDistance(d, bands);
-        if(desiredLod !== lod) continue;
-        var id = tileMath.tileId(lod, tx, ty);
-        neededTiles[id] = {lod: lod, x: tx, y: ty, distance: d};
-      }
+  var rootLodWorldSize = tileSize * (1 << maxLod);
+  var rootCountX = Math.max(1, Math.ceil(worldBounds[0] / rootLodWorldSize));
+  var rootCountZ = Math.max(1, Math.ceil(worldBounds[1] / rootLodWorldSize));
+  for(var ry = 0; ry < rootCountZ; ry++){
+    for(var rx = 0; rx < rootCountX; rx++){
+      this._collectNeededTiles(neededTiles, maxLod, rx, ry, camX, camZ, tileSize, worldBounds, bands);
     }
   }
 

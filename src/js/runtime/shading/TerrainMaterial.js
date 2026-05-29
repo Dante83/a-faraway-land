@@ -11,14 +11,17 @@ ALand.runtime = ALand.runtime || {};
 ALand.runtime.TerrainMaterial = function(opts){
   opts = opts || {};
 
-  //Merge Three.js's standard fog uniforms (fogColor, fogDensity, fogNear,
-  //fogFar) with our terrain-specific uniforms so the fog_pars_fragment
-  //chunk finds them where it expects. Together with `fog: true` on the
-  //ShaderMaterial below, this is what makes scene.fog (set via
-  //<a-scene fog="…">) flow through to the terrain shader unchanged from
-  //how a MeshStandardMaterial would handle it.
+  //Merge Three.js's standard fog AND lights uniforms with our terrain-
+  //specific ones. The lights merge (combined with `lights: true` on the
+  //ShaderMaterial below) is what makes scene.add(directionalLight) flow
+  //through to directionalLights[] / ambientLightColor / hemisphereLights[]
+  //in the fragment shader, plus the shadow map + shadow matrix uniforms.
+  //Terrain is library-agnostic: whether the sun comes from a-starry-sky,
+  //aframe-sun-sky, a manual <a-light>, or torch point lights, the shader
+  //sees them all here without per-source bridge code.
   this.uniforms = THREE.UniformsUtils.merge([
     THREE.UniformsLib.fog,
+    THREE.UniformsLib.lights,
     {
       //Per-patch heightmap + bounds.
       u_patchOrigin:        {value: new THREE.Vector2(0, 0)},
@@ -68,12 +71,6 @@ ALand.runtime.TerrainMaterial = function(opts){
       //displacement to be visible. Default 0 = no displacement.
       u_displacementScale:  {value: 0.0},
 
-      //Direct light + ambient sky. Fragment shader does PBR (GGX) on top
-      //of the ambient/AO contribution.
-      u_lightDir:           {value: new THREE.Vector3(0.3, -1.0, 0.2).normalize()},
-      u_lightColor:         {value: new THREE.Color(1.0, 0.97, 0.9)},
-      u_ambient:            {value: new THREE.Color(0.3, 0.32, 0.38)},
-
       //Distance over which material normal detail fades to flat. Tuned for the
       //test world; raise both with bigger material textures or larger worlds.
       u_detailFadeStart:    {value: 80.0},
@@ -108,6 +105,7 @@ ALand.runtime.TerrainMaterial = function(opts){
     fragmentShader: fragmentSrc,
     side: THREE.FrontSide,
     glslVersion: THREE.GLSL3,  //needed for sampler2DArray + in/out keywords
-    fog: true                  //let Three.js auto-bind scene.fog → our uniforms
+    fog: true,                 //let Three.js auto-bind scene.fog → our uniforms
+    lights: true               //and scene lights → directionalLights[] etc.
   });
 };

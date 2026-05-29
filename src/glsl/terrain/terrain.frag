@@ -46,9 +46,6 @@ uniform int u_layerA;
 // field) as `1.0 / tiling` → "world units per texture repeat".
 uniform vec4 u_layerTiling;
 
-uniform vec3 u_lightDir;
-uniform vec3 u_lightColor;
-uniform vec3 u_ambient;
 uniform vec3 u_fallbackColor;
 
 // Camera position is already in vertex; binding again in frag so we can
@@ -63,18 +60,21 @@ uniform float u_detailFadeEnd;
 
 out vec4 fragColor;
 
-// Three.js fog uniforms + USE_FOG / FOG_EXP2 defines arrive automatically
-// when `material.fog = true` and a scene.fog is set; this chunk only
-// declares uniforms + varying, no gl_FragColor refs, so it's safe to
-// include in GLSL3. The matching `fog_fragment` chunk DOES touch
-// gl_FragColor (illegal under GLSL3 — `gl_` is a reserved prefix), so we
-// inline the fog math at the bottom of main() against our `fragColor`
-// output instead.
+// Three.js fog + lights + shadow uniforms arrive via the merged
+// UniformsLib chunks and the material's fog/lights flags. The _pars_
+// chunks below declare uniforms + structs + helpers; the corresponding
+// non-pars chunks have gl_FragColor refs (illegal under GLSL3 — `gl_` is
+// reserved), so we inline the equivalent math at the bottom of main()
+// against our `fragColor` output instead.
 //
 // Colorspace conversion is auto-prepended by Three.js for ShaderMaterial
 // in GLSL3, so we don't include it. Tonemapping is opt-in per material;
 // skipping for now — revisit when we want HDR-style output.
+#include <common>
+#include <packing>
 #include <fog_pars_fragment>
+#include <lights_pars_begin>
+#include <shadowmap_pars_fragment>
 
 // Triplanar projection: sample the same world-space material from three
 // cardinal-axis-aligned UV projections (YZ for X-facing surfaces, XZ for
@@ -451,18 +451,82 @@ void main() {
   float fadeT = smoothstep(u_detailFadeStart, u_detailFadeEnd, distFromCam);
   vec3 N = normalize(mix(normalize(worldN), macroN, fadeT));
 
-  // PBR shading. AO modulates ambient; GGX BRDF for the direct light
-  // term. Roughness floor avoids the singularity at perfect smoothness
-  // (which also gives chalky-shiny artifacts on materials whose ORM is
-  // a placeholder).
+  // PBR shading. AO modulates ambient; GGX BRDF for each scene light's
+  // direct contribution. Roughness floor avoids the singularity at perfect
+  // smoothness (which also gives chalky-shiny artifacts on materials whose
+  // ORM is a placeholder).
   float ao        = orm.r;
   float roughness = max(orm.g, 0.05);
   float metalness = orm.b;
 
   vec3 V = normalize(u_cameraPos - v_worldPos);
-  vec3 L = -u_lightDir;
-  vec3 lit = u_ambient * ao * albedo +
-            ggxBRDF(N, V, L, albedo, roughness, metalness) * u_lightColor;
+
+  // Three.js puts light directions in VIEW space (transformDirection by
+  // viewMatrix in WebGLLights.uploadLight). Our shading is in WORLD space
+  // (v_worldPos, world-space N from triplanar), so we rotate each light's
+  // direction back: world = (viewMatrix^T) * view. viewMatrix is pure
+  // rotation+translation, so the transpose of its 3×3 rotation IS the
+  // inverse for direction vectors. One mat3 build per fragment, reused
+  // across every light loop.
+  mat3 invViewRot = transpose(mat3(viewMatrix));
+
+  vec3 lit = ambientLightColor * ao * albedo;
+
+  // Three.js's unroll preprocessor:
+  //   (a) requires the loop variable named literally `i`,
+  //   (b) substitutes NUM_DIR_LIGHTS → a digit before unrolling, so the
+  //       loop is always fully unrolled,
+  //   (c) only rewrites `[i]` and `UNROLLED_LOOP_INDEX` per iteration; bare
+  //       `i` outside an index is left as an undefined identifier, so we
+  //       use `#if UNROLLED_LOOP_INDEX < N` for any per-iteration logic
+  //       instead of `if (i < N)`,
+  //   (d) emits the loop body N times in the SAME block scope (no inner
+  //       braces wrapping each iteration), so locals declared inside the
+  //       loop collide across iterations. The cure that Three.js's own
+  //       lighting code uses: declare locals OUTSIDE the loop and reassign
+  //       inside.
+  #if NUM_DIR_LIGHTS > 0
+    DirectionalLight dl;
+    vec3 dirL;
+    float dirShadow;
+    #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
+      DirectionalLightShadow ds;
+    #endif
+    #pragma unroll_loop_start
+    for (int i = 0; i < NUM_DIR_LIGHTS; i++) {
+      dl = directionalLights[i];
+      // dl.direction is "light heading direction"; the BRDF wants the
+      // direction TOWARDS the light source from the surface, so negate.
+      dirL = -invViewRot * dl.direction;
+      dirShadow = 1.0;
+      #if defined(USE_SHADOWMAP) && UNROLLED_LOOP_INDEX < NUM_DIR_LIGHT_SHADOWS
+        ds = directionalLightShadows[i];
+        dirShadow = getShadow(directionalShadowMap[i], ds.shadowMapSize, ds.shadowBias, ds.shadowRadius, vDirectionalShadowCoord[i]);
+      #endif
+      lit += ggxBRDF(N, V, dirL, albedo, roughness, metalness) * dl.color * dirShadow;
+    }
+    #pragma unroll_loop_end
+  #endif
+
+  // Hemisphere lights: sky/ground colour blend driven by surface-normal
+  // alignment with the hemisphere axis. a-starry-sky adds three of these
+  // (its SH ambient probe), so we have to honour them or the scene goes
+  // black at night. Same declare-outside-reassign-inside pattern.
+  #if NUM_HEMI_LIGHTS > 0
+    HemisphereLight hl;
+    vec3 hemiDir;
+    float hemiBlend;
+    vec3 hemiContrib;
+    #pragma unroll_loop_start
+    for (int i = 0; i < NUM_HEMI_LIGHTS; i++) {
+      hl = hemisphereLights[i];
+      hemiDir = invViewRot * hl.direction;
+      hemiBlend = 0.5 * dot(N, hemiDir) + 0.5;
+      hemiContrib = mix(hl.groundColor, hl.skyColor, hemiBlend);
+      lit += hemiContrib * ao * albedo;
+    }
+    #pragma unroll_loop_end
+  #endif
 
   fragColor = vec4(lit, 1.0);
 

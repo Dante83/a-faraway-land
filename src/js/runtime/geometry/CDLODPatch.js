@@ -120,6 +120,10 @@ ALand.runtime.CDLODPatch = function(materialFactory){
   this.material = materialFactory();
   this.mesh = new THREE.Mesh(this.geometry, this.material);
   this.mesh.frustumCulled = false;
+  //Receive shadows from scene lights (sun, etc.). Cast is left off — a depth
+  //pass over thousands of terrain patches is expensive and contact shadows
+  //within the surface are handled by AO + normal-map self-shadowing instead.
+  this.mesh.receiveShadow = true;
   this.lod = -1;
   this.tileX = 0;
   this.tileY = 0;

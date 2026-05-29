@@ -43,7 +43,14 @@ out vec3 v_worldPos;
 out vec2 v_worldXZ;
 out float v_morphT;
 
+#include <common>
 #include <fog_pars_vertex>
+// shadowmap_pars_vertex declares vDirectionalShadowCoord[] etc. so the
+// fragment shader can sample shadow maps. shadowmap_vertex (in main) fills
+// them in from worldPosition × directionalShadowMatrix[i] per directional
+// shadow-casting light. Three.js sizes the arrays via NUM_DIR_LIGHT_SHADOWS
+// + friends, defined automatically when lights: true is set on the material.
+#include <shadowmap_pars_vertex>
 
 void main() {
   vec2 localXZ = position.xz;
@@ -97,11 +104,18 @@ void main() {
   v_worldXZ = worldXZ;
   v_morphT = morphT;
 
-  // Three.js fog_vertex chunk wants a vec4 named mvPosition in scope to
-  // compute the per-vertex fog depth. Declare it once and reuse for both
-  // the chunk and gl_Position.
-  vec4 mvPosition = modelViewMatrix * vec4(v_worldPos, 1.0);
+  // Three.js stock fog_vertex wants `mvPosition`; shadowmap_vertex wants
+  // `worldPosition`; a-starry-sky's fog_vertex override wants `transformed`
+  // (the local-space post-skinning position it then multiplies by modelMatrix
+  // to get world). Our terrain mesh sits at identity modelMatrix and we've
+  // already done the patch→world math, so `transformed` and `worldPosition`
+  // both collapse to v_worldPos. Provide all three so any combination of
+  // chunk overrides finds what it expects.
+  vec3 transformed = v_worldPos;
+  vec4 worldPosition = vec4(v_worldPos, 1.0);
+  vec4 mvPosition = modelViewMatrix * worldPosition;
   gl_Position = projectionMatrix * mvPosition;
 
   #include <fog_vertex>
+  #include <shadowmap_vertex>
 }

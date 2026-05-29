@@ -48,6 +48,7 @@ ALand.runtime.TerrainMaterial = function(opts){
       u_albedoArray:        {value: null},
       u_normalArray:        {value: null},
       u_ormArray:           {value: null},
+      u_heightArray:        {value: null},
 
       //Splatmap channel → array layer index. -1 = unused channel.
       u_layerR: {value: -1},
@@ -77,6 +78,16 @@ ALand.runtime.TerrainMaterial = function(opts){
       //test world; raise both with bigger material textures or larger worlds.
       u_detailFadeStart:    {value: 80.0},
       u_detailFadeEnd:      {value: 300.0},
+
+      //Parallax-occlusion mapping. u_pomDepth is the world-space depth of the
+      //fake heightfield — how far below the surface the deepest "valley" of
+      //the material height map appears to sit. ~5cm gives visible sticks/pebbles
+      //without obvious 3D-letterboxing at grazing angles. Faded out by
+      //distance because POM costs ~6 height taps/fragment and isn't visible
+      //past mid-range anyway.
+      u_pomDepth:           {value: 0.05},
+      u_pomFadeStart:       {value: 30.0},
+      u_pomFadeEnd:         {value: 100.0},
 
       //Used when no splatmap or no materials are bound yet (initial frames).
       u_fallbackColor:      {value: new THREE.Color(0.45, 0.55, 0.4)}

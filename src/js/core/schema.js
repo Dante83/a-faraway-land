@@ -60,7 +60,9 @@ ALand.core.validateMap = function(mapJson){
     });
   }
 
-  //Materials: array of {name, albedo, normal, orm, [tiling], [heightBlend], [color]}.
+  //Materials: array of {name, albedo, normal, orm, [height], [tiling], [heightBlend], [color]}.
+  //`height` is the optional material-scale heightmap for parallax-occlusion
+  //mapping. Missing → MaterialLibrary substitutes a flat 128 layer (no POM).
   //Names get cross-referenced from layer channelMaps below.
   var materialNames = {};
   if(!Array.isArray(mapJson.materials)){
@@ -77,6 +79,7 @@ ALand.core.validateMap = function(mapJson){
       if(typeof m.albedo !== 'string') errors.push(label + '.albedo required (string)');
       if(typeof m.normal !== 'string') errors.push(label + '.normal required (string)');
       if(typeof m.orm    !== 'string') errors.push(label + '.orm required (string)');
+      if(m.height      !== undefined && typeof m.height      !== 'string') errors.push(label + '.height must be a string path');
       if(m.tiling      !== undefined && typeof m.tiling      !== 'number') errors.push(label + '.tiling must be a number');
       if(m.heightBlend !== undefined && typeof m.heightBlend !== 'number') errors.push(label + '.heightBlend must be a number');
     });

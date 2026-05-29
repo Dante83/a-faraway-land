@@ -177,6 +177,7 @@ ALand.runtime.CDLODPatch.prototype.setMaterials = function(library, channelLayer
   u.u_albedoArray.value = library.albedoArray;
   u.u_normalArray.value = library.normalArray;
   u.u_ormArray.value    = library.ormArray;
+  u.u_heightArray.value = library.heightArray;
   u.u_layerR.value = (channelLayers && channelLayers.r !== undefined) ? channelLayers.r : -1;
   u.u_layerG.value = (channelLayers && channelLayers.g !== undefined) ? channelLayers.g : -1;
   u.u_layerB.value = (channelLayers && channelLayers.b !== undefined) ? channelLayers.b : -1;

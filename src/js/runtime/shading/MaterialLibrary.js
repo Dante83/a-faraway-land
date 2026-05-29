@@ -21,6 +21,11 @@ ALand.runtime.MaterialLibrary = function(materials, baseUrl){
   this.albedoArray = null;
   this.normalArray = null;
   this.ormArray = null;
+  //Optional 4th map. Materials with no "height" entry get a flat 128 layer
+  //in this array, which the POM path interprets as "no displacement". Means
+  //a half-set material library doesn't break the shader; height is purely
+  //additive on top of albedo/normal/ORM.
+  this.heightArray = null;
 
   //Per-material parameters as Float32Arrays — passed as uniform arrays to the shader.
   this.tiling      = new Float32Array(this.materials.length);
@@ -53,13 +58,25 @@ ALand.runtime.MaterialLibrary.prototype.load = function(){
     return Promise.resolve();
   }
 
-  //Load all PBR maps in parallel.
+  //Load all PBR maps in parallel. Height is optional per material; an
+  //unset/missing entry resolves to null and gets a flat 128 fill below.
   var sets = this.materials.map(function(m){
-    return Promise.all([
+    var loaders = [
       self._loadImage(self.baseUrl + m.albedo),
       self._loadImage(self.baseUrl + m.normal),
       self._loadImage(self.baseUrl + m.orm)
-    ]).then(function(imgs){ return {albedo: imgs[0], normal: imgs[1], orm: imgs[2]}; });
+    ];
+    if(m.height){
+      loaders.push(self._loadImage(self.baseUrl + m.height)['catch'](function(err){
+        console.warn('[a-land] MaterialLibrary: height load failed for ' + m.name + ', using flat (' + err.message + ')');
+        return null;
+      }));
+    } else {
+      loaders.push(Promise.resolve(null));
+    }
+    return Promise.all(loaders).then(function(imgs){
+      return {albedo: imgs[0], normal: imgs[1], orm: imgs[2], height: imgs[3]};
+    });
   });
 
   return Promise.all(sets).then(function(imageSets){
@@ -71,7 +88,8 @@ ALand.runtime.MaterialLibrary.prototype.load = function(){
       var s = imageSets[i];
       if(s.albedo.width !== w || s.albedo.height !== h ||
          s.normal.width !== w || s.normal.height !== h ||
-         s.orm.width    !== w || s.orm.height    !== h){
+         s.orm.width    !== w || s.orm.height    !== h ||
+         (s.height && (s.height.width !== w || s.height.height !== h))){
         throw new Error('a-land MaterialLibrary: all material textures must share resolution; ' +
           self.materials[i].name + ' differs from material 0 (' + w + 'x' + h + ')');
       }
@@ -81,6 +99,7 @@ ALand.runtime.MaterialLibrary.prototype.load = function(){
     var albedoData = new Uint8Array(bytesPerLayer * n);
     var normalData = new Uint8Array(bytesPerLayer * n);
     var ormData    = new Uint8Array(bytesPerLayer * n);
+    var heightData = new Uint8Array(bytesPerLayer * n);
 
     var canvas = document.createElement('canvas');
     canvas.width = w;
@@ -93,18 +112,36 @@ ALand.runtime.MaterialLibrary.prototype.load = function(){
       return ctx.getImageData(0, 0, w, h).data;
     };
 
+    //Mid-grey fill for materials without a height map. 128 = "neutral surface"
+    //in the POM convention (1.0 = at the surface, 0.0 = deepest valley); 0.5
+    //means the parallax offset always lands at a constant depth → no visible
+    //sticks/rocks, just a uniform shift you won't notice.
+    var flatHeight = new Uint8Array(bytesPerLayer);
+    for(var f = 0; f < bytesPerLayer; f += 4){
+      flatHeight[f] = 128; flatHeight[f+1] = 128; flatHeight[f+2] = 128; flatHeight[f+3] = 255;
+    }
+
+    var heightsUsed = 0;
     for(var k = 0; k < imageSets.length; k++){
       albedoData.set(extract(imageSets[k].albedo), k * bytesPerLayer);
       normalData.set(extract(imageSets[k].normal), k * bytesPerLayer);
       ormData.set(   extract(imageSets[k].orm),    k * bytesPerLayer);
+      if(imageSets[k].height){
+        heightData.set(extract(imageSets[k].height), k * bytesPerLayer);
+        heightsUsed++;
+      } else {
+        heightData.set(flatHeight, k * bytesPerLayer);
+      }
     }
 
     self.albedoArray = ALand.runtime.MaterialLibrary._makeArrayTex(albedoData, w, h, n);
     self.normalArray = ALand.runtime.MaterialLibrary._makeArrayTex(normalData, w, h, n);
     self.ormArray    = ALand.runtime.MaterialLibrary._makeArrayTex(ormData,    w, h, n);
+    self.heightArray = ALand.runtime.MaterialLibrary._makeArrayTex(heightData, w, h, n);
 
     self.ready = true;
-    console.info('[a-land] MaterialLibrary loaded ' + n + ' materials (' + w + 'x' + h + ' each)');
+    console.info('[a-land] MaterialLibrary loaded ' + n + ' materials (' + w + 'x' + h + ' each)' +
+                 ', heights: ' + heightsUsed + '/' + n);
   });
 };
 

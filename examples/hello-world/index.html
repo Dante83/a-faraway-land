@@ -14,6 +14,13 @@
          counts. Strip both scripts for production. -->
     <script src="https://unpkg.com/aframe-fps-counter-component/dist/aframe-fps-counter-component.min.js"></script>
 
+    <!-- A-Starry-Sky: dynamic sun/moon/atmosphere. Drives a directional light
+         + ambient that we want our terrain shader to react to so the moving
+         sun reveals surface normals (and POM displacement). Asset bundle in
+         image-dir/a-starry-sky-assets/, WASM workers in other-libraries/. -->
+    <script src="./other-libraries/a-starry-sky.v1.2.0.min.js"></script>
+    <script src="./other-libraries/wasm/interpolation-engine.js"></script>
+
     <!--
       DEV MODE: load each src/js/ file directly. Just refresh the browser
       after editing any source file — no rebuild needed.
@@ -49,8 +56,57 @@
     <script src="../../src/js/runtime/diagnostics/aland-debug-render.js"></script>
   </head>
   <body>
-    <a-scene background="color: #87ceeb"
-             fog="type: exponential; color: #87ceeb; density: 0.0005">
+    <a-scene light="defaultLightsEnabled: false"
+             shadow="type: pcfsoft"
+             renderer="antialias: true; sortTransparentObjects: true; logarithmicDepthBuffer: false; alpha: false">
+      <!--
+        Atmospheric sky + dynamic sun. sky-speed: 200 makes 1 real second =
+        200 sim seconds, so dawn/noon/dusk rotate through in a couple minutes
+        and POM shadows show themselves at low sun angles. Web-worker computes
+        sun/moon positions in WASM; asset paths are relative to this file.
+
+        Cloud tags are pasted verbatim from a-water's personal-ocean example
+        (including the typo'd close-tags </<sky-cloud-…>); the parser is
+        lenient enough that it Just Works.
+      -->
+      <a-starry-sky web-worker-src="./other-libraries/wasm/starry-sky-web-worker.js">
+        <sky-assets-dir>
+          <sky-time>
+            <sky-date>2022-10-15 13:00:00</sky-date>
+            <sky-speed>200</sky-speed>
+          </sky-time>
+          <sky-assets-dir dir="image-dir/a-starry-sky-assets">
+            <sky-assets-dir dir="moon" moon-path></sky-assets-dir>
+            <sky-assets-dir dir="star_data" star-path></sky-assets-dir>
+            <sky-assets-dir dir="blue_noise" blue-noise-path></sky-assets-dir>
+            <sky-assets-dir dir="solar_eclipse" solar-eclipse-path></sky-assets-dir>
+            <sky-assets-dir dir="lunar_eclipse" lunar-eclipse-path></sky-assets-dir>
+            <sky-assets-dir dir="aurora_maps" aurora-map-path></sky-assets-dir>
+          </sky-assets-dir>
+          <sky-lighting>
+            <sky-ground-color>
+              <sky-ground-color-red>88</sky-ground-color-red>
+              <sky-ground-color-green>108</sky-ground-color-green>
+              <sky-ground-color-blue>112</sky-ground-color-blue>
+            </sky-ground-color>
+            <sky-shadow-camera-size>100</sky-shadow-camera-size>
+            <sky-shadow-camera-resolution>4096</sky-shadow-camera-resolution>
+            <sky-sun-intensity>1.5</sky-sun-intensity>
+            <sky-moon-intensity>1.5</sky-moon-intensity>
+            <sky-ambient-intensity>1.5</sky-ambient-intensity>
+            <sky-atmospheric-perspective>
+              <sky-atmospheric-perspective-type>advanced</sky-atmospheric-perspective-type>
+              <sky-atmospheric-perspective-distance-multiplier>1.0</sky-atmospheric-perspective-distance-multiplier>
+            </sky-atmospheric-perspective>
+          </sky-lighting>
+          <sky-clouds>
+            <sky-cloud-coverage>50.0</<sky-cloud-coverage>
+            <sky-cloud-velocity-x>22.0</<sky-cloud-velocity-x>
+            <sky-cloud-velocity-y>-150.0</<sky-cloud-velocity-y>
+          </sky-clouds>
+        </sky-assets-dir>
+      </a-starry-sky>
+
       <!--
         a-land-terrain represents the world coordinate frame itself, not an
         object placed at a position. The user's position IS the camera's

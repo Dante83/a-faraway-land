@@ -31,3 +31,9 @@ examples/test-world/materials/
 # (~4MB at 4096m world / 5 LODs). map.json stays tracked so consumers know
 # what to bake.
 examples/test-world/tiles/
+
+# a-starry-sky drop-in assets + WASM (lifted from sibling a-water/.../personal-ocean
+# for local sky lighting). Not redistributing here; consumers grab their own copy
+# from a-water or A-Starry-Sky directly. ~5.6MB total.
+examples/hello-world/other-libraries/
+examples/hello-world/image-dir/

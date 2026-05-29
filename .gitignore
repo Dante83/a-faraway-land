@@ -10,6 +10,9 @@ __pycache__/
 *.pyc
 *.pyo
 
+# Python venv (created by src/python/*.sh wrappers on first run)
+src/python/venv/
+
 # OS / editor noise
 .DS_Store
 Thumbs.db

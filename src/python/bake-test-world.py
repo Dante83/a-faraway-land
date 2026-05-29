@@ -3,8 +3,12 @@
 # PBR materials) into examples/test-world/. Demonstrates the LOD pyramid +
 # map.json conventions without needing the editor.
 # Each LOD level is a SEPARATE single-resolution file per the streaming model.
+#
+# Run via ./bake-test-world.sh (sets up venv + deps). The noise sampler is
+# vectorized over a full tile with numpy — a 4k world bakes in seconds.
 
-import os, json, math
+import os, json, math, time
+import numpy as np
 from PIL import Image
 
 WORLD_SIZE = 4096       # world units (XZ square)
@@ -34,109 +38,119 @@ OUT_DIR = os.path.abspath(os.path.join(
 ))
 
 
-def _hash(xi, yi, seed):
-    n = (xi * 73856093) ^ (yi * 19349663) ^ (seed * 83492791)
-    n = (n ^ (n >> 13)) & 0xffffffff
-    return ((n * 1274126177) & 0xffffffff) / 2147483648.0 - 1.0
+# ---- vectorized value-noise FBM ---------------------------------------------
+# Mirrors the bit-twiddling hash from the original scalar implementation so the
+# baked output for a given SEED is identical regardless of whether numpy is
+# available; we just compute a whole tile at once instead of per pixel.
+
+_U64 = np.uint64
+
+def _hash_np(xi, yi, seed):
+    A = _U64(73856093); B = _U64(19349663); C = _U64(83492791)
+    M = _U64(1274126177); MASK32 = _U64(0xffffffff); SHIFT = _U64(13)
+    n = (xi.astype(np.uint64) * A) ^ (yi.astype(np.uint64) * B) ^ (_U64(seed) * C)
+    n = (n ^ (n >> SHIFT)) & MASK32
+    return ((n * M) & MASK32).astype(np.float64) / 2147483648.0 - 1.0
 
 
-def value_noise(x, y, seed):
-    x0 = math.floor(x); y0 = math.floor(y)
-    fx = x - x0; fy = y - y0
-    a = _hash(x0, y0, seed); b = _hash(x0 + 1, y0, seed)
-    c = _hash(x0, y0 + 1, seed); d = _hash(x0 + 1, y0 + 1, seed)
+def _value_noise_np(x, y, seed):
+    x0 = np.floor(x).astype(np.int64)
+    y0 = np.floor(y).astype(np.int64)
+    fx = x - x0
+    fy = y - y0
+    a = _hash_np(x0,             y0,             seed)
+    b = _hash_np(x0 + np.int64(1), y0,           seed)
+    c = _hash_np(x0,             y0 + np.int64(1), seed)
+    d = _hash_np(x0 + np.int64(1), y0 + np.int64(1), seed)
     sx = fx * fx * (3 - 2 * fx)
     sy = fy * fy * (3 - 2 * fy)
     return (a * (1 - sx) + b * sx) * (1 - sy) + (c * (1 - sx) + d * sx) * sy
 
 
-def fractal_noise(x, y):
-    total = 0.0
+def _fractal_noise_np(x, y):
+    total = np.zeros_like(x)
     amp = 1.0
     freq = NOISE_BASE_FREQ
     norm = 0.0
     for o in range(NOISE_OCTAVES):
-        total += amp * value_noise(x * freq, y * freq, SEED + o * 17)
+        total += amp * _value_noise_np(x * freq, y * freq, SEED + o * 17)
         norm += amp
         amp *= 0.5
         freq *= 2.0
     return total / norm
 
 
-def sample_height_byte(world_x, world_z):
-    n = fractal_noise(world_x, world_z)              # ~[-1, 1]
-    n01 = max(0.0, min(1.0, n * 0.5 + 0.5))           # [0, 1]
-    n01 = n01 ** ELEVATION_GAMMA                      # bias toward lowlands
-    return max(0, min(255, int(n01 * 255)))
+def sample_heights(world_x, world_z):
+    """Sample a (H, W) grid of world coords → uint8 height bytes [0, 255]."""
+    n = _fractal_noise_np(world_x, world_z)
+    n01 = np.clip(n * 0.5 + 0.5, 0.0, 1.0)
+    n01 = n01 ** ELEVATION_GAMMA
+    return np.clip(np.floor(n01 * 255).astype(np.int32), 0, 255).astype(np.uint8)
 
 
-def smoothstep(edge0, edge1, x):
-    t = max(0.0, min(1.0, (x - edge0) / (edge1 - edge0)))
+def _smoothstep(e0, e1, x):
+    t = np.clip((x - e0) / (e1 - e0), 0.0, 1.0)
     return t * t * (3 - 2 * t)
 
 
-def material_weights_for_height(h_norm):
-    """Splatmap weights (grass, dirt, rock, sand) summing to 1.0 for h in [0, 1].
+def material_weights(h_norm):
+    """Vectorized splatmap weights (grass, dirt, rock, sand) summing to 1.0.
     Broader sand zone so beaches actually surface in valleys at the new scale."""
-    grass = 1.0 - smoothstep(0.20, 0.45, h_norm)
-    rock  = smoothstep(0.55, 0.80, h_norm)
-    dirt  = max(0.0, 1.0 - grass - rock)
-    sand  = 0.0
-    if h_norm < 0.18:
-        sand_amount = (0.18 - h_norm) / 0.18
-        sand  = sand_amount
-        grass = max(0.0, grass - sand)
+    grass = 1.0 - _smoothstep(0.20, 0.45, h_norm)
+    rock  = _smoothstep(0.55, 0.80, h_norm)
+    dirt  = np.maximum(0.0, 1.0 - grass - rock)
+    beach_mask = h_norm < 0.18
+    sand = np.where(beach_mask, (0.18 - h_norm) / 0.18, 0.0)
+    grass = np.where(beach_mask, np.maximum(0.0, grass - sand), grass)
     total = grass + dirt + rock + sand
-    if total <= 0:
-        return (0.25, 0.25, 0.25, 0.25)
-    return (grass / total, dirt / total, rock / total, sand / total)
+    # avoid 0/0 — replace with a uniform mix where weights vanish
+    safe = total > 0
+    total = np.where(safe, total, 1.0)
+    return (
+        np.where(safe, grass / total, 0.25),
+        np.where(safe, dirt  / total, 0.25),
+        np.where(safe, rock  / total, 0.25),
+        np.where(safe, sand  / total, 0.25),
+    )
 
 
-def bake_height_tile(lod, tile_x, tile_y):
+# ---- tile bake --------------------------------------------------------------
+
+def _tile_world_coords(lod, tile_x, tile_y):
     lod_world_size = TILE_SIZE * (1 << lod)
-    #Edge-aligned: pixel 0 → tile left edge, pixel (TILE_SIZE-1) → tile right edge.
-    #Adjacent tiles share their boundary sample so heights match across seams.
+    # Edge-aligned: pixel 0 → tile left edge, pixel (TILE_SIZE-1) → tile right
+    # edge. Adjacent tiles share their boundary sample so heights match across
+    # seams.
     pixel_world_step = lod_world_size / (TILE_SIZE - 1)
     origin_world_x = tile_x * lod_world_size
     origin_world_z = tile_y * lod_world_size
-    pixels = bytearray(TILE_SIZE * TILE_SIZE)
-    i = 0
-    for py in range(TILE_SIZE):
-        wz = origin_world_z + py * pixel_world_step
-        for px in range(TILE_SIZE):
-            wx = origin_world_x + px * pixel_world_step
-            pixels[i] = sample_height_byte(wx, wz)
-            i += 1
-    img = Image.frombytes('L', (TILE_SIZE, TILE_SIZE), bytes(pixels))
-    path = os.path.join(OUT_DIR, 'tiles', 'height', str(lod), '{0}_{1}.png'.format(tile_x, tile_y))
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    img.save(path, 'PNG')
-    return path
+    px = np.arange(TILE_SIZE, dtype=np.float64) * pixel_world_step
+    wx = origin_world_x + px
+    wz = origin_world_z + px
+    return np.meshgrid(wx, wz)  # (H=TILE_SIZE, W=TILE_SIZE) — WZ row, WX col
 
 
-def bake_splat_tile(lod, tile_x, tile_y):
-    lod_world_size = TILE_SIZE * (1 << lod)
-    pixel_world_step = lod_world_size / (TILE_SIZE - 1)
-    origin_world_x = tile_x * lod_world_size
-    origin_world_z = tile_y * lod_world_size
-    pixels = bytearray(TILE_SIZE * TILE_SIZE * 4)
-    i = 0
-    for py in range(TILE_SIZE):
-        wz = origin_world_z + py * pixel_world_step
-        for px in range(TILE_SIZE):
-            wx = origin_world_x + px * pixel_world_step
-            h_norm = sample_height_byte(wx, wz) / 255.0
-            r, g, b, a = material_weights_for_height(h_norm)
-            pixels[i + 0] = int(round(r * 255))
-            pixels[i + 1] = int(round(g * 255))
-            pixels[i + 2] = int(round(b * 255))
-            pixels[i + 3] = int(round(a * 255))
-            i += 4
-    img = Image.frombytes('RGBA', (TILE_SIZE, TILE_SIZE), bytes(pixels))
-    path = os.path.join(OUT_DIR, 'tiles', 'splat', str(lod), '{0}_{1}.png'.format(tile_x, tile_y))
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    img.save(path, 'PNG')
-    return path
+def bake_tile(lod, tile_x, tile_y):
+    WX, WZ = _tile_world_coords(lod, tile_x, tile_y)
+    h_byte = sample_heights(WX, WZ)
+
+    height_path = os.path.join(OUT_DIR, 'tiles', 'height', str(lod),
+                               '{0}_{1}.png'.format(tile_x, tile_y))
+    os.makedirs(os.path.dirname(height_path), exist_ok=True)
+    Image.fromarray(h_byte, mode='L').save(height_path, 'PNG')
+
+    h_norm = h_byte.astype(np.float64) / 255.0
+    r, g, b, a = material_weights(h_norm)
+    rgba = np.stack([
+        np.clip(np.round(r * 255), 0, 255).astype(np.uint8),
+        np.clip(np.round(g * 255), 0, 255).astype(np.uint8),
+        np.clip(np.round(b * 255), 0, 255).astype(np.uint8),
+        np.clip(np.round(a * 255), 0, 255).astype(np.uint8),
+    ], axis=-1)
+    splat_path = os.path.join(OUT_DIR, 'tiles', 'splat', str(lod),
+                              '{0}_{1}.png'.format(tile_x, tile_y))
+    os.makedirs(os.path.dirname(splat_path), exist_ok=True)
+    Image.fromarray(rgba, mode='RGBA').save(splat_path, 'PNG')
 
 
 def bake_material(spec):
@@ -157,7 +171,6 @@ def bake_material(spec):
 
 
 def main():
-    import time
     print('Baking test world into {0}'.format(OUT_DIR))
     print('  size {0}x{0} world units, {1} LOD levels, vertical range [0, {2}]'.format(
         WORLD_SIZE, MAX_LOD + 1, VERTICAL_RANGE
@@ -174,12 +187,13 @@ def main():
         lod_t0 = time.time()
         for ty in range(ntiles_z):
             for tx in range(ntiles_x):
-                bake_height_tile(lod, tx, ty); height_tiles += 1
-                bake_splat_tile(lod, tx, ty);  splat_tiles += 1
-        print('  LOD {0}: {1}x{1} tiles in {2:.1f}s'.format(
+                bake_tile(lod, tx, ty)
+                height_tiles += 1
+                splat_tiles += 1
+        print('  LOD {0}: {1}x{1} tiles in {2:.2f}s'.format(
             lod, ntiles_x, time.time() - lod_t0
         ))
-    print('  totals: {0} height + {1} splat tiles in {2:.1f}s'.format(
+    print('  totals: {0} height + {1} splat tiles in {2:.2f}s'.format(
         height_tiles, splat_tiles, time.time() - t0
     ))
 

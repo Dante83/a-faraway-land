@@ -167,6 +167,14 @@ def bake_material(spec):
     Image.new('RGB', (MATERIAL_RESOLUTION, MATERIAL_RESOLUTION), spec['orm']).save(
         os.path.join(mat_dir, 'orm.png'), 'PNG'
     )
+    #Flat mid-grey height (128 = no parallax displacement in the POM convention).
+    #Real PBR sets supply real heightmaps; this exists so a from-scratch bake's
+    #procedural materials still satisfy the MaterialLibrary's "every material
+    #has a height layer" expectation without surprising the user with visible
+    #pseudo-3D on what should be a flat test material.
+    Image.new('L', (MATERIAL_RESOLUTION, MATERIAL_RESOLUTION), 128).save(
+        os.path.join(mat_dir, 'height.png'), 'PNG'
+    )
     return mat_dir
 
 
@@ -239,6 +247,7 @@ def main():
                 'albedo': 'materials/{0}/albedo.png'.format(m['name']),
                 'normal': 'materials/{0}/normal.png'.format(m['name']),
                 'orm':    'materials/{0}/orm.png'.format(m['name']),
+                'height': 'materials/{0}/height.png'.format(m['name']),
                 'tiling': m['tiling'],
                 'heightBlend': m['heightBlend']
             } for m in MATERIALS

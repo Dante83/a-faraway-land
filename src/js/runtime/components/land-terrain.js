@@ -18,6 +18,19 @@ AFRAME.registerComponent('land-terrain', {
         return;
       }
 
+      //Heightmaps upload as R32F float textures (24-bit precision, no terracing)
+      //and are sampled with LinearFilter. In WebGL2, linear filtering of a float
+      //texture requires OES_texture_float_linear; enabling it here makes Three.js
+      //honour the LinearFilter instead of reading the texture back as black.
+      var renderer = sceneEl.renderer;
+      if(renderer && renderer.getContext){
+        var ext = renderer.getContext().getExtension('OES_texture_float_linear');
+        if(!ext){
+          console.warn('[a-land] OES_texture_float_linear unavailable; ' +
+            'float heightmaps may not linear-filter on this device');
+        }
+      }
+
       self.director = new ALand.runtime.director.TerrainDirector({
         sceneEl: sceneEl,
         parentObject3D: self.el.object3D,

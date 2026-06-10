@@ -376,7 +376,9 @@ ALand.runtime.director.TerrainDirector.prototype.getHeightAt = function(worldX, 
       var v = (worldZ - b.minZ) / (b.maxZ - b.minZ);
       var px = Math.min(tile.width - 1,  Math.max(0, Math.floor(u * tile.width)));
       var py = Math.min(tile.height - 1, Math.max(0, Math.floor(v * tile.height)));
-      var raw = tile.data[py * tile.width + px] / 255;
+      //tile.data is now the decoded height already normalised to [0,1]
+      //(HeightmapDecoder upgraded from Uint8 0..255 to Float32 0..1).
+      var raw = tile.data[py * tile.width + px];
       var vr = this.mapJson.bounds.verticalRange || [0, 1];
       return vr[0] + raw * (vr[1] - vr[0]);
     }
@@ -451,6 +453,10 @@ ALand.runtime.director.TerrainDirector.prototype.applyHeightBrush = function(opt
             var falloff = t * t * (3 - 2 * t);
             var delta = strength * falloff;
             var i = rowBase + px;
+            //TODO(phase-e): tile.data is now Float32 in [0,1] (HeightmapDecoder
+            //R32F upgrade), not Uint8 0..255 — `strength` and these clamps must
+            //move to normalised units, and exportHeightTilePng must re-encode the
+            //24-bit RGB pack instead of single-channel L. Editor brush is paused.
             var v = tile.data[i] + delta;
             if(v < 0) v = 0; else if(v > 255) v = 255;
             tile.data[i] = v;

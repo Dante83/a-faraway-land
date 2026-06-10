@@ -87,7 +87,12 @@ ALand.runtime.TerrainMaterial = function(opts){
       u_pomFadeEnd:         {value: 100.0},
 
       //Used when no splatmap or no materials are bound yet (initial frames).
-      u_fallbackColor:      {value: new THREE.Color(0.45, 0.55, 0.4)}
+      u_fallbackColor:      {value: new THREE.Color(0.45, 0.55, 0.4)},
+
+      //Diagnostic view selector (aland-debug-render HUD). 0 = normal shading;
+      //non-zero isolates a single channel (albedo / normals / ORM / material
+      //height / triplanar weights / POM offset / neutral-lit) for debugging.
+      u_debugView:          {value: 0}
     }
   ]);
 

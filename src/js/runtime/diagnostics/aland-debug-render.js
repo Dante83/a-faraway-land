@@ -24,6 +24,23 @@
       this._mode = 0;
       this._lastPatchCount = 0;
 
+      //Each mode pairs a wireframe flag with a shader u_debugView value. View 0
+      //is normal shading; the rest isolate one stage of the terrain shader so
+      //we can see the pieces instead of guessing through the lit (often blown-
+      //out) result. Order is the cycle order.
+      this._modes = [
+        {label: 'off',             wire: false, view: 0},
+        {label: 'wireframe',       wire: true,  view: 0},
+        {label: 'albedo',          wire: false, view: 1},
+        {label: 'terrain normal',  wire: false, view: 2},
+        {label: 'final normal',    wire: false, view: 3},
+        {label: 'ORM (ao/rgh/met)',wire: false, view: 4},
+        {label: 'material height', wire: false, view: 5},
+        {label: 'neutral-lit',     wire: false, view: 6},
+        {label: 'triplanar wts',   wire: false, view: 7},
+        {label: 'POM offset',      wire: false, view: 8}
+      ];
+
       var chip = document.createElement('div');
       chip.id = 'aland-debug-render-chip';
       chip.style.cssText = [
@@ -50,14 +67,13 @@
       var t = ev.target;
       if(t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
       if(ev.key !== this.data.key) return;
-      this._mode = (this._mode + 1) % 2;
+      this._mode = (this._mode + 1) % this._modes.length;
       this._applyMode();
       this._updateChip();
     },
 
     _updateChip: function(){
-      var labels = ['off', 'wireframe'];
-      this._chip.textContent = 'debug-render: ' + labels[this._mode] + '  (' + this.data.key + ' to cycle)';
+      this._chip.textContent = 'debug-render: ' + this._modes[this._mode].label + '  (' + this.data.key + ' to cycle)';
     },
 
     _getDirector: function(){
@@ -66,18 +82,26 @@
       return comp && comp.api && comp.api.getDirector && comp.api.getDirector();
     },
 
+    _applyOne: function(material, wire, view){
+      if(!material) return;
+      material.wireframe = wire;
+      if(material.uniforms && material.uniforms.u_debugView){
+        material.uniforms.u_debugView.value = view;
+      }
+    },
+
     _applyMode: function(){
       var director = this._getDirector();
       if(!director || !director.patches) return;
-      var wire = this._mode === 1;
+      var mode = this._modes[this._mode];
       for(var i = 0; i < director.patches.length; i++){
-        director.patches[i].material.wireframe = wire;
+        this._applyOne(director.patches[i].material, mode.wire, mode.view);
       }
       //Also touch pooled (currently-hidden) patches so they don't snap back to
       //their old state when the director reuses them.
       if(director.patchPool){
         for(var j = 0; j < director.patchPool.length; j++){
-          director.patchPool[j].material.wireframe = wire;
+          this._applyOne(director.patchPool[j].material, mode.wire, mode.view);
         }
       }
     },

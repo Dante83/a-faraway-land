@@ -58,7 +58,7 @@
   <body>
     <a-scene light="defaultLightsEnabled: false"
              shadow="type: pcfsoft"
-             renderer="antialias: true; sortTransparentObjects: true; logarithmicDepthBuffer: false; alpha: false">
+             renderer="antialias: true; sortTransparentObjects: true; logarithmicDepthBuffer: false; alpha: false; toneMapping: ACESFilmic; exposure: 1">
       <!--
         Atmospheric sky + dynamic sun. sky-speed: 200 makes 1 real second =
         200 sim seconds, so dawn/noon/dusk rotate through in a couple minutes
@@ -96,7 +96,7 @@
             <sky-ambient-intensity>1.5</sky-ambient-intensity>
             <sky-atmospheric-perspective>
               <sky-atmospheric-perspective-type>advanced</sky-atmospheric-perspective-type>
-              <sky-atmospheric-perspective-distance-multiplier>1.0</sky-atmospheric-perspective-distance-multiplier>
+              <sky-atmospheric-perspective-distance-multiplier>10.0</sky-atmospheric-perspective-distance-multiplier>
             </sky-atmospheric-perspective>
           </sky-lighting>
           <sky-clouds>

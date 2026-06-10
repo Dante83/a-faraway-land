@@ -25,13 +25,18 @@ uniform vec2 u_parentOrigin;
 uniform float u_parentSize;
 
 // Per-material vertex displacement: sample the splatmap + per-channel
-// height (alpha of ORM array) at this vertex, weighted-blend, and add to
-// worldY. Director sets u_displacementScale to 0 on patches coarser than
-// LOD 0 (mesh too sparse for material-scale displacement to be useful),
-// AND we fade the displacement across the morph zone, so the LOD 0 →
-// LOD 1 swap has no pop in elevation.
+// material height at this vertex, weighted-blend, and add to worldY. Director
+// sets u_displacementScale to 0 on patches coarser than LOD 0 (mesh too sparse
+// for material-scale displacement to be useful), AND we fade the displacement
+// across the morph zone, so the LOD 0 → LOD 1 swap has no pop in elevation.
+//
+// Height comes from the dedicated u_heightArray (the real *_height.png maps),
+// the SAME source the fragment POM uses — so geometry and parallax agree. (It
+// previously read the ORM alpha channel, but that was a lossy re-pack with
+// wildly inconsistent per-material ranges, e.g. grass only spanned 63..133,
+// so grass barely displaced while its full-detail height map went unused.)
 uniform sampler2D u_splatmap;
-uniform sampler2DArray u_ormArray;
+uniform sampler2DArray u_heightArray;
 uniform int u_layerR;
 uniform int u_layerG;
 uniform int u_layerB;
@@ -84,16 +89,16 @@ void main() {
     if (wsum > 0.001) sw /= wsum;
     float hDisp = 0.0;
     if (u_layerR >= 0 && sw.r > 0.001) {
-      hDisp += texture(u_ormArray, vec3(worldXZ * u_layerTiling.r, float(u_layerR))).a * sw.r;
+      hDisp += texture(u_heightArray, vec3(worldXZ * u_layerTiling.r, float(u_layerR))).r * sw.r;
     }
     if (u_layerG >= 0 && sw.g > 0.001) {
-      hDisp += texture(u_ormArray, vec3(worldXZ * u_layerTiling.g, float(u_layerG))).a * sw.g;
+      hDisp += texture(u_heightArray, vec3(worldXZ * u_layerTiling.g, float(u_layerG))).r * sw.g;
     }
     if (u_layerB >= 0 && sw.b > 0.001) {
-      hDisp += texture(u_ormArray, vec3(worldXZ * u_layerTiling.b, float(u_layerB))).a * sw.b;
+      hDisp += texture(u_heightArray, vec3(worldXZ * u_layerTiling.b, float(u_layerB))).r * sw.b;
     }
     if (u_layerA >= 0 && sw.a > 0.001) {
-      hDisp += texture(u_ormArray, vec3(worldXZ * u_layerTiling.a, float(u_layerA))).a * sw.a;
+      hDisp += texture(u_heightArray, vec3(worldXZ * u_layerTiling.a, float(u_layerA))).r * sw.a;
     }
     worldY += hDisp * u_displacementScale * (1.0 - morphT);
   }

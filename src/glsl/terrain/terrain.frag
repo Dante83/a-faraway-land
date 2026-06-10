@@ -58,6 +58,14 @@ uniform vec3 u_cameraPos;
 uniform float u_detailFadeStart;
 uniform float u_detailFadeEnd;
 
+// Diagnostic view selector, driven by the aland-debug-render HUD. 0 = normal
+// shading; non-zero overrides fragColor with an isolated channel so we can
+// inspect the pieces (albedo, macro normal, final normal, ORM, material
+// height, triplanar weights, POM offset) and a neutral-lit pass that shades
+// the real surface normal with a fixed white sun — bypassing the scene's HDR
+// lights so we can judge the normals without the tone-mapped blowout.
+uniform int u_debugView;
+
 out vec4 fragColor;
 
 // Three.js fog + lights + shadow uniforms arrive via the merged
@@ -248,31 +256,40 @@ vec3 ggxBRDF(vec3 N, vec3 V, vec3 L, vec3 albedo, float roughness, float metalne
 // outside the close-distance POM window anyway. Cliffs end up sampling the
 // material height map indirectly via the regular albedo/normal/ORM blend.
 
-float triplanarHeight(int layer, vec2 yProjXZ, float uvScale) {
-  return texture(u_heightArray, vec3(yProjXZ * uvScale, float(layer))).r;
+// Two-scale rotated blend, same as albedo/normal/ORM. If the height field
+// keeps single-scale sampling while the colour/normal break up the repeat,
+// the POM displacement tiles on its own lattice and visibly disagrees with
+// the surface under it. Costs a second tap per active channel inside the
+// POM march; the user opted in for the coherence. tileMask is the same low-
+// freq mask main() uses, threaded down so every sampler picks the same scale.
+float triplanarHeight(int layer, vec2 yProjXZ, float uvScale, float tileMask) {
+  float h1 = texture(u_heightArray, vec3(yProjXZ * uvScale, float(layer))).r;
+  vec2 uvAlt = altRot() * (yProjXZ * uvScale * ALT_SCALE_MUL);
+  float h2 = texture(u_heightArray, vec3(uvAlt, float(layer))).r;
+  return mix(h1, h2, tileMask);
 }
 
-// Splat-weighted material height at a given world XZ. The POM ray-march
-// hits this function once per step, so we keep it to one tap per active
-// channel. uvScale + splatWeights match the dispatch site so the height
-// agrees with what the surface samplers will see at the same XZ.
-float sampleBlendedMaterialHeight(vec2 worldXZ, vec4 splatWeights, vec4 layerTiling) {
+// Splat-weighted material height at a given world XZ. The POM ray-march hits
+// this once per step, two taps per active channel (two-scale blend). uvScale
+// + splatWeights + tileMask match the dispatch site so the height agrees with
+// what the surface samplers will see at the same XZ.
+float sampleBlendedMaterialHeight(vec2 worldXZ, vec4 splatWeights, vec4 layerTiling, float tileMask) {
   float total = 0.0;
   float wsum  = 0.0;
   if (u_layerR >= 0 && splatWeights.r > 0.001) {
-    total += triplanarHeight(u_layerR, worldXZ, layerTiling.r) * splatWeights.r;
+    total += triplanarHeight(u_layerR, worldXZ, layerTiling.r, tileMask) * splatWeights.r;
     wsum  += splatWeights.r;
   }
   if (u_layerG >= 0 && splatWeights.g > 0.001) {
-    total += triplanarHeight(u_layerG, worldXZ, layerTiling.g) * splatWeights.g;
+    total += triplanarHeight(u_layerG, worldXZ, layerTiling.g, tileMask) * splatWeights.g;
     wsum  += splatWeights.g;
   }
   if (u_layerB >= 0 && splatWeights.b > 0.001) {
-    total += triplanarHeight(u_layerB, worldXZ, layerTiling.b) * splatWeights.b;
+    total += triplanarHeight(u_layerB, worldXZ, layerTiling.b, tileMask) * splatWeights.b;
     wsum  += splatWeights.b;
   }
   if (u_layerA >= 0 && splatWeights.a > 0.001) {
-    total += triplanarHeight(u_layerA, worldXZ, layerTiling.a) * splatWeights.a;
+    total += triplanarHeight(u_layerA, worldXZ, layerTiling.a, tileMask) * splatWeights.a;
     wsum  += splatWeights.a;
   }
   return (wsum > 0.0) ? total / wsum : 1.0;
@@ -286,8 +303,21 @@ float sampleBlendedMaterialHeight(vec2 worldXZ, vec4 splatWeights, vec4 layerTil
 // Result is faded by macroN.y (skip on cliffs) and by camera distance (POM
 // taps don't resolve past the close ring). When both fades are zero, we
 // fast-path return vec2(0) before sampling any heights.
+
+// Parallax offset limiting: cap the lateral material-shift to the height-
+// field depth. At grazing view angles the perspective term (1/depthRate)
+// explodes toward ~20x the depth with the 0.05 floor, smearing the material
+// by many texels — and because albedo/normal/ORM all sample at this same
+// offset, that smear shows up as directional streaking in the surface, not
+// just in the POM silhouette. Clamping length to u_pomDepth keeps the fake
+// displacement to a believable ~45-degree-max shift.
+vec2 limitParallax(vec2 off) {
+  float m = length(off);
+  return (m > u_pomDepth) ? off * (u_pomDepth / m) : off;
+}
+
 vec2 computeParallaxOffset(
-  vec3 worldPos, vec3 macroN, vec4 splatWeights, vec4 layerTiling, vec3 cameraPos
+  vec3 worldPos, vec3 macroN, vec4 splatWeights, vec4 layerTiling, vec3 cameraPos, float tileMask
 ){
   float groundness = smoothstep(0.4, 0.85, max(macroN.y, 0.0));
   if (groundness < 0.001) return vec2(0.0);
@@ -315,7 +345,7 @@ vec2 computeParallaxOffset(
   for (int i = 0; i < STEPS; i++) {
     rayDepth += layerStep;
     vec2 offsetXZ = perDepthXZ * rayDepth * u_pomDepth;
-    float h = sampleBlendedMaterialHeight(worldPos.xz + offsetXZ, splatWeights, layerTiling);
+    float h = sampleBlendedMaterialHeight(worldPos.xz + offsetXZ, splatWeights, layerTiling, tileMask);
     if (rayDepth >= 1.0 - h) {
       // Linear interpolation between prev (above surface) and curr (below).
       // Solves for the parametric point where the two depth lines cross.
@@ -323,13 +353,13 @@ vec2 computeParallaxOffset(
       float afterGap  = rayDepth - (1.0 - h);               // > 0 (below)
       float t = beforeGap / (beforeGap + afterGap + 0.0001);
       vec2 refinedOffset = mix(prevOffset, offsetXZ, t);
-      return refinedOffset * groundness * distFade;
+      return limitParallax(refinedOffset) * groundness * distFade;
     }
     prevRayDepth = rayDepth;
     prevH        = h;
     prevOffset   = offsetXZ;
   }
-  return perDepthXZ * u_pomDepth * groundness * distFade;
+  return limitParallax(perDepthXZ * u_pomDepth) * groundness * distFade;
 }
 
 // Macro normal from 4-tap heightmap gradient on a single heightmap.
@@ -408,7 +438,7 @@ void main() {
   // and returns the world-XZ offset where the ray hits the surface. Faded
   // out on cliffs (|macroN.y| low) and past u_pomFadeEnd. yProjXZ is what
   // every triplanar sampler uses for its Y-projection UV from here on.
-  vec2 pomOffset = computeParallaxOffset(v_worldPos, macroN, weights, u_layerTiling, u_cameraPos);
+  vec2 pomOffset = computeParallaxOffset(v_worldPos, macroN, weights, u_layerTiling, u_cameraPos, tileMask);
   vec2 yProjXZ   = v_worldPos.xz + pomOffset;
 
   // Splat-weighted triplanar blend across the active channels. Detail normal
@@ -495,9 +525,13 @@ void main() {
     #pragma unroll_loop_start
     for (int i = 0; i < NUM_DIR_LIGHTS; i++) {
       dl = directionalLights[i];
-      // dl.direction is "light heading direction"; the BRDF wants the
-      // direction TOWARDS the light source from the surface, so negate.
-      dirL = -invViewRot * dl.direction;
+      // Three.js's directionalLights[i].direction is ALREADY the direction
+      // toward the light (computed as lightPos - targetPos, view-space), and
+      // Three's own BRDF uses it directly as L in dot(N, L) with no negation.
+      // We only rotate it view->world here. (The earlier negation flipped L
+      // away from the sun, which zeroed direct sunlight on up-facing terrain
+      // and left it lit by ambient/hemisphere fill only — dim and stepped.)
+      dirL = invViewRot * dl.direction;
       dirShadow = 1.0;
       #if defined(USE_SHADOWMAP) && UNROLLED_LOOP_INDEX < NUM_DIR_LIGHT_SHADOWS
         ds = directionalLightShadows[i];
@@ -528,6 +562,25 @@ void main() {
     #pragma unroll_loop_end
   #endif
 
+  // Tone-map the HDR lighting result. a-starry-sky drives the scene lights
+  // with physically-scaled HDR intensities (the sun is hundreds of "intensity"
+  // units), expecting the renderer's tone mapping to compress them into the
+  // displayable [0,1] range — every stock material does this via the
+  // toneMapping() function Three.js auto-injects into the fragment prefix.
+  // Our ShaderMaterial has to opt in by calling it. Guarded by TONE_MAPPING
+  // (defined only when renderer.toneMapping != NoToneMapping, which is also
+  // the only time toneMapping()/toneMappingExposure are injected) so the
+  // shader still links under NoToneMapping.
+  //
+  // Clamp negatives first: at twilight the sky lib's directional/ambient
+  // light-colour fit can drive a channel slightly below zero; without this it
+  // survives the frame-buffer clamp as a saturated magenta cast on the
+  // terrain once the sun drops below the horizon.
+  lit = max(lit, 0.0);
+  #ifdef TONE_MAPPING
+    lit = toneMapping(lit);
+  #endif
+
   fragColor = vec4(lit, 1.0);
 
   // Inline Three.js fog. `vFogDepth` comes from fog_vertex (declared by
@@ -541,4 +594,36 @@ void main() {
     #endif
     fragColor.rgb = mix(fragColor.rgb, fogColor, clamp(fogFactor, 0.0, 1.0));
   #endif
+
+  // ----- diagnostic overrides ------------------------------------------
+  // Overwrites the shaded result (and skips fog/tonemapping) so each piece
+  // can be inspected in isolation. Cycled from the aland-debug-render HUD.
+  if (u_debugView != 0) {
+    vec3 dbg = vec3(0.0);
+    if (u_debugView == 1) {
+      dbg = albedo;                                   // raw albedo, unlit
+    } else if (u_debugView == 2) {
+      dbg = macroN * 0.5 + 0.5;                        // terrain (heightmap) normal
+    } else if (u_debugView == 3) {
+      dbg = N * 0.5 + 0.5;                             // final normal (macro + material detail)
+    } else if (u_debugView == 4) {
+      dbg = orm;                                       // R=AO G=roughness B=metalness
+    } else if (u_debugView == 5) {
+      // Splat-weighted material height sampled at the POM-offset XZ. Shows the
+      // parallax offset + the triplanar Y-projection feeding it.
+      float h = sampleBlendedMaterialHeight(yProjXZ, weights, u_layerTiling, tileMask);
+      dbg = vec3(h);
+    } else if (u_debugView == 6) {
+      // Neutral-lit: shade the real surface normal with a fixed white sun so
+      // the normals are judgeable independent of a-starry-sky's HDR lights.
+      vec3 Ld = normalize(vec3(0.4, 0.8, 0.45));
+      float nl = max(dot(N, Ld), 0.0);
+      dbg = albedo * (nl * 0.9 + 0.1);
+    } else if (u_debugView == 7) {
+      dbg = tpW;                                       // triplanar projection weights
+    } else if (u_debugView == 8) {
+      dbg = vec3(length(pomOffset) * 40.0);            // POM offset magnitude (scaled to be visible)
+    }
+    fragColor = vec4(dbg, 1.0);
+  }
 }

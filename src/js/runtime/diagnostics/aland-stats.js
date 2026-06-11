@@ -71,7 +71,9 @@
           lodCounts[l] = (lodCounts[l] || 0) + 1;
         }
       }
-      var lodStr = Object.keys(lodCounts).sort().map(function(k){
+      //Numeric sort: node lods can be negative (sub-tile nodes) and the
+      //default lexicographic sort interleaves them.
+      var lodStr = Object.keys(lodCounts).sort(function(a, b){ return a - b; }).map(function(k){
         return 'L' + k + ':' + lodCounts[k];
       }).join(' ') || '—';
 

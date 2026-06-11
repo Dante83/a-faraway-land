@@ -5,7 +5,14 @@
 
 ALand.runtime = ALand.runtime || {};
 
-ALand.runtime.PATCH_RESOLUTION = 256;
+//Vertex grid resolution per patch. Small on purpose: classic CDLOD spends
+//its triangle budget by SHRINKING THE NODE near the camera (the quadtree
+//recurses below tile level), not by inflating one patch's grid. The old
+//value (256, matching the heightmap tile) made every patch cost ~131k tris
+//regardless of LOD — a horizon patch burned as much geometry as the ground
+//underfoot, while near-field vertex spacing could never drop below one
+//heightmap texel. 64² ≈ 8k tris per patch.
+ALand.runtime.PATCH_RESOLUTION = 64;
 
 ALand.runtime._patchGeometryCache = null;
 
@@ -129,47 +136,57 @@ ALand.runtime.CDLODPatch = function(materialFactory){
   this.tileY = 0;
 };
 
-//Per-tile uniform update. Called when the director assigns this patch to a
-//(lod, tileX, tileY) and the corresponding heightmap (+ splatmap) tiles are
-//loaded in the caches. morphStart/morphEnd are world distances chosen by the
-//director per-LOD (e.g., last 30% of the LOD's distance band).
+//Per-node uniform update. Called when the director assigns this patch to a
+//quadtree NODE (lod may be negative = sub-tile node) and the node's backing
+//heightmap (+ splatmap) TILE is loaded. The geometry rect (node) and the
+//texture rect (tile) are now independent: a sub-tile node renders a quarter/
+//eighth/... of its tile's world area, so the shader needs both. All rects
+//are computed by the director; the patch just forwards them to uniforms.
+//morphStart/morphEnd are world distances chosen by the director per-LOD.
 ALand.runtime.CDLODPatch.prototype.setTile = function(opts){
   this.lod = opts.lod;
-  this.tileX = opts.tileX;
-  this.tileY = opts.tileY;
+  this.tileX = opts.x;
+  this.tileY = opts.y;
   var u = this.material.uniforms;
-  var worldSize = opts.tileSize * (1 << opts.lod);
-  u.u_patchOrigin.value.set(opts.tileX * worldSize, opts.tileY * worldSize);
-  u.u_patchSize.value = worldSize;
+  u.u_patchOrigin.value.set(opts.nodeOrigin[0], opts.nodeOrigin[1]);
+  u.u_patchSize.value = opts.nodeSize;
+  u.u_tileOrigin.value.set(opts.tileOrigin[0], opts.tileOrigin[1]);
+  u.u_tileSize.value = opts.tileWorldSize;
   u.u_heightmap.value = opts.heightmap;
-  u.u_heightmapTexelSize.value = 1 / opts.tileSize;
+  u.u_heightmapTexelSize.value = opts.texelSize;
   u.u_verticalOffset.value = opts.verticalOffset;
   u.u_verticalScale.value = opts.verticalScale;
   u.u_splatmap.value = opts.splatmap || null;
   u.u_morphStart.value = (opts.morphStart !== undefined) ? opts.morphStart : 1e9;
   u.u_morphEnd.value   = (opts.morphEnd   !== undefined) ? opts.morphEnd   : 1e9 + 1.0;
 
-  //Parent-LOD heightmap binding. If the director found a cached parent tile,
-  //bind it + its world bounds; otherwise fall back to self so the in-shader
-  //mix becomes a no-op. Self-fallback also covers max-LOD patches (no parent
-  //exists at LOD+1) and the first frames before parent tiles stream in.
+  //Parent-LOD heightmap binding for the morph zone. The director passes the
+  //parent NODE's backing tile + rect (for sub-tile nodes that's the same
+  //tile as ours, which correctly makes the height blend a no-op while the
+  //vertex grid still collapses to the parent layout). Missing parent (max
+  //LOD, not yet streamed) → fall back to self so the mix is a no-op.
   if(opts.parentHeightmap){
-    var parentWorldSize = opts.tileSize * (1 << (opts.lod + 1));
-    var parentX = opts.tileX >> 1;
-    var parentY = opts.tileY >> 1;
     u.u_parentHeightmap.value = opts.parentHeightmap;
-    u.u_parentOrigin.value.set(parentX * parentWorldSize, parentY * parentWorldSize);
-    u.u_parentSize.value = parentWorldSize;
+    u.u_parentOrigin.value.set(opts.parentOrigin[0], opts.parentOrigin[1]);
+    u.u_parentSize.value = opts.parentWorldSize;
   } else {
     u.u_parentHeightmap.value = opts.heightmap;
-    u.u_parentOrigin.value.set(opts.tileX * worldSize, opts.tileY * worldSize);
-    u.u_parentSize.value = worldSize;
+    u.u_parentOrigin.value.set(opts.tileOrigin[0], opts.tileOrigin[1]);
+    u.u_parentSize.value = opts.tileWorldSize;
   }
 
-  //Vertex displacement is LOD-0 only — coarser LODs have mesh too sparse
-  //to make material-scale displacement worthwhile, and the morph zone in
-  //the shader fades it to 0 by the time we'd swap to LOD 1 anyway.
-  u.u_displacementScale.value = (opts.displacementScale !== undefined) ? opts.displacementScale : 0.0;
+  //Parent splat for the morph-zone material blend — heights and normals
+  //already morph toward the parent, but without this the SPLAT WEIGHTS
+  //jumped to the finer tile's resolution at the swap, visibly sharpening
+  //every material boundary at a fixed distance. Same self-fallback rule.
+  u.u_parentSplatmap.value = opts.parentSplatmap || opts.splatmap || null;
+
+  //Material vertex displacement, enabled by the director only on nodes whose
+  //vertex spacing is fine enough to resolve it. The PARENT's scale rides
+  //along so the morph zone can blend displacement toward what the parent
+  //node will render (fading to zero only when the parent really has none).
+  u.u_displacementScale.value = opts.displacementScale || 0.0;
+  u.u_parentDisplacementScale.value = opts.parentDisplacementScale || 0.0;
 };
 
 //Per-director material assignment. Called once when the MaterialLibrary

@@ -5,8 +5,12 @@ in vec3 v_worldPos;
 in vec2 v_worldXZ;
 in float v_morphT;
 
-uniform vec2 u_patchOrigin;
-uniform float u_patchSize;
+// Tile (texture) rect — the world-space square the bound heightmap/splatmap
+// tiles cover. NOT the node/patch rect: sub-tile nodes (negative lods)
+// render a sub-region of their LOD-0 tile, so all texture UVs derive from
+// the tile rect.
+uniform vec2 u_tileOrigin;
+uniform float u_tileSize;
 
 // Heightmaps re-bound at fragment stage so we can derive the macro normal
 // at fragment frequency (per-pixel) instead of at the LOD-tessellated
@@ -22,6 +26,7 @@ uniform vec2 u_parentOrigin;
 uniform float u_parentSize;
 
 uniform sampler2D u_splatmap;
+uniform sampler2D u_parentSplatmap;
 uniform sampler2DArray u_albedoArray;
 uniform sampler2DArray u_normalArray;
 uniform sampler2DArray u_ormArray;
@@ -58,6 +63,14 @@ uniform vec3 u_cameraPos;
 uniform float u_detailFadeStart;
 uniform float u_detailFadeEnd;
 
+// Albedo repeat suppression at range: past these distances the splat-blended
+// albedo fades toward each material's average colour (its top mip level).
+// Real ground stops reading as a pattern at range; a tiled texture doesn't —
+// the lattice survives every anti-repeat trick because both blend scales are
+// still periodic. Killing the variation (not the lighting) is the honest fix.
+uniform float u_repeatFadeStart;
+uniform float u_repeatFadeEnd;
+
 // Diagnostic view selector, driven by the aland-debug-render HUD. 0 = normal
 // shading; non-zero overrides fragColor with an isolated channel so we can
 // inspect the pieces (albedo, macro normal, final normal, ORM, material
@@ -75,14 +88,28 @@ out vec4 fragColor;
 // reserved), so we inline the equivalent math at the bottom of main()
 // against our `fragColor` output instead.
 //
-// Colorspace conversion is auto-prepended by Three.js for ShaderMaterial
-// in GLSL3, so we don't include it. Tonemapping is opt-in per material;
-// skipping for now — revisit when we want HDR-style output.
+// Three.js auto-prepends the DECLARATIONS for tone mapping and output
+// colorspace (toneMapping(), linearToOutputTexel()) for any non-raw
+// ShaderMaterial — but unlike stock materials it never CALLS them for us,
+// so main() applies both explicitly after lighting.
 #include <common>
 #include <packing>
 #include <fog_pars_fragment>
 #include <lights_pars_begin>
 #include <shadowmap_pars_fragment>
+
+// Tile textures (heightmap, splatmap) are baked EDGE-ALIGNED: texel 0 sits
+// exactly ON the tile's min edge and texel N-1 ON the max edge, so adjacent
+// tiles share their boundary sample (see bake-test-world.py). Texel CENTERS
+// therefore span [0.5/N, 1 - 0.5/N] in UV space, and a raw [0,1] patch-local
+// coordinate must be remapped onto that span before sampling. Sampling with
+// the raw coordinate instead drifts by up to half a texel across the tile
+// (twice that through the parent-LOD blend, which covers 2x the world per
+// texel) — that drift is what made heightmap, splatmap, and geometry all
+// look subtly misaligned with each other.
+vec2 tileUV(vec2 local01, float texelSize) {
+  return local01 * (1.0 - texelSize) + 0.5 * texelSize;
+}
 
 // Triplanar projection: sample the same world-space material from three
 // cardinal-axis-aligned UV projections (YZ for X-facing surfaces, XZ for
@@ -102,94 +129,78 @@ vec3 triplanarWeights(vec3 macroN) {
   return w / (w.x + w.y + w.z + 0.0001);
 }
 
+// ----- hex stochastic tiling ---------------------------------------------
+//
+// Anti-repeat for the ground-facing (Y) projection. The texture plane is
+// partitioned into a triangle grid; each fragment blends 3 taps of the same
+// texture, one per surrounding grid vertex, each at a random UV OFFSET
+// hashed from that vertex. Every grid cell therefore shows a different
+// window into the texture and the periodic lattice never survives — unlike
+// the previous two-scale rotated blend, where both scales were still
+// periodic and the repeat re-emerged at range. Offsets only (no rotation):
+// rotated normal-map taps would need per-tap vector unrotation, and
+// rotation isn't needed once the lattice is broken.
+//
+// Sampling goes through textureGrad with derivatives computed ONCE in
+// main() (uniform control flow — dFdx inside the splat-channel branches is
+// undefined) and scaled per-layer, so mip selection ignores the random
+// offsets and stays seam-free across triangle-grid boundaries.
+const float HEX_GRID_SCALE = 3.4641016; // 2*sqrt(3): grid cells per UV unit
+vec2 hexHash22(vec2 p) {
+  p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));
+  return fract(sin(p) * 43758.5453);
+}
+void hexGrid(vec2 uv, out float w1, out float w2, out float w3,
+             out vec2 v1, out vec2 v2, out vec2 v3) {
+  const mat2 skew = mat2(1.0, 0.0, -0.5773502692, 1.1547005384); // column-major
+  vec2 skewed = skew * (uv * HEX_GRID_SCALE);
+  vec2 base = floor(skewed);
+  vec3 t = vec3(fract(skewed), 0.0);
+  t.z = 1.0 - t.x - t.y;
+  if (t.z > 0.0) {
+    w1 = t.z; w2 = t.y; w3 = t.x;
+    v1 = base; v2 = base + vec2(0.0, 1.0); v3 = base + vec2(1.0, 0.0);
+  } else {
+    w1 = -t.z; w2 = 1.0 - t.y; w3 = 1.0 - t.x;
+    v1 = base + vec2(1.0, 1.0); v2 = base + vec2(1.0, 0.0); v3 = base + vec2(0.0, 1.0);
+  }
+}
+vec3 sampleHexArray(sampler2DArray smp, vec2 uv, int layer, vec2 duvdx, vec2 duvdy) {
+  float w1, w2, w3; vec2 v1, v2, v3;
+  hexGrid(uv, w1, w2, w3, v1, v2, v3);
+  vec3 s1 = textureGrad(smp, vec3(uv + hexHash22(v1), float(layer)), duvdx, duvdy).rgb;
+  vec3 s2 = textureGrad(smp, vec3(uv + hexHash22(v2), float(layer)), duvdx, duvdy).rgb;
+  vec3 s3 = textureGrad(smp, vec3(uv + hexHash22(v3), float(layer)), duvdx, duvdy).rgb;
+  // Sharpen the barycentric weights so most of each triangle shows a single
+  // tap; broad 3-way averaging visibly lowers contrast ("ghosting").
+  vec3 w = pow(vec3(w1, w2, w3), vec3(3.0));
+  w /= (w.x + w.y + w.z);
+  return s1 * w.x + s2 * w.y + s3 * w.z;
+}
+
+// ----- triplanar sampling --------------------------------------------------
+//
 // All triplanar samplers take `yProjXZ` as the world-XZ to use for the
 // Y-projection sample. For non-POM callers it's just worldPos.xz; for POM
 // callers it's worldPos.xz + parallax_offset, so micro-displacement only
 // affects ground-facing samples and not X/Z (cliff) projections.
-vec3 triplanarAlbedo(int layer, vec3 worldPos, vec2 yProjXZ, vec3 w, float uvScale) {
+//
+// Only the Y projection is hex-tiled: it covers nearly all visible ground,
+// it's where the repeat reads, and cliffs (X/Z) get natural variation from
+// the macro normal anyway. 5 taps per map per channel (3 hex + 2 plain) vs
+// 6 with the old two-scale blend. dWdx/dWdy are dFdx/dFdy of world XZ from
+// main(); scaled by uvScale here to become UV-space derivatives.
+vec3 triplanarAlbedo(int layer, vec3 worldPos, vec2 yProjXZ, vec3 w, float uvScale, vec2 dWdx, vec2 dWdy) {
   vec3 sX = texture(u_albedoArray, vec3(worldPos.yz * uvScale, float(layer))).rgb;
-  vec3 sY = texture(u_albedoArray, vec3(yProjXZ     * uvScale, float(layer))).rgb;
+  vec3 sY = sampleHexArray(u_albedoArray, yProjXZ * uvScale, layer, dWdx * uvScale, dWdy * uvScale);
   vec3 sZ = texture(u_albedoArray, vec3(worldPos.xy * uvScale, float(layer))).rgb;
   return sX * w.x + sY * w.y + sZ * w.z;
 }
 
-// Second-sample variants for the two-scale rotated blend that breaks up the
-// obvious wallpaper-repeat at distance. Same triplanar layout, but UVs are
-// scaled larger (~2.3x) and rotated (~27°) so the same texture looks like a
-// different texture; main() then mixes between original and alt by a low-
-// freq noise mask. Applied to albedo, normal, AND ORM — if any one of the
-// three keeps single-scale sampling the eye locks onto its repeat lattice
-// and the trick collapses (the previous "albedo-only" implementation was
-// betrayed by the normal map). Cost: +3 taps per map per channel.
-const float ALT_SCALE_MUL = 2.3;
-const float ALT_ANGLE     = 0.47;
-
-mat2 altRot() {
-  float s = sin(ALT_ANGLE), c = cos(ALT_ANGLE);
-  return mat2(c, -s, s, c);
-}
-
-vec3 triplanarAlbedoAlt(int layer, vec3 worldPos, vec2 yProjXZ, vec3 w, float uvScale) {
-  mat2 rot = altRot();
-  vec2 uvX = rot * (worldPos.yz * uvScale * ALT_SCALE_MUL);
-  vec2 uvY = rot * (yProjXZ     * uvScale * ALT_SCALE_MUL);
-  vec2 uvZ = rot * (worldPos.xy * uvScale * ALT_SCALE_MUL);
-  vec3 sX = texture(u_albedoArray, vec3(uvX, float(layer))).rgb;
-  vec3 sY = texture(u_albedoArray, vec3(uvY, float(layer))).rgb;
-  vec3 sZ = texture(u_albedoArray, vec3(uvZ, float(layer))).rgb;
-  return sX * w.x + sY * w.y + sZ * w.z;
-}
-
-vec3 triplanarNormalWorldAlt(int layer, vec3 worldPos, vec2 yProjXZ, vec3 macroN, vec3 w, float uvScale) {
-  mat2 rot = altRot();
-  vec2 uvX = rot * (worldPos.yz * uvScale * ALT_SCALE_MUL);
-  vec2 uvY = rot * (yProjXZ     * uvScale * ALT_SCALE_MUL);
-  vec2 uvZ = rot * (worldPos.xy * uvScale * ALT_SCALE_MUL);
-  vec3 nX = texture(u_normalArray, vec3(uvX, float(layer))).xyz * 2.0 - 1.0;
-  vec3 nY = texture(u_normalArray, vec3(uvY, float(layer))).xyz * 2.0 - 1.0;
-  vec3 nZ = texture(u_normalArray, vec3(uvZ, float(layer))).xyz * 2.0 - 1.0;
-  vec3 wX = vec3(nX.z * sign(macroN.x), nX.x, nX.y);
-  vec3 wY = vec3(nY.x, nY.z * sign(macroN.y), nY.y);
-  vec3 wZ = vec3(nZ.x, nZ.y, nZ.z * sign(macroN.z));
-  return wX * w.x + wY * w.y + wZ * w.z;
-}
-
-vec3 triplanarORMAlt(int layer, vec3 worldPos, vec2 yProjXZ, vec3 w, float uvScale) {
-  mat2 rot = altRot();
-  vec2 uvX = rot * (worldPos.yz * uvScale * ALT_SCALE_MUL);
-  vec2 uvY = rot * (yProjXZ     * uvScale * ALT_SCALE_MUL);
-  vec2 uvZ = rot * (worldPos.xy * uvScale * ALT_SCALE_MUL);
-  vec3 sX = texture(u_ormArray, vec3(uvX, float(layer))).rgb;
-  vec3 sY = texture(u_ormArray, vec3(uvY, float(layer))).rgb;
-  vec3 sZ = texture(u_ormArray, vec3(uvZ, float(layer))).rgb;
-  return sX * w.x + sY * w.y + sZ * w.z;
-}
-
-// Cheap procedural noise for the two-scale blend mask. No new texture
-// taps; just hash + bilinear smoothstep. Single sample per fragment at a
-// low world-space frequency (~80m wavelength here) is plenty to break up
-// the repeat pattern.
-float hash21(vec2 p) {
-  p = fract(p * vec2(123.34, 456.21));
-  p += dot(p, p + 45.32);
-  return fract(p.x * p.y);
-}
-
-float noise2D(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(hash21(i + vec2(0.0, 0.0)), hash21(i + vec2(1.0, 0.0)), u.x),
-    mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
-    u.y
-  );
-}
-
 // ORM convention: R = ambient occlusion, G = roughness, B = metalness.
-vec3 triplanarORM(int layer, vec3 worldPos, vec2 yProjXZ, vec3 w, float uvScale) {
+vec3 triplanarORM(int layer, vec3 worldPos, vec2 yProjXZ, vec3 w, float uvScale, vec2 dWdx, vec2 dWdy) {
   vec3 sX = texture(u_ormArray, vec3(worldPos.yz * uvScale, float(layer))).rgb;
-  vec3 sY = texture(u_ormArray, vec3(yProjXZ     * uvScale, float(layer))).rgb;
+  vec3 sY = sampleHexArray(u_ormArray, yProjXZ * uvScale, layer, dWdx * uvScale, dWdy * uvScale);
   vec3 sZ = texture(u_ormArray, vec3(worldPos.xy * uvScale, float(layer))).rgb;
   return sX * w.x + sY * w.y + sZ * w.z;
 }
@@ -200,9 +211,11 @@ vec3 triplanarORM(int layer, vec3 worldPos, vec2 yProjXZ, vec3 w, float uvScale)
 // flips the projection direction when the surface faces -X / -Y / -Z.
 // Result is the world-space perturbation including the macro alignment;
 // downstream code uses it directly (no extra TBN math needed).
-vec3 triplanarNormalWorld(int layer, vec3 worldPos, vec2 yProjXZ, vec3 macroN, vec3 w, float uvScale) {
+// Hex taps blend the encoded [0,1] normals linearly before decoding —
+// valid because the offsets don't rotate the tangent frame.
+vec3 triplanarNormalWorld(int layer, vec3 worldPos, vec2 yProjXZ, vec3 macroN, vec3 w, float uvScale, vec2 dWdx, vec2 dWdy) {
   vec3 nX = texture(u_normalArray, vec3(worldPos.yz * uvScale, float(layer))).xyz * 2.0 - 1.0;
-  vec3 nY = texture(u_normalArray, vec3(yProjXZ     * uvScale, float(layer))).xyz * 2.0 - 1.0;
+  vec3 nY = sampleHexArray(u_normalArray, yProjXZ * uvScale, layer, dWdx * uvScale, dWdy * uvScale) * 2.0 - 1.0;
   vec3 nZ = texture(u_normalArray, vec3(worldPos.xy * uvScale, float(layer))).xyz * 2.0 - 1.0;
   // X-projection: tangent plane = YZ. (nx,ny,nz) in TS → (z * sign, x, y) in world.
   // Y-projection: tangent plane = XZ. (nx,ny,nz) in TS → (x, z * sign, y) in world.
@@ -256,40 +269,35 @@ vec3 ggxBRDF(vec3 N, vec3 V, vec3 L, vec3 albedo, float roughness, float metalne
 // outside the close-distance POM window anyway. Cliffs end up sampling the
 // material height map indirectly via the regular albedo/normal/ORM blend.
 
-// Two-scale rotated blend, same as albedo/normal/ORM. If the height field
-// keeps single-scale sampling while the colour/normal break up the repeat,
-// the POM displacement tiles on its own lattice and visibly disagrees with
-// the surface under it. Costs a second tap per active channel inside the
-// POM march; the user opted in for the coherence. tileMask is the same low-
-// freq mask main() uses, threaded down so every sampler picks the same scale.
-float triplanarHeight(int layer, vec2 yProjXZ, float uvScale, float tileMask) {
-  float h1 = texture(u_heightArray, vec3(yProjXZ * uvScale, float(layer))).r;
-  vec2 uvAlt = altRot() * (yProjXZ * uvScale * ALT_SCALE_MUL);
-  float h2 = texture(u_heightArray, vec3(uvAlt, float(layer))).r;
-  return mix(h1, h2, tileMask);
+// Hex-tiled, same grid + hash as albedo/normal/ORM. If the height field
+// kept plain sampling while the colour/normal break up the repeat, the POM
+// displacement would tile on its own lattice and visibly disagree with the
+// surface drawn over it. 3 taps per active channel per POM step.
+float triplanarHeight(int layer, vec2 yProjXZ, float uvScale, vec2 dWdx, vec2 dWdy) {
+  return sampleHexArray(u_heightArray, yProjXZ * uvScale, layer, dWdx * uvScale, dWdy * uvScale).r;
 }
 
 // Splat-weighted material height at a given world XZ. The POM ray-march hits
-// this once per step, two taps per active channel (two-scale blend). uvScale
-// + splatWeights + tileMask match the dispatch site so the height agrees with
-// what the surface samplers will see at the same XZ.
-float sampleBlendedMaterialHeight(vec2 worldXZ, vec4 splatWeights, vec4 layerTiling, float tileMask) {
+// this once per step. uvScale + splatWeights + derivatives match the dispatch
+// site so the height agrees with what the surface samplers will see at the
+// same XZ.
+float sampleBlendedMaterialHeight(vec2 worldXZ, vec4 splatWeights, vec4 layerTiling, vec2 dWdx, vec2 dWdy) {
   float total = 0.0;
   float wsum  = 0.0;
   if (u_layerR >= 0 && splatWeights.r > 0.001) {
-    total += triplanarHeight(u_layerR, worldXZ, layerTiling.r, tileMask) * splatWeights.r;
+    total += triplanarHeight(u_layerR, worldXZ, layerTiling.r, dWdx, dWdy) * splatWeights.r;
     wsum  += splatWeights.r;
   }
   if (u_layerG >= 0 && splatWeights.g > 0.001) {
-    total += triplanarHeight(u_layerG, worldXZ, layerTiling.g, tileMask) * splatWeights.g;
+    total += triplanarHeight(u_layerG, worldXZ, layerTiling.g, dWdx, dWdy) * splatWeights.g;
     wsum  += splatWeights.g;
   }
   if (u_layerB >= 0 && splatWeights.b > 0.001) {
-    total += triplanarHeight(u_layerB, worldXZ, layerTiling.b, tileMask) * splatWeights.b;
+    total += triplanarHeight(u_layerB, worldXZ, layerTiling.b, dWdx, dWdy) * splatWeights.b;
     wsum  += splatWeights.b;
   }
   if (u_layerA >= 0 && splatWeights.a > 0.001) {
-    total += triplanarHeight(u_layerA, worldXZ, layerTiling.a, tileMask) * splatWeights.a;
+    total += triplanarHeight(u_layerA, worldXZ, layerTiling.a, dWdx, dWdy) * splatWeights.a;
     wsum  += splatWeights.a;
   }
   return (wsum > 0.0) ? total / wsum : 1.0;
@@ -317,7 +325,7 @@ vec2 limitParallax(vec2 off) {
 }
 
 vec2 computeParallaxOffset(
-  vec3 worldPos, vec3 macroN, vec4 splatWeights, vec4 layerTiling, vec3 cameraPos, float tileMask
+  vec3 worldPos, vec3 macroN, vec4 splatWeights, vec4 layerTiling, vec3 cameraPos, vec2 dWdx, vec2 dWdy
 ){
   float groundness = smoothstep(0.4, 0.85, max(macroN.y, 0.0));
   if (groundness < 0.001) return vec2(0.0);
@@ -345,7 +353,7 @@ vec2 computeParallaxOffset(
   for (int i = 0; i < STEPS; i++) {
     rayDepth += layerStep;
     vec2 offsetXZ = perDepthXZ * rayDepth * u_pomDepth;
-    float h = sampleBlendedMaterialHeight(worldPos.xz + offsetXZ, splatWeights, layerTiling, tileMask);
+    float h = sampleBlendedMaterialHeight(worldPos.xz + offsetXZ, splatWeights, layerTiling, dWdx, dWdy);
     if (rayDepth >= 1.0 - h) {
       // Linear interpolation between prev (above surface) and curr (below).
       // Solves for the parametric point where the two depth lines cross.
@@ -368,14 +376,17 @@ vec2 computeParallaxOffset(
 // banding cheaply; the proper fix is a 16-bit heightmap decoder.
 // worldSize is the world-space extent the heightmap covers (patch size for
 // this-LOD, parent tile size for parent-LOD).
-vec3 macroNormalFromHmap(sampler2D hmap, vec2 hmapUV, float worldSize) {
+vec3 macroNormalFromHmap(sampler2D hmap, vec2 local01, float worldSize) {
   float stencil = 2.0;
+  vec2 uv = tileUV(local01, u_heightmapTexelSize);
   vec2 e = vec2(u_heightmapTexelSize * stencil, 0.0);
-  float hL = texture(hmap, clamp(hmapUV - e.xy, 0.0, 1.0)).r;
-  float hR = texture(hmap, clamp(hmapUV + e.xy, 0.0, 1.0)).r;
-  float hD = texture(hmap, clamp(hmapUV - e.yx, 0.0, 1.0)).r;
-  float hU = texture(hmap, clamp(hmapUV + e.yx, 0.0, 1.0)).r;
-  float worldStep = 2.0 * u_heightmapTexelSize * stencil * worldSize;
+  float hL = texture(hmap, clamp(uv - e.xy, 0.0, 1.0)).r;
+  float hR = texture(hmap, clamp(uv + e.xy, 0.0, 1.0)).r;
+  float hD = texture(hmap, clamp(uv - e.yx, 0.0, 1.0)).r;
+  float hU = texture(hmap, clamp(uv + e.yx, 0.0, 1.0)).r;
+  // Edge-aligned texel pitch is worldSize/(N-1): one texel of UV offset
+  // covers texelSize/(1-texelSize) of the tile's world extent.
+  float worldStep = 2.0 * stencil * worldSize * u_heightmapTexelSize / (1.0 - u_heightmapTexelSize);
   return normalize(vec3(
     (hL - hR) * u_verticalScale,
     worldStep,
@@ -388,36 +399,46 @@ vec3 macroNormalFromHmap(sampler2D hmap, vec2 hmapUV, float worldSize) {
 // the lighting transitions smoothly to what the parent patch will render
 // after the LOD swap. 8 taps total per fragment.
 vec3 macroNormalBlended(vec2 thisUV) {
-  vec3 nThis = macroNormalFromHmap(u_heightmap, thisUV, u_patchSize);
+  vec3 nThis = macroNormalFromHmap(u_heightmap, thisUV, u_tileSize);
   vec2 parentUV = (v_worldXZ - u_parentOrigin) / u_parentSize;
   vec3 nParent = macroNormalFromHmap(u_parentHeightmap, parentUV, u_parentSize);
   return normalize(mix(nThis, nParent, v_morphT));
 }
 
-// One splat channel's contribution: two-scale rotated blend on albedo,
-// normal, AND ORM, weighted by the channel weight and accumulated into the
-// out params. yProjXZ is the world-XZ to sample the Y projection at (POM
-// pre-offsets it; non-POM callers pass worldPos.xz).
+// One splat channel's contribution: hex-tiled triplanar albedo, normal, AND
+// ORM, weighted by the channel weight and accumulated into the out params.
+// All three maps share the same grid + hash so they stay coherent — if the
+// albedo picks one offset and the normal another in the same fragment, the
+// lighting disagrees with the colour and the trick breaks. yProjXZ is the
+// world-XZ to sample the Y projection at (POM pre-offsets it; non-POM
+// callers pass worldPos.xz).
 void blendChannel(
-  int layer, float weight, float uvScale, float tileMask,
+  int layer, float weight, float uvScale, vec2 dWdx, vec2 dWdy,
   vec3 macroN, vec3 tpW, vec3 worldPos, vec2 yProjXZ,
-  inout vec3 albedo, inout vec3 worldN, inout vec3 orm
+  inout vec3 albedo, inout vec3 worldN, inout vec3 orm, inout vec3 avgAlbedo
 ){
-  vec3 a1 = triplanarAlbedo(layer,        worldPos, yProjXZ, tpW, uvScale);
-  vec3 a2 = triplanarAlbedoAlt(layer,     worldPos, yProjXZ, tpW, uvScale);
-  albedo += mix(a1, a2, tileMask) * weight;
-  vec3 n1 = triplanarNormalWorld(layer,    worldPos, yProjXZ, macroN, tpW, uvScale);
-  vec3 n2 = triplanarNormalWorldAlt(layer, worldPos, yProjXZ, macroN, tpW, uvScale);
-  worldN += mix(n1, n2, tileMask) * weight;
-  vec3 o1 = triplanarORM(layer,    worldPos, yProjXZ, tpW, uvScale);
-  vec3 o2 = triplanarORMAlt(layer, worldPos, yProjXZ, tpW, uvScale);
-  orm    += mix(o1, o2, tileMask) * weight;
+  albedo += triplanarAlbedo(layer, worldPos, yProjXZ, tpW, uvScale, dWdx, dWdy) * weight;
+  // Layer average colour (top mip ≈ the whole texture box-filtered to one
+  // texel; UV is irrelevant there). Used by the distance repeat fade.
+  avgAlbedo += textureLod(u_albedoArray, vec3(0.5, 0.5, float(layer)), 16.0).rgb * weight;
+  worldN += triplanarNormalWorld(layer, worldPos, yProjXZ, macroN, tpW, uvScale, dWdx, dWdy) * weight;
+  orm    += triplanarORM(layer, worldPos, yProjXZ, tpW, uvScale, dWdx, dWdy) * weight;
 }
 
 void main() {
-  // Splatmap weights at this fragment's patch-local UV.
-  vec2 localUV = (v_worldXZ - u_patchOrigin) / u_patchSize;
-  vec4 weights = texture(u_splatmap, localUV);
+  // Splatmap weights at this fragment's TILE-local UV (node-local would be
+  // wrong on sub-tile nodes, which render a sub-region of the tile's
+  // textures). Splat tiles share the height tiles' resolution and edge-
+  // aligned bake, so the same texel-center remap applies. Weights morph
+  // toward the PARENT tile's splat across the morph zone, exactly like
+  // heights and the macro normal — without this the material boundaries
+  // jumped to the new tile's resolution at every LOD swap (the last
+  // non-morphing data source, and it popped right on the band distance).
+  vec2 localUV = (v_worldXZ - u_tileOrigin) / u_tileSize;
+  vec4 weights = texture(u_splatmap, tileUV(localUV, u_heightmapTexelSize));
+  vec2 splatParentUV = (v_worldXZ - u_parentOrigin) / u_parentSize;
+  vec4 parentWeights = texture(u_parentSplatmap, tileUV(splatParentUV, u_heightmapTexelSize));
+  weights = mix(weights, parentWeights, v_morphT);
   float wsum = weights.r + weights.g + weights.b + weights.a;
   if (wsum > 0.001) weights /= wsum;
 
@@ -428,43 +449,44 @@ void main() {
   vec3 macroN = macroNormalBlended(localUV);
   vec3 tpW = triplanarWeights(macroN);
 
-  // Tiling-breakup mask: low-freq procedural noise (~80m wavelength) used
-  // to mix between two sample scales of each material's albedo. Sampled
-  // once per fragment.
-  float tileMask = noise2D(v_worldXZ * 0.0125);
+  // World-XZ screen-space derivatives for the hex-tiled samplers, computed
+  // here ONCE — dFdx/dFdy are undefined inside the non-uniform splat-channel
+  // branches below. Each sampler scales these by its layer's uvScale to get
+  // UV-space gradients for textureGrad.
+  vec2 dWdx = dFdx(v_worldXZ);
+  vec2 dWdy = dFdy(v_worldXZ);
 
   // Parallax-occlusion offset for the Y projection (ground-facing samples).
   // Ray-marches the splat-weighted material height field along the view ray
   // and returns the world-XZ offset where the ray hits the surface. Faded
   // out on cliffs (|macroN.y| low) and past u_pomFadeEnd. yProjXZ is what
   // every triplanar sampler uses for its Y-projection UV from here on.
-  vec2 pomOffset = computeParallaxOffset(v_worldPos, macroN, weights, u_layerTiling, u_cameraPos, tileMask);
+  vec2 pomOffset = computeParallaxOffset(v_worldPos, macroN, weights, u_layerTiling, u_cameraPos, dWdx, dWdy);
   vec2 yProjXZ   = v_worldPos.xz + pomOffset;
 
   // Splat-weighted triplanar blend across the active channels. Detail normal
   // is accumulated in world space (triplanar already swizzled it), so no
-  // separate TBN frame construction is needed. All three maps are now two-
-  // scale-blended via the same tileMask so they stay coherent — if albedo
-  // is at scale-A and normal at scale-B in the same fragment, the lighting
-  // disagrees with the colour and the trick breaks.
+  // separate TBN frame construction is needed. Albedo, normal, and ORM all
+  // go through the same hex grid so they stay coherent per fragment.
   vec3 albedo = vec3(0.0);
   vec3 worldN = vec3(0.0);
   vec3 orm    = vec3(0.0);
+  vec3 avgAlbedo = vec3(0.0);
   bool any = false;
   if (u_layerR >= 0 && weights.r > 0.001) {
-    blendChannel(u_layerR, weights.r, u_layerTiling.r, tileMask, macroN, tpW, v_worldPos, yProjXZ, albedo, worldN, orm);
+    blendChannel(u_layerR, weights.r, u_layerTiling.r, dWdx, dWdy, macroN, tpW, v_worldPos, yProjXZ, albedo, worldN, orm, avgAlbedo);
     any = true;
   }
   if (u_layerG >= 0 && weights.g > 0.001) {
-    blendChannel(u_layerG, weights.g, u_layerTiling.g, tileMask, macroN, tpW, v_worldPos, yProjXZ, albedo, worldN, orm);
+    blendChannel(u_layerG, weights.g, u_layerTiling.g, dWdx, dWdy, macroN, tpW, v_worldPos, yProjXZ, albedo, worldN, orm, avgAlbedo);
     any = true;
   }
   if (u_layerB >= 0 && weights.b > 0.001) {
-    blendChannel(u_layerB, weights.b, u_layerTiling.b, tileMask, macroN, tpW, v_worldPos, yProjXZ, albedo, worldN, orm);
+    blendChannel(u_layerB, weights.b, u_layerTiling.b, dWdx, dWdy, macroN, tpW, v_worldPos, yProjXZ, albedo, worldN, orm, avgAlbedo);
     any = true;
   }
   if (u_layerA >= 0 && weights.a > 0.001) {
-    blendChannel(u_layerA, weights.a, u_layerTiling.a, tileMask, macroN, tpW, v_worldPos, yProjXZ, albedo, worldN, orm);
+    blendChannel(u_layerA, weights.a, u_layerTiling.a, dWdx, dWdy, macroN, tpW, v_worldPos, yProjXZ, albedo, worldN, orm, avgAlbedo);
     any = true;
   }
   if (!any) {
@@ -472,6 +494,7 @@ void main() {
     albedo = u_fallbackColor;
     worldN = macroN;
     orm    = vec3(1.0, 0.6, 0.0);
+    avgAlbedo = u_fallbackColor;
   }
 
   // Distance-fade the detail-perturbed normal back toward pure macroN so
@@ -480,6 +503,12 @@ void main() {
   float distFromCam = distance(v_worldPos, u_cameraPos);
   float fadeT = smoothstep(u_detailFadeStart, u_detailFadeEnd, distFromCam);
   vec3 N = normalize(mix(normalize(worldN), macroN, fadeT));
+
+  // Repeat suppression: fade the albedo toward the splat-weighted material
+  // average at range. Shape (macro normal), splat transitions, fog, and sun
+  // still vary out there — only the tiled micro-pattern goes away.
+  float repeatFade = smoothstep(u_repeatFadeStart, u_repeatFadeEnd, distFromCam);
+  albedo = mix(albedo, avgAlbedo, repeatFade);
 
   // PBR shading. AO modulates ambient; GGX BRDF for each scene light's
   // direct contribution. Roughness floor avoids the singularity at perfect
@@ -500,7 +529,14 @@ void main() {
   // across every light loop.
   mat3 invViewRot = transpose(mat3(viewMatrix));
 
-  vec3 lit = ambientLightColor * ao * albedo;
+  // Ambient/hemisphere light colors are IRRADIANCE; the Lambertian surface
+  // response is albedo/PI (BRDF_Lambert — what every stock Three.js material
+  // applies in RE_IndirectDiffuse). Multiplying irradiance by bare albedo
+  // overshoots by PI (~3.14x). a-starry-sky calibrates its HDR intensities
+  // against stock materials, so without the 1/PI the terrain looks fine at
+  // noon (sun-dominated; our direct GGX path already has the 1/PI) but blows
+  // out to white at dusk/dawn when the bright-sky ambient fill takes over.
+  vec3 lit = ambientLightColor * RECIPROCAL_PI * ao * albedo;
 
   // Three.js's unroll preprocessor:
   //   (a) requires the loop variable named literally `i`,
@@ -557,7 +593,7 @@ void main() {
       hemiDir = invViewRot * hl.direction;
       hemiBlend = 0.5 * dot(N, hemiDir) + 0.5;
       hemiContrib = mix(hl.groundColor, hl.skyColor, hemiBlend);
-      lit += hemiContrib * ao * albedo;
+      lit += hemiContrib * RECIPROCAL_PI * ao * albedo;
     }
     #pragma unroll_loop_end
   #endif
@@ -583,16 +619,55 @@ void main() {
 
   fragColor = vec4(lit, 1.0);
 
+  // Encode linear → output colorspace (sRGB under A-Frame's default color
+  // management), exactly where stock materials run colorspace_fragment:
+  // after tone mapping, before fog. Three.js declares linearToOutputTexel
+  // in the fragment prefix but never calls it for a ShaderMaterial. NOTE:
+  // this pairs with MaterialLibrary tagging the albedo array SRGBColorSpace
+  // (decode on sample) — the two errors used to partially cancel; fixing
+  // either one alone shifts the terrain's brightness.
+  fragColor = linearToOutputTexel(fragColor);
+
   // Inline Three.js fog. `vFogDepth` comes from fog_vertex (declared by
   // fog_pars_fragment as a varying). USE_FOG + FOG_EXP2 are defined by
-  // Three.js based on scene.fog type; we handle both.
+  // Three.js based on scene.fog type. Stock materials run fog AFTER tone
+  // mapping + colorspace encode, so we do too.
+  //
+  // ALAND_STARRY_FOG is defined by TerrainMaterial (onBeforeCompile) when
+  // a-starry-sky's "advanced" atmospheric perspective has replaced the fog
+  // shader chunks. In that mode the standard fog uniforms are a DATA SIDE-
+  // CHANNEL, not a color: fogColor = (sunAltitude, sunAzimuth, moonAltitude)
+  // in radians, fogNear = moonAzimuth, fogFar = -moonIntensity. Running the
+  // standard mix() against those values painted the terrain with literal sun
+  // angles — cyan by day, magenta at night — and because fogFar < fogNear
+  // the smoothstep inverted, hitting fragments CLOSEST to the camera.
+  // Our vertex shader's <fog_vertex> include (their override) already decoded
+  // the side-channel into vSunDirection/vSunE/vMoonDirection/vMoonE/
+  // vMoonLightColor/vFogWorldPosition; this block inlines their fog_fragment
+  // chunk (which we can't #include — it writes gl_FragColor, illegal in
+  // GLSL3): single-scatter in-scatter along the view ray plus extinction of
+  // the (tone-mapped, sRGB-encoded) surface color, re-graded through their
+  // filmic curve. A non-negative fogFar means the app swapped in a plain
+  // THREE.Fog, which their chunk (and ours) sends down the standard path.
   #ifdef USE_FOG
     #ifdef FOG_EXP2
       float fogFactor = 1.0 - exp(-fogDensity * fogDensity * vFogDepth * vFogDepth);
+      fragColor.rgb = mix(fragColor.rgb, fogColor, clamp(fogFactor, 0.0, 1.0));
+    #elif defined(ALAND_STARRY_FOG)
+      if (fogFar <= 0.0) {
+        vec3 fogInscatter = max(atmosphericFogMethod(), 0.0);
+        vec3 groundColor = fogsRGBToLinear(fragColor).rgb;
+        float distToGround = length(vFogWorldPosition - cameraPosition) * groundFexDistanceMultiplier;
+        vec3 fexGround = clamp(exp(-betaExt * distToGround), 0.0, 1.0);
+        fragColor.rgb = fogLinearTosRGB(vec4(MyAESFilmicToneMapping(fogInscatter + groundColor * fexGround), 1.0)).rgb;
+      } else {
+        float fogFactor = smoothstep(fogNear, fogFar, vFogDepth);
+        fragColor.rgb = mix(fragColor.rgb, fogColor, clamp(fogFactor, 0.0, 1.0));
+      }
     #else
       float fogFactor = smoothstep(fogNear, fogFar, vFogDepth);
+      fragColor.rgb = mix(fragColor.rgb, fogColor, clamp(fogFactor, 0.0, 1.0));
     #endif
-    fragColor.rgb = mix(fragColor.rgb, fogColor, clamp(fogFactor, 0.0, 1.0));
   #endif
 
   // ----- diagnostic overrides ------------------------------------------
@@ -611,7 +686,7 @@ void main() {
     } else if (u_debugView == 5) {
       // Splat-weighted material height sampled at the POM-offset XZ. Shows the
       // parallax offset + the triplanar Y-projection feeding it.
-      float h = sampleBlendedMaterialHeight(yProjXZ, weights, u_layerTiling, tileMask);
+      float h = sampleBlendedMaterialHeight(yProjXZ, weights, u_layerTiling, dWdx, dWdy);
       dbg = vec3(h);
     } else if (u_debugView == 6) {
       // Neutral-lit: shade the real surface normal with a fixed white sun so

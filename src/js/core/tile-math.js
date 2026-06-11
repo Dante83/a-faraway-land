@@ -10,16 +10,26 @@ ALand.core = ALand.core || {};
 
 ALand.core.tileMath = {
 
+  //World-size multiplier for a lod level. Negative lods are RENDER nodes
+  //smaller than a streamed tile (the CDLOD quadtree subdivides below tile
+  //level near the camera, binding sub-regions of the LOD-0 textures); a
+  //plain (1 << lod) breaks for those, hence Math.pow.
+  lodScale: function(lod){
+    return Math.pow(2, lod);
+  },
+
   //Pack (lod, x, y) into a single 32-bit integer for hash storage.
   //Layout: 8 bits lod | 12 bits x | 12 bits y. Supports 256 LODs and tile
-  //coords up to 4095 per LOD — far beyond v0.1 needs.
+  //coords up to 4095 per LOD — far beyond v0.1 needs. STREAMED TILES ONLY
+  //(lod >= 0): render nodes with negative lods use string keys in the
+  //director, never tileIds.
   tileId: function(lod, x, y){
     return ((lod & 0xff) << 24) | ((x & 0xfff) << 12) | (y & 0xfff);
   },
 
   //World XZ → tile coord at a given LOD.
   worldToTile: function(worldX, worldZ, lod, tileSize){
-    var lodSize = tileSize * (1 << lod);
+    var lodSize = tileSize * ALand.core.tileMath.lodScale(lod);
     return {
       x: Math.floor(worldX / lodSize),
       y: Math.floor(worldZ / lodSize)
@@ -28,7 +38,7 @@ ALand.core.tileMath = {
 
   //Tile coord → world-space bounds of that tile.
   tileBounds: function(tileX, tileY, lod, tileSize){
-    var lodSize = tileSize * (1 << lod);
+    var lodSize = tileSize * ALand.core.tileMath.lodScale(lod);
     return {
       minX: tileX * lodSize,
       minZ: tileY * lodSize,

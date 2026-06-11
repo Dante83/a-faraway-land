@@ -23,9 +23,17 @@ ALand.runtime.TerrainMaterial = function(opts){
     THREE.UniformsLib.fog,
     THREE.UniformsLib.lights,
     {
-      //Per-patch heightmap + bounds.
+      //Node (geometry) rect — the world-space square this patch tessellates.
       u_patchOrigin:        {value: new THREE.Vector2(0, 0)},
       u_patchSize:          {value: 256},
+
+      //Tile (texture) rect — the world-space square the bound heightmap +
+      //splatmap tiles cover. Same as the node rect for lod >= 0 nodes;
+      //LARGER than the node rect for sub-tile nodes (negative lods), which
+      //render a sub-region of their LOD-0 tile.
+      u_tileOrigin:         {value: new THREE.Vector2(0, 0)},
+      u_tileSize:           {value: 256},
+
       u_heightmap:          {value: null},
       u_heightmapTexelSize: {value: 1 / 256},
       u_verticalOffset:     {value: 0},
@@ -47,7 +55,10 @@ ALand.runtime.TerrainMaterial = function(opts){
       u_parentSize:         {value: 256},
 
       //Splatmap + per-material DataArrayTextures (set by director once loaded).
+      //Parent splat rides along so material weights morph with heights and
+      //normals across the morph zone (shares u_parentOrigin/u_parentSize).
       u_splatmap:           {value: null},
+      u_parentSplatmap:     {value: null},
       u_albedoArray:        {value: null},
       u_normalArray:        {value: null},
       u_ormArray:           {value: null},
@@ -66,15 +77,24 @@ ALand.runtime.TerrainMaterial = function(opts){
       u_layerTiling:        {value: new THREE.Vector4(1/16, 1/16, 1/16, 1/16)},
 
       //Per-material vertex displacement scale (world units at h=1.0).
-      //Director sets this per patch — non-zero on LOD 0 only, because
-      //higher LODs have vertex spacing too coarse for material-scale
-      //displacement to be visible. Default 0 = no displacement.
-      u_displacementScale:  {value: 0.0},
+      //Director enables it only on nodes whose vertex spacing resolves
+      //material-scale features. The parent node's scale rides along so the
+      //morph zone blends displacement toward the parent's amplitude instead
+      //of always fading to zero. Defaults 0 = no displacement.
+      u_displacementScale:        {value: 0.0},
+      u_parentDisplacementScale:  {value: 0.0},
 
       //Distance over which material normal detail fades to flat. Tuned for the
       //test world; raise both with bigger material textures or larger worlds.
       u_detailFadeStart:    {value: 80.0},
       u_detailFadeEnd:      {value: 300.0},
+
+      //Distance over which the albedo's tiled pattern fades toward each
+      //material's average colour (top-mip sample). Tiling repeats survive the
+      //two-scale blend at range because both scales are still periodic;
+      //removing the variation entirely is what real ground does visually.
+      u_repeatFadeStart:    {value: 150.0},
+      u_repeatFadeEnd:      {value: 700.0},
 
       //Parallax-occlusion mapping. u_pomDepth is the world-space depth of the
       //fake heightfield — how far below the surface the deepest "valley" of
@@ -113,4 +133,34 @@ ALand.runtime.TerrainMaterial = function(opts){
     fog: true,                 //let Three.js auto-bind scene.fog → our uniforms
     lights: true               //and scene lights → directionalLights[] etc.
   });
+
+  //Switch the fragment shader's fog block to a-starry-sky's atmospheric
+  //in-scatter math when that lib's chunk override is installed (see
+  //starryFogActive below). Done at compile time rather than construct time:
+  //the override lands asynchronously (after sky assets load), but it lands in
+  //the same synchronous step that sets scene.fog — and a scene.fog change
+  //makes Three.js recompile every fog:true material, re-running this hook
+  //with the chunk state it will actually #include. The cache-key override
+  //keeps the two variants from colliding in the program cache.
+  this.material.onBeforeCompile = function(shader){
+    if(ALand.runtime.TerrainMaterial.starryFogActive()){
+      shader.fragmentShader = '#define ALAND_STARRY_FOG\n' + shader.fragmentShader;
+    }
+  };
+  this.material.customProgramCacheKey = function(){
+    return ALand.runtime.TerrainMaterial.starryFogActive() ? 'aland-starry-fog' : 'aland-std-fog';
+  };
+};
+
+//True when a-starry-sky's "advanced" atmospheric perspective has replaced the
+//Three.js fog shader chunks (its FogRenderer mutates THREE.ShaderChunk and
+//repurposes the fog uniforms as a data side-channel: fogColor = sun/moon
+//ANGLES in radians, fogNear = moon azimuth, fogFar = -moon intensity — not a
+//color and not distances). The terrain shader must NOT run standard fog math
+//against those values: doing so painted the terrain with literal sun angles
+//(cyan by day, magenta at night), strongest NEAR the camera because
+//fogFar < fogNear inverts the smoothstep ramp.
+ALand.runtime.TerrainMaterial.starryFogActive = function(){
+  return typeof THREE.ShaderChunk.fog_pars_fragment === 'string' &&
+         THREE.ShaderChunk.fog_pars_fragment.indexOf('atmosphericFogMethod') !== -1;
 };

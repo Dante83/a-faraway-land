@@ -81,11 +81,25 @@ def _fractal_noise_np(x, y):
 
 
 def sample_heights(world_x, world_z):
-    """Sample a (H, W) grid of world coords → uint8 height bytes [0, 255]."""
+    """Sample a (H, W) grid of world coords → float heights in [0, 1]."""
     n = _fractal_noise_np(world_x, world_z)
     n01 = np.clip(n * 0.5 + 0.5, 0.0, 1.0)
-    n01 = n01 ** ELEVATION_GAMMA
-    return np.clip(np.floor(n01 * 255).astype(np.int32), 0, 255).astype(np.uint8)
+    return n01 ** ELEVATION_GAMMA
+
+
+def encode_height_rgb24(h01):
+    """Pack [0,1] float heights into the 24-bit big-endian RGB layout that
+    HeightmapDecoder.js expects: V = round(h * 16777215), R=hi, G=mid, B=lo.
+    8-bit quantisation terraced the heightmap badly enough to band the
+    lighting (the per-fragment macro normal is a height GRADIENT — it
+    amplifies every step). Alpha stays unused: the canvas premultiply
+    round-trip on decode corrupts non-color data stored in alpha."""
+    v = np.clip(np.round(h01 * 16777215.0), 0, 16777215).astype(np.uint32)
+    return np.stack([
+        ((v >> 16) & 255).astype(np.uint8),
+        ((v >> 8) & 255).astype(np.uint8),
+        (v & 255).astype(np.uint8),
+    ], axis=-1)
 
 
 def _smoothstep(e0, e1, x):
@@ -132,14 +146,13 @@ def _tile_world_coords(lod, tile_x, tile_y):
 
 def bake_tile(lod, tile_x, tile_y):
     WX, WZ = _tile_world_coords(lod, tile_x, tile_y)
-    h_byte = sample_heights(WX, WZ)
+    h_norm = sample_heights(WX, WZ)
 
     height_path = os.path.join(OUT_DIR, 'tiles', 'height', str(lod),
                                '{0}_{1}.png'.format(tile_x, tile_y))
     os.makedirs(os.path.dirname(height_path), exist_ok=True)
-    Image.fromarray(h_byte, mode='L').save(height_path, 'PNG')
+    Image.fromarray(encode_height_rgb24(h_norm), mode='RGB').save(height_path, 'PNG')
 
-    h_norm = h_byte.astype(np.float64) / 255.0
     r, g, b, a = material_weights(h_norm)
     rgba = np.stack([
         np.clip(np.round(r * 255), 0, 255).astype(np.uint8),

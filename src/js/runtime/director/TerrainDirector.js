@@ -32,14 +32,19 @@ ALand.runtime.director.TerrainDirector = function(opts){
   this.worldAuthority = new ALand.core.WorldAuthority();
   this.materialExtensions = new ALand.core.MaterialExtensions();
 
-  this.heightCache = new ALand.runtime.streaming.TileCache(64);
+  //Capacity sized for the quadtree working set: ~40-60 tiles visible across
+  //the LOD pyramid, plus parent (morph-target) tiles, plus split prefetch.
+  //The old 64 was tight enough that the LRU could evict tiles still in use,
+  //and the resulting re-fetch loop delayed LOD swaps past their morph zone
+  //(visible as patches popping mid-morph). 192 height tiles ≈ 50MB of R32F.
+  this.heightCache = new ALand.runtime.streaming.TileCache(192);
   this.heightStreamer = new ALand.runtime.streaming.TileStreamer({
     cache: this.heightCache,
     maxConcurrent: 4,
     decoder: ALand.runtime.streaming.decodeHeightmapPng
   });
 
-  this.splatCache = new ALand.runtime.streaming.TileCache(64);
+  this.splatCache = new ALand.runtime.streaming.TileCache(192);
   this.splatStreamer = new ALand.runtime.streaming.TileStreamer({
     cache: this.splatCache,
     maxConcurrent: 4,
@@ -50,10 +55,23 @@ ALand.runtime.director.TerrainDirector = function(opts){
   this._channelLayers = null;
   this._channelTiling = null;
 
-  //Distance bands for LOD selection. Index i = max distance for LOD i;
-  //anything beyond bands[N-1] falls into LOD N (= maxLod). Geometric ramp
-  //out to ~5km horizon with dense near-LODs for close-up detail.
-  this.lodBands = opts.lodBands || [150, 500, 1500, 3500];
+  //Render-node LOD range. Nodes are quadtree squares; lod >= 0 nodes map
+  //1:1 onto streamed tiles, NEGATIVE lods are sub-tile nodes that render a
+  //sub-region of their LOD-0 tile with the same 64² patch grid — that's how
+  //near-field vertex spacing gets below one heightmap texel (where material
+  //displacement supplies the detail). minLod -3 → 0.5m spacing underfoot
+  //with the 256-unit tiles.
+  this.minLod = (opts.minLod !== undefined) ? opts.minLod : -3;
+
+  //Distance bands for node-LOD selection. Index i = max distance for node
+  //lod (minLod + i); beyond the last band falls to maxLod. Geometric 2×
+  //ramp: each ring renders roughly constant on-screen triangle density,
+  //instead of the old flat bands that spent 131k-tri patches on the horizon.
+  //Base 40 (was 24): the tighter ramp put every morph zone within arm's
+  //reach, so the LOD transitions read as a shimmer/wave directly in front
+  //of the camera. ~2.8x the triangle count of base 24 — still a fraction of
+  //the old uniform-grid budget.
+  this.lodBands = opts.lodBands || [40, 80, 160, 320, 640, 1280, 2560];
 
   this.patches = [];
   this.patchPool = [];
@@ -183,26 +201,89 @@ ALand.runtime.director.TerrainDirector.prototype._releasePatch = function(patch)
 };
 
 //Recursive CDLOD node selection. Visits a quadtree node; either marks it
-//"needed" at its current LOD, or subdivides into its 4 children and recurses.
-//Skips nodes whose footprint lies entirely outside the world bounds.
-ALand.runtime.director.TerrainDirector.prototype._collectNeededTiles = function(
-  neededTiles, lod, tx, ty, camX, camZ, tileSize, worldBounds, bands
+//"needed" at its current LOD, or subdivides into its 4 children and recurses
+//(down to minLod, which may be negative = sub-tile nodes). Skips nodes whose
+//footprint lies entirely outside the world bounds. Node keys are strings
+//('lod:x:y') because tileId's bit packing can't hold negative lods.
+//
+//Distance includes the camera's altitude ABOVE the terrain's maximum height
+//(vTop): a camera flying 500m up doesn't need 0.5m tessellation directly
+//below it — without the dy term the high-altitude view tessellated the
+//ground underfoot as if standing on it.
+ALand.runtime.director.TerrainDirector.prototype._collectNeededNodes = function(
+  neededNodes, lod, tx, ty, camX, camY, camZ, tileSize, worldBounds, bands, vTop
 ){
   var tileMath = ALand.core.tileMath;
   var b = tileMath.tileBounds(tx, ty, lod, tileSize);
   if(b.maxX <= 0 || b.maxZ <= 0 || b.minX >= worldBounds[0] || b.minZ >= worldBounds[1]) return;
-  var d = tileMath.tileDistance(camX, camZ, tx, ty, lod, tileSize);
-  var desiredLod = tileMath.lodForDistance(d, bands);
-  if(lod === 0 || desiredLod >= lod){
-    var id = tileMath.tileId(lod, tx, ty);
-    neededTiles[id] = {lod: lod, x: tx, y: ty, distance: d};
+  var dXZ = tileMath.tileDistance(camX, camZ, tx, ty, lod, tileSize);
+  var dy = Math.max(0, camY - vTop);
+  var d = Math.sqrt(dXZ * dXZ + dy * dy);
+  var desiredLod = this.minLod + tileMath.lodForDistance(d, bands);
+  if(lod === this.minLod || desiredLod >= lod){
+    neededNodes[lod + ':' + tx + ':' + ty] = {lod: lod, x: tx, y: ty, distance: d};
     return;
   }
   var cx = tx * 2, cy = ty * 2;
-  this._collectNeededTiles(neededTiles, lod - 1, cx,     cy,     camX, camZ, tileSize, worldBounds, bands);
-  this._collectNeededTiles(neededTiles, lod - 1, cx + 1, cy,     camX, camZ, tileSize, worldBounds, bands);
-  this._collectNeededTiles(neededTiles, lod - 1, cx,     cy + 1, camX, camZ, tileSize, worldBounds, bands);
-  this._collectNeededTiles(neededTiles, lod - 1, cx + 1, cy + 1, camX, camZ, tileSize, worldBounds, bands);
+  this._collectNeededNodes(neededNodes, lod - 1, cx,     cy,     camX, camY, camZ, tileSize, worldBounds, bands, vTop);
+  this._collectNeededNodes(neededNodes, lod - 1, cx + 1, cy,     camX, camY, camZ, tileSize, worldBounds, bands, vTop);
+  this._collectNeededNodes(neededNodes, lod - 1, cx,     cy + 1, camX, camY, camZ, tileSize, worldBounds, bands, vTop);
+  this._collectNeededNodes(neededNodes, lod - 1, cx + 1, cy + 1, camX, camY, camZ, tileSize, worldBounds, bands, vTop);
+};
+
+//The streamed tile backing a render node: the node itself for lod >= 0,
+//its LOD-0 ancestor tile for sub-tile nodes.
+ALand.runtime.director.TerrainDirector.prototype._tileForNode = function(node){
+  var shift = Math.max(0, -node.lod);
+  return {
+    lod: Math.max(node.lod, 0),
+    x: node.x >> shift,
+    y: node.y >> shift
+  };
+};
+
+//Vertex displacement amplitude for a node lod. Enabled out to lod 0 (4m
+//vertex spacing): the vertex shader band-limits the height field to the
+//grid's spacing (mip selection), so coarse grids carry the properly
+//low-passed relief instead of aliasing — and the relief decays GRADUALLY
+//across LOD rings via successive mips. Cutting displacement off at the
+//finest lods instead (the old spacing <= 1m rule) melted 2m of bumps to
+//zero across one morph ring at ~60-80m, a visible shimmer band that swept
+//with the camera. Past lod 0 the residual band-limited amplitude is tiny,
+//so the final fade to 0 (in lod 0's morph zone, ~300m out) is sub-pixel.
+ALand.runtime.director.TerrainDirector.prototype._displacementForLod = function(lod, tileSize){
+  var spacing = tileSize * ALand.core.tileMath.lodScale(lod) / ALand.runtime.PATCH_RESOLUTION;
+  return (spacing <= 4.01) ? 2.0 : 0.0;
+};
+
+//Enqueue one streamed tile (height + splat) if not already cached. The
+//streamer dedupes repeat enqueues and bumps priority on the later ones.
+ALand.runtime.director.TerrainDirector.prototype._enqueueTile = function(lod, x, y, prio){
+  var id = ALand.core.tileMath.tileId(lod, x, y);
+  if(!this.heightCache.has(id)){
+    this.heightStreamer.enqueue(id, this._urlForTile('height', lod, x, y), prio, lod, x, y);
+  }
+  if(this.splatSource && !this.splatCache.has(id)){
+    this.splatStreamer.enqueue(id, this._urlForTile('splat', lod, x, y), prio, lod, x, y);
+  }
+};
+
+//The streamed tile backing a node's PARENT node — i.e. the node's morph
+//target — or null when the morph needs no second tile: sub-tile nodes
+//(parent backs onto the same LOD-0 tile), nodes past the last morph band,
+//and maxLod nodes (no parent at all). A node is only "ready" to render
+//once this tile is cached too: the shader blends heights/normals/splat
+//toward it across the morph zone, and binding a self-fallback instead
+//(because the parent tile happened not to be cached at creation time) made
+//the morph a silent no-op — the patch then POPPED at the LOD swap it was
+//supposed to be easing into.
+ALand.runtime.director.TerrainDirector.prototype._parentTileForNode = function(node){
+  if(node.lod >= this.heightSource.maxLod) return null;
+  if(node.lod - this.minLod >= this.lodBands.length) return null;
+  var own = this._tileForNode(node);
+  var pt = this._tileForNode({lod: node.lod + 1, x: node.x >> 1, y: node.y >> 1});
+  if(pt.lod === own.lod && pt.x === own.x && pt.y === own.y) return null;
+  return pt;
 };
 
 ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta){
@@ -228,102 +309,242 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
   var bands = this.lodBands;
   var worldBounds = this.mapJson.bounds.size;
 
-  //Quadtree LOD selection. Start at the maxLod "root" tile(s) covering the
+  //Quadtree node selection. Start at the maxLod "root" node(s) covering the
   //world and recurse down: if the camera is far enough that this node's LOD
   //is acceptable (desiredLod >= node.lod), render it; otherwise split into
-  //4 children at lod-1 and recurse. This guarantees exactly one LOD per world
-  //region (no boundary holes) and naturally subdivides the camera-containing
-  //subtree all the way to LOD 0 (no "tile contains camera → unrenderable").
-  var neededTiles = {};
+  //4 children at lod-1 and recurse — continuing BELOW lod 0 into sub-tile
+  //nodes (negative lods) so near-field vertex density keeps doubling without
+  //inflating the per-patch grid. Guarantees exactly one node per world
+  //region (no boundary holes).
+  var camY = this._tmpCamPos.y;
+  var vRange = this.mapJson.bounds.verticalRange || [0, 1];
+  var vOffset = vRange[0];
+  var vScale = vRange[1] - vRange[0];
+
+  var neededNodes = {};
   var rootLodWorldSize = tileSize * (1 << maxLod);
   var rootCountX = Math.max(1, Math.ceil(worldBounds[0] / rootLodWorldSize));
   var rootCountZ = Math.max(1, Math.ceil(worldBounds[1] / rootLodWorldSize));
   for(var ry = 0; ry < rootCountZ; ry++){
     for(var rx = 0; rx < rootCountX; rx++){
-      this._collectNeededTiles(neededTiles, maxLod, rx, ry, camX, camZ, tileSize, worldBounds, bands);
+      this._collectNeededNodes(neededNodes, maxLod, rx, ry, camX, camY, camZ, tileSize, worldBounds, bands, vRange[1]);
     }
   }
 
+  //Stream each needed node's backing tile (sub-tile nodes share their LOD-0
+  //ancestor tile) AND its parent node's tile — the morph blend target,
+  //required before the node may render (see _parentTileForNode).
   var self = this;
-  Object.keys(neededTiles).forEach(function(id){
-    var t = neededTiles[id];
-    var idInt = parseInt(id, 10);
-    var prio = 100 / (1 + t.distance);
-    if(!self.heightCache.has(idInt)){
-      self.heightStreamer.enqueue(idInt, self._urlForTile('height', t.lod, t.x, t.y), prio, t.lod, t.x, t.y);
-    }
-    if(self.splatSource && !self.splatCache.has(idInt)){
-      self.splatStreamer.enqueue(idInt, self._urlForTile('splat', t.lod, t.x, t.y), prio, t.lod, t.x, t.y);
+  Object.keys(neededNodes).forEach(function(key){
+    var n = neededNodes[key];
+    var tile = self._tileForNode(n);
+    var prio = 100 / (1 + n.distance);
+    self._enqueueTile(tile.lod, tile.x, tile.y, prio);
+    var ptile = self._parentTileForNode(n);
+    if(ptile) self._enqueueTile(ptile.lod, ptile.x, ptile.y, prio * 0.9);
+  });
+
+  //Prefetch ahead of quadtree splits. When a node crosses its split
+  //distance its four children need their backing tiles IMMEDIATELY — the
+  //atomic swap holds the parent until they load, and by then the camera is
+  //inside the finer band, so the children spawn mid-morph instead of
+  //collapsed: the visible "approach, then pop" artifact. Fetching the
+  //children's tiles at 1.5x the split distance hides the download latency.
+  //Only lod >= 1 splits fetch anything new (children of lod <= 0 nodes all
+  //share their LOD-0 ancestor tile, already cached). Half priority so
+  //prefetches never starve tiles needed for current coverage.
+  Object.keys(neededNodes).forEach(function(key){
+    var n = neededNodes[key];
+    if(n.lod < 1) return;
+    var bandIdx = n.lod - self.minLod;
+    if(bandIdx - 1 >= bands.length) return;
+    var splitDist = bands[bandIdx - 1];
+    if(n.distance >= splitDist * 1.5) return;
+    var prio = 50 / (1 + n.distance);
+    for(var cy = 0; cy <= 1; cy++){
+      for(var cx = 0; cx <= 1; cx++){
+        var child = {lod: n.lod - 1, x: n.x * 2 + cx, y: n.y * 2 + cy};
+        var cb = tileMath.tileBounds(child.x, child.y, child.lod, tileSize);
+        if(cb.maxX <= 0 || cb.maxZ <= 0 || cb.minX >= worldBounds[0] || cb.minZ >= worldBounds[1]) continue;
+        var ct = self._tileForNode(child);
+        self._enqueueTile(ct.lod, ct.x, ct.y, prio);
+      }
     }
   });
+
   this.heightStreamer.tick();
   this.splatStreamer.tick();
 
-  //Reconcile visible patches.
+  //Reconcile visible patches — ATOMICALLY per region. A naive reconcile
+  //releases a stale patch the moment the quadtree re-partitions, but its
+  //replacement nodes' backing tiles may still be streaming; the region then
+  //renders as a hole (sky shows through) for a few frames — visible as
+  //terrain "flashing" during camera motion. Instead, group each stale patch
+  //with the pending nodes that overlap its footprint and swap the whole
+  //group only once EVERY pending node in it is loaded: release + create
+  //happen in the same tick, so no rendered frame ever lacks coverage.
+  //Pending nodes overlapping no stale patch are fresh horizon coverage and
+  //create as soon as they load (nothing was there to flicker).
   var stillNeeded = {};
+  var stalePatches = [];
   for(var i = this.patches.length - 1; i >= 0; i--){
     var p = this.patches[i];
-    var pid = tileMath.tileId(p.lod, p.tileX, p.tileY);
-    if(neededTiles[pid]){
+    var pid = p.lod + ':' + p.tileX + ':' + p.tileY;
+    if(neededNodes[pid]){
       stillNeeded[pid] = true;
     } else {
-      this._releasePatch(p);
+      stalePatches.push({
+        patch: p,
+        bounds: tileMath.tileBounds(p.tileX, p.tileY, p.lod, tileSize),
+        comp: -1
+      });
     }
   }
 
-  var vRange = this.mapJson.bounds.verticalRange || [0, 1];
-  var vOffset = vRange[0];
-  var vScale = vRange[1] - vRange[0];
+  var pendingNodes = [];
+  Object.keys(neededNodes).forEach(function(key){
+    if(stillNeeded[key]) return;
+    var n = neededNodes[key];
+    var tile = self._tileForNode(n);
+    var tileIdInt = tileMath.tileId(tile.lod, tile.x, tile.y);
+    //"Loaded" = this node's backing tile AND its morph-target (parent) tile,
+    //both with their splat halves. Rendering without the parent tile would
+    //force a self-fallback morph that pops at the LOD swap.
+    var parentTile = self._parentTileForNode(n);
+    var parentIdInt = parentTile ? tileMath.tileId(parentTile.lod, parentTile.x, parentTile.y) : null;
+    var loaded = !!self.heightCache.get(tileIdInt) &&
+                 (!self.splatSource || !!self.splatCache.get(tileIdInt)) &&
+                 (parentIdInt === null ||
+                   (!!self.heightCache.get(parentIdInt) &&
+                    (!self.splatSource || !!self.splatCache.get(parentIdInt))));
+    pendingNodes.push({
+      node: n,
+      tile: tile,
+      tileIdInt: tileIdInt,
+      parentTile: parentTile,
+      parentIdInt: parentIdInt,
+      loaded: loaded,
+      comp: -1,
+      bounds: tileMath.tileBounds(n.x, n.y, n.lod, tileSize)
+    });
+  });
 
-  Object.keys(neededTiles).forEach(function(id){
-    var idInt = parseInt(id, 10);
-    if(stillNeeded[idInt]) return;
-    var heightTile = self.heightCache.get(idInt);
-    if(!heightTile) return; //wait for heightmap
-    var splatTile = null;
-    if(self.splatSource){
-      splatTile = self.splatCache.get(idInt);
-      if(!splatTile) return; //wait for splatmap too
+  var rectsOverlap = function(a, b){
+    return a.minX < b.maxX && a.maxX > b.minX && a.minZ < b.maxZ && a.maxZ > b.minZ;
+  };
+
+  //Connected components over the stale↔pending overlap graph. Both sets are
+  //quadtree partitions of the world, so a component is a small subtree
+  //region (1 parent ↔ its 4 children, or a chain where the re-tiling crosses
+  //LOD boundaries); patch counts are a few dozen, so the O(S·P) sweeps are
+  //negligible.
+  var nComp = 0;
+  for(var s0 = 0; s0 < stalePatches.length; s0++){
+    if(stalePatches[s0].comp !== -1) continue;
+    var comp = nComp++;
+    stalePatches[s0].comp = comp;
+    var compQueue = [stalePatches[s0]];
+    while(compQueue.length > 0){
+      var sp = compQueue.pop();
+      for(var q = 0; q < pendingNodes.length; q++){
+        var pt = pendingNodes[q];
+        if(pt.comp !== -1 || !rectsOverlap(sp.bounds, pt.bounds)) continue;
+        pt.comp = comp;
+        for(var r = 0; r < stalePatches.length; r++){
+          if(stalePatches[r].comp === -1 && rectsOverlap(pt.bounds, stalePatches[r].bounds)){
+            stalePatches[r].comp = comp;
+            compQueue.push(stalePatches[r]);
+          }
+        }
+      }
     }
-    var t = neededTiles[id];
+  }
 
-    //Morph distances: last 30% of this LOD's distance band is the morph zone.
-    //Max-LOD patches don't morph (no parent to collapse into) → leave defaults.
+  var compLoaded = [];
+  for(var c = 0; c < nComp; c++) compLoaded.push(true);
+  for(var q1 = 0; q1 < pendingNodes.length; q1++){
+    if(pendingNodes[q1].comp !== -1 && !pendingNodes[q1].loaded){
+      compLoaded[pendingNodes[q1].comp] = false;
+    }
+  }
+
+  //Release stale patches whose entire replacement region is ready; the loop
+  //below creates those replacements in this same tick.
+  for(var s1 = 0; s1 < stalePatches.length; s1++){
+    if(compLoaded[stalePatches[s1].comp]) this._releasePatch(stalePatches[s1].patch);
+  }
+
+  pendingNodes.forEach(function(pn){
+    if(!pn.loaded) return; //backing tiles still streaming
+    if(pn.comp !== -1 && !compLoaded[pn.comp]) return; //stale patch still covers this region
+    var heightTile = self.heightCache.get(pn.tileIdInt);
+    var splatTile = self.splatSource ? self.splatCache.get(pn.tileIdInt) : null;
+    var n = pn.node;
+
+    //Morph distances. Bands are indexed from minLod; nodes past the last
+    //band (top LOD) don't morph — no parent to collapse into — so leave the
+    //1e9 defaults. The morph COMPLETES 8% inside the swap distance: between
+    //morphEnd and the band edge the node renders fully collapsed (already
+    //identical to the parent), so a swap that lands a few frames late —
+    //streaming hiccup, cache miss — still exchanges matching geometry.
+    //Ending the morph exactly AT the swap distance left zero tolerance: any
+    //delay spawned the children mid-morph, a visible density/shape pop.
     var morphStart, morphEnd;
-    if(t.lod < bands.length){
-      var bandMax = bands[t.lod];
-      var bandMin = (t.lod > 0) ? bands[t.lod - 1] : 0;
-      var bandWidth = bandMax - bandMin;
-      morphStart = bandMax - bandWidth * 0.3;
-      morphEnd = bandMax;
+    var bandIdx = n.lod - self.minLod;
+    if(bandIdx < bands.length){
+      var bandMax = bands[bandIdx];
+      var bandMin = (bandIdx > 0) ? bands[bandIdx - 1] : 0;
+      morphEnd = bandMax * 0.92;
+      morphStart = morphEnd - (bandMax - bandMin) * 0.3;
     }
 
-    //Look up the parent heightmap tile so the shader can blend across the
-    //morph zone. Missing parent (max-LOD, not-yet-streamed) → null, and
-    //CDLODPatch falls back to binding self as parent.
+    //Parent NODE's backing tile + rect for the morph-zone blend (heights,
+    //macro normal, AND splat weights). Guaranteed cached by the loaded
+    //check above whenever _parentTileForNode returned one. Null = the morph
+    //target is this node's own tile (sub-tile nodes) or the node doesn't
+    //morph (top band / maxLod); CDLODPatch then binds self, which is the
+    //CORRECT target for sub-tile nodes — their parent shares the tile.
     var parentHeightTexture = null;
-    if(t.lod < src.maxLod){
-      var parentId = tileMath.tileId(t.lod + 1, t.x >> 1, t.y >> 1);
-      var parentTile = self.heightCache.get(parentId);
-      if(parentTile) parentHeightTexture = parentTile.texture;
+    var parentSplatTexture = null;
+    var parentOrigin = null;
+    var parentWorldSize = 0;
+    if(pn.parentTile){
+      var parentTile = self.heightCache.get(pn.parentIdInt);
+      if(parentTile){
+        var pb = tileMath.tileBounds(pn.parentTile.x, pn.parentTile.y, pn.parentTile.lod, tileSize);
+        parentHeightTexture = parentTile.texture;
+        parentOrigin = [pb.minX, pb.minZ];
+        parentWorldSize = pb.maxX - pb.minX;
+        if(self.splatSource){
+          var pSplat = self.splatCache.get(pn.parentIdInt);
+          if(pSplat) parentSplatTexture = pSplat.texture;
+        }
+      }
     }
 
+    var tb = tileMath.tileBounds(pn.tile.x, pn.tile.y, pn.tile.lod, tileSize);
     var patch = self._acquirePatch();
     patch.setTile({
-      lod: t.lod,
-      tileX: t.x,
-      tileY: t.y,
-      tileSize: tileSize,
+      lod: n.lod,
+      x: n.x,
+      y: n.y,
+      nodeOrigin: [pn.bounds.minX, pn.bounds.minZ],
+      nodeSize: pn.bounds.maxX - pn.bounds.minX,
+      tileOrigin: [tb.minX, tb.minZ],
+      tileWorldSize: tb.maxX - tb.minX,
+      texelSize: 1 / tileSize,
       heightmap: heightTile.texture,
       parentHeightmap: parentHeightTexture,
+      parentOrigin: parentOrigin,
+      parentWorldSize: parentWorldSize,
       splatmap: splatTile ? splatTile.texture : null,
+      parentSplatmap: parentSplatTexture,
       verticalOffset: vOffset,
       verticalScale: vScale,
       morphStart: morphStart,
       morphEnd: morphEnd,
-      //LOD 0 only — see CDLODPatch.setTile for rationale. 2.0 = up to 2
-      //world units of upward displacement when material height = 1.0.
-      displacementScale: (t.lod === 0) ? 2.0 : 0.0
+      displacementScale: self._displacementForLod(n.lod, tileSize),
+      parentDisplacementScale: self._displacementForLod(n.lod + 1, tileSize)
     });
   });
 
@@ -374,8 +595,11 @@ ALand.runtime.director.TerrainDirector.prototype.getHeightAt = function(worldX, 
       var b = tileMath.tileBounds(tp.x, tp.y, lod, src.tileSize);
       var u = (worldX - b.minX) / (b.maxX - b.minX);
       var v = (worldZ - b.minZ) / (b.maxZ - b.minZ);
-      var px = Math.min(tile.width - 1,  Math.max(0, Math.floor(u * tile.width)));
-      var py = Math.min(tile.height - 1, Math.max(0, Math.floor(v * tile.height)));
+      //Edge-aligned bake: pixel 0 sits ON the tile's min edge, pixel N-1 ON
+      //the max edge, so the nearest sample is round(u * (N-1)) — matching the
+      //tileUV() texel-center remap the shaders use.
+      var px = Math.min(tile.width - 1,  Math.max(0, Math.round(u * (tile.width - 1))));
+      var py = Math.min(tile.height - 1, Math.max(0, Math.round(v * (tile.height - 1))));
       //tile.data is now the decoded height already normalised to [0,1]
       //(HeightmapDecoder upgraded from Uint8 0..255 to Float32 0..1).
       var raw = tile.data[py * tile.width + px];

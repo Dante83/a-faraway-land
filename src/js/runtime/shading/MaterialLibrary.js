@@ -135,6 +135,12 @@ ALand.runtime.MaterialLibrary.prototype.load = function(){
     }
 
     self.albedoArray = ALand.runtime.MaterialLibrary._makeArrayTex(albedoData, w, h, n);
+    //Albedo PNGs are sRGB-encoded; tag the array so the GPU decodes to linear
+    //on sample (SRGB8_ALPHA8). Without this the shader lights inflated sRGB
+    //values as if they were linear — too bright, and it was silently masking
+    //the missing linear→sRGB encode on the shader's output. Normal/ORM/height
+    //are non-color data and stay NoColorSpace.
+    self.albedoArray.colorSpace = THREE.SRGBColorSpace;
     self.normalArray = ALand.runtime.MaterialLibrary._makeArrayTex(normalData, w, h, n);
     self.ormArray    = ALand.runtime.MaterialLibrary._makeArrayTex(ormData,    w, h, n);
     self.heightArray = ALand.runtime.MaterialLibrary._makeArrayTex(heightData, w, h, n);

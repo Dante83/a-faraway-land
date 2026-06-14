@@ -1,0 +1,71 @@
+//param-map — translate the sketch's UI tool values into BrushEngine stroke opts.
+//
+//The React tool options (leftrail.jsx TOOL_OPTS) speak UI units: size in px,
+//strength/flow in %, level in 0..255, falloff as a named segment, material as a
+//palette index. The engine speaks world units + normalized [0,1]. This is the one
+//place that conversion lives, so the bridge and tools never sprinkle magic numbers.
+//
+//Pure functions on a namespace; no DOM, no state. Classic script (no build step)
+//so it loads beside the runtime <script>s and the babel-transpiled sketch.
+
+window.ALandEditor = window.ALandEditor || {};
+
+window.ALandEditor.paramMap = {
+  //Brush radius (world units) from the "size" slider. The sketch treats size as a
+  //pixel diameter (1..512); we read it as a world-space DIAMETER and halve it, so
+  //the on-terrain footprint matches the cursor ring the viewport draws.
+  radius: function(toolValues){
+    var size = (toolValues && typeof toolValues.size === 'number') ? toolValues.size : 64;
+    return Math.max(1, size * 0.5);
+  },
+
+  //Base stroke strength, normalized [0,1], from "strength" % (default 60). "flow"
+  //(when present) scales it further — per-application deposit, photoshop-style.
+  strength: function(toolValues){
+    var s = (toolValues && typeof toolValues.strength === 'number') ? toolValues.strength : 60;
+    var flow = (toolValues && typeof toolValues.flow === 'number') ? toolValues.flow : 100;
+    return (s / 100) * (flow / 100);
+  },
+
+  //Per-tool kernel params, normalized. Only the fields a kernel actually reads
+  //need mapping; everything else is ignored by the kernel's defaults.
+  params: function(toolId, toolValues){
+    var v = toolValues || {};
+    var out = {};
+    switch(toolId){
+      case 'flatten':
+        //"level" 0..255 → absolute target height [0,1]. Absent → kernel uses mean.
+        if(typeof v.level === 'number') out.level = v.level / 255;
+        break;
+      case 'smooth':
+        //"Iterations" → real box-blur passes (1..32). More passes = wider, softer
+        //smoothing; strength still controls how far the result eases toward it.
+        if(typeof v.iter === 'number') out.passes = Math.max(1, Math.min(32, Math.round(v.iter)));
+        break;
+      case 'ridge':
+        //"sharpness" 0..100 % → kernel's 0..1 amplification.
+        if(typeof v.sharpness === 'number') out.sharpness = v.sharpness / 100;
+        break;
+      case 'erode':
+        //"sediment" 0..100 % → fraction of excess slope moved per dab.
+        if(typeof v.sediment === 'number') out.sediment = v.sediment / 100;
+        break;
+      //noise/stamp read their own fields when those UI controls are wired; the
+      //kernel defaults cover anything not set here.
+      default: break;
+    }
+    return out;
+  },
+
+  //Brush-tip hardness + the imported/uploaded tip registry now live in the bridge
+  //(it owns the canonical tip list so a brushIdx resolves identically for painting,
+  //the picker, and uploads). See bridge.js B.tips / _strokeOpts.
+
+  //Which splat channel a material index paints. Real mapping comes from the
+  //director's channelMap (map.json layers[].channelMap → r/g/b/a); until splat
+  //CPU data is wired this is a stable placeholder so the field abstraction is
+  //exercisable. 4 channels → wrap the 0..10 palette index.
+  splatChannel: function(matIdx){
+    return (matIdx || 0) % 4;
+  }
+};

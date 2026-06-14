@@ -3,13 +3,17 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>a-land editor &mdash; Phase E.1</title>
-    <link rel="stylesheet" href="./src/styles.css" />
+    <title>a-land &mdash; terrain editor</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet" />
+    <!-- The Photoshop-style sketch IS the editor now; its design system + a thin
+         layer that mounts the real terrain into the viewport. -->
+    <link rel="stylesheet" href="/editor-sketch/styles.css" />
+    <link rel="stylesheet" href="/editor/src/editor.css" />
 
-    <!-- Dogfood the runtime: same script tags as examples/hello-world. Vite
-         serves /dist and /examples from the project root (see vite.config.js). -->
+    <!-- Runtime: dogfood a-land from source (same as hello-world, dev mode). -->
     <script src="https://aframe.io/releases/1.7.0/aframe.min.js"></script>
-    <script src="https://unpkg.com/aframe-fps-counter-component/dist/aframe-fps-counter-component.min.js"></script>
 
     <script src="/src/js/ALand.js"></script>
     <script src="/src/js/core/version.js"></script>
@@ -28,51 +32,51 @@
     <script src="/src/js/runtime/streaming/TileCache.js"></script>
     <script src="/src/js/runtime/streaming/TileStreamer.js"></script>
     <script src="/src/js/runtime/director/TerrainDirector.js"></script>
+    <!-- Brush layer: registry + engine + fields, then one file per tool kernel.
+         The swarm-authored kernels (ridge…eraser) may 404 here until their file
+         exists — harmless; each appears the moment its file is dropped in. The
+         shipped dist globs the tools/ dir (see make-combined.py). -->
+    <script src="/src/js/runtime/tools/registry.js"></script>
+    <script src="/src/js/runtime/tools/BrushEngine.js"></script>
+    <script src="/src/js/runtime/tools/BrushTip.js"></script>
+    <script src="/src/js/runtime/tools/HeightField.js"></script>
+    <script src="/src/js/runtime/tools/SplatField.js"></script>
+    <script src="/src/js/runtime/tools/raise.js"></script>
+    <script src="/src/js/runtime/tools/lower.js"></script>
+    <script src="/src/js/runtime/tools/smooth.js"></script>
+    <script src="/src/js/runtime/tools/flatten.js"></script>
+    <script src="/src/js/runtime/tools/ridge.js"></script>
+    <script src="/src/js/runtime/tools/erode.js"></script>
+    <script src="/src/js/runtime/tools/noise.js"></script>
+    <script src="/src/js/runtime/tools/stamp.js"></script>
+    <!-- Paint-mode kernels (bucket, eraser, …) land once SplatField's CPU
+         pixel readback is wired — see SplatField.js OPEN SEAM. -->
     <script src="/src/js/runtime/components/land-terrain.js"></script>
     <script src="/src/js/runtime/components/aland-fly-controls.js"></script>
     <script src="/src/js/runtime/primitives/a-land-terrain.js"></script>
+    <!-- Runtime diagnostics overlays (fps/stats/debug-render) intentionally left
+         out of the editor — they're for the runtime demo pages, not editor chrome. -->
 
-    <script src="/src/js/runtime/diagnostics/aland-stats.js"></script>
-    <script src="/src/js/runtime/diagnostics/aland-debug-render.js"></script>
+    <!-- Editor bridge (classic scripts → window.ALandEditor). Load before the
+         babel-transpiled sketch, which calls in on mount. -->
+    <script src="/editor/src/param-map.js"></script>
+    <script src="/editor/src/save.js"></script>
+    <script src="/editor/src/bridge.js"></script>
+
+    <!-- React + in-browser Babel for the sketch (zero build). -->
+    <script src="https://unpkg.com/react@18.3.1/umd/react.development.js" crossorigin="anonymous"></script>
+    <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" crossorigin="anonymous"></script>
+    <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" crossorigin="anonymous"></script>
   </head>
   <body>
-    <header id="toolstrip">
-      <span class="title">a-land &middot; Phase E.1</span>
-      <button id="btn-mode" class="mode-camera">Mode: Camera</button>
-      <button id="btn-save" disabled>Save</button>
-      <span id="status">Ready</span>
-    </header>
+    <div id="root"></div>
 
-    <aside id="sidebar">
-      <h2>Brush</h2>
-      <label>Radius
-        <input type="range" id="brush-radius" min="2" max="80" step="1" value="20" />
-        <output id="brush-radius-out">20</output>
-      </label>
-      <label>Strength (byte units)
-        <input type="range" id="brush-strength" min="-60" max="60" step="1" value="20" />
-        <output id="brush-strength-out">+20</output>
-      </label>
-      <p class="hint">
-        <strong>Camera mode</strong>: WASD to walk, drag mouse to look.<br/>
-        <strong>Paint mode</strong>: click to raise, Shift-click to lower.<br/>
-        Toggle with the Mode button or press <kbd>P</kbd>.
-      </p>
-    </aside>
-
-    <main id="viewport">
-      <a-scene background="color: #87ceeb"
-               fog="type: exponential; color: #87ceeb; density: 0.0005"
-               embedded>
-        <a-land-terrain src="/examples/test-world/map.json"></a-land-terrain>
-        <a-camera position="500 160 500"
-                  wasd-controls="acceleration: 200"
-                  aland-fly-controls="speed: 120"
-                  look-controls="reverseMouseDrag: true"></a-camera>
-        <a-entity fps-counter aland-stats aland-debug-render></a-entity>
-      </a-scene>
-    </main>
-
-    <script type="module" src="/editor/src/main.js"></script>
+    <script type="text/babel" src="/editor-sketch/icons.jsx"></script>
+    <script type="text/babel" src="/editor-sketch/menubar.jsx"></script>
+    <script type="text/babel" src="/editor-sketch/leftrail.jsx"></script>
+    <script type="text/babel" src="/editor-sketch/viewport.jsx"></script>
+    <script type="text/babel" src="/editor-sketch/rightpanel.jsx"></script>
+    <script type="text/babel" src="/editor-sketch/modals.jsx"></script>
+    <script type="text/babel" src="/editor-sketch/app.jsx"></script>
   </body>
 </html>

@@ -44,9 +44,32 @@ def main():
         'runtime/streaming/TileCache.js',
         'runtime/streaming/TileStreamer.js',
         'runtime/director/TerrainDirector.js',
+        #Editor brush layer. registry → engine → field adapters MUST precede the
+        #per-tool kernels (kernels self-register at load). The individual tool
+        #files are globbed below so a new tool is just a dropped-in file — no edit
+        #here, no edit to the editor's <script> list beyond its own pre-wired tag.
+        'runtime/tools/registry.js',
+        'runtime/tools/BrushEngine.js',
+        'runtime/tools/BrushTip.js',
+        'runtime/tools/HeightField.js',
+        'runtime/tools/SplatField.js',
         'runtime/components/land-terrain.js',
         'runtime/primitives/a-land-terrain.js',
     ]
+
+    #Glob the tool kernels (alphabetical, deterministic) and splice them in right
+    #after the field adapters. Order among tool files is irrelevant — each only
+    #calls registry.register — so a sorted glob keeps the swarm contention-free.
+    tools_dir = os.path.abspath(js_dir + 'runtime/tools/')
+    explicit_tools = {'registry.js', 'BrushEngine.js', 'BrushTip.js', 'HeightField.js', 'SplatField.js'}
+    kernel_files = sorted(
+        f for f in os.listdir(tools_dir)
+        if f.endswith('.js') and f not in explicit_tools
+    )
+    insert_at = js_fil_names.index('runtime/components/land-terrain.js')
+    for k in kernel_files:
+        js_fil_names.insert(insert_at, 'runtime/tools/' + k)
+        insert_at += 1
 
     os.makedirs(os.path.abspath(output_dir), exist_ok=True)
 

@@ -72,7 +72,7 @@ const TOOL_OPTS = {
   ridge:   { title: "Ridge",   sub: "GEOM·05", fields: ["size","strength","sharpness","brush"] },
   erode:   { title: "Erode",   sub: "GEOM·06", fields: ["size","strength","iter","sediment"] },
   noise:   { title: "Noise",   sub: "GEOM·07", fields: ["size","strength","frequency","octaves","seed"] },
-  stamp:   { title: "Stamp",   sub: "GEOM·08", fields: ["size","strength","stamp","rotation"] },
+  stamp:   { title: "Clone",   sub: "GEOM·08", fields: ["size","strength"], note: "Shift-click terrain to set a clone source (blue crosshair), then drag to copy it. Switching tools clears the source." },
 
   brush:   { title: "Brush",   sub: "PAINT·01", fields: ["size","strength","flow","material","brush"] },
   bucket:  { title: "Paint Bucket", sub: "PAINT·02", fields: ["material","tolerance","contig"] },
@@ -194,13 +194,17 @@ const MATERIALS = [
   { id: "gravel", name: "Gravel",        kind: "PBR · 3ch", grad: "linear-gradient(135deg,#6a6560,#8a8580)" },
 ];
 
+// Fallback brush-tip list for when the runtime bridge isn't present (the sketch
+// rendered standalone). At runtime BrushPicker reads the canonical list from
+// bridge.js (window.ALandEditor.getBrushTips) instead — uploaded tips append
+// there. Indices are the brushIdx: 0/1 procedural (Soft/Hard → hardness), 2+ are
+// imported PNGs under editor/tips/. Scatter was culled (it duplicated Noise).
 const BRUSHES = [
-  { id: "soft",     name: "Soft Round 64",   kind: "Procedural", svg: "radial-gradient(circle,#fff 0%,rgba(255,255,255,0) 70%)" },
-  { id: "hard",     name: "Hard Round 32",   kind: "Procedural", svg: "radial-gradient(circle,#fff 0%,#fff 55%,rgba(255,255,255,0) 65%)" },
-  { id: "splatter", name: "Splatter",        kind: "Procedural", svg: "radial-gradient(circle at 30% 40%,#fff,rgba(255,255,255,0) 35%),radial-gradient(circle at 70% 60%,#fff,rgba(255,255,255,0) 35%),radial-gradient(circle at 50% 80%,#fff,rgba(255,255,255,0) 30%)" },
-  { id: "cliff",    name: "Cliff Stamp 02",  kind: "Imported",   svg: "linear-gradient(135deg,#fff,#888 60%,#222)" },
-  { id: "crack",    name: "Crack Network",   kind: "Procedural", svg: "linear-gradient(45deg,rgba(255,255,255,0) 0,#fff 50%,rgba(255,255,255,0) 100%)" },
-  { id: "scatter",  name: "Scatter Dots",    kind: "Programmed", svg: "radial-gradient(circle at 20% 30%,#fff 0,#fff0 10%),radial-gradient(circle at 70% 60%,#fff 0,#fff0 10%),radial-gradient(circle at 40% 80%,#fff 0,#fff0 8%)" },
+  { id: "soft",     name: "Soft Round", kind: "Procedural", hardness: 0 },
+  { id: "hard",     name: "Hard Round", kind: "Procedural", hardness: 0.85 },
+  { id: "splatter", name: "Splatter",   kind: "Imported",   url: "/editor/tips/splatter.png" },
+  { id: "cliff",    name: "Cliff",      kind: "Imported",   url: "/editor/tips/cliff.png" },
+  { id: "crack",    name: "Crack",      kind: "Imported",   url: "/editor/tips/crack.png" },
 ];
 
 const PAINT_PALETTE = ["#6b8a4a", "#8a6f4a", "#9a8a6f", "#c4b894", "#5a4a3a", "#3a4a5a", "#789a8a", "#404040"];
@@ -232,38 +236,97 @@ function MaterialPicker({ active = 0, onChange }) {
   );
 }
 
-function BrushPicker({ active = 0, onChange, onUpload, onProgram }) {
-  const cur = BRUSHES[active] || BRUSHES[0];
+// Live brush-tip thumbnail. Draws the ACTUAL weight field the engine paints with,
+// so the preview is always truthful: procedural tips render their soft/hard falloff
+// (via the runtime's brushFalloff, updating live with the Hardness slider); imported
+// /uploaded tips sample their decoded BrushTip. Black while an imported tip decodes.
+function TipThumb({ desc, hardness, size }) {
+  const ref = React.useRef(null);
+  React.useEffect(() => {
+    const cv = ref.current; if (!cv) return;
+    const n = size; cv.width = n; cv.height = n;
+    const g = cv.getContext("2d");
+    const im = g.createImageData(n, n);
+    const T = window.ALand && window.ALand.runtime && window.ALand.runtime.tools;
+    const proc = desc.kind !== "Imported";
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const nx = (x / (n - 1)) * 2 - 1, nz = (y / (n - 1)) * 2 - 1;
+      let w = 0;
+      if (proc && T) w = T.brushFalloff(nx * nx + nz * nz, 1, hardness);
+      else if (desc.tip) w = desc.tip.weight(nx, nz, 1);
+      const v = Math.max(0, Math.min(1, w)) * 255 | 0, j = (y * n + x) * 4;
+      im.data[j] = im.data[j + 1] = im.data[j + 2] = v; im.data[j + 3] = 255;
+    }
+    g.putImageData(im, 0, 0);
+  }, [desc, desc.tip, hardness, size]);
+  return <canvas ref={ref} style={{ width: "100%", height: "100%", display: "block", borderRadius: 4, background: "#0e1014" }} />;
+}
+
+function BrushPicker({ v, set }) {
+  const active = v.brushIdx ?? 0;
+  // Re-render when the bridge's tip registry changes (async decode / upload).
+  const [, force] = React.useReducer((x) => x + 1, 0);
+  React.useEffect(() => {
+    const B = window.ALandEditor; if (!B) return;
+    B.onTipsChanged = force;
+    return () => { if (B.onTipsChanged === force) B.onTipsChanged = null; };
+  }, []);
+  const fileRef = React.useRef(null);
+
+  const B = window.ALandEditor;
+  const tips = (B && B.getBrushTips && B.getBrushTips()) || BRUSHES;
+  const cur = tips[active] || tips[0];
+  const procedural = cur.kind !== "Imported";
+  const liveHardness = procedural ? (v.hardness ?? Math.round((cur.hardness || 0) * 100)) : 0;
+
+  // Pick a tip; for procedural presets, seed the Hardness slider from the preset.
+  const pick = (i) => {
+    set("brushIdx", i);
+    const d = tips[i];
+    if (d && d.kind !== "Imported") set("hardness", Math.round((d.hardness || 0) * 100));
+  };
+  const onFiles = (e) => {
+    const files = e.target.files;
+    if (B && B.importBrushFiles && files && files.length) B.importBrushFiles(files);
+    e.target.value = "";   // allow re-selecting the same file
+  };
+
   return (
     <div className="field">
       <div className="lbl"><span>Brush Tip</span><span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{cur.kind}</span></div>
       <div className="brush-pick">
         <div className="preview" style={{ background: "#0e1014" }}>
-          <div className="blob" style={{ background: cur.svg }} />
+          <div className="blob"><TipThumb desc={cur} hardness={liveHardness / 100} size={56} /></div>
         </div>
         <div className="meta">
           <div className="n">{cur.name}</div>
           <div className="k">Tap to swap</div>
         </div>
         <div className="acts">
-          <button className="bb" title="Upload texture as brush"><I.Upload /></button>
-          <button className="bb" title="Program brush…"><I.Code /></button>
+          <button className="bb" title="Import image(s) as brush tip" onClick={() => fileRef.current && fileRef.current.click()}><I.Import /></button>
+          <input ref={fileRef} type="file" accept="image/*" multiple style={{ display: "none" }} onChange={onFiles} />
         </div>
       </div>
+      {procedural && (
+        <Slider label="Hardness" value={liveHardness} unit="%" onChange={(x) => set("hardness", x)} />
+      )}
+      {!procedural && (
+        <Slider label="Rotation Jitter" value={v.jitter ?? 0} unit="%" onChange={(x) => set("jitter", x)} />
+      )}
       <div className="brush-strip">
-        {BRUSHES.map((b, i) => (
+        {tips.map((b, i) => (
           <div key={b.id}
                className={`b ${i === active ? "active" : ""}`}
                title={b.name}
-               onClick={() => onChange && onChange(i)}>
+               onClick={() => pick(i)}>
             <div className="tile">
-              <div style={{ width: "100%", height: "100%", background: b.svg, backgroundColor: "#0e1014" }} />
+              <TipThumb desc={b} hardness={(b.hardness || 0)} size={40} />
             </div>
             <div className="meta">
               <div className="n">{b.name}</div>
               <div className="k">{b.kind}</div>
             </div>
-            <div className="tag">{b.id === "soft" || b.id === "hard" ? "PROC" : b.kind === "Imported" ? "IMG" : b.kind === "Programmed" ? "JS" : "PROC"}</div>
+            <div className="tag">{b.kind === "Imported" ? "IMG" : "PROC"}</div>
           </div>
         ))}
       </div>
@@ -286,7 +349,7 @@ function ToolOptions({ toolId, state, setState }) {
       case "strength":  return <Slider key={f} label="Strength"   value={v.strength  ?? 60}  onChange={(x) => set("strength", x)} unit="%" />;
       case "flow":      return <Slider key={f} label="Flow"       value={v.flow      ?? 80}  onChange={(x) => set("flow", x)} unit="%" />;
       case "falloff":   return <Seg key={f} label="Falloff" options={["Soft", "Linear", "Hard"]} value={v.falloff ?? "Soft"} onChange={(x) => set("falloff", x)} />;
-      case "brush":     return <BrushPicker key={f} active={v.brushIdx ?? 0} onChange={(x) => set("brushIdx", x)} />;
+      case "brush":     return <BrushPicker key={f} v={v} set={set} />;
       case "material":  return <MaterialPicker key={f} active={v.matIdx ?? 0} onChange={(x) => set("matIdx", x)} />;
       case "iter":      return <Slider key={f} label="Iterations" value={v.iter      ?? 4}   min={1} max={32} onChange={(x) => set("iter", x)} />;
       case "level":     return <Slider key={f} label="Target Level" value={v.level   ?? 32}  min={0} max={255} onChange={(x) => set("level", x)} />;
@@ -339,8 +402,8 @@ function ToolOptions({ toolId, state, setState }) {
     <div className="tool-opts">
       <div className="title">
         <span>{def.title}</span>
-        <span className="sub">{def.sub}</span>
       </div>
+      {def.note && <div className="opt-note">{def.note}</div>}
       {def.fields.map(renderField)}
     </div>
   );

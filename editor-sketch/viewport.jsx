@@ -1,4 +1,17 @@
-/* Viewport — 3D canvas placeholder with overlays + resize handles */
+/* Viewport — real a-land terrain with overlays + resize handles */
+
+// HUD chip formatters. stats = { tris, patches, worldSize:[w,h] } | null.
+function fmtWorld(stats) {
+  if (!stats || !stats.worldSize) return "—";
+  return stats.worldSize[0] + "×" + stats.worldSize[1] + "m";
+}
+function fmtTris(stats) {
+  if (!stats || !stats.tris) return "—";
+  const t = stats.tris;
+  if (t >= 1e6) return (t / 1e6).toFixed(1) + "M";
+  if (t >= 1e3) return (t / 1e3).toFixed(0) + "K";
+  return String(t);
+}
 
 function TerrainPreview() {
   // Fills the viewport via SVG viewBox; coordinates are world-space.
@@ -148,18 +161,34 @@ function Viewport({ state, setState, onAction }) {
   const stageRef = useRef(null);
   const [cursorPos, setCursorPos] = useState(null);
   const [worldPos, setWorldPos] = useState({ x: 0, y: 0, z: 0 });
+  const [hovering, setHovering] = useState(false);
+  const [stats, setStats] = useState(null);
+
+  // Mount the real a-land terrain into the viewport once, and receive live
+  // raycast hover positions for the coordinate HUD. The mock SVG TerrainPreview
+  // is retained in this file only as a design reference; it is no longer rendered.
+  useEffect(() => {
+    if (!stageRef.current || !window.ALandEditor) return;
+    window.ALandEditor.mountScene(stageRef.current);
+    window.ALandEditor.onHover = (point) => {
+      setHovering(!!point);
+      if (point) setWorldPos({ x: point.x, y: point.y, z: point.z });
+    };
+    // Poll live viewport stats (triangle count, world size) for the HUD chips.
+    const poll = setInterval(() => {
+      if (window.ALandEditor && window.ALandEditor.getStats) {
+        setStats(window.ALandEditor.getStats());
+      }
+    }, 500);
+    return () => {
+      clearInterval(poll);
+      if (window.ALandEditor) window.ALandEditor.onHover = null;
+    };
+  }, []);
 
   const onMove = (e) => {
     const r = e.currentTarget.getBoundingClientRect();
-    const cx = e.clientX - r.left;
-    const cy = e.clientY - r.top;
-    setCursorPos({ x: cx, y: cy });
-    // mock world-space mapping: viewport center = origin, 1px = 0.05m
-    setWorldPos({
-      x: (cx - r.width / 2) * 0.05,
-      y: (r.height / 2 - cy) * 0.05,
-      z: 0,
-    });
+    setCursorPos({ x: e.clientX - r.left, y: e.clientY - r.top });
   };
   const onLeave = () => { setCursorPos(null); };
 
@@ -167,13 +196,11 @@ function Viewport({ state, setState, onAction }) {
   const isBrushy = !!TOOL_OPTS[state.tool]?.fields?.includes("size");
 
   return (
-    <div className="viewport" ref={stageRef} onMouseMove={onMove} onMouseLeave={onLeave}>
-      <TerrainPreview />
+    <div className="viewport" onMouseMove={onMove} onMouseLeave={onLeave}>
+      <div className="terrain-stage" ref={stageRef} />
 
-      {state.showCursor && isBrushy && cursorPos && (
-        <div className="brush-cursor"
-             style={{ left: cursorPos.x, top: cursorPos.y, width: brushSize, height: brushSize }} />
-      )}
+      {/* The brush cursor is now a 3D ring drawn in the scene by bridge.js (it
+          hugs the terrain surface), so no screen-space circle here. */}
 
       <CoordsHud pos={worldPos} />
       <ViewportToolStrip state={state} setState={setState} />
@@ -181,9 +208,9 @@ function Viewport({ state, setState, onAction }) {
       <NavWidget state={state} setState={setState} />
 
       <div className="viewport-status">
-        <div className="chip panel-mini">RES <span className="v">2048²</span></div>
-        <div className="chip panel-mini">HEIGHT <span className="v">512m</span></div>
-        <div className="chip panel-mini">VERTS <span className="v">4.2M</span></div>
+        <div className="chip panel-mini">WORLD <span className="v">{fmtWorld(stats)}</span></div>
+        <div className="chip panel-mini">HEIGHT <span className="v">{hovering ? worldPos.y.toFixed(1) + "m" : "—"}</span></div>
+        <div className="chip panel-mini">TRIS <span className="v">{fmtTris(stats)}</span></div>
       </div>
     </div>
   );

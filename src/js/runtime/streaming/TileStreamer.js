@@ -57,6 +57,13 @@ ALand.runtime.streaming.TileStreamer.prototype._fetch = function(item){
     tile.x = item.x;
     tile.y = item.y;
     self.cache.set(item.tileId, tile);
+    //Editor (Phase E) coherence hook: a freshly decoded tile is pristine
+    //from disk, but the session may hold brush edits that overlap it (the
+    //director's edit journal). Re-apply them here so an edit survives tile
+    //streaming + LRU eviction — without this a hill painted from afar snaps
+    //back (and tears against its neighbours) the moment a finer LOD streams
+    //in. No-op when no hook is attached (pure runtime, no editor).
+    if(self.onTileLoaded) self.onTileLoaded(tile, item.tileId);
     self.inFlight['delete'](item.tileId);
     self.activeFetches--;
   })['catch'](function(err){

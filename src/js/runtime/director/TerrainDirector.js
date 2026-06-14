@@ -88,7 +88,23 @@ ALand.runtime.director.TerrainDirector = function(opts){
   //separation arrives when splat painting lands (Phase E.3).
   this._modifiedHeightTiles = new Set();
 
+  //Editor (Phase E) edit journal — the authoritative, resolution-independent
+  //record of every brush edit this session, expressed at LOD-0 texel
+  //granularity. Map<lod0TileId, {x, y, w, h, vals:Map<texelIndex, deltaHeight>}>.
+  //Stored as DELTAS (added on top of whatever the streamed tile's real base is),
+  //not absolutes: when you paint a hill from a distance the LOD-0 tile isn't
+  //cached, so we don't yet know its true height — but an additive sculpt's delta
+  //is base-independent, so it lands correctly the moment the real tile decodes
+  //in. The BrushEngine records into it; _applyHeightJournalToTile re-applies it
+  //to any tile entering the cache, so edits survive streaming + LRU eviction at
+  //every LOD (no more snap-back/tear over a hill painted from afar). LOD 0 is the
+  //saved source; coarser tiles take the nearest LOD-0 delta (matching the shader's
+  //nearest height sampling, so neighbours agree at the morph seam).
+  this._heightJournal = new Map();
+
   var self = this;
+  //Re-apply overlapping journal edits to every tile the streamer decodes.
+  this.heightStreamer.onTileLoaded = function(tile){ self._applyHeightJournalToTile(tile); };
   if(this.mapUrl){
     fetch(this.mapUrl)
       .then(function(r){
@@ -564,23 +580,47 @@ ALand.runtime.director.TerrainDirector.prototype.isReady = function(){
 //to keep this allocation-free in a tight paint loop.
 ALand.runtime.director._tmpRaycaster = new THREE.Raycaster();
 ALand.runtime.director._tmpNDC = new THREE.Vector2();
+//We do NOT use THREE.Raycaster.intersectObjects here: terrain elevation is
+//applied entirely in the vertex shader (the CPU BufferGeometry is a flat y=0
+//grid — see CDLODPatch + shaders.js v_worldPos), so a mesh raycast would hit
+//"sea level" and drift in XZ over raised ground (the classic "GPU displacement
+//is invisible to the raycaster" problem). Instead we sphere-trace the camera
+//ray against the REAL heightfield via getHeightAt() (decoded CPU heights).
+ALand.runtime.director._tmpRayPos = new THREE.Vector3();
 ALand.runtime.director.TerrainDirector.prototype.raycastTerrain = function(ndcX, ndcY){
-  if(this.patches.length === 0) return null;
+  if(!this._ready || this.patches.length === 0) return null;
   var rc = ALand.runtime.director._tmpRaycaster;
   var ndc = ALand.runtime.director._tmpNDC;
   ndc.set(ndcX, ndcY);
-  rc.setFromCamera(ndc, this.camera);
-  var meshes = [];
-  for(var i = 0; i < this.patches.length; i++){
-    if(this.patches[i].mesh.visible) meshes.push(this.patches[i].mesh);
+  rc.setFromCamera(ndc, this.camera);   //pure camera math → ray origin + dir
+  var o = rc.ray.origin, d = rc.ray.direction;
+
+  var MAX_DIST = 30000, MIN_STEP = 1.0, EPS = 0.25, MAX_ITERS = 400;
+  var t = 0, prevT = 0, prevDiff = o.y - this.getHeightAt(o.x, o.z);
+  if(prevDiff < 0) return null;   //camera already below the surface
+  for(var i = 0; i < MAX_ITERS && t < MAX_DIST; i++){
+    var px = o.x + d.x * t, py = o.y + d.y * t, pz = o.z + d.z * t;
+    var h = this.getHeightAt(px, pz);
+    var diff = py - h;
+    if(diff <= EPS){
+      //Crossed the surface between prevT and t — bisect for a clean XZ/Y.
+      var lo = prevT, hi = t;
+      for(var b = 0; b < 12; b++){
+        var mt = (lo + hi) * 0.5;
+        var mx = o.x + d.x * mt, mz = o.z + d.z * mt;
+        if((o.y + d.y * mt) - this.getHeightAt(mx, mz) > 0) lo = mt; else hi = mt;
+      }
+      var ft = (lo + hi) * 0.5;
+      var p = ALand.runtime.director._tmpRayPos;
+      p.set(o.x + d.x * ft, this.getHeightAt(o.x + d.x * ft, o.z + d.z * ft), o.z + d.z * ft);
+      return {worldX: p.x, worldZ: p.z, point: p};
+    }
+    prevT = t; prevDiff = diff;
+    //Sphere-trace: step a fraction of the height gap (halved to stay
+    //conservative on up-slopes), never below one heightmap texel.
+    t += Math.max(diff * 0.5, MIN_STEP);
   }
-  var hits = rc.intersectObjects(meshes, false);
-  if(hits.length === 0) return null;
-  //Closest hit. Skirt vertices can sit far below the patch; if all we hit is
-  //a skirt triangle, the world-space y is way underground but XZ is still on
-  //the right tile, which is what the brush cares about.
-  var hit = hits[0];
-  return {worldX: hit.point.x, worldZ: hit.point.z, point: hit.point};
+  return null;
 };
 
 ALand.runtime.director.TerrainDirector.prototype.getHeightAt = function(worldX, worldZ){
@@ -610,96 +650,81 @@ ALand.runtime.director.TerrainDirector.prototype.getHeightAt = function(worldX, 
   return 0;
 };
 
-//Editor (Phase E). Apply a circular brush to the heightmap centred at world
-//(worldX, worldZ). strength is in *byte units* (positive raises, negative
-//lowers); the heightmap stores 0..255 → verticalRange world units, so a
-//strength of +20 on a [0..64] world range raises by ~5 world units at the
-//brush centre with smoothstep falloff to 0 at the edge.
-//
-//Mutates EVERY currently-cached height tile (all LODs) that overlaps the
-//brush footprint. Saving only LOD 0 and re-baking the pyramid on save is the
-//Right Thing™ once the mip generator is wired in (Phase E.4 bake button);
-//for the E.1 thin slice we paint all cached LODs directly so the runtime
-//re-renders correctly without a regen step.
-ALand.runtime.director.TerrainDirector.prototype.applyHeightBrush = function(opts){
-  if(!this._ready) return 0;
-  var worldX = opts.worldX;
-  var worldZ = opts.worldZ;
-  var radius = opts.radius;
-  var strength = opts.strength;
-  if(radius <= 0) return 0;
+//Editor (Phase E). Brush strokes route through the BrushEngine + a Field adapter
+//(see runtime/tools/). The director just owns a lazily-built engine singleton and
+//forwards strokes; all footprint/falloff/snapshot/undo logic lives in the engine,
+//and the per-tool behaviour lives in one-file kernels under runtime/tools/.
+ALand.runtime.director.TerrainDirector.prototype.getBrushEngine = function(){
+  if(!this._brushEngine) this._brushEngine = new ALand.runtime.tools.BrushEngine(this);
+  return this._brushEngine;
+};
 
-  var src = this.heightSource;
-  var tileSize = src.tileSize;
+//Apply one stroke. opts = { tool, field, worldX, worldZ, radius, strength,
+//invert, params } — see BrushEngine.applyStroke. Returns the composite command
+//(for the editor's history) or null. strength is NORMALIZED [0,1].
+ALand.runtime.director.TerrainDirector.prototype.paintStroke = function(opts){
+  if(!this._ready) return null;
+  return this.getBrushEngine().applyStroke(opts);
+};
+
+//Editor (Phase E) streaming-coherence. Re-apply every journal edit that overlaps
+//`tile` onto its decoded data + texture. Called by the height streamer the moment
+//a tile lands in the cache (fresh stream OR re-stream after eviction), so an edit
+//painted earlier is never lost when a finer/coarser LOD tile arrives pristine from
+//disk. LOD 0 overrides map 1:1; coarser tiles take the nearest LOD-0 override
+//(matching the vertex shader's nearest height sampling, so neighbours agree at the
+//morph seam). Sub-tile (negative-LOD) nodes share their LOD-0 tile's texture and so
+//are covered automatically once that LOD-0 tile carries the edit.
+ALand.runtime.director.TerrainDirector.prototype._applyHeightJournalToTile = function(tile){
+  if(!tile || this._heightJournal.size === 0) return;
   var tileMath = ALand.core.tileMath;
-  var radiusSq = radius * radius;
-  var mutatedCount = 0;
+  var tileSize = this.heightSource.tileSize;
+  var tw = tile.width, th = tile.height;
+  var tb = tileMath.tileBounds(tile.x, tile.y, tile.lod, tileSize);
+  var tSpanX = tb.maxX - tb.minX, tSpanZ = tb.maxZ - tb.minZ;
+  var dirty = false;
 
-  for(var lod = 0; lod <= src.maxLod; lod++){
-    var lodWorldSize = tileSize * (1 << lod);
-    //World-space step per pixel (edge-aligned bake, matches bake-test-world.py).
-    var worldPerPixel = lodWorldSize / (tileSize - 1);
+  this._heightJournal.forEach(function(entry){
+    var lb = tileMath.tileBounds(entry.x, entry.y, 0, tileSize);
+    //Skip whole LOD-0 tiles whose footprint can't touch this tile.
+    if(lb.maxX <= tb.minX || lb.minX >= tb.maxX || lb.maxZ <= tb.minZ || lb.minZ >= tb.maxZ) return;
+    var lw = lb.maxX - lb.minX, lz = lb.maxZ - lb.minZ;
+    var ew = entry.w, eh = entry.h;
+    entry.vals.forEach(function(delta, texel){
+      var lpx = texel % ew, lpy = (texel - lpx) / ew;
+      //World position of this LOD-0 delta texel (edge-aligned bake).
+      var wx = lb.minX + (lpx / (ew - 1)) * lw;
+      var wz = lb.minZ + (lpy / (eh - 1)) * lz;
+      var u = (wx - tb.minX) / tSpanX, v = (wz - tb.minZ) / tSpanZ;
+      if(u < 0 || u > 1 || v < 0 || v > 1) return;
+      var px = Math.min(tw - 1, Math.max(0, Math.round(u * (tw - 1))));
+      var py = Math.min(th - 1, Math.max(0, Math.round(v * (th - 1))));
+      var i = py * tw + px;
+      //Add the edit on top of the tile's real (streamed) base height, then clamp.
+      var nv = tile.data[i] + delta;
+      tile.data[i] = nv < 0 ? 0 : (nv > 1 ? 1 : nv);
+      dirty = true;
+    });
+  });
 
-    //Which tiles overlap the brush footprint? Inclusive on both ends.
-    var minTx = Math.floor((worldX - radius) / lodWorldSize);
-    var maxTx = Math.floor((worldX + radius) / lodWorldSize);
-    var minTy = Math.floor((worldZ - radius) / lodWorldSize);
-    var maxTy = Math.floor((worldZ + radius) / lodWorldSize);
+  if(dirty && tile.texture) tile.texture.needsUpdate = true;
+};
 
-    for(var ty = minTy; ty <= maxTy; ty++){
-      for(var tx = minTx; tx <= maxTx; tx++){
-        var id = tileMath.tileId(lod, tx, ty);
-        var tile = this.heightCache.get(id);
-        if(!tile) continue;
-        var tileOriginX = tx * lodWorldSize;
-        var tileOriginZ = ty * lodWorldSize;
-
-        //Pixel-space bounding box of the brush within this tile.
-        var pxMin = Math.max(0, Math.floor((worldX - radius - tileOriginX) / worldPerPixel));
-        var pxMax = Math.min(tileSize - 1, Math.ceil((worldX + radius - tileOriginX) / worldPerPixel));
-        var pyMin = Math.max(0, Math.floor((worldZ - radius - tileOriginZ) / worldPerPixel));
-        var pyMax = Math.min(tileSize - 1, Math.ceil((worldZ + radius - tileOriginZ) / worldPerPixel));
-
-        var tileDirty = false;
-        for(var py = pyMin; py <= pyMax; py++){
-          var pwz = tileOriginZ + py * worldPerPixel;
-          var dz = pwz - worldZ;
-          var dz2 = dz * dz;
-          if(dz2 > radiusSq) continue;
-          var rowBase = py * tileSize;
-          for(var px = pxMin; px <= pxMax; px++){
-            var pwx = tileOriginX + px * worldPerPixel;
-            var dx = pwx - worldX;
-            var d2 = dx * dx + dz2;
-            if(d2 > radiusSq) continue;
-            //Smoothstep falloff: 1.0 at centre, 0.0 at radius.
-            var t = 1.0 - d2 / radiusSq;
-            var falloff = t * t * (3 - 2 * t);
-            var delta = strength * falloff;
-            var i = rowBase + px;
-            //TODO(phase-e): tile.data is now Float32 in [0,1] (HeightmapDecoder
-            //R32F upgrade), not Uint8 0..255 — `strength` and these clamps must
-            //move to normalised units, and exportHeightTilePng must re-encode the
-            //24-bit RGB pack instead of single-channel L. Editor brush is paused.
-            var v = tile.data[i] + delta;
-            if(v < 0) v = 0; else if(v > 255) v = 255;
-            tile.data[i] = v;
-            tileDirty = true;
-          }
-        }
-
-        if(tileDirty){
-          tile.texture.needsUpdate = true;
-          //Track only the source-of-truth LOD for save. Higher LODs are
-          //derived; once the mip-regen step lands, painting LOD 0 will
-          //automatically dirty derived LODs via that pass.
-          if(lod === 0) this._modifiedHeightTiles.add(id);
-          mutatedCount++;
-        }
-      }
-    }
+//Editor (Phase E) journal mutation, used by the BrushEngine (and its undo/redo).
+//Accumulate a height DELTA into one LOD-0 texel (so overlapping strokes stack,
+//and undo can subtract its own contribution). Prunes the texel — and the inner
+//map — once the accumulated delta returns to ~0.
+ALand.runtime.director.TerrainDirector.prototype.addHeightJournalDelta = function(lod0TileId, x, y, texel, w, h, delta){
+  if(!delta) return;
+  var entry = this._heightJournal.get(lod0TileId);
+  if(!entry){ entry = {x: x, y: y, w: w, h: h, vals: new Map()}; this._heightJournal.set(lod0TileId, entry); }
+  var sum = (entry.vals.get(texel) || 0) + delta;
+  if(sum > -1e-7 && sum < 1e-7){
+    entry.vals['delete'](texel);
+    if(entry.vals.size === 0) this._heightJournal['delete'](lod0TileId);
+  } else {
+    entry.vals.set(texel, sum);
   }
-  return mutatedCount;
 };
 
 //Editor (Phase E). Return the list of tileIds (LOD 0 only) modified by brush
@@ -712,26 +737,28 @@ ALand.runtime.director.TerrainDirector.prototype.clearModifiedHeightTiles = func
   this._modifiedHeightTiles.clear();
 };
 
-//Editor (Phase E). Serialise an in-memory height tile back to a single-channel
-//PNG Blob, matching the bake-test-world.py output format ('L' mode, edge-
-//aligned). Throws if the tile isn't cached. Returns a Promise<Blob>.
+//Editor (Phase E). Serialise an in-memory height tile back to a 24-bit RGB-packed
+//PNG Blob — the exact inverse of HeightmapDecoder's decode, so a saved tile reloads
+//bit-identically. The decoder reads V = R*65536 + G*256 + B, height = V/16777215;
+//here we pack V = round(h * 16777215) big-endian across R(hi) G(mid) B(lo), A=255.
+//Throws if the tile isn't cached. Returns a Promise<Blob>.
 ALand.runtime.director.TerrainDirector.prototype.exportHeightTilePng = function(tileId){
   var tile = this.heightCache.get(tileId);
   if(!tile) return Promise.reject(new Error('a-land: tile ' + tileId + ' not cached'));
-  var w = tile.width;
-  var h = tile.height;
+  var w = tile.width, h = tile.height;
   var canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
+  canvas.width = w; canvas.height = h;
   var ctx = canvas.getContext('2d');
   var img = ctx.createImageData(w, h);
-  //Expand single-channel L → RGBA (R=G=B=L, A=255). PNG decoder collapses
-  //back to L on load (we drop g/b/a in HeightmapDecoder.js).
-  var src = tile.data;
-  var dst = img.data;
+  var src = tile.data, dst = img.data;
   for(var i = 0, j = 0; i < src.length; i++, j += 4){
-    var v = src[i];
-    dst[j] = v; dst[j + 1] = v; dst[j + 2] = v; dst[j + 3] = 255;
+    var hv = src[i];
+    if(hv < 0) hv = 0; else if(hv > 1) hv = 1;
+    var V = Math.round(hv * 16777215);
+    dst[j]     = (V >> 16) & 255;   //R = high byte
+    dst[j + 1] = (V >> 8)  & 255;   //G = mid byte
+    dst[j + 2] =  V        & 255;   //B = low byte
+    dst[j + 3] = 255;
   }
   ctx.putImageData(img, 0, 0);
   return new Promise(function(resolve, reject){
@@ -740,6 +767,38 @@ ALand.runtime.director.TerrainDirector.prototype.exportHeightTilePng = function(
       else reject(new Error('a-land: canvas.toBlob returned null'));
     }, 'image/png');
   });
+};
+
+//Editor (Phase E). Serialise an in-memory splat tile (Uint8 RGBA) back to PNG.
+//Requires tile.data (CPU splat pixels) — see SplatField OPEN SEAM. Must avoid the
+//premultiply round-trip the decoder warns about, so we write straight into the
+//ImageData buffer (which is un-premultiplied) and toBlob.
+ALand.runtime.director.TerrainDirector.prototype.exportSplatTilePng = function(tileId){
+  var tile = this.splatCache.get(tileId);
+  if(!tile) return Promise.reject(new Error('a-land: splat tile ' + tileId + ' not cached'));
+  if(!tile.data) return Promise.reject(new Error('a-land: splat tile ' + tileId + ' has no CPU data'));
+  var w = tile.width, h = tile.height;
+  var canvas = document.createElement('canvas');
+  canvas.width = w; canvas.height = h;
+  var ctx = canvas.getContext('2d');
+  var img = ctx.createImageData(w, h);
+  img.data.set(tile.data);
+  ctx.putImageData(img, 0, 0);
+  return new Promise(function(resolve, reject){
+    canvas.toBlob(function(blob){
+      if(blob) resolve(blob);
+      else reject(new Error('a-land: canvas.toBlob returned null'));
+    }, 'image/png');
+  });
+};
+
+//Editor (Phase E). Splat modified-tile tracking, mirroring the height set. The
+//set is created lazily by SplatField.markModified on first splat edit.
+ALand.runtime.director.TerrainDirector.prototype.getModifiedSplatTileIds = function(){
+  return this._modifiedSplatTiles ? Array.from(this._modifiedSplatTiles) : [];
+};
+ALand.runtime.director.TerrainDirector.prototype.clearModifiedSplatTiles = function(){
+  if(this._modifiedSplatTiles) this._modifiedSplatTiles.clear();
 };
 
 //Editor helper. Resolve an integer tileId to {lod, x, y} by walking the

@@ -17,8 +17,8 @@ const MENU_TREE = [
     { type: "item", id: "bake",   label: "Bake & Export…",         kbd: "⌘B", action: "openBake" },
   ]},
   { id: "edit", label: "Edit", items: [
-    { type: "item", id: "undo", label: "Undo Raise Brush", kbd: "⌘Z" },
-    { type: "item", id: "redo", label: "Redo",            kbd: "⇧⌘Z" },
+    { type: "item", id: "undo", label: "Undo", kbd: "⌘Z" },
+    { type: "item", id: "redo", label: "Redo", kbd: "⇧⌘Z" },
     { type: "sep" },
     { type: "item", id: "cut",  label: "Cut",  kbd: "⌘X" },
     { type: "item", id: "copy", label: "Copy", kbd: "⌘C" },
@@ -60,7 +60,6 @@ const MENU_TREE = [
     { type: "toggle",  id: "pLayers",   label: "Layers",      bind: "pLayers" },
     { type: "toggle",  id: "pAssets",   label: "Asset Browser", bind: "pAssets" },
     { type: "toggle",  id: "pInspect",  label: "Inspector",   bind: "pInspect" },
-    { type: "toggle",  id: "pHistory",  label: "History",     bind: "pHistory" },
     { type: "sep" },
     { type: "item",    id: "newView",   label: "New Viewport Window" },
   ]},
@@ -133,9 +132,8 @@ function MenuBar({ state, setState, onAction }) {
       <div className="right">
         <WorkspaceSwitcher state={state} setState={setState} />
         <div className="divider-v" />
-        <button className="iconbtn" title="Undo" onClick={() => onAction("undo")}><I.Undo /></button>
-        <button className="iconbtn" title="Redo" onClick={() => onAction("redo")}><I.Redo /></button>
-        <button className="iconbtn" title="History"><I.History /></button>
+        <button className="iconbtn" title="Undo (⌘Z)" onClick={() => onAction("undo")}><I.Undo /></button>
+        <button className="iconbtn" title="Redo (⇧⌘Z)" onClick={() => onAction("redo")}><I.Redo /></button>
         <div className="divider-v" />
         <div className="theme-seg" role="tablist" aria-label="Theme">
           <button className={`tsb ${state.theme === "light" ? "active" : ""}`}

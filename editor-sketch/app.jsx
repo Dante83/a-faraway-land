@@ -16,8 +16,7 @@ const DEFAULT_STATE = /*EDITMODE-BEGIN*/{
   "dockRight": true,
   "pLayers": true,
   "pAssets": false,
-  "pInspect": false,
-  "pHistory": false
+  "pInspect": false
 }/*EDITMODE-END*/;
 
 function App() {
@@ -28,12 +27,29 @@ function App() {
     document.documentElement.setAttribute("data-theme", state.theme);
   }, [state.theme]);
 
+  // Push UI intent down to the runtime bridge whenever the active tool, mode, or
+  // its option values change. The bridge turns pointer gestures into brush
+  // strokes against the live terrain; React owns no terrain state itself.
+  useEffect(() => {
+    const B = window.ALandEditor;
+    if (!B) return;
+    B.setMode(state.mode);
+    B.setTool(state.tool);
+    B.setToolValues(state.toolValues[state.tool] || {});
+  }, [state.mode, state.tool, state.toolValues]);
+
   // Recalculate row template when status bar visibility changes
   const rows = `28px 26px 1fr ${state.showStatus ? "22px" : "0px"}`;
 
   const onAction = (id) => {
+    const B = window.ALandEditor;
     if (id === "openImport") setModal("import");
     else if (id === "openBake") setModal("bake");
+    // Edit-menu items and the toolbar buttons route here; drive the real bridge
+    // undo/redo stack (same one Ctrl-Z / ⇧Ctrl-Z use). The terrain updates itself
+    // via the command patches; B.onChange refreshes the status UI.
+    else if (id === "undo") { if (B) B.undo(); }
+    else if (id === "redo") { if (B) B.redo(); }
   };
 
   return (

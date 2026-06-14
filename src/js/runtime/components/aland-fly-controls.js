@@ -1,7 +1,9 @@
 //Tiny vertical-fly companion to A-Frame's wasd-controls. WASD handles
 //horizontal motion locked to the XZ plane; this adds E/Space = ascend
-//and Q/Shift = descend, mirroring the pattern a-water uses. Attach to
-//the same entity as wasd-controls + look-controls.
+//and Q = descend. Shift is deliberately NOT bound here: the editor uses it
+//as the brush-invert modifier (Shift-drag = lower/carve), and having it also
+//descend the camera meant every inverted stroke flew you into the ground.
+//Attach to the same entity as wasd-controls + look-controls.
 //
 //Reads the actual key codes (`KeyE`, `Space`, etc) so it works regardless
 //of locale layout. Space is preventDefault'd so the browser doesn't try
@@ -33,7 +35,7 @@
     },
 
     isUp:   function(code){ return code === 'KeyE' || code === 'Space'; },
-    isDown: function(code){ return code === 'KeyQ' || code === 'ShiftLeft' || code === 'ShiftRight'; },
+    isDown: function(code){ return code === 'KeyQ'; },
 
     onKeyDown: function(e){
       //Don't capture typing in input fields.

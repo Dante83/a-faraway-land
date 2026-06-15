@@ -1,6 +1,6 @@
 //param-map — translate the sketch's UI tool values into BrushEngine stroke opts.
 //
-//The React tool options (leftrail.jsx TOOL_OPTS) speak UI units: size in px,
+//The React tool options (leftrail.jsx TOOL_OPTS) speak UI units: size in world metres,
 //strength/flow in %, level in 0..255, material as a palette index. (Falloff shape
 //is the Brush Tip's Hardness, resolved in the bridge, not here.) The engine speaks
 //world units + normalized [0,1]. This is the one
@@ -12,9 +12,9 @@
 window.ALandEditor = window.ALandEditor || {};
 
 window.ALandEditor.paramMap = {
-  //Brush radius (world units) from the "size" slider. The sketch treats size as a
-  //pixel diameter (1..512); we read it as a world-space DIAMETER and halve it, so
-  //the on-terrain footprint matches the cursor ring the viewport draws.
+  //Brush radius (world metres) from the "size" slider. Size is a world-space DIAMETER
+  //in metres (1..512) — NOT pixels, despite history — which we halve to a radius, so the
+  //on-terrain footprint matches the cursor ring the viewport draws.
   radius: function(toolValues){
     var size = (toolValues && typeof toolValues.size === 'number') ? toolValues.size : 64;
     return Math.max(1, size * 0.5);

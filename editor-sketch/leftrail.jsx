@@ -347,7 +347,7 @@ function ToolOptions({ toolId, state, setState }) {
 
   const renderField = (f) => {
     switch (f) {
-      case "size":      return <Slider key={f} label="Size"       value={v.size      ?? 64}  min={1} max={512} onChange={(x) => set("size", x)} unit="px" />;
+      case "size":      return <Slider key={f} label="Size"       value={v.size      ?? 64}  min={1} max={512} onChange={(x) => set("size", x)} unit="m" />;
       case "strength":  return <Slider key={f} label="Strength"   value={v.strength  ?? 60}  onChange={(x) => set("strength", x)} unit="%" />;
       case "flow":      return <Slider key={f} label="Flow"       value={v.flow      ?? 80}  onChange={(x) => set("flow", x)} unit="%" />;
       case "brush":     return <BrushPicker key={f} v={v} set={set} />;

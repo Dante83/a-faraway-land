@@ -1,0 +1,61 @@
+//Operation — one entry in a layer's op log (the event-sourced authoring truth).
+//
+//Every editing action (a brush drag, a program apply, a scatter edit) becomes ONE
+//Operation: a serializable descriptor carrying enough to RE-APPLY it deterministically
+//on replay. The op log is the source of truth; the live byte patches in BrushEngine are
+//just a render cache of the last replay. Deleting an op + replaying the rest is how the
+//history panel rewrites the past (see LayerReplay.js).
+//
+//A drag is a SINGLE op holding its ordered dab list, so neighbour-reading kernels
+//(smooth/erode/ridge) reproduce byte-identical results when replayed over the same base.
+//
+//Classic ES5 (no build). Pure data — no DOM, no runtime deps.
+
+ALand.runtime = ALand.runtime || {};
+ALand.runtime.layers = ALand.runtime.layers || {};
+
+(function(){
+  var L = ALand.runtime.layers;
+
+  //Global monotonic action counter. Seeded from a loaded layers.json so action
+  //numbers stay unique and ordered across sessions.
+  var _action = 0;
+  L.nextActionNumber = function(){ return ++_action; };
+  L.peekActionNumber = function(){ return _action; };
+  L.seedActionNumber = function(n){ if(typeof n === 'number' && n > _action) _action = n; };
+
+  //Build an Operation. `spec` supplies the authoring fields; `action` and `ts` are
+  //assigned here unless explicitly provided (deserialization passes both through).
+  //  layerId  — the LAYER this op belongs to (the undo/replay tag).
+  //  kind     — 'stroke' | 'program' | 'scatter' | 'clear'.
+  //  toolId   — registry tool id for 'stroke' ops (null otherwise).
+  //  params   — merged tool params (UI → engine), captured so replay is faithful.
+  //  payload  — everything needed to re-apply: for a stroke, the brush settings +
+  //             the ordered dab list [{worldX, worldZ, rotation}].
+  L.Operation = function(spec){
+    spec = spec || {};
+    return {
+      action:  (typeof spec.action === 'number') ? spec.action : L.nextActionNumber(),
+      layerId: spec.layerId || null,
+      kind:    spec.kind || 'stroke',
+      toolId:  spec.toolId || null,
+      params:  spec.params || {},
+      payload: spec.payload || {},
+      ts:      spec.ts || Date.now(),
+      //Ops loaded from disk are already folded into the baked height tiles, so the
+      //compositor must NOT replay them on top (that would double-apply). Set on load.
+      baked:   !!spec.baked
+    };
+  };
+
+  //A short human label for the history panel ("Raise · 12 dabs", "Scatter").
+  L.opLabel = function(op){
+    if(!op) return '';
+    var tool = op.toolId ? (op.toolId.charAt(0).toUpperCase() + op.toolId.slice(1)) : op.kind;
+    if(op.kind === 'stroke'){
+      var dabs = (op.payload && op.payload.dabs && op.payload.dabs.length) || 1;
+      return tool + ' · ' + dabs + (dabs === 1 ? ' dab' : ' dabs');
+    }
+    return tool;
+  };
+})();

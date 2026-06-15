@@ -65,8 +65,8 @@ const MODES = [
 ];
 
 const TOOL_OPTS = {
-  raise:   { title: "Raise",   sub: "GEOM·01", fields: ["size","strength","flow","falloff","brush"] },
-  lower:   { title: "Lower",   sub: "GEOM·02", fields: ["size","strength","flow","falloff","brush"] },
+  raise:   { title: "Raise",   sub: "GEOM·01", fields: ["size","strength","flow","brush"] },
+  lower:   { title: "Lower",   sub: "GEOM·02", fields: ["size","strength","flow","brush"] },
   smooth:  { title: "Smooth",  sub: "GEOM·03", fields: ["size","strength","iter","brush"] },
   flatten: { title: "Flatten", sub: "GEOM·04", fields: ["size","strength","level","brush"] },
   ridge:   { title: "Ridge",   sub: "GEOM·05", fields: ["size","strength","sharpness","brush"] },
@@ -91,7 +91,7 @@ const TOOL_OPTS = {
   erase:    { title: "Erase Objects",sub: "OBJ·06", fields: ["size","strength"] },
   group:    { title: "Group Tool",   sub: "OBJ·07", fields: ["asset"] },
 
-  move:    { title: "Move Selection",    sub: "SEL·01", fields: ["snap","axis","falloff"] },
+  move:    { title: "Move Selection",    sub: "SEL·01", fields: ["snap","axis"] },
   rotate:  { title: "Rotate Selection",  sub: "SEL·02", fields: ["snap","angle","pivot"] },
   scale:   { title: "Scale Selection",   sub: "SEL·03", fields: ["snap","uniform","pivot"] },
   select:  { title: "Pick",     sub: "SEL·00", fields: ["mode"] },
@@ -200,8 +200,7 @@ const MATERIALS = [
 // there. Indices are the brushIdx: 0/1 procedural (Soft/Hard → hardness), 2+ are
 // imported PNGs under editor/tips/. Scatter was culled (it duplicated Noise).
 const BRUSHES = [
-  { id: "soft",     name: "Soft Round", kind: "Procedural", hardness: 0 },
-  { id: "hard",     name: "Hard Round", kind: "Procedural", hardness: 0.85 },
+  { id: "round",    name: "Round",      kind: "Procedural", hardness: 0 },
   { id: "splatter", name: "Splatter",   kind: "Imported",   url: "/editor/tips/splatter.png" },
   { id: "cliff",    name: "Cliff",      kind: "Imported",   url: "/editor/tips/cliff.png" },
   { id: "crack",    name: "Crack",      kind: "Imported",   url: "/editor/tips/crack.png" },
@@ -237,10 +236,10 @@ function MaterialPicker({ active = 0, onChange }) {
 }
 
 // Live brush-tip thumbnail. Draws the ACTUAL weight field the engine paints with,
-// so the preview is always truthful: procedural tips render their soft/hard falloff
-// (via the runtime's brushFalloff, updating live with the Hardness slider); imported
-// /uploaded tips sample their decoded BrushTip. Black while an imported tip decodes.
-function TipThumb({ desc, hardness, size }) {
+// so the preview is always truthful: procedural tips render their shape via the
+// runtime's rasterizer, updating live with the Hardness + Squareness sliders;
+// imported/uploaded tips sample their decoded BrushTip. Black while one decodes.
+function TipThumb({ desc, hardness, squareness, size }) {
   const ref = React.useRef(null);
   React.useEffect(() => {
     const cv = ref.current; if (!cv) return;
@@ -249,16 +248,12 @@ function TipThumb({ desc, hardness, size }) {
     const im = g.createImageData(n, n);
     const T = window.ALand && window.ALand.runtime && window.ALand.runtime.tools;
     const proc = desc.kind !== "Imported";
-    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-      const nx = (x / (n - 1)) * 2 - 1, nz = (y / (n - 1)) * 2 - 1;
-      let w = 0;
-      if (proc && T) w = T.brushFalloff(nx * nx + nz * nz, 1, hardness);
-      else if (desc.tip) w = desc.tip.weight(nx, nz, 1);
-      const v = Math.max(0, Math.min(1, w)) * 255 | 0, j = (y * n + x) * 4;
-      im.data[j] = im.data[j + 1] = im.data[j + 2] = v; im.data[j + 3] = 255;
-    }
+    // One shared rasterizer feeds both this swatch and the 3D on-terrain cursor, so
+    // they stay truthful to each other. Imported tip not decoded yet → stays black.
+    if (T && (proc || desc.tip))
+      T.rasterizeBrushField(im.data, { size: n, hardness, squareness: squareness || 0, tip: proc ? null : desc.tip, mode: "gray" });
     g.putImageData(im, 0, 0);
-  }, [desc, desc.tip, hardness, size]);
+  }, [desc, desc.tip, hardness, squareness, size]);
   return <canvas ref={ref} style={{ width: "100%", height: "100%", display: "block", borderRadius: 4, background: "#0e1014" }} />;
 }
 
@@ -278,6 +273,7 @@ function BrushPicker({ v, set }) {
   const cur = tips[active] || tips[0];
   const procedural = cur.kind !== "Imported";
   const liveHardness = procedural ? (v.hardness ?? Math.round((cur.hardness || 0) * 100)) : 0;
+  const liveSquare = procedural ? (v.square ?? 0) : 0;
 
   // Pick a tip; for procedural presets, seed the Hardness slider from the preset.
   const pick = (i) => {
@@ -296,7 +292,7 @@ function BrushPicker({ v, set }) {
       <div className="lbl"><span>Brush Tip</span><span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{cur.kind}</span></div>
       <div className="brush-pick">
         <div className="preview" style={{ background: "#0e1014" }}>
-          <div className="blob"><TipThumb desc={cur} hardness={liveHardness / 100} size={56} /></div>
+          <div className="blob"><TipThumb desc={cur} hardness={liveHardness / 100} squareness={liveSquare / 100} size={56} /></div>
         </div>
         <div className="meta">
           <div className="n">{cur.name}</div>
@@ -309,6 +305,9 @@ function BrushPicker({ v, set }) {
       </div>
       {procedural && (
         <Slider label="Hardness" value={liveHardness} unit="%" onChange={(x) => set("hardness", x)} />
+      )}
+      {procedural && (
+        <Slider label="Squareness" value={liveSquare} unit="%" onChange={(x) => set("square", x)} />
       )}
       {!procedural && (
         <Slider label="Rotation Jitter" value={v.jitter ?? 0} unit="%" onChange={(x) => set("jitter", x)} />
@@ -348,7 +347,6 @@ function ToolOptions({ toolId, state, setState }) {
       case "size":      return <Slider key={f} label="Size"       value={v.size      ?? 64}  min={1} max={512} onChange={(x) => set("size", x)} unit="px" />;
       case "strength":  return <Slider key={f} label="Strength"   value={v.strength  ?? 60}  onChange={(x) => set("strength", x)} unit="%" />;
       case "flow":      return <Slider key={f} label="Flow"       value={v.flow      ?? 80}  onChange={(x) => set("flow", x)} unit="%" />;
-      case "falloff":   return <Seg key={f} label="Falloff" options={["Soft", "Linear", "Hard"]} value={v.falloff ?? "Soft"} onChange={(x) => set("falloff", x)} />;
       case "brush":     return <BrushPicker key={f} v={v} set={set} />;
       case "material":  return <MaterialPicker key={f} active={v.matIdx ?? 0} onChange={(x) => set("matIdx", x)} />;
       case "iter":      return <Slider key={f} label="Iterations" value={v.iter      ?? 4}   min={1} max={32} onChange={(x) => set("iter", x)} />;

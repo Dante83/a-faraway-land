@@ -1,8 +1,9 @@
 //param-map — translate the sketch's UI tool values into BrushEngine stroke opts.
 //
 //The React tool options (leftrail.jsx TOOL_OPTS) speak UI units: size in px,
-//strength/flow in %, level in 0..255, falloff as a named segment, material as a
-//palette index. The engine speaks world units + normalized [0,1]. This is the one
+//strength/flow in %, level in 0..255, material as a palette index. (Falloff shape
+//is the Brush Tip's Hardness, resolved in the bridge, not here.) The engine speaks
+//world units + normalized [0,1]. This is the one
 //place that conversion lives, so the bridge and tools never sprinkle magic numbers.
 //
 //Pure functions on a namespace; no DOM, no state. Classic script (no build step)

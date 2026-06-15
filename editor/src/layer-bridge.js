@@ -1,0 +1,147 @@
+//layer-bridge — makes the runtime bridge layer-aware.
+//
+//bridge.js stays layer-agnostic (it just turns gestures into strokes + byte patches).
+//This file is the seam that ties those strokes to the layer store: every completed
+//stroke is recorded as an Operation tagged with the ACTIVE layer, and undo/redo become
+//layer-scoped (Ctrl+Z undoes only the selected layer's last action). The history panel's
+//delete-op + the compositor hooks (Phase 3/4) also land here.
+//
+//Classic ES5, loaded after bridge.js + layer-store.js.
+
+(function(){
+  var B = window.ALandEditor;
+  if(!B || !B.layers){ console.warn('[a-land editor] layer-bridge: store missing'); return; }
+  var L = window.ALand && ALand.runtime && ALand.runtime.layers;
+  if(!L){ console.warn('[a-land editor] layer-bridge: layer namespace missing'); return; }
+
+  //The layer a stroke should be filed under: the active content layer, else the
+  //first content child of the active group, else the first content layer overall.
+  function _targetLayerId(){
+    var s = B.layers, a = s.getActiveLayer();
+    if(a && L.isContent(a)) return a.id;
+    if(a && L.isGroup(a)){
+      var kids = s._stack.children(a.id);
+      for(var i = 0; i < kids.length; i++) if(L.isContent(kids[i])) return kids[i].id;
+    }
+    var f = s._firstContent && s._firstContent();
+    return f ? f.id : null;
+  }
+
+  //Override the stroke-filing hook: build the replayable Operation from the brush
+  //meta + dab list bridge.js captured, tag it with the active layer, and record both
+  //the op (authoring truth) and the command (render cache) into that layer's history.
+  B._fileStroke = function(command, meta, dabs){
+    var layerId = _targetLayerId();
+    var op = L.Operation({
+      layerId: layerId,
+      kind: 'stroke',
+      toolId: meta ? meta.toolId : null,
+      params: meta ? meta.params : {},
+      payload: meta ? {
+        radius: meta.radius, strength: meta.strength, invert: meta.invert,
+        hardness: meta.hardness, squareness: meta.squareness, tipId: meta.tipId, mode: meta.mode, matIdx: meta.matIdx,
+        dabs: dabs || []
+      } : { dabs: dabs || [] }
+    });
+    B.layers.recordStroke(layerId, op);
+    //The live tiles were just painted linearly. If the active layer blends (or other
+    //layers are in play), re-fold so the blend mode shows immediately. Plain single
+    //add/normal layers are already correct — skip the recompute (fast path).
+    if(B._needsFold && B._needsFold()) B._scheduleRecompute();
+  };
+
+  //Layer-scoped undo/redo (keyboard + Edit menu both call these).
+  B.undo = function(){ if(B.layers.undoActive() && B.onChange) B.onChange(); };
+  B.redo = function(){ if(B.layers.redoActive() && B.onChange) B.onChange(); };
+
+  //History-panel entry points.
+  B.openHistory = function(){ if(B.onOpenHistory) B.onOpenHistory(); };
+  B.deleteOp = function(action){ B.layers.deleteOp(action); if(B.onChange) B.onChange(); };
+
+  //--- compositor: recompute the terrain from the op logs --------------------
+  //The displayed terrain is the replay of every VISIBLE terrain op in action order.
+  //Visibility/opacity/blend changes + delete-op trigger a recompute; normal painting
+  //keeps the fast incremental path and never lands here.
+  function _replayCtx(){
+    return {
+      field: function(){ return new ALand.runtime.tools.HeightField(B.director); },
+      resolveTip: function(tipId){ return B._resolveTip ? B._resolveTip(tipId) : null; }
+    };
+  }
+
+  //Is a node visible, with every ancestor group visible too?
+  function _ancestorsVisible(stack, l){
+    var p = l.parentId, guard = 0;
+    while(p && guard++ < 64){ var g = stack.find(p); if(!g || !g.visible) return false; p = g.parentId; }
+    return true;
+  }
+  //Effective opacity = product of the node's + all ancestor groups' opacities.
+  function _effectiveOpacity(stack, l){
+    var o = (l.opacity != null ? l.opacity : 1), p = l.parentId, guard = 0;
+    while(p && guard++ < 64){ var g = stack.find(p); if(!g) break; o *= (g.opacity != null ? g.opacity : 1); p = g.parentId; }
+    return o;
+  }
+
+  //Bottom-to-top fold plan: each visible terrain layer with its (non-baked) ops, its
+  //blend mode, and its effective opacity. The compositor folds these over the base.
+  function _buildFoldPlan(){
+    var stack = B.layers._stack, layers = stack.layers, plan = [];
+    for(var i = 0; i < layers.length; i++){
+      var l = layers[i];
+      if(l.kind !== 'terrain' || !l.visible || !_ancestorsVisible(stack, l)) continue;
+      var ops = [];
+      for(var j = 0; j < l.opLog.ops.length; j++){ if(!l.opLog.ops[j].baked) ops.push({ op: l.opLog.ops[j] }); }
+      plan.push({ layerId: l.id, blend: l.blend || 'normal', opacity: _effectiveOpacity(stack, l), ops: ops });
+    }
+    plan.reverse();                          //display is top-to-bottom; fold bottom-to-top
+    return plan;
+  }
+
+  //True when the live (linear, incremental) terrain differs from the folded result —
+  //i.e. more than one visible terrain layer has strokes, or a layer uses a blend mode
+  //other than plain add/normal. The single-add-layer case needs no recompute (fast path).
+  function _needsFold(){
+    var plan = _buildFoldPlan(), withOps = 0, nonAdditive = false;
+    for(var i = 0; i < plan.length; i++){
+      if(plan[i].ops.length) withOps++;
+      if(plan[i].blend !== 'add' && plan[i].blend !== 'normal') nonAdditive = true;
+      if(plan[i].opacity < 0.999) nonAdditive = true;
+    }
+    return withOps > 1 || nonAdditive;
+  }
+
+  var _pending = false;
+  function _runRecompute(){
+    _pending = false;
+    if(!B.director || !B.director._ready) return;
+    ALand.runtime.layers.TerrainCompositor.recompute(B.director, _buildFoldPlan(), _replayCtx());
+    if(B.onChange) B.onChange();
+  }
+  //Coalesce bursts (e.g. an opacity-slider drag) into one recompute per frame.
+  function _scheduleRecompute(){
+    if(_pending) return; _pending = true;
+    (window.requestAnimationFrame || window.setTimeout)(_runRecompute, 0);
+  }
+  B._scheduleRecompute = _scheduleRecompute;
+  B._needsFold = _needsFold;
+
+  B.layers.onRecompose = function(){ _scheduleRecompute(); };
+  B.layers.onDeleteOp  = function(){ _scheduleRecompute(); };
+
+  //--- base capture + load-then-replay once the director is ready ------------
+  //Project save stores the layers + op logs (NOT baked tiles); the height tiles on
+  //disk stay pristine. So on load we replay the ops onto the streamed terrain to
+  //reconstruct the working state. The BrushEngine snapshots each tile's pristine data
+  //on first touch (director._onTilePreEdit) so later recomputes restore-to-base exactly.
+  B.onDirectorReady = function(){
+    var d = B.director;
+    d._compBase = d._compBase || {};
+    d._onTilePreEdit = function(id, lod, tile){
+      if(d._compBase[id] === undefined && tile && tile.data) d._compBase[id] = tile.data.slice();
+    };
+    fetch('/examples/test-world/layers.json')
+      .then(function(r){ return r.ok ? r.json() : null; })
+      .then(function(doc){ if(doc){ B.layers.load(doc); _scheduleRecompute(); } })
+      ['catch'](function(){ /* no saved project yet — keep the default stack */ });
+  };
+})();

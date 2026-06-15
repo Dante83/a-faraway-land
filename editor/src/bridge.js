@@ -57,7 +57,7 @@ window.ALandEditor = window.ALandEditor || {};
   //--- Brush-tip registry -----------------------------------------------------
   //The bridge owns the canonical tip list so a brushIdx resolves the same way for
   //painting, the picker UI, and uploaded tips. Each descriptor is one of:
-  //  procedural — { id, name, kind:'Procedural', hardness }   (Soft/Hard falloff)
+  //  procedural — { id, name, kind:'Procedural', hardness }   (round; Hardness + Squareness sliders shape it)
   //  imported   — { id, name, kind:'Imported', url }          (PNG under editor/tips)
   //  uploaded   — { id, name, kind:'Imported', tip, preview } (decoded in-browser)
   //Imported descriptors get their `.tip` (a BrushTip) + `.preview` (an 8-bit grey
@@ -65,8 +65,7 @@ window.ALandEditor = window.ALandEditor || {};
   //8-bit grey PNGs both decode through the one unpack (see BrushTip.decodeTipRGBA).
   //Order MUST mirror leftrail's base BRUSHES; uploaded tips append after.
   B.tips = [
-    { id:'soft',     name:'Soft Round', kind:'Procedural', hardness:0 },
-    { id:'hard',     name:'Hard Round', kind:'Procedural', hardness:0.85 },
+    { id:'round',    name:'Round',      kind:'Procedural', hardness:0 },
     { id:'splatter', name:'Splatter',   kind:'Imported',   url:'/editor/tips/splatter.png' },
     { id:'cliff',    name:'Cliff',      kind:'Imported',   url:'/editor/tips/cliff.png' },
     { id:'crack',    name:'Crack',      kind:'Imported',   url:'/editor/tips/crack.png' }
@@ -119,6 +118,20 @@ window.ALandEditor = window.ALandEditor || {};
   //--- Brush-tip public API (React) -------------------------------------------
   //The picker renders from this list (so uploaded tips appear) and triggers decode.
   B.getBrushTips = function(){ B.tips.forEach(_ensureTip); return B.tips; };
+
+  //Resolve a tip by id for op replay (the compositor needs the SAME tip a recorded
+  //stroke used). Procedural tips → null (the stored hardness reproduces the falloff);
+  //imported tips are ensured-decoded and returned (null until decode lands).
+  B._resolveTip = function(tipId){
+    for(var i = 0; i < B.tips.length; i++){
+      if(B.tips[i].id === tipId){
+        var d = B.tips[i];
+        if(d.kind !== 'Imported') return null;
+        _ensureTip(d); return d.tip || null;
+      }
+    }
+    return null;
+  };
 
   //Import one or more image files as brush tips. Each becomes an 'Imported'
   //descriptor decoded in-browser (no disk round-trip), appended to the registry.
@@ -243,6 +256,7 @@ window.ALandEditor = window.ALandEditor || {};
     B.history = new ALand.core.History(200);
     _syncCameraControls();
     console.info('[a-land editor] director + camera ready');
+    if(B.onDirectorReady) B.onDirectorReady();   //layer-bridge loads layers.json here
     if(B.onChange) B.onChange();
   }
 
@@ -274,6 +288,9 @@ window.ALandEditor = window.ALandEditor || {};
     //overrides the falloff below.
     var desc = _activeTipDesc();
     opts.hardness = (typeof tv.hardness === 'number') ? (tv.hardness / 100) : (desc.hardness || 0);
+    //Procedural squareness (round→square); live "square" slider %, else 0. Ignored
+    //when an imported tip is selected (its image defines the shape).
+    opts.squareness = (typeof tv.square === 'number') ? (tv.square / 100) : 0;
     //Imported tip selected and decoded → shape the stroke by its image (overrides
     //hardness). Not yet decoded → silently stays procedural for this dab.
     var tip = _selectedTip();
@@ -299,6 +316,11 @@ window.ALandEditor = window.ALandEditor || {};
   //height), so it tracks the pointer accurately and reads the surface — unlike
   //a flat screen-space circle. Lives in the terrain group (origin space).
   var CURSOR_SEG = 64;
+  //Brush-sample fill: a square grid that hugs terrain (like the ring) and shows the
+  //brush's weight field as a subtle red tint inside the ring, so the user previews
+  //the brush shape/falloff on the land. A square grid (not a disc) so square/imported
+  //tips show their true corners; the texture alpha carves the round/soft shapes.
+  var FILL_GRID = 16, FILL_TEX = 64;     //FILL_GRID cells per side → (GRID+1)² verts
   function _ensureCursor(){
     if(B._cursor || !B.director || !B.director.parentObject3D || !window.THREE) return;
     var geo = new THREE.BufferGeometry();
@@ -309,20 +331,99 @@ window.ALandEditor = window.ALandEditor || {};
     B._cursor.frustumCulled = false;
     B._cursor.visible = false;
     B.director.parentObject3D.add(B._cursor);
+    _ensureCursorFill();
+  }
+  function _ensureCursorFill(){
+    if(B._cursorFill || !window.THREE) return;
+    //Texture: the brush weight field, repainted only when the brush changes.
+    var cv = document.createElement('canvas'); cv.width = cv.height = FILL_TEX;
+    B._cursorFillCanvas = cv;
+    B._cursorFillTex = new THREE.CanvasTexture(cv);
+    B._cursorFillKey = null;
+    //Geometry: a (GRID+1)² square grid spanning the brush's [-1,1] footprint. UVs are
+    //static (vertex grid maps straight onto the weight texture); positions rebuilt each
+    //move to hug terrain. Texture alpha carves the actual shape (round, square, image).
+    var V = FILL_GRID + 1, nv = V * V;
+    var geo = new THREE.BufferGeometry();
+    var pos = new Float32Array(nv * 3), uv = new Float32Array(nv * 2);
+    for(var iy = 0; iy < V; iy++) for(var ix = 0; ix < V; ix++){
+      var vi = iy * V + ix;
+      uv[vi*2] = ix / FILL_GRID; uv[vi*2+1] = iy / FILL_GRID;
+    }
+    var idx = [];
+    for(var cy = 0; cy < FILL_GRID; cy++) for(var cx = 0; cx < FILL_GRID; cx++){
+      var a = cy * V + cx, b = a + 1, c = a + V, d = c + 1;
+      idx.push(a, c, b, b, c, d);
+    }
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    geo.setIndex(idx);
+    var mat = new THREE.MeshBasicMaterial({ map: B._cursorFillTex, color: 0xff3b3b,
+      transparent: true, opacity: 0.22, depthTest: false, depthWrite: false,
+      side: THREE.DoubleSide });
+    B._cursorFill = new THREE.Mesh(geo, mat);
+    B._cursorFill.renderOrder = 998;    //under the ring (999), over terrain
+    B._cursorFill.frustumCulled = false;
+    B._cursorFill.visible = false;
+    B.director.parentObject3D.add(B._cursorFill);
+  }
+  //Repaint the fill texture from the active brush, but only when it actually changed
+  //(hover fires constantly; size is handled by mesh scale, not the texture).
+  function _refreshCursorFillTex(){
+    if(!B._cursorFillTex) return;
+    var tv = B.ui.toolValues || {}, desc = _activeTipDesc(), tip = _selectedTip();
+    var hardness = (typeof tv.hardness === 'number') ? tv.hardness / 100 : (desc.hardness || 0);
+    var squareness = (typeof tv.square === 'number') ? tv.square / 100 : 0;
+    var key = desc.id + ':' + hardness + ':' + squareness + ':' + (tip ? 't' : 'p');
+    if(key === B._cursorFillKey) return;
+    B._cursorFillKey = key;
+    var g = B._cursorFillCanvas.getContext('2d');
+    var im = g.createImageData(FILL_TEX, FILL_TEX);
+    ALand.runtime.tools.rasterizeBrushField(im.data, { size: FILL_TEX, hardness: hardness, squareness: squareness, tip: tip, mode: 'alpha' });
+    g.putImageData(im, 0, 0);
+    B._cursorFillTex.needsUpdate = true;
+  }
+  function _updateCursorFill(worldX, worldZ, r){
+    _ensureCursorFill(); if(!B._cursorFill) return;
+    _refreshCursorFillTex();
+    //Tie the tint strength to the brush strength (0 → 0.95), so a light brush previews
+    //faint and a heavy one previews bold — a live read of how hard the dab will land.
+    B._cursorFill.material.opacity = B.paramMap.strength(B.ui.toolValues || {}) * 0.95;
+    var arr = B._cursorFill.geometry.attributes.position.array;
+    var V = FILL_GRID + 1;
+    for(var iy = 0; iy < V; iy++){
+      var nz = (iy / FILL_GRID) * 2 - 1, z = worldZ + nz * r;
+      for(var ix = 0; ix < V; ix++){
+        var nx = (ix / FILL_GRID) * 2 - 1, x = worldX + nx * r;
+        var vi = iy * V + ix;
+        arr[vi*3] = x; arr[vi*3+1] = B.director.getHeightAt(x, z) + 0.4; arr[vi*3+2] = z;
+      }
+    }
+    B._cursorFill.geometry.attributes.position.needsUpdate = true;
+    B._cursorFill.visible = _isBrushTool();
   }
   function _updateCursor(worldX, worldZ){
     _ensureCursor(); if(!B._cursor) return;
-    var r = B.paramMap.radius(B.ui.toolValues || {});
+    var tv = B.ui.toolValues || {};
+    var r = B.paramMap.radius(tv);
+    //Morph the outline round→square with the same squareness the brush paints, so the
+    //ring tells the truth. Imported tips define their own shape → ring stays round.
+    var sq = (!_selectedTip() && typeof tv.square === 'number') ? tv.square / 100 : 0;
     var arr = B._cursor.geometry.attributes.position.array;
     for(var i = 0; i < CURSOR_SEG; i++){
       var a = (i / CURSOR_SEG) * Math.PI * 2;
-      var x = worldX + Math.cos(a) * r, z = worldZ + Math.sin(a) * r;
+      var ca = Math.cos(a), sa = Math.sin(a);
+      //Distance to the squareness-morphed rim along this angle (1 at sq=0 → square at sq=1).
+      var maxc = Math.abs(ca) > Math.abs(sa) ? Math.abs(ca) : Math.abs(sa);
+      var t = 1 / (1 + (maxc - 1) * sq);
+      var x = worldX + ca * r * t, z = worldZ + sa * r * t;
       arr[i*3] = x; arr[i*3+1] = B.director.getHeightAt(x, z) + 0.5; arr[i*3+2] = z;
     }
     B._cursor.geometry.attributes.position.needsUpdate = true;
     B._cursor.visible = _isBrushTool();
+    _updateCursorFill(worldX, worldZ, r);
   }
-  function _hideCursor(){ if(B._cursor) B._cursor.visible = false; }
+  function _hideCursor(){ if(B._cursor) B._cursor.visible = false; if(B._cursorFill) B._cursorFill.visible = false; }
 
   //Clone-source marker — a small blue CROSSHAIR hugging the terrain at the
   //Shift-clicked source, marking the point Clone copies from. Two perpendicular
@@ -401,8 +502,22 @@ window.ALandEditor = window.ALandEditor || {};
             B._cloneSource.x, B._cloneSource.z, rr);
         }
       }
-      var cmd = B.director.paintStroke(_strokeOpts(hit, e));
+      var opts = _strokeOpts(hit, e);
+      var cmd = B.director.paintStroke(opts);
       if(cmd && cmd.patches){ for(var i = 0; i < cmd.patches.length; i++) session.patches.push(cmd.patches[i]); }
+      //Record the authoring-truth side of the stroke: capture the brush settings
+      //once (first dab) + every dab's world position & rotation, so the op log can
+      //replay this stroke deterministically later (see layer-bridge / LayerReplay).
+      if(!session.meta){
+        session.meta = {
+          toolId: B.ui.toolId, mode: B.ui.mode,
+          radius: opts.radius, strength: opts.strength, invert: !!opts.invert,
+          hardness: opts.hardness, squareness: opts.squareness, params: opts.params,
+          tipId: _activeTipDesc().id,
+          matIdx: (B.ui.toolValues && B.ui.toolValues.matIdx) || 0
+        };
+      }
+      session.dabs.push({ worldX: hit.worldX, worldZ: hit.worldZ, rotation: opts.tipRotation || 0 });
     }
 
     //Middle- or right-drag = free-look (WASD/EQ move; left-drag paints). Brush
@@ -443,7 +558,7 @@ window.ALandEditor = window.ALandEditor || {};
         return;
       }
       e.preventDefault();
-      session = {patches: []};
+      session = {patches: [], dabs: [], meta: null};
       try{ canvas().setPointerCapture(e.pointerId); }catch(_){}
       dab(e);
     }, {capture: true});
@@ -468,10 +583,12 @@ window.ALandEditor = window.ALandEditor || {};
     function endStroke(e){
       if(look && (e.button === 1 || e.button === 2)){ look = null; return; }
       if(!session) return;
-      var patches = session.patches; session = null;
+      var patches = session.patches, meta = session.meta, dabs = session.dabs; session = null;
       B._cloneSnapshot = null;   //next clone drag re-freezes from the same source
       if(patches.length === 0) return;
-      B.history.push(_sessionCommand(patches));
+      //File the stroke. Default = global undo stack; layer-bridge overrides this to
+      //tag the op with the active layer and push to that layer's per-layer history.
+      B._fileStroke(_sessionCommand(patches), meta, dabs);
       if(B.onChange) B.onChange();
     }
     stageEl.addEventListener('pointerup', endStroke, {capture: true});
@@ -488,10 +605,20 @@ window.ALandEditor = window.ALandEditor || {};
   }
 
   //--- undo / redo / save -----------------------------------------------------
+  //File a completed stroke into history. DEFAULT (no layer system): one global
+  //stack, mode-agnostic. layer-bridge.js overrides this to record the Operation in
+  //the active layer's op log + push the command to that layer's per-layer history.
+  B._fileStroke = function(command /*, meta, dabs */){ if(B.history) B.history.push(command); };
+
   B.undo = function(){ if(B.history && B.history.undo() && B.onChange) B.onChange(); };
   B.redo = function(){ if(B.history && B.history.redo() && B.onChange) B.onChange(); };
+  //Save = write the layer project file (non-destructive; no tile bake).
   B.doSave = function(){
     return ALandEditor.save(B.director).then(function(n){ if(B.onChange) B.onChange(); return n; });
+  };
+  //Bake = flatten the composite to tiles for the runtime (explicit ⌘B step).
+  B.doBake = function(){
+    return ALandEditor.bake(B.director).then(function(n){ if(B.onChange) B.onChange(); return n; });
   };
 
   //Keep camera nav alive after clicking editor chrome. A-Frame's wasd-controls
@@ -527,7 +654,7 @@ window.ALandEditor = window.ALandEditor || {};
       e.preventDefault(); B.redo();
     } else if((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')){
       e.preventDefault();
-      B.doSave().then(function(n){ console.info('[a-land editor] saved ' + n + ' tile(s)'); })
+      B.doSave().then(function(){ console.info('[a-land editor] saved project (layers.json)'); })
         ['catch'](function(err){ console.error('[a-land editor] save failed:', err); });
     }
   });

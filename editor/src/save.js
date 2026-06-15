@@ -11,6 +11,7 @@ window.ALandEditor = window.ALandEditor || {};
 (function(){
   var HEIGHT_PATH = 'examples/test-world/tiles/height';
   var SPLAT_PATH  = 'examples/test-world/tiles/splat';
+  var LAYERS_PATH = 'examples/test-world/layers.json';
 
   function blobToBase64(blob){
     return new Promise(function(resolve, reject){
@@ -52,8 +53,27 @@ window.ALandEditor = window.ALandEditor || {};
     return chain.then(function(){ return ids.length; });
   }
 
-  //Save all modified tiles across both fields. Clears the dirty sets on success.
+  //Encode a JS object as base64 UTF-8 JSON for the byte-writing endpoint.
+  function jsonToBase64(obj){
+    return btoa(unescape(encodeURIComponent(JSON.stringify(obj, null, 2))));
+  }
+
+  //--- SAVE = project file (non-destructive) ---------------------------------
+  //Save writes the LAYER PROJECT only: the full stack (groups, layers, settings) and
+  //every layer's op log. It does NOT bake tiles — the on-disk height/splat tiles stay
+  //pristine, and reopening replays the ops onto them (see layer-bridge). Baking is a
+  //separate, explicit step (below). Returns Promise<1> (one project file written).
   window.ALandEditor.save = function(director){
+    var B = window.ALandEditor;
+    if(!B.layers || !B.layers.serialize) return Promise.resolve(0);
+    return postTile(LAYERS_PATH, jsonToBase64(B.layers.serialize())).then(function(){ return 1; });
+  };
+
+  //--- BAKE = flatten the composite to tiles (for the runtime) ----------------
+  //Export every modified tile across both fields. tile.data is the live composite, so
+  //this writes the flattened result the runtime loads. Explicit (⌘B / Bake & Export),
+  //never on Save. Clears the dirty sets on success. Returns Promise<count>.
+  window.ALandEditor.bake = function(director){
     if(!director) return Promise.resolve(0);
     var heightIds = director.getModifiedHeightTileIds();
     var splatIds  = director.getModifiedSplatTileIds ? director.getModifiedSplatTileIds() : [];
@@ -66,7 +86,7 @@ window.ALandEditor = window.ALandEditor || {};
       });
   };
 
-  //Count of unsaved tiles, for status display.
+  //Count of unbaked tiles, for status display.
   window.ALandEditor.dirtyCount = function(director){
     if(!director) return 0;
     var s = director.getModifiedSplatTileIds ? director.getModifiedSplatTileIds().length : 0;

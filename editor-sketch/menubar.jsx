@@ -134,6 +134,7 @@ function MenuBar({ state, setState, onAction }) {
         <div className="divider-v" />
         <button className="iconbtn" title="Undo (⌘Z)" onClick={() => onAction("undo")}><I.Undo /></button>
         <button className="iconbtn" title="Redo (⇧⌘Z)" onClick={() => onAction("redo")}><I.Redo /></button>
+        <button className="iconbtn" title="History" onClick={() => onAction("openHistory")}><I.History /></button>
         <div className="divider-v" />
         <div className="theme-seg" role="tablist" aria-label="Theme">
           <button className={`tsb ${state.theme === "light" ? "active" : ""}`}

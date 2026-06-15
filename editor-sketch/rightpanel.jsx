@@ -1,109 +1,150 @@
-/* Right panel — Layers + tabs */
+/* Right panel — Layers (store-driven). Reads window.ALandEditor.layers via useStore
+   (defined in app.jsx) and drives every control through real store actions.
 
-const LAYERS = [
-  { id: "g1",   kind: "group",  name: "Terrain",   open: true },
-  { id: "t1",   kind: "height", name: "Base Heightmap", parent: "g1", vis: true, blend: "Normal", op: 100, badge: "16-bit" },
-  { id: "t2",   kind: "height", name: "Mountain Ridge", parent: "g1", vis: true, blend: "Add", op: 65, active: true },
-  { id: "t3",   kind: "height", name: "Erosion Pass",   parent: "g1", vis: false, blend: "Mul.", op: 100 },
+   Root chunk groups (Terrain/Texture/Objects) are structural: fixed icon, locked name,
+   not deletable. Subgroups nest under a chunk. Blend modes apply to terrain only. */
 
-  { id: "g2",   kind: "group",  name: "Texture",   open: true },
-  { id: "p1",   kind: "paint",  name: "Grass",          parent: "g2", vis: true,  blend: "Normal", op: 100, badge: "PBR" },
-  { id: "p2",   kind: "paint",  name: "Rock — Slope",   parent: "g2", vis: true,  blend: "Slope", op: 80,  mask: true },
-  { id: "p3",   kind: "paint",  name: "Sand — Low",     parent: "g2", vis: true,  blend: "Height", op: 60, mask: true },
-  { id: "p4",   kind: "paint",  name: "Path — Manual",  parent: "g2", vis: true,  blend: "Normal", op: 90 },
-
-  { id: "g3",   kind: "group",  name: "Objects",   open: true },
-  { id: "o1",   kind: "scatter",name: "Pine Forest",    parent: "g3", vis: true,  op: 100, badge: "4.2k" },
-  { id: "o2",   kind: "scatter",name: "Boulders",       parent: "g3", vis: true,  op: 100, badge: "180" },
-  { id: "o3",   kind: "single", name: "Lookout Tower",  parent: "g3", vis: true,  op: 100, badge: "1" },
-];
+const BLEND_LABEL = {
+  normal: "Normal", add: "Add", subtract: "Subtract",
+  multiply: "Multiply", divide: "Divide", max: "Max", min: "Min",
+};
+const CHUNK_ICON = { terrain: "Mountain", texture: "Paint", objects: "Tree" };
 
 function LayerThumb({ layer }) {
-  if (layer.kind === "height") {
-    return (
-      <div className="thumb" style={{
-        background: "linear-gradient(135deg, #0e1418 0%, #5a6f80 60%, #c4d4e0 100%)"
-      }} />
-    );
+  if (layer.kind === "terrain") {
+    return <div className="thumb" style={{
+      background: "linear-gradient(135deg, #0e1418 0%, #5a6f80 60%, #c4d4e0 100%)"
+    }} />;
   }
-  if (layer.kind === "paint") {
-    const map = {
-      "Grass": "linear-gradient(135deg,#3a5a3a,#6b8a4a)",
-      "Rock — Slope": "linear-gradient(135deg,#4a4a48,#8a8580)",
-      "Sand — Low": "linear-gradient(135deg,#8a7a5a,#c4b894)",
-      "Path — Manual": "linear-gradient(135deg,#5a4a3a,#8a6f4a)",
-    };
-    return <div className="thumb" style={{ background: map[layer.name] || "#444" }} />;
+  if (layer.kind === "texture") {
+    const ch = layer.texture && layer.texture.channel;
+    const map = { r: "linear-gradient(135deg,#4a4a48,#8a8580)", g: "linear-gradient(135deg,#8a7a5a,#c4b894)",
+                  b: "linear-gradient(135deg,#3a5a3a,#6b8a4a)", a: "linear-gradient(135deg,#5a4a3a,#8a6f4a)" };
+    return <div className="thumb" style={{ background: map[ch] || "linear-gradient(135deg,#3a5a3a,#6b8a4a)" }} />;
   }
-  if (layer.kind === "scatter" || layer.kind === "single") {
+  if (layer.kind === "objects") {
     return (
       <div className="thumb" style={{ background: "#1d1f24" }}>
-        <svg width="22" height="22" viewBox="0 0 16 16" style={{ color: "#7fae8c" }}>
-          <I.Tree />
-        </svg>
+        <svg width="22" height="22" viewBox="0 0 16 16" style={{ color: "#7fae8c" }}><I.Tree /></svg>
       </div>
     );
   }
   return <div className="thumb" />;
 }
 
-function LayerRow({ layer, indent, onSelect, onToggleVis }) {
-  const opacity = layer.op ?? 100;
+function layerSubtitle(layer) {
+  const op = Math.round((layer.opacity != null ? layer.opacity : 1) * 100);
+  if (layer.kind === "terrain") return `Terrain · ${BLEND_LABEL[layer.blend] || "Normal"} · ${op}%`;
+  if (layer.kind === "texture") {
+    const mode = (layer.texture && layer.texture.mode === "program") ? "Program" : "Paint";
+    return `${mode} · ${op}%`;
+  }
+  if (layer.kind === "objects") {
+    const n = (layer.objects && layer.objects.instances && layer.objects.instances.length) || 0;
+    return n ? `Scatter · ${n}` : "Scatter";
+  }
+  return layer.kind;
+}
+
+// Inline-editable name: single click while the row is ACTIVE (or Enter on the field)
+// edits; Enter/blur commits, Esc cancels. Locked names (root chunks) render as plain text.
+function EditableName({ value, suffix, active, locked, onCommit }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(value);
+  if (locked) return <span className="name-text locked">{value}{suffix || ""}</span>;
+  if (editing) {
+    return (
+      <input className="name-edit" autoFocus value={draft}
+             onClick={(e) => e.stopPropagation()}
+             onChange={(e) => setDraft(e.target.value)}
+             onBlur={() => { onCommit(draft.trim() || value); setEditing(false); }}
+             onKeyDown={(e) => {
+               if (e.key === "Enter") { onCommit(draft.trim() || value); setEditing(false); }
+               else if (e.key === "Escape") { setDraft(value); setEditing(false); }
+             }} />
+    );
+  }
   return (
-    <div className={`layer-row ${layer.active ? "active" : ""} ${indent ? "indent" : ""}`}
-         onClick={() => onSelect(layer.id)}>
-      <button className={`vis ${layer.vis ? "" : "off"}`}
-              onClick={(e) => { e.stopPropagation(); onToggleVis(layer.id); }}>
-        {layer.vis ? <I.Eye /> : <I.EyeOff />}
-      </button>
-      <LayerThumb layer={layer} />
-      <div className="meta">
-        <div className="name">{layer.name}{layer.mask ? "  •" : ""}</div>
-        <div className="kind">{layer.kind === "height" ? `Height · ${layer.blend} · ${opacity}%` :
-                                layer.kind === "paint" ? `${layer.blend} · ${opacity}%` :
-                                layer.kind}</div>
-      </div>
-      {layer.badge && <div className="badge">{layer.badge}</div>}
-    </div>
+    <span className="name-text"
+          title="Click to rename"
+          onClick={(e) => { if (active) { e.stopPropagation(); setDraft(value); setEditing(true); } }}
+          onDoubleClick={(e) => { e.stopPropagation(); setDraft(value); setEditing(true); }}>
+      {value}{suffix || ""}
+    </span>
   );
 }
 
-function LayerGroup({ group, children, open, onToggle }) {
+// One row (content layer or group header). The icon doubles as the drag handle.
+function StackNode({ node, depth, active, isGroup, chunk, onSelect, onToggleVis, onToggleCollapse,
+                     onRename, onDelete, onDragStart, onDrop }) {
+  const pad = 6 + depth * 14;
+  const rootIcon = (isGroup && node.root) ? I[CHUNK_ICON[chunk]] || I.Folder : null;
+
   return (
-    <div className="layer-group">
-      <div className="group-head" onClick={() => onToggle(group.id)}>
-        <span style={{ transform: open ? "rotate(0)" : "rotate(-90deg)", display: "inline-flex" }}>
-          <I.Chev />
-        </span>
-        <I.Folder />
-        <span>{group.name}</span>
+    <div className={`stack-node ${isGroup ? "is-group" : "is-layer"} ${active ? "active" : ""} ${node.root ? "is-root" : ""}`}
+         style={{ paddingLeft: pad }}
+         onClick={() => onSelect(node.id)}
+         onDragOver={(e) => { e.preventDefault(); }}
+         onDrop={(e) => { e.preventDefault(); onDrop(node.id); }}>
+      {isGroup ? (
+        <span className="chev" onClick={(e) => { e.stopPropagation(); onToggleCollapse(node.id); }}
+              style={{ transform: node.collapsed ? "rotate(-90deg)" : "rotate(0)" }}><I.Chev /></span>
+      ) : (
+        <button className={`vis ${node.visible ? "" : "off"}`}
+                onClick={(e) => { e.stopPropagation(); onToggleVis(node.id); }}>
+          {node.visible ? <I.Eye /> : <I.EyeOff />}
+        </button>
+      )}
+
+      <span className="handle" draggable title="Drag to reorder"
+            onDragStart={(e) => { e.stopPropagation(); onDragStart(node.id); }}
+            onClick={(e) => e.stopPropagation()}>
+        {isGroup ? (rootIcon ? React.createElement(rootIcon) : <I.Folder />) : <LayerThumb layer={node} />}
+      </span>
+
+      <div className="meta">
+        <div className="name">
+          <EditableName value={node.name} suffix={node.isBase ? "  ⊥" : ""}
+                        active={active} locked={!!node.root}
+                        onCommit={(n) => onRename(node.id, n)} />
+        </div>
+        {!isGroup && <div className="kind">{layerSubtitle(node)}</div>}
       </div>
-      {open && children}
+
+      {!node.root && (
+        <button className="row-del" title={isGroup ? "Delete group" : "Delete layer"}
+                onClick={(e) => { e.stopPropagation(); onDelete(node.id); }}><I.Trash /></button>
+      )}
     </div>
   );
 }
 
 function RightPanel({ state, setState, onAction }) {
-  const [openGroups, setOpenGroups] = useState({ g1: true, g2: true, g3: true });
-  const [active, setActive] = useState("t2");
-  const [vis, setVis] = useState(() => Object.fromEntries(LAYERS.map(l => [l.id, l.vis !== false])));
+  const snap = useStore();
+  const dragId = useRef(null);
 
   if (!state.showRight) {
-    return (
-      <div className="collapse-strip" onClick={() => setState(s => ({ ...s, showRight: true }))} title="Show panel"><I.Chev dir="left" /></div>
-    );
+    return <div className="collapse-strip" onClick={() => setState(s => ({ ...s, showRight: true }))}
+                title="Show panel"><I.Chev dir="left" /></div>;
   }
 
-  const grouped = useMemo(() => {
-    const out = [];
-    LAYERS.forEach(l => {
-      if (l.kind === "group") out.push({ group: l, children: [] });
-      else out[out.length - 1].children.push(l);
-    });
-    return out;
-  }, []);
+  const B = window.ALandEditor;
+  const A = (B && B.layers) || {};
+  const layers = (snap && snap.layers) || [];
+  const activeId = snap && snap.activeId;
+  const active = layers.find(l => l.id === activeId) || null;
 
-  const activeLayer = LAYERS.find(l => l.id === active);
+  // id → layer map for ancestor walks (depth, collapse, chunk).
+  const byId = {};
+  layers.forEach(l => { byId[l.id] = l; });
+  const depthOf = (l) => { let d = 0, p = l.parentId, g = 0; while (p && g++ < 64) { d++; p = byId[p] ? byId[p].parentId : null; } return d; };
+  const hiddenByCollapse = (l) => { let p = l.parentId, g = 0; while (p && g++ < 64) { const par = byId[p]; if (!par) break; if (par.collapsed) return true; p = par.parentId; } return false; };
+  const chunkOf = (l) => { let n = l, g = 0; while (n && g++ < 64) { if (n.chunk) return n.chunk; n = n.parentId ? byId[n.parentId] : null; } return null; };
+
+  const activeChunk = active ? chunkOf(active) : null;
+  const isContent = !!active && active.kind !== "group";
+  const showBlend = !!active && !active.root && activeChunk === "terrain" && isContent;
+  const showOpacity = !!active && !active.root;
 
   return (
     <div className="rightpanel">
@@ -116,41 +157,46 @@ function RightPanel({ state, setState, onAction }) {
       </div>
 
       <div className="layer-toolbar">
-        <div className="blend">
-          <span>{activeLayer?.blend ?? "Normal"}</span>
-          <span style={{ marginLeft: "auto", color: "var(--text-faint)" }}><I.Chev /></span>
-        </div>
-        <div className="opacity">
-          <span>Op</span>
-          <span className="pct">{activeLayer?.op ?? 100}%</span>
-        </div>
+        {showBlend ? (
+          <select className="blend" value={active.blend || "normal"}
+                  onChange={(e) => A.setBlend && A.setBlend(activeId, e.target.value)} title="Blend mode">
+            {Object.keys(BLEND_LABEL).map(k => <option key={k} value={k}>{BLEND_LABEL[k]}</option>)}
+          </select>
+        ) : <div className="blend-spacer" />}
+        {showOpacity && (
+          <label className="opacity" title="Opacity">
+            <span>Op</span>
+            <input type="range" min="0" max="100"
+                   value={Math.round((active.opacity != null ? active.opacity : 1) * 100)}
+                   onChange={(e) => A.setOpacity && A.setOpacity(activeId, e.target.value / 100)} />
+            <span className="pct">{Math.round((active.opacity != null ? active.opacity : 1) * 100)}%</span>
+          </label>
+        )}
         <div className="grow" />
-        <button className="iconbtn" title="Add mask"><I.Mask2 /></button>
-        <button className="iconbtn" title="New group"><I.Folder /></button>
-        <button className="iconbtn" title="Duplicate"><I.Copy /></button>
-        <button className="iconbtn" title="Delete"><I.Trash /></button>
-        <button className="iconbtn" title="New layer" onClick={() => onAction("openImport")}><I.Plus /></button>
+        <button className="iconbtn" title="Move up" onClick={() => A.move && A.move(activeId, -1)}><I.Chev dir="up" /></button>
+        <button className="iconbtn" title="Move down" onClick={() => A.move && A.move(activeId, 1)}><I.Chev dir="down" /></button>
+        <button className="iconbtn" title="New subgroup (under this chunk)" onClick={() => A.addGroup && A.addGroup()}><I.Folder /></button>
+        <button className="iconbtn" title="Duplicate" onClick={() => A.duplicate && A.duplicate(activeId)}><I.Copy /></button>
+        <button className="iconbtn" title="New layer" onClick={() => A.addLayer && A.addLayer()}><I.Plus /></button>
       </div>
 
       <div className="layer-list">
-        {grouped.map(({ group, children }) => (
-          <LayerGroup key={group.id}
-                      group={group}
-                      open={openGroups[group.id]}
-                      onToggle={(id) => setOpenGroups(g => ({ ...g, [id]: !g[id] }))}>
-            {children.map(l => (
-              <LayerRow key={l.id}
-                        layer={{ ...l, vis: vis[l.id], active: l.id === active }}
-                        indent
-                        onSelect={setActive}
-                        onToggleVis={(id) => setVis(v => ({ ...v, [id]: !v[id] }))} />
-            ))}
-          </LayerGroup>
-        ))}
+        {layers.map(l => {
+          if (hiddenByCollapse(l)) return null;
+          const isGroup = l.kind === "group";
+          return <StackNode key={l.id} node={l} depth={depthOf(l)} active={l.id === activeId}
+                            isGroup={isGroup} chunk={chunkOf(l)}
+                            onSelect={(id) => A.select && A.select(id)}
+                            onToggleVis={(id) => A.toggleVisible && A.toggleVisible(id)}
+                            onToggleCollapse={(id) => A.toggleCollapsed && A.toggleCollapsed(id)}
+                            onRename={(id, n) => A.rename && A.rename(id, n)}
+                            onDelete={(id) => A.deleteLayer && A.deleteLayer(id)}
+                            onDragStart={(id) => { dragId.current = id; }}
+                            onDrop={(id) => { if (dragId.current && dragId.current !== id) A.moveBefore && A.moveBefore(dragId.current, id); dragId.current = null; }} />;
+        })}
       </div>
     </div>
   );
 }
 
 window.RightPanel = RightPanel;
-window.LAYERS = LAYERS;

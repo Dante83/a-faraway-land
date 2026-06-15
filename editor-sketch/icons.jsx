@@ -74,6 +74,7 @@ const I = {
   Lock: () => <Icon><rect x="3" y="7" width="10" height="7" rx="1"/><path d="M5 7 V5 A3 3 0 0 1 11 5 V7"/></Icon>,
   Layers: () => <Icon><path d="M8 2 L14 5 L8 8 L2 5 Z"/><path d="M2 8 L8 11 L14 8" opacity=".6"/><path d="M2 11 L8 14 L14 11" opacity=".4"/></Icon>,
   Trash: () => <Icon><path d="M3 4 L13 4"/><path d="M5 4 V13 H11 V4"/><path d="M6 4 V2 H10 V4"/></Icon>,
+  Pencil: () => <Icon><path d="M11 2.5 L13.5 5 L5.5 13 L3 13.5 L3.5 11 Z"/></Icon>,
   Copy: () => <Icon><rect x="2" y="2" width="9" height="9" rx="1"/><path d="M5 11 V14 H14 V5 H11"/></Icon>,
   More: () => <Icon><circle cx="4" cy="8" r=".9" fill="currentColor"/><circle cx="8" cy="8" r=".9" fill="currentColor"/><circle cx="12" cy="8" r=".9" fill="currentColor"/></Icon>,
   Mask2: () => <Icon><rect x="2" y="2" width="12" height="12" rx="1"/><circle cx="8" cy="8" r="3" fill="currentColor" stroke="none"/></Icon>,

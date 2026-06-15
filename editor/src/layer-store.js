@@ -1,0 +1,197 @@
+//layer-store — the editor's single source of truth for the layer stack.
+//
+//A tiny vanilla pub/sub store (no redux, no bundler). React subscribes via
+//useSyncExternalStore (see app.jsx useStore); the bridge drives it on stroke-complete
+//and undo. getState() returns a cached snapshot whose identity changes only on mutation,
+//so React re-renders exactly when layers change and never tears.
+//
+//Authoring truth = per-layer op logs on the LayerStack (the ONLY source of truth).
+//Undo/redo just move ops between a layer's log and its redo stack, then recompute;
+//the terrain compositor re-derives the heightfield from the logs (see layer-bridge).
+//
+//Classic ES5, loaded after bridge.js. Depends on ALand.runtime.layers.
+
+window.ALandEditor = window.ALandEditor || {};
+
+(function(){
+  var B = window.ALandEditor;
+  var NS = (window.ALand && ALand.runtime && ALand.runtime.layers) ? ALand.runtime.layers : null;
+
+  var store = {
+    _stack: null,
+    _activeId: null,
+    _redo: {},        //layerId → [ops] popped by undo, awaiting redo
+    _subs: [],
+    _snap: null,
+
+    //--- lifecycle ----------------------------------------------------------
+    init: function(){
+      if(!NS){ console.warn('[a-land editor] layer namespace missing; store idle'); return; }
+      this._stack = NS.defaultStack();
+      var first = this._firstContent();
+      this._activeId = first ? first.id : null;
+      this._bump();
+    },
+
+    _firstContent: function(){
+      var ls = this._stack.layers;
+      for(var i = 0; i < ls.length; i++) if(NS.isContent(ls[i])) return ls[i];
+      return null;
+    },
+
+    //--- subscription -------------------------------------------------------
+    subscribe: function(fn){
+      this._subs.push(fn);
+      var self = this;
+      return function(){ var i = self._subs.indexOf(fn); if(i >= 0) self._subs.splice(i, 1); };
+    },
+    getState: function(){ return this._snap; },
+    _bump: function(){
+      var s = this._stack;
+      this._snap = {
+        layers: s ? s.layers.slice() : [],
+        activeId: this._activeId,
+        stack: s,
+        rev: (this._snap ? this._snap.rev + 1 : 1)
+      };
+      for(var i = 0; i < this._subs.length; i++) this._subs[i]();
+    },
+
+    //--- queries ------------------------------------------------------------
+    getActiveLayer: function(){ return this._stack ? this._stack.find(this._activeId) : null; },
+    activeId: function(){ return this._activeId; },
+
+    //--- presentation actions ----------------------------------------------
+    select: function(id){ this._activeId = id; this._bump(); },
+    setVisible: function(id, v){ var l = this._stack.find(id); if(l){ l.visible = !!v; this._bump(); this._recompose(l); } },
+    toggleVisible: function(id){ var l = this._stack.find(id); if(l) this.setVisible(id, !l.visible); },
+    setOpacity: function(id, o){ var l = this._stack.find(id); if(l){ l.opacity = Math.max(0, Math.min(1, o)); this._bump(); this._recompose(l); } },
+    setBlend: function(id, op){ var l = this._stack.find(id); if(l){ l.blend = op; this._bump(); this._recompose(l); } },
+    rename: function(id, name){ var l = this._stack.find(id); if(l && !l.root){ l.name = name; this._bump(); } },
+    toggleCollapsed: function(id){ var l = this._stack.find(id); if(l){ l.collapsed = !l.collapsed; this._bump(); } },
+
+    //--- structural actions -------------------------------------------------
+    //The root chunk ('terrain'|'texture'|'objects') the active node lives in.
+    activeChunk: function(){ return this._stack.chunkOf(this.getActiveLayer()) || 'terrain'; },
+
+    //New content layer in the active (sub)group, of the active chunk's kind.
+    addLayer: function(){
+      var parentId = this._activeGroupId();
+      var kind = this.activeChunk();           // content kind == chunk name
+      var spec = { kind: kind, parentId: parentId };
+      if(kind === 'texture') spec.texture = { mode: 'paint', channel: null, program: null };
+      if(kind === 'objects') spec.objects = { scatter: null, instances: [] };
+      var l = NS.Layer(spec);
+      this._stack.add(l); this._activeId = l.id; this._bump();
+      return l.id;
+    },
+    //New SUBGROUP under the active chunk/group (inherits the chunk; never a new root).
+    addGroup: function(){
+      var parentId = this._activeGroupId();
+      var g = NS.Layer({ kind: 'group', name: 'Group', chunk: this.activeChunk(), parentId: parentId });
+      this._stack.add(g); this._activeId = g.id; this._bump();
+      return g.id;
+    },
+    deleteLayer: function(id){
+      id = id || this._activeId;
+      var layer = this._stack.find(id);
+      if(!layer || layer.root) return;          //root chunk groups are undeletable
+      var removed = this._stack.remove(id);
+      for(var i = 0; i < removed.length; i++) delete this._redo[removed[i]];
+      if(removed.indexOf(this._activeId) >= 0){ var f = this._firstContent(); this._activeId = f ? f.id : null; }
+      this._bump(); this._recompose();
+    },
+    duplicate: function(id){
+      id = id || this._activeId;
+      var copy = this._stack.duplicate(id);
+      if(copy){ this._activeId = copy.id; this._bump(); this._recompose(copy); }
+      return copy ? copy.id : null;
+    },
+    move: function(id, dir){ if(this._stack.move(id || this._activeId, dir)){ this._bump(); this._recompose(); } },
+    moveBefore: function(id, targetId){ if(this._stack.moveBefore(id, targetId)){ this._bump(); this._recompose(); } },
+
+    _activeGroupId: function(){
+      var a = this.getActiveLayer();
+      if(a && NS.isGroup(a)) return a.id;
+      if(a && a.parentId) return a.parentId;
+      return null;
+    },
+
+    //--- op log + replay-based undo (op log is the only truth) --------------
+    //Record one completed action: append the Operation to the layer's op log. A new
+    //action invalidates that layer's redo stack. The live tiles were already painted
+    //incrementally; the compositor only re-folds when blend/visibility/etc demand it.
+    recordStroke: function(layerId, op){
+      var l = this._stack.find(layerId);
+      if(l) l.opLog.append(op);
+      if(this._redo[layerId]) this._redo[layerId].length = 0;
+      this._bump();
+    },
+    //Layer-scoped Ctrl+Z: move the active layer's last op to its redo stack + recompute.
+    undoActive: function(){
+      var l = this.getActiveLayer(); if(!l || !l.opLog) return false;
+      var op = l.opLog.pop(); if(!op) return false;
+      (this._redo[l.id] = this._redo[l.id] || []).push(op);
+      this._recompose(l); this._bump();
+      return true;
+    },
+    redoActive: function(){
+      var l = this.getActiveLayer(); if(!l) return false;
+      var st = this._redo[l.id]; if(!st || !st.length) return false;
+      l.opLog.append(st.pop());
+      this._recompose(l); this._bump();
+      return true;
+    },
+
+    //Delete an op anywhere in the timeline, then recompute (replays the surviving ops).
+    deleteOp: function(action){
+      if(!this._stack) return;
+      var layers = this._stack.layers, target = null;
+      for(var i = 0; i < layers.length; i++){
+        if(layers[i].opLog && layers[i].opLog.indexOfAction(action) >= 0){ target = layers[i]; break; }
+      }
+      if(!target) return;
+      target.opLog.deleteByAction(action);
+      this._recompose(target);
+      this._bump();
+    },
+
+    //All ops across all layers, newest first, for the history panel.
+    timeline: function(){
+      var rows = [];
+      if(!this._stack) return rows;
+      var ls = this._stack.layers;
+      for(var i = 0; i < ls.length; i++){
+        var l = ls[i]; if(!l.opLog) continue;
+        for(var j = 0; j < l.opLog.ops.length; j++){
+          var op = l.opLog.ops[j];
+          rows.push({ action: op.action, layerId: l.id, layerName: l.name, kind: l.kind, label: NS.opLabel(op) });
+        }
+      }
+      rows.sort(function(a, b){ return b.action - a.action; });
+      return rows;
+    },
+
+    //--- serialization ------------------------------------------------------
+    serialize: function(){
+      return { version: '1', actionCounter: NS.peekActionNumber(), layers: this._stack.toJSON() };
+    },
+    load: function(doc){
+      if(!doc || !doc.layers) return;
+      if(typeof doc.actionCounter === 'number') NS.seedActionNumber(doc.actionCounter);
+      //Project save keeps the height tiles pristine (it does NOT bake), so the loaded
+      //ops are replayed onto the streamed terrain to reconstruct the working state
+      //(see layer-bridge.onDirectorReady). Nothing is marked baked.
+      this._stack = NS.LayerStack.fromJSON(doc.layers);
+      this._redo = {};
+      var f = this._firstContent(); this._activeId = f ? f.id : null;
+      this._bump();
+    },
+
+    //Compositor hook — set by layer-bridge.js. No-op until the runtime is wired.
+    _recompose: function(layer){ if(B.layers.onRecompose) B.layers.onRecompose(layer || null); }
+  };
+
+  B.layers = store;
+  store.init();
+})();

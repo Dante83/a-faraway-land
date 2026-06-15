@@ -173,6 +173,14 @@ function BakePopover({ onClose }) {
     "Packing mesh LODs…",
     "Writing project files…",
   ];
+  // Kick the real bake (export composited tiles) once, alongside the progress UI.
+  useEffect(() => {
+    const B = window.ALandEditor;
+    if (B && B.doBake) B.doBake()
+      .then((n) => console.info("[a-land editor] baked " + n + " tile(s)"))
+      .catch((err) => console.error("[a-land editor] bake failed:", err));
+  }, []);
+
   useEffect(() => {
     if (cancelled) return;
     const t = setInterval(() => {

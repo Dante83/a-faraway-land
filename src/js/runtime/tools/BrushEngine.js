@@ -45,6 +45,59 @@ ALand.runtime.tools.brushFalloff = function(d2, radiusSq, hardness){
   return t * t * (3 - 2 * t);            //smoothstep shoulder → 0 at rim
 };
 
+//Procedural brush weight on NORMALIZED brush-local coords (nx,nz in [-1,1]), with a
+//SQUARENESS knob (0 = round → 1 = square) on top of hardness. Squareness morphs the
+//distance metric from Euclidean (a circle) toward Chebyshev (a square) by mixing the
+//two, so intermediate values give a rounded square; hardness then shapes the falloff
+//along that metric exactly as before. At squareness 0 this is identical to
+//brushFalloff(nx²+nz², 1, hardness), so the round brush is unchanged.
+//Normalized brush-local distance under the squareness metric: 0 at centre, 1 at the
+//rim, in [-1,1] coords. squareness 0 = Euclidean (circle), 1 = Chebyshev (square),
+//mixed in between (rounded square). The one place the brush footprint shape is
+//defined — shared by the weight curve, the snapshot aggregate, and the 3D cursor.
+ALand.runtime.tools.shapeNd = function(nx, nz, squareness){
+  var eucl = Math.sqrt(nx * nx + nz * nz);             //round metric
+  if(!(squareness > 0)) return eucl;
+  var cheb = Math.abs(nx) > Math.abs(nz) ? Math.abs(nx) : Math.abs(nz);     //square metric
+  return eucl + (cheb - eucl) * squareness;            //mix round → square
+};
+
+ALand.runtime.tools.proceduralWeightN = function(nx, nz, hardness, squareness){
+  var nd = ALand.runtime.tools.shapeNd(nx, nz, squareness);
+  if(nd >= 1) return 0;
+  if(!(hardness > 0)){ var ts = 1 - nd * nd; return ts * ts * (3 - 2 * ts); }  //soft (squared, matches brushFalloff)
+  if(nd <= hardness) return 1;                          //flat core
+  var t = 1 - (nd - hardness) / (1 - hardness);
+  return t * t * (3 - 2 * t);                           //smoothstep shoulder → 0 at rim
+};
+
+//Rasterize the brush's weight field into an RGBA byte buffer (an ImageData.data,
+//or any Uint8ClampedArray/Uint8Array of length size*size*4). One truthful source
+//for every brush preview, so the editor's panel swatch and the 3D on-terrain cursor
+//can't drift from each other — or from what the brush actually paints.
+//  opts.size     — square edge length in pixels (buffer must be size*size*4)
+//  opts.hardness   — procedural hardness 0(soft)→1(hard), used when no tip
+//  opts.squareness — procedural squareness 0(round)→1(square), used when no tip
+//  opts.tip        — a decoded BrushTip (imported) or null/undefined (procedural)
+//  opts.mode       — 'gray' (RGB=weight, A=255) or 'alpha' (RGB=255, A=weight); default 'gray'
+ALand.runtime.tools.rasterizeBrushField = function(out, opts){
+  var n = opts.size, tip = opts.tip || null, hardness = opts.hardness || 0;
+  var squareness = opts.squareness || 0;
+  var alphaMode = opts.mode === 'alpha';
+  for(var y = 0; y < n; y++){
+    for(var x = 0; x < n; x++){
+      var nx = (x / (n - 1)) * 2 - 1, nz = (y / (n - 1)) * 2 - 1;
+      var w = tip ? tip.weight(nx, nz, 1)
+                  : ALand.runtime.tools.proceduralWeightN(nx, nz, hardness, squareness);
+      var v = (w < 0 ? 0 : w > 1 ? 1 : w) * 255 | 0;
+      var j = (y * n + x) * 4;
+      if(alphaMode){ out[j] = out[j+1] = out[j+2] = 255; out[j+3] = v; }
+      else { out[j] = out[j+1] = out[j+2] = v; out[j+3] = 255; }
+    }
+  }
+  return out;
+};
+
 //Unified per-pixel brush weight. If the stroke carries an IMPORTED tip (stroke.tip,
 //a BrushTip), the weight is sampled from its image at this brush-local offset;
 //otherwise it falls through to the procedural soft/hard falloff. One call site for
@@ -57,7 +110,7 @@ ALand.runtime.tools.tipWeight = function(stroke, dx, dz, d2, radiusSq){
     if(c === undefined){ c = 1; s = 0; }
     return stroke.tip.weight(dx * c - dz * s, dx * s + dz * c, stroke.radius);
   }
-  return ALand.runtime.tools.brushFalloff(d2, radiusSq, stroke.hardness);
+  return ALand.runtime.tools.proceduralWeightN(dx / stroke.radius, dz / stroke.radius, stroke.hardness, stroke.squareness);
 };
 
 ALand.runtime.tools.BrushEngine = function(director){
@@ -95,7 +148,7 @@ ALand.runtime.tools.BrushEngine.prototype.applyStroke = function(opts){
   if(opts.params) for(var pk in opts.params){ if(opts.params.hasOwnProperty(pk)) params[pk] = opts.params[pk]; }
 
   //--- Pre-stroke LOD-0 snapshot window over the brush bbox -------------------
-  var snapshot = this._buildSnapshot(field, worldX, worldZ, radius, tileSize, vRange);
+  var snapshot = this._buildSnapshot(field, worldX, worldZ, radius, tileSize, vRange, opts.squareness || 0);
 
   var stroke = {
     worldX: worldX, worldZ: worldZ,
@@ -116,6 +169,9 @@ ALand.runtime.tools.BrushEngine.prototype.applyStroke = function(opts){
   stroke.sourceSnapshot = opts.cloneSourceSnapshot || null;
   //Brush-tip hardness (0 soft → 1 hard) from the selected tip; shapes the falloff.
   stroke.hardness = opts.hardness || 0;
+  //Procedural squareness (0 round → 1 square); morphs the brush metric. No effect
+  //when an imported tip is selected (the tip image defines the shape).
+  stroke.squareness = opts.squareness || 0;
   //Imported tip (BrushTip) for this stroke, if one is selected; overrides hardness.
   stroke.tip = opts.tip || null;
   //Per-dab tip rotation (radians). The editor jitters this for scatter brushes so
@@ -145,6 +201,12 @@ ALand.runtime.tools.BrushEngine.prototype.applyStroke = function(opts){
   var subPatches = [];
   var tilesTouched = 0;
 
+  //Soft-coverage accumulation (editor compositor only). When set, record the per-texel
+  //brush weight into director._coverageAccum so a per-layer replay yields a feathered
+  //mask (where + how much the layer touched), used for Replace/Raise/Lower blending.
+  //Null during normal live painting → zero overhead.
+  var covAccum = (field.name === 'height') ? director._coverageAccum : null;
+
   for(var lod = 0; lod <= src.maxLod; lod++){
     var lodWorldSize = tileSize * (1 << lod);
     var worldPerPixel = lodWorldSize / (tileSize - 1);
@@ -159,6 +221,11 @@ ALand.runtime.tools.BrushEngine.prototype.applyStroke = function(opts){
         var id = tileMath.tileId(lod, tx, ty);
         var tile = field.cache.get(id);
         if(!tile) continue;
+
+        //Editor hook: let a layer compositor snapshot this tile's PRISTINE data the
+        //first time any stroke touches it, so it can later restore-to-base + replay
+        //(non-destructive layers). Fires before the first write mutates the tile.
+        if(field.name === 'height' && director._onTilePreEdit) director._onTilePreEdit(id, lod, tile);
 
         var originX = tx * lodWorldSize;
         var originZ = ty * lodWorldSize;
@@ -183,10 +250,18 @@ ALand.runtime.tools.BrushEngine.prototype.applyStroke = function(opts){
             var pwx = originX + px * worldPerPixel;
             var dx = pwx - worldX;
             var d2 = dx * dx + dz2;
-            if(d2 > radiusSq) continue;
+
+            //Clip by the brush's own weight, not a fixed circle, so square/imported
+            //tips paint their true (cornered) footprint. Round still skips exactly
+            //where it used to (weight is 0 at/outside the rim).
+            var falloff = ALand.runtime.tools.tipWeight(stroke, dx, dz, d2, radiusSq);
+            if(falloff <= 0) continue;
 
             var i = rowBase + px;
-            var falloff = ALand.runtime.tools.tipWeight(stroke, dx, dz, d2, radiusSq);
+            if(covAccum){
+              var cb = covAccum[id] || (covAccum[id] = new Float32Array(tile.data.length));
+              if(falloff > cb[i]) cb[i] = falloff;   //max coverage across overlapping dabs
+            }
             var newVal = tool.value({
               current: field.read(tile, i),
               worldX: pwx, worldZ: pwz,
@@ -261,11 +336,14 @@ ALand.runtime.tools.BrushEngine.prototype._recordJournalLod0 = function(field, t
         for(var px = pxMin; px <= pxMax; px++){
           var pwx = originX + px * worldPerPixel;
           var dx = pwx - worldX, d2 = dx * dx + dz2;
-          if(d2 > radiusSq) continue;
+
+          //Weight-based clip (matches the live loop), so the journal records the same
+          //square/imported footprint the paint pass drew — corners can't drift on stream-in.
+          var falloff = ALand.runtime.tools.tipWeight(stroke, dx, dz, d2, radiusSq);
+          if(falloff <= 0) continue;
 
           var i = py * tileSize + px;
           var current = tile ? field.read(tile, i) : snapshot.sample(pwx, pwz);
-          var falloff = ALand.runtime.tools.tipWeight(stroke, dx, dz, d2, radiusSq);
           var newVal = tool.value({
             current: current, worldX: pwx, worldZ: pwz,
             falloff: falloff, strength: stroke.strength, sign: stroke.sign,
@@ -293,9 +371,10 @@ ALand.runtime.tools.BrushEngine.prototype._recordJournalLod0 = function(field, t
 
 //Build a pre-stroke read window at LOD-0 resolution covering the brush bbox.
 //Exposes sample(wx,wz) (nearest, edge-clamped) plus mean/min/max over the cells
-//actually inside the brush circle. Cells with no cached LOD-0 tile are skipped
+//actually inside the brush footprint (round or square, per squareness — so Flatten/
+//Smooth read the same region they paint). Cells with no cached LOD-0 tile are skipped
 //for the aggregates and read back the nearest valid value via sample().
-ALand.runtime.tools.BrushEngine.prototype._buildSnapshot = function(field, worldX, worldZ, radius, tileSize, vRange){
+ALand.runtime.tools.BrushEngine.prototype._buildSnapshot = function(field, worldX, worldZ, radius, tileSize, vRange, squareness){
   var tileMath = ALand.core.tileMath;
   var step = tileSize / (tileSize - 1);           //LOD-0 world units per texel
   var originX = worldX - radius;
@@ -305,7 +384,7 @@ ALand.runtime.tools.BrushEngine.prototype._buildSnapshot = function(field, world
   var valid = new Uint8Array(gridW * gridW);
 
   var sum = 0, count = 0, mn = Infinity, mx = -Infinity;
-  var radiusSq = radius * radius;
+  squareness = squareness || 0;
   for(var gz = 0; gz < gridW; gz++){
     var wz = originZ + gz * step;
     for(var gx = 0; gx < gridW; gx++){
@@ -322,7 +401,7 @@ ALand.runtime.tools.BrushEngine.prototype._buildSnapshot = function(field, world
       var val = field.read(tile, py * tile.width + px);
       grid[gi] = val; valid[gi] = 1;
       var ddx = wx - worldX, ddz = wz - worldZ;
-      if(ddx * ddx + ddz * ddz <= radiusSq){
+      if(ALand.runtime.tools.shapeNd(ddx / radius, ddz / radius, squareness) <= 1){
         sum += val; count++;
         if(val < mn) mn = val;
         if(val > mx) mx = val;

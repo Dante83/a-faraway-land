@@ -51,6 +51,16 @@
     <script src="/src/js/runtime/tools/stamp.js"></script>
     <!-- Paint-mode kernels (bucket, eraser, …) land once SplatField's CPU
          pixel readback is wired — see SplatField.js OPEN SEAM. -->
+    <!-- Layer authoring model: event-sourced op logs + the layer tree + the
+         terrain compositor/replay. Pure data + runtime; the editor store wraps it. -->
+    <script src="/src/js/runtime/layers/Operation.js"></script>
+    <script src="/src/js/runtime/layers/OpLog.js"></script>
+    <script src="/src/js/runtime/layers/Layer.js"></script>
+    <script src="/src/js/runtime/layers/LayerStack.js"></script>
+    <script src="/src/js/runtime/layers/LayerReplay.js"></script>
+    <script src="/src/js/runtime/layers/TerrainCompositor.js"></script>
+    <script src="/src/js/runtime/layers/TextureProgram.js"></script>
+    <script src="/src/js/runtime/layers/ObjectScatter.js"></script>
     <script src="/src/js/runtime/components/land-terrain.js"></script>
     <script src="/src/js/runtime/components/aland-fly-controls.js"></script>
     <script src="/src/js/runtime/primitives/a-land-terrain.js"></script>
@@ -62,6 +72,10 @@
     <script src="/editor/src/param-map.js"></script>
     <script src="/editor/src/save.js"></script>
     <script src="/editor/src/bridge.js"></script>
+    <!-- Layer store (UI truth) + layer-aware bridge extensions. After bridge.js so
+         they can hook B.layers ↔ the runtime compositor/replay. -->
+    <script src="/editor/src/layer-store.js"></script>
+    <script src="/editor/src/layer-bridge.js"></script>
 
     <!-- React + in-browser Babel for the sketch (zero build). -->
     <script src="https://unpkg.com/react@18.3.1/umd/react.development.js" crossorigin="anonymous"></script>
@@ -77,6 +91,7 @@
     <script type="text/babel" src="/editor-sketch/viewport.jsx"></script>
     <script type="text/babel" src="/editor-sketch/rightpanel.jsx"></script>
     <script type="text/babel" src="/editor-sketch/modals.jsx"></script>
+    <script type="text/babel" src="/editor-sketch/historypanel.jsx"></script>
     <script type="text/babel" src="/editor-sketch/app.jsx"></script>
   </body>
 </html>

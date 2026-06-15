@@ -19,6 +19,18 @@ const DEFAULT_STATE = /*EDITMODE-BEGIN*/{
   "pInspect": false
 }/*EDITMODE-END*/;
 
+// Subscribe any component to the layer store (window.ALandEditor.layers). Returns
+// the cached snapshot; re-renders only when the store mutates. getSnapshot returns a
+// stable reference between emits, so useSyncExternalStore never tears or loops.
+function useStore() {
+  const B = window.ALandEditor;
+  const subscribe = React.useCallback(
+    (cb) => (B && B.layers ? B.layers.subscribe(cb) : () => {}), []);
+  const getSnapshot = React.useCallback(
+    () => (B && B.layers ? B.layers.getState() : null), []);
+  return React.useSyncExternalStore(subscribe, getSnapshot);
+}
+
 function App() {
   const [state, setState] = useState({ ...DEFAULT_STATE, toolValues: {} });
   const [modal, setModal] = useState(null); // "import" | "bake" | null
@@ -41,10 +53,17 @@ function App() {
   // Recalculate row template when status bar visibility changes
   const rows = `28px 26px 1fr ${state.showStatus ? "22px" : "0px"}`;
 
+  // Let the bridge (keyboard, etc.) open the history panel too.
+  useEffect(() => {
+    const B = window.ALandEditor;
+    if (B) B.onOpenHistory = () => setModal("history");
+  }, []);
+
   const onAction = (id) => {
     const B = window.ALandEditor;
     if (id === "openImport") setModal("import");
     else if (id === "openBake") setModal("bake");
+    else if (id === "openHistory") setModal("history");
     // Edit-menu items and the toolbar buttons route here; drive the real bridge
     // undo/redo stack (same one Ctrl-Z / ⇧Ctrl-Z use). The terrain updates itself
     // via the command patches; B.onChange refreshes the status UI.
@@ -120,8 +139,9 @@ function App() {
         </div>
       )}
 
-      {modal === "import" && <ImportModal onClose={() => setModal(null)} />}
-      {modal === "bake"   && <BakePopover  onClose={() => setModal(null)} />}
+      {modal === "import"  && <ImportModal onClose={() => setModal(null)} />}
+      {modal === "bake"    && <BakePopover  onClose={() => setModal(null)} />}
+      {modal === "history" && <HistoryPanel onClose={() => setModal(null)} />}
     </div>
   );
 }

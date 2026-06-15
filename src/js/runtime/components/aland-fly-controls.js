@@ -25,14 +25,24 @@
       this.keys = {up: false, down: false};
       this.onKeyDown = this.onKeyDown.bind(this);
       this.onKeyUp   = this.onKeyUp.bind(this);
+      this.onReset   = this.onReset.bind(this);
       window.addEventListener('keydown', this.onKeyDown);
       window.addEventListener('keyup',   this.onKeyUp);
+      //If focus or pointer-lock leaves mid-press (clicking a panel, alt-tab, the brush
+      //grabbing the canvas), the keyup never arrives and the camera flies on with no way
+      //to stop. Clear held keys on blur / tab-hide, the same guard wasd-controls uses.
+      window.addEventListener('blur', this.onReset);
+      document.addEventListener('visibilitychange', this.onReset);
     },
 
     remove: function(){
       window.removeEventListener('keydown', this.onKeyDown);
       window.removeEventListener('keyup',   this.onKeyUp);
+      window.removeEventListener('blur', this.onReset);
+      document.removeEventListener('visibilitychange', this.onReset);
     },
+
+    onReset: function(){ this.keys.up = false; this.keys.down = false; },
 
     isUp:   function(code){ return code === 'KeyE' || code === 'Space'; },
     isDown: function(code){ return code === 'KeyQ'; },

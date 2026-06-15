@@ -7,10 +7,10 @@ const MODES = [
         { id: "lower",   icon: "Lower",   label: "Lower" },
         { id: "smooth",  icon: "Smooth",  label: "Smooth" },
         { id: "flatten", icon: "Flatten", label: "Flatten" },
-        { id: "ridge",   icon: "Ridge",   label: "Ridge",  hasMore: true },
-        { id: "erode",   icon: "Erode",   label: "Erode",  hasMore: true },
+        { id: "ridge",   icon: "Ridge",   label: "Ridge" },
+        { id: "erode",   icon: "Erode",   label: "Erode" },
         { id: "noise",   icon: "Noise",   label: "Noise" },
-        { id: "stamp",   icon: "Stamp",   label: "Stamp",  hasMore: true },
+        { id: "stamp",   icon: "Stamp",   label: "Stamp" },
       ]},
       { id: "xf", label: "Selection", tools: [
         { id: "marquee", icon: "Marquee",   label: "Marquee Select" },
@@ -25,7 +25,7 @@ const MODES = [
   { id: "paint",   label: "Paint", icon: "Paint",
     sections: [
       { id: "draw", label: "Brushes", tools: [
-        { id: "brush",   icon: "Brush",   label: "Brush",   hasMore: true },
+        { id: "brush",   icon: "Brush",   label: "Brush" },
         { id: "bucket",  icon: "Bucket",  label: "Bucket" },
         { id: "eraser",  icon: "Eraser",  label: "Eraser" },
         { id: "smudge",  icon: "Smudge",  label: "Smudge" },
@@ -310,6 +310,9 @@ function BrushPicker({ v, set }) {
         <Slider label="Squareness" value={liveSquare} unit="%" onChange={(x) => set("square", x)} />
       )}
       {!procedural && (
+        <Slider label="Rotation" value={v.rotate ?? 0} min={0} max={360} onChange={(x) => set("rotate", x)} unit="°" />
+      )}
+      {!procedural && (
         <Slider label="Rotation Jitter" value={v.jitter ?? 0} unit="%" onChange={(x) => set("jitter", x)} />
       )}
       <div className="brush-strip">
@@ -409,6 +412,11 @@ function ToolOptions({ toolId, state, setState }) {
 
 function LeftRail({ state, setState }) {
   const mode = MODES.find(m => m.id === state.mode);
+  const collapsed = state.collapsedSections || {};
+  const toggleSection = (key) => setState(s => {
+    const c = s.collapsedSections || {};
+    return { ...s, collapsedSections: { ...c, [key]: !c[key] } };
+  });
   return (
     <div className="leftrail">
       <div className="mode-tabs">
@@ -424,28 +432,34 @@ function LeftRail({ state, setState }) {
         })}
       </div>
 
-      {mode.sections.map(sec => (
-        <div key={sec.id} className="tool-section">
-          <div className="head">
-            <span>{sec.label}</span>
-            <span className="chev"><I.Chev /></span>
+      {mode.sections.map(sec => {
+        const key = state.mode + '.' + sec.id;
+        const isCollapsed = !!collapsed[key];
+        return (
+          <div key={sec.id} className="tool-section">
+            <div className="head" onClick={() => toggleSection(key)} style={{ cursor: "pointer" }}>
+              <span>{sec.label}</span>
+              <span className="chev" style={{ transform: isCollapsed ? "rotate(-90deg)" : "rotate(0)" }}><I.Chev /></span>
+            </div>
+            {!isCollapsed && (
+              <div className="tool-grid grid">
+                {sec.tools.map(t => {
+                  const Ico = I[t.icon];
+                  return (
+                    <button key={t.id}
+                            className={`tool-btn ${state.tool === t.id ? "active" : ""}`}
+                            title={t.label}
+                            onClick={() => setState(s => ({ ...s, tool: t.id }))}>
+                      <Ico />
+                      {t.hasMore && <span className="corner" />}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
-          <div className="tool-grid grid">
-            {sec.tools.map(t => {
-              const Ico = I[t.icon];
-              return (
-                <button key={t.id}
-                        className={`tool-btn ${state.tool === t.id ? "active" : ""}`}
-                        title={t.label}
-                        onClick={() => setState(s => ({ ...s, tool: t.id }))}>
-                  <Ico />
-                  {t.hasMore && <span className="corner" />}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      ))}
+        );
+      })}
 
       <ToolOptions toolId={state.tool} state={state} setState={setState} />
     </div>

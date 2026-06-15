@@ -281,6 +281,48 @@ function ResizePopover({ onClose, canvasSize, setCanvasSize }) {
   );
 }
 
+function UndoLimitModal({ onClose }) {
+  const B = window.ALandEditor;
+  const cur = (B && B.history && B.history.maxCommands) || 200;
+  const [val, setVal] = useState(cur);
+  const apply = () => {
+    if (B && B.history) {
+      B.history.maxCommands = val;
+      while (B.history.undoStack.length > val) B.history.undoStack.shift();
+    }
+    onClose();
+  };
+  return (
+    <div className="scrim" onClick={onClose}>
+      <div className="modal" style={{ width: 320 }} onClick={(e) => e.stopPropagation()}>
+        <div className="mtitle">
+          <span className="t">Undo History Limit</span>
+          <button className="x" onClick={onClose}><I.Close /></button>
+        </div>
+        <div className="mbody" style={{ padding: "18px 20px", display: "flex", flexDirection: "column", gap: 14 }}>
+          <p style={{ margin: 0, fontSize: 12, color: "var(--text-faint)", lineHeight: 1.5 }}>
+            Higher limits let you step back further but keep more data in memory.
+          </p>
+          <select value={val} onChange={(e) => setVal(Number(e.target.value))}
+                  style={{ background: "var(--bg2)", color: "var(--text)", border: "1px solid var(--border)",
+                           borderRadius: 4, padding: "5px 8px", fontSize: 13, width: "100%" }}>
+            <option value={25}>25 steps</option>
+            <option value={50}>50 steps</option>
+            <option value={100}>100 steps</option>
+            <option value={200}>200 steps (default)</option>
+            <option value={500}>500 steps</option>
+          </select>
+          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+            <button className="btn" onClick={onClose}>Cancel</button>
+            <button className="btn primary" onClick={apply}>Apply</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 window.ImportModal = ImportModal;
 window.BakePopover = BakePopover;
 window.ResizePopover = ResizePopover;
+window.UndoLimitModal = UndoLimitModal;

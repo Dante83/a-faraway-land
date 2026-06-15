@@ -299,8 +299,9 @@ window.ALandEditor = window.ALandEditor || {};
       //Rotation jitter (tv.jitter %, 0 = aligned → 100 = ±180° random per dab), so
       //dragging an imported/scatter tip stamps at varied angles instead of a
       //repeated stencil. Fresh angle each dab (this runs per pointer-move).
+      var baseRad = ((tv.rotate || 0) / 360) * Math.PI * 2;
       var jit = (typeof tv.jitter === 'number') ? tv.jitter / 100 : 0;
-      if(jit > 0) opts.tipRotation = (Math.random() * 2 - 1) * jit * Math.PI;
+      opts.tipRotation = baseRad + (jit > 0 ? (Math.random() * 2 - 1) * jit * Math.PI : 0);
     }
     //Clone tool: hand the kernel the source anchor + the frozen source snapshot
     //for this drag (see stamp.js / buildCloneSource). Absent → kernel no-ops.
@@ -374,12 +375,13 @@ window.ALandEditor = window.ALandEditor || {};
     var tv = B.ui.toolValues || {}, desc = _activeTipDesc(), tip = _selectedTip();
     var hardness = (typeof tv.hardness === 'number') ? tv.hardness / 100 : (desc.hardness || 0);
     var squareness = (typeof tv.square === 'number') ? tv.square / 100 : 0;
-    var key = desc.id + ':' + hardness + ':' + squareness + ':' + (tip ? 't' : 'p');
+    var rotate = tip ? ((tv.rotate || 0) / 360) * Math.PI * 2 : 0;
+    var key = desc.id + ':' + hardness + ':' + squareness + ':' + (tip ? 't' : 'p') + ':' + rotate;
     if(key === B._cursorFillKey) return;
     B._cursorFillKey = key;
     var g = B._cursorFillCanvas.getContext('2d');
     var im = g.createImageData(FILL_TEX, FILL_TEX);
-    ALand.runtime.tools.rasterizeBrushField(im.data, { size: FILL_TEX, hardness: hardness, squareness: squareness, tip: tip, mode: 'alpha' });
+    ALand.runtime.tools.rasterizeBrushField(im.data, { size: FILL_TEX, hardness: hardness, squareness: squareness, tip: tip, rotation: rotate, mode: 'alpha' });
     g.putImageData(im, 0, 0);
     B._cursorFillTex.needsUpdate = true;
   }

@@ -31,9 +31,52 @@ function useStore() {
   return React.useSyncExternalStore(subscribe, getSnapshot);
 }
 
+const HAS_MEM = typeof performance !== "undefined" && !!performance.memory;
+
+function StatusBar({ state, onOpenUndoLimit }) {
+  const [undoCount, setUndoCount] = useState(0);
+  const [undoMax, setUndoMax] = useState(200);
+  const [mem, setMem] = useState(null);
+
+  useEffect(() => {
+    const tick = () => {
+      const B = window.ALandEditor;
+      if (B && B.history) {
+        setUndoCount(B.history.undoStack.length);
+        setUndoMax(B.history.maxCommands);
+      }
+      if (HAS_MEM) {
+        const m = performance.memory;
+        setMem({ used: m.usedJSHeapSize, total: m.jsHeapSizeLimit });
+      }
+    };
+    tick();
+    const id = setInterval(tick, 500);
+    return () => clearInterval(id);
+  }, []);
+
+  return (
+    <div className="statusbar">
+      <div className="sb-item"><span className="live-dot" /><span className="v">Ready</span></div>
+      <div className="sb-item">TOOL <span className="v">{TOOL_OPTS[state.tool]?.title ?? state.tool}</span></div>
+      <div className="sb-item">MODE <span className="v">{MODES.find(m => m.id === state.mode)?.label}</span></div>
+      <div className="sb-item">NAV <span className="v">{state.navMode.toUpperCase()}</span></div>
+      <div className="grow" />
+      {HAS_MEM && mem && (
+        <div className="sb-item">MEM <span className="v">{(mem.used / 1e9).toFixed(1)} / {(mem.total / 1e9).toFixed(1)} GB</span></div>
+      )}
+      <div className="sb-item sb-btn" title="Change undo limit" onClick={onOpenUndoLimit}
+           style={{ cursor: "pointer" }}>
+        UNDO <span className="v">{undoCount} / {undoMax}</span>
+      </div>
+      <div className="sb-item">⌘B <span className="v">to bake</span></div>
+    </div>
+  );
+}
+
 function App() {
   const [state, setState] = useState({ ...DEFAULT_STATE, toolValues: {} });
-  const [modal, setModal] = useState(null); // "import" | "bake" | null
+  const [modal, setModal] = useState(null); // "import" | "bake" | "history" | "undoLimit" | null
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", state.theme);
@@ -126,22 +169,13 @@ function App() {
       </div>
 
       {state.showStatus && (
-        <div className="statusbar">
-          <div className="sb-item"><span className="live-dot" /><span className="v">Ready</span></div>
-          <div className="sb-item">TOOL <span className="v">{TOOL_OPTS[state.tool]?.title ?? state.tool}</span></div>
-          <div className="sb-item">MODE <span className="v">{MODES.find(m => m.id === state.mode)?.label}</span></div>
-          <div className="sb-item">NAV <span className="v">{state.navMode.toUpperCase()}</span></div>
-          <div className="grow" />
-          <div className="sb-item">MEM <span className="v">1.8 / 12.0 GB</span></div>
-          <div className="sb-item">FPS <span className="v">60</span></div>
-          <div className="sb-item">UNDO <span className="v">12 / 64</span></div>
-          <div className="sb-item">⌘B <span className="v">to bake</span></div>
-        </div>
+        <StatusBar state={state} onOpenUndoLimit={() => setModal("undoLimit")} />
       )}
 
-      {modal === "import"  && <ImportModal onClose={() => setModal(null)} />}
-      {modal === "bake"    && <BakePopover  onClose={() => setModal(null)} />}
-      {modal === "history" && <HistoryPanel onClose={() => setModal(null)} />}
+      {modal === "import"    && <ImportModal    onClose={() => setModal(null)} />}
+      {modal === "bake"      && <BakePopover    onClose={() => setModal(null)} />}
+      {modal === "history"   && <HistoryPanel   onClose={() => setModal(null)} />}
+      {modal === "undoLimit" && <UndoLimitModal onClose={() => setModal(null)} />}
     </div>
   );
 }

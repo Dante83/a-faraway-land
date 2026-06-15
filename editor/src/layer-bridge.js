@@ -91,7 +91,7 @@
       if(l.kind !== 'terrain' || !l.visible || !_ancestorsVisible(stack, l)) continue;
       var ops = [];
       for(var j = 0; j < l.opLog.ops.length; j++){ if(!l.opLog.ops[j].baked) ops.push({ op: l.opLog.ops[j] }); }
-      plan.push({ layerId: l.id, blend: l.blend || 'normal', opacity: _effectiveOpacity(stack, l), ops: ops });
+      plan.push({ layerId: l.id, blend: L.normalizeBlend(l.blend), opacity: _effectiveOpacity(stack, l), mask: L.normalizeMask(l.mask), ops: ops });
     }
     plan.reverse();                          //display is top-to-bottom; fold bottom-to-top
     return plan;
@@ -99,13 +99,14 @@
 
   //True when the live (linear, incremental) terrain differs from the folded result —
   //i.e. more than one visible terrain layer has strokes, or a layer uses a blend mode
-  //other than plain add/normal. The single-add-layer case needs no recompute (fast path).
+  //other than plain add. The single-add-layer case needs no recompute (fast path).
   function _needsFold(){
     var plan = _buildFoldPlan(), withOps = 0, nonAdditive = false;
     for(var i = 0; i < plan.length; i++){
       if(plan[i].ops.length) withOps++;
-      if(plan[i].blend !== 'add' && plan[i].blend !== 'normal') nonAdditive = true;
+      if(plan[i].blend !== 'add') nonAdditive = true;
       if(plan[i].opacity < 0.999) nonAdditive = true;
+      if(L.maskActive(plan[i].mask)) nonAdditive = true;
     }
     return withOps > 1 || nonAdditive;
   }

@@ -5,8 +5,7 @@
    not deletable. Subgroups nest under a chunk. Blend modes apply to terrain only. */
 
 const BLEND_LABEL = {
-  normal: "Normal", add: "Add", subtract: "Subtract",
-  multiply: "Multiply", divide: "Divide", max: "Max", min: "Min",
+  add: "Add", replace: "Replace", raise: "Raise only", lower: "Lower only",
 };
 const CHUNK_ICON = { terrain: "Mountain", texture: "Paint", objects: "Tree" };
 
@@ -34,7 +33,12 @@ function LayerThumb({ layer }) {
 
 function layerSubtitle(layer) {
   const op = Math.round((layer.opacity != null ? layer.opacity : 1) * 100);
-  if (layer.kind === "terrain") return `Terrain · ${BLEND_LABEL[layer.blend] || "Normal"} · ${op}%`;
+  if (layer.kind === "terrain") {
+    const mt = layer.mask && layer.mask.type;
+    const MK = { height: "⛰ mask", slope: "◣ mask", aspect: "🧭 mask", curvature: "◡ mask" };
+    const mk = MK[mt] ? ` · ${MK[mt]}` : "";
+    return `Terrain · ${BLEND_LABEL[layer.blend] || "Add"} · ${op}%${mk}`;
+  }
   if (layer.kind === "texture") {
     const mode = (layer.texture && layer.texture.mode === "program") ? "Program" : "Paint";
     return `${mode} · ${op}%`;
@@ -71,6 +75,95 @@ function EditableName({ value, suffix, active, locked, onCommit }) {
           onDoubleClick={(e) => { e.stopPropagation(); setDraft(value); setEditing(true); }}>
       {value}{suffix || ""}
     </span>
+  );
+}
+
+// Per-type UI config for the procedural mask. The range types (height/slope/curvature)
+// share a min/max-band layout; aspect is special (a facing direction + spread), since
+// direction is circular and a plain min/max band reads badly.
+//   toUI/fromUI map stored units ↔ slider integers; feather shares the value unit.
+const MASK_UI = {
+  height:    { unit: "%",  lo: 0,    hi: 100, step: 1, toUI: v => Math.round(v * 100), fromUI: v => +v / 100,
+               flo: 0, fhi: 30, ftoUI: v => Math.round(v * 100), ffromUI: v => +v / 100, lab: ["Min height", "Max height"] },
+  slope:     { unit: "°",  lo: 0,    hi: 90,  step: 1, toUI: v => Math.round(v),       fromUI: v => +v,
+               flo: 0, fhi: 30, ftoUI: v => Math.round(v),       ffromUI: v => +v,       lab: ["Min slope", "Max slope"] },
+  curvature: { unit: "",   lo: -100, hi: 100, step: 5, toUI: v => Math.round(v * 100), fromUI: v => +v / 100,
+               flo: 0, fhi: 50, ftoUI: v => Math.round(v * 100), ffromUI: v => +v / 100, lab: ["Concave ◡", "Convex ◠"] },
+};
+
+// 8-point compass label for an azimuth (0 = N, clockwise).
+function compass(az) {
+  const dirs = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+  return dirs[Math.round((((az % 360) + 360) % 360) / 45) % 8];
+}
+
+// Procedural mask editor for a terrain layer: limit where the layer applies by the
+// surface below — height, slope, the direction a slope faces (aspect), or concave/convex
+// shape (curvature). Switching type away from "None" picks sensible defaults (store-side),
+// so the mask does something visible the moment it's turned on.
+function MaskEditor({ layer, onChange }) {
+  const m = (layer.mask && layer.mask.type) ? layer.mask : { type: "none", min: 0, max: 1, feather: 0, invert: false };
+  const active = m.type && m.type !== "none";
+  const isAspect = m.type === "aspect";
+  const cfg = MASK_UI[m.type];
+
+  return (
+    <div className={`mask-editor ${active ? "on" : ""}`}>
+      <div className="mask-head">
+        <span className="mask-label" title="Limit where this layer applies, by the surface below">Mask</span>
+        <select className="mask-type" value={m.type || "none"} onChange={(e) => onChange({ type: e.target.value })}>
+          <option value="none">None</option>
+          <option value="height">Height</option>
+          <option value="slope">Slope</option>
+          <option value="aspect">Aspect</option>
+          <option value="curvature">Curvature</option>
+        </select>
+        {active && (
+          <label className="mask-inv" title="Invert — apply OUTSIDE the range instead">
+            <input type="checkbox" checked={!!m.invert} onChange={(e) => onChange({ invert: e.target.checked })} />
+            <span>Invert</span>
+          </label>
+        )}
+      </div>
+
+      {isAspect && (
+        <>
+          <div className="mask-range">
+            <span className="mt">{compass(m.min)} {Math.round(m.min)}°</span>
+            <input type="range" min="0" max="359" step="1" value={Math.round(m.min)} title="Facing direction"
+                   onChange={(e) => onChange({ min: +e.target.value })} />
+          </div>
+          <label className="mask-feather" title="How wide a range of facings counts (± degrees)">
+            <span>Spread ±{Math.round(m.max)}°</span>
+            <input type="range" min="5" max="180" step="1" value={Math.round(m.max)}
+                   onChange={(e) => onChange({ max: +e.target.value })} />
+          </label>
+          <label className="mask-feather" title="Soft edge width">
+            <span>Feather</span>
+            <input type="range" min="0" max="45" step="1" value={Math.round(m.feather)}
+                   onChange={(e) => onChange({ feather: +e.target.value })} />
+          </label>
+        </>
+      )}
+
+      {active && !isAspect && cfg && (
+        <>
+          <div className="mask-range">
+            <span className="mt">{cfg.toUI(m.min)}{cfg.unit}</span>
+            <input type="range" min={cfg.lo} max={cfg.hi} step={cfg.step} value={cfg.toUI(m.min)} title={cfg.lab[0]}
+                   onChange={(e) => onChange({ min: Math.min(cfg.fromUI(e.target.value), m.max) })} />
+            <input type="range" min={cfg.lo} max={cfg.hi} step={cfg.step} value={cfg.toUI(m.max)} title={cfg.lab[1]}
+                   onChange={(e) => onChange({ max: Math.max(cfg.fromUI(e.target.value), m.min) })} />
+            <span className="mt">{cfg.toUI(m.max)}{cfg.unit}</span>
+          </div>
+          <label className="mask-feather" title="Soft edge width">
+            <span>Feather</span>
+            <input type="range" min={cfg.flo} max={cfg.fhi} step="1" value={cfg.ftoUI(m.feather)}
+                   onChange={(e) => onChange({ feather: cfg.ffromUI(e.target.value) })} />
+          </label>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -144,6 +237,7 @@ function RightPanel({ state, setState, onAction }) {
   const activeChunk = active ? chunkOf(active) : null;
   const isContent = !!active && active.kind !== "group";
   const showBlend = !!active && !active.root && activeChunk === "terrain" && isContent;
+  const showMask = showBlend;
   const showOpacity = !!active && !active.root;
 
   return (
@@ -158,7 +252,7 @@ function RightPanel({ state, setState, onAction }) {
 
       <div className="layer-toolbar">
         {showBlend ? (
-          <select className="blend" value={active.blend || "normal"}
+          <select className="blend" value={active.blend || "add"}
                   onChange={(e) => A.setBlend && A.setBlend(activeId, e.target.value)} title="Blend mode">
             {Object.keys(BLEND_LABEL).map(k => <option key={k} value={k}>{BLEND_LABEL[k]}</option>)}
           </select>
@@ -179,6 +273,8 @@ function RightPanel({ state, setState, onAction }) {
         <button className="iconbtn" title="Duplicate" onClick={() => A.duplicate && A.duplicate(activeId)}><I.Copy /></button>
         <button className="iconbtn" title="New layer" onClick={() => A.addLayer && A.addLayer()}><I.Plus /></button>
       </div>
+
+      {showMask && <MaskEditor layer={active} onChange={(patch) => A.setMask && A.setMask(activeId, patch)} />}
 
       <div className="layer-list">
         {layers.map(l => {

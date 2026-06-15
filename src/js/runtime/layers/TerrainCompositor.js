@@ -53,6 +53,11 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       var cache = director.heightCache;
       if(!cache || !cache.map) return;
 
+      //World scales for procedural masks (height needs vScale; slope needs both).
+      var vr = (director.mapJson && director.mapJson.bounds && director.mapJson.bounds.verticalRange) || [0, 1];
+      var vScale = vr[1] - vr[0];
+      var tileSize = director.heightSource ? director.heightSource.tileSize : 256;
+
       //base = pristine (restore snapshots); acc starts at base.
       this.resetHeightToBase(director);
       var base = {}, acc = {};
@@ -64,23 +69,33 @@ ALand.runtime.layers = ALand.runtime.layers || {};
         director._coverageAccum = {};                     //collect this layer's soft mask
         L.LayerReplay.replay(director, layer.ops, ctx);   //live tiles = base + this layer
         var cov = director._coverageAccum; director._coverageAccum = null;
-        var blend = layer.blend || 'add', op = (layer.opacity != null ? layer.opacity : 1);
+        var blend = L.normalizeBlend(layer.blend), op = (layer.opacity != null ? layer.opacity : 1);
+        var mspec = L.normalizeMask(layer.mask);
         cache.map.forEach(function(e, id){
           var lv = e.tile.data, b = base[id], a = acc[id];
           if(!a || !b || lv.length !== a.length) return;
           var cb = cov[id];
+          //Procedural mask gates this layer per texel, read from the underlying surface
+          //(`a`, the accumulation below) BEFORE this layer writes into it.
+          var msk = null;
+          if(L.maskActive(mspec)){
+            var t = e.tile, spacing = tileSize * Math.pow(2, t.lod) / (t.width > 1 ? (t.width - 1) : 1);
+            msk = L.LayerMask.compute(mspec, a, { width: t.width, height: t.height, spacingWorld: spacing, vScale: vScale });
+          }
           for(var i = 0; i < a.length; i++){
+            var mw = msk ? msk[i] : 1;
+            if(mw <= 0) continue;
             if(blend === 'add'){
               //Add: offset relief. The brush already feathered the delta, so no extra
-              //coverage masking — just scale by opacity.
+              //coverage masking — just scale by opacity (and the procedural mask).
               var d = lv[i] - b[i];
-              if(d !== 0){ var na = a[i] + d * op; a[i] = na < 0 ? 0 : (na > 1 ? 1 : na); }
+              if(d !== 0){ var na = a[i] + d * op * mw; a[i] = na < 0 ? 0 : (na > 1 ? 1 : na); }
               continue;
             }
             //Absolute modes (replace/raise/lower) blend toward the layer's height by the
-            //SOFT coverage mask × opacity, so edges feather instead of cliffing. Where the
-            //layer didn't paint, coverage is 0 → transparent (does nothing).
-            var c = (cb ? cb[i] : (lv[i] !== b[i] ? 1 : 0)) * op;
+            //SOFT coverage mask × opacity × procedural mask, so edges feather instead of
+            //cliffing. Where the layer didn't paint, coverage is 0 → transparent.
+            var c = (cb ? cb[i] : (lv[i] !== b[i] ? 1 : 0)) * op * mw;
             if(c <= 0) continue;
             var v;
             if(blend === 'replace')    v = lv[i];
@@ -102,24 +117,6 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       _rebuildJournal(director, acc, base);
     }
   };
-
-  //Fold one texel: combine the layer's absolute height (lv) with what's below (a),
-  //using its delta-from-base (lv-b) for add/subtract. Opacity lerps the result.
-  function _fold(below, lv, base, mode, op){
-    var v;
-    switch(mode){
-      case 'add':      v = below + (lv - base); break;
-      case 'subtract': v = below - (lv - base); break;
-      case 'multiply': v = below * lv; break;
-      case 'divide':   v = (lv > 1e-4) ? below / lv : below; break;
-      case 'max':      v = lv > below ? lv : below; break;
-      case 'min':      v = lv < below ? lv : below; break;
-      case 'normal':
-      default:         v = lv; break;
-    }
-    var out = below + (v - below) * op;
-    return out < 0 ? 0 : (out > 1 ? 1 : out);
-  }
 
   //Rebuild the LOD-0 height journal from the composited delta (acc − base) so tiles
   //that stream in later get the composite via TerrainDirector._applyHeightJournalToTile.

@@ -67,6 +67,19 @@ window.ALandEditor = window.ALandEditor || {};
     toggleVisible: function(id){ var l = this._stack.find(id); if(l) this.setVisible(id, !l.visible); },
     setOpacity: function(id, o){ var l = this._stack.find(id); if(l){ l.opacity = Math.max(0, Math.min(1, o)); this._bump(); this._recompose(l); } },
     setBlend: function(id, op){ var l = this._stack.find(id); if(l){ l.blend = op; this._bump(); this._recompose(l); } },
+    //Update a terrain layer's procedural mask. Switching type resets to that type's
+    //sensible defaults; otherwise the patch merges into the current mask.
+    setMask: function(id, patch){
+      var l = this._stack.find(id); if(!l) return;
+      var cur = NS.normalizeMask(l.mask);
+      if(patch.type && patch.type !== cur.type){ l.mask = NS.maskDefaults(patch.type); }
+      else {
+        var next = { type: cur.type, min: cur.min, max: cur.max, feather: cur.feather, invert: cur.invert };
+        for(var key in patch){ if(patch.hasOwnProperty(key)) next[key] = patch[key]; }
+        l.mask = NS.normalizeMask(next);
+      }
+      this._bump(); this._recompose(l);
+    },
     rename: function(id, name){ var l = this._stack.find(id); if(l && !l.root){ l.name = name; this._bump(); } },
     toggleCollapsed: function(id){ var l = this._stack.find(id); if(l){ l.collapsed = !l.collapsed; this._bump(); } },
 

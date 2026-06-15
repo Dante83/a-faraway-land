@@ -81,14 +81,14 @@ function AxisGizmo() {
       {/* iso axes */}
       <g transform="translate(32 38)">
         <line x1="0" y1="0" x2="20" y2="-12" stroke="#c47a72" strokeWidth="2" strokeLinecap="round"/>
-        <line x1="0" y1="0" x2="-20" y2="-12" stroke="#7fae8c" strokeWidth="2" strokeLinecap="round"/>
-        <line x1="0" y1="0" x2="0" y2="-22" stroke="#6f8aa6" strokeWidth="2" strokeLinecap="round"/>
+        <line x1="0" y1="0" x2="-20" y2="-12" stroke="#6f8aa6" strokeWidth="2" strokeLinecap="round"/>
+        <line x1="0" y1="0" x2="0" y2="-22" stroke="#7fae8c" strokeWidth="2" strokeLinecap="round"/>
         <circle cx="20" cy="-12" r="6" fill="#c47a72"/>
-        <circle cx="-20" cy="-12" r="6" fill="#7fae8c"/>
-        <circle cx="0" cy="-22" r="6" fill="#6f8aa6"/>
+        <circle cx="-20" cy="-12" r="6" fill="#6f8aa6"/>
+        <circle cx="0" cy="-22" r="6" fill="#7fae8c"/>
         <text x="20" y="-9" textAnchor="middle" fontSize="7" fill="#fff" fontFamily="Geist Mono, monospace" fontWeight="600">X</text>
-        <text x="-20" y="-9" textAnchor="middle" fontSize="7" fill="#fff" fontFamily="Geist Mono, monospace" fontWeight="600">Y</text>
-        <text x="0" y="-19" textAnchor="middle" fontSize="7" fill="#fff" fontFamily="Geist Mono, monospace" fontWeight="600">Z</text>
+        <text x="-20" y="-9" textAnchor="middle" fontSize="7" fill="#fff" fontFamily="Geist Mono, monospace" fontWeight="600">Z</text>
+        <text x="0" y="-19" textAnchor="middle" fontSize="7" fill="#fff" fontFamily="Geist Mono, monospace" fontWeight="600">Y</text>
       </g>
     </svg>
   );
@@ -151,8 +151,8 @@ function CoordsHud({ pos }) {
   return (
     <div className="overlay coords-hud panel-mini">
       <div className="grp"><span className="ax">X</span><span className="v x">{fmt(pos.x)}</span><span className="unit">m</span></div>
-      <div className="grp"><span className="ax">Y</span><span className="v y">{fmt(pos.y)}</span><span className="unit">m</span></div>
       <div className="grp"><span className="ax">Z</span><span className="v z">{fmt(pos.z)}</span><span className="unit">m</span></div>
+      <div className="grp"><span className="ax">H</span><span className="v y">{fmt(pos.y)}</span><span className="unit">m</span></div>
     </div>
   );
 }

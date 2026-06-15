@@ -84,10 +84,13 @@ ALand.runtime.tools.rasterizeBrushField = function(out, opts){
   var n = opts.size, tip = opts.tip || null, hardness = opts.hardness || 0;
   var squareness = opts.squareness || 0;
   var alphaMode = opts.mode === 'alpha';
+  var rotation = opts.rotation || 0;
+  var cosR = Math.cos(rotation), sinR = Math.sin(rotation);
   for(var y = 0; y < n; y++){
     for(var x = 0; x < n; x++){
       var nx = (x / (n - 1)) * 2 - 1, nz = (y / (n - 1)) * 2 - 1;
-      var w = tip ? tip.weight(nx, nz, 1)
+      var rx = nx * cosR - nz * sinR, rz = nx * sinR + nz * cosR;
+      var w = tip ? tip.weight(rx, rz, 1)
                   : ALand.runtime.tools.proceduralWeightN(nx, nz, hardness, squareness);
       var v = (w < 0 ? 0 : w > 1 ? 1 : w) * 255 | 0;
       var j = (y * n + x) * 4;

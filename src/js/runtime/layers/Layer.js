@@ -18,8 +18,15 @@ ALand.runtime.layers = ALand.runtime.layers || {};
 (function(){
   var L = ALand.runtime.layers;
 
-  //Blend ops the terrain compositor understands. 'normal' = replace (over).
-  L.BLEND_OPS = ['normal', 'add', 'subtract', 'multiply', 'divide', 'max', 'min'];
+  //Terrain-native blend ops the compositor understands (curated set — the photo-style
+  //multiply/divide/normal modes made too many artifacts):
+  //  add     — offset relief on top of what's below (the default).
+  //  replace — stamp the layer's absolute height through its soft coverage.
+  //  raise   — union: only push the surface up where the layer is higher.
+  //  lower   — clamp: only pull the surface down where the layer is lower.
+  L.BLEND_OPS = ['add', 'replace', 'raise', 'lower'];
+  //Unknown/legacy blend tags (normal, subtract, multiply, divide, max, min) fold as 'add'.
+  L.normalizeBlend = function(b){ return L.BLEND_OPS.indexOf(b) >= 0 ? b : 'add'; };
   L.CONTENT_KINDS = ['terrain', 'texture', 'objects'];
 
   var _seq = 0;
@@ -39,7 +46,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       collapsed: !!spec.collapsed,
       visible:  spec.visible !== false,
       opacity:  (typeof spec.opacity === 'number') ? spec.opacity : 1,
-      blend:    spec.blend || 'normal',
+      blend:    L.normalizeBlend(spec.blend),
       opLog:    new L.OpLog((spec.opLog || []).map(_reviveOp)),
       //Root chunk groups (Terrain/Texture/Objects) are structural: locked name, not
       //deletable, fixed icon. `chunk` names which world-build pass a node belongs to;
@@ -52,6 +59,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     //Per-kind payload — kept on the layer so serialization is one flat object.
     if(kind === 'terrain'){
       layer.isBase = !!spec.isBase;            //the immovable floor (identity delta)
+      layer.mask = L.normalizeMask(spec.mask); //procedural gate (none|height|slope)
     } else if(kind === 'texture'){
       layer.texture = spec.texture || { mode: 'paint', channel: null, program: null };
     } else if(kind === 'objects'){
@@ -86,7 +94,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       collapsed: layer.collapsed, visible: layer.visible, opacity: layer.opacity,
       blend: layer.blend, root: layer.root, chunk: layer.chunk, opLog: layer.opLog.toJSON()
     };
-    if(layer.kind === 'terrain') out.isBase = layer.isBase;
+    if(layer.kind === 'terrain'){ out.isBase = layer.isBase; out.mask = layer.mask; }
     if(layer.kind === 'texture') out.texture = layer.texture;
     if(layer.kind === 'objects') out.objects = layer.objects;
     return out;

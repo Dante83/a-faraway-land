@@ -46,3 +46,5 @@
   border-left: 2px solid rgba(80, 150, 230, 0.55);
   border-radius: 3px;
 }
+
+.a-enter-vr { display: none !important; }

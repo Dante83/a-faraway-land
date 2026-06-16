@@ -172,6 +172,15 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     //Procedural masks read the underlying terrain surface (the height tile of the
     //same id, shared geometry), so "rock on slopes" gates by real steepness.
     var heightTile = director.heightCache.get(id);
+    //A tile's splat can stream in BEFORE its height. Authoring now would treat every
+    //masked layer as unmasked — a `fill` layer (auto-texture) then covers the whole tile
+    //(e.g. an all-rock square). Defer: skip this tile when a non-base masked layer needs
+    //height we don't have yet; the editor re-authors it when the height tile lands.
+    if(!heightTile || !heightTile.data){
+      for(var g = 0; g < nLayers; g++){
+        if(!plan[g].isBase && L.maskActive(L.normalizeMask(plan[g].mask))) return;
+      }
+    }
     var layers = [];
     for(var k = 0; k < nLayers; k++){
       var cov = layerCov[k];

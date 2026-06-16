@@ -243,6 +243,16 @@
     //the splat analogue of the height journal's stream-in coherence.
     if(d.splatStreamer)  d.splatStreamer.onTileLoaded  = function(tile, id){ _scheduleTextureTiles([id]); };
     if(d.splat2Streamer) d.splat2Streamer.onTileLoaded = function(tile, id){ _scheduleTextureTiles([id]); };
+    //Height can stream in AFTER the splat for the same id; the director already applies
+    //the edit journal here, so CHAIN (don't clobber) and also re-author that splat tile —
+    //its slope/height masks were deferred (or wrong) until this height existed.
+    if(d.heightStreamer){
+      var _prevHeightLoaded = d.heightStreamer.onTileLoaded;
+      d.heightStreamer.onTileLoaded = function(tile, id){
+        if(_prevHeightLoaded) _prevHeightLoaded(tile, id);
+        if(_textureDependsOnHeight()) _scheduleTextureTiles([id]);
+      };
+    }
     //PBR maps load asynchronously; the first recompute can run before they're ready and
     //bail. Re-fold the moment they land (and immediately if they already are).
     d.onMaterialsReady = function(){ _scheduleTextureRecompute(); };

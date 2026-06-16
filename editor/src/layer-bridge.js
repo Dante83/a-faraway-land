@@ -44,10 +44,23 @@
       } : { dabs: dabs || [] }
     });
     B.layers.recordStroke(layerId, op);
-    //The live tiles were just painted linearly. If the active layer blends (or other
-    //layers are in play), re-fold so the blend mode shows immediately. Plain single
-    //add/normal layers are already correct — skip the recompute (fast path).
-    if(B._needsFold && B._needsFold()) B._scheduleRecompute();
+    //Texture strokes only become visible once their coverage is folded into the splat,
+    //so they always recompute. Terrain keeps its fast path: a plain single add layer is
+    //already correct (the live tiles were painted linearly) — only blends/multi-layer fold.
+    var layer = B.layers._stack.find(layerId);
+    if(layer && B.layers._stack.chunkOf(layer) === 'texture'){ _scheduleTextureRecompute(); }
+    else {
+      if(B._needsFold && B._needsFold()) B._scheduleRecompute();
+      //Terrain height just changed → re-fold textures so height/slope masks track it.
+      if(_textureDependsOnHeight()) _scheduleTextureRecompute();
+    }
+  };
+
+  //True when the active node lives in the Texture chunk — bridge.js reads this to route
+  //a stroke to coverage (no live paint) instead of the heightfield.
+  B._isTextureStroke = function(){
+    var a = B.layers.getActiveLayer();
+    return !!a && B.layers._stack.chunkOf(a) === 'texture';
   };
 
   //Layer-scoped undo/redo (keyboard + Edit menu both call these).
@@ -126,8 +139,74 @@
   B._scheduleRecompute = _scheduleRecompute;
   B._needsFold = _needsFold;
 
-  B.layers.onRecompose = function(){ _scheduleRecompute(); };
-  B.layers.onDeleteOp  = function(){ _scheduleRecompute(); };
+  //--- compositor: recompute the SPLAT from the texture op logs ----------------
+  //The displayed material mix is the replay of every visible texture layer's coverage,
+  //folded + normalized into the two splat tiles (see TextureCompositor). Texture layers
+  //have no incremental fast path, so any texture change recomputes.
+  function _texReplayCtx(){
+    return { resolveTip: function(tipId){ return B._resolveTip ? B._resolveTip(tipId) : null; } };
+  }
+
+  //Bottom-to-top fold plan of visible texture layers: material, tiling, base flag,
+  //blend, effective opacity, procedural mask, and the layer's (non-baked) coverage ops.
+  function _buildTextureFoldPlan(){
+    var stack = B.layers._stack, layers = stack.layers, plan = [];
+    for(var i = 0; i < layers.length; i++){
+      var l = layers[i];
+      if(l.kind !== 'texture' || !l.visible || !_ancestorsVisible(stack, l)) continue;
+      var ops = [];
+      for(var j = 0; j < l.opLog.ops.length; j++){ if(!l.opLog.ops[j].baked) ops.push({ op: l.opLog.ops[j] }); }
+      var tx = l.texture || {};
+      plan.push({
+        layerId: l.id, materialId: tx.materialId || null, tiling: tx.tiling || 8,
+        isBase: !!l.isBase, fill: !!tx.fill, blend: L.normalizeTexBlend(l.blend),
+        opacity: _effectiveOpacity(stack, l), mask: L.normalizeMask(tx.mask), ops: ops
+      });
+    }
+    plan.reverse();
+    return plan;
+  }
+
+  //True when some visible texture layer's coverage depends on the terrain surface —
+  //a procedural fill or a layer with an active mask (both read the heightfield). When
+  //so, a terrain height edit must also re-fold the textures (else slope/height masks
+  //keep using stale heights — the "rock won't appear on new hills until I toggle it" bug).
+  function _textureDependsOnHeight(){
+    var ls = B.layers._stack.layers;
+    for(var i = 0; i < ls.length; i++){
+      var l = ls[i];
+      if(l.kind !== 'texture' || !l.visible || !_ancestorsVisible(B.layers._stack, l)) continue;
+      var tx = l.texture || {};
+      if(tx.fill || L.maskActive(L.normalizeMask(tx.mask))) return true;
+    }
+    return false;
+  }
+
+  var _texPending = false;
+  function _runTextureRecompute(){
+    _texPending = false;
+    if(!B.director || !B.director._ready) return;
+    ALand.runtime.layers.TextureCompositor.recompute(B.director, _buildTextureFoldPlan(), _texReplayCtx());
+    if(B.onChange) B.onChange();
+  }
+  function _scheduleTextureRecompute(){
+    if(_texPending) return; _texPending = true;
+    (window.requestAnimationFrame || window.setTimeout)(_runTextureRecompute, 0);
+  }
+  B._scheduleTextureRecompute = _scheduleTextureRecompute;
+
+  //Recompute the chunk a change belongs to. Structural changes (move/delete with no
+  //layer) touch both; texture recompute is idempotent so running it spuriously is safe.
+  function _recomputeFor(layer){
+    var chunk = layer ? B.layers._stack.chunkOf(layer) : null;
+    if(chunk === 'texture'){ _scheduleTextureRecompute(); }
+    //Terrain first (it rewrites the height tiles), then textures so masks read the
+    //updated surface — but only when a texture layer actually depends on height.
+    else if(chunk === 'terrain'){ _scheduleRecompute(); if(_textureDependsOnHeight()) _scheduleTextureRecompute(); }
+    else { _scheduleRecompute(); _scheduleTextureRecompute(); }
+  }
+  B.layers.onRecompose = function(layer){ _recomputeFor(layer || null); };
+  B.layers.onDeleteOp  = function(){ _scheduleRecompute(); _scheduleTextureRecompute(); };
 
   //--- base capture + load-then-replay once the director is ready ------------
   //Project save stores the layers + op logs (NOT baked tiles); the height tiles on
@@ -140,9 +219,15 @@
     d._onTilePreEdit = function(id, lod, tile){
       if(d._compBase[id] === undefined && tile && tile.data) d._compBase[id] = tile.data.slice();
     };
+    //A freshly streamed splat tile is the pristine BAKED disk data, not the current
+    //texture stack — so re-author it (debounced full recompute) the moment it lands,
+    //the splat analogue of the height journal's stream-in coherence.
+    if(d.splatStreamer)  d.splatStreamer.onTileLoaded  = function(){ _scheduleTextureRecompute(); };
+    if(d.splat2Streamer) d.splat2Streamer.onTileLoaded = function(){ _scheduleTextureRecompute(); };
     fetch('/examples/test-world/layers.json')
       .then(function(r){ return r.ok ? r.json() : null; })
-      .then(function(doc){ if(doc){ B.layers.load(doc); _scheduleRecompute(); } })
-      ['catch'](function(){ /* no saved project yet — keep the default stack */ });
+      .then(function(doc){ if(doc) B.layers.load(doc); })
+      ['catch'](function(){ /* no saved project yet — keep the default stack */ })
+      .then(function(){ _scheduleRecompute(); _scheduleTextureRecompute(); });
   };
 })();

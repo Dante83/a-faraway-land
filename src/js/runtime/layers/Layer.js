@@ -27,6 +27,31 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   L.BLEND_OPS = ['add', 'replace', 'raise', 'lower'];
   //Unknown/legacy blend tags (normal, subtract, multiply, divide, max, min) fold as 'add'.
   L.normalizeBlend = function(b){ return L.BLEND_OPS.indexOf(b) >= 0 ? b : 'add'; };
+
+  //Texture-layer blend modes (how a layer's coverage stacks on what's below):
+  //  normal — plain over-composite (the layer's coverage wins where it paints).
+  //  height — height-aware bleed-through; the shader's per-material heightBlend
+  //           softens the transition (handled at render time, not in the fold).
+  L.TEX_BLEND_OPS = ['normal', 'height'];
+  L.normalizeTexBlend = function(b){ return L.TEX_BLEND_OPS.indexOf(b) >= 0 ? b : 'normal'; };
+
+  //Coerce a (partial) texture payload into the full RIGHT-model shape. Idempotent.
+  //  materialId — name of a map.json material this layer paints.
+  //  tiling     — world units per texture repeat (passed to the shader inverted).
+  //  mask       — procedural gate (none|height|slope|aspect|curvature), reused as-is.
+  //  fill       — coverage SOURCE: false = painted (brush coverage from the op log);
+  //               true = procedural "fill" (covers everywhere, then gated by `mask`),
+  //               i.e. auto-texture — rock on slopes, dirt in valleys, etc.
+  L.normalizeTexture = function(t){
+    t = t || {};
+    return {
+      materialId: t.materialId || null,
+      tiling:     (typeof t.tiling === 'number' && t.tiling > 0) ? t.tiling : 8,
+      fill:       !!t.fill,
+      mask:       L.normalizeMask(t.mask)
+    };
+  };
+
   L.CONTENT_KINDS = ['terrain', 'texture', 'objects'];
 
   var _seq = 0;
@@ -46,7 +71,9 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       collapsed: !!spec.collapsed,
       visible:  spec.visible !== false,
       opacity:  (typeof spec.opacity === 'number') ? spec.opacity : 1,
-      blend:    L.normalizeBlend(spec.blend),
+      //Blend ops differ per chunk: terrain folds heights (add/replace/raise/lower),
+      //texture folds coverage (normal/height). Group nodes keep the terrain default.
+      blend:    kind === 'texture' ? L.normalizeTexBlend(spec.blend) : L.normalizeBlend(spec.blend),
       opLog:    new L.OpLog((spec.opLog || []).map(_reviveOp)),
       //Root chunk groups (Terrain/Texture/Objects) are structural: locked name, not
       //deletable, fixed icon. `chunk` names which world-build pass a node belongs to;
@@ -61,7 +88,12 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       layer.isBase = !!spec.isBase;            //the immovable floor (identity delta)
       layer.mask = L.normalizeMask(spec.mask); //procedural gate (none|height|slope)
     } else if(kind === 'texture'){
-      layer.texture = spec.texture || { mode: 'paint', channel: null, program: null };
+      //RIGHT model: one PBR material per layer with its own tiling + procedural mask.
+      //Coverage (where the material shows) is painted into the op log and folded by
+      //TextureCompositor into the splat tiles. `isBase` = the bottom layer that covers
+      //the world fully (no painting needed); every other layer paints on top of it.
+      layer.isBase = !!spec.isBase;
+      layer.texture = L.normalizeTexture(spec.texture);
     } else if(kind === 'objects'){
       layer.objects = spec.objects || { scatter: null, instances: [] };
     }
@@ -95,7 +127,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       blend: layer.blend, root: layer.root, chunk: layer.chunk, opLog: layer.opLog.toJSON()
     };
     if(layer.kind === 'terrain'){ out.isBase = layer.isBase; out.mask = layer.mask; }
-    if(layer.kind === 'texture') out.texture = layer.texture;
+    if(layer.kind === 'texture'){ out.isBase = layer.isBase; out.texture = layer.texture; }
     if(layer.kind === 'objects') out.objects = layer.objects;
     return out;
   };

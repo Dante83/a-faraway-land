@@ -11,6 +11,7 @@ window.ALandEditor = window.ALandEditor || {};
 (function(){
   var HEIGHT_PATH = 'examples/test-world/tiles/height';
   var SPLAT_PATH  = 'examples/test-world/tiles/splat';
+  var SPLAT2_PATH = 'examples/test-world/tiles/splat2';
   var LAYERS_PATH = 'examples/test-world/layers.json';
 
   function blobToBase64(blob){
@@ -76,20 +77,24 @@ window.ALandEditor = window.ALandEditor || {};
   window.ALandEditor.bake = function(director){
     if(!director) return Promise.resolve(0);
     var heightIds = director.getModifiedHeightTileIds();
-    var splatIds  = director.getModifiedSplatTileIds ? director.getModifiedSplatTileIds() : [];
+    var splatIds  = director.getModifiedSplatTileIds  ? director.getModifiedSplatTileIds()  : [];
+    var splat2Ids = director.getModifiedSplat2TileIds ? director.getModifiedSplat2TileIds() : [];
     return saveField(director, heightIds, 'exportHeightTilePng', HEIGHT_PATH)
-      .then(function(){ return saveField(director, splatIds, 'exportSplatTilePng', SPLAT_PATH); })
+      .then(function(){ return saveField(director, splatIds,  'exportSplatTilePng',  SPLAT_PATH); })
+      .then(function(){ return saveField(director, splat2Ids, 'exportSplat2TilePng', SPLAT2_PATH); })
       .then(function(){
         director.clearModifiedHeightTiles();
-        if(director.clearModifiedSplatTiles) director.clearModifiedSplatTiles();
-        return heightIds.length + splatIds.length;
+        if(director.clearModifiedSplatTiles)  director.clearModifiedSplatTiles();
+        if(director.clearModifiedSplat2Tiles) director.clearModifiedSplat2Tiles();
+        return heightIds.length + splatIds.length + splat2Ids.length;
       });
   };
 
   //Count of unbaked tiles, for status display.
   window.ALandEditor.dirtyCount = function(director){
     if(!director) return 0;
-    var s = director.getModifiedSplatTileIds ? director.getModifiedSplatTileIds().length : 0;
-    return director.getModifiedHeightTileIds().length + s;
+    var s  = director.getModifiedSplatTileIds  ? director.getModifiedSplatTileIds().length  : 0;
+    var s2 = director.getModifiedSplat2TileIds ? director.getModifiedSplat2TileIds().length : 0;
+    return director.getModifiedHeightTileIds().length + s + s2;
   };
 })();

@@ -163,6 +163,21 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     return content.reverse();   //bottom-to-top
   };
 
+  //Visible texture layers in FOLD order (bottom of panel first = base). Mirrors
+  //terrainFoldOrder; the compositor assigns each to a splat channel by this order.
+  P.textureFoldOrder = function(){
+    var self = this;
+    var content = [];
+    for(var i = 0; i < this.layers.length; i++){
+      var l = this.layers[i];
+      if(l.kind !== 'texture' || !l.visible) continue;
+      var g = l.parentId ? self.find(l.parentId) : null;
+      if(g && !g.visible) continue;
+      content.push({ layer: l, groupOpacity: g ? g.opacity : 1 });
+    }
+    return content.reverse();   //bottom-to-top
+  };
+
   P.toJSON = function(){
     return this.layers.map(function(l){ return L.serializeLayer(l); });
   };
@@ -196,7 +211,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   L.defaultStack = function(){
     function g(name, chunk){ return L.Layer({ kind: 'group', name: name, root: true, chunk: chunk }); }
     function t(name, opts){ opts = opts || {}; return L.Layer({ kind: 'terrain', name: name, parentId: opts.parent, isBase: opts.isBase, blend: opts.blend, opacity: opts.opacity }); }
-    function tx(name, opts){ opts = opts || {}; return L.Layer({ kind: 'texture', name: name, parentId: opts.parent, opacity: opts.opacity, texture: opts.texture }); }
+    function tx(name, opts){ opts = opts || {}; return L.Layer({ kind: 'texture', name: name, parentId: opts.parent, opacity: opts.opacity, blend: opts.blend, isBase: opts.isBase, texture: opts.texture }); }
     function ob(name, opts){ opts = opts || {}; return L.Layer({ kind: 'objects', name: name, parentId: opts.parent }); }
 
     var gTerrain = g('Terrain', 'terrain'), gTexture = g('Texture', 'texture'), gObjects = g('Objects', 'objects');
@@ -205,9 +220,11 @@ ALand.runtime.layers = ALand.runtime.layers || {};
         t('Sculpt',         { parent: gTerrain.id }),
         t('Base Heightmap', { parent: gTerrain.id, isBase: true }),
       gTexture,
-        tx('Grass',  { parent: gTexture.id, texture: { mode: 'paint', channel: 'r', program: null } }),
-        tx('Rock',   { parent: gTexture.id, texture: { mode: 'paint', channel: 'b', program: null } }),
-        tx('Base',   { parent: gTexture.id, texture: { mode: 'paint', channel: 'g', program: null } }),
+        //Default stack auto-textures (procedural fill gated by a mask): rock on the steep
+        //slopes, dirt on the low ground, grass everywhere else (the base floor).
+        tx('Rock',   { parent: gTexture.id, texture: { materialId: 'rock', tiling: 8, fill: true, mask: { type: 'slope',  min: 30,  max: 90,  feather: 10 } } }),
+        tx('Dirt',   { parent: gTexture.id, texture: { materialId: 'dirt', tiling: 8, fill: true, mask: { type: 'height', min: 0.0, max: 0.35, feather: 0.08 } } }),
+        tx('Grass',  { parent: gTexture.id, isBase: true, texture: { materialId: 'grass', tiling: 8 } }),
       gObjects,
         ob('Scatter', { parent: gObjects.id })
     ];

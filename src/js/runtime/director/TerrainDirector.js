@@ -584,6 +584,8 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
       parentSplatmap: parentSplatTexture,
       splatmap2: splat2Tile ? splat2Tile.texture : null,
       parentSplatmap2: parentSplat2Texture,
+      splatTileId: pn.tileIdInt,
+      parentSplatTileId: pn.parentIdInt,
       verticalOffset: vOffset,
       verticalScale: vScale,
       morphStart: morphStart,
@@ -822,12 +824,75 @@ ALand.runtime.director.TerrainDirector.prototype.exportSplatTilePng = function(t
 };
 
 //Editor (Phase E). Splat modified-tile tracking, mirroring the height set. The
-//set is created lazily by SplatField.markModified on first splat edit.
+//set is created lazily by SplatField.markModified / TextureCompositor on first edit.
 ALand.runtime.director.TerrainDirector.prototype.getModifiedSplatTileIds = function(){
   return this._modifiedSplatTiles ? Array.from(this._modifiedSplatTiles) : [];
 };
 ALand.runtime.director.TerrainDirector.prototype.clearModifiedSplatTiles = function(){
   if(this._modifiedSplatTiles) this._modifiedSplatTiles.clear();
+};
+
+//Second splatmap (channels 5..8). Same shape, fed by TextureCompositor when a layer
+//stack uses more than four materials.
+ALand.runtime.director.TerrainDirector.prototype.getModifiedSplat2TileIds = function(){
+  return this._modifiedSplat2Tiles ? Array.from(this._modifiedSplat2Tiles) : [];
+};
+ALand.runtime.director.TerrainDirector.prototype.clearModifiedSplat2Tiles = function(){
+  if(this._modifiedSplat2Tiles) this._modifiedSplat2Tiles.clear();
+};
+ALand.runtime.director.TerrainDirector.prototype.exportSplat2TilePng = function(tileId){
+  var tile = this.splat2Cache.get(tileId);
+  if(!tile) return Promise.reject(new Error('a-land: splat2 tile ' + tileId + ' not cached'));
+  if(!tile.data) return Promise.reject(new Error('a-land: splat2 tile ' + tileId + ' has no CPU data'));
+  var w = tile.width, h = tile.height;
+  var canvas = document.createElement('canvas');
+  canvas.width = w; canvas.height = h;
+  var ctx = canvas.getContext('2d');
+  var img = ctx.createImageData(w, h);
+  img.data.set(tile.data);
+  ctx.putImageData(img, 0, 0);
+  return new Promise(function(resolve, reject){
+    canvas.toBlob(function(blob){
+      if(blob) resolve(blob);
+      else reject(new Error('a-land: canvas.toBlob returned null'));
+    }, 'image/png');
+  });
+};
+
+//Editor (Phase E). Set the 8-channel → material-index / tiling maps live (from the
+//TextureCompositor as the layer stack changes) and push them to every active patch,
+//so the splat shader indexes the right PBR layer. Newly acquired patches pick the
+//stored maps up via setMaterials (see _acquirePatch).
+//Editor (Phase E). Re-bind the splat uniforms on every live patch from the current
+//cached splat tiles. The TextureCompositor calls this after re-authoring tiles: a
+//stationary patch is never re-setTile'd, so it would otherwise keep pointing at the
+//pre-compose (and now disposed) splat texture and render the shader's no-splat fallback.
+ALand.runtime.director.TerrainDirector.prototype.refreshSplatBindings = function(){
+  if(!this.splatSource) return;
+  for(var i = 0; i < this.patches.length; i++){
+    var p = this.patches[i];
+    if(p._splatTileId == null) continue;
+    var splat = this.splatCache.get(p._splatTileId);
+    var splat2 = this.splat2Source ? this.splat2Cache.get(p._splatTileId) : null;
+    var pSplat = (p._parentSplatTileId != null) ? this.splatCache.get(p._parentSplatTileId) : null;
+    var pSplat2 = (this.splat2Source && p._parentSplatTileId != null) ? this.splat2Cache.get(p._parentSplatTileId) : null;
+    p.refreshSplat(
+      splat ? splat.texture : null,
+      splat2 ? splat2.texture : null,
+      pSplat ? pSplat.texture : null,
+      pSplat2 ? pSplat2.texture : null
+    );
+  }
+};
+
+ALand.runtime.director.TerrainDirector.prototype.setChannelMaps = function(channelLayers, channelTiling){
+  this._channelLayers = channelLayers;
+  this._channelTiling = channelTiling;
+  if(this.materialLibrary && this.materialLibrary.ready){
+    for(var i = 0; i < this.patches.length; i++){
+      this.patches[i].setMaterials(this.materialLibrary, channelLayers, channelTiling);
+    }
+  }
 };
 
 //Editor helper. Resolve an integer tileId to {lod, x, y} by walking the

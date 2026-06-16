@@ -147,6 +147,11 @@ ALand.runtime.CDLODPatch.prototype.setTile = function(opts){
   this.lod = opts.lod;
   this.tileX = opts.x;
   this.tileY = opts.y;
+  //Remember which splat tiles back this patch so the editor's TextureCompositor can
+  //re-bind the splat uniforms in place after it re-authors a tile's texture (a stable
+  //patch is never re-setTile'd, so without this it keeps a stale/disposed reference).
+  this._splatTileId = (opts.splatTileId !== undefined) ? opts.splatTileId : null;
+  this._parentSplatTileId = (opts.parentSplatTileId !== undefined) ? opts.parentSplatTileId : null;
   var u = this.material.uniforms;
   u.u_patchOrigin.value.set(opts.nodeOrigin[0], opts.nodeOrigin[1]);
   u.u_patchSize.value = opts.nodeSize;
@@ -213,6 +218,19 @@ ALand.runtime.CDLODPatch.prototype.setMaterials = function(library, channelLayer
     u.u_layerTiling.value.set(til('r'), til('g'), til('b'), til('a'));
     u.u_layerTiling2.value.set(til('r2'), til('g2'), til('b2'), til('a2'));
   }
+};
+
+//Editor (Phase E). Re-point just the splat uniforms at the given textures, keeping
+//every other binding. Used by TextureCompositor after it swaps a tile's splatmap to a
+//freshly composited DataTexture: stable patches aren't re-setTile'd, so they'd keep the
+//old (disposed) reference and render the shader's no-splat fallback. Self-fallback for a
+//missing parent mirrors setTile.
+ALand.runtime.CDLODPatch.prototype.refreshSplat = function(splat, splat2, parentSplat, parentSplat2){
+  var u = this.material.uniforms;
+  u.u_splatmap.value = splat || null;
+  u.u_splatmap2.value = splat2 || null;
+  u.u_parentSplatmap.value = parentSplat || splat || null;
+  u.u_parentSplatmap2.value = parentSplat2 || splat2 || null;
 };
 
 ALand.runtime.CDLODPatch.prototype.setCameraPos = function(camPos){

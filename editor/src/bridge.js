@@ -505,8 +505,14 @@ window.ALandEditor = window.ALandEditor || {};
         }
       }
       var opts = _strokeOpts(hit, e);
-      var cmd = B.director.paintStroke(opts);
-      if(cmd && cmd.patches){ for(var i = 0; i < cmd.patches.length; i++) session.patches.push(cmd.patches[i]); }
+      //Texture-layer strokes paint COVERAGE, not the live tiles: there's no cheap
+      //incremental splat write (that was the blocked GPU-readback seam), so we skip
+      //the live paint and let the op log + TextureCompositor produce the result on
+      //recompute. layer-bridge overrides _isTextureStroke when a texture layer is active.
+      if(!(B._isTextureStroke && B._isTextureStroke())){
+        var cmd = B.director.paintStroke(opts);
+        if(cmd && cmd.patches){ for(var i = 0; i < cmd.patches.length; i++) session.patches.push(cmd.patches[i]); }
+      }
       //Record the authoring-truth side of the stroke: capture the brush settings
       //once (first dab) + every dab's world position & rotation, so the op log can
       //replay this stroke deterministically later (see layer-bridge / LayerReplay).
@@ -587,7 +593,10 @@ window.ALandEditor = window.ALandEditor || {};
       if(!session) return;
       var patches = session.patches, meta = session.meta, dabs = session.dabs; session = null;
       B._cloneSnapshot = null;   //next clone drag re-freezes from the same source
-      if(patches.length === 0) return;
+      //Texture strokes carry no live patches (coverage is folded on recompute), so
+      //file them on the strength of their recorded dabs instead.
+      var isTex = !!(B._isTextureStroke && B._isTextureStroke());
+      if(patches.length === 0 && !(isTex && dabs && dabs.length)) return;
       //File the stroke. Default = global undo stack; layer-bridge overrides this to
       //tag the op with the active layer and push to that layer's per-layer history.
       B._fileStroke(_sessionCommand(patches), meta, dabs);

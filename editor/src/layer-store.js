@@ -80,6 +80,40 @@ window.ALandEditor = window.ALandEditor || {};
       }
       this._bump(); this._recompose(l);
     },
+    //--- texture-layer actions ---------------------------------------------
+    //The material a texture layer paints (name of a map.json material).
+    setTextureMaterial: function(id, materialId){
+      var l = this._stack.find(id);
+      if(l && l.kind === 'texture'){ l.texture.materialId = materialId; this._bump(); this._recompose(l); }
+    },
+    //World units per texture repeat for this layer's material.
+    setTextureTiling: function(id, n){
+      var l = this._stack.find(id);
+      if(l && l.kind === 'texture'){ l.texture.tiling = Math.max(0.1, +n || 8); this._bump(); this._recompose(l); }
+    },
+    //Texture blend mode ('normal'|'height').
+    setTextureBlend: function(id, op){
+      var l = this._stack.find(id);
+      if(l && l.kind === 'texture'){ l.blend = NS.normalizeTexBlend(op); this._bump(); this._recompose(l); }
+    },
+    //Coverage source: false = painted, true = procedural fill (auto-texture via the mask).
+    setTextureFill: function(id, on){
+      var l = this._stack.find(id);
+      if(l && l.kind === 'texture'){ l.texture.fill = !!on; this._bump(); this._recompose(l); }
+    },
+    //Texture-layer procedural mask (same controls as terrain, stored on texture.mask).
+    setTextureMask: function(id, patch){
+      var l = this._stack.find(id); if(!l || l.kind !== 'texture') return;
+      var cur = NS.normalizeMask(l.texture.mask);
+      if(patch.type && patch.type !== cur.type){ l.texture.mask = NS.maskDefaults(patch.type); }
+      else {
+        var next = { type: cur.type, min: cur.min, max: cur.max, feather: cur.feather, invert: cur.invert };
+        for(var key in patch){ if(patch.hasOwnProperty(key)) next[key] = patch[key]; }
+        l.texture.mask = NS.normalizeMask(next);
+      }
+      this._bump(); this._recompose(l);
+    },
+
     rename: function(id, name){ var l = this._stack.find(id); if(l && !l.root){ l.name = name; this._bump(); } },
     toggleCollapsed: function(id){ var l = this._stack.find(id); if(l){ l.collapsed = !l.collapsed; this._bump(); } },
 
@@ -92,7 +126,7 @@ window.ALandEditor = window.ALandEditor || {};
       var parentId = this._activeGroupId();
       var kind = this.activeChunk();           // content kind == chunk name
       var spec = { kind: kind, parentId: parentId };
-      if(kind === 'texture') spec.texture = { mode: 'paint', channel: null, program: null };
+      if(kind === 'texture') spec.texture = { materialId: null, tiling: 8 };
       if(kind === 'objects') spec.objects = { scatter: null, instances: [] };
       var l = NS.Layer(spec);
       this._stack.add(l); this._activeId = l.id; this._bump();

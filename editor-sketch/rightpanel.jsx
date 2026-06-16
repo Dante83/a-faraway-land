@@ -16,10 +16,10 @@ function LayerThumb({ layer }) {
     }} />;
   }
   if (layer.kind === "texture") {
-    const ch = layer.texture && layer.texture.channel;
-    const map = { r: "linear-gradient(135deg,#4a4a48,#8a8580)", g: "linear-gradient(135deg,#8a7a5a,#c4b894)",
-                  b: "linear-gradient(135deg,#3a5a3a,#6b8a4a)", a: "linear-gradient(135deg,#5a4a3a,#8a6f4a)" };
-    return <div className="thumb" style={{ background: map[ch] || "linear-gradient(135deg,#3a5a3a,#6b8a4a)" }} />;
+    const mat = layer.texture && layer.texture.materialId;
+    const map = { rock: "linear-gradient(135deg,#4a4a48,#8a8580)", grass: "linear-gradient(135deg,#3a5a3a,#6b8a4a)",
+                  dirt: "linear-gradient(135deg,#8a7a5a,#c4b894)", sand: "linear-gradient(135deg,#5a4a3a,#8a6f4a)" };
+    return <div className="thumb" style={{ background: map[mat] || "linear-gradient(135deg,#3a5a3a,#6b8a4a)" }} />;
   }
   if (layer.kind === "objects") {
     return (
@@ -40,8 +40,12 @@ function layerSubtitle(layer) {
     return `Terrain · ${BLEND_LABEL[layer.blend] || "Add"} · ${op}%${mk}`;
   }
   if (layer.kind === "texture") {
-    const mode = (layer.texture && layer.texture.mode === "program") ? "Program" : "Paint";
-    return `${mode} · ${op}%`;
+    const mat = (layer.texture && layer.texture.materialId) || "no material";
+    const src = layer.isBase ? " · base" : (layer.texture && layer.texture.fill ? " · auto" : "");
+    const mt = layer.texture && layer.texture.mask && layer.texture.mask.type;
+    const MK = { height: "⛰ mask", slope: "◣ mask", aspect: "🧭 mask", curvature: "◡ mask" };
+    const mk = MK[mt] ? ` · ${MK[mt]}` : "";
+    return `${mat} · ${op}%${src}${mk}`;
   }
   if (layer.kind === "objects") {
     const n = (layer.objects && layer.objects.instances && layer.objects.instances.length) || 0;

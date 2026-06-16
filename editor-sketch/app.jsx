@@ -77,6 +77,7 @@ function StatusBar({ state, onOpenUndoLimit }) {
 function App() {
   const [state, setState] = useState({ ...DEFAULT_STATE, toolValues: {} });
   const [modal, setModal] = useState(null); // "import" | "bake" | "history" | "undoLimit" | null
+  const [materialTarget, setMaterialTarget] = useState(null); // texture layerId the import modal assigns to
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", state.theme);
@@ -102,9 +103,11 @@ function App() {
     if (B) B.onOpenHistory = () => setModal("history");
   }, []);
 
-  const onAction = (id) => {
+  const onAction = (id, payload) => {
     const B = window.ALandEditor;
-    if (id === "openImport") setModal("import");
+    if (id === "openImport") { setMaterialTarget(null); setModal("import"); }
+    // Double-click a texture layer thumb → open the picker targeting that layer.
+    else if (id === "openMaterial") { setMaterialTarget(payload || null); setModal("import"); }
     else if (id === "openBake") setModal("bake");
     else if (id === "openHistory") setModal("history");
     // Edit-menu items and the toolbar buttons route here; drive the real bridge
@@ -172,7 +175,7 @@ function App() {
         <StatusBar state={state} onOpenUndoLimit={() => setModal("undoLimit")} />
       )}
 
-      {modal === "import"    && <ImportModal    onClose={() => setModal(null)} />}
+      {modal === "import"    && <ImportModal    layerId={materialTarget} onClose={() => { setModal(null); setMaterialTarget(null); }} />}
       {modal === "bake"      && <BakePopover    onClose={() => setModal(null)} />}
       {modal === "history"   && <HistoryPanel   onClose={() => setModal(null)} />}
       {modal === "undoLimit" && <UndoLimitModal onClose={() => setModal(null)} />}

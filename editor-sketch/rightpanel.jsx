@@ -173,7 +173,7 @@ function MaskEditor({ layer, onChange }) {
 
 // One row (content layer or group header). The icon doubles as the drag handle.
 function StackNode({ node, depth, active, isGroup, chunk, onSelect, onToggleVis, onToggleCollapse,
-                     onRename, onDelete, onDragStart, onDrop }) {
+                     onRename, onDelete, onDragStart, onDrop, onOpenMaterial }) {
   const pad = 6 + depth * 14;
   const rootIcon = (isGroup && node.root) ? I[CHUNK_ICON[chunk]] || I.Folder : null;
 
@@ -193,9 +193,10 @@ function StackNode({ node, depth, active, isGroup, chunk, onSelect, onToggleVis,
         </button>
       )}
 
-      <span className="handle" draggable title="Drag to reorder"
+      <span className="handle" draggable title={node.kind === "texture" ? "Drag to reorder · double-click to pick material" : "Drag to reorder"}
             onDragStart={(e) => { e.stopPropagation(); onDragStart(node.id); }}
-            onClick={(e) => e.stopPropagation()}>
+            onClick={(e) => e.stopPropagation()}
+            onDoubleClick={node.kind === "texture" ? (e) => { e.stopPropagation(); onOpenMaterial && onOpenMaterial(node.id); } : undefined}>
         {isGroup ? (rootIcon ? React.createElement(rootIcon) : <I.Folder />) : <LayerThumb layer={node} />}
       </span>
 
@@ -292,7 +293,8 @@ function RightPanel({ state, setState, onAction }) {
                             onRename={(id, n) => A.rename && A.rename(id, n)}
                             onDelete={(id) => A.deleteLayer && A.deleteLayer(id)}
                             onDragStart={(id) => { dragId.current = id; }}
-                            onDrop={(id) => { if (dragId.current && dragId.current !== id) A.moveBefore && A.moveBefore(dragId.current, id); dragId.current = null; }} />;
+                            onDrop={(id) => { if (dragId.current && dragId.current !== id) A.moveBefore && A.moveBefore(dragId.current, id); dragId.current = null; }}
+                            onOpenMaterial={(id) => onAction && onAction("openMaterial", id)} />;
         })}
       </div>
     </div>

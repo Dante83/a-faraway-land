@@ -246,6 +246,16 @@ window.ALandEditor = window.ALandEditor || {};
     return { tris: visible * (idxCount / 3), patches: visible, worldSize: size };
   };
 
+  //The project's materials (from the loaded MaterialLibrary / map.json), for the
+  //material picker + Assets panel. Returns [{ name, index, tiling, hasHeight }].
+  B.getMaterials = function(){
+    var d = B.director, lib = d && d.materialLibrary;
+    if(!lib || !lib.materials) return [];
+    return lib.materials.map(function(m, i){
+      return { name: m.name, index: i, tiling: (m.tiling != null ? m.tiling : 8), hasHeight: !!m.height };
+    });
+  };
+
   function _waitForDirector(){
     var land = B._scene && B._scene.querySelector('a-land-terrain');
     var cam = B._scene && B._scene.querySelector('a-camera');

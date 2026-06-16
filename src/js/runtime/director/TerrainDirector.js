@@ -28,6 +28,7 @@ ALand.runtime.director.TerrainDirector = function(opts){
   this.mapJson = null;
   this.heightSource = null;
   this.splatSource = null;
+  this.splat2Source = null;
 
   this.worldAuthority = new ALand.core.WorldAuthority();
   this.materialExtensions = new ALand.core.MaterialExtensions();
@@ -47,6 +48,15 @@ ALand.runtime.director.TerrainDirector = function(opts){
   this.splatCache = new ALand.runtime.streaming.TileCache(192);
   this.splatStreamer = new ALand.runtime.streaming.TileStreamer({
     cache: this.splatCache,
+    maxConcurrent: 4,
+    decoder: ALand.runtime.streaming.decodeSplatmapPng
+  });
+
+  //Second splatmap (channels 5..8). Present only when map.json declares a
+  //`splat2` source; otherwise these stay idle and the shader's u_layer*2 are -1.
+  this.splat2Cache = new ALand.runtime.streaming.TileCache(192);
+  this.splat2Streamer = new ALand.runtime.streaming.TileStreamer({
+    cache: this.splat2Cache,
     maxConcurrent: 4,
     decoder: ALand.runtime.streaming.decodeSplatmapPng
   });
@@ -131,6 +141,7 @@ ALand.runtime.director.TerrainDirector.prototype._onMapLoaded = function(mapJson
   this.mapJson = mapJson;
   this.heightSource = mapJson.sources && mapJson.sources.height;
   this.splatSource  = mapJson.sources && mapJson.sources.splat;
+  this.splat2Source = mapJson.sources && mapJson.sources.splat2;
 
   if(!this.heightSource){
     console.warn('[a-land] map.json has no "height" source; nothing to render');
@@ -153,9 +164,13 @@ ALand.runtime.director.TerrainDirector.prototype._onMapLoaded = function(mapJson
       //unbound channels at the previous global scale.
       if(mapJson.layers && mapJson.layers.length > 0){
         var l = mapJson.layers[0];
-        self._channelLayers = {r: -1, g: -1, b: -1, a: -1};
-        self._channelTiling = {r: 1/16, g: 1/16, b: 1/16, a: 1/16};
-        ['r', 'g', 'b', 'a'].forEach(function(ch){
+        //Eight logical channels: r/g/b/a = first splatmap, r2/g2/b2/a2 = second.
+        var chans = ['r', 'g', 'b', 'a', 'r2', 'g2', 'b2', 'a2'];
+        self._channelLayers = {};
+        self._channelTiling = {};
+        chans.forEach(function(ch){
+          self._channelLayers[ch] = -1;
+          self._channelTiling[ch] = 1/16;
           var matName = l.channelMap && l.channelMap[ch];
           if(matName){
             var idx = self.materialLibrary.getIndex(matName);
@@ -282,6 +297,9 @@ ALand.runtime.director.TerrainDirector.prototype._enqueueTile = function(lod, x,
   if(this.splatSource && !this.splatCache.has(id)){
     this.splatStreamer.enqueue(id, this._urlForTile('splat', lod, x, y), prio, lod, x, y);
   }
+  if(this.splat2Source && !this.splat2Cache.has(id)){
+    this.splat2Streamer.enqueue(id, this._urlForTile('splat2', lod, x, y), prio, lod, x, y);
+  }
 };
 
 //The streamed tile backing a node's PARENT node — i.e. the node's morph
@@ -390,6 +408,7 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
 
   this.heightStreamer.tick();
   this.splatStreamer.tick();
+  this.splat2Streamer.tick();
 
   //Reconcile visible patches — ATOMICALLY per region. A naive reconcile
   //releases a stale patch the moment the quadtree re-partitions, but its
@@ -430,9 +449,11 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
     var parentIdInt = parentTile ? tileMath.tileId(parentTile.lod, parentTile.x, parentTile.y) : null;
     var loaded = !!self.heightCache.get(tileIdInt) &&
                  (!self.splatSource || !!self.splatCache.get(tileIdInt)) &&
+                 (!self.splat2Source || !!self.splat2Cache.get(tileIdInt)) &&
                  (parentIdInt === null ||
                    (!!self.heightCache.get(parentIdInt) &&
-                    (!self.splatSource || !!self.splatCache.get(parentIdInt))));
+                    (!self.splatSource || !!self.splatCache.get(parentIdInt)) &&
+                    (!self.splat2Source || !!self.splat2Cache.get(parentIdInt))));
     pendingNodes.push({
       node: n,
       tile: tile,
@@ -495,6 +516,7 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
     if(pn.comp !== -1 && !compLoaded[pn.comp]) return; //stale patch still covers this region
     var heightTile = self.heightCache.get(pn.tileIdInt);
     var splatTile = self.splatSource ? self.splatCache.get(pn.tileIdInt) : null;
+    var splat2Tile = self.splat2Source ? self.splat2Cache.get(pn.tileIdInt) : null;
     var n = pn.node;
 
     //Morph distances. Bands are indexed from minLod; nodes past the last
@@ -522,6 +544,7 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
     //CORRECT target for sub-tile nodes — their parent shares the tile.
     var parentHeightTexture = null;
     var parentSplatTexture = null;
+    var parentSplat2Texture = null;
     var parentOrigin = null;
     var parentWorldSize = 0;
     if(pn.parentTile){
@@ -534,6 +557,10 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
         if(self.splatSource){
           var pSplat = self.splatCache.get(pn.parentIdInt);
           if(pSplat) parentSplatTexture = pSplat.texture;
+        }
+        if(self.splat2Source){
+          var pSplat2 = self.splat2Cache.get(pn.parentIdInt);
+          if(pSplat2) parentSplat2Texture = pSplat2.texture;
         }
       }
     }
@@ -555,6 +582,8 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
       parentWorldSize: parentWorldSize,
       splatmap: splatTile ? splatTile.texture : null,
       parentSplatmap: parentSplatTexture,
+      splatmap2: splat2Tile ? splat2Tile.texture : null,
+      parentSplatmap2: parentSplat2Texture,
       verticalOffset: vOffset,
       verticalScale: vScale,
       morphStart: morphStart,

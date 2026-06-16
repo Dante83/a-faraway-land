@@ -165,6 +165,17 @@ def bake_tile(lod, tile_x, tile_y):
     os.makedirs(os.path.dirname(splat_path), exist_ok=True)
     Image.fromarray(rgba, mode='RGBA').save(splat_path, 'PNG')
 
+    # Second splatmap (channels 5..8). The procedural test world only uses four
+    # materials, so this is all-zero — the shader's u_layer*2 indices stay -1
+    # and these channels contribute nothing. The tiles still have to EXIST: the
+    # director won't render a node until its splat2 half is cached (see the
+    # `loaded` gate in TerrainDirector). Editor-authored worlds overwrite these.
+    rgba2 = np.zeros_like(rgba)
+    splat2_path = os.path.join(OUT_DIR, 'tiles', 'splat2', str(lod),
+                               '{0}_{1}.png'.format(tile_x, tile_y))
+    os.makedirs(os.path.dirname(splat2_path), exist_ok=True)
+    Image.fromarray(rgba2, mode='RGBA').save(splat2_path, 'PNG')
+
 
 def bake_material(spec):
     name = spec['name']
@@ -250,6 +261,12 @@ def main():
             'splat': {
                 'type': 'splatmap-rgba',
                 'url': 'tiles/splat/{lod}/{x}_{y}.png',
+                'tileSize': TILE_SIZE,
+                'maxLod': MAX_LOD
+            },
+            'splat2': {
+                'type': 'splatmap-rgba',
+                'url': 'tiles/splat2/{lod}/{x}_{y}.png',
                 'tileSize': TILE_SIZE,
                 'maxLod': MAX_LOD
             }

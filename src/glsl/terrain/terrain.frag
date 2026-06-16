@@ -27,6 +27,13 @@ uniform float u_parentSize;
 
 uniform sampler2D u_splatmap;
 uniform sampler2D u_parentSplatmap;
+// Second splatmap — channels 5..8 (R2/G2/B2/A2). Together the two RGBA tiles
+// give 8 material weights per texel. A 4-material world leaves this unbound
+// (the director feeds an empty tile / -1 layer indices), so the extra four
+// channels cost a texture tap + four guarded blendChannel skips and nothing
+// else. Parent rides along for the morph zone, same as the first splatmap.
+uniform sampler2D u_splatmap2;
+uniform sampler2D u_parentSplatmap2;
 uniform sampler2DArray u_albedoArray;
 uniform sampler2DArray u_normalArray;
 uniform sampler2DArray u_ormArray;
@@ -40,16 +47,23 @@ uniform float u_pomDepth;
 uniform float u_pomFadeStart;
 uniform float u_pomFadeEnd;
 
-// Splatmap channel → array layer index. -1 = channel unused.
+// Splatmap channel → array layer index. -1 = channel unused. The *2 set maps
+// the second splatmap's R/G/B/A (logical channels 5..8) the same way.
 uniform int u_layerR;
 uniform int u_layerG;
 uniform int u_layerB;
 uniform int u_layerA;
+uniform int u_layerR2;
+uniform int u_layerG2;
+uniform int u_layerB2;
+uniform int u_layerA2;
 
 // Per-channel world-space UV scale, one entry per splatmap channel R/G/B/A.
 // Director computes this from MaterialLibrary.tiling (map.json "tiling"
-// field) as `1.0 / tiling` → "world units per texture repeat".
+// field) as `1.0 / tiling` → "world units per texture repeat". u_layerTiling2
+// is the same for the second splatmap's four channels.
 uniform vec4 u_layerTiling;
+uniform vec4 u_layerTiling2;
 
 uniform vec3 u_fallbackColor;
 
@@ -281,7 +295,8 @@ float triplanarHeight(int layer, vec2 yProjXZ, float uvScale, vec2 dWdx, vec2 dW
 // this once per step. uvScale + splatWeights + derivatives match the dispatch
 // site so the height agrees with what the surface samplers will see at the
 // same XZ.
-float sampleBlendedMaterialHeight(vec2 worldXZ, vec4 splatWeights, vec4 layerTiling, vec2 dWdx, vec2 dWdy) {
+float sampleBlendedMaterialHeight(vec2 worldXZ, vec4 splatWeights, vec4 layerTiling,
+                                  vec4 splatWeights2, vec4 layerTiling2, vec2 dWdx, vec2 dWdy) {
   float total = 0.0;
   float wsum  = 0.0;
   if (u_layerR >= 0 && splatWeights.r > 0.001) {
@@ -299,6 +314,22 @@ float sampleBlendedMaterialHeight(vec2 worldXZ, vec4 splatWeights, vec4 layerTil
   if (u_layerA >= 0 && splatWeights.a > 0.001) {
     total += triplanarHeight(u_layerA, worldXZ, layerTiling.a, dWdx, dWdy) * splatWeights.a;
     wsum  += splatWeights.a;
+  }
+  if (u_layerR2 >= 0 && splatWeights2.r > 0.001) {
+    total += triplanarHeight(u_layerR2, worldXZ, layerTiling2.r, dWdx, dWdy) * splatWeights2.r;
+    wsum  += splatWeights2.r;
+  }
+  if (u_layerG2 >= 0 && splatWeights2.g > 0.001) {
+    total += triplanarHeight(u_layerG2, worldXZ, layerTiling2.g, dWdx, dWdy) * splatWeights2.g;
+    wsum  += splatWeights2.g;
+  }
+  if (u_layerB2 >= 0 && splatWeights2.b > 0.001) {
+    total += triplanarHeight(u_layerB2, worldXZ, layerTiling2.b, dWdx, dWdy) * splatWeights2.b;
+    wsum  += splatWeights2.b;
+  }
+  if (u_layerA2 >= 0 && splatWeights2.a > 0.001) {
+    total += triplanarHeight(u_layerA2, worldXZ, layerTiling2.a, dWdx, dWdy) * splatWeights2.a;
+    wsum  += splatWeights2.a;
   }
   return (wsum > 0.0) ? total / wsum : 1.0;
 }
@@ -325,7 +356,8 @@ vec2 limitParallax(vec2 off) {
 }
 
 vec2 computeParallaxOffset(
-  vec3 worldPos, vec3 macroN, vec4 splatWeights, vec4 layerTiling, vec3 cameraPos, vec2 dWdx, vec2 dWdy
+  vec3 worldPos, vec3 macroN, vec4 splatWeights, vec4 layerTiling,
+  vec4 splatWeights2, vec4 layerTiling2, vec3 cameraPos, vec2 dWdx, vec2 dWdy
 ){
   float groundness = smoothstep(0.4, 0.85, max(macroN.y, 0.0));
   if (groundness < 0.001) return vec2(0.0);
@@ -353,7 +385,7 @@ vec2 computeParallaxOffset(
   for (int i = 0; i < STEPS; i++) {
     rayDepth += layerStep;
     vec2 offsetXZ = perDepthXZ * rayDepth * u_pomDepth;
-    float h = sampleBlendedMaterialHeight(worldPos.xz + offsetXZ, splatWeights, layerTiling, dWdx, dWdy);
+    float h = sampleBlendedMaterialHeight(worldPos.xz + offsetXZ, splatWeights, layerTiling, splatWeights2, layerTiling2, dWdx, dWdy);
     if (rayDepth >= 1.0 - h) {
       // Linear interpolation between prev (above surface) and curr (below).
       // Solves for the parametric point where the two depth lines cross.
@@ -435,12 +467,18 @@ void main() {
   // jumped to the new tile's resolution at every LOD swap (the last
   // non-morphing data source, and it popped right on the band distance).
   vec2 localUV = (v_worldXZ - u_tileOrigin) / u_tileSize;
-  vec4 weights = texture(u_splatmap, tileUV(localUV, u_heightmapTexelSize));
   vec2 splatParentUV = (v_worldXZ - u_parentOrigin) / u_parentSize;
+  vec4 weights = texture(u_splatmap, tileUV(localUV, u_heightmapTexelSize));
   vec4 parentWeights = texture(u_parentSplatmap, tileUV(splatParentUV, u_heightmapTexelSize));
   weights = mix(weights, parentWeights, v_morphT);
-  float wsum = weights.r + weights.g + weights.b + weights.a;
-  if (wsum > 0.001) weights /= wsum;
+  // Second splatmap (channels 5..8) morphs the same way and is normalized
+  // jointly with the first so all eight material weights sum to 1.
+  vec4 weights2 = texture(u_splatmap2, tileUV(localUV, u_heightmapTexelSize));
+  vec4 parentWeights2 = texture(u_parentSplatmap2, tileUV(splatParentUV, u_heightmapTexelSize));
+  weights2 = mix(weights2, parentWeights2, v_morphT);
+  float wsum = weights.r + weights.g + weights.b + weights.a
+             + weights2.r + weights2.g + weights2.b + weights2.a;
+  if (wsum > 0.001) { weights /= wsum; weights2 /= wsum; }
 
   // Macro normal from blended heightmaps, then triplanar weights derived
   // from it. Sharpened |macroN| keeps the projection blend tight enough
@@ -461,7 +499,7 @@ void main() {
   // and returns the world-XZ offset where the ray hits the surface. Faded
   // out on cliffs (|macroN.y| low) and past u_pomFadeEnd. yProjXZ is what
   // every triplanar sampler uses for its Y-projection UV from here on.
-  vec2 pomOffset = computeParallaxOffset(v_worldPos, macroN, weights, u_layerTiling, u_cameraPos, dWdx, dWdy);
+  vec2 pomOffset = computeParallaxOffset(v_worldPos, macroN, weights, u_layerTiling, weights2, u_layerTiling2, u_cameraPos, dWdx, dWdy);
   vec2 yProjXZ   = v_worldPos.xz + pomOffset;
 
   // Splat-weighted triplanar blend across the active channels. Detail normal
@@ -487,6 +525,22 @@ void main() {
   }
   if (u_layerA >= 0 && weights.a > 0.001) {
     blendChannel(u_layerA, weights.a, u_layerTiling.a, dWdx, dWdy, macroN, tpW, v_worldPos, yProjXZ, albedo, worldN, orm, avgAlbedo);
+    any = true;
+  }
+  if (u_layerR2 >= 0 && weights2.r > 0.001) {
+    blendChannel(u_layerR2, weights2.r, u_layerTiling2.r, dWdx, dWdy, macroN, tpW, v_worldPos, yProjXZ, albedo, worldN, orm, avgAlbedo);
+    any = true;
+  }
+  if (u_layerG2 >= 0 && weights2.g > 0.001) {
+    blendChannel(u_layerG2, weights2.g, u_layerTiling2.g, dWdx, dWdy, macroN, tpW, v_worldPos, yProjXZ, albedo, worldN, orm, avgAlbedo);
+    any = true;
+  }
+  if (u_layerB2 >= 0 && weights2.b > 0.001) {
+    blendChannel(u_layerB2, weights2.b, u_layerTiling2.b, dWdx, dWdy, macroN, tpW, v_worldPos, yProjXZ, albedo, worldN, orm, avgAlbedo);
+    any = true;
+  }
+  if (u_layerA2 >= 0 && weights2.a > 0.001) {
+    blendChannel(u_layerA2, weights2.a, u_layerTiling2.a, dWdx, dWdy, macroN, tpW, v_worldPos, yProjXZ, albedo, worldN, orm, avgAlbedo);
     any = true;
   }
   if (!any) {
@@ -686,7 +740,7 @@ void main() {
     } else if (u_debugView == 5) {
       // Splat-weighted material height sampled at the POM-offset XZ. Shows the
       // parallax offset + the triplanar Y-projection feeding it.
-      float h = sampleBlendedMaterialHeight(yProjXZ, weights, u_layerTiling, dWdx, dWdy);
+      float h = sampleBlendedMaterialHeight(yProjXZ, weights, u_layerTiling, weights2, u_layerTiling2, dWdx, dWdy);
       dbg = vec3(h);
     } else if (u_debugView == 6) {
       // Neutral-lit: shade the real surface normal with a fixed white sun so

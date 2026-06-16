@@ -59,22 +59,32 @@ ALand.runtime.TerrainMaterial = function(opts){
       //normals across the morph zone (shares u_parentOrigin/u_parentSize).
       u_splatmap:           {value: null},
       u_parentSplatmap:     {value: null},
+      //Second splatmap pair (channels 5..8). Unbound on 4-material maps; the
+      //director leaves these null and the matching u_layer*2 indices at -1.
+      u_splatmap2:          {value: null},
+      u_parentSplatmap2:    {value: null},
       u_albedoArray:        {value: null},
       u_normalArray:        {value: null},
       u_ormArray:           {value: null},
       u_heightArray:        {value: null},
 
-      //Splatmap channel → array layer index. -1 = unused channel.
+      //Splatmap channel → array layer index. -1 = unused channel. The *2 set
+      //maps the second splatmap's R/G/B/A (logical channels 5..8).
       u_layerR: {value: -1},
       u_layerG: {value: -1},
       u_layerB: {value: -1},
       u_layerA: {value: -1},
+      u_layerR2: {value: -1},
+      u_layerG2: {value: -1},
+      u_layerB2: {value: -1},
+      u_layerA2: {value: -1},
 
       //Per-channel material UV scale, one slot per splatmap channel R/G/B/A.
       //Each entry = 1.0 / tiling (i.e. world units per texture repeat). Director
       //fills this in from MaterialLibrary.tiling once materials load; default
       //(1/16) is the previous global value so unbound channels still look sane.
       u_layerTiling:        {value: new THREE.Vector4(1/16, 1/16, 1/16, 1/16)},
+      u_layerTiling2:       {value: new THREE.Vector4(1/16, 1/16, 1/16, 1/16)},
 
       //Per-material vertex displacement scale (world units at h=1.0).
       //Director enables it only on nodes whose vertex spacing resolves

@@ -157,6 +157,7 @@ ALand.runtime.CDLODPatch.prototype.setTile = function(opts){
   u.u_verticalOffset.value = opts.verticalOffset;
   u.u_verticalScale.value = opts.verticalScale;
   u.u_splatmap.value = opts.splatmap || null;
+  u.u_splatmap2.value = opts.splatmap2 || null;
   u.u_morphStart.value = (opts.morphStart !== undefined) ? opts.morphStart : 1e9;
   u.u_morphEnd.value   = (opts.morphEnd   !== undefined) ? opts.morphEnd   : 1e9 + 1.0;
 
@@ -180,6 +181,7 @@ ALand.runtime.CDLODPatch.prototype.setTile = function(opts){
   //jumped to the finer tile's resolution at the swap, visibly sharpening
   //every material boundary at a fixed distance. Same self-fallback rule.
   u.u_parentSplatmap.value = opts.parentSplatmap || opts.splatmap || null;
+  u.u_parentSplatmap2.value = opts.parentSplatmap2 || opts.splatmap2 || null;
 
   //Material vertex displacement, enabled by the director only on nodes whose
   //vertex spacing is fine enough to resolve it. The PARENT's scale rides
@@ -199,14 +201,17 @@ ALand.runtime.CDLODPatch.prototype.setMaterials = function(library, channelLayer
   u.u_normalArray.value = library.normalArray;
   u.u_ormArray.value    = library.ormArray;
   u.u_heightArray.value = library.heightArray;
-  u.u_layerR.value = (channelLayers && channelLayers.r !== undefined) ? channelLayers.r : -1;
-  u.u_layerG.value = (channelLayers && channelLayers.g !== undefined) ? channelLayers.g : -1;
-  u.u_layerB.value = (channelLayers && channelLayers.b !== undefined) ? channelLayers.b : -1;
-  u.u_layerA.value = (channelLayers && channelLayers.a !== undefined) ? channelLayers.a : -1;
+  var cl = channelLayers || {};
+  function idx(k){ return (cl[k] !== undefined) ? cl[k] : -1; }
+  u.u_layerR.value = idx('r');  u.u_layerG.value = idx('g');
+  u.u_layerB.value = idx('b');  u.u_layerA.value = idx('a');
+  u.u_layerR2.value = idx('r2'); u.u_layerG2.value = idx('g2');
+  u.u_layerB2.value = idx('b2'); u.u_layerA2.value = idx('a2');
   if(channelTiling){
-    u.u_layerTiling.value.set(
-      channelTiling.r, channelTiling.g, channelTiling.b, channelTiling.a
-    );
+    var ct = channelTiling, dfl = 1/16;
+    function til(k){ return (ct[k] !== undefined) ? ct[k] : dfl; }
+    u.u_layerTiling.value.set(til('r'), til('g'), til('b'), til('a'));
+    u.u_layerTiling2.value.set(til('r2'), til('g2'), til('b2'), til('a2'));
   }
 };
 

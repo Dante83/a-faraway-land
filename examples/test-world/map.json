@@ -22,6 +22,12 @@
       "url": "tiles/splat/{lod}/{x}_{y}.png",
       "tileSize": 256,
       "maxLod": 4
+    },
+    "splat2": {
+      "type": "splatmap-rgba",
+      "url": "tiles/splat2/{lod}/{x}_{y}.png",
+      "tileSize": 256,
+      "maxLod": 4
     }
   },
   "materials": [

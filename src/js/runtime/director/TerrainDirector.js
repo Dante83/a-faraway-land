@@ -64,6 +64,8 @@ ALand.runtime.director.TerrainDirector = function(opts){
   this.materialLibrary = null;
   this._channelLayers = null;
   this._channelTiling = null;
+  this._materialsReady = false;   //true once materialLibrary.load() resolves
+  this.onMaterialsReady = null;   //editor hook: re-fold the texture stack once PBR maps exist
 
   //Render-node LOD range. Nodes are quadtree squares; lod >= 0 nodes map
   //1:1 onto streamed tiles, NEGATIVE lods are sub-tile nodes that render a
@@ -186,6 +188,11 @@ ALand.runtime.director.TerrainDirector.prototype._onMapLoaded = function(mapJson
       for(var i = 0; i < self.patches.length; i++){
         self.patches[i].setMaterials(self.materialLibrary, self._channelLayers, self._channelTiling);
       }
+      //Maps may load AFTER the editor's first texture recompute (image fetch is slow),
+      //which would have early-returned on !ready and not re-fired — notify so the stack
+      //re-folds now that the PBR layers exist.
+      self._materialsReady = true;
+      if(self.onMaterialsReady) self.onMaterialsReady();
     })['catch'](function(err){
       console.error('[a-land] MaterialLibrary load failed:', err.message);
     });

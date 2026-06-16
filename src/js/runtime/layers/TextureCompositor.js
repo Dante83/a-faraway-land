@@ -38,10 +38,14 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   };
 
   L.TextureCompositor = {
-    //Full recompute. `plan` is bottom-to-top:
+    //Recompute. `plan` is bottom-to-top:
     //  [{ layerId, materialId, tiling, isBase, blend, opacity, mask, ops:[{op}] }]
     //ctx supplies resolveTip(tipId) for imported brush tips (same as terrain replay).
-    recompute: function(director, plan, ctx){
+    //opts.tileIds (optional) restricts authoring to those tiles — the dirty-region fast
+    //path for stream-in: a freshly loaded tile only needs ITSELF re-authored, not the
+    //whole screen (re-folding every loaded tile per region crossing is the stall). When
+    //omitted, every loaded splat tile is authored (paint / mask / material / visibility).
+    recompute: function(director, plan, ctx, opts){
       if(!director || !director._ready) return;
       var splatCache = director.splatCache;
       if(!splatCache || !splatCache.map) return;
@@ -57,12 +61,17 @@ ALand.runtime.layers = ALand.runtime.layers || {};
         layerCov.push((plan[k].isBase || plan[k].fill) ? null : _replayCoverage(director, plan[k], ctx));
       }
 
-      //2. Author every loaded splat tile from the folded coverage.
+      //2. Author the target splat tiles from the folded coverage. Scoped to opts.tileIds
+      //   when given (only loaded ones), else every loaded tile.
       var vr = (director.mapJson && director.mapJson.bounds && director.mapJson.bounds.verticalRange) || [0, 1];
       var vScale = vr[1] - vr[0];
       var tileSize = director.heightSource ? director.heightSource.tileSize : 256;
       var ids = [];
-      splatCache.map.forEach(function(e, id){ ids.push(id); });
+      if(opts && opts.tileIds){
+        for(var s = 0; s < opts.tileIds.length; s++){ if(splatCache.map.has(opts.tileIds[s])) ids.push(opts.tileIds[s]); }
+      } else {
+        splatCache.map.forEach(function(e, id){ ids.push(id); });
+      }
       for(var t = 0; t < ids.length; t++){
         _authorTile(director, ids[t], plan, layerCov, nLayers, tileSize, vScale);
       }

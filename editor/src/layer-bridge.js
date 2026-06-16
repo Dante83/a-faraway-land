@@ -182,16 +182,35 @@
     return false;
   }
 
-  var _texPending = false;
+  //A pending recompute is either FULL (author every loaded tile — paint/mask/material/
+  //visibility changed the fold itself) or SCOPED to a set of just-streamed tile ids
+  //(a region crossing only needs the NEW tiles authored, not the whole screen — folding
+  //every loaded tile per crossing was the ~100ms stall). A full request supersedes scope.
+  var _texPending = false, _texFull = false, _texDirty = null;
   function _runTextureRecompute(){
-    _texPending = false;
+    var full = _texFull, dirty = _texDirty;
+    _texPending = false; _texFull = false; _texDirty = null;
     if(!B.director || !B.director._ready) return;
-    ALand.runtime.layers.TextureCompositor.recompute(B.director, _buildTextureFoldPlan(), _texReplayCtx());
+    //tileIds are numeric (tileMath.tileId) and the cache Map is keyed by number, so the
+    //dirty set MUST stay numeric — a plain-object/Object.keys round-trip would stringify
+    //the ids and match nothing.
+    var opts = full ? null : { tileIds: dirty ? Array.from(dirty) : [] };
+    ALand.runtime.layers.TextureCompositor.recompute(B.director, _buildTextureFoldPlan(), _texReplayCtx(), opts);
     if(B.onChange) B.onChange();
   }
-  function _scheduleTextureRecompute(){
+  function _arm(){
     if(_texPending) return; _texPending = true;
     (window.requestAnimationFrame || window.setTimeout)(_runTextureRecompute, 0);
+  }
+  //Full re-fold: the layer stack itself changed.
+  function _scheduleTextureRecompute(){ _texFull = true; _arm(); }
+  //Scoped re-author: these tile ids just streamed in (no fold change). Coalesces with
+  //any pending full recompute (which already covers them).
+  function _scheduleTextureTiles(ids){
+    if(!ids || !ids.length) return;
+    _texDirty = _texDirty || new Set();
+    for(var i = 0; i < ids.length; i++) _texDirty.add(ids[i]);
+    _arm();
   }
   B._scheduleTextureRecompute = _scheduleTextureRecompute;
 
@@ -222,8 +241,12 @@
     //A freshly streamed splat tile is the pristine BAKED disk data, not the current
     //texture stack — so re-author it (debounced full recompute) the moment it lands,
     //the splat analogue of the height journal's stream-in coherence.
-    if(d.splatStreamer)  d.splatStreamer.onTileLoaded  = function(){ _scheduleTextureRecompute(); };
-    if(d.splat2Streamer) d.splat2Streamer.onTileLoaded = function(){ _scheduleTextureRecompute(); };
+    if(d.splatStreamer)  d.splatStreamer.onTileLoaded  = function(tile, id){ _scheduleTextureTiles([id]); };
+    if(d.splat2Streamer) d.splat2Streamer.onTileLoaded = function(tile, id){ _scheduleTextureTiles([id]); };
+    //PBR maps load asynchronously; the first recompute can run before they're ready and
+    //bail. Re-fold the moment they land (and immediately if they already are).
+    d.onMaterialsReady = function(){ _scheduleTextureRecompute(); };
+    if(d._materialsReady) _scheduleTextureRecompute();
     fetch('/examples/test-world/layers.json')
       .then(function(r){ return r.ok ? r.json() : null; })
       .then(function(doc){ if(doc) B.layers.load(doc); })

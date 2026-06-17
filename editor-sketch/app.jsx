@@ -83,6 +83,33 @@ function App() {
     document.documentElement.setAttribute("data-theme", state.theme);
   }, [state.theme]);
 
+  // Auto-switch mode to match the active layer's chunk, so painting lands on the right
+  // tools: terrain → Geometry (sculpt), texture → Paint (coverage brushes), objects →
+  // Objects. Only fires on a real chunk change so it never fights a manual mode switch
+  // within the same chunk (e.g. picking Selection while sculpting).
+  const snap = useStore();
+  const activeChunk = React.useMemo(() => {
+    if (!snap) return null;
+    const layers = snap.layers || [];
+    const byId = {}; layers.forEach(l => { byId[l.id] = l; });
+    let n = layers.find(l => l.id === snap.activeId), g = 0;
+    while (n && g++ < 64) { if (n.chunk) return n.chunk; n = n.parentId ? byId[n.parentId] : null; }
+    return null;
+  }, [snap]);
+  const lastChunk = React.useRef(null);
+  useEffect(() => {
+    if (!activeChunk || activeChunk === lastChunk.current) return;
+    lastChunk.current = activeChunk;
+    const mode = { terrain: "geom", texture: "paint", objects: "objects" }[activeChunk];
+    if (!mode) return;
+    setState(s => {
+      if (s.mode === mode) return s;
+      const md = (window.MODES || []).find(m => m.id === mode);
+      const tool = md ? md.sections[0].tools[0].id : s.tool;
+      return { ...s, mode, tool };
+    });
+  }, [activeChunk]);
+
   // Push UI intent down to the runtime bridge whenever the active tool, mode, or
   // its option values change. The bridge turns pointer gestures into brush
   // strokes against the live terrain; React owns no terrain state itself.

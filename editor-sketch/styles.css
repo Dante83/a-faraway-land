@@ -236,17 +236,16 @@ input, select { font: inherit; color: inherit; }
 }
 .mode-tab {
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  padding: 7px 4px;
+  padding: 4px 4px;
   font-size: 9.5px;
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: var(--text-dim);
   border-right: 1px solid var(--border-soft);
   position: relative;
+  cursor: pointer;
 }
 .mode-tab:last-child { border-right: 0; }
 .mode-tab:hover { color: var(--text); background: var(--bg-hover); }
@@ -254,7 +253,6 @@ input, select { font: inherit; color: inherit; }
 .mode-tab.active::after {
   content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--accent);
 }
-.mode-tab svg { width: 16px; height: 16px; }
 
 .tool-section { padding: 6px 4px; border-bottom: 1px solid var(--border-soft); }
 .tool-section .head {

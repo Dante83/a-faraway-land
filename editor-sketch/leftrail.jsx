@@ -28,11 +28,7 @@ const MODES = [
         { id: "brush",   icon: "Brush",   label: "Brush" },
         { id: "bucket",  icon: "Bucket",  label: "Bucket" },
         { id: "eraser",  icon: "Eraser",  label: "Eraser" },
-        { id: "smudge",  icon: "Smudge",  label: "Smudge" },
-        { id: "sharpen", icon: "Sharpen", label: "Sharpen" },
-        { id: "dropper", icon: "Dropper", label: "Eyedropper" },
-        { id: "mask",    icon: "Mask",    label: "Mask" },
-        { id: "clone",   icon: "Clone",   label: "Clone" },
+        { id: "smudge",  icon: "Smudge",  label: "Blur" },
       ]},
       { id: "xf", label: "Selection", tools: [
         { id: "marquee", icon: "Marquee", label: "Marquee Select" },
@@ -74,14 +70,10 @@ const TOOL_OPTS = {
   noise:   { title: "Noise",   sub: "GEOM·07", fields: ["size","strength","frequency","octaves","seed"] },
   stamp:   { title: "Clone",   sub: "GEOM·08", fields: ["size","strength"], note: "Shift-click terrain to set a clone source (blue crosshair), then drag to copy it. Switching tools clears the source." },
 
-  brush:   { title: "Brush",   sub: "PAINT·01", fields: ["size","strength","flow","material","brush"] },
-  bucket:  { title: "Paint Bucket", sub: "PAINT·02", fields: ["material","tolerance","contig"] },
+  brush:   { title: "Brush",   sub: "PAINT·01", fields: ["size","strength","flow","brush"] },
+  bucket:  { title: "Paint Bucket", sub: "PAINT·02", fields: ["tolerance","contig"], note: "Fills the active texture layer's coverage, gated by its mask." },
   eraser:  { title: "Eraser",  sub: "PAINT·03", fields: ["size","strength","flow","brush"] },
-  smudge:  { title: "Smudge",  sub: "PAINT·04", fields: ["size","strength","sample","brush"] },
-  sharpen: { title: "Sharpen", sub: "PAINT·05", fields: ["size","strength","radius"] },
-  dropper: { title: "Eyedropper", sub: "PAINT·06", fields: ["sample"] },
-  mask:    { title: "Mask",    sub: "PAINT·07", fields: ["size","invert","brush"] },
-  clone:   { title: "Clone",   sub: "PAINT·08", fields: ["size","strength","sample","align","brush"] },
+  smudge:  { title: "Blur",    sub: "PAINT·04", fields: ["size","strength","brush"] },
 
   place:    { title: "Place Object", sub: "OBJ·01", fields: ["asset","objScale","jitter","alignNorm"] },
   scatter:  { title: "Scatter",      sub: "OBJ·02", fields: ["asset","size","density","scaleVar","rotVar","mask","brush"] },
@@ -420,16 +412,12 @@ function LeftRail({ state, setState }) {
   return (
     <div className="leftrail">
       <div className="mode-tabs">
-        {MODES.map(m => {
-          const Ico = I[m.icon];
-          return (
-            <div key={m.id} className={`mode-tab ${state.mode === m.id ? "active" : ""}`}
-                 onClick={() => setState(s => ({ ...s, mode: m.id, tool: MODES.find(x => x.id === m.id).sections[0].tools[0].id }))}>
-              <Ico />
-              <span>{m.label}</span>
-            </div>
-          );
-        })}
+        {MODES.map(m => (
+          <div key={m.id} className={`mode-tab ${state.mode === m.id ? "active" : ""}`}
+               onClick={() => setState(s => ({ ...s, mode: m.id, tool: MODES.find(x => x.id === m.id).sections[0].tools[0].id }))}>
+            {m.label}
+          </div>
+        ))}
       </div>
 
       {mode.sections.map(sec => {

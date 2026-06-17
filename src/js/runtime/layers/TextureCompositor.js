@@ -25,8 +25,10 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   var CHANS = ['r', 'g', 'b', 'a', 'r2', 'g2', 'b2', 'a2'];
 
   //Coverage deposit kernel — eases toward full coverage (deposit) or toward 0
-  //(erase, when the stroke was inverted). Not registered in the tool palette: the
-  //texture brush always deposits material regardless of the sculpt tool selected.
+  //(erase, when the stroke was inverted). The Paint-mode tool the stroke was drawn
+  //with (op.toolId) selects which kernel _replayCoverage runs (see below):
+  //  brush  → COVER deposit      eraser → COVER erase (sign forced negative)
+  //  bucket → flood-fill to 1    blur   → the shared `smooth` kernel (neighbour avg)
   var COVER = {
     id: 'cover',
     value: function(ctx){
@@ -131,27 +133,62 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     }
   };
 
+  //Bucket flood-fill: set this layer's coverage to `level` across EVERY loaded splat
+  //tile (allocating a coverage buffer mirroring each, as CoverageField would). Applied
+  //in op order, so later erase/brush strokes cut into the fill; a tile that streams in
+  //after a bucket op still primes here on the re-author replay (splatCache holds it).
+  function _primeCoverage(director, store, level){
+    director.splatCache.map.forEach(function(splat, id){
+      var t = store.tiles[id];
+      if(!t){
+        t = {
+          data: new Float32Array(splat.width * splat.height),
+          width: splat.width, height: splat.height,
+          x: splat.x, y: splat.y, lod: splat.lod,
+          texture: { needsUpdate: false }
+        };
+        store.tiles[id] = t;
+      }
+      var data = t.data;
+      for(var i = 0; i < data.length; i++) data[i] = level;
+    });
+  }
+
   //Replay one layer's coverage strokes into a fresh per-tile coverage store, through
   //the real BrushEngine (so hardness/squareness/imported tips match what was painted).
+  //The Paint tool each stroke was drawn with (op.toolId) picks the kernel:
+  //  bucket → flood-fill to 1 (no dabs);  eraser → COVER erase;  brush → COVER deposit;
+  //  blur/smudge → the shared height `smooth` kernel (it's field-agnostic — neighbours
+  //  come from the BrushEngine snapshot, so it averages coverage just as well as height).
+  //Unknown/legacy toolIds (e.g. a sculpt tool recorded before texture painting moved
+  //onto the Paint tools) fall back to COVER deposit, preserving existing coverage.
   //Returns store.tiles: map tileId → { data:Float32, ... }.
   function _replayCoverage(director, layer, ctx){
     var store = { tiles: {} };
     var ops = layer.ops || [];
+    var smooth = ALand.runtime.tools.registry.get('smooth');
     for(var i = 0; i < ops.length; i++){
       var op = ops[i].op;
       if(!op || op.kind !== 'stroke') continue;
+      var toolId = op.toolId;
+      if(toolId === 'bucket'){ _primeCoverage(director, store, 1); continue; }
       var p = op.payload || {};
+      var blur = (toolId === 'blur' || toolId === 'smudge') && smooth;
+      var kernel = blur ? smooth : COVER;
+      //Eraser erases (sign -1); Shift (payload.invert) flips it back to deposit. Brush
+      //deposits; Shift flips it to erase. Blur ignores sign.
+      var invert = (toolId === 'eraser') ? !p.invert : !!p.invert;
       var dabs = p.dabs || [];
       var tip = (ctx && ctx.resolveTip) ? ctx.resolveTip(p.tipId) : null;
       for(var d = 0; d < dabs.length; d++){
         director.paintStroke({
-          tool: COVER,
+          tool: kernel,
           field: new ALand.runtime.tools.CoverageField(director, store),
           worldX: dabs[d].worldX, worldZ: dabs[d].worldZ,
           radius: p.radius,
           strength: (p.strength != null ? p.strength : 1),
-          invert: !!p.invert,
-          params: {},
+          invert: invert,
+          params: blur ? { passes: 4 } : {},
           hardness: p.hardness || 0,
           squareness: p.squareness || 0,
           tip: tip || null,

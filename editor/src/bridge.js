@@ -176,6 +176,21 @@ window.ALandEditor = window.ALandEditor || {};
     return !!(window.ALand && ALand.runtime.tools.registry.get(B.ui.toolId));
   }
 
+  //The Paint-mode tools that author texture-layer COVERAGE. They have no registered
+  //height kernel (coverage is folded from the op log by TextureCompositor, which picks
+  //its kernel from op.toolId), so _isBrushTool can't see them — this set does.
+  var COVERAGE_TOOLS = { brush: 1, eraser: 1, bucket: 1, smudge: 1, blur: 1 };
+
+  //Should a left-drag author the active layer right now? For a TEXTURE layer, only a
+  //Paint-mode coverage tool counts — so a stray Sculpt drag on a texture layer does
+  //nothing (no accidental height edit, no coverage). For terrain/objects it's the
+  //usual registered-kernel test.
+  function _strokeActive(){
+    if(B._isTextureStroke && B._isTextureStroke())
+      return B.ui.mode === 'paint' && !!COVERAGE_TOOLS[B.ui.toolId];
+    return _isBrushTool();
+  }
+
   //Pick the field for the current mode. geom → height; paint → splat channel.
   function _fieldForStroke(){
     if(B.ui.mode === 'paint'){
@@ -412,7 +427,7 @@ window.ALandEditor = window.ALandEditor || {};
       }
     }
     B._cursorFill.geometry.attributes.position.needsUpdate = true;
-    B._cursorFill.visible = _isBrushTool();
+    B._cursorFill.visible = _strokeActive();
   }
   function _updateCursor(worldX, worldZ){
     _ensureCursor(); if(!B._cursor) return;
@@ -432,7 +447,7 @@ window.ALandEditor = window.ALandEditor || {};
       arr[i*3] = x; arr[i*3+1] = B.director.getHeightAt(x, z) + 0.5; arr[i*3+2] = z;
     }
     B._cursor.geometry.attributes.position.needsUpdate = true;
-    B._cursor.visible = _isBrushTool();
+    B._cursor.visible = _strokeActive();
     _updateCursorFill(worldX, worldZ, r);
   }
   function _hideCursor(){ if(B._cursor) B._cursor.visible = false; if(B._cursorFill) B._cursorFill.visible = false; }
@@ -562,7 +577,7 @@ window.ALandEditor = window.ALandEditor || {};
         try{ canvas().setPointerCapture(e.pointerId); }catch(_){}
         return;
       }
-      if(e.button !== 0 || !B.director || !_isBrushTool()) return;
+      if(e.button !== 0 || !B.director || !_strokeActive()) return;
       //Shift- (or Alt-) click with the Clone tool sets the source point (no paint).
       //Shift is the default because Linux window managers grab Alt+drag to move the
       //window, so an Alt-click never reaches the canvas. Clone ignores the invert
@@ -593,7 +608,7 @@ window.ALandEditor = window.ALandEditor || {};
         if(h) _updateCursor(h.worldX, h.worldZ); else _hideCursor();
         _updateCloneMarker();   //keep the source ring hugging terrain as tiles load
       }
-      if(session && _isBrushTool()) dab(e);
+      if(session && _strokeActive()) dab(e);
     }, {capture: true});
 
     stageEl.addEventListener('pointerleave', _hideCursor);

@@ -476,8 +476,16 @@ void main() {
   vec4 weights2 = texture(u_splatmap2, tileUV(localUV, u_heightmapTexelSize));
   vec4 parentWeights2 = texture(u_parentSplatmap2, tileUV(splatParentUV, u_heightmapTexelSize));
   weights2 = mix(weights2, parentWeights2, v_morphT);
-  float wsum = weights.r + weights.g + weights.b + weights.a
-             + weights2.r + weights2.g + weights2.b + weights2.a;
+  // Only channels with an assigned material (layer index >= 0) count toward the
+  // normalization — a channel that carries weight but maps to no material can't be
+  // painted below, so including its weight here would scale the valid layers toward
+  // black (and a fully-unassigned texel would fall through to u_fallbackColor). The
+  // authoring side already avoids handing weight to unassigned channels; this keeps the
+  // shader robust to any stale/baked splat that still does.
+  float wsum = (u_layerR  >= 0 ? weights.r  : 0.0) + (u_layerG  >= 0 ? weights.g  : 0.0)
+             + (u_layerB  >= 0 ? weights.b  : 0.0) + (u_layerA  >= 0 ? weights.a  : 0.0)
+             + (u_layerR2 >= 0 ? weights2.r : 0.0) + (u_layerG2 >= 0 ? weights2.g : 0.0)
+             + (u_layerB2 >= 0 ? weights2.b : 0.0) + (u_layerA2 >= 0 ? weights2.a : 0.0);
   if (wsum > 0.001) { weights /= wsum; weights2 /= wsum; }
 
   // Macro normal from blended heightmaps, then triplanar weights derived

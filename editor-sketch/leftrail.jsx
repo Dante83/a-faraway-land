@@ -71,7 +71,7 @@ const TOOL_OPTS = {
   stamp:   { title: "Clone",   sub: "GEOM·08", fields: ["size","strength"], note: "Shift-click terrain to set a clone source (blue crosshair), then drag to copy it. Switching tools clears the source." },
 
   brush:   { title: "Brush",   sub: "PAINT·01", fields: ["size","strength","flow","brush"] },
-  bucket:  { title: "Paint Bucket", sub: "PAINT·02", fields: ["tolerance","contig"], note: "Fills the active texture layer's coverage, gated by its mask." },
+  bucket:  { title: "Paint Bucket", sub: "PAINT·02", fields: [], note: "Click to fill the active layer everywhere (its mask still applies if set)." },
   eraser:  { title: "Eraser",  sub: "PAINT·03", fields: ["size","strength","flow","brush"] },
   smudge:  { title: "Blur",    sub: "PAINT·04", fields: ["size","strength","brush"] },
 

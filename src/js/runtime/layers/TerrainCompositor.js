@@ -74,6 +74,14 @@ ALand.runtime.layers = ALand.runtime.layers || {};
 
       var lc = director._layerCache || (director._layerCache = {});
 
+      //Debug profiling (director._texProfile, from the editor's B._debug): split resolve vs
+      //fold and record per-layer path (hit/ckpt/append/FULL + op count), so the console
+      //pinpoints a streaming-invalidation FULL replay (the large-brush 3s spike). _layerResult
+      //writes its path into _compProf.paths.
+      var PROF = (director._texProfile && typeof performance !== 'undefined' && performance.now) ? performance : null;
+      var _t0 = PROF ? PROF.now() : 0;
+      director._compProf = PROF ? { paths: [] } : null;
+
       //1. Resolve every layer's absolute-height result (cached or replayed) and collect the
       //   union of touched tiles. Empty-op layers contribute nothing.
       var results = [], touched = {};
@@ -84,6 +92,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
         results.push(res);
         for(var ct in res.cov){ if(res.cov.hasOwnProperty(ct)) touched[ct] = true; }
       }
+      var _tResolve = PROF ? PROF.now() : 0;
 
       //2. base = pristine snapshot per touched tile (immutable, held by ref); acc = clone.
       var base = {}, acc = {}, compBase = director._compBase || {};
@@ -163,6 +172,13 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       for(var ck in lc){ if(lc.hasOwnProperty(ck) && !live[ck]) delete lc[ck]; }
       var ckpt = director._layerCkpt;
       if(ckpt){ for(var ckk in ckpt){ if(ckpt.hasOwnProperty(ckk) && !live[ckk]) delete ckpt[ckk]; } }
+
+      if(PROF){
+        var _tEnd = PROF.now();
+        console.info('[a-land terrain] resolve ' + (_tResolve - _t0).toFixed(1) + ' | fold ' +
+          (_tEnd - _tResolve).toFixed(1) + 'ms; layers=[' + director._compProf.paths.join(', ') + ']');
+        director._compProf = null;
+      }
     }
   };
 
@@ -274,21 +290,29 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   //    tile, cold) → reset to base + replay the whole log.
   function _layerResult(self, director, layer, ctx, tileSize){
     var lc = director._layerCache, sig = _layerSig(layer), ops = layer.ops || [];
+    var prof = director._compProf;
     var entry = lc[layer.layerId];
-    if(_cacheValid(director, entry, sig, tileSize)) return entry;
+    if(_cacheValid(director, entry, sig, tileSize)){ if(prof) prof.paths.push('hit'); return entry; }
 
     //Undo (or redo back to an already-seen state) rewinds the signature — not an append, so it
     //would full-replay. If we have a checkpoint for this exact sig, restore it: the fold reads
     //entry.tiles/entry.cov (never the live tiles), so making it current is enough — no replay,
     //no tile writes.
     var ck = _findCkpt(director, layer.layerId, sig, tileSize);
-    if(ck){ lc[layer.layerId] = ck; return ck; }
+    if(ck){ lc[layer.layerId] = ck; if(prof) prof.paths.push('ckpt'); return ck; }
 
     //Pure tail-append? new sig has the old as a delimiter-terminated prefix (the trailing '.'
     //after each action# makes "1." not a prefix of "12."), and the cache still covers terrain.
     var append = !!entry && entry.sig && sig.length > entry.sig.length
               && sig.lastIndexOf(entry.sig, 0) === 0
               && _spatiallyCovered(director, entry, tileSize);
+    if(prof){
+      //Classify WHY we're replaying: a same-sig miss == streaming invalidation (a new tile
+      //entered the footprint) — the expensive full-replay-on-pan/edit we're hunting.
+      var nOps = append ? (ops.length - (entry.opCount || 0)) : ops.length;
+      var kind = append ? 'append' : (entry && entry.sig === sig ? 'FULL(stream)' : 'FULL');
+      prof.paths.push(kind + ':' + nOps + 'ops');
+    }
 
     self.resetHeightToBase(director);                  //live tiles = base
     director._coverageAccum = {};

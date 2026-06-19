@@ -48,11 +48,34 @@
     //so they always recompute. Terrain keeps its fast path: a plain single add layer is
     //already correct (the live tiles were painted linearly) — only blends/multi-layer fold.
     var layer = B.layers._stack.find(layerId);
-    if(layer && B.layers._stack.chunkOf(layer) === 'texture'){ _scheduleTextureRecompute(); }
+    if(layer && B.layers._stack.chunkOf(layer) === 'texture'){
+      //Promote the live-preview coverage (pre-stroke + this stroke's dabs, already painted)
+      //into the layer cache so the recompute below is a CACHE HIT — no re-replay of the
+      //stroke (the residual post-paint lag, worst on a freshly-painted layer that would
+      //otherwise full-replay its whole log). _activeTexPlanEntry runs AFTER recordStroke, so
+      //its ops include the committed op → the promoted sig matches what _layerCoverage wants.
+      var TC = ALand.runtime.layers.TextureCompositor;
+      var pv = B._texPreview;
+      if(pv && pv.layerId === layerId && TC.promoteLayerCoverage){
+        var pentry = _activeTexPlanEntry(layerId);
+        if(pentry) TC.promoteLayerCoverage(B.director, pentry, _texReplayCtx(), pv.store.tiles);
+      }
+      B._texPreview = null;   //consume — the next drag re-seeds from the now-updated cache
+      //Only the just-painted stroke's footprint changed — author just those tiles. Re-folding
+      //every loaded tile here was the sudden lag right after a big-brush stroke. Bucket → full.
+      var fids = _opFootprintTiles(op);
+      if(fids && fids.length) _scheduleTextureTiles(fids); else _scheduleTextureRecompute();
+    }
     else {
       if(B._needsFold && B._needsFold()) B._scheduleRecompute();
-      //Terrain height just changed → re-fold textures so height/slope masks track it.
-      if(_textureDependsOnHeight()) _scheduleTextureRecompute();
+      //Terrain height just changed → re-fold textures so height/slope masks track it, but
+      //ONLY over the sculpt stroke's footprint (height — and therefore the masks — changed
+      //only there). Re-folding every loaded tile's masks here was the multi-hundred-ms hitch
+      //on a sculpt stroke (mask recompute is the dominant cost; see profiling).
+      if(_textureDependsOnHeight()){
+        var tfids = _opFootprintTiles(op);
+        if(tfids && tfids.length) _scheduleTextureTiles(tfids); else _scheduleTextureRecompute();
+      }
     }
   };
 
@@ -110,25 +133,32 @@
     return plan;
   }
 
-  //True when the live (linear, incremental) terrain differs from the folded result —
-  //i.e. more than one visible terrain layer has strokes, or a layer uses a blend mode
-  //other than plain add. The single-add-layer case needs no recompute (fast path).
+  //True when the live (linear, incremental) terrain differs from the folded result, so a
+  //paint stroke must trigger a re-fold. Plain-ADD layers compose LINEARLY — the live tiles
+  //you painted incrementally already EQUAL the fold (base + ΣdeltaA + ΣdeltaB), so re-folding
+  //(replaying every layer's whole stroke history through the BrushEngine) is pure wasted work
+  //and was the multi-second hitch with 2+ layers. Only a genuine non-linearity — a non-add
+  //blend, opacity<1, or an active mask — makes live diverge from the fold and needs one.
+  //(Non-paint changes — visibility/opacity/blend/mask/delete/undo — recompute via onRecompose,
+  //not here. Cross-layer smooth/flatten on add layers stays as the live composite result,
+  //consistent with the deferred fork: keep what the user painted; don't snap to isolated replay.)
   function _needsFold(){
-    var plan = _buildFoldPlan(), withOps = 0, nonAdditive = false;
+    var plan = _buildFoldPlan(), nonAdditive = false;
     for(var i = 0; i < plan.length; i++){
-      if(plan[i].ops.length) withOps++;
       if(plan[i].blend !== 'add') nonAdditive = true;
       if(plan[i].opacity < 0.999) nonAdditive = true;
       if(L.maskActive(plan[i].mask)) nonAdditive = true;
     }
-    return withOps > 1 || nonAdditive;
+    return nonAdditive;
   }
 
   var _pending = false;
   function _runRecompute(){
     _pending = false;
     if(!B.director || !B.director._ready) return;
+    var _t0 = (B._debug && window.performance) ? performance.now() : 0;
     ALand.runtime.layers.TerrainCompositor.recompute(B.director, _buildFoldPlan(), _replayCtx());
+    if(_t0) console.info('[a-land terrain] recompute ' + (performance.now() - _t0).toFixed(1) + 'ms');
     if(B.onChange) B.onChange();
   }
   //Coalesce bursts (e.g. an opacity-slider drag) into one recompute per frame.
@@ -195,7 +225,12 @@
     //dirty set MUST stay numeric — a plain-object/Object.keys round-trip would stringify
     //the ids and match nothing.
     var opts = full ? null : { tileIds: dirty ? Array.from(dirty) : [] };
+    var _t0 = (B._debug && window.performance) ? performance.now() : 0;
     ALand.runtime.layers.TextureCompositor.recompute(B.director, _buildTextureFoldPlan(), _texReplayCtx(), opts);
+    if(_t0){
+      console.info('[a-land tex] recompute ' + (full ? 'FULL' : ('scoped ' + (opts.tileIds ? opts.tileIds.length : 0) + ' tiles')) +
+        ' in ' + (performance.now() - _t0).toFixed(1) + 'ms');
+    }
     if(B.onChange) B.onChange();
   }
   function _arm(){
@@ -214,17 +249,134 @@
   }
   B._scheduleTextureRecompute = _scheduleTextureRecompute;
 
+  //Live auto-texture WHILE sculpting: each height dab changes the height-dependent texture
+  //masks (rock-on-slopes, dirt-in-valleys), so re-fold the dab's footprint tiles. The GPU
+  //mask samples the live-updated height texture, so the material mix tracks the surface as you
+  //sculpt — not just on release. Cheap because it reuses the footprint-scoped GPU fold (mask
+  //is free on the GPU) and only fires when a visible texture layer actually depends on height.
+  //Coalesced per-frame via _scheduleTextureTiles; the release recompute is the authoritative
+  //fold. Needs the GPU compositor (mask on CPU would make this a per-frame stall).
+  B._onSculptDab = function(hit, opts){
+    var d = B.director;
+    if(!d || !d._splatGPU || !_textureDependsOnHeight()) return;
+    var ids = _texTilesForDab(hit.worldX, hit.worldZ, opts.radius);
+    if(ids && ids.length) _scheduleTextureTiles(ids);
+  };
+
+  //--- live texture-paint preview (Tier-3) -----------------------------------
+  //Texture coverage only shows once it's folded into the splat, so a stroke used to be
+  //invisible until release. With the GPU compositor we fold the in-flight dabs live: each
+  //dab is painted into a TRANSIENT coverage store (cloned from the active layer's current
+  //coverage, kept OUTSIDE the op log) and the touched splat tiles are re-folded with that
+  //store overriding the active layer. The store/session is re-seeded per drag (keyed on the
+  //bridge's session object); the authoritative recompute on release (_fileStroke) folds the
+  //now-committed op and supersedes the preview. The real per-layer cache is never touched
+  //mid-stroke, so the release tail-append stays clean (no double-paint).
+  function _activeTexPlanEntry(layerId){
+    var plan = _buildTextureFoldPlan();
+    for(var i = 0; i < plan.length; i++) if(plan[i].layerId === layerId) return plan[i];
+    return null;
+  }
+  //Loaded splat tile ids whose world rect intersects a dab's AABB (centre ± radius), so the
+  //live fold is scoped to just the tiles the dab can touch (mirrors TextureCompositor's
+  //footprint test). Ids stay numeric to match the cache Map keys.
+  function _texTilesForAABB(minX, maxX, minZ, maxZ){
+    var d = B.director, ids = [];
+    if(!d || !d.splatCache || !d.splatCache.map) return ids;
+    var tileSize = d.heightSource ? d.heightSource.tileSize : 256;
+    d.splatCache.map.forEach(function(e, id){
+      var t = e.tile; if(!t) return;
+      var lws = tileSize * Math.pow(2, t.lod);
+      var x0 = t.x * lws, x1 = x0 + lws, z0 = t.y * lws, z1 = z0 + lws;
+      if(x1 < minX || x0 > maxX || z1 < minZ || z0 > maxZ) return;
+      ids.push(id);
+    });
+    return ids;
+  }
+  function _texTilesForDab(worldX, worldZ, radius){
+    return _texTilesForAABB(worldX - radius, worldX + radius, worldZ - radius, worldZ + radius);
+  }
+  //Loaded splat tile ids a committed/undone/deleted stroke can have changed = union of its
+  //dab AABBs (centre ± radius). Lets commit + undo author just the footprint instead of
+  //re-folding every loaded tile (the post-paint / Ctrl-Z lag on large brushes). Bucket
+  //floods every loaded tile → null, so the caller falls back to a full recompute.
+  function _opFootprintTiles(op){
+    if(!op || op.toolId === 'bucket') return null;
+    var p = op.payload || {}, dabs = p.dabs || [], r = p.radius || 0;
+    var minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity, any = false;
+    for(var i = 0; i < dabs.length; i++){
+      var x = dabs[i].worldX, z = dabs[i].worldZ;
+      if(x == null || z == null) continue;
+      any = true;
+      if(x - r < minX) minX = x - r;
+      if(x + r > maxX) maxX = x + r;
+      if(z - r < minZ) minZ = z - r;
+      if(z + r > maxZ) maxZ = z + r;
+    }
+    return any ? _texTilesForAABB(minX, maxX, minZ, maxZ) : null;
+  }
+  B._previewTextureDab = function(hit, opts, session){
+    var d = B.director;
+    if(!d || !d._ready || !d._splatGPU) return;   //no GPU compositor → no live preview (release still folds)
+    var TC = ALand.runtime.layers.TextureCompositor;
+    if(!TC || !TC.cloneLayerCoverage) return;
+    var layerId = _targetLayerId();
+    if(layerId == null) return;
+    //(Re)seed the transient store at the start of each drag, or if the target layer changed.
+    //Capture the brush params from the FIRST dab and reuse them for every dab of the stroke,
+    //so the preview is pixel-identical to the committed op's replay (which records one param
+    //set + per-dab positions) — which is what lets _fileStroke PROMOTE this store on commit.
+    var pv = B._texPreview;
+    if(!pv || pv.session !== session || pv.layerId !== layerId){
+      var entry = _activeTexPlanEntry(layerId);
+      var _cs = (B._debug && window.performance) ? performance.now() : 0;   //seed clone can be the start-of-stroke hitch
+      var seeded = entry ? TC.cloneLayerCoverage(d, entry, _texReplayCtx()) : { tiles: {} };
+      if(_cs){ try{ performance.measure('tex:seedClone', { start: _cs, end: performance.now() }); }catch(e){}
+        console.info('[a-land tex] preview seed clone ' + (performance.now() - _cs).toFixed(1) + 'ms'); }
+      pv = B._texPreview = {
+        session: session, layerId: layerId,
+        store: seeded,
+        meta: { toolId: B.ui.toolId, radius: opts.radius, strength: opts.strength,
+                invert: !!opts.invert, hardness: opts.hardness, squareness: opts.squareness,
+                tip: opts.tip || null }
+      };
+    }
+    var m = pv.meta;
+    TC.paintPreviewDab(d, pv.store, {
+      toolId: m.toolId, worldX: hit.worldX, worldZ: hit.worldZ,
+      radius: m.radius, strength: m.strength, invert: m.invert,
+      hardness: m.hardness, squareness: m.squareness,
+      tip: m.tip, tipRotation: opts.tipRotation || 0
+    });
+    var ids = (B.ui.toolId === 'bucket') ? null : _texTilesForDab(hit.worldX, hit.worldZ, opts.radius);
+    TC.recompute(d, _buildTextureFoldPlan(), _texReplayCtx(),
+      { tileIds: ids, previewLayerId: layerId, previewCoverage: pv.store.tiles });
+    if(B.onChange) B.onChange();
+  };
+
   //Recompute the chunk a change belongs to. Structural changes (move/delete with no
   //layer) touch both; texture recompute is idempotent so running it spuriously is safe.
-  function _recomputeFor(layer){
+  function _recomputeFor(layer, op){
     var chunk = layer ? B.layers._stack.chunkOf(layer) : null;
-    if(chunk === 'texture'){ _scheduleTextureRecompute(); }
+    if(chunk === 'texture'){
+      //Undo/redo/delete of one stroke → author just that op's footprint (the Ctrl-Z lag on
+      //large brushes). Structural changes (no op: visibility/opacity/mask/reorder) re-fold all.
+      var ids = op ? _opFootprintTiles(op) : null;
+      if(ids && ids.length) _scheduleTextureTiles(ids); else _scheduleTextureRecompute();
+    }
     //Terrain first (it rewrites the height tiles), then textures so masks read the
-    //updated surface — but only when a texture layer actually depends on height.
-    else if(chunk === 'terrain'){ _scheduleRecompute(); if(_textureDependsOnHeight()) _scheduleTextureRecompute(); }
+    //updated surface — but only when a texture layer actually depends on height, and only
+    //over the (undone/redone) sculpt op's footprint, not every loaded tile.
+    else if(chunk === 'terrain'){
+      _scheduleRecompute();
+      if(_textureDependsOnHeight()){
+        var tids = op ? _opFootprintTiles(op) : null;
+        if(tids && tids.length) _scheduleTextureTiles(tids); else _scheduleTextureRecompute();
+      }
+    }
     else { _scheduleRecompute(); _scheduleTextureRecompute(); }
   }
-  B.layers.onRecompose = function(layer){ _recomputeFor(layer || null); };
+  B.layers.onRecompose = function(layer, op){ _recomputeFor(layer || null, op || null); };
   B.layers.onDeleteOp  = function(){ _scheduleRecompute(); _scheduleTextureRecompute(); };
 
   //--- base capture + load-then-replay once the director is ready ------------
@@ -234,6 +386,7 @@
   //on first touch (director._onTilePreEdit) so later recomputes restore-to-base exactly.
   B.onDirectorReady = function(){
     var d = B.director;
+    d._texProfile = !!B._debug;   //texture recompute phase breakdown in the console + flame chart
     d._compBase = d._compBase || {};
     d._onTilePreEdit = function(id, lod, tile){
       if(d._compBase[id] === undefined && tile && tile.data) d._compBase[id] = tile.data.slice();

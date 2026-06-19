@@ -54,6 +54,19 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       var lib = director.materialLibrary;
       if(!lib || !lib.ready) return;            //materials not loaded yet — retried on next trigger
 
+      //Spin up the Tier-3 GPU fold path once a renderer exists (editor only — the runtime
+      //never recomputes). Absent/failed → director._splatGPU stays null → CPU fold below.
+      if(director._ensureSplatGPU) director._ensureSplatGPU();
+
+      //Debug profiling (director._texProfile, wired from the editor's B._debug): break the
+      //recompute into resolve / author / bind phases, emit a console line AND User-Timing
+      //'tex:*' measures so a DevTools flame-chart screenshot labels its own Timings lane.
+      //_authorTile adds per-phase mask/fold ms + tile count into _prof.
+      var PROF = (director._texProfile && !(opts && opts.previewLayerId != null) &&
+                 typeof performance !== 'undefined' && performance.now) ? performance : null;
+      var _prof = PROF ? { t0: PROF.now(), mask: 0, fold: 0, tiles: 0 } : null;
+      director._texProf = _prof;
+
       var tileSize = director.heightSource ? director.heightSource.tileSize : 256;
 
       //Only layers whose material resolves to a real library index can be rendered. A
@@ -73,11 +86,21 @@ ALand.runtime.layers = ALand.runtime.layers || {};
 
       //1. Resolve each layer's painted coverage (cached or replayed — see _layerCoverage).
       //   Base + procedural-fill layers carry no painted buffer (their coverage is
-      //   synthesized in the fold), so skip the replay.
+      //   synthesized in the fold), so skip the replay. LIVE PREVIEW: while a texture stroke
+      //   is in flight, opts.previewLayerId's coverage is supplied directly (cached coverage
+      //   + the in-flight dabs, painted into a transient store outside the op log) so the
+      //   active layer's REAL cache stays untouched until the stroke commits — the authoritative
+      //   recompute on release then tail-appends the committed op cleanly (no double-paint).
+      var previewLayerId = (opts && opts.previewLayerId != null) ? opts.previewLayerId : null;
+      var previewCoverage = (opts && opts.previewCoverage) || null;
       var layerCov = [];
       for(var k = 0; k < nLayers; k++){
-        layerCov.push((effPlan[k].isBase || effPlan[k].fill) ? null : _layerCoverage(director, effPlan[k], ctx, tileSize));
+        if(effPlan[k].isBase || effPlan[k].fill){ layerCov.push(null); }
+        else if(previewLayerId != null && effPlan[k].layerId === previewLayerId){ layerCov.push(previewCoverage || {}); }
+        else { layerCov.push(_layerCoverage(director, effPlan[k], ctx, tileSize)); }
       }
+
+      var _tResolve = PROF ? PROF.now() : 0;
 
       //2. Author the target splat tiles from the folded coverage. Scoped to opts.tileIds
       //   when given (only loaded ones), else every loaded tile.
@@ -92,11 +115,26 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       for(var t = 0; t < ids.length; t++){
         _authorTile(director, ids[t], effPlan, layerCov, nLayers, tileSize, vScale);
       }
+      var _tAuthor = PROF ? PROF.now() : 0;
 
       //3. Push channel→material maps so the shader indexes the right PBR layer, and
       //   re-bind the (possibly newly-swapped) splat textures onto every live patch.
       _applyChannelMaps(director, effPlan, nLayers, lib);
       if(director.refreshSplatBindings) director.refreshSplatBindings();
+
+      if(PROF){
+        var _tEnd = PROF.now();
+        director._texProf = null;
+        try {
+          PROF.measure('tex:resolve', { start: _prof.t0, end: _tResolve });
+          PROF.measure('tex:author',  { start: _tResolve, end: _tAuthor });
+          PROF.measure('tex:bind',    { start: _tAuthor, end: _tEnd });
+        } catch(e){}
+        console.info('[a-land tex] resolve ' + (_tResolve - _prof.t0).toFixed(1) +
+          ' | author ' + (_tAuthor - _tResolve).toFixed(1) + ' (mask ' + _prof.mask.toFixed(1) +
+          ' + fold ' + _prof.fold.toFixed(1) + ' over ' + _prof.tiles + ' tiles) | bind ' +
+          (_tEnd - _tAuthor).toFixed(1) + ' ms');
+      }
 
       //4. Drop cache/checkpoint entries for layers no longer folded (deleted/hidden/
       //   material-cleared). Pruned against the FULL plan so a still-present layer that's
@@ -150,6 +188,39 @@ ALand.runtime.layers = ALand.runtime.layers || {};
         splat2[o + 3] = (weights[7] * inv * 255 + 0.5) | 0;
       }
       return { splat: splat, splat2: splat2 };
+    },
+
+    //--- live paint preview (Tier-3) -------------------------------------------
+    //Seed a transient coverage store for an in-flight stroke: a deep clone of the layer's
+    //CURRENT resolved coverage, so the preview shows existing coverage + new dabs without
+    //touching the real per-layer cache. `layer` = a fold-plan entry ({ layerId, ops }).
+    cloneLayerCoverage: function(director, layer, ctx){
+      var tileSize = director.heightSource ? director.heightSource.tileSize : 256;
+      return { tiles: _cloneTiles(_layerCoverage(director, layer, ctx, tileSize)) };
+    },
+
+    //Paint one in-flight dab into a preview store (see _paintOneDab). The bridge then calls
+    //recompute({ tileIds, previewLayerId, previewCoverage: store.tiles }) to fold it live.
+    paintPreviewDab: function(director, store, spec){ _paintOneDab(director, store, spec); },
+
+    //Install an already-resolved coverage `tiles` map as the layer's cache entry for its
+    //CURRENT op log — the commit shortcut. The live preview already painted (pre-stroke
+    //coverage + this stroke's dabs) into its store, which is byte-identical to replaying the
+    //just-committed op over the cache IF the preview used the committed brush params (the
+    //bridge ensures this by capturing first-dab params). Promoting it means the post-commit
+    //recompute is a CACHE HIT → zero replay (kills the "lag after painting on a new layer":
+    //a fresh layer otherwise full-replays its whole log on commit). `layer` = a fold-plan
+    //entry whose `ops` already include the committed stroke.
+    promoteLayerCoverage: function(director, layer, ctx, tiles){
+      if(!tiles) return;
+      var lc = director._texLayerCache || (director._texLayerCache = {});
+      var entry = {
+        sig: _texSig(layer), tiles: tiles, opCount: (layer.ops || []).length,
+        foot: _texFootprint(layer), hasBucket: _texHasBucket(layer),
+        loadedAtReplay: _loadedSplatSet(director)
+      };
+      lc[layer.layerId] = entry;
+      _pushTexCkpt(director, layer.layerId, entry);
     }
   };
 
@@ -188,37 +259,51 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   function _replayCoverage(director, layer, ctx, store, startOp){
     store = store || { tiles: {} };
     var ops = layer.ops || [];
-    var smooth = ALand.runtime.tools.registry.get('smooth');
     for(var i = (startOp || 0); i < ops.length; i++){
       var op = ops[i].op;
       if(!op || op.kind !== 'stroke') continue;
       var toolId = op.toolId;
       if(toolId === 'bucket'){ _primeCoverage(director, store, 1); continue; }
       var p = op.payload || {};
-      var blur = (toolId === 'blur' || toolId === 'smudge') && smooth;
-      var kernel = blur ? smooth : COVER;
-      //Eraser erases (sign -1); Shift (payload.invert) flips it back to deposit. Brush
-      //deposits; Shift flips it to erase. Blur ignores sign.
-      var invert = (toolId === 'eraser') ? !p.invert : !!p.invert;
       var dabs = p.dabs || [];
       var tip = (ctx && ctx.resolveTip) ? ctx.resolveTip(p.tipId) : null;
       for(var d = 0; d < dabs.length; d++){
-        director.paintStroke({
-          tool: kernel,
-          field: new ALand.runtime.tools.CoverageField(director, store),
-          worldX: dabs[d].worldX, worldZ: dabs[d].worldZ,
-          radius: p.radius,
-          strength: (p.strength != null ? p.strength : 1),
-          invert: invert,
-          params: blur ? { passes: 4 } : {},
-          hardness: p.hardness || 0,
-          squareness: p.squareness || 0,
-          tip: tip || null,
-          tipRotation: dabs[d].rotation || 0
+        _paintOneDab(director, store, {
+          toolId: toolId, worldX: dabs[d].worldX, worldZ: dabs[d].worldZ,
+          radius: p.radius, strength: p.strength, invert: p.invert,
+          hardness: p.hardness, squareness: p.squareness,
+          tip: tip, tipRotation: dabs[d].rotation
         });
       }
     }
     return store.tiles;
+  }
+
+  //Paint ONE coverage dab into `store` — the unit op-log replay AND the live paint preview
+  //share, so the preview is pixel-identical to what the committed stroke will replay to.
+  //`spec` = { toolId, worldX, worldZ, radius, strength, invert (raw Shift state), hardness,
+  //squareness, tip, tipRotation }. Bucket floods the whole stack (no dab geometry);
+  //blur/smudge use the shared `smooth` kernel; brush/eraser use COVER (eraser flips sign,
+  //Shift flips it back). Defaults match the prior inline replay exactly.
+  function _paintOneDab(director, store, spec){
+    if(spec.toolId === 'bucket'){ _primeCoverage(director, store, 1); return; }
+    var smooth = ALand.runtime.tools.registry.get('smooth');
+    var blur = (spec.toolId === 'blur' || spec.toolId === 'smudge') && smooth;
+    var kernel = blur ? smooth : COVER;
+    var invert = (spec.toolId === 'eraser') ? !spec.invert : !!spec.invert;
+    director.paintStroke({
+      tool: kernel,
+      field: new ALand.runtime.tools.CoverageField(director, store),
+      worldX: spec.worldX, worldZ: spec.worldZ,
+      radius: spec.radius,
+      strength: (spec.strength != null ? spec.strength : 1),
+      invert: invert,
+      params: blur ? { passes: 4 } : {},
+      hardness: spec.hardness || 0,
+      squareness: spec.squareness || 0,
+      tip: spec.tip || null,
+      tipRotation: spec.tipRotation || 0
+    });
   }
 
   //--- per-layer coverage cache (Tier-1 perf; mirrors TerrainCompositor) ---------
@@ -392,27 +477,69 @@ ALand.runtime.layers = ALand.runtime.layers || {};
         if(!plan[g].isBase && L.maskActive(L.normalizeMask(plan[g].mask))) return;
       }
     }
+    var spacing = tileSize * Math.pow(2, splat.lod) / (w > 1 ? (w - 1) : 1);
+    var _prof = director._texProf;
+
+    //Tier-3 GPU fold: masks are computed IN the fold shader from the height texture (a port
+    //of LayerMask.compute), so the CPU passes only the mask SPECS — no per-tile
+    //LayerMask.compute, no mask upload (that CPU mask compute was the dominant sculpt-recompute
+    //cost). The CPU path below stays the headless fallback (computes masks the old way), so
+    //the foldTile unit tests still exercise the reference implementation.
+    if(director._splatGPU){
+      var _pm = _prof ? performance.now() : 0;
+      var gpuLayers = [];
+      for(var k = 0; k < nLayers; k++){
+        var cov = layerCov[k];
+        var mspec = L.normalizeMask(plan[k].mask);
+        gpuLayers.push({
+          mode: plan[k].isBase ? 'base' : (plan[k].fill ? 'fill' : 'paint'),
+          coverage: cov === null ? null : (cov[id] ? cov[id].data : null),
+          opacity: (plan[k].opacity != null ? plan[k].opacity : 1),
+          maskSpec: L.maskActive(mspec) ? mspec : null
+        });
+      }
+      var geom = { heightTex: (heightTile && heightTile.texture) ? heightTile.texture : null, spacing: spacing, vScale: vScale };
+      var _okGpu = false;
+      //Defensive: this GPU path's runtime execution is hard to verify headless, so a throw
+      //(bad uniform/state) disables GPU and falls through to the CPU fold rather than aborting
+      //the whole recompute (which would blank ALL texturing).
+      try { _okGpu = director._splatGPU.foldTile(splat, splat2, gpuLayers, n, geom); }
+      catch(e){ console.warn('[a-land] GPU splat fold failed → CPU fallback:', e); director._splatGPU = null; director._splatGPUFailed = true; }
+      if(_okGpu){
+        //recompute() calls refreshSplatBindings once after the tile loop, which rebinds
+        //the (possibly first-time) render-target texture onto every live patch.
+        if(_prof){ _prof.fold += performance.now() - _pm; _prof.tiles++; }
+        if(splat.lod === 0){
+          (director._modifiedSplatTiles || (director._modifiedSplatTiles = new Set())).add(id);
+          if(splat2) (director._modifiedSplat2Tiles || (director._modifiedSplat2Tiles = new Set())).add(id);
+        }
+        return;
+      }
+    }
+
+    //CPU fallback (headless / no renderer): compute masks on the CPU, then fold.
+    var _pm2 = _prof ? performance.now() : 0;
     var layers = [];
-    for(var k = 0; k < nLayers; k++){
-      var cov = layerCov[k];
+    for(var k2 = 0; k2 < nLayers; k2++){
+      var cov2 = layerCov[k2];
       var mask = null;
-      var mspec = L.normalizeMask(plan[k].mask);
-      if(L.maskActive(mspec) && heightTile && heightTile.data){
-        var spacing = tileSize * Math.pow(2, splat.lod) / (w > 1 ? (w - 1) : 1);
-        mask = L.LayerMask.compute(mspec, heightTile.data, { width: w, height: h, spacingWorld: spacing, vScale: vScale });
+      var mspec2 = L.normalizeMask(plan[k2].mask);
+      if(L.maskActive(mspec2) && heightTile && heightTile.data){
+        mask = L.LayerMask.compute(mspec2, heightTile.data, { width: w, height: h, spacingWorld: spacing, vScale: vScale });
       }
       layers.push({
-        isBase: !!plan[k].isBase,
-        fill: !!plan[k].fill,
-        coverage: cov === null ? null : (cov[id] ? cov[id].data : null),
-        opacity: (plan[k].opacity != null ? plan[k].opacity : 1),
+        isBase: !!plan[k2].isBase,
+        fill: !!plan[k2].fill,
+        coverage: cov2 === null ? null : (cov2[id] ? cov2[id].data : null),
+        opacity: (plan[k2].opacity != null ? plan[k2].opacity : 1),
         mask: mask
       });
     }
-
+    if(_prof){ _prof.mask += performance.now() - _pm2; _prof.tiles++; _pm2 = performance.now(); }
     var folded = L.TextureCompositor.foldTile(layers, n);
     _writeSplat(splat, folded.splat);
     if(splat2) _writeSplat(splat2, folded.splat2);
+    if(_prof) _prof.fold += performance.now() - _pm2;
 
     //Only LOD 0 is the saved source (mirrors HeightField.markModified).
     if(splat.lod === 0){

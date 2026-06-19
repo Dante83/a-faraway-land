@@ -530,13 +530,19 @@ window.ALandEditor = window.ALandEditor || {};
         }
       }
       var opts = _strokeOpts(hit, e);
-      //Texture-layer strokes paint COVERAGE, not the live tiles: there's no cheap
-      //incremental splat write (that was the blocked GPU-readback seam), so we skip
-      //the live paint and let the op log + TextureCompositor produce the result on
-      //recompute. layer-bridge overrides _isTextureStroke when a texture layer is active.
+      //Texture-layer strokes paint COVERAGE, not the live height tiles. The committed
+      //result is still produced by the op log + TextureCompositor on recompute, but for a
+      //LIVE preview we fold the in-flight dabs into the splat on the GPU as they land
+      //(B._previewTextureDab, wired by layer-bridge). The op log stays the authoring truth;
+      //the preview is a transient, op-log-free fold that the release recompute supersedes.
       if(!(B._isTextureStroke && B._isTextureStroke())){
         var cmd = B.director.paintStroke(opts);
         if(cmd && cmd.patches){ for(var i = 0; i < cmd.patches.length; i++) session.patches.push(cmd.patches[i]); }
+        //Live auto-texture: a height edit changes height-dependent material masks, so re-fold
+        //this dab's footprint each frame (the GPU mask reads the just-updated height texture).
+        if(B._onSculptDab) B._onSculptDab(hit, opts);
+      } else if(B._previewTextureDab){
+        B._previewTextureDab(hit, opts, session);
       }
       //Record the authoring-truth side of the stroke: capture the brush settings
       //once (first dab) + every dab's world position & rotation, so the op log can

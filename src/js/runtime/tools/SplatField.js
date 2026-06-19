@@ -7,16 +7,15 @@
 //three channels so the four sum to 255 — painting a material "up" pushes the
 //others "down", which is the intuitive bucket/brush behaviour.
 //
-//OPEN SEAM (the genuinely hard part the BrushEngine can't paper over):
-//SplatmapDecoder uploads the PNG straight to the GPU as an ImageBitmap and keeps
-//NO CPU copy (tile.data === null), because a 2D-canvas readback would premultiply
-//and destroy RGB wherever alpha === 0 — exactly the case splatmaps hit. To edit
-//splat on the CPU we need the raw bytes back. The correct route is a one-time GPU
-//readback per tile on first edit (copy the texture into a RenderTarget and
-//gl.readPixels through the live renderer), cached onto tile.data. That needs the
-//renderer handle threaded in from land-terrain.js. Until that lands, ensureData()
-//throws a clear error instead of silently corrupting a map. HeightField is fully
-//wired; this file makes the field abstraction real and ready for that pass.
+//HISTORICAL SEAM (superseded — kept for the field abstraction):
+//Direct CPU splat editing once needed a GPU readback of the decoder's ImageBitmap
+//(it keeps no CPU copy, tile.data === null, since a 2D-canvas readback premultiplies
+//and destroys RGB where alpha === 0). Texture authoring no longer takes that route:
+//layers paint a TRANSIENT coverage buffer (CoverageField) via the op log, and the
+//TextureCompositor folds coverage into the splat — on the GPU via SplatGPU (resident
+//render target, readback deferred to save), or on the CPU as the headless fallback.
+//So this field is off the paint path; ensureData() still throws a clear error if
+//anything tries to CPU-edit a splat tile that was never given pixels.
 
 ALand.runtime = ALand.runtime || {};
 ALand.runtime.tools = ALand.runtime.tools || {};

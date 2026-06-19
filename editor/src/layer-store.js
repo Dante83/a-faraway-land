@@ -179,14 +179,15 @@ window.ALandEditor = window.ALandEditor || {};
       var l = this.getActiveLayer(); if(!l || !l.opLog) return false;
       var op = l.opLog.pop(); if(!op) return false;
       (this._redo[l.id] = this._redo[l.id] || []).push(op);
-      this._recompose(l); this._bump();
+      this._recompose(l, op); this._bump();   //op → bridge scopes the recompute to its footprint
       return true;
     },
     redoActive: function(){
       var l = this.getActiveLayer(); if(!l) return false;
       var st = this._redo[l.id]; if(!st || !st.length) return false;
-      l.opLog.append(st.pop());
-      this._recompose(l); this._bump();
+      var op = st.pop();
+      l.opLog.append(op);
+      this._recompose(l, op); this._bump();
       return true;
     },
 
@@ -198,8 +199,10 @@ window.ALandEditor = window.ALandEditor || {};
         if(layers[i].opLog && layers[i].opLog.indexOfAction(action) >= 0){ target = layers[i]; break; }
       }
       if(!target) return;
+      var _idx = target.opLog.indexOfAction(action);
+      var op = _idx >= 0 ? target.opLog.ops[_idx] : null;
       target.opLog.deleteByAction(action);
-      this._recompose(target);
+      this._recompose(target, op);   //op → bridge scopes the recompute to its footprint
       this._bump();
     },
 
@@ -235,8 +238,10 @@ window.ALandEditor = window.ALandEditor || {};
       this._bump();
     },
 
-    //Compositor hook — set by layer-bridge.js. No-op until the runtime is wired.
-    _recompose: function(layer){ if(B.layers.onRecompose) B.layers.onRecompose(layer || null); }
+    //Compositor hook — set by layer-bridge.js. No-op until the runtime is wired. `op` (when
+    //given: undo/redo/delete of a single stroke) lets the bridge scope the recompute to that
+    //op's footprint tiles instead of re-folding every loaded tile.
+    _recompose: function(layer, op){ if(B.layers.onRecompose) B.layers.onRecompose(layer || null, op || null); }
   };
 
   B.layers = store;

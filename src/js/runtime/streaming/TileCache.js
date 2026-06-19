@@ -44,6 +44,11 @@ ALand.runtime.streaming.TileCache.prototype._evictIfNeeded = function(){
     if(entry.tile && entry.tile.texture && entry.tile.texture.dispose){
       entry.tile.texture.dispose();
     }
+    //GPU splat fold gives a tile a resident render target (SplatGPU); free its framebuffer
+    //+ texture too, else painted tiles leak GPU memory as the working set scrolls.
+    if(entry.tile && entry.tile._splatRT && entry.tile._splatRT.dispose){
+      entry.tile._splatRT.dispose();
+    }
     this.map.delete(oldestKey);
   }
 };
@@ -52,6 +57,9 @@ ALand.runtime.streaming.TileCache.prototype.clear = function(){
   this.map.forEach(function(entry){
     if(entry.tile && entry.tile.texture && entry.tile.texture.dispose){
       entry.tile.texture.dispose();
+    }
+    if(entry.tile && entry.tile._splatRT && entry.tile._splatRT.dispose){
+      entry.tile._splatRT.dispose();
     }
   });
   this.map.clear();

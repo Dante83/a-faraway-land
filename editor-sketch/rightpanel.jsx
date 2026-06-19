@@ -285,8 +285,10 @@ function RightPanel({ state, setState, onAction }) {
       </div>
 
       {showMask && <MaskEditor layer={active} onChange={(patch) => {
-        const fn = activeChunk === "texture" ? A.setTextureMask : A.setMask;
-        if (fn) fn(activeId, patch);
+        // Call as a METHOD on A so `this` stays the store (a detached `fn(...)` loses it →
+        // "this._stack is undefined"). setMask/setTextureMask both read this._stack.
+        if (activeChunk === "texture") { if (A.setTextureMask) A.setTextureMask(activeId, patch); }
+        else { if (A.setMask) A.setMask(activeId, patch); }
       }} />}
 
       <div className="layer-list">

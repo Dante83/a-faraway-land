@@ -807,13 +807,31 @@ ALand.runtime.director.TerrainDirector.prototype.exportHeightTilePng = function(
   });
 };
 
-//Editor (Phase E). Serialise an in-memory splat tile (Uint8 RGBA) back to PNG.
-//Requires tile.data (CPU splat pixels) — see SplatField OPEN SEAM. Must avoid the
-//premultiply round-trip the decoder warns about, so we write straight into the
-//ImageData buffer (which is un-premultiplied) and toBlob.
+//Tier-3 GPU compositor. Lazily build a SplatGPU once the scene's WebGL renderer exists
+//(editor only — the runtime never folds). Failure (no renderer / WebGL2 features) leaves
+//_splatGPU null so the TextureCompositor falls back to its CPU fold. Idempotent.
+ALand.runtime.director.TerrainDirector.prototype._ensureSplatGPU = function(){
+  if(this._splatGPU || this._splatGPUFailed) return this._splatGPU;
+  var renderer = this.sceneEl && this.sceneEl.renderer;
+  if(!renderer || !ALand.runtime.layers || !ALand.runtime.layers.SplatGPU) return null;
+  try {
+    this._splatGPU = new ALand.runtime.layers.SplatGPU(renderer);
+  } catch(e){
+    this._splatGPUFailed = true;
+    console.warn('[a-land] SplatGPU unavailable — CPU splat fold fallback:', e);
+  }
+  return this._splatGPU;
+};
+
+//Editor (Phase E). Serialise an in-memory splat tile (Uint8 RGBA) back to PNG. Must avoid
+//the premultiply round-trip the decoder warns about, so we write straight into the
+//ImageData buffer (un-premultiplied) and toBlob. Under the GPU fold the splat lives in a
+//render target — readSplatBytes pulls it back to tile.data (CPU pixels) first.
 ALand.runtime.director.TerrainDirector.prototype.exportSplatTilePng = function(tileId){
   var tile = this.splatCache.get(tileId);
   if(!tile) return Promise.reject(new Error('a-land: splat tile ' + tileId + ' not cached'));
+  //GPU fold keeps the splat resident in a render target; pull it back to CPU bytes now.
+  if(!tile.data && this._splatGPU && tile._splatRT) this._splatGPU.readSplatBytes(tile);
   if(!tile.data) return Promise.reject(new Error('a-land: splat tile ' + tileId + ' has no CPU data'));
   var w = tile.width, h = tile.height;
   var canvas = document.createElement('canvas');
@@ -850,6 +868,7 @@ ALand.runtime.director.TerrainDirector.prototype.clearModifiedSplat2Tiles = func
 ALand.runtime.director.TerrainDirector.prototype.exportSplat2TilePng = function(tileId){
   var tile = this.splat2Cache.get(tileId);
   if(!tile) return Promise.reject(new Error('a-land: splat2 tile ' + tileId + ' not cached'));
+  if(!tile.data && this._splatGPU && tile._splatRT) this._splatGPU.readSplatBytes(tile);
   if(!tile.data) return Promise.reject(new Error('a-land: splat2 tile ' + tileId + ' has no CPU data'));
   var w = tile.width, h = tile.height;
   var canvas = document.createElement('canvas');

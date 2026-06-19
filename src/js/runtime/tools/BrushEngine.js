@@ -372,17 +372,29 @@ ALand.runtime.tools.BrushEngine.prototype._recordJournalLod0 = function(field, t
   return new ALand.runtime.tools._HeightJournalPatch(director, tileSize, entries);
 };
 
-//Build a pre-stroke read window at LOD-0 resolution covering the brush bbox.
-//Exposes sample(wx,wz) (nearest, edge-clamped) plus mean/min/max over the cells
-//actually inside the brush footprint (round or square, per squareness — so Flatten/
-//Smooth read the same region they paint). Cells with no cached LOD-0 tile are skipped
-//for the aggregates and read back the nearest valid value via sample().
+//Build a pre-stroke read window covering the brush bbox, sampled from the BEST
+//AVAILABLE LOD per cell (finest cached tile that covers it). Exposes sample(wx,wz)
+//(nearest, edge-clamped) plus mean/min/max over the cells actually inside the brush
+//footprint (round or square, per squareness — so Flatten/Smooth read the same region
+//they paint). Reading the best cached LOD — not LOD 0 only — is what lets neighbourhood
+//and aggregate tools (smooth/flatten/erode) work when painting from afar: at that zoom
+//no LOD-0 tile is cached, so a LOD-0-only snapshot would read blank and the recorded
+//journal deltas would collapse to ~0, leaving finer tiles to revert to pristine heights
+//on stream-in. Cells with NO LOD cached at all stay invalid and read back the nearest
+//valid value (mean fallback) via sample().
 ALand.runtime.tools.BrushEngine.prototype._buildSnapshot = function(field, worldX, worldZ, radius, tileSize, vRange, squareness){
   var tileMath = ALand.core.tileMath;
+  var maxLod = this.director.heightSource.maxLod;
   var step = tileSize / (tileSize - 1);           //LOD-0 world units per texel
+  //Cap the grid so a huge brush doesn't explode the per-cell LOD walk; the step grows
+  //to compensate (a big brush smooths big features, and Smooth re-bakes into a ≤96 grid
+  //anyway). Matches buildCloneSource's MAX_DIM.
+  var MAX_DIM = 128;
+  var span = 2 * radius;
+  var gridW = Math.max(2, Math.ceil(span / step) + 1);
+  if(gridW > MAX_DIM){ gridW = MAX_DIM; step = span / (gridW - 1); }
   var originX = worldX - radius;
   var originZ = worldZ - radius;
-  var gridW = Math.max(1, Math.ceil((2 * radius) / step) + 1);
   var grid = new Float32Array(gridW * gridW);
   var valid = new Uint8Array(gridW * gridW);
 
@@ -392,16 +404,22 @@ ALand.runtime.tools.BrushEngine.prototype._buildSnapshot = function(field, world
     var wz = originZ + gz * step;
     for(var gx = 0; gx < gridW; gx++){
       var wx = originX + gx * step;
-      var tp = tileMath.worldToTile(wx, wz, 0, tileSize);
-      var tile = field.cache.get(tileMath.tileId(0, tp.x, tp.y));
       var gi = gz * gridW + gx;
-      if(!tile){ continue; }
-      var b = tileMath.tileBounds(tp.x, tp.y, 0, tileSize);
-      var u = (wx - b.minX) / (b.maxX - b.minX);
-      var v = (wz - b.minZ) / (b.maxZ - b.minZ);
-      var px = Math.min(tile.width - 1, Math.max(0, Math.round(u * (tile.width - 1))));
-      var py = Math.min(tile.height - 1, Math.max(0, Math.round(v * (tile.height - 1))));
-      var val = field.read(tile, py * tile.width + px);
+      //Walk fine→coarse, take the first cached tile (same selection getHeightAt uses).
+      var val = -1;
+      for(var lod = 0; lod <= maxLod; lod++){
+        var tp = tileMath.worldToTile(wx, wz, lod, tileSize);
+        var tile = field.cache.get(tileMath.tileId(lod, tp.x, tp.y));
+        if(!tile) continue;
+        var b = tileMath.tileBounds(tp.x, tp.y, lod, tileSize);
+        var u = (wx - b.minX) / (b.maxX - b.minX);
+        var v = (wz - b.minZ) / (b.maxZ - b.minZ);
+        var px = Math.min(tile.width - 1, Math.max(0, Math.round(u * (tile.width - 1))));
+        var py = Math.min(tile.height - 1, Math.max(0, Math.round(v * (tile.height - 1))));
+        val = field.read(tile, py * tile.width + px);
+        break;
+      }
+      if(val < 0){ continue; }   //no LOD cached here → leave invalid (mean fallback)
       grid[gi] = val; valid[gi] = 1;
       var ddx = wx - worldX, ddz = wz - worldZ;
       if(ALand.runtime.tools.shapeNd(ddx / radius, ddz / radius, squareness) <= 1){

@@ -112,6 +112,14 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       } else {
         splatCache.map.forEach(function(e, id){ ids.push(id); });
       }
+      //Coarse splat tiles are sharpened by downsampling their finer children (so distant /
+      //morph-zone texturing matches the LOD-0 surface instead of the smoothed coarse height —
+      //see _sharpenFromChildren in _authorTile). Two ordering requirements follow: (a) children
+      //must be authored BEFORE their parents, and (b) editing or streaming a fine tile must
+      //re-author its coarser ancestors (the dirty set otherwise carries only the changed tile).
+      //So pull resident ancestors into a scoped set, then author bottom-up by LOD.
+      if(opts && opts.tileIds) ids = _withResidentAncestors(splatCache, ids);
+      ids.sort(function(a, b){ return _lodOf(splatCache, a) - _lodOf(splatCache, b); });
       for(var t = 0; t < ids.length; t++){
         _authorTile(director, ids[t], effPlan, layerCov, nLayers, tileSize, vScale);
       }
@@ -458,6 +466,64 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     if(ck){ for(var b in ck){ if(ck.hasOwnProperty(b) && !live[b]) delete ck[b]; } }
   }
 
+  //LOD of a resident splat tile (0 if missing) — used to author bottom-up.
+  function _lodOf(splatCache, id){
+    var e = splatCache.map.get(id);
+    return (e && e.tile) ? e.tile.lod : 0;
+  }
+
+  //Expand a scoped tile-id list to include every resident coarser ancestor (parent,
+  //grandparent, …) of each id. A coarse tile downsamples from its finer children, so a fine
+  //tile changing (paint) or streaming in must re-author the coarse tiles built from it — but
+  //the dirty set the editor passes carries only the changed/new tile. Walk up the quadtree
+  //here, stopping at the first non-resident ancestor. Deduped; resident-only.
+  function _withResidentAncestors(splatCache, ids){
+    var TM = ALand.core.tileMath, seen = {}, out = [];
+    function add(id){ if(!seen[id]){ seen[id] = 1; out.push(id); } }
+    for(var i = 0; i < ids.length; i++){
+      var id = ids[i]; add(id);
+      var e = splatCache.map.get(id); if(!e || !e.tile) continue;
+      var lod = e.tile.lod, x = e.tile.x, y = e.tile.y;
+      for(var up = 0; up < 32; up++){
+        lod += 1; x = x >> 1; y = y >> 1;
+        var pid = TM.tileId(lod, x, y);
+        if(!splatCache.map.has(pid)) break;
+        add(pid);
+      }
+    }
+    return out;
+  }
+
+  //Sharpen a coarse splat tile (lod ≥ 1) by overwriting each resident finer child's quadrant
+  //with a box downsample of that child's already-folded full-resolution splat (SplatGPU.
+  //downsampleChildrenInto). The coarse mask fold — computed from a smoothed coarse height tile
+  //— underestimates slope/curvature, so slope-gated layers drift lighter at distance / in the
+  //morph band than the LOD-0 surface shows up close; downsampling the children makes far match
+  //near. Quadrants whose child isn't resident keep the coarse fold (full coverage always).
+  //GPU-only (child textures live in render targets); the CPU fallback path skips this.
+  function _sharpenFromChildren(director, splat, splat2){
+    var gpu = director._splatGPU;
+    if(!gpu || !gpu.downsampleChildrenInto) return;
+    var TM = ALand.core.tileMath, sc = director.splatCache, sc2 = director.splat2Cache;
+    var clod = splat.lod - 1, bx = splat.x * 2, by = splat.y * 2;
+    var kids = [], kids2 = [];
+    for(var dy = 0; dy < 2; dy++){
+      for(var dx = 0; dx < 2; dx++){
+        var cid = TM.tileId(clod, bx + dx, by + dy);
+        var cs = sc.get(cid);
+        if(cs && cs.texture){
+          kids.push({ tex: cs.texture, qx: dx, qy: dy });
+          if(splat2 && sc2){
+            var cs2 = sc2.get(cid);
+            if(cs2 && cs2.texture) kids2.push({ tex: cs2.texture, qx: dx, qy: dy });
+          }
+        }
+      }
+    }
+    if(kids.length) gpu.downsampleChildrenInto(splat, kids);
+    if(splat2 && kids2.length) gpu.downsampleChildrenInto(splat2, kids2);
+  }
+
   //Author one splat tile (+ its splat2 half) from the folded layer coverage.
   function _authorTile(director, id, plan, layerCov, nLayers, tileSize, vScale){
     var splat = director.splatCache.get(id);
@@ -509,6 +575,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
         //recompute() calls refreshSplatBindings once after the tile loop, which rebinds
         //the (possibly first-time) render-target texture onto every live patch.
         if(_prof){ _prof.fold += performance.now() - _pm; _prof.tiles++; }
+        if(splat.lod >= 1) _sharpenFromChildren(director, splat, splat2);
         if(splat.lod === 0){
           (director._modifiedSplatTiles || (director._modifiedSplatTiles = new Set())).add(id);
           if(splat2) (director._modifiedSplat2Tiles || (director._modifiedSplat2Tiles = new Set())).add(id);

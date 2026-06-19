@@ -159,6 +159,36 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     '}'
   ].join('\n');
 
+  //Downsample fragment shader (GLSL3). Overwrites ONE quadrant of a coarse splat tile with a
+  //2×2 box average of a finer child tile's already-folded splat. Why: a coarse splat tile
+  //computes its slope/curvature masks from a SMOOTHED coarse height tile, so slope-gated layers
+  //(rock-on-slope) back off and distant/morph texturing drifts lighter than the LOD-0 surface
+  //shows up close. When a coarse tile's finer children are resident we re-derive each child's
+  //quadrant from the child's full-resolution splat instead, so far matches near. Fragments
+  //outside this child's quadrant are discarded — the coarse mask fold underneath is preserved,
+  //so quadrants without a resident child keep full coverage. Box-averaging 4 channels preserves
+  //the per-texel sum-to-1 normalization (it's linear), so splat + splat2 stay consistent.
+  var DOWN_FRAG = [
+    'precision highp float;',
+    'in vec2 vUv;',
+    'out vec4 fragColor;',
+    'uniform sampler2D u_child;',
+    'uniform vec2 u_quad;',     //quadrant within the parent: (qx,qy) each 0 or 1
+    'uniform vec2 u_texel;',    //1/width, 1/height of the (equal-sized) tiles
+    'void main(){',
+    '  vec2 q0 = u_quad * 0.5;',                                   //quadrant origin in parent uv
+    '  if(vUv.x < q0.x || vUv.x > q0.x + 0.5 ||',
+    '     vUv.y < q0.y || vUv.y > q0.y + 0.5) discard;',          //keep the coarse fold elsewhere
+    '  vec2 cu = (vUv - q0) * 2.0;',                               //parent quadrant → child [0,1]
+    '  vec2 o = 0.5 * u_texel;',
+    '  vec4 c = texture(u_child, cu + vec2(-o.x, -o.y))',
+    '         + texture(u_child, cu + vec2( o.x, -o.y))',
+    '         + texture(u_child, cu + vec2(-o.x,  o.y))',
+    '         + texture(u_child, cu + vec2( o.x,  o.y));',
+    '  fragColor = c * 0.25;',
+    '}'
+  ].join('\n');
+
   //--- constructor ----------------------------------------------------------------
   function SplatGPU(renderer){
     this.renderer = renderer;
@@ -337,6 +367,59 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       renderer.render(this._scene, this._camera);
     }
 
+    renderer.setRenderTarget(prevRT);
+    renderer.autoClear = prevAutoClear;
+    return true;
+  };
+
+  //Build the downsample fullscreen-triangle scene/material once (separate mesh from the fold
+  //so we can render either without rebuilding state).
+  SplatGPU.prototype._ensureDown = function(){
+    if(this._downMat) return;
+    var geom = new THREE.BufferGeometry();
+    geom.setAttribute('position', new THREE.BufferAttribute(
+      new Float32Array([-1, -1, 0,  3, -1, 0,  -1, 3, 0]), 3));
+    this._downMat = new THREE.RawShaderMaterial({
+      glslVersion: THREE.GLSL3,
+      uniforms: {
+        u_child: { value: null },
+        u_quad:  { value: [0, 0] },
+        u_texel: { value: [1/256, 1/256] }
+      },
+      vertexShader: VERT,
+      fragmentShader: DOWN_FRAG,
+      depthTest: false, depthWrite: false
+    });
+    var mesh = new THREE.Mesh(geom, this._downMat);
+    mesh.frustumCulled = false;
+    this._downScene = new THREE.Scene();
+    this._downScene.add(mesh);
+  };
+
+  //Sharpen a coarse splat tile by overwriting resident children's quadrants with a box
+  //downsample of their full-resolution splats (see DOWN_FRAG). `destTile` must already have a
+  //GPU render target — i.e. its mask fold ran first (foldTile). `kids` = [{ tex, qx, qy }] for
+  //each resident child (qx/qy ∈ {0,1} select the quadrant). Children NOT supplied keep the
+  //coarse fold already in the render target. Renders with autoClear OFF so that fold survives.
+  SplatGPU.prototype.downsampleChildrenInto = function(destTile, kids){
+    if(!this.renderer || !kids || !kids.length) return false;
+    this._ensureQuad();   //guarantees this._camera exists
+    this._ensureDown();
+    var rt = destTile._splatRT;
+    if(!rt) return false;
+    var u = this._downMat.uniforms;
+    u.u_texel.value[0] = 1 / destTile.width; u.u_texel.value[1] = 1 / destTile.height;
+    var renderer = this.renderer;
+    var prevRT = renderer.getRenderTarget();
+    var prevAutoClear = renderer.autoClear;
+    renderer.autoClear = false;
+    renderer.setRenderTarget(rt);
+    for(var i = 0; i < kids.length; i++){
+      var kid = kids[i];
+      u.u_child.value = kid.tex;
+      u.u_quad.value[0] = kid.qx; u.u_quad.value[1] = kid.qy;
+      renderer.render(this._downScene, this._camera);
+    }
     renderer.setRenderTarget(prevRT);
     renderer.autoClear = prevAutoClear;
     return true;

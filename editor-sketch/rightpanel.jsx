@@ -135,39 +135,24 @@ function MaskEditor({ layer, onChange }) {
 
       {isAspect && (
         <>
-          <div className="mask-range">
-            <span className="mt">{compass(m.min)} {Math.round(m.min)}°</span>
-            <input type="range" min="0" max="359" step="1" value={Math.round(m.min)} title="Facing direction"
-                   onChange={(e) => onChange({ min: +e.target.value })} />
-          </div>
-          <label className="mask-feather" title="How wide a range of facings counts (± degrees)">
-            <span>Spread ±{Math.round(m.max)}°</span>
-            <input type="range" min="5" max="180" step="1" value={Math.round(m.max)}
-                   onChange={(e) => onChange({ max: +e.target.value })} />
-          </label>
-          <label className="mask-feather" title="Soft edge width">
-            <span>Feather</span>
-            <input type="range" min="0" max="45" step="1" value={Math.round(m.feather)}
-                   onChange={(e) => onChange({ feather: +e.target.value })} />
-          </label>
+          <Slider label="Direction" value={Math.round(m.min)} min={0} max={359}
+                  unit={`° ${compass(m.min)}`}
+                  onChange={(v) => onChange({ min: v })} />
+          <Slider label="Spread" value={Math.round(m.max)} min={5} max={180} unit="°"
+                  onChange={(v) => onChange({ max: v })} />
+          <Slider label="Feather" value={Math.round(m.feather)} min={0} max={45} unit="°"
+                  onChange={(v) => onChange({ feather: v })} />
         </>
       )}
 
       {active && !isAspect && cfg && (
         <>
-          <div className="mask-range">
-            <span className="mt">{cfg.toUI(m.min)}{cfg.unit}</span>
-            <input type="range" min={cfg.lo} max={cfg.hi} step={cfg.step} value={cfg.toUI(m.min)} title={cfg.lab[0]}
-                   onChange={(e) => onChange({ min: Math.min(cfg.fromUI(e.target.value), m.max) })} />
-            <input type="range" min={cfg.lo} max={cfg.hi} step={cfg.step} value={cfg.toUI(m.max)} title={cfg.lab[1]}
-                   onChange={(e) => onChange({ max: Math.max(cfg.fromUI(e.target.value), m.min) })} />
-            <span className="mt">{cfg.toUI(m.max)}{cfg.unit}</span>
-          </div>
-          <label className="mask-feather" title="Soft edge width">
-            <span>Feather</span>
-            <input type="range" min={cfg.flo} max={cfg.fhi} step="1" value={cfg.ftoUI(m.feather)}
-                   onChange={(e) => onChange({ feather: cfg.ffromUI(e.target.value) })} />
-          </label>
+          <Slider label="Min" value={cfg.toUI(m.min)} min={cfg.lo} max={cfg.hi} unit={cfg.unit}
+                  onChange={(v) => onChange({ min: Math.min(cfg.fromUI(v), m.max) })} />
+          <Slider label="Max" value={cfg.toUI(m.max)} min={cfg.lo} max={cfg.hi} unit={cfg.unit}
+                  onChange={(v) => onChange({ max: Math.max(cfg.fromUI(v), m.min) })} />
+          <Slider label="Feather" value={cfg.ftoUI(m.feather)} min={cfg.flo} max={cfg.fhi} unit={cfg.unit}
+                  onChange={(v) => onChange({ feather: cfg.ffromUI(v) })} />
         </>
       )}
     </div>
@@ -261,27 +246,26 @@ function RightPanel({ state, setState, onAction }) {
       </div>
 
       <div className="layer-toolbar">
-        {showBlend ? (
-          <select className="blend" value={active.blend || "add"}
-                  onChange={(e) => A.setBlend && A.setBlend(activeId, e.target.value)} title="Blend mode">
-            {Object.keys(BLEND_LABEL).map(k => <option key={k} value={k}>{BLEND_LABEL[k]}</option>)}
-          </select>
-        ) : <div className="blend-spacer" />}
+        <div className="toolbar-top">
+          {showBlend ? (
+            <select className="blend" value={active.blend || "add"}
+                    onChange={(e) => A.setBlend && A.setBlend(activeId, e.target.value)} title="Blend mode">
+              {Object.keys(BLEND_LABEL).map(k => <option key={k} value={k}>{BLEND_LABEL[k]}</option>)}
+            </select>
+          ) : <div className="blend-spacer" />}
+          <div className="grow" />
+          <button className="iconbtn" title="Move up" onClick={() => A.move && A.move(activeId, -1)}><I.Chev dir="up" /></button>
+          <button className="iconbtn" title="Move down" onClick={() => A.move && A.move(activeId, 1)}><I.Chev dir="down" /></button>
+          <button className="iconbtn" title="New subgroup (under this chunk)" onClick={() => A.addGroup && A.addGroup()}><I.Folder /></button>
+          <button className="iconbtn" title="Duplicate" onClick={() => A.duplicate && A.duplicate(activeId)}><I.Copy /></button>
+          <button className="iconbtn" title="New layer" onClick={() => A.addLayer && A.addLayer()}><I.Plus /></button>
+        </div>
         {showOpacity && (
-          <label className="opacity" title="Opacity">
-            <span>Op</span>
-            <input type="range" min="0" max="100"
-                   value={Math.round((active.opacity != null ? active.opacity : 1) * 100)}
-                   onChange={(e) => A.setOpacity && A.setOpacity(activeId, e.target.value / 100)} />
-            <span className="pct">{Math.round((active.opacity != null ? active.opacity : 1) * 100)}%</span>
-          </label>
+          <Slider label="Opacity"
+                  value={Math.round((active.opacity != null ? active.opacity : 1) * 100)}
+                  min={0} max={100} unit="%"
+                  onChange={(v) => A.setOpacity && A.setOpacity(activeId, v / 100)} />
         )}
-        <div className="grow" />
-        <button className="iconbtn" title="Move up" onClick={() => A.move && A.move(activeId, -1)}><I.Chev dir="up" /></button>
-        <button className="iconbtn" title="Move down" onClick={() => A.move && A.move(activeId, 1)}><I.Chev dir="down" /></button>
-        <button className="iconbtn" title="New subgroup (under this chunk)" onClick={() => A.addGroup && A.addGroup()}><I.Folder /></button>
-        <button className="iconbtn" title="Duplicate" onClick={() => A.duplicate && A.duplicate(activeId)}><I.Copy /></button>
-        <button className="iconbtn" title="New layer" onClick={() => A.addLayer && A.addLayer()}><I.Plus /></button>
       </div>
 
       {showMask && <MaskEditor layer={active} onChange={(patch) => {

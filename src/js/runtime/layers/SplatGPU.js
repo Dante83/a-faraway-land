@@ -101,13 +101,23 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     '}',
     'void main(){',
     //One neighbour sample of the height surface → slope / aspect / curvature, shared by all
-    //layers. Central differences (clamp-to-edge texture); 1-texel border may differ from the
-    //CPU's one-sided edge by <1 LSB — invisible for auto-texture.
+    //layers. Central differences, but each tile only binds its OWN height texture (clamp-to-
+    //edge): at a tile-border texel the outward tap clamps back to h0, which HALVES the central-
+    //difference slope (and corrupts the laplacian) in a one-texel ring around every seam. On
+    //steep (e.g. painted) terrain that underestimate flips slope/curvature-gated layers off at
+    //the border, so the base layer bleeds through as a thin seam line. Fix: reflect the clamped
+    //tap across h0 (hL := 2*h0 - hR). That makes (hR - hL) = 2*(hR - h0), so the same dzdx
+    //formula yields the TRUE one-sided slope over a single spacing (no halving), and the
+    //laplacian's edge term (hL + hR - 2*h0) goes to 0 (neutral) instead of wrong.
     '  float h0 = texture(u_height, vUv).r;',
     '  float hL = texture(u_height, vUv - vec2(u_texel.x, 0.0)).r;',
     '  float hR = texture(u_height, vUv + vec2(u_texel.x, 0.0)).r;',
     '  float hD = texture(u_height, vUv - vec2(0.0, u_texel.y)).r;',
     '  float hU = texture(u_height, vUv + vec2(0.0, u_texel.y)).r;',
+    '  if(vUv.x < u_texel.x)        hL = 2.0*h0 - hR;',   //left edge: mirror the right neighbour
+    '  else if(vUv.x > 1.0 - u_texel.x) hR = 2.0*h0 - hL;',  //right edge: mirror the left neighbour
+    '  if(vUv.y < u_texel.y)        hD = 2.0*h0 - hU;',   //bottom edge
+    '  else if(vUv.y > 1.0 - u_texel.y) hU = 2.0*h0 - hD;',  //top edge
     '  float dzdx = (hR - hL) * u_vScale / (2.0 * u_spacingWorld);',
     '  float dzdy = (hU - hD) * u_vScale / (2.0 * u_spacingWorld);',
     '  float slopeDeg = atan(sqrt(dzdx*dzdx + dzdy*dzdy)) * DEG;',

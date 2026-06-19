@@ -720,7 +720,14 @@ ALand.runtime.director.TerrainDirector.prototype._applyHeightJournalToTile = fun
   var tw = tile.width, th = tile.height;
   var tb = tileMath.tileBounds(tile.x, tile.y, tile.lod, tileSize);
   var tSpanX = tb.maxX - tb.minX, tSpanZ = tb.maxZ - tb.minZ;
-  var dirty = false;
+
+  //Gather-then-apply so each destination pixel takes only the NEAREST LOD-0 delta.
+  //On a coarser tile (LOD >= 1) many LOD-0 journal texels round to the same pixel;
+  //adding each one would stack the deltas (~4x@lod1, ~16x@lod2 …) and slam whole
+  //regions to the [0,1] ceiling — the torn-spike corruption. Picking the single
+  //nearest source per pixel matches the live-paint loop (one write per pixel) and
+  //the shader's nearest height read. LOD 0 is 1:1, so its result is unchanged.
+  var picks = new Map();   //destIndex -> { delta, dist2 }
 
   this._heightJournal.forEach(function(entry){
     var lb = tileMath.tileBounds(entry.x, entry.y, 0, tileSize);
@@ -738,14 +745,24 @@ ALand.runtime.director.TerrainDirector.prototype._applyHeightJournalToTile = fun
       var px = Math.min(tw - 1, Math.max(0, Math.round(u * (tw - 1))));
       var py = Math.min(th - 1, Math.max(0, Math.round(v * (th - 1))));
       var i = py * tw + px;
-      //Add the edit on top of the tile's real (streamed) base height, then clamp.
-      var nv = tile.data[i] + delta;
-      tile.data[i] = nv < 0 ? 0 : (nv > 1 ? 1 : nv);
-      dirty = true;
+      //Distance from this source texel's world center to the destination pixel's
+      //world center — the tie-breaker so the closest LOD-0 edit wins this pixel.
+      var dcx = tb.minX + (px / (tw - 1)) * tSpanX;
+      var dcz = tb.minZ + (py / (th - 1)) * tSpanZ;
+      var ddx = wx - dcx, ddz = wz - dcz;
+      var dist2 = ddx * ddx + ddz * ddz;
+      var prev = picks.get(i);
+      if(!prev || dist2 < prev.dist2){ if(prev){ prev.delta = delta; prev.dist2 = dist2; } else picks.set(i, {delta: delta, dist2: dist2}); }
     });
   });
 
-  if(dirty && tile.texture) tile.texture.needsUpdate = true;
+  if(picks.size === 0) return;
+  picks.forEach(function(pick, i){
+    //Add the chosen edit on top of the tile's real (streamed) base height, then clamp.
+    var nv = tile.data[i] + pick.delta;
+    tile.data[i] = nv < 0 ? 0 : (nv > 1 ? 1 : nv);
+  });
+  if(tile.texture) tile.texture.needsUpdate = true;
 };
 
 //Editor (Phase E) journal mutation, used by the BrushEngine (and its undo/redo).

@@ -604,6 +604,7 @@ input, select { font: inherit; color: inherit; }
   flex-direction: column;
   min-height: 0;
   flex: 0 0 auto;
+  overflow: hidden;
 }
 .rightpanel.collapsed { width: 0; border: 0; }
 
@@ -626,9 +627,12 @@ input, select { font: inherit; color: inherit; }
 .panel-tabs .add:hover { color: var(--text); }
 
 .layer-toolbar {
-  display: flex; align-items: center; gap: 2px;
-  padding: 4px 6px;
+  display: flex; flex-direction: column;
   border-bottom: 1px solid var(--border-soft);
+}
+.layer-toolbar .toolbar-top {
+  display: flex; align-items: center; gap: 2px;
+  padding: 4px 6px 2px;
 }
 .layer-toolbar .grow { flex: 1; }
 .layer-toolbar .iconbtn {
@@ -642,44 +646,29 @@ input, select { font: inherit; color: inherit; }
   display: flex; align-items: center; gap: 8px;
   font-size: 10.5px; min-width: 96px;
 }
-.layer-toolbar .opacity {
-  display: flex; align-items: center; gap: 4px;
-  font-family: var(--font-mono); font-size: 10px; color: var(--text-dim);
-}
-.layer-toolbar .opacity .pct { color: var(--text); }
+.layer-toolbar .field { padding: 0 6px 5px; margin-bottom: 0; }
+.mask-editor .field { padding: 0 8px; margin-bottom: 0; }
 
 /* Procedural mask editor (terrain layers) */
 .mask-editor {
-  padding: 5px 8px 6px;
+  padding: 5px 0 6px;
   border-bottom: 1px solid var(--border-soft);
   display: flex; flex-direction: column; gap: 5px;
 }
-.mask-editor .mask-head { display: flex; align-items: center; gap: 8px; }
+.mask-editor .mask-head { display: flex; align-items: center; gap: 5px; padding: 0 8px; }
 .mask-editor .mask-label {
   font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.04em;
   color: var(--text-faint); font-family: var(--font-mono);
 }
 .mask-editor .mask-type {
   height: 20px; padding: 0 6px; font-size: 10.5px;
-  border: 1px solid var(--border); border-radius: 2px; min-width: 80px;
+  border: 1px solid var(--border); border-radius: 2px; min-width: 60px; flex-shrink: 1;
 }
 .mask-editor.on .mask-type { color: var(--accent-text); border-color: var(--accent); }
 .mask-editor .mask-inv {
   margin-left: auto; display: flex; align-items: center; gap: 3px;
   font-size: 9.5px; color: var(--text-dim); cursor: pointer;
 }
-.mask-editor .mask-range { display: flex; align-items: center; gap: 6px; }
-.mask-editor .mask-range input[type=range] { flex: 1; }
-.mask-editor .mask-range .mt {
-  font-family: var(--font-mono); font-size: 9.5px; color: var(--text);
-  min-width: 30px; text-align: center;
-}
-.mask-editor .mask-feather {
-  display: flex; align-items: center; gap: 6px;
-  font-size: 9.5px; color: var(--text-dim);
-}
-.mask-editor .mask-feather span { min-width: 42px; }
-.mask-editor .mask-feather input[type=range] { flex: 1; }
 
 .layer-list { flex: 1; overflow-y: auto; padding: 4px; }
 
@@ -740,7 +729,6 @@ input, select { font: inherit; color: inherit; }
   -webkit-appearance: none; appearance: none;
 }
 .layer-toolbar select.blend:disabled { color: var(--text-faint); cursor: default; }
-.layer-toolbar .opacity input[type=range] { width: 64px; height: 14px; accent-color: var(--accent); }
 
 /* Store-driven stack: unified node (content row OR group header), nested + draggable. */
 .stack-node {
@@ -762,7 +750,7 @@ input, select { font: inherit; color: inherit; }
 .stack-node .meta { flex: 1; min-width: 0; }
 .stack-node .name { font-size: 11px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .stack-node.is-group .name { font-size: 10px; }
-.stack-node .kind { font-size: 9.5px; color: var(--text-faint); font-family: var(--font-mono); text-transform: uppercase; }
+.stack-node .kind { font-size: 9.5px; color: var(--text-faint); font-family: var(--font-mono); text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .stack-node:hover .row-del { opacity: 0.6; }
 .blend-spacer { flex: 0 0 auto; }
 

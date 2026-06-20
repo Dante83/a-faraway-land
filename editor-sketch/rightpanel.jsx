@@ -295,12 +295,6 @@ function RightPanel({ state, setState, onAction }) {
   return (
     <div className="rightpanel">
       {state.showMinimap && <MiniMap inline />}
-      <div className="panel-tabs">
-        <button className={`ptab ${tab === "layers" ? "active" : ""}`} onClick={() => setTab("layers")}><I.Layers /><span>Layers</span></button>
-        <button className={`ptab ${tab === "assets" ? "active" : ""}`} onClick={() => setTab("assets")}><I.Folder /><span>Assets</span></button>
-        <button className="ptab"><I.Cog /><span>Inspector</span></button>
-        <button className="add" title="Dock more panels…"><I.Plus /></button>
-      </div>
 
       {tab === "assets" && <AssetBrowser />}
 

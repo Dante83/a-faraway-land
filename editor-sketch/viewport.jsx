@@ -111,7 +111,7 @@ function NavWidget({ state, setState }) {
 function MiniMap({ inline }) {
   return (
     <div className={`minimap ${inline ? "inline" : "overlay panel-mini"}`}>
-      <div className="label"><span>PREVIEW</span><span>2048 · 2048</span></div>
+      <div className="label"><span>PREVIEW</span></div>
       <div className="mm-canvas">
         <div className="frust" />
       </div>
@@ -120,9 +120,6 @@ function MiniMap({ inline }) {
           <button className="mm-btn active" title="Top-down">Top</button>
           <button className="mm-btn" title="Side">Side</button>
           <button className="mm-btn" title="Iso">Iso</button>
-          <span className="grow" />
-          <button className="mm-btn icon" title="Fit"><I.Frame /></button>
-          <button className="mm-btn icon" title="Refresh"><I.Refresh /></button>
         </div>
       )}
     </div>

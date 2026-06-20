@@ -245,10 +245,8 @@ input, select { font: inherit; color: inherit; }
   color: var(--text-dim);
   border-right: 1px solid var(--border-soft);
   position: relative;
-  cursor: pointer;
 }
 .mode-tab:last-child { border-right: 0; }
-.mode-tab:hover { color: var(--text); background: var(--bg-hover); }
 .mode-tab.active { color: var(--text); background: var(--bg-panel); }
 .mode-tab.active::after {
   content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--accent);
@@ -494,7 +492,7 @@ input, select { font: inherit; color: inherit; }
 .axis-gizmo { position: absolute; top: 24px; right: 16px; width: 64px; height: 64px; }
 
 .nav-widget {
-  position: absolute; top: 24px; right: 92px;
+  position: absolute; top: 64px; right: 24px;
   width: 26px; padding: 4px 2px;
   display: flex; flex-direction: column; gap: 2px; align-items: center;
 }

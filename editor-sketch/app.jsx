@@ -173,17 +173,10 @@ function App() {
       <div className="titlebar">
         <div className="brand">
           <span className="dot" />
-          <span>a-land</span>
+          <span>a-faraway-land editor</span>
         </div>
         <div className="meta">
-          <span className="file">untitled-terrain.aland</span>
-          <span className="dirty">●</span>
-          <span>·</span>
-          <span>Project · 2.4 GB</span>
-        </div>
-        <div className="tools">
-          <button className="iconbtn" title="Minimize"><I.Minus /></button>
-          <button className="iconbtn" title="Close"><I.Close /></button>
+          <span className="file">untitled terrain</span>
         </div>
       </div>
 

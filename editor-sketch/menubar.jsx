@@ -8,7 +8,6 @@ const MENU_TREE = [
     { type: "item", id: "recent", label: "Open Recent",            sub: true },
     { type: "sep" },
     { type: "item", id: "save",   label: "Save",                   kbd: "⌘S" },
-    { type: "item", id: "saveas", label: "Save As…",               kbd: "⇧⌘S" },
     { type: "sep" },
     { type: "item", id: "imp",    label: "Import Textures…",       kbd: "⌘⇧I", action: "openImport" },
     { type: "item", id: "imph",   label: "Import Heightmap…",      action: "openHeightmap" },
@@ -24,23 +23,6 @@ const MENU_TREE = [
     { type: "item", id: "cut",  label: "Cut",  kbd: "⌘X" },
     { type: "item", id: "copy", label: "Copy", kbd: "⌘C" },
     { type: "item", id: "paste",label: "Paste",kbd: "⌘V" },
-    { type: "sep" },
-    { type: "item", id: "prefs", label: "Preferences…", kbd: "⌘," },
-  ]},
-  { id: "view", label: "View", items: [
-    { type: "heading", label: "Workspace" },
-    { type: "toggle", id: "leftPanel",  label: "Left Toolbar",  bind: "showLeft", kbd: "⌘1" },
-    { type: "toggle", id: "rightPanel", label: "Right Panel",   bind: "showRight", kbd: "⌘2" },
-    { type: "toggle", id: "statusbar",  label: "Status Bar",    bind: "showStatus" },
-    { type: "sep" },
-    { type: "heading", label: "Overlays" },
-    { type: "toggle", id: "grid",       label: "Floor Grid",     bind: "showGrid", kbd: "G" },
-    { type: "toggle", id: "axis",       label: "Axis Gizmo",     bind: "showAxis" },
-    { type: "toggle", id: "minimap",    label: "Preview Map",    bind: "showMinimap", kbd: "M" },
-    { type: "toggle", id: "cursor",     label: "Brush Cursor",   bind: "showCursor" },
-    { type: "sep" },
-    { type: "item",   id: "frame",      label: "Frame Selection", kbd: "F" },
-    { type: "item",   id: "reset",      label: "Reset Camera",    kbd: "0" },
   ]},
   { id: "terrain", label: "Terrain", items: [
     { type: "item", id: "resample",label: "Resample Heightmap…" },
@@ -50,19 +32,6 @@ const MENU_TREE = [
     { type: "item", id: "erode",   label: "Hydraulic Erosion…" },
     { type: "sep" },
     { type: "item", id: "flatten", label: "Flatten Terrain" },
-  ]},
-  { id: "window", label: "Window", items: [
-    { type: "heading", label: "Dock Panels" },
-    { type: "toggle",  id: "dockLeft",  label: "Dock Layers Left",  bind: "dockLeft" },
-    { type: "toggle",  id: "dockRight", label: "Dock Layers Right", bind: "dockRight" },
-    { type: "item",    id: "float",     label: "Float Panel…" },
-    { type: "sep" },
-    { type: "heading", label: "Panels" },
-    { type: "toggle",  id: "pLayers",   label: "Layers",      bind: "pLayers" },
-    { type: "toggle",  id: "pAssets",   label: "Asset Browser", bind: "pAssets" },
-    { type: "toggle",  id: "pInspect",  label: "Inspector",   bind: "pInspect" },
-    { type: "sep" },
-    { type: "item",    id: "newView",   label: "New Viewport Window" },
   ]},
   { id: "help", label: "Help", items: [
     { type: "item", id: "docs",     label: "Documentation" },
@@ -149,7 +118,6 @@ function MenuBar({ state, setState, onAction }) {
             <I.Moon />
           </button>
         </div>
-        <button className="iconbtn" title="Preferences"><I.Cog /></button>
       </div>
     </div>
   );
@@ -157,7 +125,6 @@ function MenuBar({ state, setState, onAction }) {
 
 const WORKSPACES = [
   { id: "terrain", label: "Terrain",      sub: "Sculpt · paint · objects", icon: "Mountain" },
-  { id: "shader",  label: "Shader Graph", sub: "Node-driven materials",   icon: "Layers" },
   { id: "preview", label: "Preview",      sub: "Render & inspect",         icon: "Eye" },
 ];
 
@@ -198,9 +165,6 @@ function WorkspaceSwitcher({ state, setState }) {
               </div>
             );
           })}
-          <div className="sep" />
-          <div className="row"><span className="check" /><span className="label">New Workspace…</span></div>
-          <div className="row"><span className="check" /><span className="label">Manage Workspaces…</span></div>
         </div>
       )}
     </div>

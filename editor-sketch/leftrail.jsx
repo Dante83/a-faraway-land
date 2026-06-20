@@ -487,8 +487,7 @@ function LeftRail({ state, setState }) {
     <div className="leftrail">
       <div className="mode-tabs">
         {MODES.map(m => (
-          <div key={m.id} className={`mode-tab ${state.mode === m.id ? "active" : ""}`}
-               onClick={() => setState(s => ({ ...s, mode: m.id, tool: MODES.find(x => x.id === m.id).sections[0].tools[0].id }))}>
+          <div key={m.id} className={`mode-tab ${state.mode === m.id ? "active" : ""}`}>
             {m.label}
           </div>
         ))}

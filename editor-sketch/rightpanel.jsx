@@ -205,9 +205,66 @@ function StackNode({ node, depth, active, isGroup, chunk, onSelect, onToggleVis,
   );
 }
 
+// Asset Browser — the project's imported 3D objects (browse + import). Lives under the
+// rightpanel's Assets tab. Selecting/importing here feeds the same ObjectLibrary the
+// object tools read. Placement/scatter rendering is a later pass.
+function AssetBrowser() {
+  const B = window.ALandEditor;
+  const [, force] = React.useReducer((x) => x + 1, 0);
+  useEffect(() => {
+    if (!B || !B.objects || !B.objects.subscribe) return;
+    return B.objects.subscribe(force);
+  }, []);
+  const fileRef = useRef(null);
+  const assets = (B && B.objects && B.objects.getAssets) ? B.objects.getAssets() : [];
+  const onFiles = (e) => {
+    const files = e.target.files;
+    if (B && B.objects && files && files.length) B.objects.importFiles(files);
+    e.target.value = "";
+  };
+  return (
+    <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: 10 }}>
+      <div style={{ display: "flex", alignItems: "center", marginBottom: 8 }}>
+        <span style={{ fontSize: 10.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".08em" }}>Objects</span>
+        <span style={{ marginLeft: 6, fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{assets.length}</span>
+        <div style={{ flex: 1 }} />
+        <button className="btn sm" onClick={() => fileRef.current && fileRef.current.click()}><I.Plus /> Import</button>
+        <input ref={fileRef} type="file" accept=".glb,.gltf,model/gltf-binary,model/gltf+json" multiple
+               style={{ display: "none" }} onChange={onFiles} />
+      </div>
+      {assets.length === 0 ? (
+        <div style={{ padding: 16, color: "var(--text-faint)", fontSize: 12, lineHeight: 1.5 }}>
+          No objects imported yet. Import a <b>.glb</b> or <b>.gltf</b> to browse it here and
+          use it with the Object tools.
+        </div>
+      ) : (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 8 }}>
+          {assets.map(a => (
+            <div key={a.id} title={a.name}
+                 style={{ position: "relative", borderRadius: 6, overflow: "hidden",
+                          border: "1px solid var(--border)", background: "#0e1014" }}>
+              <div style={{ aspectRatio: "1 / 1", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                {a.thumbnail
+                  ? <img src={a.thumbnail} alt={a.name} style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }} />
+                  : <span style={{ color: "var(--text-faint)", fontSize: 11 }}>{a._failed ? "failed" : "loading…"}</span>}
+              </div>
+              <div style={{ padding: "4px 6px", fontSize: 10.5, color: "var(--text)", whiteSpace: "nowrap",
+                            overflow: "hidden", textOverflow: "ellipsis", borderTop: "1px solid var(--border)" }}>
+                {a.name}
+                {a.size && <span style={{ color: "var(--text-faint)" }}>{` · ${a.size.y.toFixed(1)}m`}</span>}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function RightPanel({ state, setState, onAction }) {
   const snap = useStore();
   const dragId = useRef(null);
+  const [tab, setTab] = useState("layers"); // "layers" | "assets"
 
   if (!state.showRight) {
     return <div className="collapse-strip" onClick={() => setState(s => ({ ...s, showRight: true }))}
@@ -239,12 +296,15 @@ function RightPanel({ state, setState, onAction }) {
     <div className="rightpanel">
       {state.showMinimap && <MiniMap inline />}
       <div className="panel-tabs">
-        <button className="ptab active"><I.Layers /><span>Layers</span></button>
-        <button className="ptab"><I.Folder /><span>Assets</span></button>
+        <button className={`ptab ${tab === "layers" ? "active" : ""}`} onClick={() => setTab("layers")}><I.Layers /><span>Layers</span></button>
+        <button className={`ptab ${tab === "assets" ? "active" : ""}`} onClick={() => setTab("assets")}><I.Folder /><span>Assets</span></button>
         <button className="ptab"><I.Cog /><span>Inspector</span></button>
         <button className="add" title="Dock more panels…"><I.Plus /></button>
       </div>
 
+      {tab === "assets" && <AssetBrowser />}
+
+      {tab === "layers" && <>
       <div className="layer-toolbar">
         <div className="toolbar-top">
           {showBlend ? (
@@ -291,6 +351,7 @@ function RightPanel({ state, setState, onAction }) {
                             onOpenMaterial={(id) => onAction && onAction("openMaterial", id)} />;
         })}
       </div>
+      </>}
     </div>
   );
 }

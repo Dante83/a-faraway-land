@@ -145,6 +145,14 @@ ALand.runtime.MaterialLibrary.prototype.load = function(){
     self.ormArray    = ALand.runtime.MaterialLibrary._makeArrayTex(ormData,    w, h, n);
     self.heightArray = ALand.runtime.MaterialLibrary._makeArrayTex(heightData, w, h, n);
 
+    //Retain the packed byte buffers + resolution so addMaterial() can append a layer
+    //in-browser without re-extracting every existing material (see addMaterial).
+    self._w = w; self._h = h;
+    self._albedoData = albedoData;
+    self._normalData = normalData;
+    self._ormData    = ormData;
+    self._heightData = heightData;
+
     self.ready = true;
     console.info('[a-land] MaterialLibrary loaded ' + n + ' materials (' + w + 'x' + h + ' each)' +
                  ', heights: ' + heightsUsed + '/' + n);
@@ -167,4 +175,236 @@ ALand.runtime.MaterialLibrary._makeArrayTex = function(data, w, h, depth){
   tex.generateMipmaps = true;
   tex.needsUpdate = true;
   return tex;
+};
+
+//Append a material to a LIVE library, in-browser, so an imported PBR set paints
+//immediately. `images` = { albedo, normal, orm, height } as HTMLImageElement /
+//ImageBitmap / HTMLCanvasElement (any drawImage-able source); every map is optional
+//and falls back to a neutral fill. Each map is rescaled to the library's resolution
+//(the first material's, or the imported albedo's if the library is empty). The four
+//DataArrayTextures have an immutable depth, so this rebuilds them at depth n+1 and
+//disposes the old ones; the director must re-bind the new arrays via refreshMaterials().
+//opts (optional): { normalFlipY:bool, ormRouting:{ ao:'r'|'g'|'b', rough, metal } }.
+//normalFlipY converts a DirectX (-Y) normal map to the OpenGL (+Y) convention the shader
+//expects by flipping the green channel. ormRouting swizzles a combined ORM whose channels
+//aren't in canonical R=AO,G=Rough,B=Metal order. An emissive map (images.emissive) is
+//captured on the descriptor for future use but not sampled yet (no emissive array).
+//Returns the new material's layer index.
+ALand.runtime.MaterialLibrary.prototype.addMaterial = function(spec, images, opts){
+  spec = spec || {};
+  images = images || {};
+  opts = opts || {};
+
+  //Target resolution: existing library's, else the first provided image's.
+  var w, h;
+  if(this._w){ w = this._w; h = this._h; }
+  else {
+    var probe = images.albedo || images.normal || images.orm || images.height;
+    if(!probe) throw new Error('a-land addMaterial: need at least one map image');
+    w = probe.naturalWidth || probe.width; h = probe.naturalHeight || probe.height;
+  }
+  var bytesPerLayer = w * h * 4;
+
+  var canvas = document.createElement('canvas');
+  canvas.width = w; canvas.height = h;
+  var ctx = canvas.getContext('2d');
+
+  function solid(r, g, b, a){
+    var arr = new Uint8Array(bytesPerLayer);
+    for(var i = 0; i < bytesPerLayer; i += 4){ arr[i]=r; arr[i+1]=g; arr[i+2]=b; arr[i+3]=a; }
+    return arr;
+  }
+  //drawImage with explicit w,h rescales any source to the library resolution.
+  function rasterize(img, fallback){
+    if(!img) return fallback;
+    ctx.clearRect(0, 0, w, h);
+    ctx.drawImage(img, 0, 0, w, h);
+    return ctx.getImageData(0, 0, w, h).data;
+  }
+
+  //Neutral fills: grey albedo, +Z normal, ORM = AO 1 / rough 0.5 / metal 0, mid height.
+  var aData = rasterize(images.albedo, solid(128, 128, 128, 255));
+  var nData = rasterize(images.normal, solid(128, 128, 255, 255));
+  var oData = rasterize(images.orm,    solid(255, 128, 0,   255));
+  var hasHeight = !!images.height;
+  var hData = hasHeight ? rasterize(images.height, solid(128, 128, 128, 255))
+                        : solid(128, 128, 128, 255);
+
+  //DX→GL normal: flip green. (No-op on the flat fallback, which is symmetric in G.)
+  if(opts.normalFlipY && images.normal){
+    for(var ni = 0; ni < nData.length; ni += 4) nData[ni+1] = 255 - nData[ni+1];
+  }
+  //Swizzle a combined ORM into canonical R=AO,G=Rough,B=Metal when the source order differs.
+  if(images.orm && opts.ormRouting){
+    var CH = { r:0, g:1, b:2 }, rt = opts.ormRouting;
+    var ao = CH[rt.ao] != null ? CH[rt.ao] : 0,
+        rg = CH[rt.rough] != null ? CH[rt.rough] : 1,
+        mt = CH[rt.metal] != null ? CH[rt.metal] : 2;
+    if(ao !== 0 || rg !== 1 || mt !== 2){
+      var src = oData.slice();
+      for(var oi = 0; oi < oData.length; oi += 4){
+        oData[oi]   = src[oi + ao];
+        oData[oi+1] = src[oi + rg];
+        oData[oi+2] = src[oi + mt];
+      }
+    }
+  }
+
+  var n = this.materials.length;
+  var newN = n + 1;
+  var albedoData = new Uint8Array(bytesPerLayer * newN);
+  var normalData = new Uint8Array(bytesPerLayer * newN);
+  var ormData    = new Uint8Array(bytesPerLayer * newN);
+  var heightData = new Uint8Array(bytesPerLayer * newN);
+  if(n > 0 && this._albedoData){
+    albedoData.set(this._albedoData.subarray(0, bytesPerLayer * n), 0);
+    normalData.set(this._normalData.subarray(0, bytesPerLayer * n), 0);
+    ormData.set(   this._ormData.subarray(   0, bytesPerLayer * n), 0);
+    heightData.set(this._heightData.subarray(0, bytesPerLayer * n), 0);
+  }
+  albedoData.set(aData, n * bytesPerLayer);
+  normalData.set(nData, n * bytesPerLayer);
+  ormData.set(   oData, n * bytesPerLayer);
+  heightData.set(hData, n * bytesPerLayer);
+
+  //Swap the array textures (depth is immutable → rebuild + dispose old).
+  if(this.albedoArray) this.albedoArray.dispose();
+  if(this.normalArray) this.normalArray.dispose();
+  if(this.ormArray)    this.ormArray.dispose();
+  if(this.heightArray) this.heightArray.dispose();
+  this.albedoArray = ALand.runtime.MaterialLibrary._makeArrayTex(albedoData, w, h, newN);
+  this.albedoArray.colorSpace = THREE.SRGBColorSpace;
+  this.normalArray = ALand.runtime.MaterialLibrary._makeArrayTex(normalData, w, h, newN);
+  this.ormArray    = ALand.runtime.MaterialLibrary._makeArrayTex(ormData,    w, h, newN);
+  this.heightArray = ALand.runtime.MaterialLibrary._makeArrayTex(heightData, w, h, newN);
+
+  this._w = w; this._h = h;
+  this._albedoData = albedoData;
+  this._normalData = normalData;
+  this._ormData    = ormData;
+  this._heightData = heightData;
+
+  //Uniquify the name so getIndex stays unambiguous.
+  var name = spec.name || ('material_' + n);
+  if(this.indexByName[name] !== undefined){
+    var base = name, k = 2;
+    while(this.indexByName[base + ' ' + k] !== undefined) k++;
+    name = base + ' ' + k;
+  }
+  var tiling      = (spec.tiling      != null) ? spec.tiling      : 4.0;
+  var heightBlend = (spec.heightBlend != null) ? spec.heightBlend : 0.3;
+  var mat = { name: name, tiling: tiling, heightBlend: heightBlend, height: hasHeight ? true : undefined };
+  //Future-proof metadata: emissive is captured but not yet lit (no emissive array in the
+  //shader). _emissiveImage retains the source so a later shader pass can pack it without a
+  //re-import. displacement is the authoring alias for the height map.
+  if(images.emissive){ mat.emissive = true; mat._emissiveImage = images.emissive; }
+  if(hasHeight) mat.displacement = true;
+  this.materials.push(mat);
+  this.indexByName[name] = n;
+
+  var t = new Float32Array(newN); t.set(this.tiling); t[n] = tiling; this.tiling = t;
+  var b = new Float32Array(newN); b.set(this.heightBlend); b[n] = heightBlend; this.heightBlend = b;
+
+  this.ready = true;
+  console.info('[a-land] MaterialLibrary.addMaterial "' + name + '" → index ' + n +
+               ' (' + w + 'x' + h + ', ' + newN + ' total)');
+  return n;
+};
+
+//Render a lit PBR sphere from a set of map images → PNG data-URL, for the New Material
+//preview ("material ball"). images = { albedo, normal, orm, height, emissive } as
+//drawImage-able sources (any may be omitted). Uses one cached offscreen renderer/scene so
+//repeated calls (as the user assigns maps) are cheap. Returns null if THREE is missing.
+ALand.runtime.MaterialLibrary.renderPreview = function(images, opts){
+  if(!window.THREE) return null;
+  images = images || {}; opts = opts || {};
+  var P = ALand.runtime.MaterialLibrary._preview;
+  if(!P){
+    var SIZE = 256;
+    var renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+    renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));   //sharper readback
+    renderer.setSize(SIZE, SIZE);
+    renderer.setClearColor(0x000000, 0);
+    if('outputColorSpace' in renderer) renderer.outputColorSpace = THREE.SRGBColorSpace;
+    var scene = new THREE.Scene();
+    //Enough segments that a displacement map visibly perturbs the silhouette.
+    var geo = new THREE.SphereGeometry(1, 128, 96);
+    geo.setAttribute('uv2', geo.attributes.uv);   //aoMap samples uv2
+    var mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 });
+    mat.normalScale = new THREE.Vector2(1, 1);
+    var mesh = new THREE.Mesh(geo, mat);
+    scene.add(mesh);
+    //Soft studio lighting: ambient fill + hemisphere + key/rim directionals, and a
+    //gradient image-based environment so PBR roughness/metalness read correctly.
+    scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+    scene.add(new THREE.HemisphereLight(0xdfe6ee, 0x2a2d33, 0.9));
+    var key = new THREE.DirectionalLight(0xffffff, 2.0); key.position.set(2, 3, 2); scene.add(key);
+    var rim = new THREE.DirectionalLight(0xaebfff, 0.7); rim.position.set(-3, 1, -2); scene.add(rim);
+    try {
+      var gc = document.createElement('canvas'); gc.width = 16; gc.height = 64;
+      var gg = gc.getContext('2d'); var grd = gg.createLinearGradient(0, 0, 0, 64);
+      grd.addColorStop(0, '#e6ecf3'); grd.addColorStop(0.5, '#8b93a0'); grd.addColorStop(1, '#23262c');
+      gg.fillStyle = grd; gg.fillRect(0, 0, 16, 64);
+      var eqt = new THREE.CanvasTexture(gc); eqt.mapping = THREE.EquirectangularReflectionMapping;
+      var pmrem = new THREE.PMREMGenerator(renderer);
+      scene.environment = pmrem.fromEquirectangular(eqt).texture;
+      eqt.dispose(); pmrem.dispose();
+    } catch(e){ /* PMREM unavailable → lights still carry the preview */ }
+    var cam = new THREE.PerspectiveCamera(32, 1, 0.1, 100); cam.position.set(0, 0, 3.6);
+    P = ALand.runtime.MaterialLibrary._preview = { renderer: renderer, scene: scene, mesh: mesh, cam: cam, texes: [] };
+  }
+  //Dispose textures from the previous render.
+  P.texes.forEach(function(t){ t.dispose(); }); P.texes = [];
+  var mk = function(img, srgb){
+    if(!img) return null;
+    var t = new THREE.Texture(img);
+    if(srgb && 'colorSpace' in t) t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 4; t.needsUpdate = true; P.texes.push(t); return t;
+  };
+  var m = P.mesh.material;
+  m.map          = mk(images.albedo, true);
+  m.normalMap    = mk(images.normal, false);
+  //GL(+Y) vs DX(-Y): flip the green of the normal in tangent space via normalScale.y.
+  m.normalScale.set(1, opts.normalFlipY ? -1 : 1);
+  var orm        = mk(images.orm, false);
+  m.aoMap        = orm; m.roughnessMap = orm; m.metalnessMap = orm;
+  m.roughness    = orm ? 1 : 0.7;
+  m.metalness    = orm ? 1 : 0.0;
+  //Displacement (height): perturb the sphere so the map is visible in the preview.
+  m.displacementMap   = mk(images.height, false);
+  m.displacementScale = images.height ? 0.18 : 0;
+  m.displacementBias  = images.height ? -0.09 : 0;
+  m.emissiveMap  = mk(images.emissive, true);
+  if(m.emissiveMap){ m.emissive = new THREE.Color(0xffffff); m.emissiveIntensity = 1; }
+  else { m.emissive = new THREE.Color(0x000000); }
+  if(!m.map) m.color = new THREE.Color(0x9a9a9a);
+  m.needsUpdate = true;
+  P.renderer.render(P.scene, P.cam);
+  return P.renderer.domElement.toDataURL('image/png');
+};
+
+//Compose three grayscale maps into one RGBA ORM canvas (R=AO, G=Roughness, B=Metalness).
+//Any channel may be omitted (defaults: AO=255, Rough=128, Metal=0). Returns a canvas
+//sized to the first provided image, suitable as images.orm for addMaterial.
+ALand.runtime.MaterialLibrary.packORM = function(ao, rough, metal){
+  var probe = ao || rough || metal;
+  if(!probe) return null;
+  var w = probe.naturalWidth || probe.width, h = probe.naturalHeight || probe.height;
+  var read = function(img, dfl){
+    if(!img) return null;
+    var c = document.createElement('canvas'); c.width = w; c.height = h;
+    var g = c.getContext('2d'); g.drawImage(img, 0, 0, w, h);
+    return g.getImageData(0, 0, w, h).data;
+  };
+  var aD = read(ao), rD = read(rough), mD = read(metal);
+  var out = document.createElement('canvas'); out.width = w; out.height = h;
+  var og = out.getContext('2d'); var im = og.createImageData(w, h); var d = im.data;
+  for(var i = 0; i < d.length; i += 4){
+    d[i]   = aD ? aD[i] : 255;
+    d[i+1] = rD ? rD[i] : 128;
+    d[i+2] = mD ? mD[i] : 0;
+    d[i+3] = 255;
+  }
+  og.putImageData(im, 0, 0);
+  return out;
 };

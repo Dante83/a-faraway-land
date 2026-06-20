@@ -938,6 +938,19 @@ ALand.runtime.director.TerrainDirector.prototype.setChannelMaps = function(chann
   }
 };
 
+//Editor helper. Call after MaterialLibrary.addMaterial() rebuilds the DataArrayTextures:
+//re-bind the (new) array uniforms on every live patch, then re-fold the texture stack so
+//the new material's channel mapping/tiling is recomputed (onMaterialsReady picks it up by
+//name via lib.getIndex). Keeps the current channel maps; the recompute refreshes them.
+ALand.runtime.director.TerrainDirector.prototype.refreshMaterials = function(){
+  if(!this.materialLibrary || !this.materialLibrary.ready) return;
+  for(var i = 0; i < this.patches.length; i++){
+    this.patches[i].setMaterials(this.materialLibrary, this._channelLayers, this._channelTiling);
+  }
+  this._materialsReady = true;
+  if(this.onMaterialsReady) this.onMaterialsReady();
+};
+
 //Editor helper. Resolve an integer tileId to {lod, x, y} by walking the
 //heightCache (a tileId already encodes those, but the encoder lives in
 //ALand.core.tileMath and we want a stable decoder here for save paths).

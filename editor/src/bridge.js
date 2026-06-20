@@ -63,13 +63,25 @@ window.ALandEditor = window.ALandEditor || {};
   //Imported descriptors get their `.tip` (a BrushTip) + `.preview` (an 8-bit grey
   //data-URL for the thumbnail) filled in lazily on first decode. 24-bit-packed and
   //8-bit grey PNGs both decode through the one unpack (see BrushTip.decodeTipRGBA).
-  //Order MUST mirror leftrail's base BRUSHES; uploaded tips append after.
-  B.tips = [
-    { id:'round',    name:'Round',      kind:'Procedural', hardness:0 },
-    { id:'splatter', name:'Splatter',   kind:'Imported',   url:'/editor/tips/splatter.png' },
-    { id:'cliff',    name:'Cliff',      kind:'Imported',   url:'/editor/tips/cliff.png' },
-    { id:'crack',    name:'Crack',      kind:'Imported',   url:'/editor/tips/crack.png' }
-  ];
+  //Tips are SCOPED BY KIND: terrain-sculpt brushes and texture-paint brushes are
+  //independent sets, each with its own import button (a PNG imported while painting
+  //terrain doesn't pollute the texture palette, and vice-versa). The procedural Round
+  //is shared by both. Seed PNGs (splatter/cliff/crack) default to terrain. Object
+  //tools reuse the terrain set (their brush is a coverage-mask brush). Uploaded tips
+  //append after the seeds within their kind. brushIdx indexes into the active kind's list.
+  var _round = { id:'round', name:'Round', kind:'Procedural', hardness:0 };
+  B._tips = {
+    terrain: [
+      _round,
+      { id:'splatter', name:'Splatter', kind:'Imported', url:'/editor/tips/splatter.png' },
+      { id:'cliff',    name:'Cliff',    kind:'Imported', url:'/editor/tips/cliff.png' },
+      { id:'crack',    name:'Crack',    kind:'Imported', url:'/editor/tips/crack.png' }
+    ],
+    texture: [ _round ]
+  };
+  //Which tip set is active right now: Paint mode → texture, everything else → terrain.
+  function _tipKind(){ return (B.ui && B.ui.mode === 'paint') ? 'texture' : 'terrain'; }
+  function _tipList(kind){ return B._tips[kind] || B._tips.terrain; }
   B.onTipsChanged = null;    //React sets: fn() — re-render the picker after decode/import
   function _tipsChanged(){ if(B.onTipsChanged) B.onTipsChanged(); }
 
@@ -103,8 +115,9 @@ window.ALandEditor = window.ALandEditor || {};
   }
 
   function _activeTipDesc(){
+    var list = _tipList(_tipKind());
     var idx = (B.ui.toolValues && typeof B.ui.toolValues.brushIdx === 'number') ? B.ui.toolValues.brushIdx : 0;
-    return B.tips[idx] || B.tips[0];
+    return list[idx] || list[0];
   }
 
   //The decoded BrushTip for the current selection, or null (procedural → falloff).
@@ -116,27 +129,35 @@ window.ALandEditor = window.ALandEditor || {};
   }
 
   //--- Brush-tip public API (React) -------------------------------------------
-  //The picker renders from this list (so uploaded tips appear) and triggers decode.
-  B.getBrushTips = function(){ B.tips.forEach(_ensureTip); return B.tips; };
+  //The picker renders the kind's list (so uploaded tips appear) and triggers decode.
+  //kind defaults to the active mode's set; React passes it explicitly per panel.
+  B.getBrushTips = function(kind){ var list = _tipList(kind || _tipKind()); list.forEach(_ensureTip); return list; };
 
   //Resolve a tip by id for op replay (the compositor needs the SAME tip a recorded
-  //stroke used). Procedural tips → null (the stored hardness reproduces the falloff);
+  //stroke used). Searches BOTH kinds since a recorded stroke's tipId may come from
+  //either set. Procedural tips → null (the stored hardness reproduces the falloff);
   //imported tips are ensured-decoded and returned (null until decode lands).
   B._resolveTip = function(tipId){
-    for(var i = 0; i < B.tips.length; i++){
-      if(B.tips[i].id === tipId){
-        var d = B.tips[i];
-        if(d.kind !== 'Imported') return null;
-        _ensureTip(d); return d.tip || null;
+    var kinds = ['terrain', 'texture'];
+    for(var k = 0; k < kinds.length; k++){
+      var list = B._tips[kinds[k]];
+      for(var i = 0; i < list.length; i++){
+        if(list[i].id === tipId){
+          var d = list[i];
+          if(d.kind !== 'Imported') return null;
+          _ensureTip(d); return d.tip || null;
+        }
       }
     }
     return null;
   };
 
   //Import one or more image files as brush tips. Each becomes an 'Imported'
-  //descriptor decoded in-browser (no disk round-trip), appended to the registry.
+  //descriptor decoded in-browser (no disk round-trip), appended to the registry
+  //for the given kind ('terrain'|'texture', default = active mode's set).
   //Returns the count queued; fires onTipsChanged as each resolves.
-  B.importBrushFiles = function(fileList){
+  B.importBrushFiles = function(fileList, kind){
+    var list = _tipList(kind || _tipKind());
     var files = Array.prototype.slice.call(fileList || []);
     var added = 0;
     files.forEach(function(file){
@@ -144,7 +165,7 @@ window.ALandEditor = window.ALandEditor || {};
       added++;
       var desc = { id:'upload-' + (B._uploadSeq = (B._uploadSeq||0) + 1),
                    name: file.name.replace(/\.[^.]+$/, ''), kind:'Imported' };
-      B.tips.push(desc); _tipsChanged();
+      list.push(desc); _tipsChanged();
       var url = URL.createObjectURL(file);
       var img = new Image();
       img.onload = function(){
@@ -269,6 +290,155 @@ window.ALandEditor = window.ALandEditor || {};
     return lib.materials.map(function(m, i){
       return { name: m.name, index: i, tiling: (m.tiling != null ? m.tiling : 8), hasHeight: !!m.height };
     });
+  };
+
+  //Decode one File (image) → HTMLImageElement, resolving null for empty slots so the
+  //caller can pass a uniform { albedo, normal, ... } shape. Mirrors importBrushFiles.
+  function _decodeImageFile(file){
+    return new Promise(function(resolve){
+      if(!file || !/^image\//.test(file.type)){ resolve(null); return; }
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload  = function(){ URL.revokeObjectURL(url); resolve(img); };
+      img.onerror = function(){ URL.revokeObjectURL(url); resolve(null); };
+      img.src = url;
+    });
+  }
+
+  //Import a PBR material from picked files and inject it LIVE so it paints immediately.
+  //spec = { name, tiling, heightBlend, files:{ albedo, normal, orm, height, ao, rough, metal } }.
+  //If orm is absent but ao/rough/metal are given, they're packed (R=AO,G=Rough,B=Metal).
+  //Returns a Promise<{ name, index } | null> (null if no director/library or no maps).
+  //spec = { name, tiling, heightBlend, normalFlipY, ormRouting:{ao,rough,metal},
+  //         files:{ albedo, normal, orm, height|displacement, emissive, ao, rough, metal } }.
+  B.importMaterial = function(spec){
+    spec = spec || {}; var files = spec.files || {};
+    var d = B.director, lib = d && d.materialLibrary;
+    if(!lib){ console.warn('[a-land editor] importMaterial: no material library yet'); return Promise.resolve(null); }
+    return Promise.all([
+      _decodeImageFile(files.albedo), _decodeImageFile(files.normal),
+      _decodeImageFile(files.orm),    _decodeImageFile(files.height || files.displacement),
+      _decodeImageFile(files.ao),     _decodeImageFile(files.rough),
+      _decodeImageFile(files.metal),  _decodeImageFile(files.emissive)
+    ]).then(function(imgs){
+      var albedo = imgs[0], normal = imgs[1], orm = imgs[2], height = imgs[3],
+          ao = imgs[4], rough = imgs[5], metal = imgs[6], emissive = imgs[7];
+      //Separate AO/Rough/Metal → packed ORM (canonical order). A combined ORM with a
+      //non-canonical channel order is handled by addMaterial's ormRouting instead.
+      if(!orm && (ao || rough || metal)) orm = ALand.runtime.MaterialLibrary.packORM(ao, rough, metal);
+      if(!albedo && !normal && !orm && !height && !emissive){
+        console.warn('[a-land editor] importMaterial: no usable maps'); return null;
+      }
+      var index = lib.addMaterial(
+        { name: spec.name, tiling: spec.tiling, heightBlend: spec.heightBlend },
+        { albedo: albedo, normal: normal, orm: orm, height: height, emissive: emissive },
+        { normalFlipY: !!spec.normalFlipY, ormRouting: orm ? spec.ormRouting : null }
+      );
+      d.refreshMaterials();
+      var m = lib.materials[index];
+      if(B.onChange) B.onChange();
+      return { name: m.name, index: index };
+    });
+  };
+
+  //Live "material ball" preview + stats for the New Material editor. Decodes the picked
+  //files, renders a lit PBR sphere, and estimates GPU memory (maps are stored uncompressed
+  //RGBA in the DataArrayTextures, so bytes ≈ maps × W×H×4 at the library resolution).
+  //Returns Promise<{ preview, maps, megabytes, width, height, channels }>.
+  B.renderMaterialPreview = function(files, opts){
+    files = files || {}; opts = opts || {};
+    return Promise.all([
+      _decodeImageFile(files.albedo), _decodeImageFile(files.normal),
+      _decodeImageFile(files.orm),    _decodeImageFile(files.height || files.displacement),
+      _decodeImageFile(files.emissive)
+    ]).then(function(imgs){
+      var images = { albedo: imgs[0], normal: imgs[1], orm: imgs[2], height: imgs[3], emissive: imgs[4] };
+      var channels = { albedo: !!imgs[0], normal: !!imgs[1], orm: !!imgs[2], height: !!imgs[3], emissive: !!imgs[4] };
+      var maps = 0; for(var k in channels) if(channels[k]) maps++;
+      //VRAM estimate = sum over the ASSIGNED maps of their own W×H×4 (uncompressed RGBA, as
+      //uploaded to the GPU). Varies with what you assign and at what resolution; max source
+      //resolution is reported separately. (Unassigned channels get cheap neutral fills.)
+      var bytes = 0, maxRes = 0;
+      imgs.forEach(function(img){
+        if(!img) return;
+        var iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
+        bytes += iw * ih * 4; if(iw > maxRes) maxRes = iw;
+      });
+      var megabytes = bytes / (1024 * 1024);
+      var preview = null;
+      try { preview = ALand.runtime.MaterialLibrary.renderPreview(images, { normalFlipY: !!opts.normalFlipY }); }
+      catch(err){ console.warn('[a-land editor] material preview failed:', err); }
+      return { preview: preview, maps: maps, megabytes: megabytes, width: maxRes, height: maxRes, channels: channels };
+    });
+  };
+
+  //--- Object asset library (browse + import) ---------------------------------
+  //Lazily constructs an ObjectLibrary on first use (it owns its own offscreen thumbnail
+  //renderer, so it needs no director). React reads getAssets() + sets onAssetsChanged to
+  //re-render the Asset Browser. Placement/scatter rendering is a later pass.
+  B.objects = {
+    _lib: null,
+    _subs: [],
+    _get: function(){
+      if(!this._lib){
+        this._lib = new ALand.runtime.ObjectLibrary();
+        var slot = this;
+        this._lib.onAssetsChanged = function(){
+          slot._subs.slice().forEach(function(fn){ try { fn(); } catch(e){} });
+        };
+      }
+      return this._lib;
+    },
+    //React: subscribe(force) → unsubscribe(). Multiple views (leftrail picker, Asset
+    //panel) can listen at once, unlike a single callback slot.
+    subscribe: function(fn){
+      this._get(); this._subs.push(fn);
+      var self = this;
+      return function(){ var i = self._subs.indexOf(fn); if(i >= 0) self._subs.splice(i, 1); };
+    },
+    getAssets:   function(){ return this._get().getAssets(); },
+    importFiles: function(fileList){ return this._get().importFiles(fileList); },
+    setConfig:   function(id, patch){ return this._get().setConfig(id, patch); }
+  };
+
+  //--- Heightmap asset library (browse + import) ------------------------------
+  //Heightmaps are 24-bit/grey PNGs. This is a light in-bridge library (no runtime class
+  //needed — no GL): it decodes each image for a preview + reads its dimensions. Applying a
+  //heightmap to the live terrain is deferred (terrain base loads from map.json).
+  B.heightmaps = {
+    assets: [],
+    _subs: [],
+    _seq: 0,
+    _emit: function(){ this._subs.slice().forEach(function(fn){ try { fn(); } catch(e){} }); },
+    subscribe: function(fn){ this._subs.push(fn); var self = this; return function(){ var i = self._subs.indexOf(fn); if(i >= 0) self._subs.splice(i, 1); }; },
+    getAssets: function(){ return this.assets; },
+    importFiles: function(fileList){
+      var self = this;
+      var files = Array.prototype.slice.call(fileList || []);
+      var n = 0;
+      files.forEach(function(file){
+        if(!/^image\//.test(file.type) && !/\.(png|tif|tiff|raw|exr)$/i.test(file.name)) return;
+        n++;
+        var asset = { id: 'hm-' + (++self._seq), name: file.name.replace(/\.[^.]+$/, ''),
+                      kind: 'Imported', url: URL.createObjectURL(file), file: file,
+                      width: 0, height: 0, preview: null, _failed: false };
+        self.assets.push(asset); self._emit();
+        var img = new Image();
+        img.onload = function(){
+          asset.width = img.naturalWidth; asset.height = img.naturalHeight;
+          //Downscaled grayscale-ish preview for the gallery card.
+          try {
+            var s = 96, c = document.createElement('canvas'); c.width = c.height = s;
+            c.getContext('2d').drawImage(img, 0, 0, s, s);
+            asset.preview = c.toDataURL('image/png');
+          } catch(e){ /* tainted/oversized — leave preview null */ }
+          URL.revokeObjectURL(asset.url); self._emit();
+        };
+        img.onerror = function(){ asset._failed = true; URL.revokeObjectURL(asset.url); self._emit(); };
+        img.src = asset.url;
+      });
+      return n;
+    }
   };
 
   function _waitForDirector(){

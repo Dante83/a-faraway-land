@@ -130,11 +130,35 @@ function App() {
     if (B) B.onOpenHistory = () => setModal("history");
   }, []);
 
+  // Decoupled entry points: any control can open an asset library by dispatching an event
+  // — avoids prop-drilling onAction. Material importer optionally targets a texture layer.
+  useEffect(() => {
+    const openImp = (e) => { setMaterialTarget((e.detail && e.detail.layerId) || null); setModal("import"); };
+    const openObj = () => setModal("object");
+    const openHm = () => setModal("heightmap");
+    window.addEventListener("aland:open-import", openImp);
+    window.addEventListener("aland:open-objects", openObj);
+    window.addEventListener("aland:open-heightmap", openHm);
+    return () => {
+      window.removeEventListener("aland:open-import", openImp);
+      window.removeEventListener("aland:open-objects", openObj);
+      window.removeEventListener("aland:open-heightmap", openHm);
+    };
+  }, []);
+
+  // Browse-modal selection → set the active object tool's asset (object library is the
+  // library; picking here is "use this one").
+  const useObjectAsset = (id) => setState(s => ({
+    ...s, toolValues: { ...s.toolValues, [s.tool]: { ...(s.toolValues[s.tool] || {}), asset: id } }
+  }));
+
   const onAction = (id, payload) => {
     const B = window.ALandEditor;
     if (id === "openImport") { setMaterialTarget(null); setModal("import"); }
     // Double-click a texture layer thumb → open the picker targeting that layer.
     else if (id === "openMaterial") { setMaterialTarget(payload || null); setModal("import"); }
+    else if (id === "openHeightmap") setModal("heightmap");
+    else if (id === "openObjects") setModal("object");
     else if (id === "openBake") setModal("bake");
     else if (id === "openHistory") setModal("history");
     // Edit-menu items and the toolbar buttons route here; drive the real bridge
@@ -203,6 +227,8 @@ function App() {
       )}
 
       {modal === "import"    && <ImportModal    layerId={materialTarget} onClose={() => { setModal(null); setMaterialTarget(null); }} />}
+      {modal === "object"    && <AssetBrowseModal kind="object"    onClose={() => setModal(null)} onSelect={useObjectAsset} />}
+      {modal === "heightmap" && <AssetBrowseModal kind="heightmap" onClose={() => setModal(null)} onSelect={() => {}} />}
       {modal === "bake"      && <BakePopover    onClose={() => setModal(null)} />}
       {modal === "history"   && <HistoryPanel   onClose={() => setModal(null)} />}
       {modal === "undoLimit" && <UndoLimitModal onClose={() => setModal(null)} />}

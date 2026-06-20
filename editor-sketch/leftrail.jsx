@@ -200,12 +200,31 @@ const BRUSHES = [
 
 const PAINT_PALETTE = ["#6b8a4a", "#8a6f4a", "#9a8a6f", "#c4b894", "#5a4a3a", "#3a4a5a", "#789a8a", "#404040"];
 
+// Cosmetic gradient per material name (until real thumbnails exist) — mirrors modals.
+const MAT_PICK_GRAD = {
+  grass: "linear-gradient(135deg,#3a5a3a,#6b8a4a)", dirt: "linear-gradient(135deg,#8a7a5a,#c4b894)",
+  rock: "linear-gradient(135deg,#4a4a48,#8a8580)", sand: "linear-gradient(135deg,#5a4a3a,#c9b78f)",
+};
+function matPickGrad(name) {
+  const k = (name || "").toLowerCase();
+  for (const key in MAT_PICK_GRAD) if (k.indexOf(key) >= 0) return MAT_PICK_GRAD[key];
+  return "linear-gradient(135deg,#3a5a3a,#6b8a4a)";
+}
+function openImporter() { window.dispatchEvent(new CustomEvent("aland:open-import")); }
+
 function MaterialPicker({ active = 0, onChange }) {
-  const cur = MATERIALS[active] || MATERIALS[0];
-  const visible = MATERIALS.slice(0, 11);
+  // Prefer the real project materials; fall back to the static mock when the bridge
+  // isn't ready. The "Browse" tile opens the material importer/browser.
+  const B = window.ALandEditor;
+  const real = (B && B.getMaterials) ? B.getMaterials() : [];
+  const list = real.length
+    ? real.map(m => ({ id: m.name, name: m.name, kind: `PBR${m.hasHeight ? " · height" : ""}`, grad: matPickGrad(m.name) }))
+    : MATERIALS;
+  const cur = list[active] || list[0] || { name: "—", kind: "", grad: matPickGrad(null) };
+  const visible = list.slice(0, 11);
   return (
     <div className="field">
-      <div className="lbl"><span>Material</span><span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{visible.length} / {MATERIALS.length}</span></div>
+      <div className="lbl"><span>Material</span><span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{visible.length} / {list.length}</span></div>
       <div className="mat-pick">
         <div className="sw" style={{ background: cur.grad }} />
         <div className="meta">
@@ -221,8 +240,59 @@ function MaterialPicker({ active = 0, onChange }) {
                style={{ background: m.grad }}
                onClick={() => onChange && onChange(i)} />
         ))}
-        <div className="m more" title="Browse materials"><I.More /></div>
+        <div className="m more" title="Browse materials" onClick={openImporter}><I.More /></div>
       </div>
+    </div>
+  );
+}
+
+// Object asset picker — thumbnail grid of imported GLB/GLTF models + an Import button.
+// Reads the real ObjectLibrary via the bridge; selecting sets the tool's asset id.
+// (Placement/scatter rendering is a later pass — this is the browse + import surface.)
+function ObjectPicker({ v, set }) {
+  const B = window.ALandEditor;
+  const [, force] = React.useReducer((x) => x + 1, 0);
+  React.useEffect(() => {
+    if (!B || !B.objects || !B.objects.subscribe) return;
+    return B.objects.subscribe(force);
+  }, []);
+  const assets = (B && B.objects && B.objects.getAssets) ? B.objects.getAssets() : [];
+  const activeId = v.asset;
+  // The compact strip is the quick in-tool library; the + opens the full browser (which
+  // owns import). Picking there sets this tool's asset via app's useObjectAsset handler.
+  const openBrowser = () => window.dispatchEvent(new CustomEvent("aland:open-objects"));
+  const tile = (set_) => ({
+    position: "relative", aspectRatio: "1 / 1", borderRadius: 5, cursor: "pointer",
+    border: `1px solid ${set_ ? "var(--accent, #6b8aff)" : "var(--border)"}`,
+    background: "#0e1014", overflow: "hidden",
+  });
+  return (
+    <div className="field">
+      <div className="lbl">
+        <span>Asset</span>
+        <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{assets.length}</span>
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6 }}>
+        {assets.map(a => (
+          <div key={a.id} style={tile(a.id === activeId)} title={a.name} onClick={() => set("asset", a.id)}>
+            {a.thumbnail
+              ? <img src={a.thumbnail} alt={a.name} style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }} />
+              : <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-faint)", fontSize: 9 }}>{a._failed ? "✕" : "…"}</div>}
+            <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, padding: "2px 4px", fontSize: 9,
+                          background: "rgba(0,0,0,.55)", color: "var(--text)", whiteSpace: "nowrap",
+                          overflow: "hidden", textOverflow: "ellipsis" }}>{a.name}</div>
+          </div>
+        ))}
+        <button type="button" onClick={openBrowser}
+                title="Browse / import objects"
+                style={{ ...tile(false), display: "flex", alignItems: "center", justifyContent: "center",
+                         color: "var(--text-dim)", borderStyle: "dashed" }}>
+          <I.Plus />
+        </button>
+      </div>
+      {assets.length === 0 && (
+        <div style={{ marginTop: 6, fontSize: 11, color: "var(--text-faint)" }}>No objects yet — click + to browse / import.</div>
+      )}
     </div>
   );
 }
@@ -249,7 +319,7 @@ function TipThumb({ desc, hardness, squareness, size }) {
   return <canvas ref={ref} style={{ width: "100%", height: "100%", display: "block", borderRadius: 4, background: "#0e1014" }} />;
 }
 
-function BrushPicker({ v, set }) {
+function BrushPicker({ v, set, kind = "terrain" }) {
   const active = v.brushIdx ?? 0;
   // Re-render when the bridge's tip registry changes (async decode / upload).
   const [, force] = React.useReducer((x) => x + 1, 0);
@@ -260,8 +330,10 @@ function BrushPicker({ v, set }) {
   }, []);
   const fileRef = React.useRef(null);
 
+  // Tips are scoped per kind ('terrain' sculpt vs 'texture' paint) so each tool family
+  // has its own palette + import button. Reset brushIdx if it overruns this set.
   const B = window.ALandEditor;
-  const tips = (B && B.getBrushTips && B.getBrushTips()) || BRUSHES;
+  const tips = (B && B.getBrushTips && B.getBrushTips(kind)) || BRUSHES;
   const cur = tips[active] || tips[0];
   const procedural = cur.kind !== "Imported";
   const liveHardness = procedural ? (v.hardness ?? Math.round((cur.hardness || 0) * 100)) : 0;
@@ -275,7 +347,7 @@ function BrushPicker({ v, set }) {
   };
   const onFiles = (e) => {
     const files = e.target.files;
-    if (B && B.importBrushFiles && files && files.length) B.importBrushFiles(files);
+    if (B && B.importBrushFiles && files && files.length) B.importBrushFiles(files, kind);
     e.target.value = "";   // allow re-selecting the same file
   };
 
@@ -332,6 +404,8 @@ function ToolOptions({ toolId, state, setState }) {
   const def = TOOL_OPTS[toolId];
   if (!def) return <div className="tool-opts"><div className="title"><span>—</span></div></div>;
   const v = state.toolValues[toolId] || {};
+  // Brush tips are scoped per type: Paint mode paints textures, everything else terrain.
+  const brushKind = state.mode === "paint" ? "texture" : "terrain";
   const set = (k, val) => setState(s => ({
     ...s,
     toolValues: { ...s.toolValues, [toolId]: { ...(s.toolValues[toolId] || {}), [k]: val } }
@@ -342,7 +416,7 @@ function ToolOptions({ toolId, state, setState }) {
       case "size":      return <Slider key={f} label="Size"       value={v.size      ?? 64}  min={1} max={512} onChange={(x) => set("size", x)} unit="m" />;
       case "strength":  return <Slider key={f} label="Strength"   value={v.strength  ?? 60}  onChange={(x) => set("strength", x)} unit="%" />;
       case "flow":      return <Slider key={f} label="Flow"       value={v.flow      ?? 80}  onChange={(x) => set("flow", x)} unit="%" />;
-      case "brush":     return <BrushPicker key={f} v={v} set={set} />;
+      case "brush":     return <BrushPicker key={`${f}-${brushKind}`} v={v} set={set} kind={brushKind} />;
       case "material":  return <MaterialPicker key={f} active={v.matIdx ?? 0} onChange={(x) => set("matIdx", x)} />;
       case "iter":      return <Slider key={f} label="Iterations" value={v.iter      ?? 4}   min={1} max={32} onChange={(x) => set("iter", x)} />;
       case "level":     return <Slider key={f} label="Target Level" value={v.level   ?? 32}  min={0} max={255} onChange={(x) => set("level", x)} />;
@@ -367,7 +441,7 @@ function ToolOptions({ toolId, state, setState }) {
       case "align":     return <Seg key={f} label="Align" options={["Aligned", "Each"]} value={v.align ?? "Aligned"} onChange={(x) => set("align", x)} />;
       case "radius":    return <Slider key={f} label="Radius"     value={v.radius    ?? 3}   min={1} max={16} onChange={(x) => set("radius", x)} unit="px" />;
       case "invert":    return <Seg key={f} label="Mode" options={["Mask", "Invert"]} value={v.invert ?? "Mask"} onChange={(x) => set("invert", x)} />;
-      case "asset":     return <Select key={f} label="Asset"      value={v.asset ?? "Pine Tree · Tall"} />;
+      case "asset":     return <ObjectPicker key={f} v={v} set={set} />;
       case "density":   return <Slider key={f} label="Density"    value={v.density   ?? 45}  onChange={(x) => set("density", x)} unit="%" />;
       case "scaleVar":  return <Slider key={f} label="Scale Var." value={v.scaleVar  ?? 30}  onChange={(x) => set("scaleVar", x)} unit="%" />;
       case "rotVar":    return <Slider key={f} label="Rotation Var." value={v.rotVar ?? 90}  min={0} max={360} onChange={(x) => set("rotVar", x)} unit="°" />;

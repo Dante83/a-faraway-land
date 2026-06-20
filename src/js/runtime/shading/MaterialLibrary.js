@@ -123,6 +123,12 @@ ALand.runtime.MaterialLibrary.prototype.load = function(){
 
     var heightsUsed = 0;
     for(var k = 0; k < imageSets.length; k++){
+      //Retain the decoded source images so the editor can render preview balls (ensureThumb)
+      //and re-edit these materials, matching what addMaterial keeps for imported ones.
+      self.materials[k]._sources = {
+        albedo: imageSets[k].albedo, normal: imageSets[k].normal,
+        orm: imageSets[k].orm, height: imageSets[k].height || null, emissive: null
+      };
       albedoData.set(extract(imageSets[k].albedo), k * bytesPerLayer);
       normalData.set(extract(imageSets[k].normal), k * bytesPerLayer);
       ormData.set(   extract(imageSets[k].orm),    k * bytesPerLayer);
@@ -190,21 +196,13 @@ ALand.runtime.MaterialLibrary._makeArrayTex = function(data, w, h, depth){
 //aren't in canonical R=AO,G=Rough,B=Metal order. An emissive map (images.emissive) is
 //captured on the descriptor for future use but not sampled yet (no emissive array).
 //Returns the new material's layer index.
-ALand.runtime.MaterialLibrary.prototype.addMaterial = function(spec, images, opts){
-  spec = spec || {};
-  images = images || {};
-  opts = opts || {};
-
-  //Target resolution: existing library's, else the first provided image's.
-  var w, h;
-  if(this._w){ w = this._w; h = this._h; }
-  else {
-    var probe = images.albedo || images.normal || images.orm || images.height;
-    if(!probe) throw new Error('a-land addMaterial: need at least one map image');
-    w = probe.naturalWidth || probe.width; h = probe.naturalHeight || probe.height;
-  }
+//Rasterize a single material's four map layers to RGBA byte buffers at (w,h), applying the
+//neutral fallbacks, the DX→GL normal flip (opts.normalFlipY), and ORM channel routing
+//(opts.ormRouting). Shared by addMaterial (append) and updateMaterial (in-place rewrite) so
+//the two paths can never drift. Returns { aData, nData, oData, hData, hasHeight }.
+ALand.runtime.MaterialLibrary.prototype._rasterizeLayer = function(images, opts, w, h){
+  images = images || {}; opts = opts || {};
   var bytesPerLayer = w * h * 4;
-
   var canvas = document.createElement('canvas');
   canvas.width = w; canvas.height = h;
   var ctx = canvas.getContext('2d');
@@ -249,6 +247,27 @@ ALand.runtime.MaterialLibrary.prototype.addMaterial = function(spec, images, opt
       }
     }
   }
+  return { aData: aData, nData: nData, oData: oData, hData: hData, hasHeight: hasHeight };
+};
+
+ALand.runtime.MaterialLibrary.prototype.addMaterial = function(spec, images, opts){
+  spec = spec || {};
+  images = images || {};
+  opts = opts || {};
+
+  //Target resolution: existing library's, else the first provided image's.
+  var w, h;
+  if(this._w){ w = this._w; h = this._h; }
+  else {
+    var probe = images.albedo || images.normal || images.orm || images.height;
+    if(!probe) throw new Error('a-land addMaterial: need at least one map image');
+    w = probe.naturalWidth || probe.width; h = probe.naturalHeight || probe.height;
+  }
+  var bytesPerLayer = w * h * 4;
+
+  var lay = this._rasterizeLayer(images, opts, w, h);
+  var aData = lay.aData, nData = lay.nData, oData = lay.oData, hData = lay.hData;
+  var hasHeight = lay.hasHeight;
 
   var n = this.materials.length;
   var newN = n + 1;
@@ -299,6 +318,15 @@ ALand.runtime.MaterialLibrary.prototype.addMaterial = function(spec, images, opt
   //re-import. displacement is the authoring alias for the height map.
   if(images.emissive){ mat.emissive = true; mat._emissiveImage = images.emissive; }
   if(hasHeight) mat.displacement = true;
+  //Folder is an editor-side organizational tag (null = unfiled). Retain the decoded source
+  //images + the flip/routing opts so the New Material editor can Edit this material later
+  //(re-rasterize a layer) and so ensureThumb() can render its preview ball on demand.
+  mat.folder = (spec.folder != null) ? spec.folder : null;
+  mat._sources = { albedo: images.albedo || null, normal: images.normal || null,
+                   orm: images.orm || null, height: images.height || null,
+                   emissive: images.emissive || null };
+  mat._normalFlipY = !!opts.normalFlipY;
+  mat._ormRouting  = opts.ormRouting || null;
   this.materials.push(mat);
   this.indexByName[name] = n;
 
@@ -309,6 +337,78 @@ ALand.runtime.MaterialLibrary.prototype.addMaterial = function(spec, images, opt
   console.info('[a-land] MaterialLibrary.addMaterial "' + name + '" → index ' + n +
                ' (' + w + 'x' + h + ', ' + newN + ' total)');
   return n;
+};
+
+//Re-author an EXISTING material in place (the New Material editor's "Update" path). Unlike
+//addMaterial this keeps the layer index — so painted splat references stay valid — and
+//overwrites that one layer's bytes in the packed buffers, then flags the four
+//DataArrayTextures for re-upload (no depth change → no rebuild/dispose). Any map omitted
+//from `images` falls back to the material's retained source, so editing just the tiling or
+//swapping a single map leaves the rest untouched. spec may carry name/tiling/folder; opts
+//may carry normalFlipY/ormRouting (defaulting to the material's stored values). Renaming is
+//intentionally NOT handled here (it would dangle name-keyed splat refs) — name is fixed.
+//Returns the (unchanged) index.
+ALand.runtime.MaterialLibrary.prototype.updateMaterial = function(index, spec, images, opts){
+  spec = spec || {}; images = images || {}; opts = opts || {};
+  var mat = this.materials[index];
+  if(!mat || !this._w){ console.warn('[a-land] updateMaterial: no such material / library not loaded'); return index; }
+  var w = this._w, h = this._h, bytesPerLayer = w * h * 4;
+  var src = mat._sources || {};
+
+  //Merge new picks over retained sources. normalFlipY/ormRouting default to the stored config
+  //so a metadata-only edit doesn't silently undo a prior flip/route.
+  var merged = {
+    albedo:   images.albedo   || src.albedo   || null,
+    normal:   images.normal   || src.normal   || null,
+    orm:      images.orm      || src.orm      || null,
+    height:   images.height   || src.height   || null,
+    emissive: images.emissive || src.emissive || null
+  };
+  var flipY    = (opts.normalFlipY   !== undefined) ? !!opts.normalFlipY : !!mat._normalFlipY;
+  var routing  = (opts.ormRouting    !== undefined) ? opts.ormRouting    : mat._ormRouting;
+
+  var lay = this._rasterizeLayer(merged, { normalFlipY: flipY, ormRouting: routing }, w, h);
+  var off = index * bytesPerLayer;
+  this._albedoData.set(lay.aData, off);
+  this._normalData.set(lay.nData, off);
+  this._ormData.set(   lay.oData, off);
+  this._heightData.set(lay.hData, off);
+  //The arrays share these backing buffers (see _makeArrayTex) → flag for GPU re-upload.
+  if(this.albedoArray) this.albedoArray.needsUpdate = true;
+  if(this.normalArray) this.normalArray.needsUpdate = true;
+  if(this.ormArray)    this.ormArray.needsUpdate = true;
+  if(this.heightArray) this.heightArray.needsUpdate = true;
+
+  //Update metadata + retained state. Name is deliberately left alone.
+  if(spec.tiling != null){ mat.tiling = spec.tiling; if(this.tiling) this.tiling[index] = spec.tiling; }
+  if(spec.heightBlend != null){ mat.heightBlend = spec.heightBlend; if(this.heightBlend) this.heightBlend[index] = spec.heightBlend; }
+  if(spec.folder !== undefined) mat.folder = spec.folder;
+  mat.height = lay.hasHeight ? true : undefined;
+  mat.displacement = lay.hasHeight ? true : undefined;
+  if(merged.emissive){ mat.emissive = true; mat._emissiveImage = merged.emissive; }
+  mat._sources = merged;
+  mat._normalFlipY = flipY;
+  mat._ormRouting  = routing;
+  mat.thumb = null;   //invalidate cached preview ball
+
+  console.info('[a-land] MaterialLibrary.updateMaterial "' + mat.name + '" (index ' + index + ')');
+  return index;
+};
+
+//Lazily render this material's preview "ball" to a PNG data-URL and cache it on the record
+//(mat.thumb). Uses the retained source images; returns null if they're unavailable (e.g. a
+//material added before sources were retained) or THREE is missing. Cheap to call per card.
+ALand.runtime.MaterialLibrary.prototype.ensureThumb = function(index){
+  var mat = this.materials[index];
+  if(!mat) return null;
+  if(mat.thumb) return mat.thumb;
+  var s = mat._sources;
+  if(!s || (!s.albedo && !s.normal && !s.orm && !s.height)) return null;
+  var png = ALand.runtime.MaterialLibrary.renderPreview(
+    { albedo: s.albedo, normal: s.normal, orm: s.orm, height: s.height, emissive: s.emissive },
+    { normalFlipY: !!mat._normalFlipY });
+  if(png) mat.thumb = png;
+  return mat.thumb || null;
 };
 
 //Render a lit PBR sphere from a set of map images → PNG data-URL, for the New Material
@@ -327,8 +427,10 @@ ALand.runtime.MaterialLibrary.renderPreview = function(images, opts){
     renderer.setClearColor(0x000000, 0);
     if('outputColorSpace' in renderer) renderer.outputColorSpace = THREE.SRGBColorSpace;
     var scene = new THREE.Scene();
-    //Enough segments that a displacement map visibly perturbs the silhouette.
-    var geo = new THREE.SphereGeometry(1, 128, 96);
+    //Enough segments that a displacement map visibly perturbs the silhouette. Base radius
+    //< 1 (matching the live MaterialPreview) leaves headroom so displacement can't push the
+    //silhouette past the frame edge.
+    var geo = new THREE.SphereGeometry(0.82, 128, 96);
     geo.setAttribute('uv2', geo.attributes.uv);   //aoMap samples uv2
     var mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 });
     mat.normalScale = new THREE.Vector2(1, 1);
@@ -350,7 +452,7 @@ ALand.runtime.MaterialLibrary.renderPreview = function(images, opts){
       scene.environment = pmrem.fromEquirectangular(eqt).texture;
       eqt.dispose(); pmrem.dispose();
     } catch(e){ /* PMREM unavailable → lights still carry the preview */ }
-    var cam = new THREE.PerspectiveCamera(32, 1, 0.1, 100); cam.position.set(0, 0, 3.6);
+    var cam = new THREE.PerspectiveCamera(34, 1, 0.1, 100); cam.position.set(0, 0, 3.9);
     P = ALand.runtime.MaterialLibrary._preview = { renderer: renderer, scene: scene, mesh: mesh, cam: cam, texes: [] };
   }
   //Dispose textures from the previous render.
@@ -370,10 +472,11 @@ ALand.runtime.MaterialLibrary.renderPreview = function(images, opts){
   m.aoMap        = orm; m.roughnessMap = orm; m.metalnessMap = orm;
   m.roughness    = orm ? 1 : 0.7;
   m.metalness    = orm ? 1 : 0.0;
-  //Displacement (height): perturb the sphere so the map is visible in the preview.
+  //Displacement (height): perturb the sphere so the map is visible — but gently, within the
+  //0.82-radius headroom, so the displaced silhouette stays inside the frame.
   m.displacementMap   = mk(images.height, false);
-  m.displacementScale = images.height ? 0.18 : 0;
-  m.displacementBias  = images.height ? -0.09 : 0;
+  m.displacementScale = images.height ? 0.1 : 0;
+  m.displacementBias  = images.height ? -0.05 : 0;
   m.emissiveMap  = mk(images.emissive, true);
   if(m.emissiveMap){ m.emissive = new THREE.Color(0xffffff); m.emissiveIntensity = 1; }
   else { m.emissive = new THREE.Color(0x000000); }

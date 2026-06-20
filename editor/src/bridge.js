@@ -283,13 +283,206 @@ window.ALandEditor = window.ALandEditor || {};
   };
 
   //The project's materials (from the loaded MaterialLibrary / map.json), for the
-  //material picker + Assets panel. Returns [{ name, index, tiling, hasHeight }].
+  //material picker + Assets panel. Returns [{ name, index, tiling, hasHeight, folder, maps,
+  //normalFlipY, ormRouting, thumb }]. `maps` flags which source maps the material has (for
+  //the Edit form's slot prefill); `thumb` is the cached preview ball if already rendered
+  //(else null — call getMaterialThumb(index) to render lazily).
   B.getMaterials = function(){
     var d = B.director, lib = d && d.materialLibrary;
     if(!lib || !lib.materials) return [];
     return lib.materials.map(function(m, i){
-      return { name: m.name, index: i, tiling: (m.tiling != null ? m.tiling : 8), hasHeight: !!m.height };
+      var s = m._sources || {};
+      return {
+        name: m.name, index: i, tiling: (m.tiling != null ? m.tiling : 8), hasHeight: !!m.height,
+        folder: (m.folder != null ? m.folder : null),
+        maps: { albedo: !!s.albedo, normal: !!s.normal, orm: !!s.orm, height: !!m.height, emissive: !!m.emissive },
+        normalFlipY: !!m._normalFlipY, ormRouting: m._ormRouting || null,
+        thumb: m.thumb || null
+      };
     });
+  };
+
+  //--- Minimap preview data --------------------------------------------------
+  //Read-only samplers the right-panel PREVIEW canvas uses to draw a top-down
+  //relief of the world, tint a texture layer's paint, and dot-plot object
+  //instances. Everything reads the live director caches; nothing is mutated.
+
+  //World footprint [w, h] in metres (origin 0,0), or null until the map loads.
+  B.getWorldSize = function(){
+    var d = B.director;
+    return (d && d.mapJson && d.mapJson.bounds && d.mapJson.bounds.size) || null;
+  };
+
+  //Sample the live terrain into an n×n grid of NORMALISED heights [0,1], row-major
+  //(z outer, x inner). Walks the world footprint and reads director.getHeightAt,
+  //which LOD-cascades over whatever height tiles are cached; points over
+  //not-yet-streamed tiles read 0 (acceptable for a coarse preview). Null until ready.
+  B.sampleHeightGrid = function(n){
+    var d = B.director;
+    if(!d || !d.isReady || !d.isReady()) return null;
+    var size = B.getWorldSize(); if(!size) return null;
+    n = n | 0; if(n < 8) n = 128;
+    var vr = (d.mapJson.bounds.verticalRange) || [0, 1];
+    var span = (vr[1] - vr[0]) || 1;
+    var out = new Float32Array(n * n), sx = size[0], sz = size[1];
+    for(var j = 0; j < n; j++){
+      var wz = (j + 0.5) / n * sz;
+      for(var i = 0; i < n; i++){
+        var wx = (i + 0.5) / n * sx;
+        out[j * n + i] = (d.getHeightAt(wx, wz) - vr[0]) / span;   //world metres → [0,1]
+      }
+    }
+    return out;
+  };
+
+  //Sample a texture layer's painted COVERAGE into an n×n grid [0,1], read from the
+  //compositor's per-layer coverage cache (director._texLayerCache[layerId].tiles —
+  //coverage tiles mirror the splat grid). Texels over tiles the layer hasn't folded
+  //(or that aren't streamed) read 0. Null when the layer has no cached coverage yet.
+  B.sampleCoverageGrid = function(layerId, n){
+    var d = B.director;
+    if(!d || !layerId || !window.ALand || !ALand.core) return null;
+    var lc = d._texLayerCache, entry = lc && lc[layerId];
+    if(!entry || !entry.tiles) return null;
+    var size = B.getWorldSize(); if(!size) return null;
+    var tileMath = ALand.core.tileMath, tiles = entry.tiles;
+    var ssrc = d.splatSource || d.heightSource;
+    var tileSize = ssrc.tileSize, maxLod = ssrc.maxLod;
+    n = n | 0; if(n < 8) n = 128;
+    var out = new Float32Array(n * n), sx = size[0], sz = size[1];
+    for(var j = 0; j < n; j++){
+      var wz = (j + 0.5) / n * sz;
+      for(var i = 0; i < n; i++){
+        var wx = (i + 0.5) / n * sx, v = 0;
+        for(var lod = 0; lod <= maxLod; lod++){
+          var tp = tileMath.worldToTile(wx, wz, lod, tileSize);
+          var t = tiles[tileMath.tileId(lod, tp.x, tp.y)];
+          if(t){
+            var b = tileMath.tileBounds(tp.x, tp.y, lod, tileSize);
+            var u = (wx - b.minX) / (b.maxX - b.minX), w = (wz - b.minZ) / (b.maxZ - b.minZ);
+            var px = Math.min(t.width - 1,  Math.max(0, Math.round(u * (t.width - 1))));
+            var py = Math.min(t.height - 1, Math.max(0, Math.round(w * (t.height - 1))));
+            v = t.data[py * t.width + px];
+            break;
+          }
+        }
+        out[j * n + i] = v;
+      }
+    }
+    return out;
+  };
+
+  //A texture layer's EFFECTIVE visibility into an n×n grid [0,1] — what the compositor
+  //actually shows for it, not just the raw paint. Mirrors TextureCompositor.foldTile:
+  //alpha = (fill ? 1 : paintedCoverage) × mask. So a procedural-fill layer shows wherever
+  //its mask says (no paint needed), and a painted layer is further gated by its mask
+  //(paint where the mask allows). The mask is evaluated over the world height grid via
+  //the real LayerMask — coarse vs the per-tile fold, so it's an approximate preview.
+  B.sampleTextureVisible = function(layerId, n){
+    var d = B.director;
+    if(!d || !window.ALand || !ALand.runtime || !ALand.runtime.layers) return null;
+    var L = ALand.runtime.layers;
+    var l = B.layers && B.layers._stack ? B.layers._stack.find(layerId) : null;
+    if(!l || l.kind !== 'texture') return null;
+    var tex = l.texture || {};
+    n = n | 0; if(n < 8) n = 128;
+    var cov = tex.fill ? null : B.sampleCoverageGrid(layerId, n);   //fill → coverage is 1 everywhere
+    if(!tex.fill && !cov) cov = null;                                //nothing painted yet
+    var mask = null, mspec = L.normalizeMask(tex.mask);
+    if(L.maskActive(mspec)){
+      var heights = B.sampleHeightGrid(n), size = B.getWorldSize();
+      if(heights && size){
+        var vr = d.mapJson.bounds.verticalRange || [0, 1];
+        mask = L.LayerMask.compute(mspec, heights,
+          { width: n, height: n, spacingWorld: size[0] / n, vScale: (vr[1] - vr[0]) || 1 });
+      }
+    }
+    var out = new Float32Array(n * n);
+    for(var k = 0; k < out.length; k++){
+      var a = tex.fill ? 1 : (cov ? (cov[k] || 0) : 0);
+      out[k] = a * (mask ? mask[k] : 1);
+    }
+    return out;
+  };
+
+  //An objects layer's placed instances ([{x, z, scale, rotation}, ...]). Empty
+  //array today — ObjectScatter is a stub — but the minimap dot-plots whatever lands here.
+  B.getLayerInstances = function(layerId){
+    var l = B.layers && B.layers._stack ? B.layers._stack.find(layerId) : null;
+    return (l && l.objects && l.objects.instances) || [];
+  };
+
+  //Content layer ids of `kind` ('terrain'|'texture'|'objects') under a node: the node
+  //itself if it's a matching content layer, else every matching descendant of the
+  //group. Lets the minimap isolate a whole folder's contents, not just one layer.
+  B.contentLayerIds = function(nodeId, kind){
+    var st = B.layers && B.layers._stack; if(!st || !nodeId) return [];
+    var layers = st.layers, out = [];
+    function under(l){
+      var p = l, g = 0;
+      while(p && g++ < 64){ if(p.id === nodeId) return true; p = p.parentId ? st.find(p.parentId) : null; }
+      return false;
+    }
+    for(var i = 0; i < layers.length; i++){
+      var l = layers[i];
+      if(l.kind === kind && under(l)) out.push(l.id);
+    }
+    return out;
+  };
+
+  //Sample an ISOLATED terrain heightfield for a set of terrain layers (one layer, or
+  //all of a folder's terrain layers) into an n×n grid of normalised heights [0,1].
+  //Isolation = pristine base + ONLY these layers' deltas (their per-layer cache result
+  //minus the captured base), so other layers don't leak in. Far/coarse tiles a layer
+  //didn't touch fall back to base context. Null until ready or with no layer caches.
+  B.sampleTerrainIsolation = function(layerIds, n){
+    var d = B.director;
+    if(!d || !d.isReady || !d.isReady() || !window.ALand || !ALand.core) return null;
+    var size = B.getWorldSize(); if(!size) return null;
+    var tileMath = ALand.core.tileMath, src = d.heightSource;
+    var tileSize = src.tileSize, maxLod = src.maxLod;
+    var compBase = d._compBase || {}, lc = d._layerCache || {};
+    var caches = [];
+    for(var x = 0; x < (layerIds || []).length; x++){ var e = lc[layerIds[x]]; if(e && e.tiles) caches.push(e); }
+    n = n | 0; if(n < 8) n = 128;
+    var out = new Float32Array(n * n), sx = size[0], sz = size[1];
+    for(var j = 0; j < n; j++){
+      var wz = (j + 0.5) / n * sz;
+      for(var i = 0; i < n; i++){
+        var wx = (i + 0.5) / n * sx, val = 0;
+        for(var lod = 0; lod <= maxLod; lod++){
+          var tp = tileMath.worldToTile(wx, wz, lod, tileSize);
+          var id = tileMath.tileId(lod, tp.x, tp.y);
+          var tile = d.heightCache.get(id);
+          if(!tile) continue;
+          var b = tileMath.tileBounds(tp.x, tp.y, lod, tileSize);
+          var u = (wx - b.minX) / (b.maxX - b.minX), w = (wz - b.minZ) / (b.maxZ - b.minZ);
+          var px = Math.min(tile.width - 1,  Math.max(0, Math.round(u * (tile.width - 1))));
+          var py = Math.min(tile.height - 1, Math.max(0, Math.round(w * (tile.height - 1))));
+          var ti = py * tile.width + px;
+          var cb = compBase[id];
+          var v = cb ? cb[ti] : tile.data[ti];        //pristine base where captured, else live (=base if untouched)
+          for(var c = 0; c < caches.length; c++){
+            var lt = caches[c].tiles[id];
+            if(lt && cb) v += lt[ti] - cb[ti];         //add only this layer's delta
+          }
+          val = v < 0 ? 0 : (v > 1 ? 1 : v);
+          break;
+        }
+        out[j * n + i] = val;
+      }
+    }
+    return out;
+  };
+
+  //Move the fly camera to a world X/Z (minimap click → teleport). Keeps the camera's
+  //current altitude AND orientation; aland-cam-clamp lifts it next tick if the new
+  //spot's ground is above the held altitude, so we never bury the camera.
+  B.flyTo = function(worldX, worldZ){
+    if(!B.cameraEl) return;
+    var p = B.cameraEl.object3D.position;
+    p.x = worldX; p.z = worldZ;
+    B.cameraEl.setAttribute('position', { x: p.x, y: p.y, z: p.z });
   };
 
   //Decode one File (image) → HTMLImageElement, resolving null for empty slots so the
@@ -330,7 +523,7 @@ window.ALandEditor = window.ALandEditor || {};
         console.warn('[a-land editor] importMaterial: no usable maps'); return null;
       }
       var index = lib.addMaterial(
-        { name: spec.name, tiling: spec.tiling, heightBlend: spec.heightBlend },
+        { name: spec.name, tiling: spec.tiling, heightBlend: spec.heightBlend, folder: spec.folder != null ? spec.folder : null },
         { albedo: albedo, normal: normal, orm: orm, height: height, emissive: emissive },
         { normalFlipY: !!spec.normalFlipY, ormRouting: orm ? spec.ormRouting : null }
       );
@@ -339,6 +532,85 @@ window.ALandEditor = window.ALandEditor || {};
       if(B.onChange) B.onChange();
       return { name: m.name, index: index };
     });
+  };
+
+  //Re-author an existing material (the editor's "Update"). Decodes any newly-picked files
+  //(unchanged slots stay null → the runtime reuses the material's retained source) and
+  //rewrites that layer in place, keeping its index so painted splat refs stay valid. spec =
+  //{ index, tiling, folder, normalFlipY, ormRouting, files:{ albedo, normal, orm, height,
+  //ao, rough, metal, emissive } }. Returns Promise<{ name, index } | null>.
+  B.updateMaterial = function(spec){
+    spec = spec || {}; var files = spec.files || {};
+    var d = B.director, lib = d && d.materialLibrary;
+    if(!lib || !lib.updateMaterial){ console.warn('[a-land editor] updateMaterial: no library'); return Promise.resolve(null); }
+    if(spec.index == null || !lib.materials[spec.index]){ console.warn('[a-land editor] updateMaterial: bad index'); return Promise.resolve(null); }
+    return Promise.all([
+      _decodeImageFile(files.albedo), _decodeImageFile(files.normal),
+      _decodeImageFile(files.orm),    _decodeImageFile(files.height || files.displacement),
+      _decodeImageFile(files.ao),     _decodeImageFile(files.rough),
+      _decodeImageFile(files.metal),  _decodeImageFile(files.emissive)
+    ]).then(function(imgs){
+      var albedo = imgs[0], normal = imgs[1], orm = imgs[2], height = imgs[3],
+          ao = imgs[4], rough = imgs[5], metal = imgs[6], emissive = imgs[7];
+      if(!orm && (ao || rough || metal)) orm = ALand.runtime.MaterialLibrary.packORM(ao, rough, metal);
+      lib.updateMaterial(
+        spec.index,
+        { tiling: spec.tiling, heightBlend: spec.heightBlend, folder: spec.folder },
+        { albedo: albedo, normal: normal, orm: orm, height: height, emissive: emissive },
+        { normalFlipY: !!spec.normalFlipY, ormRouting: orm ? spec.ormRouting : undefined }
+      );
+      d.refreshMaterials();
+      var m = lib.materials[spec.index];
+      if(B.onChange) B.onChange();
+      return { name: m.name, index: spec.index };
+    });
+  };
+
+  //Lazily render + cache a material's preview "ball" → PNG data-URL (or null). Used by the
+  //browse gallery cards + preview pane.
+  B.getMaterialThumb = function(index){
+    var d = B.director, lib = d && d.materialLibrary;
+    if(!lib || !lib.ensureThumb) return null;
+    try { return lib.ensureThumb(index); } catch(e){ return null; }
+  };
+
+  //Move a material into a folder (folderId, or null = unfiled). Refreshes listeners.
+  B.setMaterialFolder = function(index, folderId){
+    var d = B.director, lib = d && d.materialLibrary;
+    if(!lib || !lib.materials[index]) return;
+    lib.materials[index].folder = (folderId != null) ? folderId : null;
+    if(B.onChange) B.onChange();
+  };
+
+  //--- Material folders (editor-side organization) ----------------------------
+  //Folders are an editor concept (the runtime material only stores a `folder` id). The list
+  //of folders lives here so empty folders persist for the session. Disk persistence (into
+  //project.json) is a later pass. React subscribes for live nav updates.
+  B.materialFolders = {
+    list: [],
+    _seq: 1,
+    _subs: [],
+    _emit: function(){ this._subs.slice().forEach(function(fn){ try { fn(); } catch(e){} }); },
+    subscribe: function(fn){ this._subs.push(fn); var self = this; return function(){ var i = self._subs.indexOf(fn); if(i >= 0) self._subs.splice(i, 1); }; },
+    getFolders: function(){ return this.list.slice(); },
+    createFolder: function(name){
+      var id = 'fld_' + (this._seq++);
+      this.list.push({ id: id, name: name || ('Folder ' + this._seq) });
+      this._emit();
+      return id;
+    },
+    renameFolder: function(id, name){
+      var f = this.list.find(function(x){ return x.id === id; });
+      if(f){ f.name = name; this._emit(); }
+    },
+    //Deleting a folder unfiles its materials (folder → null) rather than deleting them.
+    deleteFolder: function(id){
+      var d = B.director, lib = d && d.materialLibrary;
+      if(lib && lib.materials) lib.materials.forEach(function(m){ if(m.folder === id) m.folder = null; });
+      this.list = this.list.filter(function(x){ return x.id !== id; });
+      this._emit();
+      if(B.onChange) B.onChange();
+    }
   };
 
   //Live "material ball" preview + stats for the New Material editor. Decodes the picked
@@ -370,6 +642,59 @@ window.ALandEditor = window.ALandEditor || {};
       catch(err){ console.warn('[a-land editor] material preview failed:', err); }
       return { preview: preview, maps: maps, megabytes: megabytes, width: maxRes, height: maxRes, channels: channels };
     });
+  };
+
+  //Live, INTERACTIVE material-ball viewport (drag to orbit, scroll to zoom) for the New
+  //Material editor. Owns one persistent MaterialPreview instance (its own canvas); React
+  //mounts it into a container while Configure is open and feeds it maps via update(). Unlike
+  //renderMaterialPreview (a one-shot PNG), this stays live so the user can inspect the ball.
+  B.materialPreview = {
+    _inst: null,
+    _get: function(){
+      if(!this._inst && ALand.runtime && ALand.runtime.MaterialPreview){
+        try { this._inst = new ALand.runtime.MaterialPreview(); }
+        catch(e){ console.warn('[a-land editor] MaterialPreview init failed:', e); }
+      }
+      return this._inst;
+    },
+    mount:     function(el){ var p = this._get(); if(p) p.mount(el); },
+    unmount:   function(){ if(this._inst) this._inst.unmount(); },
+    resetView: function(){ if(this._inst) this._inst.resetView(); },
+    //Decode the picked files, swap the sphere's maps, and return the same stats shape as
+    //renderMaterialPreview (minus the PNG): { maps, megabytes, width, height, channels }. When
+    //opts.baseIndex is set (Edit mode), the material's retained source maps fill any slot the
+    //user hasn't re-picked, so the ball shows the real material — not a grey shell.
+    update: function(files, opts){
+      files = files || {}; opts = opts || {};
+      var self = this;
+      return Promise.all([
+        _decodeImageFile(files.albedo), _decodeImageFile(files.normal),
+        _decodeImageFile(files.orm),    _decodeImageFile(files.height || files.displacement),
+        _decodeImageFile(files.emissive)
+      ]).then(function(imgs){
+        var base = {};
+        if(opts.baseIndex != null){
+          var d = B.director, lib = d && d.materialLibrary;
+          var m = lib && lib.materials && lib.materials[opts.baseIndex];
+          if(m && m._sources) base = m._sources;
+        }
+        var images = {
+          albedo: imgs[0] || base.albedo || null, normal: imgs[1] || base.normal || null,
+          orm: imgs[2] || base.orm || null, height: imgs[3] || base.height || null,
+          emissive: imgs[4] || base.emissive || null
+        };
+        var channels = { albedo: !!images.albedo, normal: !!images.normal, orm: !!images.orm, height: !!images.height, emissive: !!images.emissive };
+        var maps = 0; for(var k in channels) if(channels[k]) maps++;
+        var bytes = 0, maxRes = 0;
+        [images.albedo, images.normal, images.orm, images.height, images.emissive].forEach(function(img){
+          if(!img) return;
+          var iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
+          bytes += iw * ih * 4; if(iw > maxRes) maxRes = iw;
+        });
+        var p = self._get(); if(p) p.setMaps(images, { normalFlipY: !!opts.normalFlipY });
+        return { maps: maps, megabytes: bytes / (1024 * 1024), width: maxRes, height: maxRes, channels: channels };
+      });
+    }
   };
 
   //--- Object asset library (browse + import) ---------------------------------

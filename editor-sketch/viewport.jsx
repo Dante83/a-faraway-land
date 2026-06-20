@@ -108,18 +108,139 @@ function NavWidget({ state, setState }) {
   );
 }
 
+// Live top-down minimap of the world. "All" renders the full composited relief.
+// "Layer" isolates ONLY the selected layer/folder's own data in grayscale — terrain
+// shows that node's heightfield in isolation, texture shows its paint coverage, objects
+// show its instance dots — so you can clearly see what that node contains. Click flies
+// the camera there; a marker tracks the current camera position.
+const MM_N = 144;               // internal canvas resolution (CSS-upscaled)
+
+// Paint a normalized-height grid into ImageData as a grayscale relief: contrast is
+// auto-stretched to the heights present (the full 0..220m range leaves terrain flat),
+// with a cheap +x/+z hillshade. Returns the ImageData.
+function reliefImage(ctx, grid, N) {
+  let hmin = Infinity, hmax = -Infinity;
+  for (let k = 0; k < grid.length; k++) { const v = grid[k]; if (v < hmin) hmin = v; if (v > hmax) hmax = v; }
+  const range = (hmax - hmin) || 1;
+  const en = new Float32Array(grid.length);
+  for (let k = 0; k < en.length; k++) en[k] = (grid[k] - hmin) / range;
+  const img = ctx.createImageData(N, N);
+  for (let j = 0; j < N; j++) {
+    const jn = Math.min(N - 1, j + 1);
+    for (let i = 0; i < N; i++) {
+      const idx = j * N + i, e = en[idx];
+      const slope = (e - en[j * N + Math.min(N - 1, i + 1)]) + (e - en[jn * N + i]);
+      let lit = 0.5 + slope * 10; lit = lit < 0 ? 0 : lit > 1 ? 1 : lit;
+      const t = e * 0.75 + lit * 0.25;
+      const o = idx * 4;
+      img.data[o] = 40 + t * 160; img.data[o + 1] = 52 + t * 163; img.data[o + 2] = 66 + t * 159; img.data[o + 3] = 255;
+    }
+  }
+  return img;
+}
+
 function MiniMap({ inline }) {
+  const canvasRef = useRef(null);
+  const [mode, setMode] = useState("all");   // "layer" | "all"
+  const [cam, setCam] = useState(null);      // camera marker {x,y} in % | null
+
+  // Active node + the chunk it lives in (terrain|texture|objects), from the live store.
+  const snap = useStore();
+  const layers = (snap && snap.layers) || [];
+  const activeId = snap && snap.activeId;
+  const rev = snap && snap.rev;
+  const byId = {}; layers.forEach(l => { byId[l.id] = l; });
+  const active = activeId ? byId[activeId] : null;
+  const chunkOf = (l) => { let n = l, g = 0; while (n && g++ < 64) { if (n.chunk) return n.chunk; n = n.parentId ? byId[n.parentId] : null; } return null; };
+  const activeChunk = active ? chunkOf(active) : null;
+
+  useEffect(() => {
+    const B = window.ALandEditor;
+    const cv = canvasRef.current;
+    if (!B || !cv) return;
+    if (cv.width !== MM_N) { cv.width = MM_N; cv.height = MM_N; }
+    const ctx = cv.getContext("2d");
+
+    const showLayer = mode === "layer" && active;
+    // Content layer ids the selected node isolates (the node itself, or a folder's
+    // descendants) for its chunk.
+    const ids = showLayer && B.contentLayerIds ? B.contentLayerIds(activeId, activeChunk) : [];
+
+    let alive = true, timer = 0;
+
+    const draw = () => {
+      const size = B.getWorldSize && B.getWorldSize();
+
+      if (showLayer && activeChunk === "texture") {
+        // Isolated texture: grayscale of EFFECTIVE visibility — paint × mask (and
+        // fill layers show via their mask alone) — max across the node's texture layers.
+        let cov = null;
+        for (const id of ids) {
+          const g = B.sampleTextureVisible && B.sampleTextureVisible(id, MM_N);
+          if (!g) continue;
+          if (!cov) cov = g.slice(); else for (let k = 0; k < cov.length; k++) if (g[k] > cov[k]) cov[k] = g[k];
+        }
+        const img = ctx.createImageData(MM_N, MM_N);
+        for (let k = 0; k < MM_N * MM_N; k++) {
+          const c = cov ? cov[k] : 0, g = 22 + c * 226, o = k * 4;
+          img.data[o] = g; img.data[o + 1] = g; img.data[o + 2] = g; img.data[o + 3] = 255;
+        }
+        ctx.putImageData(img, 0, 0);
+
+      } else if (showLayer && activeChunk === "objects") {
+        // Isolated objects: just the node's instance dots on a dark field.
+        ctx.fillStyle = "#16202c"; ctx.fillRect(0, 0, MM_N, MM_N);
+        if (size) {
+          ctx.fillStyle = "rgba(220, 230, 235, 0.95)";
+          for (const id of ids) {
+            const insts = (B.getLayerInstances && B.getLayerInstances(id)) || [];
+            for (let k = 0; k < insts.length; k++)
+              ctx.fillRect(insts[k].x / size[0] * MM_N - 0.75, insts[k].z / size[1] * MM_N - 0.75, 1.6, 1.6);
+          }
+        }
+
+      } else {
+        // Relief: isolated terrain heightfield (Layer mode), else the full world (All).
+        const grid = (showLayer && activeChunk === "terrain" && B.sampleTerrainIsolation)
+          ? B.sampleTerrainIsolation(ids, MM_N)
+          : (B.sampleHeightGrid && B.sampleHeightGrid(MM_N));
+        if (!grid) { ctx.clearRect(0, 0, MM_N, MM_N); }
+        else ctx.putImageData(reliefImage(ctx, grid, MM_N), 0, 0);
+      }
+
+      // Camera marker (% of pane), drawn as a DOM dot over the canvas.
+      const co = B.cameraEl && B.cameraEl.object3D;
+      if (co && size) setCam({ x: co.position.x / size[0] * 100, y: co.position.z / size[1] * 100 });
+    };
+
+    const loop = () => { if (!alive) return; draw(); timer = setTimeout(loop, 450); };
+    loop();
+    return () => { alive = false; clearTimeout(timer); };
+  }, [mode, activeId, activeChunk, rev]);
+
+  // Click → fly the camera to that world X/Z (keeps its altitude + look angle).
+  const onClick = (e) => {
+    const B = window.ALandEditor;
+    const size = B && B.getWorldSize && B.getWorldSize();
+    if (!size || !B.flyTo) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const fx = (e.clientX - r.left) / r.width, fz = (e.clientY - r.top) / r.height;
+    B.flyTo(fx * size[0], fz * size[1]);
+  };
+
   return (
     <div className={`minimap ${inline ? "inline" : "overlay panel-mini"}`}>
       <div className="label"><span>PREVIEW</span></div>
       <div className="mm-canvas">
-        <div className="frust" />
+        <canvas ref={canvasRef} className="mm-relief" onClick={onClick} title="Click to fly here" />
+        {cam && <div className="cam-mark" style={{ left: cam.x + "%", top: cam.y + "%" }} />}
       </div>
       {inline && (
         <div className="mm-foot">
-          <button className="mm-btn active" title="Top-down">Top</button>
-          <button className="mm-btn" title="Side">Side</button>
-          <button className="mm-btn" title="Iso">Iso</button>
+          <button className={`mm-btn ${mode === "layer" ? "active" : ""}`} title="Active layer"
+                  onClick={() => setMode("layer")}>Layer</button>
+          <button className={`mm-btn ${mode === "all" ? "active" : ""}`} title="All layers"
+                  onClick={() => setMode("all")}>All</button>
         </div>
       )}
     </div>

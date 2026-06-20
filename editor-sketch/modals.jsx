@@ -27,63 +27,155 @@ const MAT_SLOTS = [
 
 function ImportModal({ onClose, layerId }) {
   const B = window.ALandEditor;
+  const [version, setVersion] = useState(0);            // bump to re-read the (non-reactive) library
+  const bumpVersion = () => setVersion(v => v + 1);
   const materials = (B && B.getMaterials) ? B.getMaterials() : [];
+  const folders = (B && B.materialFolders) ? B.materialFolders.getFolders() : [];
   const [active, setActive] = useState(materials[0] ? materials[0].name : null);
-  const [step, setStep] = useState("browse"); // "browse" (pick) | "configure" (New Material editor)
+  const [step, setStep] = useState("browse"); // "browse" (pick) | "configure" (new/edit editor)
+  const [activeFolder, setActiveFolder] = useState("all"); // nav filter: "all" | folder id
+  const [query, setQuery] = useState("");
+  const [thumbs, setThumbs] = useState({});   // material index -> preview-ball dataURL
   const sel = materials.find(m => m.name === active) || null;
 
-  // New Material form state.
+  // Configure-form state.
+  const [editingIndex, setEditingIndex] = useState(null);  // null = New; else editing that material
   const [matName, setMatName] = useState("");
-  const [matTiling, setMatTiling] = useState(4);
-  const [slots, setSlots] = useState({});   // key -> { file, url }
-  const [normalFlipY, setNormalFlipY] = useState(false);  // GL(+Y) default; true = DX(-Y) source
+  const [matTilingStr, setMatTilingStr] = useState("4");   // raw string so the field can be cleared
+  const [matFolder, setMatFolder] = useState(null);
+  const [slots, setSlots] = useState({});   // key -> { file, url } (new pick) | { current:true } (existing)
+  const [normalFlipY, setNormalFlipY] = useState(false);   // GL(+Y) default; true = DX(-Y) source
   const [ormRouting, setOrmRouting] = useState({ ao: "r", rough: "g", metal: "b" });
-  const [preview, setPreview] = useState(null);   // { preview, maps, megabytes, width, height, channels }
+  const [preview, setPreview] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [attempted, setAttempted] = useState(false);       // show validation marks after a submit try
+  const isEdit = editingIndex != null;
 
-  // Live material-ball preview + stats: re-render (debounced) whenever the assigned maps,
-  // the normal flip, or ORM routing change, while the Configure editor is open.
-  useEffect(() => {
-    if (step !== "configure" || !B || !B.renderMaterialPreview) return;
-    const files = {};
-    Object.keys(slots).forEach(k => { if (slots[k]) files[k] = slots[k].file; });
-    let cancelled = false;
-    const t = setTimeout(() => {
-      B.renderMaterialPreview(files, { normalFlipY }).then(r => { if (!cancelled) setPreview(r); }).catch(() => {});
-    }, 160);
-    return () => { cancelled = true; clearTimeout(t); };
-  }, [slots, step, normalFlipY, ormRouting]);
+  const previewHostRef = useRef(null);   // live MaterialPreview canvas mounts here (Configure)
+  const browsePreviewRef = useRef(null); // …and here (Browse preview pane)
   const fileRef = useRef(null);
   const pickTarget = useRef(null);
   const slotsRef = useRef(slots); slotsRef.current = slots;
-  useEffect(() => () => {   // revoke preview object-URLs on unmount
-    Object.keys(slotsRef.current).forEach(k => slotsRef.current[k] && URL.revokeObjectURL(slotsRef.current[k].url));
+  const revokeAll = () => Object.keys(slotsRef.current).forEach(k =>
+    slotsRef.current[k] && slotsRef.current[k].url && URL.revokeObjectURL(slotsRef.current[k].url));
+
+  // Live folder list: re-render when folders change elsewhere.
+  useEffect(() => {
+    if (!B || !B.materialFolders) return;
+    return B.materialFolders.subscribe(bumpVersion);
   }, []);
+
+  // Lazily render a preview ball per material for the gallery cards + preview pane.
+  useEffect(() => {
+    if (step !== "browse" || !B || !B.getMaterialThumb) return;
+    const next = {};
+    materials.forEach(m => { const t = m.thumb || B.getMaterialThumb(m.index); if (t) next[m.index] = t; });
+    setThumbs(next);
+  }, [step, version]); // eslint-disable-line
+
+  // Mount the interactive material-ball viewport into the Configure pane (drag to orbit,
+  // scroll to zoom). One persistent canvas lives in the bridge; we just attach/detach it.
+  useEffect(() => {
+    if (step !== "configure" || !B || !B.materialPreview || !previewHostRef.current) return;
+    B.materialPreview.mount(previewHostRef.current);
+    return () => { if (B && B.materialPreview) B.materialPreview.unmount(); };
+  }, [step]);
+
+  // Live preview + stats: swap the ball's maps (debounced) on any map/flip/route change. In
+  // Edit mode, baseIndex feeds the material's retained sources so unchanged maps still show.
+  useEffect(() => {
+    if (step !== "configure" || !B || !B.materialPreview) return;
+    const files = {};
+    Object.keys(slots).forEach(k => { if (slots[k] && slots[k].file) files[k] = slots[k].file; });
+    let cancelled = false;
+    const t = setTimeout(() => {
+      B.materialPreview.update(files, { normalFlipY, baseIndex: isEdit ? editingIndex : null })
+        .then(r => { if (!cancelled) setPreview(r); }).catch(() => {});
+    }, 160);
+    return () => { cancelled = true; clearTimeout(t); };
+  }, [slots, step, normalFlipY, ormRouting, editingIndex]);
+
+  // Browse preview pane: mount the SAME interactive ball (one shared canvas) so you can
+  // rotate/zoom the selected material here too. Mount on entering Browse; swap maps when the
+  // selection changes (baseIndex feeds the material's retained sources).
+  useEffect(() => {
+    if (step !== "browse" || !B || !B.materialPreview || !browsePreviewRef.current) return;
+    B.materialPreview.mount(browsePreviewRef.current);
+    return () => { if (B && B.materialPreview) B.materialPreview.unmount(); };
+  }, [step]);
+  useEffect(() => {
+    if (step !== "browse" || !B || !B.materialPreview || !sel) return;
+    B.materialPreview.update({}, { baseIndex: sel.index }).catch(() => {});
+  }, [step, sel ? sel.index : null]);
+
+  useEffect(() => revokeAll, []);   // revoke object-URLs on unmount
 
   const setSlot = (key, file) => {
     setSlots(p => {
-      if (p[key]) URL.revokeObjectURL(p[key].url);
+      if (p[key] && p[key].url) URL.revokeObjectURL(p[key].url);
       const next = { ...p };
       if (file) next[key] = { file, url: URL.createObjectURL(file) };
       else delete next[key];
       return next;
     });
   };
-  const canCreate = Object.keys(slots).length > 0 && !busy;
-  const create = () => {
+
+  const resetForm = () => {
+    revokeAll();
+    setSlots({}); setMatName(""); setMatTilingStr("4"); setNormalFlipY(false);
+    setOrmRouting({ ao: "r", rough: "g", metal: "b" }); setMatFolder(null);
+    setEditingIndex(null); setAttempted(false); setPreview(null);
+  };
+
+  const openNew = () => {
+    resetForm();
+    setMatFolder(activeFolder !== "all" ? activeFolder : null);  // land new material in the open folder
+    setStep("configure");
+  };
+
+  // Re-open Configure for an existing material: seed the form from its stored config + maps.
+  const openEdit = (m) => {
+    if (!m) return;
+    revokeAll();
+    const seed = {};
+    [["albedo", "albedo"], ["normal", "normal"], ["orm", "orm"], ["displacement", "height"], ["emissive", "emissive"]]
+      .forEach(([slotKey, mapKey]) => { if (m.maps && m.maps[mapKey]) seed[slotKey] = { current: true }; });
+    setSlots(seed);
+    setMatName(m.name);
+    setMatTilingStr(String(m.tiling));
+    setNormalFlipY(!!m.normalFlipY);
+    setOrmRouting(m.ormRouting || { ao: "r", rough: "g", metal: "b" });
+    setMatFolder(m.folder || null);
+    setEditingIndex(m.index);
+    setAttempted(false); setPreview(null);
+    setStep("configure");
+  };
+
+  // Validation: a material needs an albedo map; a NEW one also needs a name (edit keeps its).
+  const hasAlbedo = !!slots.albedo;
+  const nameOk = isEdit || matName.trim().length > 0;
+  const errName = !nameOk, errAlbedo = !hasAlbedo;
+  const canSubmit = hasAlbedo && nameOk && !busy;
+
+  const submit = () => {
+    setAttempted(true);
+    if (!canSubmit) return;
     setBusy(true);
     const files = {};
-    Object.keys(slots).forEach(k => { if (slots[k]) files[k] = slots[k].file; });
-    const finish = (res) => {
-      setBusy(false);
-      if (res && layerId && B && B.layers && B.layers.setTextureMaterial) B.layers.setTextureMaterial(layerId, res.name);
-      onClose();
+    Object.keys(slots).forEach(k => { if (slots[k] && slots[k].file) files[k] = slots[k].file; });
+    const tn = parseFloat(matTilingStr);
+    const tiling = (isFinite(tn) && tn > 0) ? tn : 4;
+    const done = (res) => {
+      setBusy(false); bumpVersion();
+      if (res) setActive(res.name);
+      setStep("browse"); resetForm();   // back to the library; assign from there if you want
     };
-    if (B && B.importMaterial) {
-      B.importMaterial({ name: matName || "Imported Material", tiling: matTiling, files,
-                         normalFlipY, ormRouting })
-        .then(finish).catch((err) => { console.error("[a-land editor] material import failed:", err); finish(null); });
-    } else finish(null);
+    const fail = (err) => { console.error("[a-land editor] material save failed:", err); done(null); };
+    if (isEdit && B && B.updateMaterial) {
+      B.updateMaterial({ index: editingIndex, tiling, folder: matFolder, normalFlipY, ormRouting, files }).then(done).catch(fail);
+    } else if (B && B.importMaterial) {
+      B.importMaterial({ name: matName.trim() || "Imported Material", tiling, folder: matFolder, normalFlipY, ormRouting, files }).then(done).catch(fail);
+    } else done(null);
   };
 
   const assign = () => {
@@ -93,28 +185,66 @@ function ImportModal({ onClose, layerId }) {
     onClose();
   };
 
+  const newFolder = () => {
+    const name = window.prompt("Folder name", "New Folder");
+    if (name && B && B.materialFolders) { B.materialFolders.createFolder(name.trim() || "New Folder"); bumpVersion(); }
+  };
+  const renameFolder = (f) => {
+    const name = window.prompt("Rename folder", f.name);
+    if (name && B && B.materialFolders) { B.materialFolders.renameFolder(f.id, name.trim() || f.name); bumpVersion(); }
+  };
+  const deleteFolder = (f) => {
+    if (B && B.materialFolders) { B.materialFolders.deleteFolder(f.id); if (activeFolder === f.id) setActiveFolder("all"); bumpVersion(); }
+  };
+
+  // Visible cards: a folder filter normally, but a search query goes GLOBAL (across folders).
+  const q = query.trim().toLowerCase();
+  const visible = materials.filter(m =>
+    q ? m.name.toLowerCase().includes(q) : (activeFolder === "all" || (m.folder || null) === activeFolder));
+
+  const thumbBg = (m) => thumbs[m.index]
+    ? `#0e1014 center/cover no-repeat url(${thumbs[m.index]})`
+    : matGrad(m.name);
+
   const browse = () => (
     <div className="mbody">
       <div className="nav">
-        <div className="group">Project</div>
-        <div className="nitem active"><I.Folder /><span>Materials</span><span className="count">{materials.length}</span></div>
-        <div className="nitem"><I.Upload /><span>Imported</span><span className="count">0</span></div>
+        <div className="group">Library</div>
+        <div className={`nitem ${activeFolder === "all" ? "active" : ""}`} onClick={() => setActiveFolder("all")}>
+          <I.Folder /><span>All Materials</span><span className="count">{materials.length}</span>
+        </div>
+        {folders.map(f => {
+          const c = materials.filter(m => m.folder === f.id).length;
+          return (
+            <div key={f.id} className={`nitem ${activeFolder === f.id ? "active" : ""}`}
+                 onClick={() => setActiveFolder(f.id)} onDoubleClick={() => renameFolder(f)}>
+              <I.Folder /><span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{f.name}</span>
+              <span className="count">{c}</span>
+              <button className="x" title="Delete folder" style={{ marginLeft: 2 }}
+                      onClick={(e) => { e.stopPropagation(); deleteFolder(f); }}><I.Close /></button>
+            </div>
+          );
+        })}
         <div style={{ flex: 1 }} />
-        <button className="btn sm" style={{ margin: 8 }} onClick={() => setStep("configure")}><I.Plus /> New Material…</button>
+        <button className="btn sm" style={{ margin: 8 }} onClick={newFolder}><I.Plus /> Folder</button>
       </div>
 
       <div className="gallery">
         <div className="ghead">
-          <div className="search"><I.Search /><span>Search materials…</span></div>
-          <button className="btn sm" onClick={() => setStep("configure")}><I.Plus /> New</button>
+          <div className="search">
+            <I.Search />
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search all materials…"
+                   style={{ background: "transparent", border: "none", outline: "none", color: "var(--text)", fontSize: 12, width: "100%" }} />
+          </div>
+          <button className="btn sm" onClick={openNew}><I.Plus /> New</button>
         </div>
         <div className="ggrid">
-          {materials.map(m => (
+          {visible.map(m => (
             <div key={m.name}
                  className={`gcard ${active === m.name ? "active" : ""}`}
                  onClick={() => setActive(m.name)}
-                 onDoubleClick={assign}>
-              <div className="thumb" style={{ background: matGrad(m.name) }} />
+                 onDoubleClick={() => (layerId ? assign() : openEdit(m))}>
+              <div className="thumb" style={{ background: thumbBg(m) }} />
               <div className="badge">PBR</div>
               <div className="dot" />
               <div className="lbl">
@@ -123,14 +253,22 @@ function ImportModal({ onClose, layerId }) {
               </div>
             </div>
           ))}
-          {materials.length === 0 && (
-            <div style={{ padding: 16, color: "var(--text-faint)", fontSize: 12 }}>No materials loaded yet.</div>
+          {visible.length === 0 && (
+            <div style={{ padding: 16, color: "var(--text-faint)", fontSize: 12 }}>
+              {materials.length === 0 ? "No materials loaded yet." : (q ? "No materials match your search." : "This folder is empty.")}
+            </div>
           )}
         </div>
       </div>
 
       <div className="preview">
-        <div className="pv" style={{ background: sel ? matGrad(sel.name) : "#1d1f24" }} />
+        <div className="pv">
+          <div ref={browsePreviewRef} style={{ position: "absolute", inset: 0 }} />
+          {!sel && <span style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center",
+                    justifyContent: "center", color: "var(--text-faint)", fontSize: 11, pointerEvents: "none" }}>select a material</span>}
+          {sel && <span style={{ position: "absolute", left: 6, bottom: 6, fontSize: 8.5, color: "var(--text-faint)",
+                    pointerEvents: "none", letterSpacing: ".04em" }}>drag · scroll</span>}
+        </div>
         <div className="pv-info">
           <div className="pk">PBR Material</div>
           <div className="pn">{sel ? sel.name : "—"}</div>
@@ -139,7 +277,13 @@ function ImportModal({ onClose, layerId }) {
         <div className="pv-channels">
           <div className="ch"><span className="sw" style={{ background: matGrad(sel ? sel.name : null) }} />{sel ? `Tiling · ${sel.tiling} m` : "no selection"}</div>
           {sel && <div className="ch"><span className="sw" style={{ background: "#7a85b0" }} />{sel.hasHeight ? "Height · POM" : "Flat height"}</div>}
+          {sel && <div className="ch"><span className="sw" style={{ background: "#6f8aa6" }} />{(folders.find(f => f.id === sel.folder) || {}).name || "Unfiled"}</div>}
         </div>
+        {sel && (
+          <div style={{ padding: "8px 12px", marginTop: "auto" }}>
+            <button className="btn sm" style={{ width: "100%" }} onClick={() => openEdit(sel)}><I.Edit /> Edit Material…</button>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -167,16 +311,53 @@ function ImportModal({ onClose, layerId }) {
       <div style={{ fontSize: 12, color: "var(--text)" }}>{value}</div>
     </div>
   );
+  const DANGER = "var(--danger, #d9655f)";
   const configure = () => (
-    <div className="mbody" style={{ gridTemplateColumns: "1fr" }}>
+    <div className="mbody" style={{ gridTemplateColumns: "1fr", gridTemplateRows: "auto 1fr" }}>
+      {/* Prominent identity bar — name (required), tiling, folder, up top where they're seen */}
+      <div style={{ display: "flex", gap: 12, alignItems: "flex-end", padding: "12px 16px",
+                    borderBottom: "1px solid var(--border)", flexWrap: "wrap" }}>
+        <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11, color: "var(--text-dim)", flex: "2 1 220px" }}>
+          <span>Name {!isEdit && <span style={{ color: DANGER }}>*</span>}{isEdit && <span style={{ color: "var(--text-faint)" }}> — fixed</span>}</span>
+          <input value={matName} disabled={isEdit} onChange={(e) => setMatName(e.target.value)} placeholder="e.g. Mossy Rock"
+                 style={{ background: isEdit ? "var(--bg1, #16181d)" : "var(--bg2)", color: "var(--text)",
+                          border: `1px solid ${attempted && errName ? DANGER : "var(--border)"}`,
+                          borderRadius: 4, padding: "7px 10px", fontSize: 14, opacity: isEdit ? 0.65 : 1 }} />
+        </label>
+        <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11, color: "var(--text-dim)", flex: "1 1 110px" }}>
+          <span>Tiling — m / repeat</span>
+          <input type="number" min="0.1" step="0.1" value={matTilingStr}
+                 onChange={(e) => setMatTilingStr(e.target.value)}
+                 onBlur={() => { const n = parseFloat(matTilingStr); if (!isFinite(n) || n <= 0) setMatTilingStr("4"); }}
+                 style={{ background: "var(--bg2)", color: "var(--text)", border: "1px solid var(--border)",
+                          borderRadius: 4, padding: "7px 10px", fontSize: 14 }} />
+        </label>
+        <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11, color: "var(--text-dim)", flex: "1 1 140px" }}>
+          <span>Folder</span>
+          <select value={matFolder || ""} onChange={(e) => setMatFolder(e.target.value || null)}
+                  style={{ background: "var(--bg2)", color: "var(--text)", border: "1px solid var(--border)",
+                           borderRadius: 4, padding: "7px 10px", fontSize: 13 }}>
+            <option value="">Unfiled</option>
+            {folders.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
+          </select>
+        </label>
+      </div>
+
       <div style={{ padding: 16, display: "grid", gridTemplateColumns: "260px 1fr", gap: 16, overflowY: "auto" }}>
-        {/* Preview ball + stats + name/tiling */}
+        {/* Preview ball + stats */}
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          <div style={{ aspectRatio: "1 / 1", borderRadius: 6, border: "1px solid var(--border)", background: "#0e1014",
-                        display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
-            {preview && preview.preview
-              ? <img src={preview.preview} alt="material preview" style={{ width: "100%", height: "100%", objectFit: "contain" }} />
-              : <span style={{ color: "var(--text-faint)", fontSize: 11 }}>assign maps to preview</span>}
+          <div style={{ position: "relative", aspectRatio: "1 / 1", borderRadius: 6, border: "1px solid var(--border)",
+                        background: "#0e1014", overflow: "hidden" }}>
+            <div ref={previewHostRef} style={{ position: "absolute", inset: 0 }} />
+            {!preview && <span style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center",
+                          justifyContent: "center", color: "var(--text-faint)", fontSize: 11, pointerEvents: "none" }}>assign maps to preview</span>}
+            <button title="Reset view" onClick={() => B && B.materialPreview && B.materialPreview.resetView()}
+                    style={{ position: "absolute", right: 6, bottom: 6, fontSize: 9, padding: "2px 7px", borderRadius: 3,
+                             cursor: "pointer", border: "1px solid var(--border)", background: "rgba(14,16,20,.7)", color: "var(--text-dim)" }}>
+              ⟲ reset
+            </button>
+            <span style={{ position: "absolute", left: 6, bottom: 6, fontSize: 8.5, color: "var(--text-faint)",
+                           pointerEvents: "none", letterSpacing: ".04em" }}>drag · scroll</span>
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
             {stat("Maps", preview ? String(preview.maps) : "0")}
@@ -197,19 +378,6 @@ function ImportModal({ onClose, layerId }) {
               );
             })}
           </div>
-          <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11, color: "var(--text-dim)" }}>
-            <span>Name</span>
-            <input value={matName} onChange={(e) => setMatName(e.target.value)} placeholder="Imported Material"
-                   style={{ background: "var(--bg2)", color: "var(--text)", border: "1px solid var(--border)",
-                            borderRadius: 4, padding: "5px 8px", fontSize: 13 }} />
-          </label>
-          <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11, color: "var(--text-dim)" }}>
-            <span>Tiling — metres / repeat (triplanar)</span>
-            <input type="number" min="0.1" step="0.1" value={matTiling}
-                   onChange={(e) => setMatTiling(parseFloat(e.target.value) || 4)}
-                   style={{ background: "var(--bg2)", color: "var(--text)", border: "1px solid var(--border)",
-                            borderRadius: 4, padding: "5px 8px", fontSize: 13 }} />
-          </label>
         </div>
 
         {/* Map slot list */}
@@ -219,27 +387,30 @@ function ImportModal({ onClose, layerId }) {
           </div>
           {MAT_SLOTS.map(s => {
             const slot = slots[s.key];
+            const isAlbedoErr = s.key === "albedo" && attempted && errAlbedo;
             return (
               <div key={s.key}
                    style={{ display: "flex", alignItems: "center", gap: 10, padding: 7, borderRadius: 6,
-                            border: "1px solid var(--border)", background: slot ? "var(--bg2)" : "transparent",
-                            cursor: "pointer", opacity: s.future && !slot ? 0.7 : 1 }}
+                            border: `1px solid ${isAlbedoErr ? DANGER : "var(--border)"}`,
+                            background: slot ? "var(--bg2)" : (isAlbedoErr ? "rgba(217,101,95,.08)" : "transparent"),
+                            cursor: "pointer" }}
                    onClick={() => { pickTarget.current = s.key; if (fileRef.current) fileRef.current.click(); }}>
                 <div style={{ width: 40, height: 40, borderRadius: 4, flex: "0 0 auto",
-                              background: slot ? `center/cover no-repeat url(${slot.url})` : "#0e1014",
+                              background: slot && slot.url ? `center/cover no-repeat url(${slot.url})` : "#0e1014",
                               border: "1px solid var(--border)", display: "flex", alignItems: "center",
-                              justifyContent: "center", color: "var(--text-faint)" }}>
+                              justifyContent: "center", color: "var(--text-faint)", fontSize: 15 }}>
                   {!slot && <I.Plus />}
+                  {slot && slot.current && "✓"}
                 </div>
                 <div style={{ minWidth: 0, flex: 1 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                     <span style={{ fontSize: 12, color: "var(--text)" }}>{s.label}</span>
+                    {s.key === "albedo" && !isEdit && <span style={{ color: DANGER, fontSize: 11 }}>*</span>}
                     {csChip(s.cs)}
-                    {s.future && <span style={{ fontSize: 9, color: "var(--text-faint)" }}>soon</span>}
                   </div>
-                  <div style={{ fontSize: 10, color: "var(--text-faint)", whiteSpace: "nowrap",
+                  <div style={{ fontSize: 10, color: isAlbedoErr ? DANGER : "var(--text-faint)", whiteSpace: "nowrap",
                                 overflow: "hidden", textOverflow: "ellipsis" }}>
-                    {slot ? slot.file.name : (s.future ? "captured for later — not lit yet" : s.hint)}
+                    {slot ? (slot.file ? slot.file.name : "current map — click to replace") : (isAlbedoErr ? "required — assign an albedo map" : s.hint)}
                   </div>
                   {/* Normal Y-flip toggle */}
                   {s.flip && (
@@ -292,7 +463,7 @@ function ImportModal({ onClose, layerId }) {
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <div className="mtitle">
           <I.Paint />
-          <span className="t">{step === "browse" ? "Materials" : "New Material"}</span>
+          <span className="t">{step === "browse" ? "Materials" : (isEdit ? matName : "New Material")}</span>
           <div className="grow" />
           <button className="x" onClick={onClose}><I.Close /></button>
         </div>
@@ -302,18 +473,20 @@ function ImportModal({ onClose, layerId }) {
         <div className="mfoot">
           {step === "browse" ? (
             <>
-              <span className="hint">{layerId ? "Double-click a material, or Assign, to set this layer" : "Open from a texture layer to assign"}</span>
+              <span className="hint">{layerId ? "Double-click a material (or select + Assign) to set this layer" : "Double-click a material to edit it, or New to add one"}</span>
               <div className="grow" />
-              <button className="btn" onClick={onClose}>Cancel</button>
-              <button className="btn primary" disabled={!layerId || !sel} onClick={assign}><I.Check /> Assign to Layer</button>
+              <button className="btn" onClick={onClose}>{layerId ? "Cancel" : "Close"}</button>
+              {layerId && <button className="btn primary" disabled={!sel} onClick={assign}><I.Check /> Assign to Layer</button>}
             </>
           ) : (
             <>
-              <span className="hint">{busy ? "Importing…" : (canCreate ? "Maps ready — Create injects it live" : "Assign at least one map")}</span>
+              <span className="hint">{busy ? "Saving…" : (canSubmit
+                ? (isEdit ? "Update re-injects it live" : "Ready — Create adds it to the library")
+                : (errAlbedo ? "Albedo map required" : "Name your material"))}</span>
               <div className="grow" />
-              <button className="btn" onClick={() => setStep("browse")}><I.Chev dir="left" /> Back</button>
-              <button className="btn primary" disabled={!canCreate} onClick={create}>
-                <I.Check /> Create{layerId ? " & Assign" : ""}
+              <button className="btn" onClick={() => { setStep("browse"); resetForm(); }}><I.Chev dir="left" /> Back</button>
+              <button className="btn primary" disabled={busy} onClick={submit}>
+                <I.Check /> {isEdit ? "Update" : "Create"}
               </button>
             </>
           )}

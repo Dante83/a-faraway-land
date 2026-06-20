@@ -9,26 +9,65 @@ const BLEND_LABEL = {
 };
 const CHUNK_ICON = { terrain: "Mountain", texture: "Paint", objects: "Tree" };
 
+// Live per-layer thumbnail: renders the layer's (or folder's) isolated content the same
+// way the PREVIEW pane does — terrain relief or texture coverage — so the row icon shows
+// what the layer actually holds. Reuses the bridge samplers + reliefImage() from
+// viewport.jsx. Objects keep the icon stand-in (scatter has no real data yet). Redraws
+// when the store mutates (rev); retries a few times while the terrain streams in.
+const THUMB_N = 40;
+
 function LayerThumb({ layer }) {
-  if (layer.kind === "terrain") {
-    return <div className="thumb" style={{
-      background: "linear-gradient(135deg, #0e1418 0%, #5a6f80 60%, #c4d4e0 100%)"
-    }} />;
-  }
-  if (layer.kind === "texture") {
-    const mat = layer.texture && layer.texture.materialId;
-    const map = { rock: "linear-gradient(135deg,#4a4a48,#8a8580)", grass: "linear-gradient(135deg,#3a5a3a,#6b8a4a)",
-                  dirt: "linear-gradient(135deg,#8a7a5a,#c4b894)", sand: "linear-gradient(135deg,#5a4a3a,#8a6f4a)" };
-    return <div className="thumb" style={{ background: map[mat] || "linear-gradient(135deg,#3a5a3a,#6b8a4a)" }} />;
-  }
-  if (layer.kind === "objects") {
+  const ref = useRef(null);
+  const snap = useStore();
+  const layers = (snap && snap.layers) || [];
+  const rev = snap && snap.rev;
+  const byId = {}; layers.forEach(l => { byId[l.id] = l; });
+  const chunkOf = (l) => { let n = l, g = 0; while (n && g++ < 64) { if (n.chunk) return n.chunk; n = n.parentId ? byId[n.parentId] : null; } return null; };
+  const chunk = layer.kind === "group" ? chunkOf(layer) : layer.kind;
+  const isObjects = chunk === "objects";
+
+  useEffect(() => {
+    if (isObjects) return;
+    const B = window.ALandEditor, cv = ref.current;
+    if (!B || !cv) return;
+    if (cv.width !== THUMB_N) { cv.width = THUMB_N; cv.height = THUMB_N; }
+    const ctx = cv.getContext("2d");
+    const ids = (layer.kind === "group" && B.contentLayerIds) ? B.contentLayerIds(layer.id, chunk) : [layer.id];
+
+    let alive = true, tries = 0, timer = 0;
+    const draw = () => {
+      if (!alive) return;
+      let ok = false;
+      if (chunk === "texture") {
+        let cov = null;
+        for (const id of ids) {
+          const g = B.sampleTextureVisible && B.sampleTextureVisible(id, THUMB_N);
+          if (!g) continue;
+          if (!cov) cov = g.slice(); else for (let k = 0; k < cov.length; k++) if (g[k] > cov[k]) cov[k] = g[k];
+        }
+        if (cov) {
+          const img = ctx.createImageData(THUMB_N, THUMB_N);
+          for (let k = 0; k < THUMB_N * THUMB_N; k++) { const v = 22 + cov[k] * 226, o = k * 4; img.data[o] = v; img.data[o + 1] = v; img.data[o + 2] = v; img.data[o + 3] = 255; }
+          ctx.putImageData(img, 0, 0); ok = true;
+        }
+      } else {
+        const grid = B.sampleTerrainIsolation && B.sampleTerrainIsolation(ids, THUMB_N);
+        if (grid) { ctx.putImageData(reliefImage(ctx, grid, THUMB_N), 0, 0); ok = true; }
+      }
+      if (!ok && tries++ < 12) timer = setTimeout(draw, 600);   // wait for tiles to stream
+    };
+    draw();
+    return () => { alive = false; clearTimeout(timer); };
+  }, [rev, layer.id, chunk, isObjects]);
+
+  if (isObjects) {
     return (
       <div className="thumb" style={{ background: "#1d1f24" }}>
         <svg width="22" height="22" viewBox="0 0 16 16" style={{ color: "#7fae8c" }}><I.Tree /></svg>
       </div>
     );
   }
-  return <div className="thumb" />;
+  return <canvas ref={ref} className="thumb" />;
 }
 
 function layerSubtitle(layer) {

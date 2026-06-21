@@ -1,0 +1,250 @@
+//ObjectPreview — a small LIVE, interactive viewport for browsing imported glTF objects.
+//Mirrors shading/MaterialPreview.js: a persistent canvas the user can drag to orbit and
+//scroll to zoom, re-rendering on demand. Unlike ObjectLibrary._renderThumbnail (a one-shot
+//PNG snapshot), this owns its own renderer and render loop, and can PLAY the asset's
+//animation clips via a THREE.AnimationMixer.
+//
+//setObject() *borrows* the asset's already-parsed scene (reparents it into the preview
+//scene, then hands it back on unmount/swap) — the exact trick _renderThumbnail uses. That
+//keeps skinned-mesh skeleton bindings intact (no SkeletonUtils needed) and is safe because
+//only one preview is mounted at a time and placement/scatter is deferred. Classic ES5;
+//THREE comes from the global (A-Frame).
+
+ALand.runtime = ALand.runtime || {};
+
+ALand.runtime.ObjectPreview = function(){
+  this.size = 300;
+  this._raf = null;
+  this._dirty = true;
+  this._drag = null;
+  //Spherical camera state: theta (azimuth), phi (polar), radius (distance). Radius is
+  //re-derived per-object from its bounds in setObject(); these are sane defaults.
+  this.orbit = { theta: 0.7, phi: Math.PI * 0.42, radius: 3.2 };
+  this.minR = 0.2; this.maxR = 50;
+
+  this._borrowed = null;     //the asset whose .scene we currently hold
+  this._pivot = null;        //group at origin that applies the up-axis rotation
+  this._holder = null;       //group (child of pivot) that recenters the borrowed scene
+  this._collider = null;     //optional wireframe overlay of the collision mesh
+  this._up = 'y';            //current display up-axis ('y' | 'z')
+  this._mixer = null;        //THREE.AnimationMixer for the borrowed scene
+  this._action = null;       //currently playing AnimationAction
+  this._clock = new THREE.Clock();
+  this._playing = false;
+
+  var renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  renderer.setSize(this.size, this.size);
+  renderer.setClearColor(0x000000, 0);
+  if('outputColorSpace' in renderer) renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.domElement.style.width = '100%';
+  renderer.domElement.style.height = '100%';
+  renderer.domElement.style.display = 'block';
+  renderer.domElement.style.cursor = 'grab';
+  renderer.domElement.style.touchAction = 'none';
+  this.renderer = renderer;
+
+  var scene = new THREE.Scene();
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  scene.add(new THREE.HemisphereLight(0xdfe6ee, 0x2a2d33, 1.0));
+  var key = new THREE.DirectionalLight(0xffffff, 2.0); key.position.set(2, 3, 2); scene.add(key);
+  var rim = new THREE.DirectionalLight(0xaebfff, 0.7); rim.position.set(-3, 1, -2); scene.add(rim);
+  try {
+    var gc = document.createElement('canvas'); gc.width = 16; gc.height = 64;
+    var gg = gc.getContext('2d'); var grd = gg.createLinearGradient(0, 0, 0, 64);
+    grd.addColorStop(0, '#e6ecf3'); grd.addColorStop(0.5, '#8b93a0'); grd.addColorStop(1, '#23262c');
+    gg.fillStyle = grd; gg.fillRect(0, 0, 16, 64);
+    var eqt = new THREE.CanvasTexture(gc); eqt.mapping = THREE.EquirectangularReflectionMapping;
+    var pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromEquirectangular(eqt).texture;
+    eqt.dispose(); pmrem.dispose();
+  } catch(e){ /* lights still carry it */ }
+  this.scene = scene;
+  this.camera = new THREE.PerspectiveCamera(38, 1, 0.01, 1e5);
+
+  this._bindInput();
+};
+
+ALand.runtime.ObjectPreview.prototype._bindInput = function(){
+  var self = this, el = this.renderer.domElement;
+  el.addEventListener('pointerdown', function(e){
+    self._drag = { x: e.clientX, y: e.clientY };
+    el.style.cursor = 'grabbing';
+    el.setPointerCapture && el.setPointerCapture(e.pointerId);
+  });
+  el.addEventListener('pointermove', function(e){
+    if(!self._drag) return;
+    var dx = e.clientX - self._drag.x, dy = e.clientY - self._drag.y;
+    self._drag.x = e.clientX; self._drag.y = e.clientY;
+    self.orbit.theta -= dx * 0.01;
+    self.orbit.phi = Math.max(0.15, Math.min(Math.PI - 0.15, self.orbit.phi - dy * 0.01));
+    self._dirty = true;
+  });
+  var end = function(e){ self._drag = null; el.style.cursor = 'grab'; el.releasePointerCapture && e && e.pointerId != null && el.releasePointerCapture(e.pointerId); };
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
+  el.addEventListener('wheel', function(e){
+    e.preventDefault();
+    self.orbit.radius = Math.max(self.minR, Math.min(self.maxR, self.orbit.radius * (1 + e.deltaY * 0.0012)));
+    self._dirty = true;
+  }, { passive: false });
+};
+
+ALand.runtime.ObjectPreview.prototype.mount = function(container){
+  if(!container) return;
+  container.appendChild(this.renderer.domElement);
+  this._dirty = true;
+  this._start();
+};
+
+ALand.runtime.ObjectPreview.prototype.unmount = function(){
+  this._stop();
+  this._release();
+  var el = this.renderer.domElement;
+  if(el.parentNode) el.parentNode.removeChild(el);
+};
+
+//Hand the currently-borrowed scene back to its asset, undamaged.
+ALand.runtime.ObjectPreview.prototype._release = function(){
+  if(this._mixer){ this._mixer.stopAllAction(); this._mixer = null; }
+  this._action = null; this._playing = false;
+  this.clearCollider();
+  if(this._holder && this._borrowed && this._borrowed.scene) this._holder.remove(this._borrowed.scene);
+  if(this._pivot){ this.scene.remove(this._pivot); this._pivot = null; }
+  this._holder = null;
+  this._borrowed = null;
+};
+
+//Borrow an asset's parsed scene, recenter + frame it, and prime an AnimationMixer. The
+//scene nests pivot(rotation, at origin) → holder(recenter) → asset.scene, so the up-axis
+//rotation spins the model about its own centre.
+ALand.runtime.ObjectPreview.prototype.setObject = function(asset){
+  this._release();
+  if(!asset || !asset.scene){ this._dirty = true; return; }
+  this._borrowed = asset;
+
+  var box = new THREE.Box3().setFromObject(asset.scene);
+  var center = new THREE.Vector3(); box.getCenter(center);
+  var size = new THREE.Vector3();   box.getSize(size);
+  var maxDim = Math.max(size.x, size.y, size.z) || 1;
+
+  var holder = new THREE.Group();
+  holder.add(asset.scene);
+  holder.position.set(-center.x, -center.y, -center.z);
+  var pivot = new THREE.Group();
+  pivot.add(holder);
+  pivot.rotation.x = (this._up === 'z') ? -Math.PI / 2 : 0;
+  this.scene.add(pivot);
+  this._pivot = pivot;
+  this._holder = holder;
+
+  //Frame the object: distance scales with its largest dimension. Keep some headroom.
+  this.orbit.radius = maxDim * 2.0;
+  this.minR = maxDim * 0.4; this.maxR = maxDim * 8;
+  this.camera.near = Math.max(maxDim * 0.005, 0.001);
+  this.camera.far = maxDim * 80;
+  this.camera.updateProjectionMatrix();
+
+  //Prime a mixer if the asset carries live clips (asset._clips, set by ObjectLibrary).
+  var clips = asset._clips;
+  if(clips && clips.length){
+    this._mixer = new THREE.AnimationMixer(asset.scene);
+  }
+  this._dirty = true;
+};
+
+//Set the display up-axis. 'z' rotates the model -90° about X so a Z-up asset reads upright
+//in this Y-up viewer; 'y' leaves it as authored. Lets the Configure inspector preview the
+//orientation choice live.
+ALand.runtime.ObjectPreview.prototype.setUpAxis = function(axis){
+  this._up = (axis === 'z') ? 'z' : 'y';
+  if(this._pivot) this._pivot.rotation.x = (this._up === 'z') ? -Math.PI / 2 : 0;
+  this._dirty = true;
+};
+
+//Overlay a separate collision mesh as a translucent wireframe, so the Configure inspector
+//can confirm the uploaded collider lines up with the visual model. The overlay is added to
+//the SAME holder as the model (it shares the recenter + up-axis transform), so a collider
+//authored against the model's origin registers correctly. We clone the source and swap in a
+//depth-test-off basic material so the cage reads through the surface; the source scene is
+//left untouched. Pass a falsy object to just clear.
+ALand.runtime.ObjectPreview.prototype.setCollider = function(object3d){
+  this.clearCollider();
+  if(!object3d || !this._holder) return;
+  var overlay = object3d.clone(true);
+  overlay.traverse(function(o){
+    if(o.isMesh){
+      o.material = new THREE.MeshBasicMaterial({ color: 0x6fd0ff, wireframe: true,
+        transparent: true, opacity: 0.9, depthTest: false });
+      o.renderOrder = 999;
+      o.castShadow = o.receiveShadow = false;
+    }
+  });
+  this._collider = overlay;
+  this._holder.add(overlay);
+  this._dirty = true;
+};
+
+ALand.runtime.ObjectPreview.prototype.clearCollider = function(){
+  if(this._collider && this._collider.parent) this._collider.parent.remove(this._collider);
+  this._collider = null;
+  this._dirty = true;
+};
+
+//Play clip i (looping). Switches the RAF loop into continuous (mixer-driven) mode.
+ALand.runtime.ObjectPreview.prototype.playClip = function(i){
+  if(!this._mixer || !this._borrowed || !this._borrowed._clips) return;
+  var clips = this._borrowed._clips;
+  var clip = clips[i || 0]; if(!clip) return;
+  if(this._action) this._action.stop();
+  this._action = this._mixer.clipAction(clip);
+  this._action.reset(); this._action.play();
+  this._playing = true;
+  this._clock.getDelta();   //flush accumulated time so the first update is a small step
+  this._dirty = true;
+};
+
+ALand.runtime.ObjectPreview.prototype.pause = function(){
+  if(this._action) this._action.paused = true;
+  this._playing = false;
+};
+
+ALand.runtime.ObjectPreview.prototype.resume = function(){
+  if(this._action){ this._action.paused = false; this._playing = true; this._clock.getDelta(); this._dirty = true; }
+};
+
+ALand.runtime.ObjectPreview.prototype._start = function(){
+  if(this._raf) return;
+  var self = this;
+  var tick = function(){
+    self._raf = requestAnimationFrame(tick);
+    if(self._playing && self._mixer){
+      self._mixer.update(self._clock.getDelta());
+      self._dirty = true;   //animation advanced — must re-render
+    }
+    if(!self._dirty) return;
+    self._dirty = false;
+    var o = self.orbit, sp = Math.sin(o.phi);
+    self.camera.position.set(
+      o.radius * sp * Math.sin(o.theta),
+      o.radius * Math.cos(o.phi),
+      o.radius * sp * Math.cos(o.theta)
+    );
+    self.camera.lookAt(0, 0, 0);
+    self.renderer.render(self.scene, self.camera);
+  };
+  tick();
+};
+
+ALand.runtime.ObjectPreview.prototype._stop = function(){
+  if(this._raf){ cancelAnimationFrame(this._raf); this._raf = null; }
+};
+
+ALand.runtime.ObjectPreview.prototype.resetView = function(){
+  this.orbit.theta = 0.7; this.orbit.phi = Math.PI * 0.42;
+  if(this._borrowed && this._borrowed.size){
+    var s = this._borrowed.size;
+    this.orbit.radius = (Math.max(s.x, s.y, s.z) || 1.6) * 2.0;
+  }
+  this._dirty = true;
+};

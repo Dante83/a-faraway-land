@@ -9,11 +9,13 @@ const BLEND_LABEL = {
 };
 const CHUNK_ICON = { terrain: "Mountain", texture: "Paint", objects: "Tree" };
 
-// Live per-layer thumbnail: renders the layer's (or folder's) isolated content the same
-// way the PREVIEW pane does — terrain relief or texture coverage — so the row icon shows
-// what the layer actually holds. Reuses the bridge samplers + reliefImage() from
-// viewport.jsx. Objects keep the icon stand-in (scatter has no real data yet). Redraws
-// when the store mutates (rev); retries a few times while the terrain streams in.
+// Live per-layer thumbnail: renders what the layer actually holds, the same way the PREVIEW
+// pane does — terrain relief, texture coverage, or object-density dots. Reuses the bridge
+// samplers + reliefImage() from viewport.jsx. Terrain: the base layer shows the pristine
+// heightmap, a sculpt layer shows its delta (so the two read differently), a folder shows
+// the composited relief. All samplers read LIVE director caches, so edits show within a
+// redraw tick. Redraws on store mutations (rev) AND on a light interval so streaming tiles
+// and freshly-painted edits both converge (plain sculpts don't bump the store).
 const THUMB_N = 40;
 
 function LayerThumb({ layer }) {
@@ -24,20 +26,19 @@ function LayerThumb({ layer }) {
   const byId = {}; layers.forEach(l => { byId[l.id] = l; });
   const chunkOf = (l) => { let n = l, g = 0; while (n && g++ < 64) { if (n.chunk) return n.chunk; n = n.parentId ? byId[n.parentId] : null; } return null; };
   const chunk = layer.kind === "group" ? chunkOf(layer) : layer.kind;
-  const isObjects = chunk === "objects";
+  // Terrain display mode: folder → composited, base layer → pristine, sculpt → its delta.
+  const tmode = layer.kind === "group" ? "absolute" : (layer.isBase ? "base" : "delta");
 
   useEffect(() => {
-    if (isObjects) return;
     const B = window.ALandEditor, cv = ref.current;
     if (!B || !cv) return;
     if (cv.width !== THUMB_N) { cv.width = THUMB_N; cv.height = THUMB_N; }
     const ctx = cv.getContext("2d");
     const ids = (layer.kind === "group" && B.contentLayerIds) ? B.contentLayerIds(layer.id, chunk) : [layer.id];
 
-    let alive = true, tries = 0, timer = 0;
+    let alive = true, timer = 0;
     const draw = () => {
       if (!alive) return;
-      let ok = false;
       if (chunk === "texture") {
         let cov = null;
         for (const id of ids) {
@@ -48,25 +49,31 @@ function LayerThumb({ layer }) {
         if (cov) {
           const img = ctx.createImageData(THUMB_N, THUMB_N);
           for (let k = 0; k < THUMB_N * THUMB_N; k++) { const v = 22 + cov[k] * 226, o = k * 4; img.data[o] = v; img.data[o + 1] = v; img.data[o + 2] = v; img.data[o + 3] = 255; }
-          ctx.putImageData(img, 0, 0); ok = true;
+          ctx.putImageData(img, 0, 0);
+        }
+      } else if (chunk === "objects") {
+        // Object DENSITY only — instance dots on a dark field (no relief). Empty until
+        // scatter lands, so today this reads as a dark swatch.
+        const size = B.getWorldSize && B.getWorldSize();
+        ctx.fillStyle = "#16202c"; ctx.fillRect(0, 0, THUMB_N, THUMB_N);
+        if (size) {
+          ctx.fillStyle = "rgba(230, 238, 242, 0.95)";
+          for (const id of ids) {
+            const insts = (B.getLayerInstances && B.getLayerInstances(id)) || [];
+            for (let k = 0; k < insts.length; k++)
+              ctx.fillRect(insts[k].x / size[0] * THUMB_N - 0.5, insts[k].z / size[1] * THUMB_N - 0.5, 1.4, 1.4);
+          }
         }
       } else {
-        const grid = B.sampleTerrainIsolation && B.sampleTerrainIsolation(ids, THUMB_N);
-        if (grid) { ctx.putImageData(reliefImage(ctx, grid, THUMB_N), 0, 0); ok = true; }
+        const grid = B.sampleTerrainIsolation && B.sampleTerrainIsolation(ids, THUMB_N, tmode);
+        if (grid) ctx.putImageData(reliefImage(ctx, grid, THUMB_N), 0, 0);
       }
-      if (!ok && tries++ < 12) timer = setTimeout(draw, 600);   // wait for tiles to stream
     };
     draw();
-    return () => { alive = false; clearTimeout(timer); };
-  }, [rev, layer.id, chunk, isObjects]);
+    timer = setInterval(draw, 700);   // converge as tiles stream + reflect live edits
+    return () => { alive = false; clearInterval(timer); };
+  }, [rev, layer.id, chunk, tmode]);
 
-  if (isObjects) {
-    return (
-      <div className="thumb" style={{ background: "#1d1f24" }}>
-        <svg width="22" height="22" viewBox="0 0 16 16" style={{ color: "#7fae8c" }}><I.Tree /></svg>
-      </div>
-    );
-  }
   return <canvas ref={ref} className="thumb" />;
 }
 

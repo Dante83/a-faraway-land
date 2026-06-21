@@ -283,15 +283,14 @@ function ObjectPicker({ v, set }) {
                           overflow: "hidden", textOverflow: "ellipsis" }}>{a.name}</div>
           </div>
         ))}
-        <button type="button" onClick={openBrowser}
-                title="Browse / import objects"
-                style={{ ...tile(false), display: "flex", alignItems: "center", justifyContent: "center",
-                         color: "var(--text-dim)", borderStyle: "dashed" }}>
-          <I.Plus />
-        </button>
       </div>
+      <button type="button" className="btn sm" onClick={openBrowser}
+              title="Open the object library to browse, import, configure and split objects"
+              style={{ marginTop: 8, width: "100%", display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
+        <I.Objects /> Object Library
+      </button>
       {assets.length === 0 && (
-        <div style={{ marginTop: 6, fontSize: 11, color: "var(--text-faint)" }}>No objects yet — click + to browse / import.</div>
+        <div style={{ marginTop: 6, fontSize: 11, color: "var(--text-faint)" }}>No objects yet — open the Object Library to import.</div>
       )}
     </div>
   );

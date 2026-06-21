@@ -506,6 +506,8 @@ const ASSET_KINDS = {
     title: "Objects", icon: "Objects", noun: "object", primary: "Use Object",
     accept: ".glb,.gltf,model/gltf-binary,model/gltf+json",
     lib: () => window.ALandEditor && window.ALandEditor.objects,
+    folders: () => window.ALandEditor && window.ALandEditor.objectFolders,
+    preview: () => window.ALandEditor && window.ALandEditor.objectPreview,
     meta: (a) => a.tris != null ? `${(a.tris/1000).toFixed(1)}k tris` : (a._failed ? "failed" : "loading…"),
     sub: (a) => a.size ? `${a.size.x.toFixed(1)}×${a.size.y.toFixed(1)}×${a.size.z.toFixed(1)} m` : "glTF",
     thumb: (a) => a.thumbnail,
@@ -537,16 +539,66 @@ const selStyle = { background: "var(--bg2)", color: "var(--text)", border: "1px 
 function AssetBrowseModal({ kind, onClose, onSelect }) {
   const cfg = ASSET_KINDS[kind] || ASSET_KINDS.object;
   const lib = cfg.lib();
+  const foldersApi = cfg.folders && cfg.folders();
+  const prev = cfg.preview && cfg.preview();      // live interactive viewport (objects)
   const [, force] = React.useReducer((x) => x + 1, 0);
   useEffect(() => { if (lib && lib.subscribe) return lib.subscribe(force); }, []);
+  useEffect(() => { if (foldersApi && foldersApi.subscribe) return foldersApi.subscribe(force); }, []);
   const assets = (lib && lib.getAssets) ? lib.getAssets() : [];
+  const folders = (foldersApi && foldersApi.getFolders) ? foldersApi.getFolders() : [];
   const [activeId, setActiveId] = useState(null);
   const [view, setView] = useState("browse");     // "browse" | "inspect" (objects only)
   const [draftCfg, setDraftCfg] = useState({});
+  const [draftFolder, setDraftFolder] = useState(null);
+  const [activeFolder, setActiveFolder] = useState("all"); // nav filter: "all" | folder id
+  const [query, setQuery] = useState("");
+  const [splitInfo, setSplitInfo] = useState(null);
+  const [splitMode, setSplitMode] = useState("grid");
+  const [splitRows, setSplitRows] = useState(2);
+  const [splitCols, setSplitCols] = useState(2);
+  const [clipIdx, setClipIdx] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [lodMode, setLodMode] = useState("auto");  // "none" | "auto" | "custom"
   const fileRef = useRef(null);
+  const objPreviewRef = useRef(null);
+  const inspectPreviewRef = useRef(null);   // live ObjectPreview canvas mounts here (Configure)
+  const lodFileRef = useRef(null);          // hidden input for hand-authored LOD meshes
+  const colliderFileRef = useRef(null);     // hidden input for a separate collision mesh
   const sel = assets.find(a => a.id === activeId) || null;
   const Ico = I[cfg.icon] || I.Folder;
   const canInspect = kind === "object";
+
+  // Live preview: mount the interactive viewport while browsing; point it at the selection.
+  useEffect(() => {
+    if (view !== "browse" || !prev || !objPreviewRef.current) return;
+    prev.mount(objPreviewRef.current);
+    return () => prev.unmount();
+  }, [view]);
+  useEffect(() => {
+    if (view !== "browse" || !prev) return;
+    setPlaying(false); setClipIdx(0);
+    prev.setObject(activeId);
+  }, [activeId, view]);
+
+  // Configure inspector reuses the same singleton viewport (only one view is live at a time).
+  // Mount it into the inspector pane, point it at the selection, and seed the up-axis.
+  useEffect(() => {
+    if (view !== "inspect" || !prev || !inspectPreviewRef.current || !sel) return;
+    prev.mount(inspectPreviewRef.current);
+    prev.setObject(sel.id);
+    prev.setUpAxis(draftCfg.upAxis || "y");
+    return () => prev.unmount();
+  }, [view, activeId]);
+  // Live-reflect the up-axis radio in the preview so orientation can be eyeballed.
+  useEffect(() => {
+    if (view === "inspect" && prev) prev.setUpAxis(draftCfg.upAxis || "y");
+  }, [draftCfg.upAxis, view]);
+  // Overlay the uploaded collision mesh (wireframe) only while Collider=mesh; clear otherwise.
+  useEffect(() => {
+    if (view !== "inspect" || !prev) return;
+    if (draftCfg.collider === "mesh") prev.setCollider(activeId);
+    else prev.clearCollider();
+  }, [draftCfg.collider, view, activeId]);
 
   const onFiles = (e) => {
     const files = e.target.files;
@@ -554,22 +606,113 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
     e.target.value = "";
   };
   const use = () => { if (sel && onSelect) onSelect(sel.id, sel); onClose(); };
-  const openInspect = () => { if (!sel) return; setDraftCfg({ ...(sel.config || {}) }); setView("inspect"); };
+  // Open the Configure inspector for an asset (defaults to the current selection). Accepts a
+  // target so a double-click can configure that card directly without a prior single-click.
+  const openInspect = (a) => {
+    const t = a || sel;
+    if (!t) return;
+    setActiveId(t.id);
+    const c = t.config || {};
+    setDraftCfg({ ...c });
+    setLodMode(c.lodMode || (c.useLOD === false ? "none" : "auto"));
+    setDraftFolder(t.folder || null);
+    if (canInspect && lib.analyzeSplit) {
+      const info = lib.analyzeSplit(t.id);
+      setSplitInfo(info);
+      setSplitMode(info.suggested || "grid");
+      setSplitRows(info.grid.rows || 2); setSplitCols(info.grid.cols || 2);
+    } else setSplitInfo(null);
+    setView("inspect");
+  };
+  // Apply the inspector's edits and return to the library (no "use" — assignment lives in
+  // the leftrail object picker, not this manager modal).
   const saveInspect = () => {
-    if (sel && lib.setConfig) lib.setConfig(sel.id, draftCfg);
-    if (sel && onSelect) onSelect(sel.id, sel);
-    onClose();
+    if (sel && lib.setConfig) lib.setConfig(sel.id, { ...draftCfg, lodMode, useLOD: lodMode !== "none" });
+    if (sel && lib.setFolder) lib.setFolder(sel.id, draftFolder);
+    setView("browse");
+  };
+  const onLodFiles = (e) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = "";
+    if (!files.length) return;
+    // Count each upload's triangles, then merge + sort descending so the most-detailed mesh
+    // becomes LOD1 (LOD0 is always the embedded full-res mesh). Falls back to tris:0 if a file
+    // can't be parsed — those sort to the bottom.
+    Promise.all(files.map(f => new Promise(res =>
+      lib.countMeshTris
+        ? lib.countMeshTris(f, t => res({ name: f.name, source: "custom", tris: t || 0 }))
+        : res({ name: f.name, source: "custom", tris: 0 })
+    ))).then(added => {
+      setDraftCfg(p => {
+        const merged = [ ...(p.customLods || []), ...added ].sort((a, b) => (b.tris || 0) - (a.tris || 0));
+        return { ...p, customLods: merged };
+      });
+    });
+  };
+  const onColliderFile = (e) => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!f || !sel || !lib.loadColliderMesh) return;
+    lib.loadColliderMesh(sel.id, f, (ok) => {
+      if (!ok) { window.alert("Couldn't read that collision mesh (need .glb/.gltf)."); return; }
+      const s = lib.getAssets().find(a => a.id === sel.id);
+      setDraftCfg(p => ({ ...p, collider: "mesh", colliderMesh: f.name, colliderTris: (s && s.config && s.config.colliderTris) || 0 }));
+      if (prev) prev.setCollider(sel.id);
+    });
   };
   const setCfg = (k, v) => setDraftCfg(p => ({ ...p, [k]: v }));
+  const removeAsset = (a) => {
+    if (!a || !lib.remove) return;
+    if (!window.confirm(`Delete "${a.name}" from the library?`)) return;
+    if (activeId === a.id) setActiveId(null);
+    lib.remove(a.id);
+    if (view === "inspect") setView("browse");
+  };
   const importedCount = assets.filter(a => a.kind === "Imported").length;
 
-  // LOD rows: the embedded mesh (LOD0) plus auto placeholders when useLOD is on.
-  const lodRows = (a, useLOD) => {
+  // Folders (objects only) — same prompt-based create/rename/delete as the material modal.
+  const newFolder = () => { const n = window.prompt("New folder name:", "Folder"); if (n && foldersApi) { foldersApi.createFolder(n.trim() || "Folder"); force(); } };
+  const renameFolder = (f) => { const n = window.prompt("Rename folder:", f.name); if (n && foldersApi) { foldersApi.renameFolder(f.id, n.trim() || f.name); force(); } };
+  const deleteFolder = (f) => { if (foldersApi) { foldersApi.deleteFolder(f.id); if (activeFolder === f.id) setActiveFolder("all"); force(); } };
+
+  // Visible cards: folder filter normally, but a search query goes GLOBAL (across folders).
+  const q = query.trim().toLowerCase();
+  const visible = assets.filter(a =>
+    q ? (a.name || "").toLowerCase().includes(q) : (activeFolder === "all" || (a.folder || null) === activeFolder));
+
+  // Whether this asset actually has multiple separable parts (vs a single welded object).
+  const splittable = !!splitInfo && !(sel && sel.skinned) && splitInfo.meshes > 0 &&
+    (splitInfo.connected.count > 1 || splitInfo.grid.cells > 1 || splitInfo.node.count > 1);
+  // Split: estimated child count for the chosen mode (grid shows its rows×cols target).
+  const splitCount = splitInfo
+    ? (splitMode === "node" ? splitInfo.node.count : splitMode === "connected" ? splitInfo.connected.count : (splitRows * splitCols))
+    : 0;
+  const doSplit = () => {
+    if (!sel || !lib.splitAsset) return;
+    lib.splitAsset(sel.id, { mode: splitMode, rows: splitRows, cols: splitCols });
+    setView("browse");
+  };
+
+  // Clip playback in the preview pane.
+  const clips = (sel && sel.animations) ? sel.animations : [];
+  const togglePlay = () => {
+    if (!prev) return;
+    if (playing) { prev.pause(); setPlaying(false); }
+    else { prev.playClip(clipIdx); setPlaying(true); }
+  };
+
+  // LOD rows: the embedded mesh (LOD0), plus either auto-decimated placeholders or the
+  // hand-authored meshes the user uploaded, depending on the LOD policy.
+  const lodRows = (a, mode, custom) => {
     const base = (a.lods && a.lods[0]) || { name: "LOD0", source: "mesh", tris: a.tris || 0, screen: 100 };
     const rows = [base];
-    if (useLOD && base.tris) {
+    if (mode === "auto" && base.tris) {
       [[1, 0.45, 45], [2, 0.18, 18], [3, 0.07, 7]].forEach(([i, f, s]) =>
         rows.push({ name: `LOD${i}`, source: "auto", tris: Math.round(base.tris * f), screen: s }));
+    } else if (mode === "custom" && custom && custom.length) {
+      custom.forEach((c, i) =>
+        rows.push({ name: `LOD${i + 1}`, source: "custom", label: c.name, tris: c.tris || 0,
+                    screen: c.screen != null ? c.screen : Math.max(5, 45 - i * 18) }));
     }
     return rows;
   };
@@ -578,63 +721,110 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
     <div className="mbody">
       <div className="nav">
         <div className="group">Library</div>
-        <div className="nitem active"><I.Folder /><span>All {cfg.title}</span><span className="count">{assets.length}</span></div>
-        <div className="group">Project</div>
-        <div className="nitem"><I.Upload /><span>Imported</span><span className="count">{importedCount}</span></div>
+        <div className={`nitem ${activeFolder === "all" ? "active" : ""}`} onClick={() => setActiveFolder("all")}>
+          <I.Folder /><span>All {cfg.title}</span><span className="count">{assets.length}</span>
+        </div>
+        {foldersApi ? (
+          folders.map(f => {
+            const c = assets.filter(a => a.folder === f.id).length;
+            return (
+              <div key={f.id} className={`nitem ${activeFolder === f.id ? "active" : ""}`}
+                   onClick={() => setActiveFolder(f.id)} onDoubleClick={() => renameFolder(f)}>
+                <I.Folder /><span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{f.name}</span>
+                <span className="count">{c}</span>
+                <button className="x" title="Delete folder" style={{ marginLeft: 2 }}
+                        onClick={(e) => { e.stopPropagation(); deleteFolder(f); }}><I.Close /></button>
+              </div>
+            );
+          })
+        ) : (
+          <>
+            <div className="group">Project</div>
+            <div className="nitem"><I.Upload /><span>Imported</span><span className="count">{importedCount}</span></div>
+          </>
+        )}
         <div style={{ flex: 1 }} />
-        <button className="btn sm" style={{ margin: 8 }} onClick={() => fileRef.current && fileRef.current.click()}>
-          <I.Plus /> Import {cfg.noun}…
-        </button>
+        {foldersApi && <button className="btn sm" style={{ margin: 8 }} onClick={newFolder}><I.Plus /> Folder</button>}
         <input ref={fileRef} type="file" accept={cfg.accept} multiple style={{ display: "none" }} onChange={onFiles} />
       </div>
 
       <div className="gallery">
         <div className="ghead">
-          <div className="search"><I.Search /><span>Search {cfg.title.toLowerCase()}…</span></div>
+          <div className="search">
+            <I.Search />
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={`Search all ${cfg.title.toLowerCase()}…`}
+                   style={{ background: "transparent", border: "none", outline: "none", color: "var(--text)", fontSize: 12, width: "100%" }} />
+          </div>
           <button className="btn sm" onClick={() => fileRef.current && fileRef.current.click()}><I.Plus /> Import</button>
         </div>
         <div className="ggrid">
-          {assets.map(a => {
+          {visible.map(a => {
             const t = cfg.thumb(a);
             return (
               <div key={a.id} className={`gcard ${activeId === a.id ? "active" : ""}`}
-                   onClick={() => setActiveId(a.id)} onDoubleClick={use}>
+                   onClick={() => setActiveId(a.id)}
+                   onDoubleClick={() => (canInspect ? openInspect(a) : use())}>
                 <div className="thumb" style={{ background: "#0e1014", display: "flex", alignItems: "center", justifyContent: "center" }}>
                   {t ? <img src={t} alt={a.name} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
                      : <span style={{ color: "var(--text-faint)", fontSize: 10 }}>{a._failed ? "✕" : "…"}</span>}
                 </div>
                 <div className="badge">{kind === "object" ? (a.format || "glTF").split(" ")[0] : "HM"}</div>
+                {lib.remove && <button className="x" title="Delete from library"
+                        style={{ position: "absolute", top: 4, right: 4, zIndex: 2 }}
+                        onClick={(e) => { e.stopPropagation(); removeAsset(a); }}><I.Close /></button>}
                 <div className="lbl">
                   <div className="n">{a.name}</div>
-                  <div className="k">{cfg.meta(a)}</div>
+                  <div className="k">{cfg.meta(a)}{kind === "object" && a.animations && a.animations.length ? " · ▸anim" : ""}</div>
                 </div>
               </div>
             );
           })}
-          {assets.length === 0 && (
+          {visible.length === 0 && (
             <div style={{ padding: 16, color: "var(--text-faint)", fontSize: 12 }}>
-              No {cfg.title.toLowerCase()} yet — Import to add to the library.
+              {assets.length === 0 ? `No ${cfg.title.toLowerCase()} yet — Import to add to the library.`
+                                   : (q ? "Nothing matches your search." : "This folder is empty.")}
             </div>
           )}
         </div>
       </div>
 
       <div className="preview">
-        <div className="pv" style={{ background: "#0e1014", display: "flex", alignItems: "center", justifyContent: "center" }}>
-          {sel && cfg.thumb(sel)
-            ? <img src={cfg.thumb(sel)} alt={sel.name} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
-            : <span style={{ color: "var(--text-faint)", fontSize: 11 }}>{sel ? "no preview" : "select an asset"}</span>}
+        <div className="pv" style={{ background: "#0e1014" }}>
+          {prev
+            ? <div ref={objPreviewRef} style={{ position: "absolute", inset: 0 }} />
+            : (sel && cfg.thumb(sel)
+                ? <img src={cfg.thumb(sel)} alt={sel.name} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain" }} />
+                : null)}
+          {!sel && <span style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center",
+                    justifyContent: "center", color: "var(--text-faint)", fontSize: 11, pointerEvents: "none" }}>select an asset</span>}
+          {sel && prev && <span style={{ position: "absolute", left: 6, bottom: 6, fontSize: 8.5, color: "var(--text-faint)",
+                    pointerEvents: "none", letterSpacing: ".04em" }}>drag · scroll</span>}
         </div>
         <div className="pv-info">
           <div className="pk">{kind === "object" ? `Object · ${sel ? (sel.format || "glTF") : "glTF"}` : "Terrain · Heightmap"}</div>
           <div className="pn">{sel ? sel.name : "—"}</div>
         </div>
+        {sel && clips.length > 0 && (
+          <div style={{ display: "flex", gap: 6, alignItems: "center", padding: "0 12px 8px" }}>
+            <button className="btn sm" onClick={togglePlay} title={playing ? "Pause" : "Play clip"}>
+              {playing ? "❚❚" : "▸"}
+            </button>
+            <select value={clipIdx} onChange={(e) => { const i = +e.target.value; setClipIdx(i); if (playing && prev) prev.playClip(i); }}
+                    style={{ ...selStyle, flex: 1, padding: "4px 6px", fontSize: 11 }}>
+              {clips.map((c, i) => <option key={i} value={i}>{c.name || `clip ${i + 1}`}{c.duration ? ` · ${c.duration.toFixed(1)}s` : ""}</option>)}
+            </select>
+          </div>
+        )}
         <div style={{ padding: "0 12px 6px", fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".08em" }}>Details</div>
         <div className="pv-channels">
           <div className="ch"><span className="sw" style={{ background: "#7a85b0" }} />{sel ? cfg.meta(sel) : "no selection"}</div>
           {sel && <div className="ch"><span className="sw" style={{ background: "#6f8aa6" }} />{cfg.sub(sel)}</div>}
           {sel && kind === "object" && sel.materials != null &&
             <div className="ch"><span className="sw" style={{ background: "#a68a6f" }} />{sel.materials} material{sel.materials === 1 ? "" : "s"} · {sel.verts || 0} verts</div>}
+          {sel && kind === "object" && (sel.skinned || (sel.animations && sel.animations.length > 0)) &&
+            <div className="ch"><span className="sw" style={{ background: "#6fa68a" }} />
+              {sel.skinned ? `Rigged · ${sel.bones || 0} bones` : ""}{sel.skinned && sel.animations.length ? " · " : ""}
+              {sel.animations.length ? `${sel.animations.length} clip${sel.animations.length === 1 ? "" : "s"}` : ""}</div>}
         </div>
         {canInspect && sel &&
           <button className="btn sm" style={{ margin: "8px 12px" }} onClick={openInspect}><I.Cog /> Configure import…</button>}
@@ -644,16 +834,19 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
 
   const inspect = () => {
     const a = sel || {};
-    const useLOD = draftCfg.useLOD !== false;
     return (
       <div className="mbody" style={{ gridTemplateColumns: "1fr" }}>
         <div style={{ padding: 16, display: "grid", gridTemplateColumns: "240px 1fr", gap: 16, overflowY: "auto" }}>
           {/* Preview + mesh stats */}
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <div style={{ aspectRatio: "1 / 1", borderRadius: 6, border: "1px solid var(--border)", background: "#0e1014",
-                          display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
-              {a.thumbnail ? <img src={a.thumbnail} alt={a.name} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
-                           : <span style={{ color: "var(--text-faint)", fontSize: 11 }}>no preview</span>}
+                          position: "relative", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
+              {prev
+                ? <div ref={inspectPreviewRef} style={{ position: "absolute", inset: 0 }} />
+                : (a.thumbnail ? <img src={a.thumbnail} alt={a.name} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
+                               : <span style={{ color: "var(--text-faint)", fontSize: 11 }}>no preview</span>)}
+              {prev && <span style={{ position: "absolute", left: 6, bottom: 6, fontSize: 8.5, color: "var(--text-faint)",
+                        pointerEvents: "none", letterSpacing: ".04em" }}>drag · scroll · up-axis live</span>}
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
               {aStat("Triangles", a.tris != null ? a.tris.toLocaleString() : "—")}
@@ -688,13 +881,122 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                 </div>
               ))}
               {aField("Level of detail", (
-                <button onClick={() => setCfg("useLOD", !useLOD)}
+                <select style={selStyle} value={lodMode} onChange={(e) => setLodMode(e.target.value)}>
+                  <option value="none">Single LOD</option>
+                  <option value="auto">Auto-generate</option>
+                  <option value="custom">Custom (upload)…</option>
+                </select>
+              ))}
+              {aField("Folder", (
+                <select style={selStyle} value={draftFolder || ""} onChange={(e) => setDraftFolder(e.target.value || null)}>
+                  <option value="">Unfiled</option>
+                  {folders.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
+                </select>
+              ))}
+              {aField("Foliage · wind", (
+                <button onClick={() => setCfg("wind", !draftCfg.wind)}
                         style={{ ...selStyle, cursor: "pointer", textAlign: "left",
-                                 background: useLOD ? "var(--accent,#6f8aa6)" : "var(--bg2)" }}>
-                  {useLOD ? "Auto-generate LODs" : "Single LOD"}
+                                 background: draftCfg.wind ? "var(--accent,#6f8aa6)" : "var(--bg2)" }}>
+                  {draftCfg.wind ? "Sways in wind" : "Static (no wind)"}
                 </button>
               ))}
             </div>
+
+            {/* Hand-authored LOD meshes (capture now; swap-in at placement is deferred). */}
+            {lodMode === "custom" && (
+              <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 11, color: "var(--text-dim)" }}>
+                <input type="file" ref={lodFileRef} accept=".glb,.gltf,.obj" multiple style={{ display: "none" }} onChange={onLodFiles} />
+                <button className="btn sm" onClick={() => lodFileRef.current && lodFileRef.current.click()}>Upload LOD mesh…</button>
+                <span>{(draftCfg.customLods || []).length} custom LOD{(draftCfg.customLods || []).length === 1 ? "" : "s"} added</span>
+                {(draftCfg.customLods || []).length > 0 &&
+                  <button className="btn sm" onClick={() => setCfg("customLods", [])}>Clear</button>}
+              </div>
+            )}
+
+            {/* Separate collision mesh (shown as a wireframe overlay in the preview). */}
+            {draftCfg.collider === "mesh" && (
+              <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 11, color: "var(--text-dim)" }}>
+                <input type="file" ref={colliderFileRef} accept=".glb,.gltf" style={{ display: "none" }} onChange={onColliderFile} />
+                <button className="btn sm" onClick={() => colliderFileRef.current && colliderFileRef.current.click()}>
+                  {draftCfg.colliderMesh ? "Replace collision mesh…" : "Upload collision mesh…"}</button>
+                {draftCfg.colliderMesh
+                  ? <span><span style={{ color: "#6fd0ff" }}>◈</span> {draftCfg.colliderMesh}
+                      {draftCfg.colliderTris ? ` · ${(draftCfg.colliderTris / 1000).toFixed(1)}k tris` : ""}</span>
+                  : <span>Optional — a low-poly hull for physics/collision.</span>}
+              </div>
+            )}
+
+            {/* Split into separate assets */}
+            {splitInfo && (
+              <div style={{ border: "1px solid var(--border)", borderRadius: 6, padding: "10px 12px", display: "flex", flexDirection: "column", gap: 8 }}>
+                <div style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".06em" }}>Split into separate assets</div>
+                {a.skinned ? (
+                  <div style={{ fontSize: 11, color: "var(--text-faint)", lineHeight: 1.5 }}>
+                    This asset is rigged/skinned — splitting would break its skeleton, so it's disabled.
+                  </div>
+                ) : (splitInfo.meshes === 0) ? (
+                  <div style={{ fontSize: 11, color: "var(--text-faint)", lineHeight: 1.5 }}>
+                    {splitInfo.failed
+                      ? "Couldn't read this model — it may have failed to import or references external files (.bin / textures) this importer can't follow."
+                      : "No separable meshes detected in this model."}
+                  </div>
+                ) : !splittable ? (
+                  <div style={{ fontSize: 11, color: "var(--text-faint)", lineHeight: 1.5 }}>
+                    Single object ({splitInfo.meshes} mesh{splitInfo.meshes === 1 ? "" : "es"}) — nothing to separate.
+                    Use Spatial grid below to force a split if you need to.
+                    <label style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6, color: "var(--text)", cursor: "pointer" }}>
+                      <input type="radio" name="splitmode" checked={splitMode === "grid"} onChange={() => setSplitMode("grid")} />
+                      <span>Spatial grid</span>
+                    </label>
+                    {splitMode === "grid" && (
+                      <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 4, color: "var(--text-dim)" }}>
+                        <span>rows</span>
+                        <input type="number" min="1" max="32" value={splitRows} onChange={(e) => setSplitRows(Math.max(1, +e.target.value || 1))} style={{ ...selStyle, width: 56, padding: "4px 6px" }} />
+                        <span>cols</span>
+                        <input type="number" min="1" max="32" value={splitCols} onChange={(e) => setSplitCols(Math.max(1, +e.target.value || 1))} style={{ ...selStyle, width: 56, padding: "4px 6px" }} />
+                        <div style={{ flex: 1 }} />
+                        <button className="btn sm" disabled={splitCount < 2} onClick={doSplit}>Split into {splitCount}</button>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <>
+                    {[["connected", `Separate objects (by proximity) — ${splitInfo.connected.count}`],
+                      ["grid", `Spatial grid — ${splitInfo.grid.cells} cells`],
+                      ["node", `By node — ${splitInfo.node.count} found`]].map(([m, label]) => (
+                      <label key={m} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--text)", cursor: "pointer" }}>
+                        <input type="radio" name="splitmode" checked={splitMode === m} onChange={() => setSplitMode(m)} />
+                        <span style={{ flex: 1 }}>{label}{splitInfo.suggested === m ? "  (suggested)" : ""}</span>
+                      </label>
+                    ))}
+                    {splitMode === "grid" && (
+                      <div style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 11, color: "var(--text-dim)" }}>
+                        <span>rows</span>
+                        <input type="number" min="1" max="32" value={splitRows} onChange={(e) => setSplitRows(Math.max(1, +e.target.value || 1))}
+                               style={{ ...selStyle, width: 56, padding: "4px 6px" }} />
+                        <span>cols</span>
+                        <input type="number" min="1" max="32" value={splitCols} onChange={(e) => setSplitCols(Math.max(1, +e.target.value || 1))}
+                               style={{ ...selStyle, width: 56, padding: "4px 6px" }} />
+                      </div>
+                    )}
+                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                      <span style={{ fontSize: 12, color: "var(--text-dim)" }}>→ {splitCount} asset{splitCount === 1 ? "" : "s"}</span>
+                      <div style={{ flex: 1 }} />
+                      <button className="btn sm" disabled={splitCount < 2} onClick={doSplit}>Split into {splitCount} assets</button>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+
+            {/* Rig / animation summary */}
+            {(a.skinned || (a.animations && a.animations.length > 0)) && (
+              <div style={{ fontSize: 11, color: "var(--text-dim)", lineHeight: 1.6 }}>
+                {a.skinned && <span>Rigged · {a.bones || 0} bones. </span>}
+                {a.animations && a.animations.length > 0 &&
+                  <span>Clips: {a.animations.map(c => c.name || "clip").join(", ")} (play them in the preview).</span>}
+              </div>
+            )}
 
             {/* LOD table */}
             <div style={{ border: "1px solid var(--border)", borderRadius: 6, overflow: "hidden" }}>
@@ -702,12 +1004,13 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                             padding: "5px 10px", textTransform: "uppercase", letterSpacing: ".06em", borderBottom: "1px solid var(--border)" }}>
                 <span>LOD</span><span>Source</span><span>Tris</span><span>Screen</span>
               </div>
-              {lodRows(a, useLOD).map((r, i) => (
+              {lodRows(a, lodMode, draftCfg.customLods).map((r, i) => (
                 <div key={r.name} style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr", fontSize: 12, color: "var(--text)",
                                            padding: "6px 10px", background: i % 2 ? "transparent" : "var(--bg2)" }}>
                   <span>{r.name}</span>
-                  <span style={{ color: r.source === "auto" ? "var(--text-faint)" : "var(--text)" }}>{r.source === "auto" ? "auto (decimate)" : "embedded"}</span>
-                  <span>{(r.tris / 1000).toFixed(1)}k</span>
+                  <span style={{ color: r.source === "embedded" || r.source === "mesh" ? "var(--text)" : "var(--text-faint)" }}>
+                    {r.source === "auto" ? "auto (decimate)" : r.source === "custom" ? (r.label || "uploaded") : "embedded"}</span>
+                  <span>{r.source === "custom" && !r.tris ? "—" : (r.tris / 1000).toFixed(1) + "k"}</span>
                   <span>{r.screen}%</span>
                 </div>
               ))}
@@ -739,17 +1042,24 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
         <div className="mfoot">
           {inspecting ? (
             <>
-              <span className="hint">One-time import setup</span>
+              <button className="btn" onClick={() => removeAsset(sel)}><I.Close /> Delete</button>
               <div className="grow" />
               <button className="btn" onClick={() => setView("browse")}><I.Chev dir="left" /> Back</button>
-              <button className="btn primary" onClick={saveInspect}><I.Check /> Save & Use</button>
+              <button className="btn primary" onClick={saveInspect}><I.Check /> Save</button>
+            </>
+          ) : canInspect ? (
+            // Object library is a manager: assignment happens in the leftrail picker, so there's
+            // no "Use" here. Double-click a card (or the preview's Configure button) to set one up.
+            <>
+              <span className="hint">{sel ? `${sel.name} — double-click to configure` : "Double-click an object to configure it · Import to add one"}</span>
+              <div className="grow" />
+              <button className="btn primary" onClick={onClose}><I.Check /> Done</button>
             </>
           ) : (
             <>
               <span className="hint">{sel ? sel.name : `Pick a ${cfg.noun}, or Import a new one`}</span>
               <div className="grow" />
               <button className="btn" onClick={onClose}>Cancel</button>
-              {canInspect && <button className="btn" disabled={!sel} onClick={openInspect}><I.Cog /> Configure</button>}
               <button className="btn primary" disabled={!sel} onClick={use}><I.Check /> {cfg.primary}</button>
             </>
           )}

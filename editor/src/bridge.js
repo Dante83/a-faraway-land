@@ -313,13 +313,26 @@ window.ALandEditor = window.ALandEditor || {};
     return (d && d.mapJson && d.mapJson.bounds && d.mapJson.bounds.size) || null;
   };
 
+  //Has any height data streamed in yet? isReady() flips true the instant map.json parses —
+  //long before any tile loads — so on its own it lets a preview bake in an all-zero (flat)
+  //grid that then never refreshes. We can't wait for "complete" coverage: the CDLOD renderer
+  //only streams tiles inside the view frustum (and subdivides the maxLod root away near the
+  //camera, so that whole-world coarse tile usually never lands), so a strict gate would wait
+  //forever. Instead draw as soon as ANY tile is cached and let the callers' steady redraw
+  //(thumbnail interval + minimap poll) converge the picture as more tiles stream in.
+  B._heightReady = function(){
+    var d = B.director;
+    return !!(d && d._ready && d.heightCache && d.heightCache.size() > 0);
+  };
+
   //Sample the live terrain into an n×n grid of NORMALISED heights [0,1], row-major
-  //(z outer, x inner). Walks the world footprint and reads director.getHeightAt,
-  //which LOD-cascades over whatever height tiles are cached; points over
-  //not-yet-streamed tiles read 0 (acceptable for a coarse preview). Null until ready.
+  //(z outer, x inner). Walks the world footprint and reads director.getHeightAt, which
+  //LOD-cascades over whatever height tiles are cached (uncovered points read 0 until their
+  //tile streams). getHeightAt reflects the LIVE composited heightfield, so painted/sculpted
+  //edits show immediately. Null until at least one tile is cached.
   B.sampleHeightGrid = function(n){
     var d = B.director;
-    if(!d || !d.isReady || !d.isReady()) return null;
+    if(!B._heightReady()) return null;
     var size = B.getWorldSize(); if(!size) return null;
     n = n | 0; if(n < 8) n = 128;
     var vr = (d.mapJson.bounds.verticalRange) || [0, 1];
@@ -430,20 +443,27 @@ window.ALandEditor = window.ALandEditor || {};
     return out;
   };
 
-  //Sample an ISOLATED terrain heightfield for a set of terrain layers (one layer, or
-  //all of a folder's terrain layers) into an n×n grid of normalised heights [0,1].
-  //Isolation = pristine base + ONLY these layers' deltas (their per-layer cache result
-  //minus the captured base), so other layers don't leak in. Far/coarse tiles a layer
-  //didn't touch fall back to base context. Null until ready or with no layer caches.
-  B.sampleTerrainIsolation = function(layerIds, n){
+  //Sample a terrain heightfield into an n×n grid, row-major, in one of three LIVE modes:
+  //  'absolute' → the live composited height [0,1] (everything you see in-world).
+  //  'base'     → the PRISTINE base heightmap (director._compBase snapshot, captured
+  //               per-tile before its first edit) — the terrain before any sculpt.
+  //  'delta'    → live − base, the SIGNED total sculpt contribution on top of the base
+  //               (NOT clamped; reliefImage() contrast-stretches it for display).
+  //'base' vs 'delta' is what tells a sculpt layer apart from the base layer: an unsculpted
+  //world reads flat in 'delta' and full in 'base', instead of both showing the same relief.
+  //NOTE: this is GLOBAL, not per-layer. Plain sculpts take the compositor's fast path and
+  //never populate the per-layer cache, so there's no reliable LIVE per-layer breakdown —
+  //'delta' therefore reflects ALL terrain edits, not just one layer's. We read the live
+  //heightCache + _compBase only, so edits appear the instant they're painted. `layerIds` is
+  //kept for signature stability (and future per-layer isolation) but unused here.
+  B.sampleTerrainIsolation = function(layerIds, n, mode){
     var d = B.director;
-    if(!d || !d.isReady || !d.isReady() || !window.ALand || !ALand.core) return null;
+    if(!B._heightReady()) return null;
     var size = B.getWorldSize(); if(!size) return null;
     var tileMath = ALand.core.tileMath, src = d.heightSource;
     var tileSize = src.tileSize, maxLod = src.maxLod;
-    var compBase = d._compBase || {}, lc = d._layerCache || {};
-    var caches = [];
-    for(var x = 0; x < (layerIds || []).length; x++){ var e = lc[layerIds[x]]; if(e && e.tiles) caches.push(e); }
+    var compBase = d._compBase || {};
+    mode = mode || 'absolute';
     n = n | 0; if(n < 8) n = 128;
     var out = new Float32Array(n * n), sx = size[0], sz = size[1];
     for(var j = 0; j < n; j++){
@@ -460,13 +480,13 @@ window.ALandEditor = window.ALandEditor || {};
           var px = Math.min(tile.width - 1,  Math.max(0, Math.round(u * (tile.width - 1))));
           var py = Math.min(tile.height - 1, Math.max(0, Math.round(w * (tile.height - 1))));
           var ti = py * tile.width + px;
+          var live = tile.data[ti];
           var cb = compBase[id];
-          var v = cb ? cb[ti] : tile.data[ti];        //pristine base where captured, else live (=base if untouched)
-          for(var c = 0; c < caches.length; c++){
-            var lt = caches[c].tiles[id];
-            if(lt && cb) v += lt[ti] - cb[ti];         //add only this layer's delta
-          }
-          val = v < 0 ? 0 : (v > 1 ? 1 : v);
+          var base = cb ? cb[ti] : live;                //pristine where captured, else live (untouched ⇒ equal)
+          if(mode === 'base')       val = base;
+          else if(mode === 'delta') val = live - base;  //signed; left unclamped for the relief stretch
+          else                      val = live;         //absolute composited
+          if(mode !== 'delta') val = val < 0 ? 0 : (val > 1 ? 1 : val);
           break;
         }
         out[j * n + i] = val;
@@ -723,7 +743,66 @@ window.ALandEditor = window.ALandEditor || {};
     },
     getAssets:   function(){ return this._get().getAssets(); },
     importFiles: function(fileList){ return this._get().importFiles(fileList); },
-    setConfig:   function(id, patch){ return this._get().setConfig(id, patch); }
+    setConfig:   function(id, patch){ return this._get().setConfig(id, patch); },
+    setFolder:   function(id, folderId){ return this._get().setFolder(id, folderId); },
+    analyzeSplit:function(id){ return this._get().analyzeSplit(id); },
+    splitAsset:  function(id, spec){ return this._get().splitAsset(id, spec); },
+    loadColliderMesh: function(id, file, cb){ return this._get().loadColliderMesh(id, file, cb); },
+    countMeshTris: function(file, cb){ return this._get().countMeshTris(file, cb); },
+    remove:      function(id){ return this._get().removeAsset(id); }
+  };
+
+  //Session-only object folders (parity with B.materialFolders). Deleting a folder unfiles
+  //its objects rather than deleting them. Persistence to project.json is a later pass.
+  B.objectFolders = {
+    list: [],
+    _seq: 1,
+    _subs: [],
+    _emit: function(){ this._subs.slice().forEach(function(fn){ try { fn(); } catch(e){} }); },
+    subscribe: function(fn){ this._subs.push(fn); var self = this; return function(){ var i = self._subs.indexOf(fn); if(i >= 0) self._subs.splice(i, 1); }; },
+    getFolders: function(){ return this.list.slice(); },
+    createFolder: function(name){
+      var id = 'ofld_' + (this._seq++);
+      this.list.push({ id: id, name: name || ('Folder ' + this._seq) });
+      this._emit();
+      return id;
+    },
+    renameFolder: function(id, name){
+      var f = this.list.find(function(x){ return x.id === id; });
+      if(f){ f.name = name; this._emit(); }
+    },
+    deleteFolder: function(id){
+      var assets = B.objects.getAssets();
+      assets.forEach(function(a){ if(a.folder === id) B.objects.setFolder(a.id, null); });
+      this.list = this.list.filter(function(x){ return x.id !== id; });
+      this._emit();
+    }
+  };
+
+  //Live, INTERACTIVE object viewport (drag to orbit, scroll to zoom, play clips) for the
+  //object browser's preview pane. Owns one persistent ObjectPreview instance; React mounts
+  //it while the browser is open and points it at the selected asset via setObject(id).
+  B.objectPreview = {
+    _inst: null,
+    _get: function(){
+      if(!this._inst && ALand.runtime && ALand.runtime.ObjectPreview){
+        try { this._inst = new ALand.runtime.ObjectPreview(); }
+        catch(e){ console.warn('[a-land editor] ObjectPreview init failed:', e); }
+      }
+      return this._inst;
+    },
+    mount:     function(el){ var p = this._get(); if(p) p.mount(el); },
+    unmount:   function(){ if(this._inst) this._inst.unmount(); },
+    resetView: function(){ if(this._inst) this._inst.resetView(); },
+    _asset:    function(id){ var a = B.objects.getAssets(); for(var i = 0; i < a.length; i++) if(a[i].id === id) return a[i]; return null; },
+    setObject: function(id){ var p = this._get(); if(p) p.setObject(this._asset(id)); },
+    setUpAxis: function(axis){ if(this._inst) this._inst.setUpAxis(axis); },
+    setCollider: function(id){ var p = this._get(); var a = this._asset(id); if(p) p.setCollider(a && a._colliderScene); },
+    clearCollider: function(){ if(this._inst) this._inst.clearCollider(); },
+    clips:     function(id){ var a = this._asset(id); return (a && a.animations) || []; },
+    playClip:  function(i){ if(this._inst) this._inst.playClip(i); },
+    pause:     function(){ if(this._inst) this._inst.pause(); },
+    resume:    function(){ if(this._inst) this._inst.resume(); }
   };
 
   //--- Heightmap asset library (browse + import) ------------------------------

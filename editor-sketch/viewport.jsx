@@ -200,9 +200,12 @@ function MiniMap({ inline }) {
         }
 
       } else {
-        // Relief: isolated terrain heightfield (Layer mode), else the full world (All).
+        // Relief: isolated terrain (Layer mode), else the full world (All). In Layer mode
+        // the base layer shows the pristine heightmap, a sculpt layer shows its delta, a
+        // folder shows the composited relief.
+        const tmode = (showLayer && active.kind !== "group") ? (active.isBase ? "base" : "delta") : "absolute";
         const grid = (showLayer && activeChunk === "terrain" && B.sampleTerrainIsolation)
-          ? B.sampleTerrainIsolation(ids, MM_N)
+          ? B.sampleTerrainIsolation(ids, MM_N, tmode)
           : (B.sampleHeightGrid && B.sampleHeightGrid(MM_N));
         if (!grid) { ctx.clearRect(0, 0, MM_N, MM_N); }
         else ctx.putImageData(reliefImage(ctx, grid, MM_N), 0, 0);

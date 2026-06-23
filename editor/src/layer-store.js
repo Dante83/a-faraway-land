@@ -114,6 +114,53 @@ window.ALandEditor = window.ALandEditor || {};
       this._bump(); this._recompose(l);
     },
 
+    //--- objects-layer palette (scatter set) -------------------------------
+    //The palette is the layer's set of scatterable assets, each weighted with a per-instance
+    //scale range. Scatter (and Place/Line when the palette is non-empty) draw from it.
+    _palette: function(id){ var l = this._stack.find(id); return (l && l.kind === 'objects' && l.objects) ? (l.objects.palette || (l.objects.palette = [])) : null; },
+    togglePalette: function(id, assetId){
+      var pal = this._palette(id); if(!pal || !assetId) return;
+      var i = pal.findIndex(function(e){ return e.assetId === assetId; });
+      if(i >= 0) pal.splice(i, 1);
+      else pal.push({ assetId: assetId, weight: 1, scaleMin: 0.85, scaleMax: 1.15 });
+      this._bump();
+    },
+    //Add/remove a GROUP entry ({groupId,...}) — same scatter palette, but resolves to a random
+    //group member per drawn instance (see bridge _resolveEntryAsset).
+    togglePaletteGroup: function(id, groupId){
+      var pal = this._palette(id); if(!pal || !groupId) return;
+      var i = pal.findIndex(function(e){ return e.groupId === groupId; });
+      if(i >= 0) pal.splice(i, 1);
+      else pal.push({ groupId: groupId, weight: 1, scaleMin: 0.85, scaleMax: 1.15 });
+      this._bump();
+    },
+    //key matches an asset entry (assetId) OR a group entry (groupId).
+    setPaletteWeight: function(id, key, w){
+      var pal = this._palette(id); if(!pal) return;
+      var e = pal.find(function(x){ return x.assetId === key || x.groupId === key; });
+      if(e){ e.weight = Math.max(0, +w || 0); this._bump(); }
+    },
+    setPaletteScale: function(id, key, lo, hi){
+      var pal = this._palette(id); if(!pal) return;
+      var e = pal.find(function(x){ return x.assetId === key || x.groupId === key; });
+      if(e){ if(lo != null) e.scaleMin = Math.max(0.01, +lo); if(hi != null) e.scaleMax = Math.max(e.scaleMin, +hi); this._bump(); }
+    },
+
+    //Objects-layer procedural mask (same controls as terrain) — gates WHERE Scatter/Line/Path
+    //may drop. Doesn't alter already-placed instances; just re-folds (cheap) + marks dirty.
+    setObjectMask: function(id, patch){
+      var l = this._stack.find(id); if(!l || l.kind !== 'objects') return;
+      if(!l.objects.mask) l.objects.mask = NS.normalizeMask(null);
+      var cur = NS.normalizeMask(l.objects.mask);
+      if(patch.type && patch.type !== cur.type){ l.objects.mask = NS.maskDefaults(patch.type); }
+      else {
+        var next = { type: cur.type, min: cur.min, max: cur.max, feather: cur.feather, invert: cur.invert };
+        for(var key in patch){ if(patch.hasOwnProperty(key)) next[key] = patch[key]; }
+        l.objects.mask = NS.normalizeMask(next);
+      }
+      this._bump(); this._recompose(l);
+    },
+
     rename: function(id, name){ var l = this._stack.find(id); if(l && !l.root){ l.name = name; this._bump(); } },
     toggleCollapsed: function(id){ var l = this._stack.find(id); if(l){ l.collapsed = !l.collapsed; this._bump(); } },
 

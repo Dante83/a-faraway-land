@@ -179,11 +179,18 @@ window.ALandEditor = window.ALandEditor || {};
   };
 
   //--- React → bridge ---------------------------------------------------------
-  B.setMode = function(mode){ B.ui.mode = mode; _syncCameraControls(); };
+  //Scale-marker reference gizmos persist across mode/layer changes (they're a global size
+  //reference) — only the explicit "Clear markers" button removes them. The in-progress Path and
+  //hover preview ARE mode-transient, so those still clear here.
+  B.setMode = function(mode){ B.ui.mode = mode; if(B._cancelObjectPath) B._cancelObjectPath(); if(B._clearObjectPreview) B._clearObjectPreview(); _syncCameraControls(); };
   B.setTool = function(toolId){
     B.ui.toolId = toolId;
-    //Switching tools clears the clone source (the next Clone session starts fresh).
+    //Switching tools clears the clone source (the next Clone session starts fresh), any
+    //in-progress Path, and the hover ghost. Scale-marker gizmos are LEFT in place (a persistent
+    //size reference while you switch to Place/Line and build next to them) — cleared on mode exit.
     B._cloneSource = null; B._cloneSnapshot = null;
+    if(B._cancelObjectPath) B._cancelObjectPath();
+    if(B._clearObjectPreview) B._clearObjectPreview();
     _syncCameraControls(); _updateCloneMarker();
   };
   B.setToolValues = function(toolValues){
@@ -742,14 +749,32 @@ window.ALandEditor = window.ALandEditor || {};
       return function(){ var i = self._subs.indexOf(fn); if(i >= 0) self._subs.splice(i, 1); };
     },
     getAssets:   function(){ return this._get().getAssets(); },
+    //Resolve one asset by id (placement/rendering looks assets up by the id stored on instances).
+    getAsset:    function(id){ var a = this._get().getAssets(); for(var i = 0; i < a.length; i++) if(a[i].id === id) return a[i]; return null; },
     importFiles: function(fileList){ return this._get().importFiles(fileList); },
-    setConfig:   function(id, patch){ return this._get().setConfig(id, patch); },
+    setConfig:   function(id, patch){ var r = this._get().setConfig(id, patch); if(B._refreshObjects) B._refreshObjects(); return r; },
     setFolder:   function(id, folderId){ return this._get().setFolder(id, folderId); },
     analyzeSplit:function(id){ return this._get().analyzeSplit(id); },
     splitAsset:  function(id, spec){ return this._get().splitAsset(id, spec); },
     loadColliderMesh: function(id, file, cb){ return this._get().loadColliderMesh(id, file, cb); },
     countMeshTris: function(file, cb){ return this._get().countMeshTris(file, cb); },
-    remove:      function(id){ return this._get().removeAsset(id); }
+    //Remove an asset AND clean up references: drop it from every group's members and from any
+    //single-asset palette entries (group-resolution already skips dead ids at draw time, but the
+    //UI shouldn't show ghosts). Then re-sync so placed instances of it disappear.
+    remove:      function(id){
+      var r = this._get().removeAsset(id);
+      if(B.objectGroups) B.objectGroups.pruneAsset(id);
+      if(B.layers && B.layers._stack && B.layers._stack.layers){
+        var touched = false;
+        B.layers._stack.layers.forEach(function(l){
+          var pal = l && l.objects && l.objects.palette; if(!pal) return;
+          for(var i = pal.length - 1; i >= 0; i--){ if(pal[i].assetId === id){ pal.splice(i, 1); touched = true; } }
+        });
+        if(touched && B.layers._bump) B.layers._bump();
+      }
+      if(B._refreshObjects) B._refreshObjects();
+      return r;
+    }
   };
 
   //Session-only object folders (parity with B.materialFolders). Deleting a folder unfiles
@@ -775,6 +800,58 @@ window.ALandEditor = window.ALandEditor || {};
       var assets = B.objects.getAssets();
       assets.forEach(function(a){ if(a.folder === id) B.objects.setFolder(a.id, null); });
       this.list = this.list.filter(function(x){ return x.id !== id; });
+      this._emit();
+    }
+  };
+
+  //Object GROUPS — reusable named asset-sets (a bag of assetIds). A group can be added to a
+  //layer's scatter palette as a SINGLE entry; when drawn it resolves to a random member, so one
+  //palette slot stands in for "any tree". Groups never render directly. Mirrors B.objectFolders;
+  //persisted in objects.json (see save.js). list = [{ id, name, assetIds:[...] }].
+  B.objectGroups = {
+    list: [],
+    _seq: 1,
+    _subs: [],
+    _emit: function(){ this._subs.slice().forEach(function(fn){ try { fn(); } catch(e){} }); },
+    subscribe: function(fn){ this._subs.push(fn); var self = this; return function(){ var i = self._subs.indexOf(fn); if(i >= 0) self._subs.splice(i, 1); }; },
+    getGroups: function(){ return this.list.slice(); },
+    getGroup:  function(id){ return this.list.find(function(x){ return x.id === id; }) || null; },
+    createGroup: function(name, assetIds){
+      var id = 'ogrp_' + (this._seq++);
+      this.list.push({ id: id, name: name || ('Group ' + this._seq), assetIds: (assetIds || []).slice() });
+      this._emit();
+      return id;
+    },
+    renameGroup: function(id, name){
+      var g = this.getGroup(id);
+      if(g){ g.name = name; this._emit(); }
+    },
+    setGroupMembers: function(id, assetIds){
+      var g = this.getGroup(id);
+      if(g){ g.assetIds = (assetIds || []).slice(); this._emit(); }
+    },
+    //Strip a now-deleted asset from every group's member list (called when an asset is removed
+    //from the library, so groups don't reference dead ids).
+    pruneAsset: function(assetId){
+      var changed = false;
+      this.list.forEach(function(g){
+        var n = g.assetIds.length;
+        g.assetIds = g.assetIds.filter(function(x){ return x !== assetId; });
+        if(g.assetIds.length !== n) changed = true;
+      });
+      if(changed) this._emit();
+    },
+    deleteGroup: function(id){
+      this.list = this.list.filter(function(x){ return x.id !== id; });
+      //Strip the group from every layer palette so no entry dangles.
+      if(B.layers && B.layers._stack && B.layers._stack.layers){
+        B.layers._stack.layers.forEach(function(l){
+          var pal = l && l.objects && l.objects.palette;
+          if(!pal) return;
+          for(var i = pal.length - 1; i >= 0; i--){ if(pal[i].groupId === id) pal.splice(i, 1); }
+        });
+        if(B.layers._bump) B.layers._bump();
+      }
       this._emit();
     }
   };
@@ -973,9 +1050,13 @@ window.ALandEditor = window.ALandEditor || {};
     if(!B._cursorFillTex) return;
     var tv = B.ui.toolValues || {}, desc = _activeTipDesc(), tip = _selectedTip();
     var hardness = (typeof tv.hardness === 'number') ? tv.hardness / 100 : (desc.hardness || 0);
+    //Erase/Scatter are binary footprints — preview a hard-edged shape so the cursor reads its
+    //true round/square/tip extent rather than a soft falloff.
+    var isObjBrush = B.ui.mode === 'objects' && (B.ui.toolId === 'erase' || B.ui.toolId === 'scatter');
+    if(isObjBrush) hardness = 1;
     var squareness = (typeof tv.square === 'number') ? tv.square / 100 : 0;
     var rotate = tip ? ((tv.rotate || 0) / 360) * Math.PI * 2 : 0;
-    var key = desc.id + ':' + hardness + ':' + squareness + ':' + (tip ? 't' : 'p') + ':' + rotate;
+    var key = desc.id + ':' + hardness + ':' + squareness + ':' + (tip ? 't' : 'p') + ':' + rotate + (isObjBrush ? ':e' : '');
     if(key === B._cursorFillKey) return;
     B._cursorFillKey = key;
     var g = B._cursorFillCanvas.getContext('2d');
@@ -1001,7 +1082,9 @@ window.ALandEditor = window.ALandEditor || {};
       }
     }
     B._cursorFill.geometry.attributes.position.needsUpdate = true;
-    B._cursorFill.visible = _strokeActive();
+    //Show the footprint fill for brush strokes AND the objects Erase/Scatter brushes (so their
+    //binary shape — round/square/tip — is visible under the cursor).
+    B._cursorFill.visible = _strokeActive() || (B.ui.mode === 'objects' && (B.ui.toolId === 'erase' || B.ui.toolId === 'scatter'));
   }
   function _updateCursor(worldX, worldZ){
     _ensureCursor(); if(!B._cursor) return;
@@ -1021,10 +1104,16 @@ window.ALandEditor = window.ALandEditor || {};
       arr[i*3] = x; arr[i*3+1] = B.director.getHeightAt(x, z) + 0.5; arr[i*3+2] = z;
     }
     B._cursor.geometry.attributes.position.needsUpdate = true;
-    B._cursor.visible = _strokeActive();
+    //Object tools (place/erase) want the ring to show the placement point / erase radius. Line,
+    //Path and the Scale Marker have no radius, so the big ring is meaningless → show a precise
+    //crosshair at the exact point instead.
+    var isPointTool = B.ui.mode === 'objects' && (B.ui.toolId === 'line' || B.ui.toolId === 'path' || B.ui.toolId === 'scaleref');
+    B._cursor.visible = (_strokeActive() || _isObjectTool()) && !isPointTool;
     _updateCursorFill(worldX, worldZ, r);
+    _updatePointMarker(worldX, worldZ, isPointTool);
+    _updatePathOverlay();   //show stored vector paths while the Line/Path tool is active
   }
-  function _hideCursor(){ if(B._cursor) B._cursor.visible = false; if(B._cursorFill) B._cursorFill.visible = false; }
+  function _hideCursor(){ if(B._cursor) B._cursor.visible = false; if(B._cursorFill) B._cursorFill.visible = false; if(B._pointMarker) B._pointMarker.visible = false; }
 
   //Clone-source marker — a small blue CROSSHAIR hugging the terrain at the
   //Shift-clicked source, marking the point Clone copies from. Two perpendicular
@@ -1071,11 +1160,507 @@ window.ALandEditor = window.ALandEditor || {};
     B._cloneMarker.geometry.attributes.position.needsUpdate = true;
   }
 
+  //Line/Path start marker — a small red diagonal X hugging the terrain at the cursor, so you see
+  //the PRECISE point the run starts/continues from (the radius ring is meaningless for these
+  //tools). Same subdivided-arm trick as the clone marker, rotated 45° so it reads as an "x".
+  function _ensurePointMarker(){
+    if(B._pointMarker || !B.director || !B.director.parentObject3D || !window.THREE) return;
+    var geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(CROSS_VERTS * 3), 3));
+    var mat = new THREE.LineBasicMaterial({ color: 0xff3b3b, transparent: true, opacity: 0.95, depthTest: false });
+    B._pointMarker = new THREE.LineSegments(geo, mat);
+    B._pointMarker.renderOrder = 1000;
+    B._pointMarker.frustumCulled = false;
+    B._pointMarker.visible = false;
+    B.director.parentObject3D.add(B._pointMarker);
+  }
+  function _updatePointMarker(cx, cz, show){
+    _ensurePointMarker(); if(!B._pointMarker) return;
+    B._pointMarker.visible = !!show;
+    if(!show) return;
+    var L = 1.2;                                   //small fixed arm half-length (world m)
+    var arr = B._pointMarker.geometry.attributes.position.array, k = 0;
+    function emitArm(dx, dz){
+      var prevX, prevY, prevZ, first = true;
+      for(var i = 0; i < CROSS_SEG; i++){
+        var t = -L + (2 * L) * (i / (CROSS_SEG - 1));
+        var x = cx + dx * t, z = cz + dz * t;
+        var y = B.director.getHeightAt(x, z) + 0.6;
+        if(!first){ arr[k++] = prevX; arr[k++] = prevY; arr[k++] = prevZ; arr[k++] = x; arr[k++] = y; arr[k++] = z; }
+        prevX = x; prevY = y; prevZ = z; first = false;
+      }
+    }
+    var s = Math.SQRT1_2;
+    emitArm(s, s); emitArm(s, -s);                 //two diagonals → X
+    B._pointMarker.geometry.attributes.position.needsUpdate = true;
+  }
+
+  //Path overlay — draws the stored vector paths' control-point skeleton (straight connectors +
+  //a small cross at each control point) hugging the terrain, shown while the Line/Path tool is
+  //active so the editable vectors are visible. Read-only this session; the Selection toolset adds
+  //drag hit-testing. Rebuilt only when the path set/shape changes (cheap signature compare).
+  function _ensurePathOverlay(){
+    if(B._pathOverlay || !B.director || !B.director.parentObject3D || !window.THREE) return;
+    var mat = new THREE.LineBasicMaterial({ color: 0x33ddaa, transparent: true, opacity: 0.85, depthTest: false });
+    B._pathOverlay = new THREE.LineSegments(new THREE.BufferGeometry(), mat);
+    B._pathOverlay.renderOrder = 1000; B._pathOverlay.frustumCulled = false; B._pathOverlay.visible = false;
+    B.director.parentObject3D.add(B._pathOverlay);
+  }
+  function _pathSig(paths){
+    var s = '';
+    for(var k in paths){ if(!paths.hasOwnProperty(k)) continue; var pts = paths[k].points || []; s += k + '#' + pts.length + ':';
+      for(var i = 0; i < pts.length; i++) s += pts[i].x.toFixed(2) + ',' + (pts[i].y || 0).toFixed(2) + ',' + pts[i].z.toFixed(2) + '|'; }
+    return s;
+  }
+  function _updatePathOverlay(){
+    _ensurePathOverlay(); if(!B._pathOverlay) return;
+    var show = B.ui.mode === 'objects' && (B.ui.toolId === 'line' || B.ui.toolId === 'path');
+    B._pathOverlay.visible = show;
+    if(!show){ B._pathSigCache = null; return; }
+    var paths = B._objectPaths ? B._objectPaths() : {};
+    var sig = _pathSig(paths);
+    if(sig === B._pathSigCache) return;               //unchanged → keep current geometry
+    B._pathSigCache = sig;
+    var d = B.director, seg = [], SUB = 6, CX = 0.8;
+    //A control point with an explicit (non-zero) y floats at that height; the default (y=0) hugs the
+    //terrain, so a normal path reads on the surface. Connectors interpolate y when either end is lifted.
+    function line(a, b){
+      var lift = (a.y || b.y), ay = a.y || 0, by = b.y || 0, px, py, pz, first = true;
+      for(var i = 0; i < SUB; i++){ var t = i / (SUB - 1), x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t;
+        var y = lift ? (ay + (by - ay) * t) + 0.5 : d.getHeightAt(x, z) + 0.5;
+        if(!first){ seg.push(px, py, pz, x, y, z); } px = x; py = y; pz = z; first = false; }
+    }
+    function cross(p){
+      var cx = p.x, cz = p.z, fy = p.y ? (p.y + 0.6) : null;
+      seg.push(cx - CX, fy != null ? fy : d.getHeightAt(cx - CX, cz) + 0.6, cz, cx + CX, fy != null ? fy : d.getHeightAt(cx + CX, cz) + 0.6, cz);
+      seg.push(cx, fy != null ? fy : d.getHeightAt(cx, cz - CX) + 0.6, cz - CX, cx, fy != null ? fy : d.getHeightAt(cx, cz + CX) + 0.6, cz + CX);
+    }
+    for(var k in paths){ if(!paths.hasOwnProperty(k)) continue; var pts = paths[k].points || [];
+      for(var i = 0; i < pts.length; i++){ cross(pts[i]); if(i < pts.length - 1) line(pts[i], pts[i + 1]); } }
+    if(B._pathOverlay.geometry) B._pathOverlay.geometry.dispose();
+    var geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(seg), 3));
+    B._pathOverlay.geometry = geo;
+  }
+
+  //--- objects: tools + scale-marker gizmo ------------------------------------
+  //The Objects-mode placement tools (Single / Erase / Scale Marker). They don't author the
+  //height/coverage fields, so they bypass the brush kernel path: a pointer gesture turns
+  //into an instance op (place/erase, filed by layer-bridge) or a transient reference gizmo.
+  var OBJECT_TOOLS = { place: 1, erase: 1, scaleref: 1, line: 1, path: 1, scatter: 1 };
+  function _isObjectTool(){ return B.ui.mode === 'objects' && !!OBJECT_TOOLS[B.ui.toolId]; }
+
+  //The asset id to place: the tool's picked asset, else the first in the library (so a click
+  //always does something). Null only when nothing is imported.
+  function _activeAssetId(){
+    var tv = B.ui.toolValues || {};
+    if(tv.asset) return tv.asset;
+    var first = B.objects.getAssets()[0];
+    return first ? first.id : null;
+  }
+  function _newInstance(assetId, x, z, scale, rotationY, alignNormal, tiltX, tiltZ){
+    return {
+      id: 'inst-' + (B._instSeq = (B._instSeq || 0) + 1) + '-' + ((Math.random() * 1e6) | 0),
+      assetId: assetId, x: x, z: z, scale: scale, rotationY: rotationY, alignNormal: !!alignNormal,
+      tiltX: tiltX || 0, tiltZ: tiltZ || 0
+    };
+  }
+  //Per-instance scale from base scale (objScale %) ± scaleVar (%). Never below a floor.
+  function _sampleScale(tv){
+    var base = (typeof tv.objScale === 'number') ? tv.objScale / 100 : 1;
+    var sv = (typeof tv.scaleVar === 'number') ? tv.scaleVar / 100 : 0;
+    var s = base * (1 + (Math.random() * 2 - 1) * sv * 0.5);
+    return s < 0.01 ? 0.01 : s;
+  }
+  //Per-instance off-vertical tilt (radians about X & Z) from the tilt-jitter angle (degrees).
+  function _sampleTilt(tv){
+    var deg = (typeof tv.tilt === 'number') ? tv.tilt : 0;
+    if(deg <= 0) return [0, 0];
+    var r = deg * Math.PI / 180;
+    return [(Math.random() * 2 - 1) * r, (Math.random() * 2 - 1) * r];
+  }
+
+  //Build one placement instance from a terrain hit + the Place tool's options (asset, scale,
+  //scale var, tilt, align-to-normal). Files it through layer-bridge (B._placeObject).
+  function _placeObjectAt(hit){
+    var tv = B.ui.toolValues || {}, assetId = _activeAssetId();
+    if(!assetId){ if(B._debug) console.warn('[a-land editor] Place: import an object first (Object Library).'); return; }
+    var ti = _sampleTilt(tv);
+    if(B._placeObject) B._placeObject(_newInstance(assetId, hit.worldX, hit.worldZ, _sampleScale(tv), Math.random() * Math.PI * 2, tv.alignNorm === 'Normal', ti[0], ti[1]));
+  }
+
+  //Seeded PRNG (mulberry32) → 0..1. Used to re-bake a saved path deterministically: the same seed
+  //reproduces the same jitter/scale/yaw per index, so moving a control point only shifts positions.
+  function _mulberry32(seed){
+    var a = (seed >>> 0) || 1;
+    return function(){
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      var t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  //Weighted pick from a SNAPSHOT palette ([{assetIds,weight,scaleMin,scaleMax}]) using rng; a group
+  //entry (assetIds.length>1) resolves to a random member. Returns {assetId,scaleMin?,scaleMax?}|null.
+  function _pickSnapshotEntry(pal, rng){
+    if(!pal || !pal.length) return null;
+    var total = 0, i, e = null;
+    for(i = 0; i < pal.length; i++) total += (pal[i].weight || 0);
+    if(total <= 0) e = pal[0];
+    else { var r = rng() * total, acc = 0; for(i = 0; i < pal.length; i++){ acc += (pal[i].weight || 0); if(r <= acc){ e = pal[i]; break; } } if(!e) e = pal[pal.length - 1]; }
+    var ids = (e.assetIds || (e.assetId ? [e.assetId] : [])).filter(function(id){ return B.objects.getAsset(id); });
+    if(!ids.length) return null;
+    return { assetId: ids[(rng() * ids.length) | 0], scaleMin: e.scaleMin, scaleMax: e.scaleMax };
+  }
+  //rng versions of the scale/tilt jitter (deterministic re-bake). Mirror _scatterScale/_sampleTilt.
+  function _entryScaleRng(entry, tv, rng){
+    var base = (typeof tv.objScale === 'number') ? tv.objScale / 100 : 1;
+    var g = (typeof tv.groupScale === 'number') ? tv.groupScale / 100 : 1;
+    if(entry && entry.scaleMin != null && entry.scaleMax != null) return base * g * (entry.scaleMin + rng() * (entry.scaleMax - entry.scaleMin));
+    var sv = (typeof tv.scaleVar === 'number') ? tv.scaleVar / 100 : 0;
+    var s = base * (1 + (rng() * 2 - 1) * sv * 0.5) * g;
+    return s < 0.01 ? 0.01 : s;
+  }
+  function _tiltRng(tv, rng){
+    var deg = (typeof tv.tilt === 'number') ? tv.tilt : 0;
+    if(deg <= 0) return [0, 0];
+    var r = deg * Math.PI / 180;
+    return [(rng() * 2 - 1) * r, (rng() * 2 - 1) * r];
+  }
+
+  //Shared core for Line + Path: distribute instances along a polyline (array of {x,z}) at the
+  //tool's `spacing` (world metres), with `jitter` nudging each off the line, per-instance scale
+  //(objScale ± scaleVar) + tilt jitter, and — when alignPath is on — yawing each to face along
+  //the path. Line passes a 2-point straight path; Path passes a densified curve (see _curvePoints).
+  //Spacing carries across vertices so joints stay even.
+  //
+  //`opts` switches between LIVE drawing (default: Math.random, live palette, live tool values, random
+  //instance ids) and DETERMINISTIC re-bake of a saved path (opts.rng seeded, opts.palette snapshot,
+  //opts.params snapshot, opts.idPrefix → stable `pathId:i` ids tagged with opts.pathId).
+  function _lineInstances(points, opts){
+    opts = opts || {};
+    var tv = opts.params || B.ui.toolValues || {};
+    var rng = opts.rng || Math.random;
+    var snap = opts.palette || null;                 //snapshot palette → deterministic species pick
+    var fallback = _activeAssetId(), out = [];
+    if(!points || points.length < 2) return out;
+    if(!snap && !fallback) return out;
+    var spacing = Math.max(0.25, (typeof tv.spacing === 'number') ? tv.spacing : 8);   //world m
+    var jit = (typeof tv.jitter === 'number') ? tv.jitter / 100 : 0;
+    var alignPath = (tv.alignPath || 'Path') === 'Path';
+    //Yaw spread about the base orientation (path direction when aligned, else 0). When rotVar
+    //is unset keep the old feel: aligned = exact, free = fully random.
+    var rvDeg = (typeof tv.rotVar === 'number') ? tv.rotVar : (alignPath ? 0 : 180);
+    var rv = rvDeg * Math.PI / 180;
+    var mask = _objectMaskSampler();                 //gate placement by the surface mask, if any
+    var prefix = opts.idPrefix || null, seq = 0;
+    var carry = 0, CAP = 4000;
+    for(var i = 0; i < points.length - 1 && out.length < CAP; i++){
+      var a = points[i], b = points[i + 1];
+      var dx = b.x - a.x, dz = b.z - a.z, segLen = Math.sqrt(dx * dx + dz * dz);
+      if(segLen < 1e-3) continue;
+      var ux = dx / segLen, uz = dz / segLen;          //along
+      var px2 = -uz, pz2 = ux;                          //perpendicular
+      var pathYaw = Math.atan2(ux, uz);                 //face along the path
+      for(var t = carry; t <= segLen + 1e-6 && out.length < CAP; t += spacing){
+        var x = a.x + ux * t, z = a.z + uz * t;
+        if(jit > 0){
+          var off = (rng() * 2 - 1) * jit * spacing * 0.5;
+          var alo = (rng() * 2 - 1) * jit * spacing * 0.3;
+          x += px2 * off + ux * alo; z += pz2 * off + uz * alo;
+        }
+        if(mask){ var mw = mask(x, z); if(mw <= 0 || rng() >= mw) continue; }   //surface mask gate
+        //Groups: a non-empty palette mixes species (group entries resolve to a random member per
+        //instance); otherwise the single picked asset. Snapshot palette → deterministic.
+        var entry = snap ? _pickSnapshotEntry(snap, rng) : (_resolveEntryAsset(_pickScatterEntry()) || { assetId: fallback });
+        if(!entry || !entry.assetId) continue;
+        var base = alignPath ? pathYaw : 0;
+        var yaw = base + (rv > 0 ? (rng() * 2 - 1) * rv : 0);
+        var ti = snap ? _tiltRng(tv, rng) : _sampleTilt(tv);
+        var sc = snap ? _entryScaleRng(entry, tv, rng) : _scatterScale(entry, tv);
+        var inst = prefix
+          ? { id: prefix + (seq++), assetId: entry.assetId, x: x, z: z, scale: sc, rotationY: yaw, alignNormal: false, tiltX: ti[0], tiltZ: ti[1], pathId: opts.pathId }
+          : _newInstance(entry.assetId, x, z, sc, yaw, false, ti[0], ti[1]);
+        out.push(inst);
+      }
+      carry = t - segLen;                              //leftover distance into the next segment
+    }
+    return out;
+  }
+
+  //Densify a clicked Path into a smooth polyline via a Catmull-Rom spline through the points,
+  //so Path lays objects along a CURVE rather than straight segments. Needs ≥3 points (else the
+  //raw points are returned — a 2-point path is just a straight line). Resolution ≈ 2 m, capped.
+  function _curvePoints(pts){
+    if(!pts || pts.length < 3 || !window.THREE || !THREE.CatmullRomCurve3) return pts || [];
+    //Interpolate in 3D so control-point y (default 0) is carried through — a path is a real vector,
+    //not glued to the surface. Object placement still drops to the ground; y is the editable seam.
+    var v = pts.map(function(p){ return new THREE.Vector3(p.x, p.y || 0, p.z); });
+    var curve = new THREE.CatmullRomCurve3(v, false, 'catmullrom', 0.5);
+    var len = curve.getLength();
+    var steps = Math.max(2, Math.min(800, Math.ceil(len / 2)));
+    return curve.getPoints(steps).map(function(q){ return { x: q.x, y: q.y, z: q.z }; });
+  }
+
+  //--- editable vector paths --------------------------------------------------
+  //Line/Path are stored as re-editable VECTORS: a `path` op carries the control points + a snapshot
+  //of the distribution params/palette + a seed, plus the baked instances. Editing a control point
+  //re-bakes deterministically (same seed) so only positions shift. The Selection toolset will drive
+  //the editing later (B._editPath); for now paths commit on draw and the seam is console-callable.
+
+  //Snapshot the active layer palette into a self-contained, group-expanded form so re-baking a path
+  //doesn't drift if the live palette changes. Empty palette → the single active asset.
+  function _snapshotObjectPalette(){
+    var pal = (B._activeObjectPalette ? B._activeObjectPalette() : []) || [], out = [];
+    for(var i = 0; i < pal.length; i++){
+      var e = pal[i], w = (e.weight != null) ? e.weight : 1;
+      if(e.assetId) out.push({ assetIds: [e.assetId], weight: w, scaleMin: e.scaleMin, scaleMax: e.scaleMax });
+      else if(e.groupId && B.objectGroups){
+        var g = B.objectGroups.getGroup(e.groupId), ids = (g && g.assetIds) ? g.assetIds.slice() : [];
+        if(ids.length) out.push({ assetIds: ids, weight: w, scaleMin: e.scaleMin, scaleMax: e.scaleMax });
+      }
+    }
+    if(!out.length){ var aid = _activeAssetId(); if(aid) out.push({ assetIds: [aid] }); }
+    return out;
+  }
+  //Snapshot the distribution-relevant tool values (so re-bake is independent of live tool state).
+  function _snapshotPathParams(){
+    var tv = B.ui.toolValues || {};
+    return { spacing: tv.spacing, jitter: tv.jitter, alignPath: tv.alignPath, rotVar: tv.rotVar,
+             tilt: tv.tilt, objScale: tv.objScale, scaleVar: tv.scaleVar, groupScale: tv.groupScale };
+  }
+  //Deterministically (re)bake a path's instances from its def. `curve:'curve'` densifies via
+  //Catmull-Rom; `'line'` keeps the raw (straight) control points. Instances are tagged + stable-id'd.
+  function _buildPathInstances(def){
+    var pts = (def.curve === 'curve') ? _curvePoints(def.points) : def.points;
+    return _lineInstances(pts, { rng: _mulberry32(def.seed || 1), palette: def.palette || [],
+      params: def.params || {}, idPrefix: def.pathId + ':', pathId: def.pathId });
+  }
+  B._rebakePath = _buildPathInstances;   //layer-bridge B._editPath re-bakes through this
+  //Commit a freshly drawn Line/Path: snapshot params+palette+seed, bake, and file a `path` op.
+  function _commitPath(points, curve, toolId){
+    if(!points || points.length < 2 || !B._placePath) return;
+    var def = {
+      pathId: 'path-' + (B._pathSeq = (B._pathSeq || 0) + 1) + '-' + ((Math.random() * 1e6) | 0),
+      points: points.map(function(p){ return { x: p.x, y: p.y || 0, z: p.z }; }),   //y default 0 — not surface-locked
+      curve: curve, seed: (Math.random() * 2147483647) | 0,
+      params: _snapshotPathParams(), palette: _snapshotObjectPalette()
+    };
+    def.instances = _buildPathInstances(def);
+    if(def.instances.length) B._placePath(def, toolId);
+  }
+
+  //--- scatter brush ----------------------------------------------------------
+  //Scatter paints a blue-noise field of instances under the brush: each drag dab darts random
+  //points in its disk, keeping any that clear a density-derived min-spacing from already-placed
+  //points (a spatial-grid lookup keeps that O(1)). Each kept point draws a weighted asset from
+  //the layer palette (or the single active asset), with per-instance scale/yaw/tilt jitter. The
+  //whole stroke accumulates, previews as red ghosts, and commits as ONE 'scatter' place op.
+  function _scatterParams(){
+    var tv = B.ui.toolValues || {};
+    var radius = B.paramMap.radius(tv);
+    var density = (typeof tv.density === 'number') ? tv.density : 45;   //0..100
+    var minSpacing = Math.max(0.4, radius * (0.6 - 0.5 * (density / 100)));
+    return { radius: radius, minSpacing: minSpacing };
+  }
+  //Weighted pick from the active layer palette, else the single active asset. Returns an entry
+  //{assetId, scaleMin?, scaleMax?} or null.
+  function _pickScatterEntry(){
+    var pal = B._activeObjectPalette ? B._activeObjectPalette() : [];
+    if(pal && pal.length){
+      var total = 0, i; for(i = 0; i < pal.length; i++) total += (pal[i].weight || 0);
+      if(total <= 0) return pal[0];
+      var r = Math.random() * total, acc = 0;
+      for(i = 0; i < pal.length; i++){ acc += (pal[i].weight || 0); if(r <= acc) return pal[i]; }
+      return pal[pal.length - 1];
+    }
+    var aid = _activeAssetId();
+    return aid ? { assetId: aid } : null;
+  }
+  //Resolve a palette entry to a concrete asset for ONE drawn instance. A group entry
+  //({groupId,...}) picks a uniform-random member (skipping ids that no longer resolve), carrying
+  //the entry's scale range; an asset entry passes through. Per-instance resolution means a single
+  //group entry mixes species across a stroke. Returns null when nothing resolvable.
+  function _resolveEntryAsset(entry){
+    if(!entry) return null;
+    if(entry.assetId) return entry;
+    if(entry.groupId && B.objectGroups){
+      var g = B.objectGroups.getGroup(entry.groupId);
+      var ids = (g && g.assetIds) ? g.assetIds.filter(function(id){ return B.objects.getAsset(id); }) : [];
+      if(!ids.length) return null;
+      var aid = ids[(Math.random() * ids.length) | 0];
+      return { assetId: aid, scaleMin: entry.scaleMin, scaleMax: entry.scaleMax };
+    }
+    return null;
+  }
+  function _scatterScale(entry, tv){
+    var g = (typeof tv.groupScale === 'number') ? tv.groupScale / 100 : 1;   //whole-mix multiplier
+    //Line/Path carry a Scale slider (objScale); treat it as a master multiplier over a palette
+    //entry's own variance range. Scatter has no objScale field → base 1 (palette scale is absolute).
+    var base = (typeof tv.objScale === 'number') ? tv.objScale / 100 : 1;
+    if(entry && entry.scaleMin != null && entry.scaleMax != null) return base * g * (entry.scaleMin + Math.random() * (entry.scaleMax - entry.scaleMin));
+    return g * _sampleScale(tv);   //_sampleScale already folds in objScale ± scaleVar
+  }
+  //Build a per-point mask gate for the active objects layer, or null when no mask is set. The
+  //returned fn(x,z) → 0..1 reads the surface under (x,z) (height/slope/aspect/curvature); callers
+  //gate placement by `random() < weight`, so a feathered mask thins density at its edges.
+  function _objectMaskSampler(){
+    var spec = B._activeObjectMask ? B._activeObjectMask() : null;
+    var LM = ALand.runtime.layers && ALand.runtime.layers.LayerMask;
+    if(!spec || !LM || !LM.weightAtPoint || !B.director) return null;
+    var d = B.director, vr = (d.mapJson && d.mapJson.bounds && d.mapJson.bounds.verticalRange) || [0, 1];
+    var opts = { vr0: vr[0], vRange: (vr[1] - vr[0]) || 1, epsilon: 2.0 };
+    var gh = function(px, pz){ return d.getHeightAt(px, pz); };
+    return function(x, z){ return LM.weightAtPoint(spec, gh, x, z, opts); };
+  }
+
+  //Binary brush-shape test (imported tip or round↔square metric) relative to a dab centre — so
+  //Scatter respects the chosen brush footprint instead of always darting a plain disk.
+  function _shapeContains(shape, dx, dz, radius){
+    if(!shape) return true;
+    if(shape.tip && shape.tip.weight) return shape.tip.weight(dx, dz, radius) > 0.15;
+    return ALand.runtime.tools.shapeNd(dx / radius, dz / radius, shape.squareness || 0) < 1;
+  }
+  function _scatterTooClose(sess, x, z){
+    var ms = sess.minSpacing, ms2 = ms * ms, cx = Math.floor(x / ms), cz = Math.floor(z / ms);
+    for(var gx = cx - 1; gx <= cx + 1; gx++) for(var gz = cz - 1; gz <= cz + 1; gz++){
+      var cell = sess.grid[gx + ',' + gz]; if(!cell) continue;
+      for(var i = 0; i < cell.length; i++){ var dx = cell[i][0] - x, dz = cell[i][1] - z; if(dx * dx + dz * dz < ms2) return true; }
+    }
+    return false;
+  }
+  //Throw darts for one dab; append accepted instances to the stroke session.
+  function _scatterDab(sess, hit){
+    var tv = B.ui.toolValues || {}, radius = sess.radius, ms = sess.minSpacing;
+    var rotVar = (typeof tv.rotVar === 'number') ? tv.rotVar : 360;   //degrees of yaw spread
+    var darts = Math.min(48, Math.max(4, Math.round((radius * radius) / (ms * ms))));
+    for(var d = 0; d < darts && sess.instances.length < 8000; d++){
+      var a = Math.random() * Math.PI * 2, rr = Math.sqrt(Math.random()) * radius;
+      var x = hit.worldX + Math.cos(a) * rr, z = hit.worldZ + Math.sin(a) * rr;
+      if(sess.shape && !_shapeContains(sess.shape, x - hit.worldX, z - hit.worldZ, radius)) continue;
+      if(sess.mask){ var mw = sess.mask(x, z); if(mw <= 0 || Math.random() >= mw) continue; }   //surface mask gate
+      if(_scatterTooClose(sess, x, z)) continue;
+      var entry = _resolveEntryAsset(_pickScatterEntry()); if(!entry || !entry.assetId) continue;
+      var ti = _sampleTilt(tv);
+      var yaw = (rotVar > 0) ? (Math.random() * 2 - 1) * (rotVar * Math.PI / 180) : 0;
+      sess.instances.push(_newInstance(entry.assetId, x, z, _scatterScale(entry, tv), yaw, false, ti[0], ti[1]));
+      var key = Math.floor(x / ms) + ',' + Math.floor(z / ms);
+      (sess.grid[key] = sess.grid[key] || []).push([x, z]);
+    }
+  }
+
+  //Single translucent-red ghost of the active asset at the hover point, so you see WHAT you're
+  //about to place before clicking. Deterministic (no random jitter) — base scale, fixed yaw.
+  function _objectHoverGhost(hit){
+    //Line/Path are palette-driven (no asset picker) — ghost the first palette member so the
+    //preview matches what drops; Place uses its own picked asset. Empty palette → fall back.
+    var assetId = _activeAssetId();
+    if(B.ui.toolId === 'line' || B.ui.toolId === 'path'){
+      var pal = B._activeObjectPalette ? B._activeObjectPalette() : [];
+      if(pal && pal.length) assetId = pal[0].assetId;
+    }
+    if(!assetId){ if(B._clearObjectPreview) B._clearObjectPreview(); return; }
+    var tv = B.ui.toolValues || {};
+    //Place/Line/Path all carry an objScale — preview at that size, not full size.
+    var scale = (typeof tv.objScale === 'number') ? tv.objScale / 100 : 1;
+    if(scale < 0.01) scale = 0.01;
+    var inst = _newInstance(assetId, hit.worldX, hit.worldZ, scale, 0, B.ui.toolId === 'place' && tv.alignNorm === 'Normal');
+    if(B._previewObjects) B._previewObjects([inst]);
+  }
+  //Object placement tools that want a hover ghost (Erase/Scale Marker don't).
+  function _wantsHoverGhost(){ return B.ui.mode === 'objects' && (B.ui.toolId === 'place' || B.ui.toolId === 'line' || B.ui.toolId === 'path'); }
+
+  //The Erase brush's SHAPE (binary): an imported tip, or the procedural round↔square metric.
+  //Constant for a drag — captured once at pointer-down. Mirrors the brush picker the cursor draws.
+  function _eraseShape(){
+    var tv = B.ui.toolValues || {};
+    return { squareness: (typeof tv.square === 'number') ? tv.square / 100 : 0, tip: _selectedTip() };
+  }
+
+  //Transient scale-reference gizmo: a translucent box of real-world dimensions (the Scale
+  //Marker tool's height/width/depth, in cm) resting on the terrain, to judge object size
+  //against. Editor overlay only — never an instance, never in the op log. Each click LEAVES a
+  //marker (they accumulate so you can drop a human + tree + box to compare); they persist across
+  //tool, mode AND layer changes, and are removed only by the "Clear markers" button.
+  function _clearScaleRef(){
+    if(B._scaleRefs){ for(var i = 0; i < B._scaleRefs.length; i++){ var g = B._scaleRefs[i]; if(g.parent) g.parent.remove(g); } }
+    B._scaleRefs = [];
+  }
+  B._clearScaleRef = _clearScaleRef;
+  function _labelSprite(text){
+    var cv = document.createElement('canvas'); cv.width = 256; cv.height = 64;
+    var g = cv.getContext('2d');
+    g.fillStyle = 'rgba(10,14,18,0.78)'; g.fillRect(0, 0, 256, 64);
+    g.fillStyle = '#33ddaa'; g.font = 'bold 34px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(text, 128, 34);
+    var tex = new THREE.CanvasTexture(cv);
+    var spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+    spr.renderOrder = 1001;
+    return spr;
+  }
+  //Add a geometry to the gizmo group as a translucent fill + bright wireframe (shared look).
+  function _addRefShapeGeo(grp, geo){
+    var fill = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0x33ddaa, transparent: true, opacity: 0.16, depthTest: false, depthWrite: false }));
+    fill.renderOrder = 996; fill.frustumCulled = false;
+    var edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: 0x33ddaa, transparent: true, opacity: 0.95, depthTest: false }));
+    edges.renderOrder = 997; edges.frustumCulled = false;
+    grp.add(fill); grp.add(edges);
+  }
+  function _placeScaleRef(hit){
+    if(!B.director || !B.director.parentObject3D || !window.THREE) return;
+    var tv = B.ui.toolValues || {};
+    var shape = tv.refShape || 'Human';
+    var w = ((typeof tv.width  === 'number') ? tv.width  : (shape === 'Tree' ? 500 : shape === 'Box' ? 100 : 50)) / 100;   //cm → m
+    var h = ((typeof tv.height === 'number') ? tv.height : (shape === 'Tree' ? 800 : shape === 'Box' ? 100 : 180)) / 100;
+    var d = ((typeof tv.depth  === 'number') ? tv.depth  : (shape === 'Tree' ? 500 : shape === 'Box' ? 100 : 30)) / 100;
+    var grp = new THREE.Group();
+    grp.frustumCulled = false;
+    if(shape === 'Human'){
+      //A capsule that totals h tall and w wide (radius w/2, cylinder length h−w).
+      var r = Math.max(0.05, w / 2), len = Math.max(0.01, h - 2 * r);
+      var cap = new THREE.CapsuleGeometry(r, len, 6, 12); cap.translate(0, h / 2, 0);
+      _addRefShapeGeo(grp, cap);
+    } else if(shape === 'Tree'){
+      //Trunk (lower ~30%) + conical canopy (upper ~70%).
+      var trunkH = h * 0.3, canopyH = h - trunkH, tr = Math.max(0.05, w * 0.12);
+      var trunk = new THREE.CylinderGeometry(tr, tr, trunkH, 10); trunk.translate(0, trunkH / 2, 0);
+      var canopy = new THREE.ConeGeometry(w / 2, canopyH, 12); canopy.translate(0, trunkH + canopyH / 2, 0);
+      _addRefShapeGeo(grp, trunk); _addRefShapeGeo(grp, canopy);
+    } else {
+      var box = new THREE.BoxGeometry(w, h, d); box.translate(0, h / 2, 0);   //base at y=0
+      _addRefShapeGeo(grp, box);
+    }
+    if((tv.showLabel || 'Floating') !== 'Off'){
+      var spr = _labelSprite(shape + ' · ' + Math.round(h * 100) + ' cm');
+      spr.scale.set(Math.max(1.5, w * 2.2), Math.max(0.4, w * 0.55), 1);
+      spr.position.set(0, h + Math.max(0.6, h * 0.1), 0);
+      grp.add(spr);
+    }
+    grp.position.set(hit.worldX, B.director.getHeightAt(hit.worldX, hit.worldZ), hit.worldZ);
+    B.director.parentObject3D.add(grp);
+    (B._scaleRefs = B._scaleRefs || []).push(grp);   //leave it — markers accumulate
+  }
+
   function _attachPointer(stageEl){
     var session = null;   //{patches:[]} during a left-drag paint
+    var objSession = null;//{dabs:[], radius} during an objects Erase drag
+    var lineSession = null;//{start, end} during a Line click-drag
+    var pathSession = null;//{points:[]} during a multi-click Path (persists across clicks)
+    var scatterSession = null;//{instances:[], grid:{}, radius, minSpacing} during a Scatter drag
     var look = null;      //{x,y} during a middle/right-drag camera look
 
     function canvas(){ return stageEl.querySelector('canvas'); }
+
+    //Finish the in-progress Path: commit its instances (needs ≥2 points) and reset. Cancel
+    //just drops it. Both clear the ghost preview. Exposed so tool/mode switches can cancel it.
+    function finishPath(){
+      var pts = pathSession ? pathSession.points : null; pathSession = null;
+      if(B._clearObjectPreview) B._clearObjectPreview();
+      if(pts && pts.length >= 2) _commitPath(pts, 'curve', 'path');   //store the curve as an editable vector
+      if(B.onChange) B.onChange();
+    }
+    function cancelPath(){ pathSession = null; if(B._clearObjectPreview) B._clearObjectPreview(); }
+    B._cancelObjectPath = cancelPath;
 
     function dab(e){
       var c = canvas(); if(!c) return;
@@ -1133,6 +1718,44 @@ window.ALandEditor = window.ALandEditor || {};
       session.dabs.push({ worldX: hit.worldX, worldZ: hit.worldZ, rotation: opts.tipRotation || 0 });
     }
 
+    //Objects mode: a left-down is a placement gesture, not a brush stroke. Place drops one
+    //instance per click; Erase starts a brushed drag that deletes instances on release; Scale
+    //Marker drops the reference gizmo.
+    function objectDown(e){
+      var c = canvas(); if(!c) return;
+      var n = _ndc(c, e); if(!n.inside) return;
+      var hit = B.director.raycastTerrain(n.x, n.y);
+      if(!hit) return;
+      _updateCursor(hit.worldX, hit.worldZ);
+      if(B.ui.toolId === 'place')        _placeObjectAt(hit);
+      else if(B.ui.toolId === 'scaleref') _placeScaleRef(hit);
+      else if(B.ui.toolId === 'erase'){
+        objSession = { dabs: [{ worldX: hit.worldX, worldZ: hit.worldZ }], radius: B.paramMap.radius(B.ui.toolValues || {}), shape: _eraseShape() };
+        if(B._previewEraseHide) B._previewEraseHide(objSession.dabs, objSession.radius, objSession.shape);
+        try{ canvas().setPointerCapture(e.pointerId); }catch(_){}
+      }
+      else if(B.ui.toolId === 'line'){
+        //Click-drag a straight run: anchor here, the drag previews instances along it.
+        lineSession = { start: { x: hit.worldX, z: hit.worldZ }, end: { x: hit.worldX, z: hit.worldZ } };
+        try{ canvas().setPointerCapture(e.pointerId); }catch(_){}
+      }
+      else if(B.ui.toolId === 'scatter'){
+        var sp = _scatterParams();
+        scatterSession = { instances: [], grid: {}, radius: sp.radius, minSpacing: sp.minSpacing, shape: _eraseShape(), mask: _objectMaskSampler() };
+        _scatterDab(scatterSession, hit);
+        if(B._previewObjects) B._previewObjects(scatterSession.instances);
+        try{ canvas().setPointerCapture(e.pointerId); }catch(_){}
+      }
+      else if(B.ui.toolId === 'path'){
+        //Each click drops a polyline point; double-click / Enter commits, Escape cancels. Skip
+        //a point that's essentially on top of the previous one (also absorbs the dblclick's pair).
+        if(!pathSession) pathSession = { points: [] };
+        var pts = pathSession.points, last = pts[pts.length - 1];
+        if(!last || Math.abs(hit.worldX - last.x) + Math.abs(hit.worldZ - last.z) > 2) pts.push({ x: hit.worldX, z: hit.worldZ });
+        if(B._previewObjects) B._previewObjects(_lineInstances(_curvePoints(pts.concat([{ x: hit.worldX, z: hit.worldZ }]))));
+      }
+    }
+
     //Middle- or right-drag = free-look (WASD/EQ move; left-drag paints). Brush
     //tools strip look-controls, so the camera is otherwise static — this gives
     //orbit-free flythrough look without fighting the paint gesture.
@@ -1157,6 +1780,8 @@ window.ALandEditor = window.ALandEditor || {};
         try{ canvas().setPointerCapture(e.pointerId); }catch(_){}
         return;
       }
+      //Objects-mode placement tools: handle the gesture here (no brush kernel involved).
+      if(e.button === 0 && B.director && _isObjectTool()){ e.preventDefault(); objectDown(e); return; }
       if(e.button !== 0 || !B.director || !_strokeActive()) return;
       //Shift- (or Alt-) click with the Clone tool sets the source point (no paint).
       //Shift is the default because Linux window managers grab Alt+drag to move the
@@ -1181,20 +1806,97 @@ window.ALandEditor = window.ALandEditor || {};
       if(!B.director) return;
       var c = canvas(); if(!c) return;
       var n = _ndc(c, e);
+      //Objects Erase drag: accumulate brushed dabs, keep the ring on the cursor, and hide the
+      //instances under the brush live (committed to a delete op on release).
+      if(objSession){
+        var oh = n.inside ? B.director.raycastTerrain(n.x, n.y) : null;
+        if(oh){
+          objSession.dabs.push({ worldX: oh.worldX, worldZ: oh.worldZ });
+          _updateCursor(oh.worldX, oh.worldZ);
+          if(B._previewEraseHide) B._previewEraseHide(objSession.dabs, objSession.radius, objSession.shape);
+        }
+        return;
+      }
+      //Scatter drag: keep darting points under the brush, previewing the growing field.
+      if(scatterSession){
+        var sh = n.inside ? B.director.raycastTerrain(n.x, n.y) : null;
+        if(sh){
+          _scatterDab(scatterSession, sh);
+          _updateCursor(sh.worldX, sh.worldZ);
+          if(B._previewObjects) B._previewObjects(scatterSession.instances);
+        }
+        return;
+      }
+      //Line drag: rubber-band a straight run from the anchor to the cursor, previewing instances.
+      if(lineSession){
+        var lh = n.inside ? B.director.raycastTerrain(n.x, n.y) : null;
+        if(lh){
+          lineSession.end = { x: lh.worldX, z: lh.worldZ };
+          _updateCursor(lh.worldX, lh.worldZ);
+          if(B._previewObjects) B._previewObjects(_lineInstances([lineSession.start, lineSession.end]));
+        }
+        return;
+      }
+      //Path in progress: rubber-band the next segment from the last point to the cursor.
+      if(pathSession){
+        var ph = n.inside ? B.director.raycastTerrain(n.x, n.y) : null;
+        if(ph){
+          _updateCursor(ph.worldX, ph.worldZ);
+          if(B._previewObjects) B._previewObjects(_lineInstances(_curvePoints(pathSession.points.concat([{ x: ph.worldX, z: ph.worldZ }]))));
+        }
+        return;
+      }
       //Live hover read for the HUD + 3D cursor (only when not mid-stroke).
       if(!session){
         var h = n.inside ? B.director.raycastTerrain(n.x, n.y) : null;
         if(B.onHover) B.onHover(h ? h.point : null);
-        if(h) _updateCursor(h.worldX, h.worldZ); else _hideCursor();
+        if(h){
+          _updateCursor(h.worldX, h.worldZ);
+          //Ghost the mesh under the cursor for placement tools (Path before its first point).
+          if(_wantsHoverGhost()) _objectHoverGhost(h);
+          else if(_isObjectTool() && B._clearObjectPreview) B._clearObjectPreview();
+        } else {
+          _hideCursor();
+          if(_isObjectTool() && B._clearObjectPreview) B._clearObjectPreview();
+        }
         _updateCloneMarker();   //keep the source ring hugging terrain as tiles load
       }
       if(session && _strokeActive()) dab(e);
     }, {capture: true});
 
-    stageEl.addEventListener('pointerleave', _hideCursor);
+    stageEl.addEventListener('pointerleave', function(){
+      _hideCursor();
+      //Drop the hover ghost when the pointer leaves the canvas (but keep an in-progress
+      //Line drag / Path / Erase preview alive — those own their own lifecycle).
+      if(!session && !objSession && !lineSession && !pathSession && B._clearObjectPreview) B._clearObjectPreview();
+    });
 
     function endStroke(e){
       if(look && (e.button === 1 || e.button === 2)){ look = null; return; }
+      //Finish an objects Erase drag: delete the brushed instances in one undoable op.
+      if(objSession){
+        var od = objSession.dabs, orad = objSession.radius, oshape = objSession.shape; objSession = null;
+        if(B._eraseObjects && od.length) B._eraseObjects(od, orad, oshape);
+        if(B.onChange) B.onChange();
+        return;
+      }
+      //Finish a Scatter drag: commit the whole scattered field as one op.
+      if(scatterSession){
+        var si = scatterSession.instances; scatterSession = null;
+        if(B._clearObjectPreview) B._clearObjectPreview();
+        if(si.length && B._placeObjects) B._placeObjects(si, 'scatter');
+        if(B.onChange) B.onChange();
+        return;
+      }
+      //Finish a Line drag: commit the straight run of instances in one op (skip a zero-length tap).
+      if(lineSession){
+        var ls = lineSession; lineSession = null;
+        if(B._clearObjectPreview) B._clearObjectPreview();
+        var dxz = Math.abs(ls.end.x - ls.start.x) + Math.abs(ls.end.z - ls.start.z);
+        if(dxz > 1) _commitPath([ls.start, ls.end], 'line', 'line');   //store the run as an editable vector
+        if(B.onChange) B.onChange();
+        return;
+      }
       if(!session) return;
       var patches = session.patches, meta = session.meta, dabs = session.dabs; session = null;
       B._cloneSnapshot = null;   //next clone drag re-freezes from the same source
@@ -1209,6 +1911,18 @@ window.ALandEditor = window.ALandEditor || {};
     }
     stageEl.addEventListener('pointerup', endStroke, {capture: true});
     stageEl.addEventListener('pointercancel', endStroke, {capture: true});
+
+    //Path: double-click commits the polyline (the second click's point is absorbed by the
+    //on-top dedupe in objectDown). Enter commits, Escape cancels — handled in keydown below.
+    stageEl.addEventListener('dblclick', function(e){
+      if(pathSession){ e.preventDefault(); finishPath(); }
+    }, {capture: true});
+    window.addEventListener('keydown', function(e){
+      if(!pathSession) return;
+      var t = e.target; if(t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
+      if(e.key === 'Enter'){ e.preventDefault(); finishPath(); }
+      else if(e.key === 'Escape'){ e.preventDefault(); cancelPath(); }
+    });
   }
 
   //One drag = one undo step. Patches replay forward on redo, reverse on undo, so

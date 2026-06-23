@@ -153,8 +153,8 @@ function compass(az) {
 // so the mask does something visible the moment it's turned on.
 function MaskEditor({ layer, onChange }) {
   // Terrain layers keep their mask at layer.mask; texture layers nest it under
-  // layer.texture.mask. Read whichever this layer has — the controls are identical.
-  const src = layer.mask || (layer.texture && layer.texture.mask);
+  // layer.texture.mask; objects layers under layer.objects.mask. Controls are identical.
+  const src = layer.mask || (layer.texture && layer.texture.mask) || (layer.objects && layer.objects.mask);
   const m = (src && src.type) ? src : { type: "none", min: 0, max: 1, feather: 0, invert: false };
   const active = m.type && m.type !== "none";
   const isAspect = m.type === "aspect";
@@ -333,9 +333,10 @@ function RightPanel({ state, setState, onAction }) {
   const activeChunk = active ? chunkOf(active) : null;
   const isContent = !!active && active.kind !== "group";
   const showBlend = !!active && !active.root && activeChunk === "terrain" && isContent;
-  // Masks gate where a layer applies, by the surface below — useful for terrain layers
-  // AND texture layers (rock-on-slopes, snow-up-high). Both route through MaskEditor.
-  const showMask = showBlend || (!!active && !active.root && activeChunk === "texture" && isContent);
+  // Masks gate where a layer applies, by the surface below — terrain layers, texture layers
+  // (rock-on-slopes, snow-up-high), AND objects layers (scatter only on slopes / in valleys /
+  // above the waterline). All route through MaskEditor.
+  const showMask = showBlend || (!!active && !active.root && isContent && (activeChunk === "texture" || activeChunk === "objects"));
   const showOpacity = !!active && !active.root;
 
   return (
@@ -372,6 +373,7 @@ function RightPanel({ state, setState, onAction }) {
         // Call as a METHOD on A so `this` stays the store (a detached `fn(...)` loses it →
         // "this._stack is undefined"). setMask/setTextureMask both read this._stack.
         if (activeChunk === "texture") { if (A.setTextureMask) A.setTextureMask(activeId, patch); }
+        else if (activeChunk === "objects") { if (A.setObjectMask) A.setObjectMask(activeId, patch); }
         else { if (A.setMask) A.setMask(activeId, patch); }
       }} />}
 

@@ -41,7 +41,11 @@ function StatusBar({ state, onOpenUndoLimit }) {
   useEffect(() => {
     const tick = () => {
       const B = window.ALandEditor;
-      if (B && B.history) {
+      if (B && B.layers) {
+        const l = B.layers.getActiveLayer();
+        setUndoCount(l && l.opLog ? l.opLog.ops.length : 0);
+        setUndoMax(200);
+      } else if (B && B.history) {
         setUndoCount(B.history.undoStack.length);
         setUndoMax(B.history.maxCommands);
       }
@@ -110,16 +114,12 @@ function App() {
     });
   }, [activeChunk]);
 
-  // Push UI intent down to the runtime bridge whenever the active tool, mode, or
-  // its option values change. The bridge turns pointer gestures into brush
-  // strokes against the live terrain; React owns no terrain state itself.
-  useEffect(() => {
-    const B = window.ALandEditor;
-    if (!B) return;
-    B.setMode(state.mode);
-    B.setTool(state.tool);
-    B.setToolValues(state.toolValues[state.tool] || {});
-  }, [state.mode, state.tool, state.toolValues]);
+  // Push UI intent down to the runtime bridge. Kept as SEPARATE effects so each only fires on its
+  // own change — calling setMode on a mere tool switch would wrongly clear mode-scoped state (e.g.
+  // the Scale Marker reference gizmos, which should survive tool switches and only clear on mode exit).
+  useEffect(() => { const B = window.ALandEditor; if (B) B.setMode(state.mode); }, [state.mode]);
+  useEffect(() => { const B = window.ALandEditor; if (B) B.setTool(state.tool); }, [state.tool]);
+  useEffect(() => { const B = window.ALandEditor; if (B) B.setToolValues(state.toolValues[state.tool] || {}); }, [state.tool, state.toolValues]);
 
   // Recalculate row template when status bar visibility changes
   const rows = `28px 26px 1fr ${state.showStatus ? "22px" : "0px"}`;

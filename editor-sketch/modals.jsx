@@ -254,7 +254,8 @@ function ImportModal({ onClose, layerId }) {
             </div>
           ))}
           {visible.length === 0 && (
-            <div style={{ padding: 16, color: "var(--text-faint)", fontSize: 12 }}>
+            <div style={{ gridColumn: "1 / -1", minHeight: 160, padding: 24, color: "var(--text-faint)", fontSize: 12,
+                          display: "flex", alignItems: "center", justifyContent: "center", textAlign: "center" }}>
               {materials.length === 0 ? "No materials loaded yet." : (q ? "No materials match your search." : "This folder is empty.")}
             </div>
           )}
@@ -507,6 +508,7 @@ const ASSET_KINDS = {
     accept: ".glb,.gltf,model/gltf-binary,model/gltf+json",
     lib: () => window.ALandEditor && window.ALandEditor.objects,
     folders: () => window.ALandEditor && window.ALandEditor.objectFolders,
+    groups: () => window.ALandEditor && window.ALandEditor.objectGroups,
     preview: () => window.ALandEditor && window.ALandEditor.objectPreview,
     meta: (a) => a.tris != null ? `${(a.tris/1000).toFixed(1)}k tris` : (a._failed ? "failed" : "loading…"),
     sub: (a) => a.size ? `${a.size.x.toFixed(1)}×${a.size.y.toFixed(1)}×${a.size.z.toFixed(1)} m` : "glTF",
@@ -535,22 +537,32 @@ const aField = (label, control) => (
   </label>
 );
 const selStyle = { background: "var(--bg2)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 4, padding: "5px 8px", fontSize: 12 };
+// Reference heights (metres) for the import-scale helper — pick one and the slider seeds a sane
+// real-world size, so a tree authored at 137 units imports at ~8 m instead of swallowing the map.
+const REF_SIZES = { box: 1, human: 1.8, tree: 8, house: 5 };
 
 function AssetBrowseModal({ kind, onClose, onSelect }) {
   const cfg = ASSET_KINDS[kind] || ASSET_KINDS.object;
   const lib = cfg.lib();
   const foldersApi = cfg.folders && cfg.folders();
+  const groupsApi = cfg.groups && cfg.groups();   // reusable named asset-sets (objects only)
   const prev = cfg.preview && cfg.preview();      // live interactive viewport (objects)
   const [, force] = React.useReducer((x) => x + 1, 0);
   useEffect(() => { if (lib && lib.subscribe) return lib.subscribe(force); }, []);
   useEffect(() => { if (foldersApi && foldersApi.subscribe) return foldersApi.subscribe(force); }, []);
+  useEffect(() => { if (groupsApi && groupsApi.subscribe) return groupsApi.subscribe(force); }, []);
   const assets = (lib && lib.getAssets) ? lib.getAssets() : [];
   const folders = (foldersApi && foldersApi.getFolders) ? foldersApi.getFolders() : [];
+  const groups = (groupsApi && groupsApi.getGroups) ? groupsApi.getGroups() : [];
   const [activeId, setActiveId] = useState(null);
   const [view, setView] = useState("browse");     // "browse" | "inspect" (objects only)
   const [draftCfg, setDraftCfg] = useState({});
   const [draftFolder, setDraftFolder] = useState(null);
   const [activeFolder, setActiveFolder] = useState("all"); // nav filter: "all" | folder id
+  const [activeGroup, setActiveGroup] = useState(null);    // when set, gallery shows this group's members
+  const [selectMode, setSelectMode] = useState(false);     // multi-select for building/editing a group
+  const [selectedIds, setSelectedIds] = useState(() => new Set());
+  const [editingGroupId, setEditingGroupId] = useState(null); // null = creating a new group; else editing members
   const [query, setQuery] = useState("");
   const [splitInfo, setSplitInfo] = useState(null);
   const [splitMode, setSplitMode] = useState("grid");
@@ -675,10 +687,36 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
   const renameFolder = (f) => { const n = window.prompt("Rename folder:", f.name); if (n && foldersApi) { foldersApi.renameFolder(f.id, n.trim() || f.name); force(); } };
   const deleteFolder = (f) => { if (foldersApi) { foldersApi.deleteFolder(f.id); if (activeFolder === f.id) setActiveFolder("all"); force(); } };
 
-  // Visible cards: folder filter normally, but a search query goes GLOBAL (across folders).
+  // Groups (objects only) — reusable named asset-sets, built by multi-selecting cards. A group can
+  // be added to a scatter palette as one entry (resolves to a random member when drawn).
+  const activeGroupObj = activeGroup ? groups.find(g => g.id === activeGroup) : null;
+  const pickGroupNav = (g) => { setActiveGroup(g.id); setActiveFolder("all"); cancelSelect(); };
+  const renameGroup = (g) => { const n = window.prompt("Rename group:", g.name); if (n && groupsApi) { groupsApi.renameGroup(g.id, n.trim() || g.name); force(); } };
+  const deleteGroup = (g) => {
+    if (!groupsApi || !window.confirm(`Delete group "${g.name}"? (the objects themselves stay)`)) return;
+    groupsApi.deleteGroup(g.id);
+    if (activeGroup === g.id) setActiveGroup(null);
+    cancelSelect(); force();
+  };
+  const toggleSelect = (id) => setSelectedIds(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  const enterSelectCreate = () => { setEditingGroupId(null); setSelectedIds(new Set()); setSelectMode(true); };
+  const enterSelectEdit = (g) => { setEditingGroupId(g.id); setSelectedIds(new Set(g.assetIds || [])); setSelectMode(true); };
+  function cancelSelect() { setSelectMode(false); setSelectedIds(new Set()); setEditingGroupId(null); }
+  const confirmSelect = () => {
+    if (!groupsApi || !selectedIds.size) return;
+    if (editingGroupId) { groupsApi.setGroupMembers(editingGroupId, [...selectedIds]); }
+    else { const n = window.prompt("Group name:", "Group"); if (!n) return; groupsApi.createGroup(n.trim() || "Group", [...selectedIds]); }
+    cancelSelect(); force();
+  };
+
+  // Visible cards: a group filter (its members) takes precedence; else folder filter, but a search
+  // query goes GLOBAL (across folders/groups).
   const q = query.trim().toLowerCase();
-  const visible = assets.filter(a =>
-    q ? (a.name || "").toLowerCase().includes(q) : (activeFolder === "all" || (a.folder || null) === activeFolder));
+  const visible = assets.filter(a => {
+    if (q) return (a.name || "").toLowerCase().includes(q);
+    if (activeGroupObj) return (activeGroupObj.assetIds || []).indexOf(a.id) >= 0;
+    return activeFolder === "all" || (a.folder || null) === activeFolder;
+  });
 
   // Whether this asset actually has multiple separable parts (vs a single welded object).
   const splittable = !!splitInfo && !(sel && sel.skinned) && splitInfo.meshes > 0 &&
@@ -721,15 +759,15 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
     <div className="mbody">
       <div className="nav">
         <div className="group">Library</div>
-        <div className={`nitem ${activeFolder === "all" ? "active" : ""}`} onClick={() => setActiveFolder("all")}>
+        <div className={`nitem ${activeFolder === "all" && !activeGroup ? "active" : ""}`} onClick={() => { setActiveFolder("all"); setActiveGroup(null); }}>
           <I.Folder /><span>All {cfg.title}</span><span className="count">{assets.length}</span>
         </div>
         {foldersApi ? (
           folders.map(f => {
             const c = assets.filter(a => a.folder === f.id).length;
             return (
-              <div key={f.id} className={`nitem ${activeFolder === f.id ? "active" : ""}`}
-                   onClick={() => setActiveFolder(f.id)} onDoubleClick={() => renameFolder(f)}>
+              <div key={f.id} className={`nitem ${activeFolder === f.id && !activeGroup ? "active" : ""}`}
+                   onClick={() => { setActiveFolder(f.id); setActiveGroup(null); }} onDoubleClick={() => renameFolder(f)}>
                 <I.Folder /><span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{f.name}</span>
                 <span className="count">{c}</span>
                 <button className="x" title="Delete folder" style={{ marginLeft: 2 }}
@@ -741,6 +779,20 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
           <>
             <div className="group">Project</div>
             <div className="nitem"><I.Upload /><span>Imported</span><span className="count">{importedCount}</span></div>
+          </>
+        )}
+        {groupsApi && groups.length > 0 && (
+          <>
+            <div className="group">Groups</div>
+            {groups.map(g => (
+              <div key={g.id} className={`nitem ${activeGroup === g.id ? "active" : ""}`}
+                   onClick={() => pickGroupNav(g)} onDoubleClick={() => renameGroup(g)} title={`${g.name} — ${(g.assetIds || []).length} objects`}>
+                <I.Objects /><span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{g.name}</span>
+                <span className="count">{(g.assetIds || []).length}</span>
+                <button className="x" title="Delete group" style={{ marginLeft: 2 }}
+                        onClick={(e) => { e.stopPropagation(); deleteGroup(g); }}><I.Close /></button>
+              </div>
+            ))}
           </>
         )}
         <div style={{ flex: 1 }} />
@@ -755,21 +807,44 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
             <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={`Search all ${cfg.title.toLowerCase()}…`}
                    style={{ background: "transparent", border: "none", outline: "none", color: "var(--text)", fontSize: 12, width: "100%" }} />
           </div>
-          <button className="btn sm" onClick={() => fileRef.current && fileRef.current.click()}><I.Plus /> Import</button>
+          {canInspect && groupsApi && (selectMode ? (
+            <>
+              <button className="btn sm" style={{ whiteSpace: "nowrap", flexShrink: 0 }} disabled={!selectedIds.size} onClick={confirmSelect}>
+                {editingGroupId ? `Save (${selectedIds.size})` : `Create Group (${selectedIds.size})`}
+              </button>
+              <button className="btn sm" style={{ whiteSpace: "nowrap", flexShrink: 0 }} onClick={cancelSelect}>Cancel</button>
+            </>
+          ) : (
+            <>
+              {activeGroupObj && <button className="btn sm" style={{ whiteSpace: "nowrap", flexShrink: 0 }} onClick={() => enterSelectEdit(activeGroupObj)}><I.Objects /> Edit</button>}
+              <button className="btn sm" style={{ whiteSpace: "nowrap", flexShrink: 0 }} disabled={!assets.length}
+                      title={assets.length ? "Build a group from selected objects" : "Import objects first"} onClick={enterSelectCreate}><I.Plus /> Group</button>
+            </>
+          ))}
+          <button className="btn sm" style={{ whiteSpace: "nowrap", flexShrink: 0 }} onClick={() => fileRef.current && fileRef.current.click()}><I.Plus /> Import</button>
         </div>
+        {selectMode && (
+          <div style={{ padding: "5px 12px", fontSize: 11, color: "var(--text-dim)", background: "rgba(107,138,255,.10)", borderBottom: "1px solid var(--border)" }}>
+            {editingGroupId ? "Editing group members — " : "Building a group — "}
+            click objects to {editingGroupId ? "add/remove, then Save." : "select, then Create Group."}
+          </div>
+        )}
         <div className="ggrid">
           {visible.map(a => {
             const t = cfg.thumb(a);
+            const picked = selectMode && selectedIds.has(a.id);
             return (
-              <div key={a.id} className={`gcard ${activeId === a.id ? "active" : ""}`}
-                   onClick={() => setActiveId(a.id)}
-                   onDoubleClick={() => (canInspect ? openInspect(a) : use())}>
+              <div key={a.id} className={`gcard ${(selectMode ? picked : activeId === a.id) ? "active" : ""}`}
+                   onClick={() => (selectMode ? toggleSelect(a.id) : setActiveId(a.id))}
+                   onDoubleClick={() => { if (selectMode) return; canInspect ? openInspect(a) : use(); }}>
                 <div className="thumb" style={{ background: "#0e1014", display: "flex", alignItems: "center", justifyContent: "center" }}>
                   {t ? <img src={t} alt={a.name} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
                      : <span style={{ color: "var(--text-faint)", fontSize: 10 }}>{a._failed ? "✕" : "…"}</span>}
                 </div>
+                {picked && <div style={{ position: "absolute", top: 4, left: 4, zIndex: 2, width: 18, height: 18, borderRadius: 9,
+                        background: "var(--accent,#6b8aff)", color: "#fff", fontSize: 12, lineHeight: "18px", textAlign: "center" }}>✓</div>}
                 <div className="badge">{kind === "object" ? (a.format || "glTF").split(" ")[0] : "HM"}</div>
-                {lib.remove && <button className="x" title="Delete from library"
+                {!selectMode && lib.remove && <button className="x" title="Delete from library"
                         style={{ position: "absolute", top: 4, right: 4, zIndex: 2 }}
                         onClick={(e) => { e.stopPropagation(); removeAsset(a); }}><I.Close /></button>}
                 <div className="lbl">
@@ -780,8 +855,10 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
             );
           })}
           {visible.length === 0 && (
-            <div style={{ padding: 16, color: "var(--text-faint)", fontSize: 12 }}>
-              {assets.length === 0 ? `No ${cfg.title.toLowerCase()} yet — Import to add to the library.`
+            <div style={{ gridColumn: "1 / -1", minHeight: 160, padding: 24, color: "var(--text-faint)", fontSize: 12,
+                          display: "flex", alignItems: "center", justifyContent: "center", textAlign: "center" }}>
+              {activeGroupObj ? "This group has no objects yet — add some with Edit."
+                : assets.length === 0 ? `No ${cfg.title.toLowerCase()} yet — Import to add to the library.`
                                    : (q ? "Nothing matches your search." : "This folder is empty.")}
             </div>
           )}
@@ -827,7 +904,7 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
               {sel.animations.length ? `${sel.animations.length} clip${sel.animations.length === 1 ? "" : "s"}` : ""}</div>}
         </div>
         {canInspect && sel &&
-          <button className="btn sm" style={{ margin: "8px 12px" }} onClick={openInspect}><I.Cog /> Configure import…</button>}
+          <button className="btn sm" style={{ margin: "8px 12px" }} onClick={() => openInspect()}><I.Cog /> Configure import…</button>}
       </div>
     </div>
   );
@@ -848,6 +925,41 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
               {prev && <span style={{ position: "absolute", left: 6, bottom: 6, fontSize: 8.5, color: "var(--text-faint)",
                         pointerEvents: "none", letterSpacing: ".04em" }}>drag · scroll · up-axis live</span>}
             </div>
+            {/* Real-world scale — pick a reference and size the object so oversized imports come
+                in sane. Writes config.scale, applied as a base multiplier by ObjectInstancer. */}
+            {kind === "object" && (() => {
+              const native = (a.size && a.size.y) ? a.size.y : 1;
+              const scale = draftCfg.scale != null ? +draftCfg.scale : 1;
+              const realH = native * scale;
+              const sx = (a.size ? a.size.x : 0) * scale, sz = (a.size ? a.size.z : 0) * scale;
+              const setScale = (s) => setDraftCfg(p => ({ ...p, scale: Math.max(0.0001, s) }));
+              const setHeight = (h) => setDraftCfg(p => ({ ...p, scale: Math.max(0.0001, h / native), refSize: h }));
+              const setRef = (t) => { const h = REF_SIZES[t]; setDraftCfg(p => ({ ...p, refType: t, refSize: h, scale: Math.max(0.0001, h / native) })); };
+              return (
+                <div style={{ display: "flex", flexDirection: "column", gap: 7, padding: 8, border: "1px solid var(--border)", borderRadius: 6 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".06em" }}>
+                    <span>Real-world scale</span>
+                    <span style={{ color: "var(--text-dim)" }}>{sx.toFixed(1)}×{realH.toFixed(1)}×{sz.toFixed(1)} m</span>
+                  </div>
+                  <div style={{ display: "flex", gap: 4 }}>
+                    {["box", "human", "tree", "house"].map(t => (
+                      <button key={t} onClick={() => setRef(t)} title={`≈ ${REF_SIZES[t]} m tall`}
+                              style={{ ...selStyle, cursor: "pointer", flex: 1, fontSize: 10, padding: "4px 2px", textTransform: "capitalize",
+                                       background: draftCfg.refType === t ? "var(--accent,#6f8aa6)" : "var(--bg2)" }}>{t}</button>
+                    ))}
+                  </div>
+                  <label style={{ fontSize: 10, color: "var(--text-dim)", display: "flex", flexDirection: "column", gap: 3 }}>
+                    <span>Target height · {realH.toFixed(realH < 10 ? 2 : 1)} m</span>
+                    <input type="range" min={0.2} max={50} step={0.1} value={Math.min(50, Math.max(0.2, realH))} onChange={(e) => setHeight(+e.target.value)} />
+                  </label>
+                  <label style={{ fontSize: 10, color: "var(--text-dim)", display: "flex", flexDirection: "column", gap: 3 }}>
+                    <span>Scale · {(scale * 100).toFixed(scale < 0.1 ? 1 : 0)}%</span>
+                    <input type="range" min={1} max={1000} step={1} value={Math.min(1000, Math.max(1, scale * 100))} onChange={(e) => setScale(+e.target.value / 100)} />
+                  </label>
+                </div>
+              );
+            })()}
+
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
               {aStat("Triangles", a.tris != null ? a.tris.toLocaleString() : "—")}
               {aStat("Vertices", a.verts != null ? a.verts.toLocaleString() : "—")}

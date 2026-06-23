@@ -247,6 +247,9 @@ input, select { font: inherit; color: inherit; }
   position: relative;
 }
 .mode-tab:last-child { border-right: 0; }
+/* Inactive tabs are a status indicator, not a control (mode follows the active layer) — grey them
+   out; keep the default cursor so they don't read as a blocked-but-clickable button. */
+.mode-tab.disabled { opacity: 0.4; }
 .mode-tab.active { color: var(--text); background: var(--bg-panel); }
 .mode-tab.active::after {
   content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--accent);
@@ -972,13 +975,16 @@ canvas.thumb { display: block; }   /* live layer-preview thumbnails (no inline b
   height: 24px; padding: 0 12px;
   border-radius: 2px;
   font-size: 11px;
+  cursor: pointer;
   display: inline-flex; align-items: center; gap: 6px;
   background: var(--bg-elev); color: var(--text);
   border: 1px solid var(--border);
 }
-.btn:hover { background: var(--bg-hover); }
+.btn:hover:not(:disabled) { background: var(--bg-hover); }
+/* Disabled: greyed out + a clear not-allowed cursor, and no hover lift, so it reads as inert. */
+.btn:disabled { opacity: 0.4; cursor: not-allowed; }
 .btn.primary { background: var(--accent); color: white; border-color: var(--accent); }
-.btn.primary:hover { filter: brightness(1.08); }
+.btn.primary:hover:not(:disabled) { filter: brightness(1.08); }
 .btn.ghost { background: transparent; border-color: transparent; color: var(--text-dim); }
 .btn.ghost:hover { color: var(--text); }
 .btn.sm { height: 20px; padding: 0 8px; font-size: 10.5px; }

@@ -46,7 +46,6 @@ const MODES = [
         { id: "path",     icon: "Path",     label: "Path" },
         { id: "scaleref", icon: "Ruler",    label: "Scale Marker" },
         { id: "erase",    icon: "Erase",    label: "Erase" },
-        { id: "group",    icon: "Group",    label: "Group" },
       ]},
       { id: "xf", label: "Selection", tools: [
         { id: "select",  icon: "Select",  label: "Pick Object" },
@@ -75,13 +74,12 @@ const TOOL_OPTS = {
   eraser:  { title: "Eraser",  sub: "PAINT·03", fields: ["size","strength","flow","brush"] },
   smudge:  { title: "Blur",    sub: "PAINT·04", fields: ["size","strength","brush"] },
 
-  place:    { title: "Place Object", sub: "OBJ·01", fields: ["asset","objScale","jitter","alignNorm"] },
-  scatter:  { title: "Scatter",      sub: "OBJ·02", fields: ["asset","size","density","scaleVar","rotVar","mask","brush"] },
-  line:     { title: "Line",         sub: "OBJ·03", fields: ["asset","spacing","jitter"] },
-  path:     { title: "Path",         sub: "OBJ·04", fields: ["asset","spacing","alignPath"] },
-  scaleref: { title: "Scale Marker", sub: "OBJ·05", fields: ["refShape","height","width","depth","showLabel"] },
-  erase:    { title: "Erase Objects",sub: "OBJ·06", fields: ["size","strength"] },
-  group:    { title: "Group Tool",   sub: "OBJ·07", fields: ["asset"] },
+  place:    { title: "Place Object", sub: "OBJ·01", fields: ["asset","objScale","scaleVar","tilt","alignNorm"] },
+  scatter:  { title: "Scatter",      sub: "OBJ·02", fields: ["palette","size","brush","density","scaleVar","rotVar","groupScale"], note: "Drag to scatter inside the brush shape. Build a palette of assets (weighted) to mix species; empty palette uses the picked asset. Group Scale resizes the whole mix." },
+  line:     { title: "Line",         sub: "OBJ·03", fields: ["palette","objScale","scaleVar","spacing","jitter","tilt","rotVar","alignPath"], note: "Click-drag a straight run; objects lay along it at the spacing (metres). One palette member = single species; add more to mix. Scale is a master multiplier over the palette." },
+  path:     { title: "Path",         sub: "OBJ·04", fields: ["palette","objScale","scaleVar","spacing","jitter","tilt","rotVar","alignPath"], note: "Click to drop points; double-click or Enter to finish, Esc to cancel. Smooth curve through the points; spacing in metres. One palette member = single species; add more to mix." },
+  scaleref: { title: "Scale Marker", sub: "OBJ·05", fields: ["refShape","height","width","depth","showLabel","clearRefs"], note: "Click to leave a reference marker; they stack so you can compare. Markers are phantom (never placed objects) and persist across layers — use Clear markers to remove them." },
+  erase:    { title: "Erase Objects",sub: "OBJ·06", fields: ["size","brush"], note: "Binary brush — anything under the shape is deleted. Drag to sweep." },
 
   move:    { title: "Move Selection",    sub: "SEL·01", fields: ["snap","axis"] },
   rotate:  { title: "Rotate Selection",  sub: "SEL·02", fields: ["snap","angle","pivot"] },
@@ -290,7 +288,130 @@ function ObjectPicker({ v, set }) {
         <I.Objects /> Object Library
       </button>
       {assets.length === 0 && (
-        <div style={{ marginTop: 6, fontSize: 11, color: "var(--text-faint)" }}>No objects yet — open the Object Library to import.</div>
+        <div style={{ marginTop: 8, padding: "12px 10px", fontSize: 11, lineHeight: 1.5, color: "var(--text-faint)", textAlign: "center", border: "1px dashed var(--border)", borderRadius: 6 }}>No objects yet — open the Object Library to import.</div>
+      )}
+    </div>
+  );
+}
+
+// Composite thumbnail for an object group: up to 3 member thumbnails side by side, so the tile
+// reads as "a set" at a glance. Empty group → a faint placeholder.
+function GroupThumb({ group, assets }) {
+  const members = (group.assetIds || []).map((id) => assets.find((a) => a.id === id)).filter(Boolean).slice(0, 3);
+  return (
+    <div style={{ width: "100%", height: "100%", display: "flex", gap: 1, background: "#0e1014" }}>
+      {members.length === 0
+        ? <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-faint)", fontSize: 9 }}>empty</div>
+        : members.map((a, i) => (
+            <div key={i} style={{ flex: 1, minWidth: 0 }}>
+              {a.thumbnail
+                ? <img src={a.thumbnail} alt="" style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }} />
+                : <div style={{ width: "100%", height: "100%" }} />}
+            </div>
+          ))}
+    </div>
+  );
+}
+
+// Scatter palette — the active objects layer's weighted set of entries. Each entry is a single
+// ASSET (click a thumbnail) or a GROUP (click a group tile; resolves to a random member per drawn
+// instance). Each member gets a weight slider. Empty palette → Scatter falls back to the single
+// picked asset. Groups are created in the Object Library (multi-select). Reads/writes layer store.
+function ScatterPalette() {
+  const B = window.ALandEditor;
+  const [, force] = React.useReducer((x) => x + 1, 0);
+  React.useEffect(() => {
+    const subs = [];
+    if (B && B.objects && B.objects.subscribe) subs.push(B.objects.subscribe(force));
+    if (B && B.objectGroups && B.objectGroups.subscribe) subs.push(B.objectGroups.subscribe(force));
+    if (B && B.layers && B.layers.subscribe) subs.push(B.layers.subscribe(force));
+    return () => subs.forEach((u) => u && u());
+  }, []);
+  const assets = (B && B.objects && B.objects.getAssets) ? B.objects.getAssets() : [];
+  const groups = (B && B.objectGroups && B.objectGroups.getGroups) ? B.objectGroups.getGroups() : [];
+  const layer = (B && B.layers && B.layers.getActiveLayer) ? B.layers.getActiveLayer() : null;
+  const isObjLayer = !!(layer && layer.kind === "objects");
+  const palette = (isObjLayer && layer.objects && layer.objects.palette) || [];
+  const inPal = (id) => palette.some((e) => e.assetId === id);
+  const inPalGroup = (gid) => palette.some((e) => e.groupId === gid);
+  const nameOf = (id) => { const a = assets.find((x) => x.id === id); return a ? a.name : id; };
+  const thumbOf = (id) => { const a = assets.find((x) => x.id === id); return a ? a.thumbnail : null; };
+  const groupOf = (gid) => groups.find((g) => g.id === gid) || null;
+  const toggle = (id) => layer && B.layers.togglePalette && B.layers.togglePalette(layer.id, id);
+  const toggleGroup = (gid) => layer && B.layers.togglePaletteGroup && B.layers.togglePaletteGroup(layer.id, gid);
+  const setW = (key, w) => layer && B.layers.setPaletteWeight && B.layers.setPaletteWeight(layer.id, key, w);
+  const openBrowser = () => window.dispatchEvent(new CustomEvent("aland:open-objects"));
+  const tile = (on) => ({
+    position: "relative", aspectRatio: "1 / 1", borderRadius: 5, cursor: "pointer",
+    border: `2px solid ${on ? "var(--accent, #6b8aff)" : "var(--border)"}`,
+    background: "#0e1014", overflow: "hidden", opacity: on ? 1 : 0.7,
+  });
+  const badge = (
+    <div style={{ position: "absolute", top: 2, right: 2, width: 14, height: 14, borderRadius: 7, background: "var(--accent,#6b8aff)", color: "#fff", fontSize: 10, lineHeight: "14px", textAlign: "center" }}>✓</div>
+  );
+  return (
+    <div className="field">
+      <div className="lbl">
+        <span>Scatter Palette</span>
+        <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{palette.length} / {assets.length + groups.length}</span>
+      </div>
+      {!isObjLayer && (
+        <div style={{ fontSize: 11, color: "var(--text-faint)", marginBottom: 6 }}>Select an Objects layer to build its palette.</div>
+      )}
+      {groups.length > 0 && (
+        <>
+          <div style={{ fontSize: 10, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".06em", margin: "2px 0 4px" }}>Groups</div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6, marginBottom: 8 }}>
+            {groups.map((g) => (
+              <div key={g.id} style={tile(inPalGroup(g.id))} title={`${g.name} (${(g.assetIds || []).length})${inPalGroup(g.id) ? " — in palette" : ""}`} onClick={() => toggleGroup(g.id)}>
+                <GroupThumb group={g} assets={assets} />
+                <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, fontSize: 9, padding: "1px 3px", background: "rgba(0,0,0,.55)", color: "#fff", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{g.name}</div>
+                {inPalGroup(g.id) && badge}
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+      {assets.length > 0 && groups.length > 0 && (
+        <div style={{ fontSize: 10, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".06em", margin: "2px 0 4px" }}>Objects</div>
+      )}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6 }}>
+        {assets.map((a) => (
+          <div key={a.id} style={tile(inPal(a.id))} title={`${a.name}${inPal(a.id) ? " — in palette" : ""}`} onClick={() => toggle(a.id)}>
+            {a.thumbnail
+              ? <img src={a.thumbnail} alt={a.name} style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }} />
+              : <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-faint)", fontSize: 9 }}>{a._failed ? "✕" : "…"}</div>}
+            {inPal(a.id) && badge}
+          </div>
+        ))}
+      </div>
+      {palette.length > 0 && (
+        <div style={{ marginTop: 8 }}>
+          {palette.map((e) => {
+            const key = e.assetId || e.groupId;
+            const g = e.groupId ? groupOf(e.groupId) : null;
+            return (
+              <div key={key} style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4 }}>
+                <div style={{ width: 22, height: 22, borderRadius: 4, background: "#0e1014", overflow: "hidden", flex: "0 0 auto" }}>
+                  {e.groupId
+                    ? (g && <GroupThumb group={g} assets={assets} />)
+                    : (thumbOf(e.assetId) && <img src={thumbOf(e.assetId)} alt="" style={{ width: "100%", height: "100%", objectFit: "contain" }} />)}
+                </div>
+                <span style={{ flex: 1, fontSize: 11, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                  {e.groupId ? (g ? `${g.name} ⚘` : "(missing group)") : nameOf(e.assetId)}
+                </span>
+                <Slider label="" value={Math.round((e.weight ?? 1) * 100)} min={0} max={300} unit="%" onChange={(x) => setW(key, x / 100)} />
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <button type="button" className="btn sm" onClick={openBrowser}
+              style={{ marginTop: 8, width: "100%", display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
+        <I.Objects /> Object Library
+      </button>
+      {assets.length === 0 && (
+        <div style={{ marginTop: 8, padding: "12px 10px", fontSize: 11, lineHeight: 1.5, color: "var(--text-faint)", textAlign: "center", border: "1px dashed var(--border)", borderRadius: 6 }}>No objects yet — open the Object Library to import.</div>
       )}
     </div>
   );
@@ -427,11 +548,27 @@ function ToolOptions({ toolId, state, setState }) {
       case "stamp":     return <Select key={f} label="Stamp"      value={v.stamp     ?? "Cliff face 02"} />;
       case "rotation":  return <Slider key={f} label="Rotation"   value={v.rotation  ?? 0}   min={0} max={360} onChange={(x) => set("rotation", x)} unit="°" />;
       case "objScale":  return <Slider key={f} label="Scale"      value={v.objScale  ?? 100} min={10} max={400} onChange={(x) => set("objScale", x)} unit="%" />;
-      case "refShape":  return <Seg key={f} label="Reference" options={["Box", "Human", "Tree"]} value={v.refShape ?? "Human"} onChange={(x) => set("refShape", x)} />;
+      case "tilt":      return <Slider key={f} label="Tilt Jitter" value={v.tilt     ?? 0}   min={0} max={45} onChange={(x) => set("tilt", x)} unit="°" />;
+      case "refShape":  return <Seg key={f} label="Reference" options={["Box", "Human", "Tree"]} value={v.refShape ?? "Human"}
+                          onChange={(x) => {
+                            // Picking a reference shape seeds real-world dimensions (cm) for it; the
+                            // sliders below stay adjustable. A tree should read as a tree, not 1.8 m.
+                            const D = { Box: { height: 100, width: 100, depth: 100 },
+                                        Human: { height: 180, width: 50, depth: 30 },
+                                        Tree: { height: 800, width: 500, depth: 500 } }[x] || {};
+                            set("refShape", x); set("height", D.height); set("width", D.width); set("depth", D.depth);
+                          }} />;
       case "height":    return <Slider key={f} label="Height"     value={v.height    ?? 180} min={10} max={5000} onChange={(x) => set("height", x)} unit="cm" />;
       case "width":     return <Slider key={f} label="Width"      value={v.width     ?? 50}  min={10} max={5000} onChange={(x) => set("width", x)} unit="cm" />;
       case "depth":     return <Slider key={f} label="Depth"      value={v.depth     ?? 25}  min={10} max={5000} onChange={(x) => set("depth", x)} unit="cm" />;
       case "showLabel": return <Seg key={f} label="Label" options={["Off", "Inline", "Floating"]} value={v.showLabel ?? "Floating"} onChange={(x) => set("showLabel", x)} />;
+      case "clearRefs": return (
+        <button key={f} type="button" className="btn sm" style={{ marginTop: 6, width: "100%", justifyContent: "center" }}
+                title="Remove all reference markers from the scene"
+                onClick={() => { const B = window.ALandEditor; if (B && B._clearScaleRef) B._clearScaleRef(); }}>
+          Clear markers
+        </button>
+      );
       case "color":     return null;
       case "blend":     return null;
       case "tolerance": return <Slider key={f} label="Tolerance"  value={v.tolerance ?? 30}  onChange={(x) => set("tolerance", x)} unit="%" />;
@@ -441,11 +578,13 @@ function ToolOptions({ toolId, state, setState }) {
       case "radius":    return <Slider key={f} label="Radius"     value={v.radius    ?? 3}   min={1} max={16} onChange={(x) => set("radius", x)} unit="px" />;
       case "invert":    return <Seg key={f} label="Mode" options={["Mask", "Invert"]} value={v.invert ?? "Mask"} onChange={(x) => set("invert", x)} />;
       case "asset":     return <ObjectPicker key={f} v={v} set={set} />;
+      case "palette":   return <ScatterPalette key={f} />;
       case "density":   return <Slider key={f} label="Density"    value={v.density   ?? 45}  onChange={(x) => set("density", x)} unit="%" />;
       case "scaleVar":  return <Slider key={f} label="Scale Var." value={v.scaleVar  ?? 30}  onChange={(x) => set("scaleVar", x)} unit="%" />;
       case "rotVar":    return <Slider key={f} label="Rotation Var." value={v.rotVar ?? 90}  min={0} max={360} onChange={(x) => set("rotVar", x)} unit="°" />;
       case "jitter":    return <Slider key={f} label="Jitter"     value={v.jitter    ?? 20}  onChange={(x) => set("jitter", x)} unit="%" />;
-      case "spacing":   return <Slider key={f} label="Spacing"    value={v.spacing   ?? 80}  min={1} max={500} onChange={(x) => set("spacing", x)} unit="px" />;
+      case "spacing":   return <Slider key={f} label="Spacing"    value={v.spacing   ?? 8}   min={1} max={200} onChange={(x) => set("spacing", x)} unit="m" />;
+      case "groupScale":return <Slider key={f} label="Group Scale" value={v.groupScale ?? 100} min={10} max={400} onChange={(x) => set("groupScale", x)} unit="%" />;
       case "alignNorm": return <Seg key={f} label="Align" options={["World", "Normal"]} value={v.alignNorm ?? "Normal"} onChange={(x) => set("alignNorm", x)} />;
       case "alignPath": return <Seg key={f} label="Align" options={["Path", "World"]} value={v.alignPath ?? "Path"} onChange={(x) => set("alignPath", x)} />;
       case "scale":     return <Slider key={f} label="Scale"      value={v.scale     ?? 100} min={10} max={400} onChange={(x) => set("scale", x)} unit="%" />;
@@ -485,11 +624,19 @@ function LeftRail({ state, setState }) {
   return (
     <div className="leftrail">
       <div className="mode-tabs">
-        {MODES.map(m => (
-          <div key={m.id} className={`mode-tab ${state.mode === m.id ? "active" : ""}`}>
-            {m.label}
-          </div>
-        ))}
+        {MODES.map(m => {
+          const on = state.mode === m.id;
+          // Mode follows the active layer's chunk — you don't pick a mode directly, you select/add
+          // a layer of that type. So the inactive tabs are shown disabled with a hint, rather than
+          // looking clickable.
+          const noun = { geom: "Terrain", paint: "Texture", objects: "Objects" }[m.id] || m.label;
+          return (
+            <div key={m.id} className={`mode-tab ${on ? "active" : "disabled"}`}
+                 title={on ? m.label : `Select or add a ${noun} layer to work in ${m.label}`}>
+              {m.label}
+            </div>
+          );
+        })}
       </div>
 
       {mode.sections.map(sec => {

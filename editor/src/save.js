@@ -67,7 +67,79 @@ window.ALandEditor = window.ALandEditor || {};
   window.ALandEditor.save = function(director){
     var B = window.ALandEditor;
     if(!B.layers || !B.layers.serialize) return Promise.resolve(0);
-    return postTile(LAYERS_PATH, jsonToBase64(B.layers.serialize())).then(function(){ return 1; });
+    return postTile(LAYERS_PATH, jsonToBase64(B.layers.serialize()))
+      .then(function(){ return B.saveObjects ? B.saveObjects() : 0; })
+      .then(function(){ return 1; });
+  };
+
+  //--- object asset persistence ----------------------------------------------
+  //Placed-object instances ride the layer op log (in layers.json) by assetId; for those ids
+  //to resolve on reload, the source models must live on disk too. Save copies each file-backed
+  //import into examples/test-world/objects/<id>.<ext> (once per session) and writes an
+  //objects.json manifest the editor reloads on boot. Split children (no source File) aren't
+  //persisted in this pass — they don't survive reload.
+  var OBJECTS_DIR = 'examples/test-world/objects';
+  var OBJECTS_MANIFEST = 'examples/test-world/objects.json';
+
+  window.ALandEditor.saveObjects = function(){
+    var B = window.ALandEditor;
+    if(!B.objects || !B.objects.getAssets) return Promise.resolve(0);
+    var assets = B.objects.getAssets(), manifest = [], chain = Promise.resolve();
+    assets.forEach(function(a){
+      //Filename on disk: fresh import → <id>.<ext> from its File; reloaded asset → its kept name.
+      var fileName = a._persistFile || (a.file ? (a.id + (/\.gltf$/i.test(a.file.name) ? '.gltf' : '.glb')) : null);
+      if(!fileName) return;   //split child / non-file-backed → skip (documented limitation)
+      manifest.push({ id: a.id, name: a.name, file: fileName, config: a.config || {},
+                      folder: a.folder || null, size: a.size || null, format: a.format || null });
+      a._persistFile = fileName;
+      if(a._persisted || !a.file) return;   //already on disk this session (or reloaded asset)
+      chain = chain.then(function(){
+        return blobToBase64(a.file)
+          .then(function(b64){ return postTile(OBJECTS_DIR + '/' + fileName, b64); })
+          .then(function(){ a._persisted = true; });
+      });
+    });
+    //Reusable asset GROUPS persist alongside the assets (lightweight — just id/name/assetIds).
+    var groups = (B.objectGroups && B.objectGroups.getGroups) ? B.objectGroups.getGroups() : [];
+    return chain
+      .then(function(){ return postTile(OBJECTS_MANIFEST, jsonToBase64({ version: '1', assets: manifest, groups: groups })); })
+      .then(function(){ return manifest.length; });
+  };
+
+  //Reload persisted object assets into the live ObjectLibrary (keeping their ids) so placed
+  //instances render after a reopen. Returns Promise<count>. Best-effort: a missing manifest or
+  //file just leaves those instances unresolved (they re-appear once the asset is re-imported).
+  window.ALandEditor.loadObjects = function(){
+    var B = window.ALandEditor;
+    var lib = (B.objects && B.objects._get) ? B.objects._get() : null;
+    if(!lib || !lib.importBuffer) return Promise.resolve(0);
+    return fetch('/' + OBJECTS_MANIFEST)
+      .then(function(r){ return r.ok ? r.json() : null; })
+      .then(function(doc){
+        if(!doc) return 0;
+        //Restore reusable asset groups (their member ids resolve against the assets we reload below).
+        if(doc.groups && B.objectGroups){
+          B.objectGroups.list = doc.groups.map(function(g){ return { id: g.id, name: g.name, assetIds: (g.assetIds || []).slice() }; });
+          var mx = 0; B.objectGroups.list.forEach(function(g){ var m = /(\d+)$/.exec(g.id || ''); if(m) mx = Math.max(mx, +m[1]); });
+          B.objectGroups._seq = mx + 1;
+          B.objectGroups._emit();
+        }
+        if(!doc.assets || !doc.assets.length) return 0;
+        var existing = {}; lib.getAssets().forEach(function(a){ existing[a.id] = 1; });
+        var chain = Promise.resolve(), n = 0;
+        doc.assets.forEach(function(entry){
+          if(existing[entry.id]) return;   //already imported this session
+          chain = chain.then(function(){
+            return fetch('/' + OBJECTS_DIR + '/' + entry.file)
+              .then(function(r){ return r.ok ? r.arrayBuffer() : null; })
+              .then(function(buf){
+                if(!buf) return;
+                return new Promise(function(resolve){ lib.importBuffer(buf, entry, function(ok){ if(ok) n++; resolve(); }); });
+              })['catch'](function(){ /* skip a bad asset */ });
+          });
+        });
+        return chain.then(function(){ return n; });
+      })['catch'](function(){ return 0; });
   };
 
   //--- BAKE = flatten the composite to tiles (for the runtime) ----------------

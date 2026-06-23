@@ -67,6 +67,8 @@
       if(fids && fids.length) _scheduleTextureTiles(fids); else _scheduleTextureRecompute();
     }
     else {
+      //A terrain height edit moves the ground under any placed objects → re-drop them.
+      if(B.layers._stack.chunkOf(layer) === 'terrain') _scheduleObjectRedrop();
       if(B._needsFold && B._needsFold()) B._scheduleRecompute();
       //Terrain height just changed → re-fold textures so height/slope masks track it, but
       //ONLY over the sculpt stroke's footprint (height — and therefore the masks — changed
@@ -354,10 +356,199 @@
     if(B.onChange) B.onChange();
   };
 
+  //--- compositor: objects (placed instances) --------------------------------
+  //An objects layer's render is the replay of its place/erase ops into a concrete instance
+  //list (ObjectCompositor.fold), drawn as InstancedMeshes by the ObjectInstancer. Unlike the
+  //terrain/texture fields there's no incremental fast path: any objects change recomputes.
+  //Instances drop onto the LIVE surface, so a terrain sculpt schedules a (cheap) re-drop.
+  function _objectReplayCtx(){
+    return { resolveAsset: function(id){ return (B.objects && B.objects.getAsset) ? B.objects.getAsset(id) : null; } };
+  }
+  //Visible objects layers (ancestor groups visible too) with their folded instance lists.
+  function _buildObjectPlan(){
+    var stack = B.layers._stack, layers = stack.layers, plan = [];
+    for(var i = 0; i < layers.length; i++){
+      var l = layers[i];
+      if(l.kind !== 'objects' || !l.visible || !_ancestorsVisible(stack, l)) continue;
+      plan.push({ layerId: l.id, instances: ALand.runtime.layers.ObjectCompositor.fold(l) });
+    }
+    return plan;
+  }
+  var _objPending = false;
+  function _runObjectRecompute(){
+    _objPending = false;
+    if(!B.director || !B.director._ready) return;
+    ALand.runtime.layers.ObjectCompositor.recompute(B.director, _buildObjectPlan(), _objectReplayCtx());
+    if(B.onChange) B.onChange();
+  }
+  function _scheduleObjectRecompute(){
+    if(_objPending) return; _objPending = true;
+    (window.requestAnimationFrame || window.setTimeout)(_runObjectRecompute, 0);
+  }
+  B._scheduleObjectRecompute = _scheduleObjectRecompute;
+
+  //Coalesced re-drop: rewrite existing instance matrices for the new surface (no rebuild).
+  var _objRedropPending = false;
+  function _scheduleObjectRedrop(){
+    if(_objRedropPending) return; _objRedropPending = true;
+    (window.requestAnimationFrame || window.setTimeout)(function(){
+      _objRedropPending = false;
+      ALand.runtime.layers.ObjectCompositor.redrop(B.director);
+    }, 0);
+  }
+  B._scheduleObjectRedrop = _scheduleObjectRedrop;
+
+  //The objects layer a placement should file under: the active layer if it's an objects
+  //layer, else the first objects layer in the stack (so the Objects→Scatter layer is the
+  //default target even when some other chunk is active).
+  function _targetObjectLayerId(){
+    var id = _targetLayerId();
+    var l = id ? B.layers._stack.find(id) : null;
+    if(l && l.kind === 'objects') return id;
+    var ls = B.layers._stack.layers;
+    for(var i = 0; i < ls.length; i++) if(ls[i].kind === 'objects') return ls[i].id;
+    return null;
+  }
+
+  //File a single placement: append a 'place' op + recompute. bridge.js builds the instance
+  //(asset/scale/rotation from the tool); we own the op log + render seam.
+  B._placeObject = function(instance){ return instance ? B._placeObjects([instance], 'place') : false; };
+
+  //Batch place: file ONE place op carrying many instances (Line/Path lay a whole run at once).
+  //toolId tags the op for the history label. Returns true if anything was filed.
+  B._placeObjects = function(instances, toolId){
+    var layerId = _targetObjectLayerId();
+    if(layerId == null || !instances || !instances.length) return false;
+    var op = L.Operation({ layerId: layerId, kind: 'place', toolId: toolId || 'place', payload: { instances: instances } });
+    B.layers.recordStroke(layerId, op);
+    L.ObjectCompositor.fold(B.layers._stack.find(layerId));   //refresh the cached instance list now
+    if(B.layers._bump) B.layers._bump();                       //re-render the layers panel with the new count
+    _scheduleObjectRecompute();
+    if(B.onChange) B.onChange();
+    return true;
+  };
+
+  //The active objects layer's scatter palette ([{assetId, weight, scaleMin, scaleMax}], maybe
+  //empty). bridge.js scatter/place read this to draw weighted assets, falling back to the
+  //single picked asset when empty.
+  B._activeObjectPalette = function(){
+    var id = _targetObjectLayerId(), l = id ? B.layers._stack.find(id) : null;
+    return (l && l.objects && l.objects.palette) || [];
+  };
+
+  //--- editable vector paths -------------------------------------------------
+  //File a `path` op carrying the editable vector def + its baked instances (see bridge _commitPath/
+  //_buildPathInstances). Folds like a place op but is replaceable by pathId (editing files a new one).
+  B._placePath = function(def, toolId){
+    var layerId = _targetObjectLayerId();
+    if(layerId == null || !def || !def.pathId) return false;
+    var op = L.Operation({ layerId: layerId, kind: 'path', toolId: toolId || 'path', payload: def });
+    B.layers.recordStroke(layerId, op);
+    L.ObjectCompositor.fold(B.layers._stack.find(layerId));
+    if(B.layers._bump) B.layers._bump();
+    _scheduleObjectRecompute();
+    if(B.onChange) B.onChange();
+    return true;
+  };
+
+  //The active objects layer's stored vector paths ({pathId: {points,curve,seed,params,palette}}),
+  //for the bridge overlay and (later) the Selection editor.
+  B._objectPaths = function(){
+    var id = _targetObjectLayerId(), l = id ? B.layers._stack.find(id) : null;
+    return (l && l.objects && l.objects.paths) || {};
+  };
+
+  //Re-edit a stored path's control points → re-bake deterministically (stored seed/params/palette)
+  //and file a new `path` op (same pathId, supersedes). The seam the Selection toolset's drag-handles
+  //call; console-callable now: ALandEditor._editPath(pathId, [{x,z},...]). Returns true if re-filed.
+  B._editPath = function(pathId, newPoints){
+    var paths = B._objectPaths(), def = paths[pathId];
+    if(!def || !newPoints || newPoints.length < 2) return false;
+    var next = { pathId: pathId, curve: def.curve, seed: def.seed, params: def.params, palette: def.palette,
+                 points: newPoints.map(function(p){ return { x: p.x, y: p.y || 0, z: p.z }; }) };
+    if(!B._rebakePath) return false;                       //bridge supplies the deterministic baker
+    next.instances = B._rebakePath(next);
+    return B._placePath(next, 'path-edit');
+  };
+
+  //Re-sync placed instances (e.g. after an asset's import scale changed in the inspector) so the
+  //new base scale takes effect immediately. Cheap — modest instance counts.
+  B._refreshObjects = function(){ _scheduleObjectRecompute(); };
+
+  //The active objects layer's procedural mask spec (or null when inactive). bridge.js scatter/
+  //line/path gate each candidate point by it, so placement respects height/slope/aspect/curvature.
+  B._activeObjectMask = function(){
+    var id = _targetObjectLayerId(), l = id ? B.layers._stack.find(id) : null;
+    var m = l && l.objects && l.objects.mask;
+    return (m && L.maskActive && L.maskActive(m)) ? m : null;
+  };
+
+  //Ghost-preview a list of (uncommitted) instances on the live surface, and clear it.
+  B._previewObjects = function(instances){
+    if(!B.director || !B.director._objectInstancer) return;
+    B.director._objectInstancer.setPreviewInstances(instances || [], _objectReplayCtx().resolveAsset);
+  };
+  B._clearObjectPreview = function(){ if(B.director && B.director._objectInstancer) B.director._objectInstancer.clearPreview(); };
+
+  //Binary test: is (ix,iz) inside the brush footprint at a dab? Honors the brush SHAPE — an
+  //imported tip (alpha > threshold) or the procedural round↔square metric (shapeNd < 1). No soft
+  //falloff: erase is all-or-nothing. shape = { squareness, tip } | null (null → plain round).
+  function _instInBrush(ix, iz, dab, radius, shape){
+    var dx = ix - dab.worldX, dz = iz - dab.worldZ;
+    if(shape && shape.tip) return shape.tip.weight(dx, dz, radius) > 0.15;
+    var sq = shape ? (shape.squareness || 0) : 0;
+    return ALand.runtime.tools.shapeNd(dx / radius, dz / radius, sq) < 1;
+  }
+  //Instance ids in the target objects layer under the (shaped) brush at any dab. Path-owned
+  //instances (carry a .pathId) are a re-editable unit — the Erase brush leaves them intact.
+  function _objectIdsInRegion(layer, dabs, radius, shape){
+    var insts = L.ObjectCompositor.fold(layer), ids = [];
+    for(var i = 0; i < insts.length; i++){
+      if(insts[i].pathId) continue;   //part of a vector path → reshape/remove the path, not erase
+      var ix = insts[i].x, iz = insts[i].z;
+      for(var j = 0; j < dabs.length; j++){
+        if(_instInBrush(ix, iz, dabs[j], radius, shape)){ ids.push(insts[i].id); break; }
+      }
+    }
+    return ids;
+  }
+
+  //Live Erase preview: hide (don't delete) the brushed instances as the drag moves, so they
+  //vanish under the cursor. Transient — the commit (B._eraseObjects) or any sync clears it.
+  B._previewEraseHide = function(dabs, radius, shape){
+    var layerId = _targetObjectLayerId();
+    if(layerId == null || !B.director || !B.director._objectInstancer || !dabs || !dabs.length) return;
+    var ids = _objectIdsInRegion(B.layers._stack.find(layerId), dabs, radius, shape), map = {};
+    for(var i = 0; i < ids.length; i++) map[ids[i]] = 1;
+    B.director._objectInstancer.setHiddenIds(map);
+  };
+
+  //Erase: from the target objects layer's instances, remove those under the (shaped) brush at
+  //any dab. Files ONE 'erase' op (removedIds) — undoable like any other op. Returns count.
+  B._eraseObjects = function(dabs, radius, shape){
+    var layerId = _targetObjectLayerId();
+    if(layerId == null || !dabs || !dabs.length) return 0;
+    var layer = B.layers._stack.find(layerId);
+    var removed = _objectIdsInRegion(layer, dabs, radius, shape);
+    if(!removed.length){
+      //Nothing hit — drop any live preview hide so the view is authoritative again.
+      if(B.director && B.director._objectInstancer) B.director._objectInstancer.setHiddenIds(null);
+      return 0;
+    }
+    var op = L.Operation({ layerId: layerId, kind: 'erase', toolId: 'erase', payload: { removedIds: removed } });
+    B.layers.recordStroke(layerId, op);
+    L.ObjectCompositor.fold(layer);
+    if(B.layers._bump) B.layers._bump();
+    _scheduleObjectRecompute();
+    if(B.onChange) B.onChange();
+    return removed.length;
+  };
+
   //Recompute the chunk a change belongs to. Structural changes (move/delete with no
   //layer) touch both; texture recompute is idempotent so running it spuriously is safe.
   function _recomputeFor(layer, op){
     var chunk = layer ? B.layers._stack.chunkOf(layer) : null;
+    if(chunk === 'objects'){ _scheduleObjectRecompute(); return; }
     if(chunk === 'texture'){
       //Undo/redo/delete of one stroke → author just that op's footprint (the Ctrl-Z lag on
       //large brushes). Structural changes (no op: visibility/opacity/mask/reorder) re-fold all.
@@ -374,10 +565,10 @@
         if(tids && tids.length) _scheduleTextureTiles(tids); else _scheduleTextureRecompute();
       }
     }
-    else { _scheduleRecompute(); _scheduleTextureRecompute(); }
+    else { _scheduleRecompute(); _scheduleTextureRecompute(); _scheduleObjectRecompute(); }
   }
   B.layers.onRecompose = function(layer, op){ _recomputeFor(layer || null, op || null); };
-  B.layers.onDeleteOp  = function(){ _scheduleRecompute(); _scheduleTextureRecompute(); };
+  B.layers.onDeleteOp  = function(){ _scheduleRecompute(); _scheduleTextureRecompute(); _scheduleObjectRecompute(); };
 
   //--- base capture + load-then-replay once the director is ready ------------
   //Project save stores the layers + op logs (NOT baked tiles); the height tiles on
@@ -404,6 +595,7 @@
       d.heightStreamer.onTileLoaded = function(tile, id){
         if(_prevHeightLoaded) _prevHeightLoaded(tile, id);
         if(_textureDependsOnHeight()) _scheduleTextureTiles([id]);
+        _scheduleObjectRedrop();   //new ground under placed objects → re-drop onto it
       };
     }
     //PBR maps load asynchronously; the first recompute can run before they're ready and
@@ -414,6 +606,10 @@
       .then(function(r){ return r.ok ? r.json() : null; })
       .then(function(doc){ if(doc) B.layers.load(doc); })
       ['catch'](function(){ /* no saved project yet — keep the default stack */ })
-      .then(function(){ _scheduleRecompute(); _scheduleTextureRecompute(); });
+      .then(function(){
+        //Re-import any persisted object assets (so placed instances resolve), then fold.
+        var done = function(){ _scheduleRecompute(); _scheduleTextureRecompute(); _scheduleObjectRecompute(); };
+        if(B.loadObjects) B.loadObjects().then(done, done); else done();
+      });
   };
 })();

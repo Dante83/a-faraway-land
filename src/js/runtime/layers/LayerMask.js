@@ -136,6 +136,44 @@ ALand.runtime.layers = ALand.runtime.layers || {};
         }
       }
       return out;
+    },
+
+    //Per-POINT weight (0..1) at a single world (x,z) — the scatter/line/path analogue of
+    //`compute` (which works over a texel grid). `getHeight(x,z)` returns WORLD height; opts:
+    //  vr0/vRange  map world height → the normalized 0..1 the height mask expects,
+    //  epsilon     world distance for the finite-difference gradient/Laplacian (default 2 m).
+    //Mirrors the grid math exactly so a slider tuned on terrain reads the same here. Returns 1
+    //(fully open) when the mask is inactive — callers gate placement by `random() < weight`.
+    weightAtPoint: function(spec, getHeight, x, z, opts){
+      if(!L.maskActive(spec)) return 1;
+      opts = opts || {};
+      var vr0 = opts.vr0 || 0, vRange = opts.vRange || 1, e = opts.epsilon || 2.0;
+      var inv = spec.invert, mn = spec.min, mx = spec.max, f = spec.feather, DEG = 180 / Math.PI, m;
+
+      if(spec.type === 'height'){
+        m = _band((getHeight(x, z) - vr0) / vRange, mn, mx, f);
+        return inv ? 1 - m : m;
+      }
+      //slope/aspect/curvature read the local gradient (and Laplacian) of the surface.
+      var hC = getHeight(x, z);
+      var hL = getHeight(x - e, z), hR = getHeight(x + e, z);
+      var hD = getHeight(x, z - e), hU = getHeight(x, z + e);
+      var dzdx = (hR - hL) / (2 * e), dzdy = (hU - hD) / (2 * e);
+      var slopeDeg = Math.atan(Math.sqrt(dzdx * dzdx + dzdy * dzdy)) * DEG;
+
+      if(spec.type === 'slope'){
+        m = _band(slopeDeg, mn, mx, f); return inv ? 1 - m : m;
+      }
+      if(spec.type === 'aspect'){
+        var az = (Math.atan2(-dzdx, -dzdy) * DEG + 360) % 360;
+        var dw = 1 - _ramp(_angDist(az, mn), mx, mx + f);
+        if(inv) dw = 1 - dw;
+        return dw * _ramp(slopeDeg, 0, 3);   //flat ground has no real aspect → fade out
+      }
+      //curvature: Laplacian (concave/convex), normalised to −1..1 with the same gain as the grid.
+      var lap = (hL + hR + hD + hU - 4 * hC) / (e * e);
+      var c = lap * CURV_GAIN; c = c < -1 ? -1 : (c > 1 ? 1 : c);
+      m = _band(c, mn, mx, f); return inv ? 1 - m : m;
     }
   };
 })();

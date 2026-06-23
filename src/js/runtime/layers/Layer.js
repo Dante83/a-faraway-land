@@ -95,7 +95,15 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       layer.isBase = !!spec.isBase;
       layer.texture = L.normalizeTexture(spec.texture);
     } else if(kind === 'objects'){
-      layer.objects = spec.objects || { scatter: null, instances: [] };
+      //instances = committed placements (folded from the op log). palette = the layer's scatter
+      //set: assets this layer scatters/places, each with a weight + per-instance scale range
+      //(empty → tools fall back to the single active asset). Persisted whole via serializeLayer.
+      var o = spec.objects || {};
+      //mask = procedural gate (none|height|slope|aspect|curvature) limiting WHERE Scatter/Line/
+      //Path may drop instances (evaluated per-point at placement; baked into the committed ops).
+      //paths = re-editable vector runs (Line/Path), keyed by pathId; derived by ObjectCompositor.fold
+      //from the layer's `path` ops (the ops are the truth — this is just the live cache).
+      layer.objects = { scatter: o.scatter || null, instances: o.instances || [], palette: o.palette || [], mask: L.normalizeMask(o.mask), paths: o.paths || {} };
     }
     return layer;
   };

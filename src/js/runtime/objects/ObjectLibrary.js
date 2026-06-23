@@ -276,6 +276,14 @@ ALand.runtime.ObjectLibrary.prototype.splitAsset = function(id, spec){
     var box = new THREE.Box3().setFromObject(grp);
     var size = new THREE.Vector3(); box.getSize(size);
 
+    //Recenter the child on its own origin: XZ to the part's center and its base to y=0, so a
+    //split part places under the cursor (not at its old position in the combined file) and
+    //rests on the ground. The members are direct children of grp with their world translation
+    //baked into .position, so shifting each position recenters the whole part.
+    var center = new THREE.Vector3(); box.getCenter(center);
+    grp.children.forEach(function(ch){ ch.position.x -= center.x; ch.position.z -= center.z; ch.position.y -= box.min.y; });
+    box = new THREE.Box3().setFromObject(grp);   //refresh so the thumbnail frames the recentered part
+
     var tris = 0, verts = 0, mats = {};
     grp.traverse(function(o){
       if(o.isMesh && o.geometry){
@@ -296,7 +304,10 @@ ALand.runtime.ObjectLibrary.prototype.splitAsset = function(id, spec){
       format: asset.format,
       animations: [], _clips: null, skinned: false, bones: 0,
       folder: asset.folder || null,
-      config: { collider: asset.config.collider, pivot: asset.config.pivot, upAxis: asset.config.upAxis, useLOD: asset.config.useLOD, wind: asset.config.wind },
+      //Inherit the parent's import config INCLUDING scale — a split child's geometry is in the
+      //parent's unit space, so the parent's scale gives it the same world size it had in the whole.
+      config: { collider: asset.config.collider, pivot: asset.config.pivot, upAxis: asset.config.upAxis, useLOD: asset.config.useLOD, wind: asset.config.wind,
+                scale: asset.config.scale, refType: asset.config.refType, refSize: asset.config.refSize },
       lods: [{ name: 'LOD0', source: 'mesh', tris: Math.round(tris), screen: 100 }],
       thumbnail: null, _failed: false
     };
@@ -404,6 +415,59 @@ ALand.runtime.ObjectLibrary.prototype.importFiles = function(fileList){
     reader.readAsArrayBuffer(file);
   });
   return queued;
+};
+
+//Re-import a previously-saved asset from raw glTF/GLB bytes, KEEPING its original id +
+//import config (so placed instances that reference the id still resolve on project reload).
+//Mirrors importFiles' parse path but takes an ArrayBuffer + a manifest entry instead of a
+//File. Marks the asset persisted (it already lives on disk) so a re-save doesn't rewrite it.
+//cb(true|false) when the parse completes.
+ALand.runtime.ObjectLibrary.prototype.importBuffer = function(buffer, meta, cb){
+  var self = this; meta = meta || {};
+  if(!buffer || !window.THREE || !THREE.GLTFLoader){ if(cb) cb(false); return; }
+  if(meta.id){ var n = parseInt(String(meta.id).replace(/^obj-/, ''), 10); if(n > self._seq) self._seq = n; }
+  var asset = {
+    id: meta.id || ('obj-' + (++self._seq)),
+    name: meta.name || 'object',
+    kind: 'Imported', url: null, file: null,
+    size: meta.size || null, thumbnail: null,
+    tris: null, verts: null, materials: null,
+    format: meta.format || 'GLB',
+    animations: [], _clips: null, skinned: false, bones: 0,
+    folder: meta.folder || null,
+    config: meta.config || { collider: 'box', pivot: 'center', upAxis: 'y', useLOD: true, wind: false },
+    _failed: false, _persisted: true, _persistFile: meta.file || null
+  };
+  self.assets.push(asset);
+  try {
+    new THREE.GLTFLoader().parse(buffer, '', function(gltf){
+      asset.scene = gltf.scene || (gltf.scenes && gltf.scenes[0]) || null;
+      if(asset.scene){
+        var box = new THREE.Box3().setFromObject(asset.scene);
+        var size = new THREE.Vector3(); box.getSize(size);
+        asset.size = { x: size.x, y: size.y, z: size.z };
+        var tris = 0, verts = 0, mats = {}, bones = 0, skinned = false;
+        asset.scene.traverse(function(o){
+          if(o.isMesh && o.geometry){ var g = o.geometry, pos = g.attributes && g.attributes.position;
+            if(pos){ verts += pos.count; tris += g.index ? (g.index.count / 3) : (pos.count / 3); }
+            var m = o.material; if(m){ (Array.isArray(m) ? m : [m]).forEach(function(mm){ if(mm) mats[mm.uuid] = 1; }); } }
+          if(o.isSkinnedMesh){ skinned = true; if(o.skeleton && o.skeleton.bones) bones = Math.max(bones, o.skeleton.bones.length); }
+        });
+        asset.tris = Math.round(tris); asset.verts = verts; asset.materials = Object.keys(mats).length;
+        asset.skinned = skinned; asset.bones = bones;
+        asset._clips = (gltf.animations && gltf.animations.length) ? gltf.animations : null;
+        asset.animations = (gltf.animations || []).map(function(c){ return { name: c.name || 'clip', duration: c.duration || 0 }; });
+        asset.lods = [{ name: 'LOD0', source: 'mesh', tris: asset.tris, screen: 100 }];
+        try { asset.thumbnail = self._renderThumbnail(asset.scene, box); }
+        catch(err){ console.warn('[a-land] ObjectLibrary: reload thumbnail failed for ' + asset.name, err); }
+      }
+      self._changed();
+      if(cb) cb(!!asset.scene);
+    }, function(err){
+      asset._failed = true; console.warn('[a-land] ObjectLibrary: reload parse failed for ' + asset.name, err);
+      self._changed(); if(cb) cb(false);
+    });
+  } catch(err){ asset._failed = true; self._changed(); if(cb) cb(false); }
 };
 
 //Lazily build (once) a tiny offscreen renderer + scene used to snapshot thumbnails.

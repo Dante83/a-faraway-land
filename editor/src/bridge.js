@@ -182,7 +182,7 @@ window.ALandEditor = window.ALandEditor || {};
   //Scale-marker reference gizmos persist across mode/layer changes (they're a global size
   //reference) — only the explicit "Clear markers" button removes them. The in-progress Path and
   //hover preview ARE mode-transient, so those still clear here.
-  B.setMode = function(mode){ B.ui.mode = mode; if(B._cancelObjectPath) B._cancelObjectPath(); if(B._clearObjectPreview) B._clearObjectPreview(); _syncCameraControls(); };
+  B.setMode = function(mode){ B.ui.mode = mode; if(B._cancelObjectPath) B._cancelObjectPath(); if(B._clearObjectPreview) B._clearObjectPreview(); if(B._updateSelectionOverlay) B._updateSelectionOverlay(); if(B._updateObjSelOverlay) B._updateObjSelOverlay(); if(B._updateObjGizmo) B._updateObjGizmo(); _syncCameraControls(); };
   B.setTool = function(toolId){
     B.ui.toolId = toolId;
     //Switching tools clears the clone source (the next Clone session starts fresh), any
@@ -191,11 +191,15 @@ window.ALandEditor = window.ALandEditor || {};
     B._cloneSource = null; B._cloneSnapshot = null;
     if(B._cancelObjectPath) B._cancelObjectPath();
     if(B._clearObjectPreview) B._clearObjectPreview();
+    if(B._updateSelectionOverlay) B._updateSelectionOverlay();
+    if(B._updateObjSelOverlay) B._updateObjSelOverlay();
+    if(B._updateObjGizmo) B._updateObjGizmo();
     _syncCameraControls(); _updateCloneMarker();
   };
   B.setToolValues = function(toolValues){
     B.ui.toolValues = toolValues || {};
     _selectedTip();   //warm the tip decode so it's ready by the time a stroke lands
+    if(B._updateObjGizmo) B._updateObjGizmo();   //Move Axis change toggles the Free-mode Y arrow
   };
 
   //A tool is "paintable" iff a kernel registered under its id. Selection / object
@@ -959,6 +963,9 @@ window.ALandEditor = window.ALandEditor || {};
       invert: e.shiftKey,
       params: params
     };
+    //Active pixel-region selection (marquee/lasso) clips this stroke to its feathered
+    //weight. Null when nothing is selected → BrushEngine treats it as fully open.
+    if(ALand.runtime.tools.SelectionMask.isActive(B.selection)) opts.selection = B.selection;
     //Procedural hardness: the live Hardness slider (tv.hardness %, 0 soft → 1 hard)
     //when present, else the selected tip's preset. Ignored when an imported tip
     //overrides the falloff below.
@@ -1243,6 +1250,512 @@ window.ALandEditor = window.ALandEditor || {};
     B._pathOverlay.geometry = geo;
   }
 
+  //--- selection (geom/paint pixel-region) ------------------------------------
+  //Marquee/Lasso author a SELECTION: a stack of world-space shapes (SelectionMask)
+  //that gates where subsequent brushes may touch — and later drives the floating
+  //transform. Selection is editor-session state (not saved to layers.json); painting
+  //THROUGH it embeds the descriptor in the coverage op so the clip survives recompute.
+  var SELECTION_TOOLS = { marquee: 1, lasso: 1, move: 1, rotate: 1, scale: 1, duplicate: 1 };
+  function _isSelectionTool(){ return (B.ui.mode === 'geom' || B.ui.mode === 'paint') && !!SELECTION_TOOLS[B.ui.toolId]; }
+
+  //Active selection descriptor (consumed by SelectionMask.weightAt): { shapes:[...] } or null.
+  B.selection = B.selection || null;
+  B._selectionDesc = function(){ return B.selection; };
+  B._clearSelection = function(){ B.selection = null; _updateSelectionOverlay(); if(B.onChange) B.onChange(); };
+
+  //"New" replaces the stack; Add/Sub/Intersect push another shape combined with the prior result.
+  function _selModeOp(){
+    var m = (B.ui.toolValues && B.ui.toolValues.mode) || 'New';
+    if(m === 'Add') return 'add';
+    if(m === 'Sub') return 'sub';
+    if(m === 'Int' || m === 'Intersect') return 'int';
+    return 'new';
+  }
+  //Effective combine op for an Objects selection action: a held modifier wins (Shift=add,
+  //Ctrl=sub), else the Mode button (New→null replace / Add / Sub / Intersect). Mirrors the
+  //pixel-selection forceOp-over-mode rule so the Mode button actually drives object picking.
+  function _objCombineOp(forceOp){
+    if(forceOp) return forceOp;
+    var op = _selModeOp();
+    return op === 'new' ? null : op;
+  }
+  function _selFeather(){ var f = B.ui.toolValues && B.ui.toolValues.feather; return (typeof f === 'number') ? f : 12; }
+  //Snap rect corners to a world grid only when the user has explicitly chosen Grid
+  //(toolValues.snap is undefined until touched, so the default is free placement).
+  function _selSnap(v){ return (B.ui.toolValues && B.ui.toolValues.snap === 'Grid') ? Math.round(v / 4) * 4 : v; }
+
+  function _rectShape(a, b){
+    return { kind: 'rect', feather: _selFeather(),
+      minX: Math.min(a.x, b.x), minZ: Math.min(a.z, b.z),
+      maxX: Math.max(a.x, b.x), maxZ: Math.max(a.z, b.z) };
+  }
+  function _lassoShape(pts){
+    var flat = []; for(var i = 0; i < pts.length; i++){ flat.push(pts[i].x, pts[i].z); }
+    return { kind: 'lasso', feather: _selFeather(), pts: flat };
+  }
+
+  //Fold a freshly-drawn shape into B.selection per the active combine mode. A held
+  //modifier (forceOp: Shift→'add', Ctrl→'sub') overrides the mode Seg for that draw.
+  function _commitSelectionShape(shape, forceOp){
+    var op = forceOp || _selModeOp();
+    if(op === 'new' || !ALand.runtime.tools.SelectionMask.isActive(B.selection)){
+      shape.op = 'add';                       //first shape always replaces (acc starts 0)
+      B.selection = { shapes: [ shape ] };
+    } else {
+      shape.op = op;
+      B.selection.shapes.push(shape);
+      B.selection._bounds = null;             //invalidate cached AABB
+    }
+    _updateSelectionOverlay();
+    if(B.onChange) B.onChange();
+  }
+
+  //Selection outline — an amber line that hugs the terrain (each edge subdivided and
+  //sampled at the real height, like the cursor ring / path overlay). Drawn whenever a
+  //selection exists in geom/paint, plus the in-progress drag shape (liveShape).
+  function _ensureSelectionOverlay(){
+    if(B._selOverlay || !B.director || !B.director.parentObject3D || !window.THREE) return;
+    //Dashed "marching-ants"-style edge so the selection reads as a marquee, not a path.
+    //LineDashedMaterial needs per-vertex line distances (computeLineDistances) on each rebuild.
+    var mat = new THREE.LineDashedMaterial({ color: 0xffcc44, transparent: true, opacity: 0.95, depthTest: false, dashSize: 1.4, gapSize: 0.9 });
+    B._selOverlay = new THREE.LineSegments(new THREE.BufferGeometry(), mat);
+    B._selOverlay.renderOrder = 1001; B._selOverlay.frustumCulled = false; B._selOverlay.visible = false;
+    B.director.parentObject3D.add(B._selOverlay);
+  }
+  function _selShapeOutline(shape, seg){
+    var d = B.director, LIFT = 0.6;
+    function edge(ax, az, bx, bz){
+      var SUB = Math.max(2, Math.round(Math.sqrt((bx - ax) * (bx - ax) + (bz - az) * (bz - az)) / 4));
+      var px, py, pz, first = true;
+      for(var i = 0; i <= SUB; i++){ var t = i / SUB, x = ax + (bx - ax) * t, z = az + (bz - az) * t, y = d.getHeightAt(x, z) + LIFT;
+        if(!first) seg.push(px, py, pz, x, y, z); px = x; py = y; pz = z; first = false; }
+    }
+    if(shape.kind === 'rect'){
+      edge(shape.minX, shape.minZ, shape.maxX, shape.minZ);
+      edge(shape.maxX, shape.minZ, shape.maxX, shape.maxZ);
+      edge(shape.maxX, shape.maxZ, shape.minX, shape.maxZ);
+      edge(shape.minX, shape.maxZ, shape.minX, shape.minZ);
+    } else if(shape.kind === 'lasso'){
+      var p = shape.pts, n = p.length >> 1;
+      for(var i = 0; i < n; i++){ var j = (i + 1) % n; edge(p[i * 2], p[i * 2 + 1], p[j * 2], p[j * 2 + 1]); }
+    }
+  }
+  function _updateSelectionOverlay(liveShape){
+    _ensureSelectionOverlay(); if(!B._selOverlay) return;
+    var inSelMode = (B.ui.mode === 'geom' || B.ui.mode === 'paint');
+    //Committed pixel selection only paints in geom/paint; the live marquee rect also paints in
+    //objects mode (the object marquee borrows this dashed overlay before folding to instances).
+    var hasSel = inSelMode && ALand.runtime.tools.SelectionMask.isActive(B.selection);
+    var show = hasSel || (!!liveShape && (inSelMode || B.ui.mode === 'objects'));
+    B._selOverlay.visible = show;
+    if(!show) return;
+    var seg = [];
+    if(hasSel){ for(var i = 0; i < B.selection.shapes.length; i++) _selShapeOutline(B.selection.shapes[i], seg); }
+    if(liveShape){
+      if(liveShape.length){ for(var li = 0; li < liveShape.length; li++) _selShapeOutline(liveShape[li], seg); }
+      else _selShapeOutline(liveShape, seg);
+    }
+    if(B._selOverlay.geometry) B._selOverlay.geometry.dispose();
+    var g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(seg), 3));
+    B._selOverlay.geometry = g;
+    if(g.computeLineDistances) g.computeLineDistances();   //required for the dashed marquee edge
+  }
+  B._updateSelectionOverlay = _updateSelectionOverlay;
+
+  //--- selection transform tools (move/rotate/scale/duplicate) -----------------
+  //No gizmo widget: the active tool IS the transform. With a selection live, dragging
+  //in the viewport drives the affine directly — Move/Duplicate translate, Rotate spins
+  //about the selection centre, Scale grows/shrinks from it. Height re-runs the
+  //SelectionTransform live; paint just moves the outline. Release files a replayable
+  //'transform' op (see layer-bridge B._fileTransform).
+  var TRANSFORM_TOOLS = { move: 1, rotate: 1, scale: 1, duplicate: 1 };
+  function _isTransformTool(){ return (B.ui.mode === 'geom' || B.ui.mode === 'paint') && !!TRANSFORM_TOOLS[B.ui.toolId]; }
+  //The affine "handle" the active transform tool drives (Move/Duplicate→translate).
+  function _toolHandle(){ var t = B.ui.toolId; return (t === 'rotate') ? 'rotate' : (t === 'scale') ? 'scale' : 'move'; }
+
+  //Forward-map a selection descriptor by the affine (pivot, dx/dz, angle, scale). A
+  //rotated rect can't stay axis-aligned, so it converts to a 4-point lasso.
+  function _transformSelection(sel, px, pz, p){
+    var ca = Math.cos(p.angle), sa = Math.sin(p.angle), s = p.scale;
+    function fwd(x, z){ var ox = x - px, oz = z - pz; return { x: px + s * (ca * ox - sa * oz) + p.dx, z: pz + s * (sa * ox + ca * oz) + p.dz }; }
+    var out = { shapes: [] };
+    for(var i = 0; i < sel.shapes.length; i++){
+      var sh = sel.shapes[i];
+      if(sh.kind === 'rect' && Math.abs(p.angle) < 1e-6){
+        var a = fwd(sh.minX, sh.minZ), c = fwd(sh.maxX, sh.maxZ);
+        out.shapes.push({ kind: 'rect', op: sh.op, feather: sh.feather * s,
+          minX: Math.min(a.x, c.x), minZ: Math.min(a.z, c.z), maxX: Math.max(a.x, c.x), maxZ: Math.max(a.z, c.z) });
+      } else if(sh.kind === 'rect'){
+        var q0 = fwd(sh.minX, sh.minZ), q1 = fwd(sh.maxX, sh.minZ), q2 = fwd(sh.maxX, sh.maxZ), q3 = fwd(sh.minX, sh.maxZ);
+        out.shapes.push({ kind: 'lasso', op: sh.op, feather: sh.feather * s, pts: [q0.x, q0.z, q1.x, q1.z, q2.x, q2.z, q3.x, q3.z] });
+      } else {
+        var pts = []; for(var k = 0; k < sh.pts.length; k += 2){ var q = fwd(sh.pts[k], sh.pts[k + 1]); pts.push(q.x, q.z); }
+        out.shapes.push({ kind: 'lasso', op: sh.op, feather: sh.feather * s, pts: pts });
+      }
+    }
+    return out;
+  }
+
+  //--- objects: selection + transform -----------------------------------------
+  //Objects mode gets its OWN selection (a set of instance ids) plus a 3D gizmo. This
+  //intentionally differs from the pixel tools (drag the bare tool, no gizmo): discrete
+  //instances want precise handles — a green VERTICAL axis to float/sink (yOffset) and a
+  //MOVABLE amber pivot to choose what rotation/scale orbits. move/rotate/scale still drag on
+  //the ground (reusing the pixel affine maths); the gizmo adds only the two handles a ground
+  //drag can't express. Every transform files a non-destructive 'xform' op (B._fileObjectTransform).
+  var OBJ_SELECT_TOOLS = { select: 1, marquee: 1, move: 1, rotate: 1, scale: 1, duplicate: 1 };
+  function _isObjSelectTool(){ return B.ui.mode === 'objects' && !!OBJ_SELECT_TOOLS[B.ui.toolId]; }
+
+  // { ids:[...], pivot:{x,z} } or null — editor-session state (not saved to layers.json).
+  B.objSelection = B.objSelection || null;
+  B._objSelectionIds = function(){ return (B.objSelection && B.objSelection.ids) || []; };
+  B._clearObjSelection = function(){ B.objSelection = null; _updateObjSelOverlay(); _updateObjGizmo(); if(B.onChange) B.onChange(); };
+
+  //Pivot defaults to the centroid of the current selection (the gizmo's pivot handle moves it).
+  function _recenterObjPivot(){
+    if(!B.objSelection || !B.objSelection.ids.length){ if(B.objSelection) B.objSelection.pivot = null; return; }
+    var insts = B._objectInstancesByIds(B.objSelection.ids), sx = 0, sz = 0, sy = 0, n = 0;
+    for(var i = 0; i < insts.length; i++){
+      sx += insts[i].x; sz += insts[i].z;
+      //Mean WORLD height (absolute = yAbs; relative = ground + lift) so the 3D pivot/orbit + the
+      //gizmo sit at the selection's centre height.
+      sy += (insts[i].yMode === 'absolute' && insts[i].yAbs != null) ? insts[i].yAbs : (B.director.getHeightAt(insts[i].x, insts[i].z) + (insts[i].yOffset || 0));
+      n++;
+    }
+    if(n) B.objSelection.pivot = { x: sx / n, z: sz / n, y: sy / n };
+  }
+  B._recenterObjPivot = _recenterObjPivot;
+
+  //Pick the object id under the pointer. Prefers a true RAYCAST against the rendered mesh
+  //geometry (click anywhere on the model, not just its ground root); falls back to the nearest
+  //instance root near the terrain hit (so clicking the base on bare ground still works). Skips
+  //path-owned instances — those are edited via their path, not selected individually.
+  function _pickObjectId(n, hit){
+    var rc = _objRay(n);
+    var pick = (rc && B.director && B.director._objectInstancer && B.director._objectInstancer.pickInstance)
+      ? B.director._objectInstancer.pickInstance(rc) : null;
+    if(pick && pick.instance && !pick.instance.pathId){
+      //Reject a mesh hit that the terrain occludes (you clicked a hill with the object behind it):
+      //a real hit sits at or in front of where the same ray meets the ground (+slop for an object
+      //resting on it). No terrain hit (clicked the sky past an object) ⇒ always accept.
+      if(hit && hit.point && B.director.camera){
+        var cam = new THREE.Vector3(); B.director.camera.getWorldPosition(cam);
+        if(pick.distance <= cam.distanceTo(hit.point) + 0.5) return pick.instance.id;
+      } else {
+        return pick.instance.id;
+      }
+    }
+    if(hit) return B._objectIdAt(hit.worldX, hit.worldZ, 5);
+    return null;
+  }
+
+  //True when any selected instance is in Absolute Y mode — vertical movement (the gizmo arrow,
+  //or the Move tool's Y axis) only applies to absolute objects; relative ones are ground-glued.
+  function _objSelectionAbsolute(){
+    var ids = B._objSelectionIds(); if(!ids.length) return false;
+    var insts = B._objectInstancesByIds ? B._objectInstancesByIds(ids) : [];
+    for(var i = 0; i < insts.length; i++) if(insts[i].yMode === 'absolute') return true;
+    return false;
+  }
+
+  //Fold a freshly-picked id set into B.objSelection per op ('add'/'sub'/'int', else replace).
+  function _setObjSelection(ids, op){
+    var cur = (B.objSelection && B.objSelection.ids) || [], set = {}, i, k;
+    if(op === 'add'){ for(i = 0; i < cur.length; i++) set[cur[i]] = 1; for(i = 0; i < ids.length; i++) set[ids[i]] = 1; }
+    else if(op === 'sub'){ for(i = 0; i < cur.length; i++) set[cur[i]] = 1; for(i = 0; i < ids.length; i++) delete set[ids[i]]; }
+    else if(op === 'int'){ var nw = {}; for(i = 0; i < ids.length; i++) nw[ids[i]] = 1; for(i = 0; i < cur.length; i++) if(nw[cur[i]]) set[cur[i]] = 1; }
+    else { for(i = 0; i < ids.length; i++) set[ids[i]] = 1; }
+    var out = []; for(k in set) if(set.hasOwnProperty(k)) out.push(k);
+    B.objSelection = out.length ? { ids: out, pivot: null } : null;
+    _recenterObjPivot();
+    _updateObjSelOverlay(); _updateObjGizmo();
+    if(B.onChange) B.onChange();
+  }
+  B._setObjSelection = _setObjSelection;
+
+  //"Move hotspot" mode: arm from the inspector button, then the next viewport click drops the
+  //rotation/scale pivot there WITHOUT changing the selection or active tool. Auto-disarms.
+  B._objPivotArmed = false;
+  B._armObjPivotMove = function(){ B._objPivotArmed = !B._objPivotArmed; if(B.onChange) B.onChange(); };
+
+  //--- copy / cut / paste (objects + pixel selection) -------------------------
+  //One editor-session clipboard for both worlds. Objects clip carries cloned instance records
+  //(normalized to their centroid) → paste re-places fresh-id clones at the cursor. Pixel clip
+  //carries the selection shapes + pivot (+ a frozen height source for the live paste apply);
+  //paste is a 'duplicate' transform at the cursor (the same replayable op the old Duplicate tool
+  //filed), so it's undoable + persists. Cut = copy then clear the source (delete objects / a
+  //cut-only transform that eases the region to the layer base).
+  B._clipboard = null;
+  B._hoverWorld = null;
+  function _cloneSelection(sel){ return sel ? JSON.parse(JSON.stringify(sel)) : null; }
+  function _cloneInst(src){ var c = {}; for(var k in src) if(src.hasOwnProperty(k)) c[k] = src[k]; delete c.pathId; return c; }
+
+  B._copySelection = function(){
+    //Objects.
+    if(B.ui.mode === 'objects' && B.objSelection && B.objSelection.ids && B.objSelection.ids.length){
+      var insts = B._objectInstancesByIds(B.objSelection.ids);
+      if(!insts.length) return false;
+      var cx = 0, cz = 0, i, copies = [];
+      for(i = 0; i < insts.length; i++){ cx += insts[i].x; cz += insts[i].z; }
+      cx /= insts.length; cz /= insts.length;
+      for(i = 0; i < insts.length; i++) copies.push(_cloneInst(insts[i]));
+      B._clipboard = { kind: 'objects', cx: cx, cz: cz, instances: copies };
+      return true;
+    }
+    //Pixels (geom = height, paint = coverage).
+    var SM = ALand.runtime.tools.SelectionMask;
+    if((B.ui.mode === 'geom' || B.ui.mode === 'paint') && SM.isActive(B.selection)){
+      var isPaint = (B.ui.mode === 'paint');
+      var b = SM.bounds(B.selection);
+      var clip = { kind: 'pixels', field: isPaint ? 'coverage' : 'height',
+                   selection: _cloneSelection(B.selection),
+                   pivot: { x: (b.minX + b.maxX) / 2, z: (b.minZ + b.maxZ) / 2 } };
+      //Height freezes a source snapshot so the live paste apply is stable even after edits;
+      //coverage re-samples on recompute (no live apply), so it needs no frozen source.
+      if(!isPaint){
+        var engine = B.director.getBrushEngine();
+        clip.source = engine._buildRegionSource(new ALand.runtime.tools.HeightField(B.director), b.minX, b.minZ, b.maxX, b.maxZ);
+      }
+      B._clipboard = clip;
+      return true;
+    }
+    return false;
+  };
+
+  B._cutSelection = function(){
+    if(!B._copySelection()) return false;
+    var clip = B._clipboard;
+    if(clip.kind === 'objects'){
+      if(B._deleteObjectsByIds && B.objSelection) B._deleteObjectsByIds(B.objSelection.ids);
+      if(B._clearObjSelection) B._clearObjSelection();
+      return true;
+    }
+    //Clear the region to the layer base (cut-only transform), recorded so it persists/undoes.
+    if(clip.field !== 'coverage'){
+      B.director.getBrushEngine().applySelectionTransform({
+        field: new ALand.runtime.tools.HeightField(B.director), selection: clip.selection, source: clip.source,
+        pivotX: clip.pivot.x, pivotZ: clip.pivot.z, dx: 0, dz: 0, mode: 'move', cutOnly: true });
+    }
+    if(B._fileTransform) B._fileTransform({ field: clip.field, selection: clip.selection,
+      pivotX: clip.pivot.x, pivotZ: clip.pivot.z, dx: 0, dz: 0, angle: 0, scale: 1, mode: 'move', cutOnly: true });
+    if(B._clearSelection) B._clearSelection();
+    return true;
+  };
+
+  B._pasteClipboard = function(tx, tz){
+    var clip = B._clipboard; if(!clip) return false;
+    if((tx == null || tz == null) && B._hoverWorld){ tx = B._hoverWorld.x; tz = B._hoverWorld.z; }
+    if(clip.kind === 'objects'){
+      if(B.ui.mode !== 'objects') return false;
+      var dx = (tx == null) ? 4 : (tx - clip.cx), dz = (tz == null) ? 4 : (tz - clip.cz);
+      var clones = [], newIds = [], i;
+      for(i = 0; i < clip.instances.length; i++){
+        var c = _cloneInst(clip.instances[i]);
+        c.id = 'inst-' + (B._instSeq = (B._instSeq || 0) + 1) + '-' + ((Math.random() * 1e6) | 0);
+        c.x += dx; c.z += dz;
+        clones.push(c); newIds.push(c.id);
+      }
+      if(B._placeObjects) B._placeObjects(clones, 'paste');
+      if(B._setObjSelection) B._setObjSelection(newIds, null);
+      return true;
+    }
+    //Pixels: only paste into the matching mode (height→geom, coverage→paint).
+    if(clip.field === 'coverage' ? (B.ui.mode !== 'paint') : (B.ui.mode !== 'geom')) return false;
+    if(tx == null){ tx = clip.pivot.x + 8; tz = clip.pivot.z + 8; }
+    var pdx = tx - clip.pivot.x, pdz = tz - clip.pivot.z;
+    if(clip.field !== 'coverage'){
+      B.director.getBrushEngine().applySelectionTransform({
+        field: new ALand.runtime.tools.HeightField(B.director), selection: clip.selection, source: clip.source,
+        pivotX: clip.pivot.x, pivotZ: clip.pivot.z, dx: pdx, dz: pdz, mode: 'duplicate' });
+    }
+    if(B._fileTransform) B._fileTransform({ field: clip.field, selection: clip.selection,
+      pivotX: clip.pivot.x, pivotZ: clip.pivot.z, dx: pdx, dz: pdz, angle: 0, scale: 1, mode: 'duplicate' });
+    //Select the pasted copy (move the outline to the new location).
+    B.selection = _transformSelection(clip.selection, clip.pivot.x, clip.pivot.z, { dx: pdx, dz: pdz, angle: 0, scale: 1 });
+    if(B._updateSelectionOverlay) B._updateSelectionOverlay();
+    if(B.onChange) B.onChange();
+    return true;
+  };
+  B._canPaste = function(){
+    var c = B._clipboard; if(!c) return false;
+    if(c.kind === 'objects') return B.ui.mode === 'objects';
+    return c.field === 'coverage' ? B.ui.mode === 'paint' : B.ui.mode === 'geom';
+  };
+
+  //Selection feedback: a cyan ring hugging the ground (plus yOffset) around each selected
+  //instance. Rebuilt on every selection / transform change; hidden outside objects mode.
+  function _ensureObjSelOverlay(){
+    if(B._objSelOverlay || !B.director || !B.director.parentObject3D || !window.THREE) return;
+    var mat = new THREE.LineBasicMaterial({ color: 0x59c2ff, transparent: true, opacity: 0.95, depthTest: false });
+    B._objSelOverlay = new THREE.LineSegments(new THREE.BufferGeometry(), mat);
+    B._objSelOverlay.renderOrder = 1002; B._objSelOverlay.frustumCulled = false; B._objSelOverlay.visible = false;
+    B.director.parentObject3D.add(B._objSelOverlay);
+  }
+  function _updateObjSelOverlay(){
+    _ensureObjSelOverlay(); if(!B._objSelOverlay) return;
+    var ids = (B.objSelection && B.objSelection.ids) || [];
+    if(!ids.length || B.ui.mode !== 'objects'){ B._objSelOverlay.visible = false; return; }
+    var insts = B._objectInstancesByIds(ids), seg = [], d = B.director, R = 1.3, SEG = 22, LIFT = 0.35, i, s;
+    for(i = 0; i < insts.length; i++){
+      var cx = insts[i].x, cz = insts[i].z, yo = insts[i].yOffset || 0, px, py, pz, first = true;
+      for(s = 0; s <= SEG; s++){
+        var a = s / SEG * Math.PI * 2, x = cx + Math.cos(a) * R, z = cz + Math.sin(a) * R, y = d.getHeightAt(x, z) + yo + LIFT;
+        if(!first) seg.push(px, py, pz, x, y, z); px = x; py = y; pz = z; first = false;
+      }
+    }
+    if(B._objSelOverlay.geometry) B._objSelOverlay.geometry.dispose();
+    var g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(seg), 3));
+    B._objSelOverlay.geometry = g; B._objSelOverlay.visible = true;
+  }
+  B._updateObjSelOverlay = _updateObjSelOverlay;
+
+  //The 3D gizmo: a green vertical axis (drag → yOffset) + an amber pivot knob (drag → move
+  //the rotation/scale centre). Shown for the transform tools (not select/marquee) when a
+  //selection is live. Both handles carry a `name` so the raycast pick can identify them.
+  function _ensureObjGizmo(){
+    if(B._objGizmo || !B.director || !B.director.parentObject3D || !window.THREE) return;
+    var grp = new THREE.Group(); grp.renderOrder = 1003; grp.frustumCulled = false; grp.visible = false;
+    var axisMat = new THREE.MeshBasicMaterial({ color: 0x57d860, depthTest: false, transparent: true, opacity: 0.95 });
+    var bar = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 6, 8), axisMat); bar.position.y = 3; bar.renderOrder = 1004;
+    var cap = new THREE.Mesh(new THREE.ConeGeometry(0.5, 1.2, 12), axisMat); cap.position.y = 6.4; cap.renderOrder = 1004;
+    //Invisible fat grab proxy over the arrow (the thin bar/cone alone forced a pixel-perfect
+    //click). Covers the upper bar + arrowhead, kept clear of the pivot knob at the base (y≈0)
+    //so it never steals the knob's grab. colorWrite/depthWrite off = pickable but unrendered.
+    var hitMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, depthTest: false });
+    var hit = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.95, 4.6, 8), hitMat); hit.position.y = 5;
+    var axis = new THREE.Group(); axis.add(bar); axis.add(cap); axis.add(hit); axis.name = 'vertical';
+    var pivMat = new THREE.MeshBasicMaterial({ color: 0xffcc44, depthTest: false, transparent: true, opacity: 0.95 });
+    var knob = new THREE.Mesh(new THREE.SphereGeometry(0.6, 12, 10), pivMat); knob.name = 'pivot'; knob.renderOrder = 1004;
+    grp.add(axis); grp.add(knob);
+    grp._axis = axis; grp._knob = knob;
+    B._objGizmo = grp;
+    B.director.parentObject3D.add(grp);
+  }
+  function _updateObjGizmo(){
+    _ensureObjGizmo(); if(!B._objGizmo) return;
+    var sel = B.objSelection;
+    var active = !!(sel && sel.ids && sel.ids.length && sel.pivot && B.ui.mode === 'objects' &&
+      OBJ_SELECT_TOOLS[B.ui.toolId] && B.ui.toolId !== 'select' && B.ui.toolId !== 'marquee');
+    if(!active){ B._objGizmo.visible = false; return; }
+    //The amber pivot KNOB is meaningful only for rotate/scale (move/duplicate don't pivot). The
+    //green vertical AXIS is the Free-mode Y handle: only when the Move tool is in Free axis AND
+    //the selection is Absolute (relative = ground-glued; X/Z/Y axes move via the drag itself).
+    var anyAbs = _objSelectionAbsolute();
+    var ax = (B.ui.toolValues && B.ui.toolValues.axis) || 'Free';
+    var showKnob = (B.ui.toolId === 'rotate' || B.ui.toolId === 'scale');
+    var showAxis = anyAbs && B.ui.toolId === 'move' && ax === 'Free';
+    if(B._objGizmo._knob) B._objGizmo._knob.visible = showKnob;
+    if(B._objGizmo._axis) B._objGizmo._axis.visible = showAxis;
+    B._objGizmo.visible = (showKnob || showAxis);
+    if(!B._objGizmo.visible) return;
+    var gy = (sel.pivot.y != null) ? sel.pivot.y : B.director.getHeightAt(sel.pivot.x, sel.pivot.z);
+    B._objGizmo.position.set(sel.pivot.x, gy, sel.pivot.z);
+  }
+  B._updateObjGizmo = _updateObjGizmo;
+
+  //Camera ray from NDC (reused for gizmo handle picking + the vertical-axis plane drag).
+  var _objRC = null, _objNDCv = null;
+  function _objRay(n){
+    if(!window.THREE || !B.director || !B.director.camera) return null;
+    if(!_objRC){ _objRC = new THREE.Raycaster(); _objNDCv = new THREE.Vector2(); }
+    _objNDCv.set(n.x, n.y); _objRC.setFromCamera(_objNDCv, B.director.camera);
+    return _objRC;
+  }
+  //Which gizmo handle the pointer is over: 'vertical' | 'pivot' | null.
+  function _objGizmoPick(n){
+    if(!B._objGizmo || !B._objGizmo.visible) return null;
+    var rc = _objRay(n); if(!rc) return null;
+    var targets = [];   //only the currently-shown handles are grabbable
+    if(B._objGizmo._axis && B._objGizmo._axis.visible) targets.push(B._objGizmo._axis);
+    if(B._objGizmo._knob && B._objGizmo._knob.visible) targets.push(B._objGizmo._knob);
+    if(!targets.length) return null;
+    var hits = rc.intersectObjects(targets, true);
+    if(!hits.length) return null;
+    var o = hits[0].object; while(o && !o.name){ o = o.parent; }
+    return o ? o.name : null;
+  }
+  //World Y where the pointer ray meets a vertical plane through the pivot facing the camera.
+  function _objVerticalAt(n, pivot){
+    var rc = _objRay(n); if(!rc) return null;
+    var cp = new THREE.Vector3(); B.director.camera.getWorldPosition(cp);
+    var nx = cp.x - pivot.x, nz = cp.z - pivot.z, len = Math.sqrt(nx * nx + nz * nz) || 1; nx /= len; nz /= len;
+    var o = rc.ray.origin, d = rc.ray.direction, denom = d.x * nx + d.z * nz;
+    if(Math.abs(denom) < 1e-6) return null;
+    var t = ((pivot.x - o.x) * nx + (pivot.z - o.z) * nz) / denom;
+    if(t < 0) return null;
+    return o.y + d.y * t;
+  }
+
+  //Compute the in-progress transform payload for the current pointer + drive the live preview.
+  function _objTransformMove(session, n){
+    if(session.kind === 'vertical'){
+      var y = _objVerticalAt(n, session.pivot);
+      if(y == null || session.startY == null) return;
+      session.payload = { ids: session.ids, dx: 0, dz: 0, dy: y - session.startY, dAngle: 0, dScale: 1, pivotX: session.pivot.x, pivotZ: session.pivot.z };
+    } else if(session.kind === 'pivot'){
+      var ph = n.inside ? B.director.raycastTerrain(n.x, n.y) : null;
+      if(ph){ session.pivot = { x: ph.worldX, z: ph.worldZ, y: B.director.getHeightAt(ph.worldX, ph.worldZ) }; if(B.objSelection) B.objSelection.pivot = session.pivot; _updateObjGizmo(); }
+      return;   //moving the pivot doesn't transform instances → no preview
+    } else {
+      var hit = n.inside ? B.director.raycastTerrain(n.x, n.y) : null; if(!hit) return;
+      var tv = B.ui.toolValues || {}, snapOn = (tv.snap === 'Grid');
+      var p = { ids: session.ids, dx: 0, dz: 0, dy: 0, dAngle: 0, dScale: 1, pivotX: session.pivot.x, pivotZ: session.pivot.z, pivotY: session.pivot.y };
+      if(session.kind === 'move'){
+        p.dx = hit.worldX - session.start.x; p.dz = hit.worldZ - session.start.z;
+        //Axis lock from the Move tool's Axis option: X/Z constrain to that ground axis; Free (and
+        //a stray Y on a relative selection, which can't move vertically) leave it unconstrained.
+        //Y on an absolute selection never reaches here — it's routed to a vertical drag above.
+        var ax = tv.axis || 'Free';
+        if(ax === 'X') p.dz = 0; else if(ax === 'Z') p.dx = 0;
+        //Snap=Grid lands the selection's anchor on the ABSOLUTE world grid (gridOffset + n·gridSize),
+        //keeping the relative arrangement — so a Grid Offset shifts exactly where things land. Only
+        //the unlocked axis is snapped (so an X/Z axis lock still holds).
+        if(snapOn){
+          var g = (typeof tv.gridSize === 'number' && tv.gridSize > 0) ? tv.gridSize : 4;
+          var off = (typeof tv.gridOffset === 'number') ? tv.gridOffset : 0;
+          if(ax !== 'Z'){ var tpx = session.pivot.x + p.dx; p.dx = (off + Math.round((tpx - off) / g) * g) - session.pivot.x; }
+          if(ax !== 'X'){ var tpz = session.pivot.z + p.dz; p.dz = (off + Math.round((tpz - off) / g) * g) - session.pivot.z; }
+        }
+      }
+      else if(session.kind === 'rotate'){
+        p.dAngle = Math.atan2(hit.worldZ - session.pivot.z, hit.worldX - session.pivot.x) - session.startAng;
+        //Snap to Angle quantizes rotation to the Angle Step, anchored at the Angle Start offset.
+        if(tv.angleSnap === 'On'){
+          var step = (typeof tv.angle === 'number' && tv.angle > 0) ? tv.angle : 15;
+          var sr = step * Math.PI / 180, st = ((typeof tv.angleStart === 'number') ? tv.angleStart : 0) * Math.PI / 180;
+          p.dAngle = st + Math.round((p.dAngle - st) / sr) * sr;
+        }
+        //Multi-select = orbit the group around the hotspot without self-spinning each object
+        //(turntable); a single object spins in place (its pivot defaults to its own centre).
+        if(session.ids.length > 1) p.keepFacing = true;
+      }
+      else if(session.kind === 'scale'){
+        p.dScale = Math.max(0.05, Math.sqrt((hit.worldX - session.pivot.x) * (hit.worldX - session.pivot.x) + (hit.worldZ - session.pivot.z) * (hit.worldZ - session.pivot.z)) / session.startDist);
+        //In place (default) = each object scales about its own centre; Group spreads about pivot.
+        if(tv.scaleMode !== 'Group') p.scaleInPlace = true;
+      }
+      session.payload = p;
+    }
+    if(session.payload){ B._previewObjectTransform(session.ids, session.payload); _updateObjSelOverlay(); }
+  }
+  //Commit (or discard) the drag: revert the live preview, then file one undoable op.
+  function _objTransformCommit(session){
+    if(B._endObjectTransformPreview) B._endObjectTransformPreview();
+    if(session.kind === 'pivot'){ _updateObjGizmo(); return; }   //pivot already moved on B.objSelection
+    var pl = session.payload; if(!pl) return;
+    var changed = Math.abs(pl.dx) + Math.abs(pl.dz) + Math.abs(pl.dy) > 0.02 || Math.abs(pl.dAngle) > 1e-3 || Math.abs(pl.dScale - 1) > 1e-3;
+    if(!changed) return;
+    if(session.isDup){
+      var newIds = B._duplicateObjects(session.ids, pl.dx, pl.dz);
+      if(newIds && newIds.length) _setObjSelection(newIds, null);
+    } else {
+      B._fileObjectTransform(pl);
+      _recenterObjPivot(); _updateObjSelOverlay(); _updateObjGizmo();
+    }
+  }
+
   //--- objects: tools + scale-marker gizmo ------------------------------------
   //The Objects-mode placement tools (Single / Erase / Scale Marker). They don't author the
   //height/coverage fields, so they bypass the brush kernel path: a pointer gesture turns
@@ -1262,7 +1775,7 @@ window.ALandEditor = window.ALandEditor || {};
     return {
       id: 'inst-' + (B._instSeq = (B._instSeq || 0) + 1) + '-' + ((Math.random() * 1e6) | 0),
       assetId: assetId, x: x, z: z, scale: scale, rotationY: rotationY, alignNormal: !!alignNormal,
-      tiltX: tiltX || 0, tiltZ: tiltZ || 0
+      tiltX: tiltX || 0, tiltZ: tiltZ || 0, yOffset: 0
     };
   }
   //Per-instance scale from base scale (objScale %) ± scaleVar (%). Never below a floor.
@@ -1647,6 +2160,10 @@ window.ALandEditor = window.ALandEditor || {};
     var lineSession = null;//{start, end} during a Line click-drag
     var pathSession = null;//{points:[]} during a multi-click Path (persists across clicks)
     var scatterSession = null;//{instances:[], grid:{}, radius, minSpacing} during a Scatter drag
+    var selSession = null;//{kind:'rect'|'lasso', ...} during a Marquee/Lasso draw
+    var xfSession = null; //{handle, field, source, ...} during a transform-gizmo drag
+    var objSelSession = null;//{a, b, forceOp} during an Objects-mode Marquee draw
+    var objXfSession = null; //{kind, ids, pivot, ...} during an Objects transform/gizmo drag
     var look = null;      //{x,y} during a middle/right-drag camera look
 
     function canvas(){ return stageEl.querySelector('canvas'); }
@@ -1712,7 +2229,10 @@ window.ALandEditor = window.ALandEditor || {};
           radius: opts.radius, strength: opts.strength, invert: !!opts.invert,
           hardness: opts.hardness, squareness: opts.squareness, params: opts.params,
           tipId: _activeTipDesc().id,
-          matIdx: (B.ui.toolValues && B.ui.toolValues.matIdx) || 0
+          matIdx: (B.ui.toolValues && B.ui.toolValues.matIdx) || 0,
+          //Frozen at the first dab so this stroke's op replays with the SAME clip it
+          //was painted through (survives recompute / reload). Null when nothing selected.
+          selection: opts.selection || null
         };
       }
       session.dabs.push({ worldX: hit.worldX, worldZ: hit.worldZ, rotation: opts.tipRotation || 0 });
@@ -1756,6 +2276,134 @@ window.ALandEditor = window.ALandEditor || {};
       }
     }
 
+    //Geom/Paint Selection draw tools: a left-down starts a Marquee rectangle or a Lasso
+    //polyline (no brush kernel). The drag previews the shape; release folds it into
+    //B.selection. Transform tools (move/rotate/scale/duplicate) capture here too but are
+    //wired by the floating-transform pass.
+    function selectionDown(e){
+      var c = canvas(); if(!c) return;
+      var n = _ndc(c, e); if(!n.inside) return;
+      var hit = B.director.raycastTerrain(n.x, n.y);
+      if(!hit) return;
+      //Shift adds to / Ctrl removes from the current mask for this draw (overrides the mode Seg).
+      var forceOp = e.shiftKey ? 'add' : (e.ctrlKey ? 'sub' : null);
+      if(B.ui.toolId === 'marquee'){
+        var a = { x: _selSnap(hit.worldX), z: _selSnap(hit.worldZ) };
+        selSession = { kind: 'rect', a: a, b: a, forceOp: forceOp };
+        _updateSelectionOverlay(_rectShape(a, a));
+        try{ canvas().setPointerCapture(e.pointerId); }catch(_){}
+      } else if(B.ui.toolId === 'lasso'){
+        selSession = { kind: 'lasso', pts: [ { x: hit.worldX, z: hit.worldZ } ], forceOp: forceOp };
+        _updateSelectionOverlay(_lassoShape(selSession.pts));
+        try{ canvas().setPointerCapture(e.pointerId); }catch(_){}
+      } else if(_isTransformTool()){
+        transformDown(e);
+      }
+    }
+
+    //Objects-mode selection + transform gestures (the discrete-instance analogue of
+    //selectionDown). Select / Marquee build B.objSelection; the transform tools drag the
+    //selection about its pivot — with the green vertical axis (→ yOffset) and amber knob
+    //(→ move the pivot) grabbable as gizmo handles. Click-pick uses nearest-instance, the
+    //marquee folds every instance whose (x,z) falls inside.
+    function objSelectDown(e){
+      var c = canvas(); if(!c) return;
+      var n = _ndc(c, e); if(!n.inside) return;
+      var hit = B.director.raycastTerrain(n.x, n.y);
+      //"Move hotspot" armed: this click only relocates the pivot (keeps the selection + tool).
+      if(B._objPivotArmed){
+        B._objPivotArmed = false;
+        if(hit && B.objSelection){ B.objSelection.pivot = { x: hit.worldX, z: hit.worldZ, y: B.director.getHeightAt(hit.worldX, hit.worldZ) }; _updateObjGizmo(); }
+        if(B.onChange) B.onChange();
+        return;
+      }
+      var forceOp = e.shiftKey ? 'add' : (e.ctrlKey ? 'sub' : null);
+      var combine = _objCombineOp(forceOp);   //modifier wins, else the Mode button
+      var tool = B.ui.toolId;
+      if(tool === 'select'){
+        var id = _pickObjectId(n, hit);
+        if(id) _setObjSelection([id], combine);
+        else if(!combine) B._clearObjSelection();
+        return;
+      }
+      if(tool === 'marquee'){
+        if(!hit) return;
+        var a = { x: hit.worldX, z: hit.worldZ };
+        objSelSession = { a: a, b: a, forceOp: combine };   //effective combine op (modifier or Mode)
+        _updateSelectionOverlay(_rectShape(a, a));
+        try{ canvas().setPointerCapture(e.pointerId); }catch(_){}
+        return;
+      }
+      //Transform tools: need a live selection. With none, treat the down as a pick so the
+      //user can grab an object first; the next drag transforms it.
+      var ids = B._objSelectionIds();
+      if(!ids.length){
+        var pid = _pickObjectId(n, hit); if(pid) _setObjSelection([pid], null);
+        return;
+      }
+      if(!B.objSelection.pivot) _recenterObjPivot();
+      var pivot = B.objSelection.pivot;
+      //Gizmo handle grab first (vertical axis / pivot knob), else a ground drag for the affine.
+      //Move tool with Axis=Y on an absolute selection IS a vertical drag (no arrow needed — the
+      //arrow only earns its place in Free, where the ground-drag is X/Z).
+      var axisY = (tool === 'move' && (B.ui.toolValues && B.ui.toolValues.axis) === 'Y' && _objSelectionAbsolute());
+      var handle = _objGizmoPick(n);
+      if(handle === 'vertical' || axisY){
+        objXfSession = { kind: 'vertical', ids: ids, pivot: pivot, startY: _objVerticalAt(n, pivot) };
+      } else if(handle === 'pivot'){
+        objXfSession = { kind: 'pivot', ids: ids, pivot: pivot };
+      } else {
+        if(!hit) return;
+        objXfSession = {
+          kind: (tool === 'duplicate') ? 'move' : tool, isDup: (tool === 'duplicate'),
+          ids: ids, pivot: pivot, start: { x: hit.worldX, z: hit.worldZ },
+          startAng: Math.atan2(hit.worldZ - pivot.z, hit.worldX - pivot.x),
+          startDist: Math.max(0.5, Math.sqrt((hit.worldX - pivot.x) * (hit.worldX - pivot.x) + (hit.worldZ - pivot.z) * (hit.worldZ - pivot.z))),
+          payload: null
+        };
+      }
+      try{ canvas().setPointerCapture(e.pointerId); }catch(_){}
+    }
+
+    //Begin a transform drag. No handle grab — the active tool decides the affine
+    //(Move/Duplicate=translate, Rotate=spin, Scale=grow) and the down-point is the drag
+    //anchor. Freezes the source region (height only) so the live preview resamples a stable
+    //copy, and records the pivot (the selection centre) for the drag maths.
+    function transformDown(e){
+      var c = canvas(); if(!c) return;
+      var n = _ndc(c, e); if(!n.inside) return;
+      var SM = ALand.runtime.tools.SelectionMask;
+      if(!SM.isActive(B.selection)) return;     //nothing selected ⇒ nothing to transform
+      var handle = _toolHandle();
+      var hit = B.director.raycastTerrain(n.x, n.y);
+      if(!hit) return;
+      var b = SM.bounds(B.selection);
+      var pivotX = (b.minX + b.maxX) / 2, pivotZ = (b.minZ + b.maxZ) / 2;
+      var isPaint = (B.ui.mode === 'paint');
+      var engine = B.director.getBrushEngine();
+      var field = isPaint ? null : new ALand.runtime.tools.HeightField(B.director);
+      var source = (!isPaint && engine._buildRegionSource) ? engine._buildRegionSource(field, b.minX, b.minZ, b.maxX, b.maxZ) : null;
+      xfSession = {
+        handle: handle, isPaint: isPaint, engine: engine, field: field, source: source,
+        origSelection: B.selection, pivotX: pivotX, pivotZ: pivotZ,
+        start: { x: hit.worldX, z: hit.worldZ },
+        startAng: Math.atan2(hit.worldZ - pivotZ, hit.worldX - pivotX),
+        startDist: Math.max(0.5, Math.sqrt((hit.worldX - pivotX) * (hit.worldX - pivotX) + (hit.worldZ - pivotZ) * (hit.worldZ - pivotZ))),
+        mode: (B.ui.toolId === 'duplicate') ? 'duplicate' : 'move',
+        prevCmd: null, lastParams: null
+      };
+      try{ canvas().setPointerCapture(e.pointerId); }catch(_){}
+    }
+
+    //Affine params for the current pointer position, per grabbed handle.
+    function _xfParams(hit){
+      var s = xfSession, p = { dx: 0, dz: 0, angle: 0, scale: 1 };
+      if(s.handle === 'move'){ p.dx = hit.worldX - s.start.x; p.dz = hit.worldZ - s.start.z; }
+      else if(s.handle === 'rotate'){ p.angle = Math.atan2(hit.worldZ - s.pivotZ, hit.worldX - s.pivotX) - s.startAng; }
+      else if(s.handle === 'scale'){ p.scale = Math.max(0.05, Math.sqrt((hit.worldX - s.pivotX) * (hit.worldX - s.pivotX) + (hit.worldZ - s.pivotZ) * (hit.worldZ - s.pivotZ)) / s.startDist); }
+      return p;
+    }
+
     //Middle- or right-drag = free-look (WASD/EQ move; left-drag paints). Brush
     //tools strip look-controls, so the camera is otherwise static — this gives
     //orbit-free flythrough look without fighting the paint gesture.
@@ -1782,6 +2430,10 @@ window.ALandEditor = window.ALandEditor || {};
       }
       //Objects-mode placement tools: handle the gesture here (no brush kernel involved).
       if(e.button === 0 && B.director && _isObjectTool()){ e.preventDefault(); objectDown(e); return; }
+      //Objects-mode selection + transform tools: pick / marquee / gizmo-drag.
+      if(e.button === 0 && B.director && _isObjSelectTool()){ e.preventDefault(); objSelectDown(e); return; }
+      //Geom/Paint selection tools: marquee/lasso draw, transforms gizmo (no brush kernel).
+      if(e.button === 0 && B.director && _isSelectionTool()){ e.preventDefault(); selectionDown(e); return; }
       if(e.button !== 0 || !B.director || !_strokeActive()) return;
       //Shift- (or Alt-) click with the Clone tool sets the source point (no paint).
       //Shift is the default because Linux window managers grab Alt+drag to move the
@@ -1846,10 +2498,57 @@ window.ALandEditor = window.ALandEditor || {};
         }
         return;
       }
+      //Selection draw in progress: extend the rectangle / accumulate lasso points and
+      //repaint the live outline. No terrain edit happens until release (commit).
+      if(selSession){
+        var seh = n.inside ? B.director.raycastTerrain(n.x, n.y) : null;
+        if(seh){
+          if(selSession.kind === 'rect'){
+            selSession.b = { x: _selSnap(seh.worldX), z: _selSnap(seh.worldZ) };
+            _updateSelectionOverlay(_rectShape(selSession.a, selSession.b));
+          } else {
+            var slast = selSession.pts[selSession.pts.length - 1];
+            if(!slast || Math.abs(seh.worldX - slast.x) + Math.abs(seh.worldZ - slast.z) > 1.5){
+              selSession.pts.push({ x: seh.worldX, z: seh.worldZ });
+              _updateSelectionOverlay(_lassoShape(selSession.pts));
+            }
+          }
+        }
+        return;
+      }
+      //Objects marquee draw: extend the rectangle outline (instances picked on release).
+      if(objSelSession){
+        var meh = n.inside ? B.director.raycastTerrain(n.x, n.y) : null;
+        if(meh){ objSelSession.b = { x: meh.worldX, z: meh.worldZ }; _updateSelectionOverlay(_rectShape(objSelSession.a, objSelSession.b)); }
+        return;
+      }
+      //Objects transform drag: recompute the delta + drive the live instance preview.
+      if(objXfSession){ _objTransformMove(objXfSession, n); return; }
+      //Transform drag: recompute the affine, re-run the live preview (height: apply→undo→
+      //reapply the SelectionTransform; paint: just move the outline), and draw the
+      //transformed selection outline.
+      if(xfSession){
+        var xh = n.inside ? B.director.raycastTerrain(n.x, n.y) : null;
+        if(xh){
+          var pr = _xfParams(xh); xfSession.lastParams = pr;
+          if(!xfSession.isPaint){
+            if(xfSession.prevCmd) xfSession.prevCmd.undo();
+            xfSession.prevCmd = xfSession.engine.applySelectionTransform({
+              field: xfSession.field, selection: xfSession.origSelection, source: xfSession.source,
+              pivotX: xfSession.pivotX, pivotZ: xfSession.pivotZ,
+              dx: pr.dx, dz: pr.dz, angle: pr.angle, scale: pr.scale, mode: xfSession.mode,
+              preview: true                       //visible tiles only — no per-move journal/snapshot stall
+            });
+          }
+          _updateSelectionOverlay(_transformSelection(xfSession.origSelection, xfSession.pivotX, xfSession.pivotZ, pr).shapes);
+        }
+        return;
+      }
       //Live hover read for the HUD + 3D cursor (only when not mid-stroke).
       if(!session){
         var h = n.inside ? B.director.raycastTerrain(n.x, n.y) : null;
         if(B.onHover) B.onHover(h ? h.point : null);
+        if(h) B._hoverWorld = { x: h.worldX, z: h.worldZ };   //last ground point under the cursor (paste target)
         if(h){
           _updateCursor(h.worldX, h.worldZ);
           //Ghost the mesh under the cursor for placement tools (Path before its first point).
@@ -1868,11 +2567,76 @@ window.ALandEditor = window.ALandEditor || {};
       _hideCursor();
       //Drop the hover ghost when the pointer leaves the canvas (but keep an in-progress
       //Line drag / Path / Erase preview alive — those own their own lifecycle).
-      if(!session && !objSession && !lineSession && !pathSession && B._clearObjectPreview) B._clearObjectPreview();
+      if(!session && !objSession && !lineSession && !pathSession && !selSession && !xfSession && !objSelSession && !objXfSession && B._clearObjectPreview) B._clearObjectPreview();
     });
 
     function endStroke(e){
       if(look && (e.button === 1 || e.button === 2)){ look = null; return; }
+      //Finish a Selection draw: fold the shape into B.selection (per New/Add/Sub/Int). A
+      //tiny marquee tap (no real drag) clears the current selection instead.
+      if(selSession){
+        var ss = selSession; selSession = null;
+        if(ss.kind === 'rect'){
+          var dxz = Math.abs(ss.b.x - ss.a.x) + Math.abs(ss.b.z - ss.a.z);
+          //A near-stationary click = "deselect", not a microscopic selection that would
+          //then clip every edit to a few square metres. 3 m of slop absorbs click jitter.
+          if(dxz > 3) _commitSelectionShape(_rectShape(ss.a, ss.b), ss.forceOp);
+          else { B.selection = null; _updateSelectionOverlay(); if(B.onChange) B.onChange(); }
+        } else {
+          if(ss.pts.length >= 3) _commitSelectionShape(_lassoShape(ss.pts), ss.forceOp);
+          else { _updateSelectionOverlay(); }
+        }
+        return;
+      }
+      //Finish an Objects marquee: pick every instance inside the rect (per Shift/Ctrl). A
+      //near-stationary tap clears the selection (mirrors the pixel marquee tap-to-deselect).
+      if(objSelSession){
+        var ms = objSelSession; objSelSession = null;
+        _updateSelectionOverlay(null);
+        var mdxz = Math.abs(ms.b.x - ms.a.x) + Math.abs(ms.b.z - ms.a.z);
+        if(mdxz > 3){
+          var shape = _rectShape(ms.a, ms.b); shape.op = 'add'; shape.feather = 0;   //objects = hard rect (no feather)
+          var mids = B._objectIdsInSelection({ shapes: [ shape ] });
+          _setObjSelection(mids, ms.forceOp);
+        } else if(!ms.forceOp){ B._clearObjSelection(); }
+        return;
+      }
+      //Finish an Objects transform/gizmo drag: revert the live preview + file one undoable op.
+      if(objXfSession){ var oxs = objXfSession; objXfSession = null; _objTransformCommit(oxs); if(B.onChange) B.onChange(); return; }
+      //Finish a transform drag: file the replayable 'transform' op (or discard a no-op
+      //nudge), then move the selection with the result (move/rotate/scale) — Duplicate
+      //leaves the original in place so you can stamp again.
+      if(xfSession){
+        var xs = xfSession; xfSession = null;
+        var p = xs.lastParams;
+        var moved = p && (Math.abs(p.dx) + Math.abs(p.dz) > 0.5 || Math.abs(p.angle) > 1e-3 || Math.abs(p.scale - 1) > 1e-3);
+        if(!moved){
+          if(xs.prevCmd) xs.prevCmd.undo();
+          _updateSelectionOverlay();
+          return;
+        }
+        //Commit: replace the journal-free preview with ONE real apply (tiles + LOD-0 journal)
+        //so the edit survives tile streaming. When the layer needs folding, _fileTransform's
+        //recompute restores-to-base and replays the op anyway (this apply is then just the
+        //instant visible result before the async recompute lands).
+        if(!xs.isPaint){
+          if(xs.prevCmd) xs.prevCmd.undo();
+          xs.engine.applySelectionTransform({
+            field: xs.field, selection: xs.origSelection, source: xs.source,
+            pivotX: xs.pivotX, pivotZ: xs.pivotZ,
+            dx: p.dx, dz: p.dz, angle: p.angle, scale: p.scale, mode: xs.mode
+          });
+        }
+        if(B._fileTransform) B._fileTransform({
+          field: xs.isPaint ? 'coverage' : 'height',
+          selection: xs.origSelection, pivotX: xs.pivotX, pivotZ: xs.pivotZ,
+          dx: p.dx, dz: p.dz, angle: p.angle, scale: p.scale, mode: xs.mode
+        });
+        if(xs.mode !== 'duplicate') B.selection = _transformSelection(xs.origSelection, xs.pivotX, xs.pivotZ, p);
+        _updateSelectionOverlay();
+        if(B.onChange) B.onChange();
+        return;
+      }
       //Finish an objects Erase drag: delete the brushed instances in one undoable op.
       if(objSession){
         var od = objSession.dabs, orad = objSession.radius, oshape = objSession.shape; objSession = null;
@@ -1918,8 +2682,26 @@ window.ALandEditor = window.ALandEditor || {};
       if(pathSession){ e.preventDefault(); finishPath(); }
     }, {capture: true});
     window.addEventListener('keydown', function(e){
-      if(!pathSession) return;
       var t = e.target; if(t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
+      //Escape always clears an active pixel selection (the reliable deselect — the marquee
+      //tap-to-clear is easy to miss). Path Enter/Escape only applies while a path is open.
+      if(e.key === 'Escape' && B._clearSelection && ALand.runtime.tools.SelectionMask.isActive(B.selection)){
+        e.preventDefault(); B._clearSelection(); return;
+      }
+      //Escape also clears a live Objects selection.
+      if(e.key === 'Escape' && B.objSelection && B.objSelection.ids && B.objSelection.ids.length){
+        e.preventDefault(); B._clearObjSelection(); return;
+      }
+      //Delete / Backspace removes the selected Objects from the world — one undoable 'erase'
+      //op (undo/redo/save/reload via the op log, same as the brush eraser). Typing in a field
+      //is excluded by the INPUT/TEXTAREA guard above.
+      if((e.key === 'Delete' || e.key === 'Backspace') && B.objSelection && B.objSelection.ids && B.objSelection.ids.length){
+        e.preventDefault();
+        if(B._deleteObjectsByIds) B._deleteObjectsByIds(B.objSelection.ids);
+        B._clearObjSelection();
+        return;
+      }
+      if(!pathSession) return;
       if(e.key === 'Enter'){ e.preventDefault(); finishPath(); }
       else if(e.key === 'Escape'){ e.preventDefault(); cancelPath(); }
     });
@@ -1986,6 +2768,12 @@ window.ALandEditor = window.ALandEditor || {};
       e.preventDefault();
       B.doSave().then(function(){ console.info('[a-land editor] saved project (layers.json)'); })
         ['catch'](function(err){ console.error('[a-land editor] save failed:', err); });
+    } else if((e.ctrlKey || e.metaKey) && (e.key === 'c' || e.key === 'C')){
+      if(B._copySelection && B._copySelection()) e.preventDefault();
+    } else if((e.ctrlKey || e.metaKey) && (e.key === 'x' || e.key === 'X')){
+      if(B._cutSelection && B._cutSelection()) e.preventDefault();
+    } else if((e.ctrlKey || e.metaKey) && (e.key === 'v' || e.key === 'V')){
+      if(B._pasteClipboard && B._pasteClipboard()) e.preventDefault();
     }
   });
 })();

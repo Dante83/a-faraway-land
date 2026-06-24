@@ -269,7 +269,20 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     var ops = layer.ops || [];
     for(var i = (startOp || 0); i < ops.length; i++){
       var op = ops[i].op;
-      if(!op || op.kind !== 'stroke') continue;
+      if(!op) continue;
+      //Selection transform on coverage: resample this layer's coverage by the affine and
+      //re-deposit at the new location (survives recompute, same as the height path).
+      if(op.kind === 'transform'){
+        var tp = op.payload || {};
+        if(tp.field && tp.field !== 'coverage') continue;
+        director.getBrushEngine().applySelectionTransform({
+          field: new ALand.runtime.tools.CoverageField(director, store),
+          selection: tp.selection, pivotX: tp.pivotX, pivotZ: tp.pivotZ,
+          dx: tp.dx, dz: tp.dz, angle: tp.angle, scale: tp.scale, mode: tp.mode, cutOnly: tp.cutOnly
+        });
+        continue;
+      }
+      if(op.kind !== 'stroke') continue;
       var toolId = op.toolId;
       if(toolId === 'bucket'){ _primeCoverage(director, store, 1); continue; }
       var p = op.payload || {};
@@ -280,7 +293,8 @@ ALand.runtime.layers = ALand.runtime.layers || {};
           toolId: toolId, worldX: dabs[d].worldX, worldZ: dabs[d].worldZ,
           radius: p.radius, strength: p.strength, invert: p.invert,
           hardness: p.hardness, squareness: p.squareness,
-          tip: tip, tipRotation: dabs[d].rotation
+          tip: tip, tipRotation: dabs[d].rotation,
+          selection: p.selection || null
         });
       }
     }
@@ -310,7 +324,10 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       hardness: spec.hardness || 0,
       squareness: spec.squareness || 0,
       tip: spec.tip || null,
-      tipRotation: spec.tipRotation || 0
+      tipRotation: spec.tipRotation || 0,
+      //Pixel-region selection clip (marquee/lasso); BrushEngine multiplies coverage
+      //weight by SelectionMask, so coverage only deposits inside the region.
+      selection: spec.selection || null
     });
   }
 
@@ -334,7 +351,9 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   //must re-replay whenever any new tile streams in (a per-dab footprint can't express that).
   function _texHasBucket(layer){
     var ops = layer.ops || [];
-    for(var i = 0; i < ops.length; i++){ var o = ops[i].op; if(o && o.toolId === 'bucket') return true; }
+    //A transform can re-deposit coverage onto ANY tile (not just its source footprint),
+    //so — like a bucket — it must force a re-replay whenever a new tile streams in.
+    for(var i = 0; i < ops.length; i++){ var o = ops[i].op; if(o && (o.toolId === 'bucket' || o.kind === 'transform')) return true; }
     return false;
   }
 

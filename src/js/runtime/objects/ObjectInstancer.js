@@ -59,9 +59,12 @@ ALand.runtime.ObjectInstancer = function(director){
   }
 
   //World transform for one instance: drop to the ground, optional align-to-normal, yaw, off-
-  //vertical tilt jitter, scale.  M = T(x, groundY − minY·s, z) · alignQ · Ry(yaw) · tilt · S(s)
-  //`baseScale` is the asset's import scale (config.scale) — the per-instance scale rides on top of
-  //it, so authoring an oversized model once at import fixes every placement.
+  //vertical tilt, scale.  M = T(x, yRef − minY·s, z) · alignQ · Ry(yaw) · tilt · S(s)
+  //Vertical reference yRef: RELATIVE (default) = groundY + yOffset, so the object floats/sinks a
+  //fixed lift above the surface and re-seats when the terrain (or its x,z) changes; ABSOLUTE
+  //(`yMode==='absolute'`) = a frozen world Y (`yAbs`) that ignores the ground, so the object holds
+  //its height when moved off a cliff. `tiltSpace==='world'` applies the X/Z tilt in the world frame
+  //(pre-yaw) instead of the object's local frame (post-yaw). `baseScale` is the asset's import scale.
   function _instanceXform(inst, director, minY, baseScale, out){
     var s = (inst.scale != null ? inst.scale : 1) * (baseScale || 1);
     var x = inst.x, z = inst.z;
@@ -72,13 +75,18 @@ ALand.runtime.ObjectInstancer = function(director){
       _q.setFromUnitVectors(_UP, _nrm);
     }
     _yaw.setFromAxisAngle(_UP, inst.rotationY || 0);
-    _q.multiply(_yaw);
     if(inst.tiltX || inst.tiltZ){
       _eul.set(inst.tiltX || 0, 0, inst.tiltZ || 0, 'XYZ');
       _tilt.setFromEuler(_eul);
-      _q.multiply(_tilt);
+      //World space: tilt the upright object in world axes (tilt · yaw); object space: tilt in the
+      //object's own frame after it has yawed (yaw · tilt).
+      if(inst.tiltSpace === 'world'){ _q.multiply(_tilt); _q.multiply(_yaw); }
+      else { _q.multiply(_yaw); _q.multiply(_tilt); }
+    } else {
+      _q.multiply(_yaw);
     }
-    _pos.set(x, gy - minY * s, z);
+    var yRef = (inst.yMode === 'absolute' && inst.yAbs != null) ? inst.yAbs : gy + (inst.yOffset || 0);
+    _pos.set(x, yRef - minY * s, z);
     _scl.set(s, s, s);
     return out.compose(_pos, _q, _scl);
   }
@@ -240,6 +248,28 @@ ALand.runtime.ObjectInstancer = function(director){
       }
       this._build(this._entryFor(aid, asset), byAsset[aid]);
     }
+  };
+
+  //Pick the instance under a ray against the actual rendered MESH geometry (so a click anywhere
+  //on the model hits it, not just its ground root). Returns { instance, distance } for the nearest
+  //hit (distance = ray param from the camera, so the caller can reject terrain-occluded picks), or
+  //null. THREE's InstancedMesh.raycast fills `instanceId`, which indexes the entry's insts list
+  //(meshes are built in insts order). Committed meshes only — preview ghosts are skipped.
+  P.pickInstance = function(raycaster){
+    var best = null, bestDist = Infinity;
+    for(var id in this._byAsset){
+      if(!this._byAsset.hasOwnProperty(id)) continue;
+      var entry = this._byAsset[id];
+      if(!entry.meshes.length || !entry.insts.length) continue;
+      var hits = raycaster.intersectObjects(entry.meshes, false);
+      for(var i = 0; i < hits.length; i++){
+        var h = hits[i];
+        if(h.instanceId == null) continue;
+        var inst = entry.insts[h.instanceId];
+        if(inst && h.distance < bestDist){ bestDist = h.distance; best = inst; }
+      }
+    }
+    return best ? { instance: best, distance: bestDist } : null;
   };
 
   //Recompute every instance's matrix in place (the terrain under them changed). Cheaper than

@@ -166,6 +166,11 @@ function App() {
     // via the command patches; B.onChange refreshes the status UI.
     else if (id === "undo") { if (B) B.undo(); }
     else if (id === "redo") { if (B) B.redo(); }
+    // Copy / Cut / Paste — dispatch by mode inside the bridge (objects vs pixel selection).
+    // Same handlers as Ctrl-C/X/V; paste lands at the last cursor point.
+    else if (id === "copy")  { if (B && B._copySelection) B._copySelection(); }
+    else if (id === "cut")   { if (B && B._cutSelection) B._cutSelection(); }
+    else if (id === "paste") { if (B && B._pasteClipboard) B._pasteClipboard(); }
   };
 
   return (

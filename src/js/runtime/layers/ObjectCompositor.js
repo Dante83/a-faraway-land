@@ -4,6 +4,10 @@
 //
 //  place op → payload.instances:[{id, assetId, x, z, scale, rotationY, alignNormal}]  (added by id)
 //  erase op → payload.removedIds:[...]                                                 (removed by id)
+//  xform op → payload:{ids, dx, dz, dy, dAngle, dScale, pivotX, pivotZ, dTiltX, dTiltZ, keepFacing}
+//             (non-destructive transform of placed instances about a pivot — clone + apply, so it
+//             stacks/undoes cleanly; dTiltX/dTiltZ are the X/Z rotation axes, keepFacing = orbit
+//             without self-spin for multi-select)
 //  path  op → payload:{pathId, points, curve, seed, params, palette, instances:[...]}  (a re-editable
 //             vector run; its baked instances are added by id, and the prior instances of the SAME
 //             pathId are replaced — so editing = a new path op with the same id. The vector def is
@@ -57,12 +61,61 @@ ALand.runtime.layers = ALand.runtime.layers || {};
             var rid = ids[j];
             if(idx[rid] != null) out[idx[rid]] = null;   //tombstone; compacted below
           }
+        } else if(op.kind === 'xform'){
+          //Non-destructive transform of already-placed instances. Carries a DELTA about a
+          //pivot (so it stacks & pops cleanly); applied by CLONING the current instance —
+          //never mutate the place op's stored object, or a re-fold would compound it.
+          var xp = op.payload || {}, xids = xp.ids || [];
+          for(j = 0; j < xids.length; j++){
+            var xid = xids[j]; if(idx[xid] == null) continue;
+            var cur = out[idx[xid]]; if(!cur) continue;
+            out[idx[xid]] = L.ObjectCompositor.applyXform(cur, xp);
+          }
         }
       }
       var compact = [];
       for(i = 0; i < out.length; i++) if(out[i]) compact.push(out[i]);
       if(layer.objects){ layer.objects.instances = compact; layer.objects.paths = paths; }
       return compact;
+    },
+
+    //Apply one xform DELTA (about a pivot) to an instance, returning a fresh clone — the
+    //single source of truth shared by fold (committed ops) and the editor's live drag preview.
+    //  xp = { dx, dz, dy, dAngle, dScale, pivotX, pivotY, pivotZ, dTiltX, dTiltZ, keepFacing, scaleInPlace }
+    //`dAngle` orbits the instance about the pivot (the group "turntable"). By default it ALSO
+    //turns the instance's own facing (rotationY += dAngle) so a single object spins in place;
+    //`keepFacing` (set for multi-select orbit) skips that, so objects swing around the hotspot
+    //without self-rotating. `dTiltX`/`dTiltZ` are the X/Z rotation axes (off-vertical tilt). `dy`
+    //moves the vertical reference: an Absolute-Y instance shifts its frozen world Y (yAbs),
+    //otherwise its ground-relative lift (yOffset).
+    applyXform: function(inst, xp){
+      var ca = Math.cos(xp.dAngle || 0), sa = Math.sin(xp.dAngle || 0);
+      var sc = (xp.dScale != null ? xp.dScale : 1), pvx = xp.pivotX || 0, pvz = xp.pivotZ || 0;
+      //In-place scale grows each object about its OWN centre (position unchanged); group scale
+      //(default off) spreads positions about the pivot. Rotation always orbits about the pivot.
+      var posScale = xp.scaleInPlace ? 1 : sc;
+      var nu = {}; for(var key in inst) if(inst.hasOwnProperty(key)) nu[key] = inst[key];
+      var ox = inst.x - pvx, oz = inst.z - pvz;             //scale + rotate about pivot, then translate
+      nu.x = pvx + posScale * (ca * ox - sa * oz) + (xp.dx || 0);
+      nu.z = pvz + posScale * (sa * ox + ca * oz) + (xp.dz || 0);
+      nu.rotationY = (inst.rotationY || 0) + (xp.keepFacing ? 0 : (xp.dAngle || 0));
+      nu.tiltX = (inst.tiltX || 0) + (xp.dTiltX || 0);
+      nu.tiltZ = (inst.tiltZ || 0) + (xp.dTiltZ || 0);
+      nu.scale = (inst.scale != null ? inst.scale : 1) * sc;
+      if(inst.yMode === 'absolute') nu.yAbs = (inst.yAbs || 0) + (xp.dy || 0);
+      else nu.yOffset = (inst.yOffset || 0) + (xp.dy || 0);
+      //3D orbit: the X/Z rotation axes swing the instance's POSITION about the full 3D pivot
+      //(pivotX, pivotY, pivotZ), not just tilt it in place. Only ABSOLUTE objects have a world Y
+      //(yAbs) to orbit; relative ones are ground-glued, so they only tilt (no position swing).
+      var dtx = xp.dTiltX || 0, dtz = xp.dTiltZ || 0;
+      if((dtx || dtz) && inst.yMode === 'absolute'){
+        var pvy = xp.pivotY || 0;
+        var rx = nu.x - pvx, ry = (nu.yAbs || 0) - pvy, rz = nu.z - pvz;
+        if(dtx){ var cx = Math.cos(dtx), sx = Math.sin(dtx), ny = cx * ry - sx * rz, nz = sx * ry + cx * rz; ry = ny; rz = nz; }   //about X (YZ plane)
+        if(dtz){ var cz = Math.cos(dtz), sz2 = Math.sin(dtz), nx = cz * rx - sz2 * ry, ny2 = sz2 * rx + cz * ry; rx = nx; ry = ny2; }//about Z (XY plane)
+        nu.x = pvx + rx; nu.z = pvz + rz; nu.yAbs = pvy + ry;
+      }
+      return nu;
     },
 
     //Recompute all visible objects layers and push the merged result to the instancer.

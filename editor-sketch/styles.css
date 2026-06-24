@@ -292,8 +292,11 @@ input, select { font: inherit; color: inherit; }
   border-color: transparent transparent var(--text-faint) transparent;
 }
 
-/* tool options (lower half of left rail) */
-.tool-opts { flex: 1; overflow-y: auto; padding: 8px 8px 12px; }
+/* tool options (lower half of left rail) — the .opts-scroll wrapper owns the flex/scroll so the
+   tool options and Transform inspector inside it are natural-height and stack flush at the top
+   (two flex:1 panels used to split the space and leave a big gap between them). */
+.opts-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+.tool-opts { padding: 8px 8px 12px; }
 .tool-opts .title {
   display: flex; align-items: baseline; justify-content: space-between;
   font-size: 11px; color: var(--text); margin-bottom: 8px; padding-bottom: 6px;

@@ -40,6 +40,9 @@
       payload: meta ? {
         radius: meta.radius, strength: meta.strength, invert: meta.invert,
         hardness: meta.hardness, squareness: meta.squareness, tipId: meta.tipId, mode: meta.mode, matIdx: meta.matIdx,
+        //Pixel-region selection this stroke was clipped through (marquee/lasso), so the
+        //replay re-applies the same clip. Absent for unclipped strokes.
+        selection: meta.selection || undefined,
         dabs: dabs || []
       } : { dabs: dabs || [] }
     });
@@ -340,7 +343,7 @@
         store: seeded,
         meta: { toolId: B.ui.toolId, radius: opts.radius, strength: opts.strength,
                 invert: !!opts.invert, hardness: opts.hardness, squareness: opts.squareness,
-                tip: opts.tip || null }
+                tip: opts.tip || null, selection: opts.selection || null }
       };
     }
     var m = pv.meta;
@@ -348,7 +351,8 @@
       toolId: m.toolId, worldX: hit.worldX, worldZ: hit.worldZ,
       radius: m.radius, strength: m.strength, invert: m.invert,
       hardness: m.hardness, squareness: m.squareness,
-      tip: m.tip, tipRotation: opts.tipRotation || 0
+      tip: m.tip, tipRotation: opts.tipRotation || 0,
+      selection: m.selection || null
     });
     var ids = (B.ui.toolId === 'bucket') ? null : _texTilesForDab(hit.worldX, hit.worldZ, opts.radius);
     TC.recompute(d, _buildTextureFoldPlan(), _texReplayCtx(),
@@ -426,6 +430,135 @@
     _scheduleObjectRecompute();
     if(B.onChange) B.onChange();
     return true;
+  };
+
+  //--- object selection + transform -------------------------------------------
+  //Ids of the target objects layer's instances whose centre falls inside a SELECTION
+  //descriptor (marquee/lasso) — the object analogue of _objectIdsInRegion, using the
+  //shared SelectionMask weight. Vector-path instances are skipped (edit the path, not these).
+  B._objectIdsInSelection = function(desc){
+    var id = _targetObjectLayerId(), layer = id ? B.layers._stack.find(id) : null;
+    if(!layer || !desc) return [];
+    var SM = ALand.runtime.tools.SelectionMask;
+    var insts = L.ObjectCompositor.fold(layer), ids = [];
+    for(var i = 0; i < insts.length; i++){
+      if(insts[i].pathId) continue;
+      if(SM.weightAt(desc, insts[i].x, insts[i].z) > 0.001) ids.push(insts[i].id);
+    }
+    return ids;
+  };
+
+  //Nearest non-path instance to a world point within maxDist metres (click-pick). id|null.
+  B._objectIdAt = function(wx, wz, maxDist){
+    var id = _targetObjectLayerId(), layer = id ? B.layers._stack.find(id) : null;
+    if(!layer) return null;
+    var insts = L.ObjectCompositor.fold(layer), best = null, md = (maxDist || 4), bestD = md * md;
+    for(var i = 0; i < insts.length; i++){
+      if(insts[i].pathId) continue;
+      var dx = insts[i].x - wx, dz = insts[i].z - wz, d = dx * dx + dz * dz;
+      if(d < bestD){ bestD = d; best = insts[i].id; }
+    }
+    return best;
+  };
+
+  //Folded instance objects for a set of ids (from the target objects layer), in id order.
+  B._objectInstancesByIds = function(ids){
+    var id = _targetObjectLayerId(), layer = id ? B.layers._stack.find(id) : null;
+    if(!layer || !ids || !ids.length) return [];
+    var insts = L.ObjectCompositor.fold(layer), set = {}, out = [];
+    for(var i = 0; i < ids.length; i++) set[ids[i]] = 1;
+    for(var j = 0; j < insts.length; j++) if(set[insts[j].id]) out.push(insts[j]);
+    return out;
+  };
+
+  //File a non-destructive transform of the selected instances as ONE 'xform' op (delta about
+  //pivot). Undo/redo/save/reload come for free via the op log + ObjectCompositor fold.
+  B._fileObjectTransform = function(payload){
+    var layerId = _targetObjectLayerId();
+    if(layerId == null || !payload || !payload.ids || !payload.ids.length) return false;
+    var op = L.Operation({ layerId: layerId, kind: 'xform', toolId: 'transform', payload: payload });
+    B.layers.recordStroke(layerId, op);
+    L.ObjectCompositor.fold(B.layers._stack.find(layerId));
+    if(B.layers._bump) B.layers._bump();
+    _scheduleObjectRecompute();
+    if(B.onChange) B.onChange();
+    return true;
+  };
+
+  //Live preview of an in-progress transform (not recorded): rebuild the object plan but
+  //replace the target layer's selected instances with their provisional transform, then sync
+  //the instancer immediately. `_endObjectTransformPreview` just re-runs the committed recompute
+  //(re-folds from the op log), so it doubles as the "revert preview" on cancel.
+  B._previewObjectTransform = function(ids, payload){
+    if(!B.director || !B.director._ready) return;
+    var targetId = _targetObjectLayerId();
+    var plan = _buildObjectPlan(), set = {};
+    for(var i = 0; i < (ids || []).length; i++) set[ids[i]] = 1;
+    for(var p = 0; p < plan.length; p++){
+      if(plan[p].layerId !== targetId) continue;
+      var src = plan[p].instances, out = new Array(src.length);
+      for(var j = 0; j < src.length; j++){
+        out[j] = (set[src[j].id] && !src[j].pathId) ? L.ObjectCompositor.applyXform(src[j], payload) : src[j];
+      }
+      plan[p] = { layerId: plan[p].layerId, instances: out };
+    }
+    L.ObjectCompositor.recompute(B.director, plan, _objectReplayCtx());
+  };
+  B._endObjectTransformPreview = function(){ _runObjectRecompute(); };
+
+  //Duplicate: file a 'place' op of CLONES (fresh ids) of the given instances, offset by
+  //(dx,dz). The originals stay put; returns the new ids so the caller can select the copies.
+  B._duplicateObjects = function(ids, dx, dz){
+    var src = B._objectInstancesByIds(ids);
+    if(!src.length) return [];
+    var clones = [], newIds = [];
+    for(var i = 0; i < src.length; i++){
+      var c = {}; for(var k in src[i]) if(src[i].hasOwnProperty(k)) c[k] = src[i][k];
+      delete c.pathId;                                  //a duplicate is a standalone instance
+      c.id = 'inst-' + (B._instSeq = (B._instSeq || 0) + 1) + '-' + ((Math.random() * 1e6) | 0);
+      c.x += (dx || 0); c.z += (dz || 0);
+      clones.push(c); newIds.push(c.id);
+    }
+    B._placeObjects(clones, 'duplicate');
+    return newIds;
+  };
+
+  //Re-place the given instances with per-instance property edits applied — for changes that
+  //aren't a uniform affine DELTA (switching Y mode or tilt space, where each instance needs its
+  //own captured value). Files a 'place' op of the patched clones (SAME ids → fold replaces them),
+  //so the edit is one undo step and survives reload. `patch(clone, gy)` mutates the clone; gy =
+  //the ground height under it (for freezing an absolute world Y).
+  B._patchObjects = function(ids, patch){
+    var src = B._objectInstancesByIds(ids);
+    if(!src.length || !B.director) return false;
+    var out = [];
+    for(var i = 0; i < src.length; i++){
+      var c = {}; for(var k in src[i]) if(src[i].hasOwnProperty(k)) c[k] = src[i][k];
+      patch(c, B.director.getHeightAt(c.x, c.z));
+      out.push(c);
+    }
+    return B._placeObjects(out, 'edit');
+  };
+
+  //#3 Y mode. RELATIVE = ground-relative lift (yOffset); ABSOLUTE = frozen world Y (yAbs) that
+  //ignores the terrain. Switching freezes/restores the current world height so nothing jumps.
+  B._setObjectsYMode = function(ids, mode){
+    return B._patchObjects(ids, function(c, gy){
+      if(mode === 'absolute'){
+        if(c.yMode !== 'absolute') c.yAbs = gy + (c.yOffset || 0);   //freeze current world Y
+        c.yMode = 'absolute';
+      } else {
+        c.yMode = 'relative';        //Relative = glued to the ground: no manual height, so
+        c.yOffset = 0;               //re-seat flush onto the surface (lift lives in Absolute)
+        delete c.yAbs;
+      }
+    });
+  };
+
+  //#6 tilt space for the X/Z rotation axes: OBJECT = tilt in the object's local frame (post-yaw),
+  //WORLD = tilt in world axes (pre-yaw). Carried per-instance so it renders consistently.
+  B._setObjectsTiltSpace = function(ids, space){
+    return B._patchObjects(ids, function(c){ c.tiltSpace = (space === 'world') ? 'world' : 'object'; });
   };
 
   //The active objects layer's scatter palette ([{assetId, weight, scaleMin, scaleMax}], maybe
@@ -544,6 +677,22 @@
     return removed.length;
   };
 
+  //Delete a known set of instance ids (the Delete/Backspace key on the Objects selection).
+  //Same 'erase' op as the brush eraser, so undo/redo/save/reload come for free via the op log.
+  //Returns the count removed.
+  B._deleteObjectsByIds = function(ids){
+    var layerId = _targetObjectLayerId();
+    if(layerId == null || !ids || !ids.length) return 0;
+    var layer = B.layers._stack.find(layerId);
+    var op = L.Operation({ layerId: layerId, kind: 'erase', toolId: 'delete', payload: { removedIds: ids.slice() } });
+    B.layers.recordStroke(layerId, op);
+    L.ObjectCompositor.fold(layer);
+    if(B.layers._bump) B.layers._bump();
+    _scheduleObjectRecompute();
+    if(B.onChange) B.onChange();
+    return ids.length;
+  };
+
   //Recompute the chunk a change belongs to. Structural changes (move/delete with no
   //layer) touch both; texture recompute is idempotent so running it spuriously is safe.
   function _recomputeFor(layer, op){
@@ -564,11 +713,40 @@
         var tids = op ? _opFootprintTiles(op) : null;
         if(tids && tids.length) _scheduleTextureTiles(tids); else _scheduleTextureRecompute();
       }
+      //Visibility/opacity/blend/undo of a terrain layer moves the ground under any placed
+      //objects → re-drop them onto the recomposed surface (scheduled AFTER the recompute's
+      //rAF so it samples the updated heights). Without this, hiding a layer re-streamed tiles
+      //(redropping via onTileLoaded) but showing it re-folded in place — so objects dropped on
+      //hide and never rose again on show.
+      _scheduleObjectRedrop();
     }
     else { _scheduleRecompute(); _scheduleTextureRecompute(); _scheduleObjectRecompute(); }
   }
   B.layers.onRecompose = function(layer, op){ _recomputeFor(layer || null, op || null); };
   B.layers.onDeleteOp  = function(){ _scheduleRecompute(); _scheduleTextureRecompute(); _scheduleObjectRecompute(); };
+
+  //File a selection TRANSFORM as one replayable Operation on the active layer (height or
+  //coverage). The live tiles were already deformed by the gizmo's preview (height) or will
+  //be folded on the scheduled recompute (coverage); recording the op is what makes it
+  //survive recompute, undo (op-log pop + replay), save, and reload.
+  B._fileTransform = function(payload){
+    var layerId = _targetLayerId();
+    if(layerId == null) return;
+    var op = L.Operation({ layerId: layerId, kind: 'transform', toolId: 'transform', payload: payload });
+    B.layers.recordStroke(layerId, op);
+    var layer = B.layers._stack.find(layerId);
+    var chunk = layer && B.layers._stack.chunkOf(layer);
+    if(chunk === 'texture'){
+      _scheduleTextureRecompute();              //coverage transform only shows once re-folded
+    } else if(chunk === 'terrain'){
+      if(B._needsFold && B._needsFold()) B._scheduleRecompute();   //else the live preview tiles stand
+      if(_textureDependsOnHeight()) _scheduleTextureRecompute();   //masks track the moved surface
+      _scheduleObjectRedrop();                  //ground moved under any placed objects
+    } else {
+      _scheduleRecompute(); _scheduleTextureRecompute();
+    }
+    if(B.onChange) B.onChange();
+  };
 
   //--- base capture + load-then-replay once the director is ready ------------
   //Project save stores the layers + op logs (NOT baked tiles); the height tiles on

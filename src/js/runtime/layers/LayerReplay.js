@@ -35,6 +35,9 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     };
     var tip = ctx.resolveTip ? ctx.resolveTip(p.tipId) : null;
     if(tip){ opts.tip = tip; opts.tipRotation = dab.rotation || 0; }
+    //Re-apply the stroke's pixel-region clip (marquee/lasso) so a replayed/undone height
+    //edit stays inside the same region it was painted through.
+    if(p.selection) opts.selection = p.selection;
     return opts;
   }
 
@@ -46,7 +49,25 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       var commandsByLayer = {};
       for(var i = 0; i < orderedOps.length; i++){
         var entry = orderedOps[i], op = entry.op;
-        if(!op || op.kind !== 'stroke') continue;
+        if(!op) continue;
+        //Selection transform: re-applied against the CURRENT replayed surface (the
+        //applier rebuilds its frozen source from the live field, so a transform stacked
+        //on earlier ops sees their result). Height field only here; coverage transforms
+        //replay in TextureCompositor.
+        if(op.kind === 'transform'){
+          var tp = op.payload || {};
+          if(tp.field && tp.field !== 'height') continue;
+          var tcmd = director.getBrushEngine().applySelectionTransform({
+            field: ctx.field(), selection: tp.selection,
+            pivotX: tp.pivotX, pivotZ: tp.pivotZ, dx: tp.dx, dz: tp.dz,
+            angle: tp.angle, scale: tp.scale, mode: tp.mode, cutOnly: tp.cutOnly
+          });
+          if(tcmd && tcmd.patches && tcmd.patches.length){
+            (commandsByLayer[op.layerId] = commandsByLayer[op.layerId] || []).push(_composite(tcmd.patches));
+          }
+          continue;
+        }
+        if(op.kind !== 'stroke') continue;
         if(op.payload && op.payload.mode && op.payload.mode !== 'geom') continue;
         if(!ALand.runtime.tools.registry.get(op.toolId)) continue;
         var dabs = (op.payload && op.payload.dabs) || [];

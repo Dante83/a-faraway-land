@@ -183,6 +183,11 @@ ALand.runtime.tools.BrushEngine.prototype.applyStroke = function(opts){
   stroke.tipRotation = opts.tipRotation || 0;
   stroke._tipCos = Math.cos(stroke.tipRotation);
   stroke._tipSin = Math.sin(stroke.tipRotation);
+  //Active pixel-region selection (marquee/lasso). When present, the per-pixel brush
+  //weight is multiplied by its feathered SelectionMask weight, so the stroke only
+  //touches inside the region. Null/absent → fully open (every pixel weight ×1).
+  stroke.selection = (opts.selection && ALand.runtime.tools.SelectionMask
+    && ALand.runtime.tools.SelectionMask.isActive(opts.selection)) ? opts.selection : null;
   if(typeof tool.prepare === 'function') tool.prepare(stroke);
 
   //--- Authoritative LOD-0 journal pass --------------------------------------
@@ -259,6 +264,12 @@ ALand.runtime.tools.BrushEngine.prototype.applyStroke = function(opts){
             //where it used to (weight is 0 at/outside the rim).
             var falloff = ALand.runtime.tools.tipWeight(stroke, dx, dz, d2, radiusSq);
             if(falloff <= 0) continue;
+            //Clip to the active selection (feathered). Outside the region the weight is
+            //0, so the pixel is skipped; the edge fades over the selection's feather.
+            if(stroke.selection){
+              falloff *= ALand.runtime.tools.SelectionMask.weightAt(stroke.selection, pwx, pwz);
+              if(falloff <= 0) continue;
+            }
 
             var i = rowBase + px;
             if(covAccum){
@@ -344,6 +355,11 @@ ALand.runtime.tools.BrushEngine.prototype._recordJournalLod0 = function(field, t
           //square/imported footprint the paint pass drew — corners can't drift on stream-in.
           var falloff = ALand.runtime.tools.tipWeight(stroke, dx, dz, d2, radiusSq);
           if(falloff <= 0) continue;
+          //Same selection clip as the live loop, so streamed-in tiles stay inside the region.
+          if(stroke.selection){
+            falloff *= ALand.runtime.tools.SelectionMask.weightAt(stroke.selection, pwx, pwz);
+            if(falloff <= 0) continue;
+          }
 
           var i = py * tileSize + px;
           var current = tile ? field.read(tile, i) : snapshot.sample(pwx, pwz);
@@ -489,6 +505,275 @@ ALand.runtime.tools.BrushEngine.prototype.buildCloneSource = function(cx, cz, ra
              c * (1 - tx) * tz       + d * tx * tz;
     }
   };
+};
+
+//Build a FROZEN, bilinear sampler of a FIELD's current values over a world AABB
+//(padded), the region-shaped analogue of buildCloneSource. Generic over the field
+//adapter (read returns normalized [0,1] for height OR coverage), so the selection
+//transform copies either. Also returns:
+//  • outsideMean — the mean field value in the pad ring AROUND the region (a scalar
+//    fallback level), and
+//  • base(wx,wz) — the LAYER'S BASE/EMPTY value at a world point: the surface BELOW
+//    this layer for height (director._compBase, captured pre-edit), or 0 for coverage.
+//    A 'move' cuts the vacated interior down to base(), so the lifted chunk leaves the
+//    layer EMPTY underneath (not a platform at the surrounding average) — for terrain it
+//    reveals the base height, for textures it clears coverage. This is what stops the
+//    "leaves a chunk behind" grooves/platform on both height and texture moves.
+//Returns { sample(wx,wz)->[0,1], outsideMean, base(wx,wz)->[0,1] }.
+ALand.runtime.tools.BrushEngine.prototype._buildRegionSource = function(field, minX, minZ, maxX, maxZ){
+  var tileMath = ALand.core.tileMath;
+  var maxLod = this.director.heightSource.maxLod;
+  var tileSize = this.director.heightSource.tileSize;
+  var compBase = this.director._compBase || {};
+  var isHeight = (field.name === 'height');
+  var spanX = Math.max(1, maxX - minX), spanZ = Math.max(1, maxZ - minZ);
+  var pad = 0.15 * Math.max(spanX, spanZ) + 4;       //ring used for the fill level
+  var ox = minX - pad, oz = minZ - pad, w = spanX + 2 * pad, h = spanZ + 2 * pad;
+  var MAX_DIM = 160;
+  var step = Math.max(1, Math.max(w, h) / MAX_DIM);
+  var nx = Math.max(2, Math.ceil(w / step) + 1), nz = Math.max(2, Math.ceil(h / step) + 1);
+  var grid = new Float32Array(nx * nz);
+  function fieldAt(wx, wz){
+    for(var lod = 0; lod <= maxLod; lod++){
+      var tp = tileMath.worldToTile(wx, wz, lod, tileSize);
+      var tile = field.cache.get(tileMath.tileId(lod, tp.x, tp.y));
+      if(!tile) continue;
+      var b = tileMath.tileBounds(tp.x, tp.y, lod, tileSize);
+      var u = (wx - b.minX) / (b.maxX - b.minX), v = (wz - b.minZ) / (b.maxZ - b.minZ);
+      var pxi = Math.min(tile.width - 1, Math.max(0, Math.round(u * (tile.width - 1))));
+      var pyi = Math.min(tile.height - 1, Math.max(0, Math.round(v * (tile.height - 1))));
+      return field.read(tile, pyi * tile.width + pxi);
+    }
+    return -1;
+  }
+  //First pass: read the field, marking cells with no cached tile as INVALID
+  //(fieldAt returns -1). Clamping those to 0 was the "phantom data" bug — it read
+  //the sea-floor for un-streamed tiles and carved trenches/walls at the edges.
+  var valid = new Uint8Array(nx * nz);
+  var ringSum = 0, ringCnt = 0, allSum = 0, allCnt = 0;
+  for(var gz = 0; gz < nz; gz++){
+    var wz = oz + gz * step;
+    for(var gx = 0; gx < nx; gx++){
+      var wx = ox + gx * step, gi = gz * nx + gx;
+      var val = fieldAt(wx, wz);
+      if(val < 0){ grid[gi] = 0; valid[gi] = 0; continue; }
+      grid[gi] = val; valid[gi] = 1;
+      allSum += val; allCnt++;
+      //Ring sample (outside the core region) → the surrounding fill level.
+      if(wx < minX || wx > maxX || wz < minZ || wz > maxZ){ ringSum += val; ringCnt++; }
+    }
+  }
+  //Fallback level for invalid cells: prefer the valid ring mean, else the valid
+  //overall mean, else 0. Filling holes with a real level (not 0) keeps the resample
+  //smooth and stops the boundary artifact.
+  var fallback = ringCnt > 0 ? ringSum / ringCnt : (allCnt > 0 ? allSum / allCnt : 0);
+  for(var fi = 0; fi < grid.length; fi++){ if(!valid[fi]) grid[fi] = fallback; }
+  //Per-point LAYER BASE. Coverage's base is always 0 (empty = no texture). Height's base
+  //is the pre-edit surface snapshot (director._compBase, the height under this layer); a
+  //tile with no snapshot yet was never sculpted, so its current value already IS its base.
+  //Returns -1 only if no cached tile covers the point (caller falls back to outsideMean).
+  function baseAt(wx, wz){
+    if(!isHeight) return 0;
+    for(var lod = 0; lod <= maxLod; lod++){
+      var tp = tileMath.worldToTile(wx, wz, lod, tileSize);
+      var id = tileMath.tileId(lod, tp.x, tp.y);
+      var tile = field.cache.get(id);
+      if(!tile) continue;
+      var b = tileMath.tileBounds(tp.x, tp.y, lod, tileSize);
+      var u = (wx - b.minX) / (b.maxX - b.minX), v = (wz - b.minZ) / (b.maxZ - b.minZ);
+      var pxi = Math.min(tile.width - 1, Math.max(0, Math.round(u * (tile.width - 1))));
+      var pyi = Math.min(tile.height - 1, Math.max(0, Math.round(v * (tile.height - 1))));
+      var idx = pyi * tile.width + pxi;
+      var snap = compBase[id];
+      return snap ? snap[idx] : field.read(tile, idx);
+    }
+    return -1;
+  }
+  return {
+    outsideMean: fallback,
+    base: baseAt,
+    sample: function(wx, wz){
+      var fx = (wx - ox) / step, fz = (wz - oz) / step;
+      if(fx < 0) fx = 0; else if(fx > nx - 1) fx = nx - 1;
+      if(fz < 0) fz = 0; else if(fz > nz - 1) fz = nz - 1;
+      var x0 = Math.floor(fx), z0 = Math.floor(fz);
+      var x1 = x0 < nx - 1 ? x0 + 1 : x0, z1 = z0 < nz - 1 ? z0 + 1 : z0;
+      var tx = fx - x0, tz = fz - z0;
+      var a = grid[z0 * nx + x0], b = grid[z0 * nx + x1], c = grid[z1 * nx + x0], dd = grid[z1 * nx + x1];
+      return a * (1 - tx) * (1 - tz) + b * tx * (1 - tz) + c * (1 - tx) * tz + dd * tx * tz;
+    }
+  };
+};
+
+//Apply a SELECTION TRANSFORM (move/rotate/scale, and duplicate = no source cut) to a
+//field. The selection region is resampled by an inverse affine about a pivot and
+//stamped at the transformed location, blended by the (source-space) SelectionMask;
+//for 'move' the vacated interior is first eased toward the surrounding level. The
+//whole effect composes into ONE per-pixel function over the union of the source and
+//destination footprints — one live pass (all cached LODs, full-tile undo patches) plus
+//a LOD-0 journal pass so it survives streaming, exactly like a brush stroke.
+//  opts = { field, selection, pivotX, pivotZ, dx, dz, angle, scale, mode:'move'|'duplicate',
+//           source? (prebuilt _buildRegionSource; rebuilt from the field if absent) }
+//Returns a composite command (patches + journal) or null if nothing changed.
+ALand.runtime.tools.BrushEngine.prototype.applySelectionTransform = function(opts){
+  var director = this.director;
+  if(!director._ready) return null;
+  var field = opts.field, selection = opts.selection;
+  var SM = ALand.runtime.tools.SelectionMask;
+  if(!field || !SM.isActive(selection)) return null;
+
+  var srcCache = director.heightSource, tileSize = srcCache.tileSize, tileMath = ALand.core.tileMath;
+  var sb = SM.bounds(selection);
+  var source = opts.source || this._buildRegionSource(field, sb.minX, sb.minZ, sb.maxX, sb.maxZ);
+  var isMove = opts.mode !== 'duplicate';
+  var cutOnly = !!opts.cutOnly;   //clear the selection to base with NO stamp (the Cut half of cut/paste)
+
+  var px = opts.pivotX, pz = opts.pivotZ;
+  var dx = opts.dx || 0, dz = opts.dz || 0;
+  var ang = opts.angle || 0, scl = (opts.scale != null ? opts.scale : 1);
+  if(scl < 1e-3) scl = 1e-3;
+  var ca = Math.cos(ang), sa = Math.sin(ang), iscl = 1 / scl;
+  //Inverse map: destination (x,z) → its source point (undo translate, then 1/scale·R(-ang)).
+  function invX(x, z){ var ox = x - dx - px, oz = z - dz - pz; return px + iscl * (ca * ox + sa * oz); }
+  function invZ(x, z){ var ox = x - dx - px, oz = z - dz - pz; return pz + iscl * (-sa * ox + ca * oz); }
+
+  //Composed final value at a world point given its current field value (cut then stamp).
+  function finalVal(wx, wz, cur){
+    var v = cur;
+    //Cut: ease the vacated interior down to the LAYER'S BASE (empty) — base height for
+    //terrain, 0 coverage for textures — so a move/rotate leaves nothing behind. Per-point
+    //base() keeps the cut LOD-consistent (every LOD evaluates the same frozen world sampler)
+    //and follows the underlying surface instead of stamping one flat ring-mean platform.
+    if(isMove){
+      var wc = SM.weightAt(selection, wx, wz);
+      if(wc > 0){ var bv = source.base(wx, wz); if(bv < 0) bv = source.outsideMean; v += (bv - v) * wc; }
+    }
+    if(cutOnly) return v;   //Cut: clear-to-base only, no stamp
+    var sx = invX(wx, wz), sz = invZ(wx, wz), ws = SM.weightAt(selection, sx, sz);
+    if(ws > 0){
+      //Stamp the layer's CONTRIBUTION, not its absolute value: lift the source's delta over
+      //its OWN base (sample − base at the source point) and re-seat it on the DESTINATION's
+      //base. Otherwise the source's ground elevation rides along and the chunk "jumps up" when
+      //dropped onto terrain of a different height. Both base()s are frozen world samplers, so
+      //the stamped interior stays LOD-consistent. Coverage bases are 0 ⇒ this reduces to the
+      //raw sample, so textures are unaffected.
+      var srcVal = source.sample(sx, sz);
+      var sB = source.base(sx, sz), dB = source.base(wx, wz);
+      var stamped = (sB >= 0 && dB >= 0) ? (dB + (srcVal - sB)) : srcVal;
+      v += (stamped - v) * ws;
+    }
+    return v;
+  }
+
+  //Union AABB of the source region and the forward-transformed source region, padded.
+  function fwdX(x, z){ var ox = x - px, oz = z - pz; return px + scl * (ca * ox - sa * oz) + dx; }
+  function fwdZ(x, z){ var ox = x - px, oz = z - pz; return pz + scl * (sa * ox + ca * oz) + dz; }
+  var cs = [[sb.minX, sb.minZ], [sb.maxX, sb.minZ], [sb.maxX, sb.maxZ], [sb.minX, sb.maxZ]];
+  var uMinX = sb.minX, uMaxX = sb.maxX, uMinZ = sb.minZ, uMaxZ = sb.maxZ;
+  for(var ci = 0; ci < 4; ci++){
+    var fx = fwdX(cs[ci][0], cs[ci][1]), fz = fwdZ(cs[ci][0], cs[ci][1]);
+    if(fx < uMinX) uMinX = fx; if(fx > uMaxX) uMaxX = fx;
+    if(fz < uMinZ) uMinZ = fz; if(fz > uMaxZ) uMaxZ = fz;
+  }
+  var mPad = 2;
+  uMinX -= mPad; uMinZ -= mPad; uMaxX += mPad; uMaxZ += mPad;
+
+  //--- live pass: every cached LOD tile under the union AABB --------------------
+  var subPatches = [], tilesTouched = 0;
+  var EPS = 1e-6;
+  for(var lod = 0; lod <= srcCache.maxLod; lod++){
+    var lodWorldSize = tileSize * (1 << lod);
+    var worldPerPixel = lodWorldSize / (tileSize - 1);
+    var minTx = Math.floor(uMinX / lodWorldSize), maxTx = Math.floor(uMaxX / lodWorldSize);
+    var minTy = Math.floor(uMinZ / lodWorldSize), maxTy = Math.floor(uMaxZ / lodWorldSize);
+    for(var ty = minTy; ty <= maxTy; ty++){
+      for(var tx = minTx; tx <= maxTx; tx++){
+        var id = tileMath.tileId(lod, tx, ty);
+        var tile = field.cache.get(id); if(!tile) continue;
+        if(field.name === 'height' && director._onTilePreEdit) director._onTilePreEdit(id, lod, tile);
+        var originX = tx * lodWorldSize, originZ = ty * lodWorldSize;
+        var pxMin = Math.max(0, Math.floor((uMinX - originX) / worldPerPixel));
+        var pxMax = Math.min(tileSize - 1, Math.ceil((uMaxX - originX) / worldPerPixel));
+        var pyMin = Math.max(0, Math.floor((uMinZ - originZ) / worldPerPixel));
+        var pyMax = Math.min(tileSize - 1, Math.ceil((uMaxZ - originZ) / worldPerPixel));
+        if(pxMax < pxMin || pyMax < pyMin) continue;
+        var bbox = { x: pxMin, y: pyMin, w: pxMax - pxMin + 1, h: pyMax - pyMin + 1 };
+        var before = field.copyRegion(tile, bbox);
+        var dirty = false;
+        for(var py = pyMin; py <= pyMax; py++){
+          var pwz = originZ + py * worldPerPixel, rowBase = py * tileSize;
+          for(var pxi = pxMin; pxi <= pxMax; pxi++){
+            var pwx = originX + pxi * worldPerPixel, i = rowBase + pxi;
+            var cur = field.read(tile, i), nv = finalVal(pwx, pwz, cur);
+            if(nv < 0) nv = 0; else if(nv > 1) nv = 1;
+            if(nv > cur + EPS || nv < cur - EPS){ field.write(tile, i, nv); dirty = true; }
+          }
+        }
+        if(!dirty) continue;
+        var after = field.copyRegion(tile, bbox);
+        tile.texture.needsUpdate = true;
+        field.markModified(id, lod);
+        director.worldAuthority.invalidateTile(lod, tx, ty, 'transform');
+        subPatches.push(new ALand.runtime.tools._FieldTilePatch(field, director, tile, id, lod, tx, ty, bbox, before, after));
+        tilesTouched++;
+      }
+    }
+  }
+
+  //--- LOD-0 journal pass (height only) so the transform survives streaming -----
+  //Skipped during a live drag preview (opts.preview): the journal pass rebuilds a whole-
+  //region snapshot every call, which over a large selection is the per-move stall the user
+  //sees as "big jumps". The visible cached tiles are already updated above; the journal is
+  //only needed for the COMMITTED result (one final non-preview apply on release) so edits
+  //survive tile streaming.
+  if(field.name === 'height' && !opts.preview){
+    var jp = this._journalRegion(field, finalVal, uMinX, uMinZ, uMaxX, uMaxZ, tileSize);
+    if(jp) subPatches.push(jp);
+  }
+  if(subPatches.length === 0) return null;
+  return new ALand.runtime.tools._CompositeCommand(subPatches, tilesTouched);
+};
+
+//Record a region's composed edit into the LOD-0 height journal (mirrors
+//_recordJournalLod0, but driven by an arbitrary finalVal(wx,wz,cur) over a world
+//AABB rather than a brush kernel). Estimates `cur` from the best cached LOD so even
+//not-yet-decoded LOD-0 tiles get the right delta on stream-in.
+ALand.runtime.tools.BrushEngine.prototype._journalRegion = function(field, finalVal, minX, minZ, maxX, maxZ, tileSize){
+  var director = this.director, tileMath = ALand.core.tileMath;
+  var vRange = director.mapJson.bounds.verticalRange || [0, 1];
+  var snap = this._buildSnapshot(field, (minX + maxX) / 2, (minZ + maxZ) / 2,
+    Math.max(maxX - minX, maxZ - minZ) / 2 + 2, tileSize, vRange, 0);
+  var lodWorldSize = tileSize, worldPerPixel = lodWorldSize / (tileSize - 1);
+  var minTx = Math.floor(minX / lodWorldSize), maxTx = Math.floor(maxX / lodWorldSize);
+  var minTy = Math.floor(minZ / lodWorldSize), maxTy = Math.floor(maxZ / lodWorldSize);
+  var entries = [];
+  for(var ty = minTy; ty <= maxTy; ty++){
+    for(var tx = minTx; tx <= maxTx; tx++){
+      var id = tileMath.tileId(0, tx, ty), tile = field.cache.get(id);
+      var originX = tx * lodWorldSize, originZ = ty * lodWorldSize;
+      var pxMin = Math.max(0, Math.floor((minX - originX) / worldPerPixel));
+      var pxMax = Math.min(tileSize - 1, Math.ceil((maxX - originX) / worldPerPixel));
+      var pyMin = Math.max(0, Math.floor((minZ - originZ) / worldPerPixel));
+      var pyMax = Math.min(tileSize - 1, Math.ceil((maxZ - originZ) / worldPerPixel));
+      if(pxMax < pxMin || pyMax < pyMin) continue;
+      for(var py = pyMin; py <= pyMax; py++){
+        var pwz = originZ + py * worldPerPixel;
+        for(var pxi = pxMin; pxi <= pxMax; pxi++){
+          var pwx = originX + pxi * worldPerPixel, i = py * tileSize + pxi;
+          var cur = tile ? field.read(tile, i) : snap.sample(pwx, pwz);
+          var nv = finalVal(pwx, pwz, cur);
+          if(nv < 0) nv = 0; else if(nv > 1) nv = 1;
+          var delta = nv - cur;
+          if(delta > -1e-7 && delta < 1e-7) continue;
+          entries.push({ id: id, x: tx, y: ty, texel: i, delta: delta });
+          director.addHeightJournalDelta(id, tx, ty, i, tileSize, tileSize, delta);
+          field.markModified(id, 0);
+        }
+      }
+    }
+  }
+  if(entries.length === 0) return null;
+  return new ALand.runtime.tools._HeightJournalPatch(director, tileSize, entries);
 };
 
 //--- internal command types ---------------------------------------------------

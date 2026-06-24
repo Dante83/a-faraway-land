@@ -18,7 +18,6 @@ const MODES = [
         { id: "move",    icon: "Move",      label: "Move Selection" },
         { id: "rotate",  icon: "Rotate",    label: "Rotate Selection" },
         { id: "scale",   icon: "Scale",     label: "Scale Selection" },
-        { id: "duplicate", icon: "Duplicate", label: "Duplicate / Stamp" },
       ]},
     ],
   },
@@ -34,6 +33,8 @@ const MODES = [
         { id: "marquee", icon: "Marquee", label: "Marquee Select" },
         { id: "lasso",   icon: "Lasso",   label: "Lasso Select" },
         { id: "move",    icon: "Move",    label: "Move Selection" },
+        { id: "rotate",  icon: "Rotate",    label: "Rotate Selection" },
+        { id: "scale",   icon: "Scale",     label: "Scale Selection" },
       ]},
     ],
   },
@@ -53,7 +54,6 @@ const MODES = [
         { id: "move",    icon: "Move",    label: "Move" },
         { id: "rotate",  icon: "Rotate",  label: "Rotate" },
         { id: "scale",   icon: "Scale",   label: "Scale" },
-        { id: "duplicate", icon: "Duplicate", label: "Duplicate" },
       ]},
     ],
   },
@@ -87,27 +87,35 @@ const TOOL_OPTS = {
   select:  { title: "Pick",     sub: "SEL·00", fields: ["mode"] },
   marquee: { title: "Marquee",  sub: "SEL·04", fields: ["mode","feather","snap"] },
   lasso:   { title: "Lasso",    sub: "SEL·05", fields: ["mode","feather","smooth"] },
-  duplicate: { title: "Duplicate", sub: "SEL·06", fields: ["mode","offsetX","offsetY","jitter"] },
 };
 
-function Slider({ label, value, onChange, min = 0, max = 100, unit = "" }) {
+// `onChange` fires continuously (during a drag + each click). Pass the optional `onCommit`
+// to get a single fire on drag-release / type-commit too: callers that want a live PREVIEW
+// while dragging but ONE undoable result (the Objects transform inspector) wire onChange→
+// preview and onCommit→file. Omitting onCommit keeps the original behaviour for every other
+// caller (a harmless extra onChange on release).
+function Slider({ label, value, onChange, onCommit, min = 0, max = 100, unit = "" }) {
   const ref = useRef(null);
   const [editing, setEditing] = useState(false);
+  const live = onChange || (() => {});
+  const done = onCommit || onChange || (() => {});
   const onDown = (e) => {
     if (editing) return;
+    let last = value;
     const upd = (ev) => {
       const r = ref.current.getBoundingClientRect();
       const x = Math.max(0, Math.min(r.width, ev.clientX - r.left));
-      onChange(Math.round((x / r.width) * (max - min) + min));
+      last = Math.round((x / r.width) * (max - min) + min);
+      live(last);
     };
     upd(e);
     const move = (ev) => upd(ev);
-    const up = () => { window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up); };
+    const up = () => { window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up); done(last); };
     window.addEventListener("mousemove", move); window.addEventListener("mouseup", up);
   };
   const commit = (e) => {
     const n = parseFloat(e.target.value);
-    if (!Number.isNaN(n)) onChange(Math.max(min, Math.min(max, Math.round(n))));
+    if (!Number.isNaN(n)) done(Math.max(min, Math.min(max, Math.round(n))));
     setEditing(false);
   };
   const pct = ((value - min) / (max - min)) * 100;
@@ -520,8 +528,51 @@ function BrushPicker({ v, set, kind = "terrain" }) {
   );
 }
 
+// Axis selector for the Objects Move tool. Drops the Y option for a Relative selection (a
+// ground-glued object can't move vertically — Y only makes sense once it's Absolute). Polls the
+// bridge selection (editor-session state) like the Transform inspector.
+function ObjectAxisField({ value, onChange }) {
+  const B = window.ALandEditor;
+  const [, force] = React.useReducer((x) => x + 1, 0);
+  React.useEffect(() => { const id = setInterval(force, 300); return () => clearInterval(id); }, []);
+  const ids = (B && B._objSelectionIds && B._objSelectionIds()) || [];
+  const insts = (ids.length && B._objectInstancesByIds) ? B._objectInstancesByIds(ids) : [];
+  const anyAbs = insts.some((i) => i.yMode === "absolute");
+  const opts = anyAbs ? ["Free", "X", "Y", "Z"] : ["Free", "X", "Z"];
+  const val = (!anyAbs && value === "Y") ? "Free" : value;   // Y not offered → show Free
+  return <Seg label="Axis" options={opts} value={val} onChange={onChange} />;
+}
+
+// Objects-mode selection tools get their OWN option sets (the shared TOOL_OPTS entries are tuned
+// for pixel selection). Objects are discrete, so: no feather, snap is Off/Grid only, scale is
+// In-place/Group (not per-axis), and the dead pivot Seg / lasso are gone.
+const OBJ_SEL_OPTS = {
+  select:    { title: "Pick",    fields: ["mode"] },
+  marquee:   { title: "Marquee", fields: ["mode"] },
+  move:      { title: "Move",    fields: ["axis", "snap", "gridSize", "gridOffset"] },
+  rotate:    { title: "Rotate",  fields: ["angleSnap", "angle", "angleStart"] },
+  scale:     { title: "Scale",   fields: ["scaleMode"] },
+};
+
+// Selection combine mode (New/Add/Sub/Intersect). The button reflects a held modifier LIVE —
+// Shift shows Add, Ctrl shows Sub — matching what the next action will do; clicking sets the
+// default for when no modifier is held.
+function ModeField({ value, onChange, noIntersect }) {
+  const [mods, setMods] = React.useState({ shift: false, ctrl: false });
+  React.useEffect(() => {
+    const upd = (e) => setMods({ shift: e.shiftKey, ctrl: e.ctrlKey });
+    const clear = () => setMods({ shift: false, ctrl: false });
+    window.addEventListener("keydown", upd); window.addEventListener("keyup", upd); window.addEventListener("blur", clear);
+    return () => { window.removeEventListener("keydown", upd); window.removeEventListener("keyup", upd); window.removeEventListener("blur", clear); };
+  }, []);
+  const effective = mods.shift ? "Add" : (mods.ctrl ? "Sub" : value);
+  // Intersect is meaningless for a single click-pick, so the Pick tool drops it.
+  const opts = noIntersect ? ["New", "Add", "Sub"] : ["New", "Add", "Sub", "Intersect"];
+  return <Seg label="Mode" options={opts} value={effective} onChange={onChange} />;
+}
+
 function ToolOptions({ toolId, state, setState }) {
-  const def = TOOL_OPTS[toolId];
+  const def = (state.mode === "objects" && OBJ_SEL_OPTS[toolId]) || TOOL_OPTS[toolId];
   if (!def) return <div className="tool-opts"><div className="title"><span>—</span></div></div>;
   const v = state.toolValues[toolId] || {};
   // Brush tips are scoped per type: Paint mode paints textures, everything else terrain.
@@ -588,13 +639,24 @@ function ToolOptions({ toolId, state, setState }) {
       case "alignNorm": return <Seg key={f} label="Align" options={["World", "Normal"]} value={v.alignNorm ?? "Normal"} onChange={(x) => set("alignNorm", x)} />;
       case "alignPath": return <Seg key={f} label="Align" options={["Path", "World"]} value={v.alignPath ?? "Path"} onChange={(x) => set("alignPath", x)} />;
       case "scale":     return <Slider key={f} label="Scale"      value={v.scale     ?? 100} min={10} max={400} onChange={(x) => set("scale", x)} unit="%" />;
-      case "snap":      return <Seg key={f} label="Snap" options={["Off", "Grid", "Vert."]} value={v.snap ?? "Grid"} onChange={(x) => set("snap", x)} />;
-      case "angle":     return <Slider key={f} label="Angle Step" value={v.angle ?? 15} min={1} max={90} onChange={(x) => set("angle", x)} unit="°" />;
+      case "snap":      return state.mode === "objects"
+                          ? <Seg key={f} label="Snap" options={["Off", "Grid"]} value={v.snap ?? "Off"} onChange={(x) => set("snap", x)} />
+                          : <Seg key={f} label="Snap" options={["Off", "Grid", "Vert."]} value={v.snap ?? "Grid"} onChange={(x) => set("snap", x)} />;
+      case "gridSize":  return v.snap === "Grid" ? <Slider key={f} label="Grid Size" value={v.gridSize ?? 4} min={1} max={64} onChange={(x) => set("gridSize", x)} unit="m" /> : null;
+      case "gridOffset":return v.snap === "Grid" ? <Slider key={f} label="Grid Offset" value={v.gridOffset ?? 0} min={0} max={64} onChange={(x) => set("gridOffset", x)} unit="m" /> : null;
+      case "angleSnap": return <Seg key={f} label="Snap to Angle" options={["Off", "On"]} value={v.angleSnap ?? "Off"} onChange={(x) => set("angleSnap", x)} />;
+      case "angleStart":return v.angleSnap === "On" ? <Slider key={f} label="Angle Start" value={v.angleStart ?? 0} min={0} max={359} onChange={(x) => set("angleStart", x)} unit="°" /> : null;
+      case "scaleMode": return <Seg key={f} label="Scale" options={["In place", "Group"]} value={v.scaleMode ?? "In place"} onChange={(x) => set("scaleMode", x)} />;
+      case "angle":     return (state.mode === "objects" && v.angleSnap !== "On") ? null : <Slider key={f} label="Angle Step" value={v.angle ?? 15} min={1} max={90} onChange={(x) => set("angle", x)} unit="°" />;
       case "uniform":   return <Seg key={f} label="Mode" options={["Uniform", "Per-axis"]} value={v.uniform ?? "Uniform"} onChange={(x) => set("uniform", x)} />;
       case "mask":      return <Select key={f} label="Slope Mask" value={v.mask ?? "None"} />;
-      case "mode":      return <Seg key={f} label="Mode" options={["New", "Add", "Sub"]} value={v.mode ?? "New"} onChange={(x) => set("mode", x)} />;
-      case "axis":      return <Seg key={f} label="Axis" options={["Free", "X", "Y", "Z"]} value={v.axis ?? "Free"} onChange={(x) => set("axis", x)} />;
-      case "pivot":     return <Seg key={f} label="Pivot" options={["Center", "3D Cursor", "Origin"]} value={v.pivot ?? "Center"} onChange={(x) => set("pivot", x)} />;
+      case "mode":      return <ModeField key={f} value={v.mode ?? "New"} onChange={(x) => set("mode", x)} noIntersect={toolId === "select"} />;
+      case "axis":      return state.mode === "objects"
+                          ? <ObjectAxisField key={f} value={v.axis ?? "Free"} onChange={(x) => set("axis", x)} />
+                          : <Seg key={f} label="Axis" options={["Free", "X", "Y", "Z"]} value={v.axis ?? "Free"} onChange={(x) => set("axis", x)} />;
+      // Objects own their pivot via the Transform inspector (Pivot X/Z + Move hotspot), so the
+      // Center/3D-Cursor/Origin preset Seg only applies to geom/paint selection (where it's a stub).
+      case "pivot":     return state.mode === "objects" ? null : <Seg key={f} label="Pivot" options={["Center", "3D Cursor", "Origin"]} value={v.pivot ?? "Center"} onChange={(x) => set("pivot", x)} />;
       case "feather":   return <Slider key={f} label="Feather" value={v.feather ?? 12} min={0} max={128} onChange={(x) => set("feather", x)} unit="px" />;
       case "smooth":    return <Slider key={f} label="Smoothing" value={v.smooth ?? 30} onChange={(x) => set("smooth", x)} unit="%" />;
       case "offsetX":   return <Slider key={f} label="Offset X" value={v.offsetX ?? 64} min={-512} max={512} onChange={(x) => set("offsetX", x)} unit="px" />;
@@ -613,6 +675,131 @@ function ToolOptions({ toolId, state, setState }) {
     </div>
   );
 }
+
+// Live transform inspector for the current Objects selection. Selection is editor-session
+// state on the bridge (not the React store), so we poll + force a re-render. Reads the mean
+// of the folded instances and files an xform DELTA on edit — so typing a value, dragging a
+// slider, and dragging the 3D gizmo share one undoable commit path. The fields shown are
+// SPECIFIC to the active transform tool (Move→position/height, Rotate→rotation axes + pivot,
+// Scale→scale + pivot); Select/Marquee/Duplicate get the general place fields.
+function TransformInspector({ tool }) {
+  const B = window.ALandEditor;
+  const [, force] = React.useReducer((x) => x + 1, 0);
+  React.useEffect(() => { const id = setInterval(force, 250); return () => clearInterval(id); }, []);
+  if (!B || !B.objSelection || !B.objSelection.ids || !B.objSelection.ids.length) return null;
+  const ids = B.objSelection.ids;
+  const insts = (B._objectInstancesByIds && B._objectInstancesByIds(ids)) || [];
+  if (!insts.length) return null;
+
+  let sx = 0, sz = 0, sy = 0, sr = 0, stx = 0, stz = 0, ss = 0, nAbs = 0;
+  for (const it of insts) {
+    sx += it.x; sz += it.z; sy += (it.yMode === "absolute" && it.yAbs != null ? it.yAbs : (it.yOffset || 0));
+    sr += (it.rotationY || 0); stx += (it.tiltX || 0); stz += (it.tiltZ || 0);
+    ss += (it.scale != null ? it.scale : 1); if (it.yMode === "absolute") nAbs++;
+  }
+  const n = insts.length, mx = sx / n, mz = sz / n, my = sy / n;
+  const mrot = (sr / n) * 180 / Math.PI, mtx = (stx / n) * 180 / Math.PI, mtz = (stz / n) * 180 / Math.PI, mscale = ss / n;
+  const piv = B.objSelection.pivot || { x: mx, z: mz };
+  const size = (B.getWorldSize && B.getWorldSize()) || [1024, 1024];
+  const deg = (a) => ((a % 360) + 360) % 360;
+  // Shortest-path delta (radians) from a current angle to a target, both in degrees — so
+  // dragging a rotation slider past 360°/0° turns the short way instead of spinning backward.
+  const degDelta = (target, cur) => { let d = deg(target - cur); if (d > 180) d -= 360; return d * Math.PI / 180; };
+  const multi = n > 1;
+  const yMode = nAbs > 0 ? "Absolute" : "Relative";
+  const tiltSpace = (insts[0] && insts[0].tiltSpace === "world") ? "World" : "Object";
+
+  const pivY = (piv.y != null) ? piv.y : my;
+  const full = (patch) => Object.assign(
+    { ids: ids, dx: 0, dz: 0, dy: 0, dAngle: 0, dScale: 1, pivotX: piv.x, pivotZ: piv.z, pivotY: pivY }, patch);
+  const preview = (patch) => { if (B._previewObjectTransform) B._previewObjectTransform(ids, full(patch)); };
+  const file = (patch) => { if (B._fileObjectTransform) B._fileObjectTransform(full(patch)); };
+  const setPivot = (px, py, pz) => { B.objSelection.pivot = { x: px, y: py, z: pz }; if (B._updateObjGizmo) B._updateObjGizmo(); force(); };
+  const armed = !!B._objPivotArmed;
+
+  // The reusable field blocks, picked per active tool below.
+  const fPos = (
+    <React.Fragment>
+      <Slider label="Position X" value={Math.round(mx)} min={0} max={Math.round(size[0])} unit="m"
+              onChange={(x) => preview({ dx: x - mx })} onCommit={(x) => file({ dx: x - mx })} />
+      <Slider label="Position Z" value={Math.round(mz)} min={0} max={Math.round(size[1])} unit="m"
+              onChange={(x) => preview({ dz: x - mz })} onCommit={(x) => file({ dz: x - mz })} />
+    </React.Fragment>
+  );
+  const fHeight = (
+    <React.Fragment>
+      <Seg label="Y Mode" options={["Relative", "Absolute"]} value={yMode}
+           onChange={(m) => { if (B._setObjectsYMode) B._setObjectsYMode(ids, m === "Absolute" ? "absolute" : "relative"); if (B._updateObjGizmo) B._updateObjGizmo(); force(); }} />
+      {/* Relative = glued to the ground (no manual height); only Absolute exposes a Y value.
+          The Drop-to-ground button re-seats a relative object flush (yOffset→0) — a rescue if a
+          stray lift sent it flying. */}
+      {yMode === "Absolute" ? (
+        <Slider label="Height (world)" value={Math.round(my)} min={-200} max={400} unit="m"
+                onChange={(x) => preview({ dy: x - my })} onCommit={(x) => file({ dy: x - my })} />
+      ) : (
+        <button type="button" className="btn sm" style={{ marginTop: 6, width: "100%", justifyContent: "center" }}
+                title="Re-seat the selection flush on the ground (clear any vertical offset)"
+                onClick={() => { if (B._setObjectsYMode) B._setObjectsYMode(ids, "relative"); force(); }}>
+          Drop to ground
+        </button>
+      )}
+    </React.Fragment>
+  );
+  const fRot = (
+    <React.Fragment>
+      <Slider label="Rotation X" value={Math.round(deg(mtx))} min={0} max={360} unit="°"
+              onChange={(x) => preview({ dTiltX: degDelta(x, mtx) })} onCommit={(x) => file({ dTiltX: degDelta(x, mtx) })} />
+      <Slider label={multi ? "Rotation Y (orbit)" : "Rotation Y"} value={Math.round(deg(mrot))} min={0} max={360} unit="°"
+              onChange={(x) => preview({ dAngle: degDelta(x, mrot), keepFacing: multi })}
+              onCommit={(x) => file({ dAngle: degDelta(x, mrot), keepFacing: multi })} />
+      <Slider label="Rotation Z" value={Math.round(deg(mtz))} min={0} max={360} unit="°"
+              onChange={(x) => preview({ dTiltZ: degDelta(x, mtz) })} onCommit={(x) => file({ dTiltZ: degDelta(x, mtz) })} />
+      <Seg label="Space" options={["Object", "World"]} value={tiltSpace}
+           onChange={(sp) => { if (B._setObjectsTiltSpace) B._setObjectsTiltSpace(ids, sp === "World" ? "world" : "object"); force(); }} />
+    </React.Fragment>
+  );
+  // In place (default) scales each object about its own centre; Group spreads about the pivot.
+  const scaleInPlace = !(B.ui && B.ui.toolValues && B.ui.toolValues.scaleMode === "Group");
+  const fScale = (
+    <Slider label="Scale" value={Math.round(mscale * 100)} min={10} max={400} unit="%"
+            onChange={(x) => preview({ dScale: (x / 100) / (mscale || 1), scaleInPlace })}
+            onCommit={(x) => file({ dScale: (x / 100) / (mscale || 1), scaleInPlace })} />
+  );
+  const fPivot = (
+    <React.Fragment>
+      <Slider label="Pivot X" value={Math.round(piv.x)} min={0} max={Math.round(size[0])} unit="m" onChange={(x) => setPivot(x, pivY, piv.z)} />
+      <Slider label="Pivot Y" value={Math.round(pivY)} min={-200} max={400} unit="m" onChange={(y) => setPivot(piv.x, y, piv.z)} />
+      <Slider label="Pivot Z" value={Math.round(piv.z)} min={0} max={Math.round(size[1])} unit="m" onChange={(z) => setPivot(piv.x, pivY, z)} />
+      <button type="button" className={`btn sm ${armed ? "active" : ""}`} style={{ marginTop: 6, width: "100%", justifyContent: "center" }}
+              title="Click here, then click in the viewport to drop the rotation/scale hotspot — selection is kept"
+              onClick={() => { if (B._armObjPivotMove) B._armObjPivotMove(); force(); }}>
+        {armed ? "Click in viewport…" : "Move hotspot"}
+      </button>
+    </React.Fragment>
+  );
+
+  // Y mode + height ride along with EVERY tool (it's a per-object property, and the gizmo's
+  // vertical axis shows for absolute objects regardless of tool — so the slider must too, else
+  // the arrow is the only way to set absolute Y).
+  let body;
+  if (tool === "rotate") body = <React.Fragment>{fRot}{fPivot}{fHeight}</React.Fragment>;
+  else if (tool === "scale") body = <React.Fragment>{fScale}{fPivot}{fHeight}</React.Fragment>;
+  else body = <React.Fragment>{fPos}{fHeight}</React.Fragment>;   // move / select / marquee / duplicate
+
+  return (
+    <div className="tool-opts" style={{ marginTop: 8 }}>
+      <div className="title">
+        <span>Transform</span>
+        <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{n} selected</span>
+      </div>
+      {body}
+    </div>
+  );
+}
+
+// Objects-mode SELECTION/transform tools — the Transform inspector only belongs to these,
+// not the placement tools (Place/Scatter/Line/Path/Ruler/Erase).
+const OBJ_XF_TOOLS = { select: 1, marquee: 1, move: 1, rotate: 1, scale: 1 };
 
 function LeftRail({ state, setState }) {
   const mode = MODES.find(m => m.id === state.mode);
@@ -668,7 +855,13 @@ function LeftRail({ state, setState }) {
         );
       })}
 
-      <ToolOptions toolId={state.tool} state={state} setState={setState} />
+      {/* One scroll region so the tool options + Transform inspector stack flush at the top
+          (each is natural-height inside the block), instead of both grabbing flex and leaving
+          a gap. Inspector shows only for the Objects selection/transform tools. */}
+      <div className="opts-scroll">
+        <ToolOptions toolId={state.tool} state={state} setState={setState} />
+        {state.mode === "objects" && OBJ_XF_TOOLS[state.tool] && <TransformInspector tool={state.tool} />}
+      </div>
     </div>
   );
 }

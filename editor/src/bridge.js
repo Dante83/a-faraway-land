@@ -26,10 +26,107 @@ window.ALandEditor = window.ALandEditor || {};
       tick: function(){
         var d = B.director;
         if(!d || !d.isReady || !d.isReady()) return;
+        //Orthographic axis views (top/front/side) place the camera deliberately — a
+        //front/side view sits AT terrain height and a bottom view sits below it. Clamping
+        //then would shove the camera up and the framed terrain right off screen ("the
+        //whole view vanishes"). The fly camera (perspective) is the only one we keep above
+        //the ground.
+        if(B._proj && B._proj.isOrtho) return;
         var p = this.el.object3D.position;
         var floor = d.getHeightAt(p.x, p.z) + this.data.margin;
         if(p.y < floor) p.y = floor;
       }
+    });
+  }
+
+  //Camera projection controller (editor-side A-Frame component). The runtime ships
+  //a single PerspectiveCamera (A-Frame's <a-camera>); the editor adds focal-length
+  //control + an Orthographic mode for top/front/side blueprint views. Ortho is a
+  //SEPARATE THREE.OrthographicCamera that mirrors the perspective camera's world
+  //transform each tick; toggling it just swaps which camera the scene + director
+  //render/raycast through (sceneEl.camera + director.camera). WASD/fly + look still
+  //drive the perspective entity, so the ortho view tracks it for free.
+  if(window.AFRAME && !AFRAME.components['aland-projection']){
+    AFRAME.registerComponent('aland-projection', {
+      init: function(){
+        var self = this;
+        this.persp = this.el.getObject3D('camera') || null;
+        this.ortho = new THREE.OrthographicCamera(-100, 100, 100, -100, 0.1, 30000);
+        this.isOrtho = false;
+        this.orthoSize = 300;          //vertical half-extent in metres (ortho "zoom")
+        this._v = new THREE.Vector3();
+        this._q = new THREE.Quaternion();
+        //The camera object3D can attach a frame after init; grab it when it lands.
+        this.el.addEventListener('object3dset', function(e){
+          if(e.detail.type === 'camera'){ self.persp = self.el.getObject3D('camera'); }
+        });
+        window.addEventListener('resize', function(){ if(self.isOrtho) self.updateFrustum(); });
+        B._proj = this;
+      },
+      //Vertical FOV (deg) <-> focal length on a 36×24mm full-frame sensor.
+      focalToFov: function(mm){ return 2 * Math.atan(24 / (2 * Math.max(1, mm))) * 180 / Math.PI; },
+      fovToFocal: function(fov){ return 12 / Math.tan((fov || 80) * Math.PI / 360); },
+      //The project's current/default focal length, read from the live camera fov so the
+      //UI can label it without ever CHANGING it.
+      currentFocal: function(){
+        var c = this.persp || this.el.getObject3D('camera');
+        return this.fovToFocal(c && c.fov ? c.fov : 80);
+      },
+      setFocal: function(mm){
+        this._focal = mm;
+        //Drive it through the camera component so A-Frame's own resize handler keeps it.
+        this.el.setAttribute('camera', 'fov', this.focalToFov(mm));
+      },
+      _aspect: function(){
+        var c = this.el.sceneEl && this.el.sceneEl.canvas;
+        return (c && c.height) ? c.width / c.height : 1.6;
+      },
+      updateFrustum: function(){
+        var a = this._aspect(), h = this.orthoSize, w = h * a;
+        this.ortho.left = -w; this.ortho.right = w; this.ortho.top = h; this.ortho.bottom = -h;
+        this.ortho.near = (this.persp && this.persp.near) || 0.1;
+        this.ortho.far  = (this.persp && this.persp.far)  || 30000;
+        this.ortho.updateProjectionMatrix();
+      },
+      //Match the ortho frustum height to what the perspective camera frames at the point
+      //it's actually looking at, so toggling persp<->ortho keeps the SAME view (no zoom /
+      //reframe jump). The old version used altitude as the distance, which is only right
+      //for a straight-down camera — on a pitched cam the true look-distance is much longer,
+      //so ortho came out zoomed in and the view "changed significantly". Now we use the
+      //real distance: raycast the screen centre, falling back to the forward/ground-plane
+      //intersection when aimed at the sky.
+      matchPerspScale: function(){
+        if(!this.persp) return;
+        var pos = this.persp.getWorldPosition(this._v);
+        var dist;
+        var hit = B.director && B.director.raycastTerrain(0, 0);
+        if(hit && hit.point){
+          dist = pos.distanceTo(new THREE.Vector3(hit.point.x, hit.point.y, hit.point.z));
+        } else {
+          var fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(this.persp.getWorldQuaternion(this._q));
+          var gy = B.director ? B.director.getHeightAt(pos.x, pos.z) : 0;
+          dist = (fwd.y < -1e-4) ? (pos.y - gy) / -fwd.y : (pos.y - gy);
+        }
+        dist = Math.max(20, Math.min(dist, 8000));
+        var vfov = (this.persp.fov || 50) * Math.PI / 180;
+        this.orthoSize = dist * Math.tan(vfov / 2);
+      },
+      zoom: function(mult){ this.orthoSize = Math.max(2, this.orthoSize * mult); this.updateFrustum(); },
+      enableOrtho: function(on){
+        var s = this.el.sceneEl;
+        if(!this.persp) this.persp = this.el.getObject3D('camera');
+        this.isOrtho = !!on;
+        if(on){ this.matchPerspScale(); this.updateFrustum(); this._sync();
+                s.camera = this.ortho; if(B.director) B.director.camera = this.ortho; }
+        else  { s.camera = this.persp; if(B.director) B.director.camera = this.persp; }
+      },
+      _sync: function(){
+        if(!this.persp) return;
+        this.persp.getWorldPosition(this._v); this.persp.getWorldQuaternion(this._q);
+        this.ortho.position.copy(this._v); this.ortho.quaternion.copy(this._q);
+        this.ortho.updateMatrixWorld(true);
+      },
+      tick: function(){ if(this.isOrtho) this._sync(); }
     });
   }
 
@@ -241,6 +338,217 @@ window.ALandEditor = window.ALandEditor || {};
     if(B.cameraEl) B.cameraEl.removeAttribute('look-controls');
   }
 
+  //--- viewport controls (center-strip + nav widget + axis gizmo) -------------
+  //All React-writable. The pointer/wheel loop reads B._navMode each gesture; the
+  //projection component reads focal/ortho; the patch + object passes read B._viewMode.
+
+  //Navigation gesture for a right/middle-drag: orbit (rotate about the point under
+  //the cursor), pan (slide along the view plane), or zoom (dolly along the view ray).
+  B._navMode = 'orbit';
+  B.setNavMode = function(m){ B._navMode = m || 'orbit'; };
+
+  //Global snap: discrete placements/transforms land on a world grid of `step` metres
+  //(0 = free), phase-shifted by `offset`. Brush strokes ALSO snap now (user wants the
+  //circle/preview to "bounce from point to point") — see _snapBrushHit.
+  B.snap = { step: 1, offset: 0 };
+  B.setSnap = function(s){
+    if(!s) return;
+    if(s.step != null)   B.snap.step   = Math.max(0, +s.step || 0);
+    if(s.offset != null) B.snap.offset = +s.offset || 0;
+  };
+  B.snapWorld = function(v){
+    var st = B.snap && B.snap.step;
+    if(!st || st <= 0) return v;
+    var off = B.snap.offset || 0;
+    return Math.round((v - off) / st) * st + off;
+  };
+  //Snap a raycast hit's world position to the grid for brush strokes/previews, so the
+  //paint/geometry circle bounces point-to-point instead of gliding. Only active for
+  //actual brush strokes (geom kernels + paint coverage tools) and only when a grid step
+  //is set — selection/object tools snap through their own paths. Mutates and returns the
+  //hit (callers already treat it as scratch). hit.point is kept in sync for the preview.
+  function _snapBrushHit(hit){
+    if(!hit || !(B.snap && B.snap.step > 0) || !_strokeActive()) return hit;
+    hit.worldX = B.snapWorld(hit.worldX);
+    hit.worldZ = B.snapWorld(hit.worldZ);
+    if(hit.point){ hit.point.x = hit.worldX; hit.point.z = hit.worldZ; }
+    return hit;
+  }
+
+  //View mode: 'preview' (full lit+sky+fog), 'texture' (albedo, flat neutral light),
+  //'solid' (clay), 'wire' (wireframe). Terrain rides the shader's u_debugView channel
+  //(0 normal, 6 neutral-lit albedo, 9 clay) + per-material wireframe; objects get a
+  //wireframe toggle + a swapped clay material we cache so we can restore it.
+  B._viewMode = 'preview';
+  //Terrain diagnostic channel per view mode: 0 = full shaded (preview/wire),
+  //10 = fullbright sRGB albedo (texture), 9 = dull-red clay off the base normal.
+  var VIEW_DEBUG = { preview: 0, texture: 10, solid: 9, wire: 0 };
+  //Apply the current view mode to ONE terrain patch's material. Pulled out so a patch can
+  //inherit the mode the instant it streams in (see the _acquirePatch hook) instead of
+  //flashing the default look until the slow re-apply catches it.
+  function _applyViewToPatch(p){
+    var m = p && p.mesh && p.mesh.material; if(!m) return;
+    var dv = VIEW_DEBUG[B._viewMode] != null ? VIEW_DEBUG[B._viewMode] : 0;
+    var wire = (B._viewMode === 'wire');
+    if(m.uniforms && m.uniforms.u_debugView) m.uniforms.u_debugView.value = dv;
+    if(m.wireframe !== wire) m.wireframe = wire;
+    //Collapse the LOD-crack skirts onto the surface in wireframe so the chunk borders
+    //don't draw as a fringe of vertical lines dropping into the ground.
+    if(m.uniforms && m.uniforms.u_skirtDepth) m.uniforms.u_skirtDepth.value = wire ? 0 : 20;
+  }
+  B._applyViewToPatch = _applyViewToPatch;
+  B.setViewMode = function(m){ B._viewMode = m || 'preview'; B.applyViewMode(); };
+  B.applyViewMode = function(){
+    var d = B.director; if(!d) return;
+    var wire = (B._viewMode === 'wire');
+    //Terrain patches: drive the diagnostic channel + wireframe on every patch material.
+    if(d.patches){
+      for(var i = 0; i < d.patches.length; i++) _applyViewToPatch(d.patches[i]);
+    }
+    //Objects: wireframe + a clay override (cached originals so Preview/Texture restore).
+    var setWire = function(mat, on){
+      if(Array.isArray(mat)){ for(var k = 0; k < mat.length; k++) if(mat[k]) mat[k].wireframe = on; }
+      else if(mat) mat.wireframe = on;
+    };
+    var inst = d._objectInstancer;
+    if(inst && inst.group){
+      inst.group.traverse(function(o){
+        if(!o.isMesh && !o.isInstancedMesh) return;
+        if(!o.userData._origMat) o.userData._origMat = o.material;
+        //Clay only swaps single-material meshes (multi-material glTF keeps its maps,
+        //just unlit-flagged off); wireframe applies to every sub-material.
+        if(B._viewMode === 'solid' && !Array.isArray(o.userData._origMat)){
+          if(!o.userData._clayMat) o.userData._clayMat = new THREE.MeshStandardMaterial({ color: 0x8a4a3c, roughness: 0.95, metalness: 0.0 });
+          o.material = o.userData._clayMat; o.material.wireframe = false;
+        } else {
+          o.material = o.userData._origMat;     //shared materials are fine — view state is global
+          setWire(o.material, wire);
+        }
+      });
+    }
+  };
+
+  //Camera projection. Focal length (mm) maps to vertical FOV; ortho swaps the active
+  //camera. Defaults match the UI label (Persp · 50mm).
+  B.cameraProj = { type: 'persp', focal: 50 };
+  B.setCameraProjection = function(p){
+    if(!p || !B._proj) return;
+    if(p.focal != null){ B.cameraProj.focal = +p.focal; B._proj.setFocal(B.cameraProj.focal); }
+    if(p.type != null && p.type !== B.cameraProj.type){
+      B.cameraProj.type = p.type;
+      //Just swap projection IN PLACE — no re-aim, no move. The ortho camera mirrors the
+      //perspective camera's exact position + orientation each tick (_sync), so it's already
+      //aligned with whatever you're looking at right now; switching only changes persp<->
+      //parallel. (matchPerspScale inside enableOrtho sets the ortho zoom to match, but never
+      //touches orientation.)
+      B._proj.enableOrtho(p.type === 'ortho');
+    }
+    if(B.onCameraChange) B.onCameraChange();   //keep the UI label in sync
+  };
+
+  //After moving the camera object3D directly (lookAt/position), mirror the transform
+  //back onto the A-Frame attributes in the rotation component's YXZ Euler order. Without
+  //this the next look-drag reads the STALE getAttribute('rotation') and snaps the view
+  //back — so a framed/axis view would jump the instant you nudge the mouse.
+  function _commitCamXform(){
+    var o = B.cameraEl.object3D, R = 180 / Math.PI;
+    var e = new THREE.Euler().setFromQuaternion(o.quaternion, 'YXZ');
+    B.cameraEl.setAttribute('rotation', { x: e.x * R, y: e.y * R, z: e.z * R });
+    B.cameraEl.setAttribute('position', { x: o.position.x, y: o.position.y, z: o.position.z });
+  }
+
+  //Aim the camera ENTITY at a world point. We can't use object3D.lookAt here: that helper
+  //REVERSES its convention for non-cameras (it points +Z, not -Z, at the target when the
+  //object isn't itself a THREE.Camera). B.cameraEl.object3D is the <a-camera> ENTITY (a
+  //plain Object3D, the camera is a child), so object3D.lookAt aimed us 180° wrong — straight
+  //at the sky, with the gizmo's Y/Z flipped. Build the camera-basis look matrix by hand
+  //(−Z toward target) instead, with a non-+Y up when looking near-vertical to dodge the
+  //degenerate-up flip, then commit so fly/look continue smoothly.
+  function _aimCamAt(target){
+    var o = B.cameraEl.object3D;
+    var pos = o.getWorldPosition(new THREE.Vector3());
+    var dir = new THREE.Vector3().subVectors(target, pos);
+    if(dir.lengthSq() < 1e-6) return;
+    //Near-vertical (straight down/up) → world +Y up is degenerate, so use +Z as the screen
+    //"up" so the +Z (front) axis reads at the TOP of a top-down view, not the bottom.
+    var up = (Math.abs(dir.normalize().y) > 0.999) ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(0, 1, 0);
+    var m = new THREE.Matrix4().lookAt(pos, target, up);   //camera basis: −Z faces target
+    o.quaternion.setFromRotationMatrix(m);
+    _commitCamXform();
+  }
+
+  //Where is the camera currently looking, and how far away? This is the pivot the framing
+  //+ axis views rotate around. It must ALWAYS be a point ON the terrain — if we pivoted
+  //around a sky point (which happens whenever you're aimed at the horizon), the axis views
+  //would frame empty sky. So: raycast the screen centre first; if that misses (looking up/
+  //at the horizon), fall back to the ground directly under the camera. Never a sky point.
+  function _viewFocus(){
+    var o = B.cameraEl.object3D;
+    var pos = o.getWorldPosition(new THREE.Vector3());
+    var hit = B.director && B.director.raycastTerrain(0, 0);
+    if(hit && hit.point){
+      var target = new THREE.Vector3(hit.point.x, hit.point.y, hit.point.z);
+      return { target: target, dist: Math.max(20, pos.distanceTo(target)) };
+    }
+    var gy = B.director ? B.director.getHeightAt(pos.x, pos.z) : 0;
+    return { target: new THREE.Vector3(pos.x, gy, pos.z), dist: Math.max(60, pos.y - gy) };
+  }
+
+  //Frame the whole world: park the camera high + south, pitched down, looking at center.
+  B.frameAll = function(){
+    var size = B.getWorldSize(); if(!size || !B.cameraEl) return;
+    var cx = size[0] / 2, cz = size[1] / 2, span = Math.max(size[0], size[1]);
+    var o = B.cameraEl.object3D;
+    o.position.set(cx, span * 0.6, cz + span * 0.55);
+    _aimCamAt(new THREE.Vector3(cx, 0, cz));
+    if(B._proj && B._proj.isOrtho){ B._proj.matchPerspScale(); B._proj.updateFrustum(); }
+  };
+
+  //Snap to an orthographic axis view (Blender numpad: 7 top, 1 front, 3 right; the
+  //`back` set are the Ctrl-modified opposites). Unlike a "frame world" jump, this pivots
+  //around what you're CURRENTLY looking at, keeps the same distance/scale, and just
+  //rotates the camera onto the chosen axis — so the terrain stays put on screen and you
+  //drop into ortho right where you were. Camera projection now persists (no auto-exit).
+  B.setAxisView = function(which){
+    if(!B.cameraEl || !B.director) return;
+    var f = _viewFocus(), o = B.cameraEl.object3D;
+    var DIR = {
+      top:[0,1,0], bottom:[0,-1,0], front:[0,0,1], back:[0,0,-1], right:[1,0,0], left:[-1,0,0]
+    }[which] || [0,1,0];
+    o.position.set(
+      f.target.x + DIR[0] * f.dist,
+      f.target.y + DIR[1] * f.dist,
+      f.target.z + DIR[2] * f.dist
+    );
+    _aimCamAt(f.target);   //camera-correct aim (handles the degenerate straight-down/up up-vector)
+    if(B._proj){
+      B.cameraProj.type = 'ortho';
+      B._proj.enableOrtho(true);                 //sets a scale from altitude — override next
+      //Match the ortho frustum to what the perspective camera framed at the focus point,
+      //so flipping axes keeps the same on-screen size (no vanish / zoom jump).
+      var vfov = ((B._proj.persp && B._proj.persp.fov) || 80) * Math.PI / 180;
+      B._proj.orthoSize = Math.max(2, f.dist * Math.tan(vfov / 2));
+      B._proj.updateFrustum();
+    }
+    if(B.onCameraChange) B.onCameraChange();   //React: reflect ortho in the camera popover
+  };
+
+  //Save a PNG of the current view to disk (dev-server write endpoint, same as save.js).
+  //A-Frame's canvas isn't preserveDrawingBuffer, so render once on demand then read it
+  //back in the same frame before the browser clears the buffer.
+  B.saveSnapshot = function(){
+    var s = B._scene; if(!s || !s.renderer || !s.canvas) return Promise.reject(new Error('scene not ready'));
+    s.renderer.render(s.object3D, s.camera);
+    var dataUrl = s.canvas.toDataURL('image/png');
+    var base64 = dataUrl.split(',')[1];
+    var name = 'snapshots/snapshot-' + new Date().toISOString().replace(/[:.]/g, '-') + '.png';
+    return fetch('/editor-api/write-file', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: name, base64: base64 })
+    }).then(function(r){ if(!r.ok) throw new Error('write failed'); return r.json(); })
+      .then(function(j){ console.info('[a-land editor] snapshot →', j.path); return j.path; });
+  };
+
   //--- scene mount + director hookup ------------------------------------------
   B.mountScene = function(stageEl){
     if(B._mounted) return; B._mounted = true;
@@ -255,7 +563,7 @@ window.ALandEditor = window.ALandEditor || {};
         '<a-land-terrain src="/examples/test-world/map.json"></a-land-terrain>' +
         '<a-camera position="2048 480 2560" rotation="-44 0 0" ' +
           'wasd-controls="acceleration: 200" aland-fly-controls="speed: 120" ' +
-          'aland-cam-clamp="margin: 8"></a-camera>' +
+          'aland-cam-clamp="margin: 8" aland-projection></a-camera>' +
       '</a-scene>');
     B._scene = stageEl.querySelector('a-scene');
     //A-Frame sizes its canvas to the container at mount; if the pane wasn't laid
@@ -935,6 +1243,32 @@ window.ALandEditor = window.ALandEditor || {};
     B.cameraEl = cam;
     B.history = new ALand.core.History(200);
     _syncCameraControls();
+    //Leave the project's DEFAULT camera fov exactly as authored — only READ it back so
+    //the Camera popover can label it. (Forcing 50mm here silently narrowed the loved
+    //default view; the camera now changes ONLY when the user picks a focal/projection.)
+    if(B._proj){
+      B.cameraProj.type = 'persp';
+      B.cameraProj.focal = Math.round(B._proj.currentFocal());
+      if(B.onCameraChange) B.onCameraChange();
+    }
+    //Apply the active view mode to each patch the INSTANT it's acquired (pooled or newly
+    //built), so streaming patches don't flash the default material for a frame as you move
+    //("materials seem cached and take a frame to correct"). The slow timer below stays as a
+    //safety net for the one-time material-library load, which rebuilds patch materials.
+    if(B.director._acquirePatch && !B.director._alandViewHook){
+      B.director._alandViewHook = true;
+      var _origAcquire = B.director._acquirePatch.bind(B.director);
+      B.director._acquirePatch = function(){
+        var p = _origAcquire();
+        if(B._viewMode !== 'preview') _applyViewToPatch(p);
+        return p;
+      };
+    }
+    //Re-apply the view mode on a slow tick so patches whose materials get rebuilt later
+    //(material-library load) inherit it too.
+    if(!B._viewModeTimer){
+      B._viewModeTimer = setInterval(function(){ if(B._viewMode !== 'preview') B.applyViewMode(); }, 400);
+    }
     console.info('[a-land editor] director + camera ready');
     if(B.onDirectorReady) B.onDirectorReady();   //layer-bridge loads layers.json here
     if(B.onChange) B.onChange();
@@ -1282,7 +1616,8 @@ window.ALandEditor = window.ALandEditor || {};
   function _selFeather(){ var f = B.ui.toolValues && B.ui.toolValues.feather; return (typeof f === 'number') ? f : 12; }
   //Snap rect corners to a world grid only when the user has explicitly chosen Grid
   //(toolValues.snap is undefined until touched, so the default is free placement).
-  function _selSnap(v){ return (B.ui.toolValues && B.ui.toolValues.snap === 'Grid') ? Math.round(v / 4) * 4 : v; }
+  //Selection marquee corners snap to the global viewport grid (center-strip Snap).
+  function _selSnap(v){ return B.snapWorld(v); }
 
   function _rectShape(a, b){
     return { kind: 'rect', feather: _selFeather(),
@@ -1700,7 +2035,9 @@ window.ALandEditor = window.ALandEditor || {};
       return;   //moving the pivot doesn't transform instances → no preview
     } else {
       var hit = n.inside ? B.director.raycastTerrain(n.x, n.y) : null; if(!hit) return;
-      var tv = B.ui.toolValues || {}, snapOn = (tv.snap === 'Grid');
+      var tv = B.ui.toolValues || {};
+      //Snap from the per-tool Grid option OR the global center-strip Snap (step > 0).
+      var gSnap = !!(B.snap && B.snap.step > 0), snapOn = (tv.snap === 'Grid') || gSnap;
       var p = { ids: session.ids, dx: 0, dz: 0, dy: 0, dAngle: 0, dScale: 1, pivotX: session.pivot.x, pivotZ: session.pivot.z, pivotY: session.pivot.y };
       if(session.kind === 'move'){
         p.dx = hit.worldX - session.start.x; p.dz = hit.worldZ - session.start.z;
@@ -1713,8 +2050,10 @@ window.ALandEditor = window.ALandEditor || {};
         //keeping the relative arrangement — so a Grid Offset shifts exactly where things land. Only
         //the unlocked axis is snapped (so an X/Z axis lock still holds).
         if(snapOn){
-          var g = (typeof tv.gridSize === 'number' && tv.gridSize > 0) ? tv.gridSize : 4;
-          var off = (typeof tv.gridOffset === 'number') ? tv.gridOffset : 0;
+          //Per-tool Grid wins when explicitly set; otherwise use the global Snap step/offset.
+          var perTool = (tv.snap === 'Grid');
+          var g = perTool ? ((typeof tv.gridSize === 'number' && tv.gridSize > 0) ? tv.gridSize : 4) : B.snap.step;
+          var off = perTool ? ((typeof tv.gridOffset === 'number') ? tv.gridOffset : 0) : B.snap.offset;
           if(ax !== 'Z'){ var tpx = session.pivot.x + p.dx; p.dx = (off + Math.round((tpx - off) / g) * g) - session.pivot.x; }
           if(ax !== 'X'){ var tpz = session.pivot.z + p.dz; p.dz = (off + Math.round((tpz - off) / g) * g) - session.pivot.z; }
         }
@@ -2190,6 +2529,7 @@ window.ALandEditor = window.ALandEditor || {};
           ' patches=' + (B.director.patches ? B.director.patches.length : 0));
       }
       if(!hit) return;
+      _snapBrushHit(hit);
       _updateCursor(hit.worldX, hit.worldZ);
       //Clone tool needs a source. Freeze a full-res copy of the source
       //neighbourhood on the first dab of the drag; bail if no source is set yet.
@@ -2247,7 +2587,7 @@ window.ALandEditor = window.ALandEditor || {};
       var hit = B.director.raycastTerrain(n.x, n.y);
       if(!hit) return;
       _updateCursor(hit.worldX, hit.worldZ);
-      if(B.ui.toolId === 'place')        _placeObjectAt(hit);
+      if(B.ui.toolId === 'place'){ hit.worldX = B.snapWorld(hit.worldX); hit.worldZ = B.snapWorld(hit.worldZ); _placeObjectAt(hit); }
       else if(B.ui.toolId === 'scaleref') _placeScaleRef(hit);
       else if(B.ui.toolId === 'erase'){
         objSession = { dabs: [{ worldX: hit.worldX, worldZ: hit.worldZ }], radius: B.paramMap.radius(B.ui.toolValues || {}), shape: _eraseShape() };
@@ -2398,26 +2738,74 @@ window.ALandEditor = window.ALandEditor || {};
     //Affine params for the current pointer position, per grabbed handle.
     function _xfParams(hit){
       var s = xfSession, p = { dx: 0, dz: 0, angle: 0, scale: 1 };
-      if(s.handle === 'move'){ p.dx = hit.worldX - s.start.x; p.dz = hit.worldZ - s.start.z; }
+      if(s.handle === 'move'){
+        //Land the dragged point on the global snap grid (no-op when Snap is Free).
+        p.dx = B.snapWorld(hit.worldX) - s.start.x; p.dz = B.snapWorld(hit.worldZ) - s.start.z;
+      }
       else if(s.handle === 'rotate'){ p.angle = Math.atan2(hit.worldZ - s.pivotZ, hit.worldX - s.pivotX) - s.startAng; }
       else if(s.handle === 'scale'){ p.scale = Math.max(0.05, Math.sqrt((hit.worldX - s.pivotX) * (hit.worldX - s.pivotX) + (hit.worldZ - s.pivotZ) * (hit.worldZ - s.pivotZ)) / s.startDist); }
       return p;
     }
 
-    //Middle- or right-drag = free-look (WASD/EQ move; left-drag paints). Brush
-    //tools strip look-controls, so the camera is otherwise static — this gives
-    //orbit-free flythrough look without fighting the paint gesture.
-    function look_apply(e){
-      var dx = e.clientX - look.x, dy = e.clientY - look.y;
-      look.x = e.clientX; look.y = e.clientY;
+    //Middle- or right-drag navigates the camera; the active gesture is the nav-widget
+    //mode (orbit / pan / zoom). WASD/EQ fly still works alongside. Brush tools strip
+    //look-controls so the camera is otherwise static — this drives it by hand.
+    var _tv = new THREE.Vector3(), _tv2 = new THREE.Vector3();
+    function _camFwd(out){ return out.set(0, 0, -1).applyQuaternion(B.cameraEl.object3D.quaternion); }
+    function _camRight(out){ return out.set(1, 0, 0).applyQuaternion(B.cameraEl.object3D.quaternion); }
+    function _camUp(out){ return out.set(0, 1, 0).applyQuaternion(B.cameraEl.object3D.quaternion); }
+
+    //"Orbit"/look = rotate the camera IN PLACE (pitch/yaw), FPS-style. This is the loved
+    //default and the only rotation that composes with WASD/QE fly: rotating never touches
+    //position, so flying-while-looking can't feed back into a runaway translate. (A true
+    //orbit-around-a-fixed-point fights the fly camera — WASD moves you, orbit yanks you
+    //back onto a sphere around the old point, radius grows, and you yeet off the map.)
+    function _freeLook(dx, dy){
+      //Persist the chosen camera (user: "keep whatever camera we end up choosing"). We
+      //rotate the persp entity; the ortho camera mirrors that transform each tick, so
+      //free-look works in ortho too without silently swapping projection out from under
+      //the user.
       var rot = B.cameraEl.getAttribute('rotation');
       B.cameraEl.setAttribute('rotation', {
         x: Math.max(-89, Math.min(89, rot.x - dy * 0.18)),
-        y: rot.y - dx * 0.18,
-        z: 0
+        y: rot.y - dx * 0.18, z: 0
       });
     }
+    //Keep the camera comfortably above the terrain after a hand-driven move, so the
+    //per-frame cam-clamp never has to hard-snap it back (which reads as a bounce).
+    function _clampAbove(){
+      var o = B.cameraEl.object3D;
+      var fl = B.director ? B.director.getHeightAt(o.position.x, o.position.z) + 12 : 12;
+      if(o.position.y < fl) o.position.y = fl;
+    }
+    //Pan along the plane orthogonal to the view axis (camera right/up).
+    function _pan(dx, dy){
+      var o = B.cameraEl.object3D, s = look.panScale || 0.5;
+      o.position.addScaledVector(_camRight(_tv), -dx * s);
+      o.position.addScaledVector(_camUp(_tv2),    dy * s);
+      _clampAbove();
+    }
+    //Dolly along the view ray (or scale the ortho frustum when in ortho).
+    function _dolly(dy){
+      if(B._proj && B._proj.isOrtho){ B._proj.zoom(1 + dy * 0.004); return; }
+      B.cameraEl.object3D.position.addScaledVector(_camFwd(_tv), -dy * (look.dollyScale || 1));
+      _clampAbove();
+    }
+    function look_apply(e){
+      var dx = e.clientX - look.x, dy = e.clientY - look.y;
+      look.x = e.clientX; look.y = e.clientY;
+      var mode = B._navMode || 'orbit';
+      if(mode === 'pan')      _pan(dx, dy);
+      else if(mode === 'zoom') _dolly(dy);
+      else                     _freeLook(dx, dy);   //orbit = rotate in place (FPS look)
+    }
     stageEl.addEventListener('contextmenu', function(e){ e.preventDefault(); });
+
+    //(Wheel-to-zoom intentionally removed.) The scroll wheel used to zoom-toward-cursor
+    //on every tool/nav-mode, but it fought the middle-mouse nav gestures (pan / airplane
+    //look / zoom-dolly) and was far too sensitive while painting. Zoom now lives only on
+    //the middle-drag "zoom" nav mode (_dolly). If we ever want a hotspot zoom-around mode
+    //back, gate it to a dedicated marker mode rather than the global wheel.
 
     //Left-drag paints; brush tools no longer stopPropagation so move events keep
     //flowing. We capture the pointer so a drag that leaves the canvas keeps going.
@@ -2425,7 +2813,11 @@ window.ALandEditor = window.ALandEditor || {};
       if((e.button === 1 || e.button === 2) && B.cameraEl){
         e.preventDefault();
         look = { x: e.clientX, y: e.clientY };
-        try{ canvas().setPointerCapture(e.pointerId); }catch(_){}
+        //Scale pan/dolly by altitude so the motion feels the same up close and high up.
+        var cc = canvas();
+        var alt = Math.max(10, B.cameraEl.object3D.position.y);
+        look.panScale = alt * 0.0016; look.dollyScale = alt * 0.0025;
+        try{ cc && cc.setPointerCapture(e.pointerId); }catch(_){}
         return;
       }
       //Objects-mode placement tools: handle the gesture here (no brush kernel involved).
@@ -2547,6 +2939,7 @@ window.ALandEditor = window.ALandEditor || {};
       //Live hover read for the HUD + 3D cursor (only when not mid-stroke).
       if(!session){
         var h = n.inside ? B.director.raycastTerrain(n.x, n.y) : null;
+        _snapBrushHit(h);                                     //bounce the brush ghost point-to-point on the snap grid
         if(B.onHover) B.onHover(h ? h.point : null);
         if(h) B._hoverWorld = { x: h.worldX, z: h.worldZ };   //last ground point under the cursor (paste target)
         if(h){
@@ -2745,6 +3138,11 @@ window.ALandEditor = window.ALandEditor || {};
   var NAV_KEYS = { KeyW:1, KeyA:1, KeyS:1, KeyD:1, KeyQ:1, KeyE:1, Space:1 };
   window.addEventListener('keydown', function(e){
     if(!NAV_KEYS[e.code]) return;
+    //Camera projection persists across interaction now (user: "keep whatever camera we
+    //end up choosing") — flying with WASD/QE no longer kicks an orthographic view back
+    //to perspective. The ortho camera mirrors the persp transform each tick, so flying
+    //pans the ortho view just fine. Switch projection explicitly via the Camera popover
+    //or Numpad 5.
     var a = document.activeElement;
     if(!a || a === document.body) return;
     var t = a.tagName, ty = (a.type || '').toLowerCase();
@@ -2753,6 +3151,11 @@ window.ALandEditor = window.ALandEditor || {};
       a.isContentEditable;
     if(!isText && a.blur) a.blur();
   }, true);
+
+  //(Numpad axis-view shortcuts removed.) The Blender-style numpad top/front/side ortho
+  //jumps weren't useful for a heightfield — horizontal views are edge-on / sky-heavy — so
+  //the keybindings are gone. Ortho is still reachable from the Camera popover and aimed by
+  //hand with the nav tools. setAxisView/frameAll stay on B for the axis gizmo + future use.
 
   //Global undo/redo keys (ignored while typing in a field).
   window.addEventListener('keydown', function(e){

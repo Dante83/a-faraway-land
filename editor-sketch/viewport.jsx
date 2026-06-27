@@ -75,35 +75,79 @@ function TerrainPreview() {
   );
 }
 
+// Live orientation gizmo. Polls the camera and projects the world axes into screen
+// space so it spins with the view; each axis dot is a click-to-snap orthographic view
+// (the same ones the numpad triggers). +X right, -X left, +Y top, -Y bottom, +Z front,
+// -Z back — matching bridge.setAxisView.
 function AxisGizmo() {
+  const [q, setQ] = useState(null);
+  useEffect(() => {
+    let alive = true, t = 0;
+    const tick = () => {
+      const B = window.ALandEditor, cam = B && B.cameraEl && B.cameraEl.object3D;
+      if (cam && window.THREE) {
+        const wq = new THREE.Quaternion(); cam.getWorldQuaternion(wq);
+        setQ(wq.invert());   // world → camera-local
+      }
+      if (alive) t = setTimeout(tick, 120);
+    };
+    tick();
+    return () => { alive = false; clearTimeout(t); };
+  }, []);
+
+  const cx = 32, cy = 32, R = 19;
+  // Project a world axis to camera-local; screen x→right, y→up, depth = local z (toward viewer).
+  const proj = (x, y, z) => {
+    if (!q || !window.THREE) return { sx: cx, sy: cy, d: 0 };
+    const p = new THREE.Vector3(x, y, z).applyQuaternion(q);
+    return { sx: cx + p.x * R, sy: cy - p.y * R, d: p.z };
+  };
+  const pts = [
+    { k: "x+", c: "#c47a72", t: "X", p: proj(1, 0, 0) },
+    { k: "x-", c: "#c47a72", t: "",  p: proj(-1, 0, 0), neg: true },
+    { k: "y+", c: "#7fae8c", t: "Y", p: proj(0, 1, 0) },
+    { k: "y-", c: "#7fae8c", t: "",  p: proj(0, -1, 0), neg: true },
+    { k: "z+", c: "#6f8aa6", t: "Z", p: proj(0, 0, 1) },
+    { k: "z-", c: "#6f8aa6", t: "",  p: proj(0, 0, -1), neg: true },
+  ].sort((a, b) => a.p.d - b.p.d);   // far first so near dots draw on top
+
+  // Pure orientation indicator — shows which way the camera faces; not clickable
+  // (axis snapping was more confusing than helpful for a heightfield).
   return (
-    <svg className="axis-gizmo" viewBox="0 0 64 64">
-      {/* iso axes */}
-      <g transform="translate(32 38)">
-        <line x1="0" y1="0" x2="20" y2="-12" stroke="#c47a72" strokeWidth="2" strokeLinecap="round"/>
-        <line x1="0" y1="0" x2="-20" y2="-12" stroke="#6f8aa6" strokeWidth="2" strokeLinecap="round"/>
-        <line x1="0" y1="0" x2="0" y2="-22" stroke="#7fae8c" strokeWidth="2" strokeLinecap="round"/>
-        <circle cx="20" cy="-12" r="6" fill="#c47a72"/>
-        <circle cx="-20" cy="-12" r="6" fill="#6f8aa6"/>
-        <circle cx="0" cy="-22" r="6" fill="#7fae8c"/>
-        <text x="20" y="-9" textAnchor="middle" fontSize="7" fill="#fff" fontFamily="Geist Mono, monospace" fontWeight="600">X</text>
-        <text x="-20" y="-9" textAnchor="middle" fontSize="7" fill="#fff" fontFamily="Geist Mono, monospace" fontWeight="600">Z</text>
-        <text x="0" y="-19" textAnchor="middle" fontSize="7" fill="#fff" fontFamily="Geist Mono, monospace" fontWeight="600">Y</text>
-      </g>
+    <svg className="axis-gizmo" viewBox="0 0 64 64" style={{ pointerEvents: "none" }}>
+      {pts.map(o => (
+        <g key={o.k}>
+          {!o.neg && <line x1={cx} y1={cy} x2={o.p.sx} y2={o.p.sy} stroke={o.c} strokeWidth="1.6" strokeLinecap="round" opacity={0.5 + o.p.d * 0.5} />}
+          <circle cx={o.p.sx} cy={o.p.sy} r={o.neg ? 4 : 6}
+                  fill={o.neg ? "none" : o.c} stroke={o.c} strokeWidth="1.4"
+                  opacity={o.neg ? (0.45 + o.p.d * 0.4) : 1} />
+          {o.t && <text x={o.p.sx} y={o.p.sy + 2.6} textAnchor="middle" fontSize="7"
+                        fill="#fff" fontFamily="Geist Mono, monospace" fontWeight="600">{o.t}</text>}
+        </g>
+      ))}
     </svg>
   );
 }
 
-function NavWidget({ state, setState }) {
+function NavWidget({ state, setState, onFullscreen, isFullscreen }) {
   const set = (m) => setState(s => ({ ...s, navMode: m }));
+  const B = window.ALandEditor;
+  const [shot, setShot] = useState(null);   // "ok" | "err" | null — brief snapshot feedback
+  const snapshot = () => {
+    if (!B || !B.saveSnapshot) return;
+    B.saveSnapshot().then(() => { setShot("ok"); setTimeout(() => setShot(null), 1200); })
+                    .catch(() => { setShot("err"); setTimeout(() => setShot(null), 1600); });
+  };
   return (
     <div className="overlay nav-widget panel-mini">
-      <button className={`nw-btn ${state.navMode === "orbit" ? "active" : ""}`} title="Orbit (Q)" onClick={() => set("orbit")}><I.Orbit /></button>
-      <button className={`nw-btn ${state.navMode === "pan" ? "active" : ""}`}   title="Pan (W)"   onClick={() => set("pan")}><I.Pan /></button>
-      <button className={`nw-btn ${state.navMode === "zoom" ? "active" : ""}`}  title="Zoom (E)"  onClick={() => set("zoom")}><I.Zoom /></button>
+      <button className={`nw-btn ${state.navMode === "orbit" ? "active" : ""}`} title="Fly — right/middle-drag to look around (WASD/QE to move)" onClick={() => set("orbit")}><I.Fly /></button>
+      <button className={`nw-btn ${state.navMode === "pan" ? "active" : ""}`}   title="Pan — right/middle-drag to slide along the view plane"   onClick={() => set("pan")}><I.Pan /></button>
+      <button className={`nw-btn ${state.navMode === "zoom" ? "active" : ""}`}  title="Zoom — right/middle-drag to dolly along the view axis"  onClick={() => set("zoom")}><I.Zoom /></button>
       <div className="sep" />
-      <button className="nw-btn" title="Frame Selection (F)"><I.Frame /></button>
-      <button className="nw-btn" title="Camera Bookmarks"><I.Camera /></button>
+      <button className={`nw-btn ${shot === "ok" ? "active" : ""}`} title="Save snapshot to disk" onClick={snapshot}><I.Camera /></button>
+      <button className="nw-btn" title={isFullscreen ? "Exit full screen (Esc)" : "Full screen viewport"} onClick={onFullscreen}>
+        {isFullscreen ? <I.FullscreenExit /> : <I.Fullscreen />}
+      </button>
     </div>
   );
 }
@@ -250,18 +294,120 @@ function MiniMap({ inline }) {
   );
 }
 
+// Small dismiss-on-outside-click popover anchored under a viewport-tool button.
+function VPopover({ onClose, children }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const off = (e) => { if (ref.current && !ref.current.contains(e.target)) onClose(); };
+    const esc = (e) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("mousedown", off);
+    window.addEventListener("keydown", esc, true);
+    return () => { window.removeEventListener("mousedown", off); window.removeEventListener("keydown", esc, true); };
+  }, []);
+  return <div className="vt-pop panel-mini" ref={ref} onMouseDown={(e) => e.stopPropagation()}>{children}</div>;
+}
+
+const VIEW_MODES = [
+  { id: "wire",    label: "Wireframe", hint: "All mesh edges" },
+  { id: "solid",   label: "Solid",     hint: "Clay — untextured" },
+  { id: "texture", label: "Texture",   hint: "Materials, flat lit" },
+  { id: "preview", label: "Preview",   hint: "Full lighting + sky" },
+];
+const SNAP_PRESETS = [0, 0.5, 1, 5, 10];   // 0 = Free
+
 function ViewportToolStrip({ state, setState }) {
+  const [open, setOpen] = useState(null);   // "view" | "snap" | "cam" | null
+  const toggle = (k) => setOpen(o => (o === k ? null : k));
+  // Camera changes go straight to the bridge (never via load-time React state) so the
+  // project's default fov is only ever touched when the user picks a focal/projection.
+  const setCam = (p) => { const B = window.ALandEditor; if (B && B.setCameraProjection) B.setCameraProjection(p); };
+
+  const viewLabel = (VIEW_MODES.find(v => v.id === state.viewMode) || VIEW_MODES[3]).label;
+  const snapLabel = (state.snapStep > 0) ? state.snapStep + "m" : "Free";
+  const camLabel = (state.camType === "ortho") ? "Ortho" : ("Persp · " + state.focal + "mm");
+
+  // Snap popover keeps a draft so Escape can cancel; Enter / Save commits.
+  const [draft, setDraft] = useState({ step: state.snapStep, offset: state.snapOffset });
+  useEffect(() => { if (open === "snap") setDraft({ step: state.snapStep, offset: state.snapOffset }); }, [open]);
+  const commitSnap = () => { setState(s => ({ ...s, snapStep: +draft.step || 0, snapOffset: +draft.offset || 0 })); setOpen(null); };
+
   return (
     <div className="overlay viewport-tools">
-      <button className="vt panel-mini" title="View mode">
-        <I.Eye />
-        <span>Solid <span className="v">+</span> Wire</span>
-      </button>
-      <button className="vt panel-mini" title="Snap">
-        <I.Snap />
-        <span>Snap: <span className="v">1m</span></span>
-      </button>
-      <button className="vt panel-mini" title="Camera"><I.Camera /><span>Persp · 50mm</span></button>
+      {/* View mode */}
+      <div className="vt-wrap">
+        <button className={`vt panel-mini ${open === "view" ? "on" : ""}`} title="View mode" onClick={() => toggle("view")}>
+          <I.Eye /><span><span className="v">{viewLabel}</span></span>
+        </button>
+        {open === "view" && (
+          <VPopover onClose={() => setOpen(null)}>
+            <div className="vt-pop-h">View Mode</div>
+            {VIEW_MODES.map(v => (
+              <div key={v.id} className={`vt-row ${state.viewMode === v.id ? "sel" : ""}`}
+                   onClick={() => { setState(s => ({ ...s, viewMode: v.id })); setOpen(null); }}>
+                <span className="ck">{state.viewMode === v.id ? <I.Check /> : null}</span>
+                <span className="l">{v.label}</span><span className="h">{v.hint}</span>
+              </div>
+            ))}
+          </VPopover>
+        )}
+      </div>
+
+      {/* Snap */}
+      <div className="vt-wrap">
+        <button className={`vt panel-mini ${open === "snap" ? "on" : ""}`} title="Snap to grid" onClick={() => toggle("snap")}>
+          <I.Snap /><span>Snap: <span className="v">{snapLabel}</span></span>
+        </button>
+        {open === "snap" && (
+          <VPopover onClose={() => setOpen(null)}>
+            <div className="vt-pop-h">Snap to Grid</div>
+            <div className="vt-chips">
+              {SNAP_PRESETS.map(p => (
+                <button key={p} className={`chip ${(+draft.step === p) ? "on" : ""}`}
+                        onClick={() => setDraft(d => ({ ...d, step: p }))}>{p === 0 ? "Free" : p + "m"}</button>
+              ))}
+            </div>
+            <label className="vt-field">
+              <span>Step</span>
+              <input type="range" min="0" max="20" step="0.5" value={draft.step}
+                     onChange={(e) => setDraft(d => ({ ...d, step: +e.target.value }))} />
+              <input type="number" min="0" step="0.5" value={draft.step}
+                     onKeyDown={(e) => { if (e.key === "Enter") commitSnap(); }}
+                     onChange={(e) => setDraft(d => ({ ...d, step: e.target.value }))} />
+            </label>
+            <label className="vt-field">
+              <span>Offset</span>
+              <input type="number" step="0.5" value={draft.offset}
+                     onKeyDown={(e) => { if (e.key === "Enter") commitSnap(); }}
+                     onChange={(e) => setDraft(d => ({ ...d, offset: e.target.value }))} />
+            </label>
+            <div className="vt-actions">
+              <button className="btn ghost" onClick={() => setOpen(null)}>Cancel</button>
+              <button className="btn primary" onClick={commitSnap}>Save</button>
+            </div>
+          </VPopover>
+        )}
+      </div>
+
+      {/* Camera */}
+      <div className="vt-wrap">
+        <button className={`vt panel-mini ${open === "cam" ? "on" : ""}`} title="Camera" onClick={() => toggle("cam")}>
+          <I.Camera /><span className="v">{camLabel}</span>
+        </button>
+        {open === "cam" && (
+          <VPopover onClose={() => setOpen(null)}>
+            <div className="vt-pop-h">Camera</div>
+            <div className="vt-seg">
+              <button className={state.camType === "persp" ? "on" : ""}
+                      onClick={() => setCam({ type: "persp", focal: 50 })}><I.Persp /> Persp · 50mm</button>
+              <button className={state.camType === "ortho" ? "on" : ""}
+                      onClick={() => setCam({ type: "ortho" })}><I.Ortho /> Ortho</button>
+            </div>
+            {state.camType === "ortho" && (
+              <div className="vt-note">Position the ortho view with the nav tools (pan / zoom / look). It stays until you switch back to perspective.</div>
+            )}
+          </VPopover>
+        )}
+      </div>
     </div>
   );
 }
@@ -280,10 +426,30 @@ function CoordsHud({ pos }) {
 
 function Viewport({ state, setState, onAction }) {
   const stageRef = useRef(null);
+  const vpRef = useRef(null);
   const [cursorPos, setCursorPos] = useState(null);
   const [worldPos, setWorldPos] = useState({ x: 0, y: 0, z: 0 });
   const [hovering, setHovering] = useState(false);
   const [stats, setStats] = useState(null);
+  const [isFull, setIsFull] = useState(false);
+
+  // Full-screen the editing viewport (real Fullscreen API → Esc exits for free). A-Frame
+  // resizes its canvas to the element, so the terrain fills the screen and snaps back on exit.
+  useEffect(() => {
+    const onFsChange = () => {
+      const on = !!document.fullscreenElement;
+      setIsFull(on);
+      // Nudge A-Frame to resize its canvas to the new bounds.
+      requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
+    };
+    document.addEventListener("fullscreenchange", onFsChange);
+    return () => document.removeEventListener("fullscreenchange", onFsChange);
+  }, []);
+  const toggleFull = () => {
+    const el = vpRef.current;
+    if (!document.fullscreenElement) { if (el && el.requestFullscreen) el.requestFullscreen(); }
+    else if (document.exitFullscreen) document.exitFullscreen();
+  };
 
   // Mount the real a-land terrain into the viewport once, and receive live
   // raycast hover positions for the coordinate HUD. The mock SVG TerrainPreview
@@ -317,7 +483,7 @@ function Viewport({ state, setState, onAction }) {
   const isBrushy = !!TOOL_OPTS[state.tool]?.fields?.includes("size");
 
   return (
-    <div className="viewport" onMouseMove={onMove} onMouseLeave={onLeave}>
+    <div className={`viewport ${isFull ? "is-full" : ""}`} ref={vpRef} onMouseMove={onMove} onMouseLeave={onLeave}>
       <div className="terrain-stage" ref={stageRef} />
 
       {/* The brush cursor is now a 3D ring drawn in the scene by bridge.js (it
@@ -326,7 +492,7 @@ function Viewport({ state, setState, onAction }) {
       <CoordsHud pos={worldPos} />
       <ViewportToolStrip state={state} setState={setState} />
       {state.showAxis && <AxisGizmo />}
-      <NavWidget state={state} setState={setState} />
+      <NavWidget state={state} setState={setState} onFullscreen={toggleFull} isFullscreen={isFull} />
 
       <div className="viewport-status">
         <div className="chip panel-mini">WORLD <span className="v">{fmtWorld(stats)}</span></div>

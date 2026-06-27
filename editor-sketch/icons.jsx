@@ -49,6 +49,7 @@ const I = {
 
   // viewport overlays
   Orbit: () => <Icon><circle cx="8" cy="8" r="5"/><ellipse cx="8" cy="8" rx="5" ry="2"/></Icon>,
+  Fly: () => <Icon><path d="M2 9 L14 3 L9.5 14 L8 9.5 Z"/><path d="M8 9.5 L14 3"/></Icon>,
   Pan: () => <Icon><path d="M7 8 V4.5 A1 1 0 0 1 9 4.5 V8" /><path d="M9 8 V5.5 A1 1 0 0 1 11 5.5 V9" /><path d="M11 8 V6 A1 1 0 0 1 13 6 V11 C13 13 11 14 9 14 H7 C5 14 4 13 4 11 L2.5 8.5 C2.2 8 3 7 3.5 7.3 L5 8.5 V5 A1 1 0 0 1 7 5 V8" /></Icon>,
   Zoom: () => <Icon><circle cx="7" cy="7" r="4"/><path d="M10 10 L14 14"/><path d="M5 7 L9 7 M7 5 L7 9"/></Icon>,
   Camera: () => <Icon><rect x="2" y="5" width="12" height="8" rx="1"/><circle cx="8" cy="9" r="2"/><path d="M5 5 L6 3 L10 3 L11 5"/></Icon>,
@@ -104,6 +105,10 @@ const I = {
   Tree: () => <Icon><path d="M8 2 L11 7 L9.5 7 L12 11 L10 11 L11 14 L5 14 L6 11 L4 11 L6.5 7 L5 7 Z"/></Icon>,
   Rock: () => <Icon><path d="M3 12 L5 6 L9 4 L13 9 L11 13 Z"/></Icon>,
   Refresh: () => <Icon><path d="M13 4 A5 5 0 1 0 13 12 M13 2 V5 H10"/></Icon>,
+  Fullscreen: () => <Icon><path d="M2 6 V2 H6 M10 2 H14 V6 M14 10 V14 H10 M6 14 H2 V10"/></Icon>,
+  FullscreenExit: () => <Icon><path d="M6 2 V6 H2 M14 6 H10 V2 M10 14 V10 H14 M2 10 H6 V14"/></Icon>,
+  Persp: () => <Icon><path d="M3 4 L13 2.5 L13 13.5 L3 12 Z" opacity=".5"/><path d="M3 4 L13 2.5 M3 12 L13 13.5"/></Icon>,
+  Ortho: () => <Icon><rect x="3" y="3" width="10" height="10"/></Icon>,
 };
 
 window.I = I;

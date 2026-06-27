@@ -5,6 +5,11 @@ const DEFAULT_STATE = /*EDITMODE-BEGIN*/{
   "mode": "geom",
   "tool": "raise",
   "navMode": "orbit",
+  "viewMode": "preview",
+  "snapStep": 1,
+  "snapOffset": 0,
+  "camType": "persp",
+  "focal": 50,
   "showLeft": true,
   "showRight": true,
   "showStatus": true,
@@ -120,6 +125,21 @@ function App() {
   useEffect(() => { const B = window.ALandEditor; if (B) B.setMode(state.mode); }, [state.mode]);
   useEffect(() => { const B = window.ALandEditor; if (B) B.setTool(state.tool); }, [state.tool]);
   useEffect(() => { const B = window.ALandEditor; if (B) B.setToolValues(state.toolValues[state.tool] || {}); }, [state.tool, state.toolValues]);
+
+  // Viewport controls → runtime bridge. Nav gesture, view mode, snap grid, and camera
+  // projection are all live UI state pushed down the same way as mode/tool above.
+  useEffect(() => { const B = window.ALandEditor; if (B && B.setNavMode) B.setNavMode(state.navMode); }, [state.navMode]);
+  useEffect(() => { const B = window.ALandEditor; if (B && B.setViewMode) B.setViewMode(state.viewMode); }, [state.viewMode]);
+  useEffect(() => { const B = window.ALandEditor; if (B && B.setSnap) B.setSnap({ step: state.snapStep, offset: state.snapOffset }); }, [state.snapStep, state.snapOffset]);
+
+  // The camera is changed ONLY imperatively (the Camera popover + numpad views call the
+  // bridge directly) so the project's default fov is never touched on load. We just
+  // mirror whatever the bridge reports back into React so the popover label is truthful.
+  useEffect(() => {
+    const B = window.ALandEditor;
+    if (B) B.onCameraChange = () => setState(s => ({ ...s, camType: B.cameraProj.type, focal: B.cameraProj.focal }));
+    return () => { if (B) B.onCameraChange = null; };
+  }, []);
 
   // Recalculate row template when status bar visibility changes
   const rows = `28px 26px 1fr ${state.showStatus ? "22px" : "0px"}`;

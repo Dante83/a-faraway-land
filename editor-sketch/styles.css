@@ -498,7 +498,7 @@ input, select { font: inherit; color: inherit; }
 .axis-gizmo { position: absolute; top: 24px; right: 16px; width: 64px; height: 64px; }
 
 .nav-widget {
-  position: absolute; top: 64px; right: 24px;
+  position: absolute; bottom: 12px; right: 16px;
   width: 26px; padding: 4px 2px;
   display: flex; flex-direction: column; gap: 2px; align-items: center;
 }
@@ -602,7 +602,74 @@ input, select { font: inherit; color: inherit; }
   color: var(--text-dim); font-size: 10.5px;
 }
 .viewport-tools .vt:hover { color: var(--text); }
+.viewport-tools .vt.on { color: var(--text); border-color: var(--accent); }
 .viewport-tools .vt .v { color: var(--text); font-family: var(--font-mono); }
+.vt-wrap { position: relative; }
+
+/* viewport-tool popovers (View / Snap / Camera) */
+.vt-pop {
+  position: absolute; top: calc(100% + 4px); left: 0;
+  min-width: 188px; padding: 8px; z-index: 50;
+  display: flex; flex-direction: column; gap: 6px;
+  border-radius: var(--r); font-size: 11px; color: var(--text);
+}
+.vt-pop-h {
+  font-size: 9px; text-transform: uppercase; letter-spacing: 0.08em;
+  color: var(--text-faint); margin: 0 1px 2px;
+}
+.vt-row {
+  display: flex; align-items: center; gap: 7px;
+  padding: 4px 6px; border-radius: 3px; cursor: pointer;
+}
+.vt-row:hover { background: var(--bg-hover); }
+.vt-row.sel { background: var(--accent-soft); }
+.vt-row .ck { width: 12px; height: 12px; display: grid; place-items: center; color: var(--accent-text); }
+.vt-row .l { flex: 0 0 auto; }
+.vt-row .h { margin-left: auto; color: var(--text-faint); font-size: 9.5px; font-family: var(--font-mono); }
+
+.vt-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.vt-chips .chip {
+  height: 20px; padding: 0 8px; border-radius: 3px;
+  font-size: 10px; font-family: var(--font-mono);
+  color: var(--text-dim); border: 1px solid var(--border-soft); background: transparent;
+}
+.vt-chips .chip:hover { color: var(--text); background: var(--bg-hover); }
+.vt-chips .chip.on { color: var(--accent-text); background: var(--accent-soft); border-color: var(--accent); }
+
+.vt-field { display: flex; align-items: center; gap: 6px; }
+.vt-field > span { width: 38px; color: var(--text-dim); font-size: 10px; }
+.vt-field input[type="range"] { flex: 1; min-width: 0; }
+.vt-field input[type="number"] {
+  width: 48px; height: 20px; padding: 0 5px;
+  background: var(--bg-input, rgba(0,0,0,.2)); color: var(--text);
+  border: 1px solid var(--border-soft); border-radius: 3px;
+  font-family: var(--font-mono); font-size: 10px;
+}
+.vt-field .vnum { width: 46px; text-align: right; font-family: var(--font-mono); font-size: 10px; color: var(--text); }
+
+.vt-seg { display: flex; gap: 2px; padding: 2px; border-radius: 4px; background: var(--bg-hover); }
+.vt-seg button {
+  flex: 1; height: 24px; display: flex; align-items: center; justify-content: center; gap: 5px;
+  border-radius: 3px; color: var(--text-dim); font-size: 10.5px; background: transparent;
+}
+.vt-seg button:hover { color: var(--text); }
+.vt-seg button.on { color: var(--accent-text); background: var(--accent-soft); }
+
+.vt-note { color: var(--text-faint); font-size: 9.5px; line-height: 1.45; }
+
+.vt-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 2px; }
+.vt-actions .btn { height: 22px; padding: 0 10px; border-radius: 3px; font-size: 10.5px; }
+.vt-actions .btn.ghost { color: var(--text-dim); }
+.vt-actions .btn.ghost:hover { color: var(--text); background: var(--bg-hover); }
+.vt-actions .btn.primary { color: var(--accent-text); background: var(--accent-soft); border: 1px solid var(--accent); }
+
+/* axis gizmo is a passive orientation indicator (not interactive) */
+.axis-gizmo { z-index: 20; }
+
+/* full-screen viewport: the Fullscreen API element gets a solid backdrop so the
+   page chrome behind it never bleeds through while A-Frame resizes its canvas. */
+.viewport.is-full { background: var(--bg-panel, #11151b); }
+.viewport:fullscreen { width: 100vw; height: 100vh; }
 
 /* brush cursor */
 .brush-cursor {

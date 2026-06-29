@@ -1,0 +1,2 @@
+skyfield>=1.49
+numpy>=1.24

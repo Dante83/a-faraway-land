@@ -2354,7 +2354,7 @@ window.ALandEditor = window.ALandEditor || {};
     return g * _sampleScale(tv);   //_sampleScale already folds in objScale ± scaleVar
   }
   //Build a per-point mask gate for the active objects layer, or null when no mask is set. The
-  //returned fn(x,z) → 0..1 reads the surface under (x,z) (height/slope/aspect/curvature); callers
+  //returned fn(x,z) → 0..1 reads the surface under (x,z) (height/slope/aspect/curvature/insolation/wind); callers
   //gate placement by `random() < weight`, so a feathered mask thins density at its edges.
   function _objectMaskSampler(){
     var spec = B._activeObjectMask ? B._activeObjectMask() : null;

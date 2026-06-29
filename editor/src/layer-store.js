@@ -74,7 +74,7 @@ window.ALandEditor = window.ALandEditor || {};
       var cur = NS.normalizeMask(l.mask);
       if(patch.type && patch.type !== cur.type){ l.mask = NS.maskDefaults(patch.type); }
       else {
-        var next = { type: cur.type, min: cur.min, max: cur.max, feather: cur.feather, invert: cur.invert };
+        var next = {}; for(var ck in cur){ if(cur.hasOwnProperty(ck)) next[ck] = cur[ck]; }
         for(var key in patch){ if(patch.hasOwnProperty(key)) next[key] = patch[key]; }
         l.mask = NS.normalizeMask(next);
       }
@@ -107,7 +107,7 @@ window.ALandEditor = window.ALandEditor || {};
       var cur = NS.normalizeMask(l.texture.mask);
       if(patch.type && patch.type !== cur.type){ l.texture.mask = NS.maskDefaults(patch.type); }
       else {
-        var next = { type: cur.type, min: cur.min, max: cur.max, feather: cur.feather, invert: cur.invert };
+        var next = {}; for(var ck in cur){ if(cur.hasOwnProperty(ck)) next[ck] = cur[ck]; }
         for(var key in patch){ if(patch.hasOwnProperty(key)) next[key] = patch[key]; }
         l.texture.mask = NS.normalizeMask(next);
       }
@@ -154,7 +154,7 @@ window.ALandEditor = window.ALandEditor || {};
       var cur = NS.normalizeMask(l.objects.mask);
       if(patch.type && patch.type !== cur.type){ l.objects.mask = NS.maskDefaults(patch.type); }
       else {
-        var next = { type: cur.type, min: cur.min, max: cur.max, feather: cur.feather, invert: cur.invert };
+        var next = {}; for(var ck in cur){ if(cur.hasOwnProperty(ck)) next[ck] = cur[ck]; }
         for(var key in patch){ if(patch.hasOwnProperty(key)) next[key] = patch[key]; }
         l.objects.mask = NS.normalizeMask(next);
       }
@@ -209,6 +209,42 @@ window.ALandEditor = window.ALandEditor || {};
       if(a && NS.isGroup(a)) return a.id;
       if(a && a.parentId) return a.parentId;
       return null;
+    },
+
+    //Create a new terrain layer (in the active group) carrying one whole-field op, e.g.
+    //an erosion bake. `makeOp(layerId)` returns the Operation to seed it with. The layer
+    //is 'add' blend so its delta composites as offset relief over the surface below. The
+    //caller triggers the recompute (the bridge owns fold scheduling). Returns the layer id.
+    addContentLayerWithOp: function(name, makeOp){
+      var parentId = this._activeGroupId();
+      var l = NS.Layer({ kind: 'terrain', name: name || 'Layer', parentId: parentId, blend: 'add' });
+      this._stack.add(l);
+      var op = makeOp(l.id);
+      if(op) l.opLog.append(op);
+      this._activeId = l.id;
+      this._bump();
+      return l.id;
+    },
+
+    //Append a whole-field PROGRAM op (clear / smooth / bake) to an EXISTING layer and
+    //re-fold. Unlike recordStroke — where the live tiles were already painted incrementally
+    //so no fold is needed — these change the layer's contribution from nothing, so they must
+    //recompose. Undoable like any op (it lands on the layer's log + clears its redo stack).
+    appendLayerOp: function(layerId, op){
+      var l = this._stack.find(layerId); if(!l || !l.opLog || !op) return;
+      l.opLog.append(op);
+      if(this._redo[layerId]) this._redo[layerId].length = 0;
+      this._recompose(l, op); this._bump();
+    },
+
+    //Clear a terrain layer: drop a 'clear' op so its replay resets to base before everything
+    //prior in the layer (= wipe the layer's sculpt). No-op on a layer with nothing to clear.
+    //Texture/object clears are a later seam (the replay handler is height-only today).
+    clearLayer: function(id){
+      id = id || this._activeId;
+      var l = this._stack.find(id);
+      if(!l || l.root || l.kind !== 'terrain' || !l.opLog || !l.opLog.ops.length) return;
+      this.appendLayerOp(id, NS.Operation({ layerId: id, kind: 'clear' }));
     },
 
     //--- op log + replay-based undo (op log is the only truth) --------------

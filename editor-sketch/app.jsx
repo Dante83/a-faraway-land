@@ -156,13 +156,16 @@ function App() {
     const openImp = (e) => { setMaterialTarget((e.detail && e.detail.layerId) || null); setModal("import"); };
     const openObj = () => setModal("object");
     const openHm = () => setModal("heightmap");
+    const openInsol = () => setModal("insolation");
     window.addEventListener("aland:open-import", openImp);
     window.addEventListener("aland:open-objects", openObj);
     window.addEventListener("aland:open-heightmap", openHm);
+    window.addEventListener("aland:open-insolation", openInsol);
     return () => {
       window.removeEventListener("aland:open-import", openImp);
       window.removeEventListener("aland:open-objects", openObj);
       window.removeEventListener("aland:open-heightmap", openHm);
+      window.removeEventListener("aland:open-insolation", openInsol);
     };
   }, []);
 
@@ -180,6 +183,13 @@ function App() {
     else if (id === "openHeightmap") setModal("heightmap");
     else if (id === "openObjects") setModal("object");
     else if (id === "openBake") setModal("bake");
+    // Terrain ▸ Generate (layers-panel button) and the Terrain menu's "Hydraulic Erosion…"
+    // both open the erosion bake modal.
+    else if (id === "openErosion" || id === "erode") setModal("erosion");
+    else if (id === "openInsolation" || id === "insolate") setModal("insolation");
+    // Per-layer terrain ops: Smooth opens its modal; Clear wipes the active layer outright.
+    else if (id === "openSmooth" || id === "smooth") setModal("smooth");
+    else if (id === "clearLayer") { if (B && B.layers && B.layers.clearLayer) B.layers.clearLayer(B.layers.activeId()); }
     else if (id === "openHistory") setModal("history");
     // Edit-menu items and the toolbar buttons route here; drive the real bridge
     // undo/redo stack (same one Ctrl-Z / ⇧Ctrl-Z use). The terrain updates itself
@@ -248,6 +258,9 @@ function App() {
       {modal === "object"    && <AssetBrowseModal kind="object"    onClose={() => setModal(null)} onSelect={useObjectAsset} />}
       {modal === "heightmap" && <AssetBrowseModal kind="heightmap" onClose={() => setModal(null)} onSelect={() => {}} />}
       {modal === "bake"      && <BakePopover    onClose={() => setModal(null)} />}
+      {modal === "erosion"   && <ErosionModal   onClose={() => setModal(null)} />}
+      {modal === "insolation"&& <InsolationModal onClose={() => setModal(null)} />}
+      {modal === "smooth"    && <SmoothModal    onClose={() => setModal(null)} />}
       {modal === "history"   && <HistoryPanel   onClose={() => setModal(null)} />}
       {modal === "undoLimit" && <UndoLimitModal onClose={() => setModal(null)} />}
     </div>

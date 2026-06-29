@@ -106,7 +106,11 @@
   function _replayCtx(){
     return {
       field: function(){ return new ALand.runtime.tools.HeightField(B.director); },
-      resolveTip: function(tipId){ return B._resolveTip ? B._resolveTip(tipId) : null; }
+      resolveTip: function(tipId){ return B._resolveTip ? B._resolveTip(tipId) : null; },
+      //Resolve an erosion-bake op's stored height-delta grid (LayerReplay applies it).
+      //In-memory only for now — a reloaded project has no asset, so the bake replays as a
+      //no-op until re-baked (the eroded result isn't persisted yet; see generateErosionBake).
+      resolveBake: function(bakeId){ return (B._bakeAssets && bakeId) ? B._bakeAssets[bakeId] : null; }
     };
   }
 
@@ -173,6 +177,369 @@
   }
   B._scheduleRecompute = _scheduleRecompute;
   B._needsFold = _needsFold;
+
+  //--- erosion bake (Terrain ▸ Generate) -------------------------------------
+  //In-memory store of baked height-delta grids, keyed by bakeId (the op references it).
+  //Not serialized yet — re-baking is cheap and the analysis maps are session state.
+  B._bakeAssets = B._bakeAssets || {};
+  var _bakeSeq = 0;
+
+  //Derived erosion analysis maps (flow / sediment / deposition / talus) from the most
+  //recent bake, parked on the director so downstream consumers (auto-paint masks, scatter
+  //density) can read them. Phase-3 storage; nothing consumes it yet. Returns null until a bake.
+  B.getAnalysisMaps = function(){ return B.director ? (B.director._analysisMaps || null) : null; };
+
+  //LOD-0 native bake resolution = roughly one grid cell per LOD-0 texel across the world, so
+  //the delta grid IS the LOD-0 edit (coarser LODs then box-downsample it — see LayerReplay).
+  //Capped so a giant world can't ask for an unbacked allocation; rounded to a tidy value.
+  B.nativeBakeResolution = function(){
+    var d = B.director, size = B.getWorldSize();
+    if(!d || !d.heightSource || !size) return 1024;
+    var tileSize = d.heightSource.tileSize || 256;
+    var wpp0 = tileSize / (tileSize - 1);            //LOD-0 world units per texel (edge-aligned)
+    var n = Math.round(size[0] / wpp0);
+    n = Math.max(256, Math.min(4096, n));
+    return n;
+  };
+
+  //Take the worker/sim output (applied height delta + analysis maps) and commit it: store the
+  //delta asset, park the analysis maps, drop a new 'add' "Erosion bake" terrain layer carrying
+  //a bake op, and schedule the fold. Returns the new layer id. Shared by the worker and the
+  //synchronous fallback so both paths commit identically.
+  //Park a frozen height-delta grid in the asset store and hand back its id (the op carries
+  //the id; the asset holds the bytes). Shared by erosion bake AND smooth.
+  function _storeBakeAsset(delta, n, size){
+    var bakeId = 'bake-' + (++_bakeSeq) + '-' + Date.now();
+    B._bakeAssets[bakeId] = { delta: delta, w: n, h: n, worldX: size[0], worldZ: size[1] };
+    return bakeId;
+  }
+
+  //Schedule the folds a height-delta op triggers: terrain re-fold, object re-drop (ground
+  //moved), and a texture re-fold IF any texture layer's mask reads height/slope. Shared.
+  function _afterDeltaCommit(){
+    _scheduleRecompute();
+    _scheduleObjectRedrop();
+    if(_textureDependsOnHeight()) _scheduleTextureRecompute();
+    if(B.onChange) B.onChange();
+  }
+
+  function _commitBake(delta, maps, n, size, vScale, params){
+    var d = B.director;
+    var bakeId = _storeBakeAsset(delta, n, size);
+    d._analysisMaps = {
+      flow: maps.flow, sediment: maps.sediment, deposition: maps.deposition, talus: maps.talus,
+      w: n, h: n, worldX: size[0], worldZ: size[1], vScale: vScale, seed: (params.seed != null ? params.seed : null)
+    };
+    var layerId = B.layers.addContentLayerWithOp('Erosion bake', function(lid){
+      return L.Operation({
+        layerId: lid, kind: 'bake', toolId: 'erode', params: params,
+        payload: { bakeId: bakeId, resolution: n, worldX: size[0], worldZ: size[1] }
+      });
+    });
+    _afterDeltaCommit();
+    return layerId;
+  }
+
+  //Run a whole-field erosion bake against the LIVE composited terrain and drop the result in
+  //as a new 'add' terrain layer (non-destructive + undoable via the op log). Runs the sim in a
+  //Web Worker so native-res bakes don't freeze the editor and progress is real; falls back to a
+  //(blocking) main-thread run only where Workers are unavailable.
+  //  params    — ErosionBake params + optional { resolution } (grid size; default = native LOD-0).
+  //  applyMask  — optional 0..1 grid (resolution²) scoping WHERE the erosion lands (region/folder/
+  //               selection); flow is still routed over the full surface. null = whole map.
+  //  onProgress — fn(fraction0to1, phase) for the UI's progress bar.
+  //Returns a Promise<layerId|null> (null = terrain not ready / no height sampled).
+  B.generateErosionBake = function(params, applyMask, onProgress){
+    var d = B.director;
+    if(!d || !B._heightReady || !B._heightReady()) return Promise.resolve(null);
+    var size = B.getWorldSize(); if(!size) return Promise.resolve(null);
+    params = params || {};
+    var n = (params.resolution | 0) || B.nativeBakeResolution();
+    var grid = B.sampleHeightGrid(n);
+    if(!grid){ console.warn('[a-land editor] erosion bake: no height sampled (terrain not streamed?)'); return Promise.resolve(null); }
+    var vr = (d.mapJson && d.mapJson.bounds && d.mapJson.bounds.verticalRange) || [0, 1];
+    var vScale = (vr[1] - vr[0]) || 1;
+    var geom = { spacingWorld: size[0] / n, vScale: vScale };
+
+    //Worker path — preferred. Transfer the sampled grid in (we don't reuse it; the worker
+    //computes the applied delta against it), stream progress, commit on done.
+    if(typeof Worker !== 'undefined'){
+      return new Promise(function(resolve){
+        var worker;
+        try { worker = new Worker('/editor/src/erosion-worker.js'); }
+        catch(err){ console.warn('[a-land editor] erosion worker spawn failed, running inline:', err); resolve(_runInline()); return; }
+        worker.onmessage = function(ev){
+          var m = ev.data || {};
+          if(m.type === 'progress'){ if(onProgress) onProgress(m.frac, m.phase); return; }
+          if(m.type === 'error'){ console.error('[a-land editor] erosion bake failed:', m.message); worker.terminate(); resolve(null); return; }
+          if(m.type === 'done'){
+            worker.terminate();
+            resolve(_commitBake(m.delta, m.maps, m.w, size, vScale, params));
+          }
+        };
+        worker.onerror = function(err){ console.error('[a-land editor] erosion worker error:', err.message); worker.terminate(); resolve(null); };
+        worker.postMessage({ cmd: 'bake', grid: grid, w: n, h: n, geom: geom, params: params, applyMask: applyMask || null },
+                           applyMask ? [grid.buffer, applyMask.buffer] : [grid.buffer]);
+      });
+    }
+    return Promise.resolve(_runInline());
+
+    //Synchronous fallback (no Worker support): blocks the main thread for the bake.
+    function _runInline(){
+      var Bake = ALand.runtime.terrain && ALand.runtime.terrain.ErosionBake;
+      if(!Bake){ console.warn('[a-land editor] ErosionBake not loaded'); return null; }
+      var res = Bake.run({ grid: grid, w: n, h: n, geom: geom, params: params, applyMask: applyMask || null, onProgress: onProgress || null });
+      var delta = new Float32Array(n * n);
+      for(var i = 0; i < n * n; i++) delta[i] = res.grid[i] - grid[i];
+      return _commitBake(delta, res.maps, n, size, vScale, params);
+    }
+  };
+
+  //--- insolation bake (Terrain ▸ Generate) — PHASE 1 SKELETON --------------------
+  //Last-used solar inputs for the bake UI (Phase 3 surfaces these in a modal). The world
+  //has no location yet, so we default to a temperate northern site and the current year.
+  B._insolationParams = B._insolationParams || { lat: 45, lon: 0, year: (new Date()).getUTCFullYear(), stepMinutes: 30 };
+
+  //Sample the Sun's track over a window via the off-thread WASM engine. PHASE 1: this only
+  //returns the (altitude, azimuth) track — it proves the vendored A-Starry-Sky engine loads
+  //and runs IN-BROWSER and is the inner loop the real bake will accumulate over. PHASE 2/3
+  //grow this into generateInsolationBake proper (horizon map + annual integration + DFT fit,
+  //committed as a baked insolation mask the LayerMask 'insolation' type samples).
+  //  params — { lat, lon, year, stepMinutes, startISO?, endISO? }; window defaults to the
+  //           whole `year`. Returns Promise<{track:Float32Array[alt,az,...], count}|null>.
+  B.sampleSunTrack = function(params, onProgress){
+    params = Object.assign({}, B._insolationParams, params || {});
+    B._insolationParams = { lat: params.lat, lon: params.lon, year: params.year, stepMinutes: params.stepMinutes };
+    var startISO = params.startISO || (params.year + '-01-01T00:00:00Z');
+    var endISO   = params.endISO   || (params.year + '-12-31T23:59:59Z');
+    if(typeof Worker === 'undefined'){
+      console.warn('[a-land editor] insolation: Web Workers unavailable'); return Promise.resolve(null);
+    }
+    return new Promise(function(resolve){
+      var worker;
+      try { worker = new Worker('/editor/src/insolation-worker.js'); }
+      catch(err){ console.warn('[a-land editor] insolation worker spawn failed:', err); resolve(null); return; }
+      worker.onmessage = function(ev){
+        var m = ev.data || {};
+        if(m.type === 'progress'){ if(onProgress) onProgress(m.frac, m.phase); return; }
+        if(m.type === 'error'){ console.error('[a-land editor] insolation worker:', m.message); worker.terminate(); resolve(null); return; }
+        if(m.type === 'done'){
+          console.log('[a-land editor] sun track:', m.count, 'samples; first sun alt=' + m.firstAltDeg + '° az=' + m.firstAzDeg + '°');
+          worker.terminate();
+          resolve({ track: m.track, count: m.count });
+        }
+      };
+      worker.onerror = function(err){ console.error('[a-land editor] insolation worker error:', err.message); worker.terminate(); resolve(null); };
+      worker.postMessage({ cmd: 'sun-track', lat: params.lat, lon: params.lon,
+                           startISO: startISO, endISO: endISO, stepMinutes: params.stepMinutes, progressEvery: 256 });
+    });
+  };
+
+  //Single-state shadow-cast insolation bake. Samples the LIVE composited terrain, runs the
+  //horizon + accumulation off-thread, and PARKS the resulting 0..1 field on the director as
+  //`_insolationField` (same pattern as erosion's `_analysisMaps`) so downstream consumers can
+  //read it. Authoring-time DRIVER only — it ships NOTHING new to the runtime reader; the next
+  //sub-phase routes it into the `insolation` LayerMask (instantaneous → real cast shadows) and
+  //it'll feed the AO / GI bakes. Returns Promise<{w,h,min,max,mean}|null>.
+  //  params — { lat, lon, year, stepMinutes, startISO?, endISO?, resolution?, atmosphere?, azimuths? };
+  //           window defaults to the summer-solstice day at the given lat (a sensible single state).
+  //Read the modal's Saved settings (localStorage) mapped into generateInsolationField's input
+  //shape, so a bare Bake (panel button, even right after an editor reload) uses what was Saved.
+  function _savedInsolationDefaults(){
+    var s; try { s = JSON.parse(window.localStorage.getItem('aland.insolation.settings') || 'null'); } catch(e){ return null; }
+    if(!s) return null;
+    var out = { lat: s.lat, lon: s.lon, spreadDays: s.spread, maxDays: s.maxDays,
+                resolution: s.res, azimuths: s.azimuths, stepMinutes: s.step };
+    if(s.doy != null){
+      var yr = (new Date()).getUTCFullYear();
+      var dd = new Date(Date.UTC(yr, 0, 1) + (s.doy - 1) * 86400000);
+      var p = function(x){ x = '' + x; return x.length < 2 ? '0' + x : x; };
+      out.date = dd.getUTCFullYear() + '-' + p(dd.getUTCMonth() + 1) + '-' + p(dd.getUTCDate());
+    }
+    return out;
+  }
+
+  B.generateInsolationField = function(params, onProgress){
+    var d = B.director;
+    if(!d || !B._heightReady || !B._heightReady()) return Promise.resolve(null);
+    var size = B.getWorldSize(); if(!size) return Promise.resolve(null);
+    //Priority: explicit params > Saved defaults (localStorage) > last-used (_insolationParams).
+    params = Object.assign({}, B._insolationParams, _savedInsolationDefaults() || {}, params || {});
+    B._insolationParams = { lat: params.lat, lon: params.lon, year: params.year, stepMinutes: params.stepMinutes };
+    if(typeof Worker === 'undefined'){ console.warn('[a-land editor] insolation: Web Workers unavailable'); return Promise.resolve(null); }
+
+    //Insolation/horizon fields are spatially smooth, so a reduced resolution is plenty and
+    //keeps the horizon ray-march affordable (capped well under the native erosion res).
+    var n = (params.resolution | 0) || Math.min(1024, B.nativeBakeResolution());
+    var grid = B.sampleHeightGrid(n);
+    if(!grid){ console.warn('[a-land editor] insolation: no height sampled (terrain not streamed?)'); return Promise.resolve(null); }
+    var vr = (d.mapJson && d.mapJson.bounds && d.mapJson.bounds.verticalRange) || [0, 1];
+    var vScale = (vr[1] - vr[0]) || 1;
+    var geom = { spacingWorld: size[0] / n, vScale: vScale };
+
+    //Centre DAY of the Gaussian season window (default = the hemisphere's summer solstice).
+    //spreadDays = σ: the field averages ±2σ days around the centre, Gaussian-weighted, so it
+    //reads as "expected minutes of sun for a day around this date" rather than one exact day.
+    var solDate = (params.lat >= 0 ? '-06-21' : '-12-21');
+    var centerISO = params.centerISO || params.date || (params.year + solDate);
+    var spreadDays = (params.spreadDays != null) ? params.spreadDays : 5;
+    var stepMinutes = params.stepMinutes || 30;
+    var maxDays = (params.maxDays | 0) || 31;        //day-sample budget for wide windows.
+    var seed = (params.seed | 0) || 1337;            //jitter seed (deterministic bakes).
+
+    //Remember the exact recipe so a one-click Rebake (and the auto-refresh before a full
+    //bake) reproduces THIS field against the current terrain.
+    B._lastInsolationParams = { lat: params.lat, lon: params.lon, year: params.year, stepMinutes: stepMinutes,
+                                resolution: n, azimuths: params.azimuths || null, maxDays: maxDays, seed: seed,
+                                centerISO: centerISO, spreadDays: spreadDays, metric: params.metric || 'minutes' };
+
+    return new Promise(function(resolve){
+      //Guard overlapping bakes: a still-running worker (rapid Rebake clicks, or the pre-export
+      //auto-refresh racing a manual bake) would run CONCURRENTLY and thrash CPU/GPU — exactly the
+      //"gets slower the more I bake" symptom. Kill any in-flight bake before starting this one.
+      if(B._insolationWorker){ try { B._insolationWorker.terminate(); } catch(e){} B._insolationWorker = null; }
+      var worker;
+      try { worker = new Worker('/editor/src/insolation-worker.js'); }
+      catch(err){ console.warn('[a-land editor] insolation worker spawn failed:', err); resolve(null); return; }
+      B._insolationWorker = worker;
+      worker.onmessage = function(ev){
+        var m = ev.data || {};
+        if(m.type === 'progress'){ if(onProgress) onProgress(m.frac, m.phase); return; }
+        if(m.type === 'error'){ console.error('[a-land editor] insolation bake:', m.message); worker.terminate(); B._insolationWorker = null; resolve(null); return; }
+        if(m.type === 'done' && m.cmd === 'bake'){
+          worker.terminate(); B._insolationWorker = null;
+          //Park the raw field (CPU consumers) and build an R8 GPU texture (the splat fold
+          //samples it). 8-bit is ample for a 0..1 mask and stays linear-filterable; the
+          //Float32 stays on _insolationField for any CPU/headless path.
+          var fld = m.insolation, u8 = new Uint8Array(m.w * m.h);
+          for(var pi = 0; pi < u8.length; pi++){ var vv = (fld[pi] * 255 + 0.5) | 0; u8[pi] = vv < 0 ? 0 : (vv > 255 ? 255 : vv); }
+          var tex = new THREE.DataTexture(u8, m.w, m.h, THREE.RedFormat, THREE.UnsignedByteType);
+          tex.minFilter = THREE.LinearFilter; tex.magFilter = THREE.LinearFilter;
+          tex.wrapS = THREE.ClampToEdgeWrapping; tex.wrapT = THREE.ClampToEdgeWrapping;
+          tex.generateMipmaps = false; tex.colorSpace = THREE.NoColorSpace; tex.needsUpdate = true;
+          if(d._insolationTex && d._insolationTex.dispose) d._insolationTex.dispose();
+          d._insolationField = { data: fld, w: m.w, h: m.h, worldX: size[0], worldZ: size[1],
+                                 lat: params.lat, lon: params.lon, centerISO: centerISO, spreadDays: spreadDays,
+                                 refMinutes: m.refMinutes || 0, metric: m.metric || 'minutes' };
+          d._insolationTex = tex;
+          //refMinutes = window's expected daylight length, so field·refMinutes = real minutes.
+          var maxMin = (m.refMinutes || 0) * m.max, meanMin = (m.refMinutes || 0) * m.mean;
+          console.log('[a-land editor] insolation ' + m.w + '×' + m.h + ' · ' + m.days + ' days · ' + m.sunSamples +
+                      ' samples · refMinutes=' + Math.round(m.refMinutes || 0) +
+                      ' → sun minutes/day max=' + Math.round(maxMin) + ' mean=' + Math.round(meanMin));
+          //Re-fold the splat so any `insolation` mask now samples the baked field (GPU path).
+          _scheduleTextureRecompute();
+          if(B.onChange) B.onChange();
+          resolve({ w: m.w, h: m.h, min: m.min, max: m.max, mean: m.mean, refMinutes: m.refMinutes || 0 });
+        }
+      };
+      worker.onerror = function(err){ console.error('[a-land editor] insolation worker error:', err.message); worker.terminate(); B._insolationWorker = null; resolve(null); };
+      worker.postMessage({ cmd: 'bake', grid: grid, w: n, h: n, geom: geom,
+                           lat: params.lat, lon: params.lon, centerISO: centerISO, spreadDays: spreadDays,
+                           stepMinutes: stepMinutes, maxDays: maxDays, seed: seed,
+                           params: { metric: params.metric || 'minutes' },
+                           horizonParams: params.azimuths ? { azimuths: params.azimuths } : null },
+                          [grid.buffer]);
+    });
+  };
+
+  //True when any visible texture layer gates on an insolation mask — i.e. the baked field
+  //actually affects the output and so must be kept fresh.
+  B._insolationInUse = function(){
+    if(!B.director) return false;
+    var plan = _buildTextureFoldPlan();
+    for(var i = 0; i < plan.length; i++){
+      var ms = L.normalizeMask(plan[i].mask);
+      if(L.maskActive(ms) && ms.type === 'insolation') return true;
+    }
+    return false;
+  };
+
+  //Whether an insolation field has been baked at least once this session.
+  B.hasInsolationField = function(){ return !!(B.director && B.director._insolationField); };
+
+  //Re-derive the insolation field against the CURRENT terrain using the last recipe, then
+  //synchronously re-fold the splat so the result is live immediately. The field is a function
+  //of the surface, so erosion/sculpting since the last bake leaves it stale; this refreshes it.
+  //Called on demand (the mask's Rebake button) and unconditionally before a full bake/export so
+  //the shipped maps can never carry a stale sun. No-op (resolves false) when insolation isn't used.
+  B.refreshInsolationForBake = function(onProgress){
+    if(!B._insolationInUse()) return Promise.resolve(false);
+    var p = B._lastInsolationParams || B._insolationParams || {};
+    return B.generateInsolationField(p, onProgress).then(function(info){
+      if(!info) return false;
+      //Force a full re-fold NOW (don't wait on the rAF-debounced schedule) so the modified
+      //splat tiles the exporter reads already carry the fresh field.
+      ALand.runtime.layers.TextureCompositor.recompute(B.director, _buildTextureFoldPlan(), _texReplayCtx());
+      return true;
+    });
+  };
+
+  //Smooth a terrain layer: a whole-field multi-pass relaxation, recorded as a frozen height
+  //delta op on the TARGET layer (so it's per-layer, non-destructive, and undoable like any
+  //op). Reuses the bake delta path — _applyBakeDelta box-averages the grid onto coarse LODs,
+  //so the smoothing stays consistent across LODs. The delta is computed against the LIVE
+  //composited surface (same input as the bake), so it flattens what you currently see and
+  //attributes the change to `layerId`.
+  //  params — { resolution, passes (blur WIDTH 1..32), strength (0..1 ease toward smooth) }
+  //  Returns Promise<layerId|null>. Blur is cheap → runs inline (no worker).
+  B.generateSmooth = function(layerId, params, onProgress){
+    var d = B.director;
+    if(!d || !B._heightReady || !B._heightReady()) return Promise.resolve(null);
+    if(!layerId){ var al = B.layers.getActiveLayer(); layerId = al && al.id; }
+    var target = layerId && B.layers._stack ? B.layers._stack.find(layerId) : null;
+    if(!target || target.kind !== 'terrain' || target.root){
+      console.warn('[a-land editor] smooth: needs an active terrain layer'); return Promise.resolve(null);
+    }
+    var size = B.getWorldSize(); if(!size) return Promise.resolve(null);
+    params = params || {};
+    var n = (params.resolution | 0) || 1024;       //smoothing is low-frequency; 1024² is plenty
+    if(n < 8) n = 1024;
+    var passes = Math.max(1, Math.min(32, Math.round(params.passes || 6)));
+    var strength = params.strength != null ? Math.max(0, Math.min(1, params.strength)) : 0.6;
+
+    var grid = B.sampleHeightGrid(n);
+    if(!grid){ console.warn('[a-land editor] smooth: no height sampled (terrain not streamed?)'); return Promise.resolve(null); }
+    if(onProgress) onProgress(0.05, 'sample');
+
+    //`passes` 3×3 box blurs, edge-clamped, ping-ponging a→b→a… (same relaxation as the
+    //brush Smooth tool, applied over the whole field).
+    var a = grid, b = new Float32Array(n * n);
+    for(var p = 0; p < passes; p++){
+      for(var y = 0; y < n; y++){
+        var y0 = y > 0 ? y - 1 : 0, y1 = y < n - 1 ? y + 1 : n - 1, rb = y * n;
+        for(var x = 0; x < n; x++){
+          var x0 = x > 0 ? x - 1 : 0, x1 = x < n - 1 ? x + 1 : n - 1;
+          b[rb + x] = (
+            a[y0 * n + x0] + a[y0 * n + x] + a[y0 * n + x1] +
+            a[y  * n + x0] + a[y  * n + x] + a[y  * n + x1] +
+            a[y1 * n + x0] + a[y1 * n + x] + a[y1 * n + x1]
+          ) / 9;
+        }
+      }
+      var t = a; a = b; b = t;
+      if(onProgress) onProgress(0.1 + 0.8 * (p + 1) / passes, 'relax');
+    }
+
+    //delta = (smoothed − original) × strength. The ping-pong overwrote the `grid` buffer
+    //in-place on even pass counts, so re-sample the original fresh (cheap vs. the blur) to
+    //compute the delta against an untouched reference.
+    var smoothed = a, original = B.sampleHeightGrid(n);
+    var delta = new Float32Array(n * n);
+    for(var i = 0; i < n * n; i++){ var dv = (smoothed[i] - original[i]) * strength; delta[i] = dv; }
+    if(onProgress) onProgress(0.95, 'commit');
+
+    var bakeId = _storeBakeAsset(delta, n, size);
+    //appendLayerOp recomposes the terrain (full re-fold + object re-drop + texture refold),
+    //so we don't call _afterDeltaCommit here — just refresh the status UI.
+    B.layers.appendLayerOp(layerId, L.Operation({
+      layerId: layerId, kind: 'smooth', toolId: 'smooth', params: { passes: passes, strength: strength, resolution: n },
+      payload: { bakeId: bakeId, resolution: n, passes: passes, worldX: size[0], worldZ: size[1] }
+    }));
+    if(B.onChange) B.onChange();
+    if(onProgress) onProgress(1, 'done');
+    return Promise.resolve(layerId);
+  };
 
   //--- compositor: recompute the SPLAT from the texture op logs ----------------
   //The displayed material mix is the replay of every visible texture layer's coverage,
@@ -609,7 +976,7 @@
   B._refreshObjects = function(){ _scheduleObjectRecompute(); };
 
   //The active objects layer's procedural mask spec (or null when inactive). bridge.js scatter/
-  //line/path gate each candidate point by it, so placement respects height/slope/aspect/curvature.
+  //line/path gate each candidate point by it, so placement respects height/slope/aspect/curvature/insolation/wind.
   B._activeObjectMask = function(){
     var id = _targetObjectLayerId(), l = id ? B.layers._stack.find(id) : null;
     var m = l && l.objects && l.objects.mask;

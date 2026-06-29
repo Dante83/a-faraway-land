@@ -27,7 +27,13 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   //Build an Operation. `spec` supplies the authoring fields; `action` and `ts` are
   //assigned here unless explicitly provided (deserialization passes both through).
   //  layerId  — the LAYER this op belongs to (the undo/replay tag).
-  //  kind     — 'stroke' | 'program' | 'scatter' | 'clear'.
+  //  kind     — 'stroke' | 'program' | 'scatter' | 'clear' | 'transform' | 'bake' | 'smooth'.
+  //             'bake' is a whole-field height delta (erosion bake) referenced by id;
+  //             see LayerReplay._applyBakeDelta + the editor's generateErosionBake.
+  //             'smooth' is the same delta machinery (a multi-pass relaxation of the
+  //             surface) — replayed through the identical _applyBakeDelta path.
+  //             'clear' wipes the layer: on isolated replay it resets the surface to base,
+  //             so every op before it in this layer contributes nothing.
   //  toolId   — registry tool id for 'stroke' ops (null otherwise).
   //  params   — merged tool params (UI → engine), captured so replay is faithful.
   //  payload  — everything needed to re-apply: for a stroke, the brush settings +
@@ -56,6 +62,15 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       var dabs = (op.payload && op.payload.dabs && op.payload.dabs.length) || 1;
       return tool + ' · ' + dabs + (dabs === 1 ? ' dab' : ' dabs');
     }
+    if(op.kind === 'bake'){
+      var n = (op.payload && op.payload.resolution) || 0;
+      return 'Erosion bake' + (n ? ' · ' + n + '²' : '');
+    }
+    if(op.kind === 'smooth'){
+      var ps = (op.payload && op.payload.passes) || 0;
+      return 'Smooth' + (ps ? ' · ' + ps + 'p' : '');
+    }
+    if(op.kind === 'clear') return 'Clear';
     return tool;
   };
 })();

@@ -584,6 +584,20 @@ ALand.runtime.layers = ALand.runtime.layers || {};
         });
       }
       var geom = { heightTex: (heightTile && heightTile.texture) ? heightTile.texture : null, spacing: spacing, vScale: vScale };
+      //Baked insolation field present → hand the GPU fold the whole-map texture plus this
+      //tile's field-UV rect. The rect maps the fold's vUv (fragment centres at (i+0.5)/w)
+      //onto the field's world-normalized UV, edge-aligned to the height texels so cast
+      //shadows register against the same ground points the surface masks read.
+      var insF = director._insolationField, insTex = director._insolationTex;
+      var wsize = director.mapJson && director.mapJson.bounds && director.mapJson.bounds.size;
+      if(insF && insTex && wsize){
+        var b = ALand.core.tileMath.tileBounds((id >> 12) & 0xfff, id & 0xfff, splat.lod, tileSize);
+        geom.insolationTex = insTex;
+        geom.insolUV = [
+          (b.minX - 0.5 * spacing) / wsize[0], (b.minZ - 0.5 * spacing) / wsize[1],
+          (w * spacing) / wsize[0],            (h * spacing) / wsize[1]
+        ];
+      }
       var _okGpu = false;
       //Defensive: this GPU path's runtime execution is hard to verify headless, so a throw
       //(bad uniform/state) disables GPU and falls through to the CPU fold rather than aborting

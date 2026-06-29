@@ -24,15 +24,9 @@ const MENU_TREE = [
     { type: "item", id: "copy", label: "Copy", kbd: "⌘C" },
     { type: "item", id: "paste",label: "Paste",kbd: "⌘V" },
   ]},
-  { id: "terrain", label: "Terrain", items: [
-    { type: "item", id: "resample",label: "Resample Heightmap…" },
-    { type: "sep" },
-    { type: "item", id: "smooth",  label: "Smooth All Layers" },
-    { type: "item", id: "noise",   label: "Generate from Noise…" },
-    { type: "item", id: "erode",   label: "Hydraulic Erosion…" },
-    { type: "sep" },
-    { type: "item", id: "flatten", label: "Flatten Terrain" },
-  ]},
+  // (The Terrain top-menu was removed — its actions duplicate the layer panel's ⋯ menu and the
+  // insolation mask's Settings/Bake row, which have a clear target. Action ids still live in
+  // app.jsx so those panel surfaces keep working.)
   { id: "help", label: "Help", items: [
     { type: "item", id: "docs",     label: "Documentation" },
     { type: "item", id: "shortcut", label: "Keyboard Shortcuts", kbd: "?" },
@@ -61,10 +55,10 @@ function Dropdown({ menu, state, onToggle, onAction, onClose }) {
         }
         return (
           <div key={idx}
-               className={`row ${it.sub ? "sub" : ""}`}
-               onClick={() => { onAction(it.action || it.id); if (!it.sub) onClose(); }}>
+               className={`row ${it.sub ? "sub" : ""} ${it.disabled ? "disabled" : ""}`}
+               onClick={it.disabled ? undefined : () => { onAction(it.action || it.id); if (!it.sub) onClose(); }}>
             <span className="check" />
-            <span className="label">{it.label}</span>
+            <span className="label">{it.label}{it.soon && <span style={{ opacity: 0.55, marginLeft: 6 }}>soon</span>}</span>
             {it.kbd && <span className="kbd">{it.kbd}</span>}
           </div>
         );

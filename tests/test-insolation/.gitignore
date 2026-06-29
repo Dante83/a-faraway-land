@@ -1,0 +1,5 @@
+venv/
+samples.json
+de421.bsp
+*.bsp
+__pycache__/

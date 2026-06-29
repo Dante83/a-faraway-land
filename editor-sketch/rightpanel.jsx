@@ -81,7 +81,7 @@ function layerSubtitle(layer) {
   const op = Math.round((layer.opacity != null ? layer.opacity : 1) * 100);
   if (layer.kind === "terrain") {
     const mt = layer.mask && layer.mask.type;
-    const MK = { height: "⛰ mask", slope: "◣ mask", aspect: "🧭 mask", curvature: "◡ mask" };
+    const MK = { height: "⛰ mask", slope: "◣ mask", aspect: "🧭 mask", curvature: "◡ mask", insolation: "☀ mask", wind: "💨 mask" };
     const mk = MK[mt] ? ` · ${MK[mt]}` : "";
     return `Terrain · ${BLEND_LABEL[layer.blend] || "Add"} · ${op}%${mk}`;
   }
@@ -89,7 +89,7 @@ function layerSubtitle(layer) {
     const mat = (layer.texture && layer.texture.materialId) || "no material";
     const src = layer.isBase ? " · base" : (layer.texture && layer.texture.fill ? " · auto" : "");
     const mt = layer.texture && layer.texture.mask && layer.texture.mask.type;
-    const MK = { height: "⛰ mask", slope: "◣ mask", aspect: "🧭 mask", curvature: "◡ mask" };
+    const MK = { height: "⛰ mask", slope: "◣ mask", aspect: "🧭 mask", curvature: "◡ mask", insolation: "☀ mask", wind: "💨 mask" };
     const mk = MK[mt] ? ` · ${MK[mt]}` : "";
     return `${mat} · ${op}%${src}${mk}`;
   }
@@ -139,12 +139,60 @@ const MASK_UI = {
                flo: 0, fhi: 30, ftoUI: v => Math.round(v),       ffromUI: v => +v,       lab: ["Min slope", "Max slope"] },
   curvature: { unit: "",   lo: -100, hi: 100, step: 5, toUI: v => Math.round(v * 100), fromUI: v => +v / 100,
                flo: 0, fhi: 50, ftoUI: v => Math.round(v * 100), ffromUI: v => +v / 100, lab: ["Concave ◡", "Convex ◠"] },
+  // insolation/wind band over a 0..1 exposure scalar (like height, shown as %).
+  insolation:{ unit: "%",  lo: 0,    hi: 100, step: 1, toUI: v => Math.round(v * 100), fromUI: v => +v / 100,
+               flo: 0, fhi: 40, ftoUI: v => Math.round(v * 100), ffromUI: v => +v / 100, lab: ["Min sun", "Max sun"] },
+  wind:      { unit: "%",  lo: 0,    hi: 100, step: 1, toUI: v => Math.round(v * 100), fromUI: v => +v / 100,
+               flo: 0, fhi: 40, ftoUI: v => Math.round(v * 100), ffromUI: v => +v / 100, lab: ["Min exposure", "Max exposure"] },
 };
 
 // 8-point compass label for an azimuth (0 = N, clockwise).
 function compass(az) {
   const dirs = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
   return dirs[Math.round((((az % 360) + 360) % 360) / 45) % 8];
+}
+
+// Insolation's sun is set by PLACE + DATE + season range (the bake), NOT a hand-aimed angle —
+// the field integrates real sun positions across a Gaussian window of days, with cast shadows,
+// into minutes of direct sun. This row is the whole control surface: it states the place/date
+// the live field was baked for, and offers Rebake (re-run against the CURRENT terrain) and
+// Settings… (open the bake modal to change lat/long/date/spread). It's also a function of the
+// terrain, so it goes stale on sculpt/erode — Rebake (and any full Bake & Export) refreshes it.
+function InsolationBakeRow() {
+  const B = window.ALandEditor;
+  const [busy, setBusy] = useState(false);
+  const [prog, setProg] = useState(0);
+  const fld = (B && B.director && B.director._insolationField) || null;
+  const baked = !!fld;
+  const rebake = () => {
+    if (!B || !B.generateInsolationField || busy) return;
+    setBusy(true); setProg(0);
+    B.generateInsolationField(B._lastInsolationParams || {}, (f) => setProg(f || 0))
+      .then(() => setBusy(false))
+      .catch((e) => { setBusy(false); console.error("[a-land editor] insolation rebake:", e); });
+  };
+  const openSettings = () => window.dispatchEvent(new CustomEvent("aland:open-insolation"));
+  const hemi = (v) => (v >= 0 ? `${v}°N` : `${-v}°S`);
+  let info;
+  if (baked) {
+    const date = (fld.centerISO || "").slice(0, 10);
+    const spr = fld.spreadDays != null ? ` ±${fld.spreadDays}d` : "";
+    const mins = fld.refMinutes ? `  ·  up to ${Math.round(fld.refMinutes)} min/day daylight` : "";
+    info = `☀ Real sun · ${hemi(fld.lat)}, ${fld.lon}° · ${date}${spr}${mins}`;
+  } else {
+    info = "Not baked — the sun is set by place & date (Settings…), not a fixed angle. Bake to compute exposure.";
+  }
+  return (
+    <div style={{ marginTop: 6, display: "flex", flexDirection: "column", gap: 4 }}>
+      <div style={{ fontSize: 11, color: "var(--text-faint)", lineHeight: 1.4 }}>{info}</div>
+      <div style={{ display: "flex", gap: 6 }}>
+        <button className="btn" style={{ fontSize: 12, flex: 1 }} onClick={rebake} disabled={busy}>
+          {busy ? `Baking… ${Math.round(prog * 100)}%` : (baked ? "Rebake" : "Bake")}
+        </button>
+        <button className="btn" style={{ fontSize: 12 }} onClick={openSettings} disabled={busy}>Settings…</button>
+      </div>
+    </div>
+  );
 }
 
 // Procedural mask editor for a terrain layer: limit where the layer applies by the
@@ -158,7 +206,24 @@ function MaskEditor({ layer, onChange }) {
   const m = (src && src.type) ? src : { type: "none", min: 0, max: 1, feather: 0, invert: false };
   const active = m.type && m.type !== "none";
   const isAspect = m.type === "aspect";
+  const isExposure = m.type === "insolation" || m.type === "wind";
   const cfg = MASK_UI[m.type];
+  // Once an insolation field is baked, its band reads in real MINUTES of sun per day
+  // (0..refMinutes, the window's expected daylight) instead of an abstract %. The stored
+  // mask value stays normalized 0..1 — only the slider scale/labels change.
+  const insF = (m.type === "insolation" && window.ALandEditor && window.ALandEditor.director)
+    ? window.ALandEditor.director._insolationField : null;
+  const refMin = (insF && insF.refMinutes) ? Math.round(insF.refMinutes) : 0;
+  const bandCfg = (m.type === "insolation" && refMin > 0)
+    ? { unit: " min", lo: 0, hi: refMin, step: 1,
+        toUI: v => Math.round(v * refMin), fromUI: v => +v / refMin,
+        flo: 0, fhi: Math.max(1, Math.round(refMin * 0.4)),
+        ftoUI: v => Math.round(v * refMin), ffromUI: v => +v / refMin,
+        lab: ["Min sun/day", "Max sun/day"] }
+    : cfg;
+  // High-edge fade width (defaults to the low feather → symmetric). The insolation mask
+  // exposes this as an independent edge via the four-point (min start/end, max start/end) band.
+  const fHi = (m.featherHi != null ? m.featherHi : (m.feather || 0));
 
   return (
     <div className={`mask-editor ${active ? "on" : ""}`}>
@@ -170,6 +235,8 @@ function MaskEditor({ layer, onChange }) {
           <option value="slope">Slope</option>
           <option value="aspect">Aspect</option>
           <option value="curvature">Curvature</option>
+          <option value="insolation">Insolation (sun)</option>
+          <option value="wind">Wind exposure</option>
         </select>
         {active && (
           <label className="mask-inv" title="Invert — apply OUTSIDE the range instead">
@@ -191,14 +258,46 @@ function MaskEditor({ layer, onChange }) {
         </>
       )}
 
-      {active && !isAspect && cfg && (
+      {/* Wind still aims by a single source direction; insolation's sun comes from the bake
+          (place + date + range), so it gets the bake row below instead of az/alt sliders. */}
+      {m.type === "wind" && (
+        <Slider label="Wind from"
+                value={Math.round(m.azimuth == null ? 270 : m.azimuth)}
+                min={0} max={359}
+                unit={`° ${compass(m.azimuth == null ? 270 : m.azimuth)}`}
+                onChange={(v) => onChange({ azimuth: v })} />
+      )}
+      {m.type === "insolation" && <InsolationBakeRow />}
+
+      {/* Insolation: a FOUR-point band so fade-in and fade-out are sculpted independently —
+          weight rises 0→1 over [min start, min end], holds, falls 1→0 over [max start, max end].
+          Stored as min / feather (=minEnd−min) / featherHi (=max−maxStart) / max; each handle
+          moves its own edge and preserves the others. Reads in minutes once a field is baked. */}
+      {active && m.type === "insolation" && bandCfg && (
         <>
-          <Slider label="Min" value={cfg.toUI(m.min)} min={cfg.lo} max={cfg.hi} unit={cfg.unit}
-                  onChange={(v) => onChange({ min: Math.min(cfg.fromUI(v), m.max) })} />
-          <Slider label="Max" value={cfg.toUI(m.max)} min={cfg.lo} max={cfg.hi} unit={cfg.unit}
-                  onChange={(v) => onChange({ max: Math.max(cfg.fromUI(v), m.min) })} />
-          <Slider label="Feather" value={cfg.ftoUI(m.feather)} min={cfg.flo} max={cfg.fhi} unit={cfg.unit}
-                  onChange={(v) => onChange({ feather: cfg.ffromUI(v) })} />
+          <Slider label="Min start" value={bandCfg.toUI(m.min)} min={bandCfg.lo} max={bandCfg.hi} unit={bandCfg.unit}
+                  onChange={(v) => { const ns = Math.min(bandCfg.fromUI(v), m.min + (m.feather || 0));
+                                     onChange({ min: ns, feather: Math.max(0, (m.min + (m.feather || 0)) - ns) }); }} />
+          <Slider label="Min end (full)" value={bandCfg.toUI(m.min + (m.feather || 0))} min={bandCfg.lo} max={bandCfg.hi} unit={bandCfg.unit}
+                  onChange={(v) => { const ne = Math.max(m.min, Math.min(bandCfg.fromUI(v), m.max - fHi));
+                                     onChange({ feather: ne - m.min }); }} />
+          <Slider label="Max start (full)" value={bandCfg.toUI(m.max - fHi)} min={bandCfg.lo} max={bandCfg.hi} unit={bandCfg.unit}
+                  onChange={(v) => { const ms = Math.min(m.max, Math.max(bandCfg.fromUI(v), m.min + (m.feather || 0)));
+                                     onChange({ featherHi: Math.max(0, m.max - ms) }); }} />
+          <Slider label="Max end" value={bandCfg.toUI(m.max)} min={bandCfg.lo} max={bandCfg.hi} unit={bandCfg.unit}
+                  onChange={(v) => { const me = Math.max(bandCfg.fromUI(v), m.max - fHi);
+                                     onChange({ max: me, featherHi: Math.max(0, me - (m.max - fHi)) }); }} />
+        </>
+      )}
+
+      {active && !isAspect && m.type !== "insolation" && bandCfg && (
+        <>
+          <Slider label={isExposure ? bandCfg.lab[0] : "Min"} value={bandCfg.toUI(m.min)} min={bandCfg.lo} max={bandCfg.hi} unit={bandCfg.unit}
+                  onChange={(v) => onChange({ min: Math.min(bandCfg.fromUI(v), m.max) })} />
+          <Slider label={isExposure ? bandCfg.lab[1] : "Max"} value={bandCfg.toUI(m.max)} min={bandCfg.lo} max={bandCfg.hi} unit={bandCfg.unit}
+                  onChange={(v) => onChange({ max: Math.max(bandCfg.fromUI(v), m.min) })} />
+          <Slider label="Feather" value={bandCfg.ftoUI(m.feather)} min={bandCfg.flo} max={bandCfg.fhi} unit={bandCfg.unit}
+                  onChange={(v) => onChange({ feather: bandCfg.ffromUI(v) })} />
         </>
       )}
     </div>
@@ -307,6 +406,45 @@ function AssetBrowser() {
   );
 }
 
+// The layer panel's "⋯" operations menu. Groups the per-layer terrain ops under one
+// dropdown: Smooth/Clear MODIFY the active layer (disabled unless a content layer is
+// selected); Erosion bake (below the divider) GENERATES a new layer. Terrain chunk only.
+// Reuses the menubar's .dropdown/.row/.sep styling. Click-outside closes it.
+function LayerOpsMenu({ isContent, onAction }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!open) return;
+    const off = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    window.addEventListener("mousedown", off);
+    return () => window.removeEventListener("mousedown", off);
+  }, [open]);
+  const pick = (id) => { setOpen(false); onAction && onAction(id); };
+  const Row = ({ id, label, enabled = true, soon }) => (
+    <div className={`row ${enabled ? "" : "disabled"}`}
+         onClick={enabled ? () => pick(id) : undefined}>
+      <span className="check" />
+      <span className="label">{label}{soon && <span style={{ opacity: 0.55, marginLeft: 6 }}>soon</span>}</span>
+    </div>
+  );
+  return (
+    <div className="layer-ops" ref={ref} style={{ position: "relative" }}>
+      <button className={`iconbtn ${open ? "active" : ""}`} title="Layer operations…"
+              onClick={() => setOpen(o => !o)}><I.More /></button>
+      {open && (
+        <div className="dropdown" style={{ right: 0, left: "auto", minWidth: 180 }}
+             onMouseDown={(e) => e.stopPropagation()}>
+          <Row id="openSmooth" label="Smooth…" enabled={isContent} />
+          <Row id="clearLayer" label="Clear" enabled={isContent} />
+          <div className="sep" />
+          <Row id="openErosion" label="Erosion bake…" />
+          <Row label="Noise…" enabled={false} soon />
+        </div>
+      )}
+    </div>
+  );
+}
+
 function RightPanel({ state, setState, onAction }) {
   const snap = useStore();
   const dragId = useRef(null);
@@ -359,6 +497,9 @@ function RightPanel({ state, setState, onAction }) {
           <button className="iconbtn" title="Move down" onClick={() => A.move && A.move(activeId, 1)}><I.Chev dir="down" /></button>
           <button className="iconbtn" title="New subgroup (under this chunk)" onClick={() => A.addGroup && A.addGroup()}><I.Folder /></button>
           <button className="iconbtn" title="Duplicate" onClick={() => A.duplicate && A.duplicate(activeId)}><I.Copy /></button>
+          {activeChunk === "terrain" && (
+            <LayerOpsMenu isContent={isContent} onAction={onAction} />
+          )}
           <button className="iconbtn" title="New layer" onClick={() => A.addLayer && A.addLayer()}><I.Plus /></button>
         </div>
         {showOpacity && (

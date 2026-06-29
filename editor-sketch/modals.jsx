@@ -1344,8 +1344,320 @@ function UndoLimitModal({ onClose }) {
   );
 }
 
+/* Erosion bake — run whole-field hydraulic + thermal erosion against the live composited
+ * terrain and drop the result in as a new (undoable) "Erosion bake" layer. Drives
+ * ALandEditor.generateErosionBake; the sim is a synchronous JS loop, so we defer it one
+ * tick behind a "Baking…" state to let the busy UI paint first. */
+function ErosionModal({ onClose }) {
+  const B = window.ALandEditor;
+  const ready = !!(B && B._heightReady && B._heightReady());
+  const native = (B && B.nativeBakeResolution) ? B.nativeBakeResolution() : 4096;
+  const [res, setRes] = useState(1024);
+  const [rain, setRain] = useState(50);     // % → droplet density
+  const [strength, setStrength] = useState(3); // carry/cut aggressiveness (1 = gentle defaults)
+  const [talus, setTalus] = useState(35);   // angle of repose, degrees
+  const [thermal, setThermal] = useState(8);// thermal relaxation passes
+  const [seed, setSeed] = useState(1337);
+  const [busy, setBusy] = useState(false);
+  const [prog, setProg] = useState(0);      // 0..1 real progress from the worker
+  const [phase, setPhase] = useState("");
+
+  const run = () => {
+    if (!ready || !B.generateErosionBake || busy) return;
+    setBusy(true); setProg(0); setPhase("starting");
+    const droplets = Math.max(2000, Math.round(res * res * (rain / 100) * 0.5));
+    // Worker-backed: streams real progress, never freezes the UI.
+    B.generateErosionBake(
+      { resolution: res, droplets, strength, talusAngle: talus, thermalIterations: thermal, seed },
+      null,
+      (frac, ph) => { setProg(frac || 0); if (ph) setPhase(ph); }
+    ).then((id) => {
+      setBusy(false);
+      if (id) onClose();
+      else console.warn("[a-land editor] erosion bake produced nothing");
+    }).catch((err) => { setBusy(false); console.error("[a-land editor] erosion bake error:", err); });
+  };
+
+  const pct = Math.round(prog * 100);
+  // Offer "Native" only when it isn't already one of the fixed steps (avoid a dup option).
+  const showNative = native !== 512 && native !== 1024 && native !== 2048;
+
+  return (
+    <div className="scrim" onClick={() => !busy && onClose()}>
+      <div className="modal" style={{ width: 360 }} onClick={(e) => e.stopPropagation()}>
+        <div className="mtitle">
+          <span className="t">Generate · Erosion Bake</span>
+          <button className="x" onClick={() => !busy && onClose()}><I.Close /></button>
+        </div>
+        <div className="mbody" style={{ padding: "16px 20px", display: "flex", flexDirection: "column", gap: 12 }}>
+          <p style={{ margin: 0, fontSize: 12, color: "var(--text-faint)", lineHeight: 1.5 }}>
+            Carves channels and talus into the composited terrain, added as a new non-destructive
+            layer. Higher resolution authors at LOD-0 and downsamples to coarser levels, so detail
+            stays consistent as you zoom. Runs in the background — the editor stays responsive.
+          </p>
+          {!ready && (
+            <p style={{ margin: 0, fontSize: 12, color: "var(--warn, #c98a3a)" }}>
+              Terrain isn't streamed yet — pan/zoom to load tiles, then bake.
+            </p>
+          )}
+          <div className="field">
+            <div className="lbl"><span>Resolution</span></div>
+            <select value={res} onChange={(e) => setRes(Number(e.target.value))} disabled={busy}
+                    style={{ background: "var(--bg2)", color: "var(--text)", border: "1px solid var(--border)",
+                             borderRadius: 4, padding: "5px 8px", fontSize: 13, width: "100%" }}>
+              <option value={512}>512² · fast</option>
+              <option value={1024}>1024² · balanced</option>
+              <option value={2048}>2048² · detailed</option>
+              {showNative && (
+                <option value={native}>{`Native (${native}²) · full LOD-0${native > 2048 ? " · slow" : ""}`}</option>
+              )}
+            </select>
+          </div>
+          <Slider label="Rain (intensity)" value={rain} min={10} max={100} unit="%" onChange={setRain} />
+          <Slider label="Strength (carve)" value={strength} min={1} max={8} unit="×" onChange={setStrength} />
+          <Slider label="Talus angle"      value={talus} min={20} max={45} unit="°" onChange={setTalus} />
+          <Slider label="Thermal passes"   value={thermal} min={1} max={16} onChange={setThermal} />
+          <Slider label="Seed"             value={seed} min={1} max={9999} onChange={setSeed} />
+          {busy && (
+            <div className="bb" style={{ padding: 0 }}>
+              <div className="row" style={{ display: "flex", justifyContent: "space-between", fontSize: 12, marginBottom: 4 }}>
+                <span>{phase === "done" ? "Finishing…" : "Eroding…"}</span><span className="v">{pct}%</span>
+              </div>
+              <div className="bar"><div className="fill" style={{ width: pct + "%" }} /></div>
+            </div>
+          )}
+          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 4 }}>
+            <button className="btn" onClick={onClose} disabled={busy}>Cancel</button>
+            <button className="btn primary" onClick={run} disabled={!ready || busy}>
+              {busy ? "Baking…" : "Bake erosion"}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Smooth a single terrain layer — a whole-field relaxation recorded as a non-destructive,
+// undoable delta op ON that layer. Width controls how far the smoothing reaches; Amount how
+// strongly the surface eases toward smooth. Reuses the bake delta path (LOD-consistent).
+function SmoothModal({ onClose }) {
+  const B = window.ALandEditor;
+  const ready = !!(B && B._heightReady && B._heightReady());
+  const active = (B && B.layers && B.layers.getActiveLayer) ? B.layers.getActiveLayer() : null;
+  const okLayer = !!active && active.kind === "terrain" && !active.root;
+  const native = (B && B.nativeBakeResolution) ? B.nativeBakeResolution() : 4096;
+  const [res, setRes] = useState(1024);
+  const [width, setWidth] = useState(6);       // box-blur passes → how WIDE the smoothing reaches
+  const [amount, setAmount] = useState(60);    // % ease toward the smoothed surface
+  const [busy, setBusy] = useState(false);
+  const [prog, setProg] = useState(0);
+  const [phase, setPhase] = useState("");
+
+  const run = () => {
+    if (!ready || !okLayer || !B.generateSmooth || busy) return;
+    setBusy(true); setProg(0); setPhase("starting");
+    B.generateSmooth(
+      active.id,
+      { resolution: res, passes: width, strength: amount / 100 },
+      (frac, ph) => { setProg(frac || 0); if (ph) setPhase(ph); }
+    ).then((id) => {
+      setBusy(false);
+      if (id) onClose();
+      else console.warn("[a-land editor] smooth produced nothing");
+    }).catch((err) => { setBusy(false); console.error("[a-land editor] smooth error:", err); });
+  };
+
+  const pct = Math.round(prog * 100);
+  const showNative = native !== 512 && native !== 1024 && native !== 2048;
+
+  return (
+    <div className="scrim" onClick={() => !busy && onClose()}>
+      <div className="modal" style={{ width: 360 }} onClick={(e) => e.stopPropagation()}>
+        <div className="mtitle">
+          <span className="t">Smooth · {active ? active.name : "Layer"}</span>
+          <button className="x" onClick={() => !busy && onClose()}><I.Close /></button>
+        </div>
+        <div className="mbody" style={{ padding: "16px 20px", display: "flex", flexDirection: "column", gap: 12 }}>
+          <p style={{ margin: 0, fontSize: 12, color: "var(--text-faint)", lineHeight: 1.5 }}>
+            Relaxes the terrain toward a smoother surface, recorded as a non-destructive delta on
+            this layer (undo to remove). Width is how far the smoothing spreads; Amount how strongly
+            it pulls toward smooth.
+          </p>
+          {!ready && (
+            <p style={{ margin: 0, fontSize: 12, color: "var(--warn, #c98a3a)" }}>
+              Terrain isn't streamed yet — pan/zoom to load tiles, then smooth.
+            </p>
+          )}
+          {ready && !okLayer && (
+            <p style={{ margin: 0, fontSize: 12, color: "var(--warn, #c98a3a)" }}>
+              Select a terrain layer to smooth.
+            </p>
+          )}
+          <div className="field">
+            <div className="lbl"><span>Resolution</span></div>
+            <select value={res} onChange={(e) => setRes(Number(e.target.value))} disabled={busy}
+                    style={{ background: "var(--bg2)", color: "var(--text)", border: "1px solid var(--border)",
+                             borderRadius: 4, padding: "5px 8px", fontSize: 13, width: "100%" }}>
+              <option value={512}>512² · fast</option>
+              <option value={1024}>1024² · balanced</option>
+              <option value={2048}>2048² · detailed</option>
+              {showNative && (
+                <option value={native}>{`Native (${native}²) · full LOD-0${native > 2048 ? " · slow" : ""}`}</option>
+              )}
+            </select>
+          </div>
+          <Slider label="Width (reach)" value={width} min={1} max={32} unit="p" onChange={setWidth} />
+          <Slider label="Amount"        value={amount} min={5} max={100} unit="%" onChange={setAmount} />
+          {busy && (
+            <div className="bb" style={{ padding: 0 }}>
+              <div className="row" style={{ display: "flex", justifyContent: "space-between", fontSize: 12, marginBottom: 4 }}>
+                <span>Smoothing…</span><span className="v">{pct}%</span>
+              </div>
+              <div className="bar"><div className="fill" style={{ width: pct + "%" }} /></div>
+            </div>
+          )}
+          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 4 }}>
+            <button className="btn" onClick={onClose} disabled={busy}>Cancel</button>
+            <button className="btn primary" onClick={run} disabled={!ready || !okLayer || busy}>
+              {busy ? "Smoothing…" : "Smooth layer"}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Saved insolation defaults (the modal's "Save" button) → localStorage, so they survive an
+// editor reload. Read returns null when absent or unparseable.
+const INSOL_LS_KEY = "aland.insolation.settings";
+function readSavedInsolation() {
+  try { return JSON.parse(window.localStorage.getItem(INSOL_LS_KEY) || "null"); } catch (e) { return null; }
+}
+function writeSavedInsolation(s) {
+  try { window.localStorage.setItem(INSOL_LS_KEY, JSON.stringify(s)); } catch (e) { /* private mode / quota */ }
+}
+
+/* Insolation bake — accumulate real, shadow-cast solar exposure over the live composited
+ * terrain for a chosen place + day, parked as a single-state field (director._insolationField)
+ * that the `insolation` texture mask samples. Drives ALandEditor.generateInsolationField; the
+ * heavy sun-track + horizon march + accumulation run in a Web Worker, so progress is real and
+ * the editor stays responsive. See the insolation roadmap: authoring-time DRIVER, ships nothing
+ * new to the runtime — it just shadows whatever `insolation`-masked material you've painted. */
+// Insolation SETTINGS dialog. It does NOT bake — baking is the Bake/Rebake button on the
+// insolation mask in the layer panel (which runs whatever was last Saved here). This is just
+// the recipe editor: adjust, Save (persists as default + becomes the recipe the panel bakes).
+function InsolationModal({ onClose }) {
+  const B = window.ALandEditor;
+  const native = (B && B.nativeBakeResolution) ? B.nativeBakeResolution() : 4096;
+  // Settings persistence, two tiers: the session DRAFT (auto-saved on every change, survives
+  // close/reopen) and an explicit SAVE to localStorage (survives an editor RELOAD as the default).
+  // Seed priority: session draft → saved default → last baked params → built-in default.
+  const seed = (B && B._insolationParams) || { lat: 45, lon: 0, year: new Date().getUTCFullYear() };
+  const saved = readSavedInsolation();
+  const d0 = Object.assign({}, saved || {}, (B && B._insolationDraft) || {});
+  const pick = (k, fb) => (d0[k] != null ? d0[k] : fb);
+  const [lat, setLat] = useState(pick("lat", seed.lat != null ? seed.lat : 45));
+  const [lon, setLon] = useState(pick("lon", seed.lon != null ? seed.lon : 0));
+  const [doy, setDoy] = useState(pick("doy", 172)); // CENTRE day-of-year; 172 ≈ June 21
+  const [spread, setSpread] = useState(pick("spread", 5)); // Gaussian σ in days — averages ±2σ
+  const [maxDays, setMaxDays] = useState(pick("maxDays", 31)); // day-sample budget for wide windows
+  const [res, setRes] = useState(pick("res", 1024));
+  const [azimuths, setAzimuths] = useState(pick("azimuths", 24)); // horizon shadow directions
+  const [step, setStep] = useState(pick("step", 15)); // minutes between sun samples across each day
+
+  // Mirror every setting back to the persisted draft as it changes, so it survives unmount.
+  useEffect(() => {
+    if (B) B._insolationDraft = { lat, lon, doy, spread, maxDays, res, azimuths, step };
+  }, [lat, lon, doy, spread, maxDays, res, azimuths, step]);
+
+  const year = seed.year || new Date().getUTCFullYear();
+  // Day-of-year → a UTC calendar date (the bake integrates that whole day, dawn→dusk).
+  const dayDate = new Date(Date.UTC(year, 0, 1) + (doy - 1) * 86400000);
+  const pad = (x) => String(x).padStart(2, "0");
+  const ymd = `${dayDate.getUTCFullYear()}-${pad(dayDate.getUTCMonth() + 1)}-${pad(dayDate.getUTCDate())}`;
+  const dateLabel = dayDate.toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
+
+  // Save = persist as the default (survives reload) AND set the recipe the panel's Bake/Rebake
+  // runs, in generateInsolationField's input shape (doy → date). Then close.
+  const saveDefaults = () => {
+    const s = { lat, lon, doy, spread, maxDays, res, azimuths, step };
+    writeSavedInsolation(s);
+    if (B) {
+      B._insolationDraft = s;
+      B._lastInsolationParams = { lat, lon, year, date: ymd, spreadDays: spread, maxDays,
+        resolution: res, azimuths, stepMinutes: step, metric: "minutes" };
+    }
+    onClose();
+  };
+
+  const showNative = native !== 512 && native !== 1024 && native !== 2048;
+
+  return (
+    <div className="scrim" onClick={onClose}>
+      <div className="modal" style={{ width: 420, maxHeight: "88vh", display: "flex", flexDirection: "column" }}
+           onClick={(e) => e.stopPropagation()}>
+        <div className="mtitle">
+          <span className="t">Insolation · Settings</span>
+          <button className="x" onClick={onClose}><I.Close /></button>
+        </div>
+        <div className="mbody" style={{ padding: "16px 20px", display: "flex", flexDirection: "column", gap: 12, minHeight: 0, overflow: "hidden" }}>
+          {/* Scrollable field area so the pinned Cancel/Save row is always reachable, however
+              many sliders this grows to. Extra right padding keeps the scrollbar off the sliders. */}
+          <div style={{ display: "flex", flexDirection: "column", gap: 12, overflowY: "auto", minHeight: 0, paddingRight: 10 }}>
+            <p style={{ margin: 0, fontSize: 12, color: "var(--text-faint)", lineHeight: 1.5 }}>
+              Sets how <b>minutes of direct sun</b> are baked — true sun positions (A-Starry-Sky)
+              across a Gaussian window of days around the centre date, with ridge cast-shadows.
+              Spread averages the season; a low sun (winter / high latitude) rakes the longest
+              shadows into eroded gullies. <b>Save</b>, then Bake from the insolation mask in the
+              layer panel.
+            </p>
+            <Slider label="Latitude"  value={lat} min={-90}  max={90}  unit="°" onChange={setLat} />
+            <Slider label="Longitude" value={lon} min={-180} max={180} unit="°" onChange={setLon} />
+            <div>
+              <Slider label="Centre day" value={doy} min={1} max={365} onChange={setDoy} />
+              <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 2, textAlign: "right" }}>{dateLabel}</div>
+            </div>
+            <Slider label="Season spread" value={spread} min={0} max={182} unit=" σd" onChange={setSpread} />
+            <Slider label="Day samples" value={maxDays} min={1} max={90} onChange={setMaxDays} />
+            <div className="field">
+              <div className="lbl"><span>Resolution</span></div>
+              <select value={res} onChange={(e) => setRes(Number(e.target.value))}
+                      style={{ background: "var(--bg2)", color: "var(--text)", border: "1px solid var(--border)",
+                               borderRadius: 4, padding: "5px 8px", fontSize: 13, width: "100%" }}>
+                <option value={512}>512² · fast</option>
+                <option value={1024}>1024² · balanced</option>
+                <option value={2048}>2048² · detailed</option>
+                {showNative && (
+                  <option value={native}>{`Native (${native}²) · full LOD-0${native > 2048 ? " · slow" : ""}`}</option>
+                )}
+              </select>
+            </div>
+            <Slider label="Shadow detail" value={azimuths} min={8} max={48} unit=" dir" onChange={setAzimuths} />
+            <div>
+              <Slider label="Time step" value={step} min={1} max={60} unit="m" onChange={setStep} />
+              <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 2, textAlign: "right" }}>
+                {Math.floor(1440 / step)} sun samples/day · randomized within each step
+              </div>
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 4, flex: "0 0 auto" }}>
+            <button className="btn" onClick={onClose}>Cancel</button>
+            <button className="btn primary" onClick={saveDefaults}
+                    title="Save these settings as the default (persists across editor reloads). Bake from the layer's insolation mask.">Save</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 window.ImportModal = ImportModal;
 window.AssetBrowseModal = AssetBrowseModal;
 window.BakePopover = BakePopover;
 window.ResizePopover = ResizePopover;
 window.UndoLimitModal = UndoLimitModal;
+window.ErosionModal = ErosionModal;
+window.SmoothModal = SmoothModal;
+window.InsolationModal = InsolationModal;

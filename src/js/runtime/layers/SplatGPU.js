@@ -36,7 +36,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   var L = ALand.runtime.layers;
   var CHANS = 8;   //fold-order channels: 0..3 → splat R,G,B,A; 4..7 → splat2 R,G,B,A.
   //Mask-type string → shader int (matches LayerMask.MASK_TYPES order / the FRAG branches).
-  var _MASK_T = { none: 0, height: 1, slope: 2, aspect: 3, curvature: 4 };
+  var _MASK_T = { none: 0, height: 1, slope: 2, aspect: 3, curvature: 4, insolation: 5, wind: 6 };
 
   //Fullscreen-triangle vertex shader (GLSL3). RawShaderMaterial prepends only the
   //#version directive, so we declare position + precision ourselves. The triangle
@@ -72,14 +72,20 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     'uniform vec2  u_texel;',         //1/width, 1/height — neighbour step
     'uniform float u_spacingWorld;',  //world units between adjacent texels
     'uniform float u_vScale;',        //world height for a normalized 0..1 height
-    'uniform int   maskType[8];',     //0 none,1 height,2 slope,3 aspect,4 curvature (LayerMask)
+    'uniform int   maskType[8];',     //0 none,1 height,2 slope,3 aspect,4 curvature,5 insolation,6 wind (LayerMask)
     'uniform float maskMin[8];',
     'uniform float maskMax[8];',
-    'uniform float maskFeather[8];',
+    'uniform float maskFeather[8];',     //low-edge fade width
+    'uniform float maskFeatherHi[8];',   //high-edge fade width (defaults to maskFeather)
     'uniform int   maskInvert[8];',
+    'uniform float maskAzimuth[8];',  //insolation = sun dir, wind = source dir (deg, 0 = N)
+    'uniform float maskAltitude[8];', //insolation sun elevation (deg)
     'uniform float opacity[8];',
     'uniform int nLayers;',
     'uniform int outOffset;',         //0 → write channels 0..3, 4 → write channels 4..7
+    'uniform sampler2D u_insolation;',//baked single-state insolation field (whole map), R = 0..1 exposure
+    'uniform vec4  u_insolUV;',       //field-UV: xy = origin at vUv 0, zw = span over vUv [0,1] (edge-aligned to u_height)
+    'uniform int   u_hasInsol;',      //1 → an insolation bake is present; sample it instead of the analytic sun
     'const float DEG = 57.29577951308232;',
     'const float CURV_GAIN = 3.0;',
     //smoothstep across [e0,e1] (matches LayerMask._ramp, incl. the e1<=e0 step case).
@@ -88,11 +94,11 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     '  float t = clamp((x-e0)/(e1-e0), 0.0, 1.0);',
     '  return t*t*(3.0-2.0*t);',
     '}',
-    //Trapezoid window (LayerMask._band): hard [min,max] bounds, feather eases edges inward.
-    'float band(float x, float mn, float mx, float f){',
-    '  if(f <= 0.0) return (x >= mn && x <= mx) ? 1.0 : 0.0;',
-    '  float lo = ramp(x, mn, mn+f);',
-    '  float hi = 1.0 - ramp(x, mx-f, mx);',
+    //Trapezoid window (LayerMask._band): [min,max] outer bounds, fLo/fHi ease each edge inward
+    //INDEPENDENTLY (ramp treats a 0-width edge as a hard step, so fLo/fHi=0 work).
+    'float band(float x, float mn, float mx, float fLo, float fHi){',
+    '  float lo = ramp(x, mn, mn+fLo);',
+    '  float hi = 1.0 - ramp(x, mx-fHi, mx);',
     '  return max(min(lo, hi), 0.0);',
     '}',
     'float angDist(float a, float b){',
@@ -135,14 +141,33 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     '    int t = maskType[k];',
     '    float msk = 1.0;',
     '    if(t != 0){',
-    '      float mn = maskMin[k], mx = maskMax[k], f = maskFeather[k];',
+    '      float mn = maskMin[k], mx = maskMax[k], f = maskFeather[k], fHi = maskFeatherHi[k];',
     '      if(t == 3){',                                //aspect: invert hits dw before the slope gate
     '        float dw = 1.0 - ramp(angDist(az, mn), mx, mx + f);',
     '        if(maskInvert[k] == 1) dw = 1.0 - dw;',
     '        msk = dw * ramp(slopeDeg, 0.0, 3.0);',
+    '      } else if(t == 5){',                          //insolation
+    '        float ins;',
+    '        if(u_hasInsol == 1){',                        //BAKED: real shadow-cast exposure (InsolationBake)
+    '          ins = texture(u_insolation, u_insolUV.xy + vUv * u_insolUV.zw).r;',
+    '        } else {',                                    //analytic fallback: max(0, surfaceNormal · sun)
+    '          float A = maskAzimuth[k] * 0.0174532925, al = maskAltitude[k] * 0.0174532925, cAl = cos(al);',
+    '          float sE = sin(A) * cAl, sN = cos(A) * cAl, sU = sin(al);',
+    '          float nx = -dzdx, nv = -dzdy, nl = sqrt(nx*nx + nv*nv + 1.0);',
+    '          ins = max((nx*sE + nv*sN + sU) / nl, 0.0);',
+    '        }',
+    '        msk = band(ins, mn, mx, f, fHi);',
+    '        if(maskInvert[k] == 1) msk = 1.0 - msk;',
+    '      } else if(t == 6){',                          //wind: 0.5 + windward facing + convexity
+    '        float W = maskAzimuth[k] * 0.0174532925, wE = sin(W), wN = cos(W);',
+    '        float g = sqrt(dzdx*dzdx + dzdy*dzdy), sf = g / sqrt(1.0 + g*g);',
+    '        float fac = g > 1e-6 ? (-dzdx*wE - dzdy*wN) / g : 0.0;',
+    '        float ex = clamp(0.5 + 0.5*(0.7*fac*sf + 0.3*curv), 0.0, 1.0);',
+    '        msk = band(ex, mn, mx, f, fHi);',
+    '        if(maskInvert[k] == 1) msk = 1.0 - msk;',
     '      } else {',
     '        float x = (t == 1) ? h0 : (t == 2 ? slopeDeg : curv);',
-    '        msk = band(x, mn, mx, f);',
+    '        msk = band(x, mn, mx, f, fHi);',
     '        if(maskInvert[k] == 1) msk = 1.0 - msk;',
     '      }',
     '      msk = clamp(msk, 0.0, 1.0);',
@@ -202,7 +227,9 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     //Reused per-fold mask-spec uniform arrays (avoid per-tile allocation).
     this._mType = [0,0,0,0,0,0,0,0]; this._mMin = [0,0,0,0,0,0,0,0];
     this._mMax = [0,0,0,0,0,0,0,0]; this._mFeather = [0,0,0,0,0,0,0,0];
+    this._mFeatherHi = [0,0,0,0,0,0,0,0];
     this._mInvert = [0,0,0,0,0,0,0,0]; this._opac = [0,0,0,0,0,0,0,0];
+    this._mAzim = [0,0,0,0,0,0,0,0]; this._mAlt = [0,0,0,0,0,0,0,0];
   }
 
   //Build the fullscreen-triangle scene/material once (lazy — needs THREE present).
@@ -221,10 +248,14 @@ ALand.runtime.layers = ALand.runtime.layers || {};
         maskMin:     { value: [0,0,0,0,0,0,0,0] },
         maskMax:     { value: [0,0,0,0,0,0,0,0] },
         maskFeather: { value: [0,0,0,0,0,0,0,0] },
+        maskFeatherHi:{ value: [0,0,0,0,0,0,0,0] },
         maskInvert:  { value: [0,0,0,0,0,0,0,0] },
+        maskAzimuth: { value: [0,0,0,0,0,0,0,0] },
+        maskAltitude:{ value: [0,0,0,0,0,0,0,0] },
         opacity:   { value: [1, 1, 1, 1, 1, 1, 1, 1] },
         nLayers:   { value: 0 },
-        outOffset: { value: 0 }
+        outOffset: { value: 0 },
+        u_insolation: { value: null }, u_insolUV: { value: [0, 0, 1, 1] }, u_hasInsol: { value: 0 }
       },
       vertexShader: VERT,
       fragmentShader: FRAG,
@@ -302,8 +333,9 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   SplatGPU.prototype._pack = function(layers, n){
     var covA = this._covAbuf, covB = this._covBbuf;
     covA.fill(0); covB.fill(0);   //cov default 0 (inert) — native fill, not a per-texel loop
-    var mt = this._mType, mn = this._mMin, mx = this._mMax, mf = this._mFeather, mi = this._mInvert, opac = this._opac;
-    for(var z = 0; z < CHANS; z++){ mt[z] = 0; mn[z] = 0; mx[z] = 0; mf[z] = 0; mi[z] = 0; opac[z] = 0; }
+    var mt = this._mType, mn = this._mMin, mx = this._mMax, mf = this._mFeather, mfh = this._mFeatherHi, mi = this._mInvert, opac = this._opac;
+    var maz = this._mAzim, malt = this._mAlt;
+    for(var z = 0; z < CHANS; z++){ mt[z] = 0; mn[z] = 0; mx[z] = 0; mf[z] = 0; mfh[z] = 0; mi[z] = 0; maz[z] = 0; malt[z] = 0; opac[z] = 0; }
     var nLayers = Math.min(layers.length, CHANS);
     for(var k = 0; k < nLayers; k++){
       var lay = layers[k];
@@ -321,6 +353,8 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       if(ms){
         mt[k] = _MASK_T[ms.type] || 0; mn[k] = +ms.min || 0;
         mx[k] = (ms.max == null ? 1 : +ms.max); mf[k] = +ms.feather || 0; mi[k] = ms.invert ? 1 : 0;
+        mfh[k] = (ms.featherHi != null ? +ms.featherHi : (+ms.feather || 0));   //high-edge fade (asymmetric)
+        maz[k] = (ms.azimuth == null ? 180 : +ms.azimuth); malt[k] = (ms.altitude == null ? 45 : +ms.altitude);
       }
       opac[k] = (lay.opacity != null ? lay.opacity : 1);
     }
@@ -346,9 +380,23 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     u.u_spacingWorld.value = (geom && geom.spacing) ? geom.spacing : 1;
     u.u_vScale.value = (geom && geom.vScale) ? geom.vScale : 1;
     u.maskType.value = this._mType; u.maskMin.value = this._mMin; u.maskMax.value = this._mMax;
-    u.maskFeather.value = this._mFeather; u.maskInvert.value = this._mInvert;
+    u.maskFeather.value = this._mFeather; u.maskFeatherHi.value = this._mFeatherHi; u.maskInvert.value = this._mInvert;
+    u.maskAzimuth.value = this._mAzim; u.maskAltitude.value = this._mAlt;
     u.opacity.value = this._opac;
     u.nLayers.value = nLayers;
+
+    //Baked insolation: a whole-map field bound once (same texture for every tile) with a
+    //per-tile UV rect that maps this tile's vUv onto the field, edge-aligned to u_height.
+    //Absent → bind the dummy sampler and leave u_hasInsol 0 so the analytic sun path runs.
+    if(geom && geom.insolationTex && geom.insolUV){
+      u.u_insolation.value = geom.insolationTex;
+      u.u_insolUV.value[0] = geom.insolUV[0]; u.u_insolUV.value[1] = geom.insolUV[1];
+      u.u_insolUV.value[2] = geom.insolUV[2]; u.u_insolUV.value[3] = geom.insolUV[3];
+      u.u_hasInsol.value = 1;
+    } else {
+      u.u_insolation.value = this._ensureDummyHeight();
+      u.u_hasInsol.value = 0;
+    }
 
     var renderer = this.renderer;
     var prevRT = renderer.getRenderTarget();

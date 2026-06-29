@@ -730,6 +730,8 @@ input, select { font: inherit; color: inherit; }
   color: var(--text-dim); border-radius: 2px;
 }
 .layer-toolbar .iconbtn:hover { background: var(--bg-hover); color: var(--text); }
+.layer-toolbar .iconbtn.active { background: var(--accent-soft); color: var(--accent-text); }
+.layer-toolbar .layer-ops { display: grid; place-items: center; }
 .layer-toolbar .blend {
   height: 22px; padding: 0 6px;
   border: 1px solid var(--border); border-radius: 2px;

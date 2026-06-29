@@ -148,6 +148,14 @@ window.ALandEditor = window.ALandEditor || {};
   //never on Save. Clears the dirty sets on success. Returns Promise<count>.
   window.ALandEditor.bake = function(director){
     if(!director) return Promise.resolve(0);
+    //Insolation is a DERIVED field (function of the terrain), so any sculpt/erosion since it
+    //was last baked leaves it stale. Refresh + re-fold it BEFORE we snapshot the modified
+    //tiles, so the exported splat can never ship a stale sun. No-op when insolation isn't used.
+    var pre = window.ALandEditor.refreshInsolationForBake ? window.ALandEditor.refreshInsolationForBake() : Promise.resolve(false);
+    return Promise.resolve(pre).then(function(){ return _bakeTiles(director); });
+  };
+
+  function _bakeTiles(director){
     var heightIds = director.getModifiedHeightTileIds();
     var splatIds  = director.getModifiedSplatTileIds  ? director.getModifiedSplatTileIds()  : [];
     var splat2Ids = director.getModifiedSplat2TileIds ? director.getModifiedSplat2TileIds() : [];

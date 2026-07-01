@@ -165,7 +165,7 @@ window.ALandEditor = window.ALandEditor || {};
     toggleCollapsed: function(id){ var l = this._stack.find(id); if(l){ l.collapsed = !l.collapsed; this._bump(); } },
 
     //--- structural actions -------------------------------------------------
-    //The root chunk ('terrain'|'texture'|'objects') the active node lives in.
+    //The root chunk ('terrain'|'texture'|'objects'|'sound'|'water'|'paths'|'lighting') the active node lives in.
     activeChunk: function(){ return this._stack.chunkOf(this.getActiveLayer()) || 'terrain'; },
 
     //New content layer in the active (sub)group, of the active chunk's kind.
@@ -175,6 +175,8 @@ window.ALandEditor = window.ALandEditor || {};
       var spec = { kind: kind, parentId: parentId };
       if(kind === 'texture') spec.texture = { materialId: null, tiling: 8 };
       if(kind === 'objects') spec.objects = { scatter: null, instances: [] };
+      //Next-wave chunks seed an empty placement payload (factory normalizes it anyway).
+      if(NS.PLACEMENT_KINDS && NS.PLACEMENT_KINDS.indexOf(kind) >= 0) spec[kind] = { instances: [] };
       var l = NS.Layer(spec);
       this._stack.add(l); this._activeId = l.id; this._bump();
       return l.id;

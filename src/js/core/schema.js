@@ -9,7 +9,12 @@ ALand.core = ALand.core || {};
 //When new first-class fields are added in future versions (objects, scripts,
 //lighting, simulation, ...) add their names here.
 ALand.core.KNOWN_MAP_FIELDS = [
-  'version', 'bounds', 'sources', 'materials', 'layers'
+  'version', 'bounds', 'sources', 'materials', 'layers',
+  //Next-wave chunks. `lighting` (baked AO/GI + real-time lights), `simulation`
+  //(water depth/flow params for a-water), `physics` (walkable mask + overrides).
+  //Sound ships as a sibling `soundscape.json` artifact (echo-engine's frozen shape),
+  //not embedded here, mirroring how bakes live alongside the map.
+  'lighting', 'simulation', 'physics'
 ];
 
 //Validate a parsed map.json object.

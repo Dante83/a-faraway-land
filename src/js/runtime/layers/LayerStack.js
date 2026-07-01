@@ -213,8 +213,13 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     function t(name, opts){ opts = opts || {}; return L.Layer({ kind: 'terrain', name: name, parentId: opts.parent, isBase: opts.isBase, blend: opts.blend, opacity: opts.opacity }); }
     function tx(name, opts){ opts = opts || {}; return L.Layer({ kind: 'texture', name: name, parentId: opts.parent, opacity: opts.opacity, blend: opts.blend, isBase: opts.isBase, texture: opts.texture }); }
     function ob(name, opts){ opts = opts || {}; return L.Layer({ kind: 'objects', name: name, parentId: opts.parent }); }
+    function pc(kind, name, opts){ opts = opts || {}; var s = { kind: kind, name: name, parentId: opts.parent }; return L.Layer(s); }
 
     var gTerrain = g('Terrain', 'terrain'), gTexture = g('Texture', 'texture'), gObjects = g('Objects', 'objects');
+    //Next-wave chunk roots: locked, undeletable, fixed icon — same as the original three.
+    var gSound = g('Sound', 'sound'), gWater = g('Water', 'water'),
+        gPaths = g('Paths', 'paths'), gLighting = g('Lighting', 'lighting'),
+        gNavmesh = g('Navmesh', 'navmesh');
     var layers = [
       gTerrain,
         t('Sculpt',         { parent: gTerrain.id }),
@@ -226,7 +231,17 @@ ALand.runtime.layers = ALand.runtime.layers || {};
         tx('Dirt',   { parent: gTexture.id, texture: { materialId: 'dirt', tiling: 8, fill: true, mask: { type: 'height', min: 0.0, max: 0.35, feather: 0.08 } } }),
         tx('Grass',  { parent: gTexture.id, isBase: true, texture: { materialId: 'grass', tiling: 8 } }),
       gObjects,
-        ob('Scatter', { parent: gObjects.id })
+        ob('Scatter', { parent: gObjects.id }),
+      gSound,
+        pc('sound', 'Emitters', { parent: gSound.id }),
+      gWater,
+        pc('water', 'Bodies', { parent: gWater.id }),
+      gPaths,
+        pc('paths', 'Routes', { parent: gPaths.id }),
+      gLighting,
+        pc('lighting', 'Lights', { parent: gLighting.id }),
+      gNavmesh,
+        pc('navmesh', 'Walkable', { parent: gNavmesh.id })
     ];
     return new L.LayerStack(layers);
   };

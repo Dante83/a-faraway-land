@@ -48,12 +48,84 @@ const MODES = [
         { id: "scaleref", icon: "Ruler",    label: "Scale Marker" },
         { id: "erase",    icon: "Erase",    label: "Erase" },
       ]},
+      // Link lives in Selection: with several objects (incl. lights/sounds) selected it bundles
+      // them into one compound object (SL-style linked mesh); with a single linked object
+      // selected the same button becomes Unlink and breaks it back into its base objects.
+      // No options — it's a trigger.
       { id: "xf", label: "Selection", tools: [
         { id: "select",  icon: "Select",  label: "Pick Object" },
         { id: "marquee", icon: "Marquee", label: "Marquee" },
         { id: "move",    icon: "Move",    label: "Move" },
         { id: "rotate",  icon: "Rotate",  label: "Rotate" },
         { id: "scale",   icon: "Scale",   label: "Scale" },
+        { id: "link",    icon: "Link",    label: "Link / Unlink" },
+      ]},
+    ],
+  },
+  // ── Sound ── emitters reuse Objects placement; ecotope reuses Paint + masks. Acoustics
+  // live on Materials (not a tool here); audition/attach dropped (attach → Objects Link).
+  { id: "sound", label: "Sound", icon: "Sound",
+    sections: [
+      { id: "emit", label: "Emitters", tools: [
+        { id: "point",    icon: "PointEmit", label: "Point Emitter" },
+        { id: "area",     icon: "AreaEmit",  label: "Area / Volume" },
+        { id: "lineEmit", icon: "Line",      label: "Line / Spline" },
+        { id: "listener", icon: "Listener",  label: "Global / Listener" },
+      ]},
+      { id: "eco", label: "Ecotope", tools: [
+        { id: "biomeBrush", icon: "Biome",    label: "Biome Brush" },
+        { id: "autoEco",    icon: "AutoFill", label: "Auto-ecotope" },
+      ]},
+    ],
+  },
+  // ── Water ── authors a-water's parameters + (future) depth bake. Underwater is a-ocean's;
+  // we only query above/below. Audition section dropped.
+  { id: "water", label: "Water", icon: "Water",
+    sections: [
+      { id: "body", label: "Bodies", tools: [
+        { id: "seaLevel",    icon: "Sea",       label: "Sea Level" },
+        { id: "lake",        icon: "Lake",      label: "Lake" },
+        { id: "river",       icon: "Path",      label: "River / Channel" },
+        { id: "waterSource", icon: "Waterfall", label: "Water Source" },
+        { id: "waterSink",   icon: "Droplet",   label: "Drain / Absorb" },
+      ]},
+      { id: "look", label: "Look & Energy", tools: [
+        { id: "waterType", icon: "Droplet",   label: "Water Type" },
+        { id: "flowPaint", icon: "Flow",      label: "Flow Paint" },
+      ]},
+    ],
+  },
+  // ── Paths ── roads/trails/stairs/bridges with a blendable mesh. Walls deferred.
+  { id: "paths", label: "Paths", icon: "Paths",
+    sections: [
+      { id: "route", label: "Routes", tools: [
+        { id: "road",       icon: "Road",   label: "Road / Trail" },
+        { id: "stairs",     icon: "Stairs", label: "Stairs / Switchback" },
+        { id: "autoBridge", icon: "Bridge", label: "Bridge" },
+      ]},
+    ],
+  },
+  // ── Light ── real-time three.js lights (placed now) + GI sources / emissive tags recorded
+  // for the deferred path-traced GI bake. Sun is a-starry-sky's; attach → Objects Link.
+  { id: "lighting", label: "Light", icon: "Lighting",
+    sections: [
+      { id: "lights", label: "Lights", tools: [
+        { id: "rtLight",  icon: "Lighting", label: "Real-time Light" },
+        { id: "giSource", icon: "GiSource", label: "GI Source" },
+      ]},
+    ],
+  },
+  // ── Navmesh ── its own painted field (like Paint, but a normally-invisible walkability
+  // overlay — green walkable / red blocked). Binary for now; a future scalar could carry
+  // friction (mud/ice). Objects bring their own collision; this is the terrain surface +
+  // hand-painted overrides + spawn/trigger markers → the walkable (physics) bake.
+  { id: "navmesh", label: "Navmesh", icon: "Navmesh",
+    sections: [
+      { id: "paint", label: "Navmesh", tools: [
+        { id: "walkPaint",  icon: "Walk",    label: "Walkable Paint" },
+        { id: "blockPaint", icon: "Block",   label: "Block Paint" },
+        { id: "sinkPaint",  icon: "Droplet", label: "Sink Paint" },
+        { id: "spawn",      icon: "Pin",     label: "Spawn / Trigger" },
       ]},
     ],
   },
@@ -87,6 +159,41 @@ const TOOL_OPTS = {
   select:  { title: "Pick",     sub: "SEL·00", fields: ["mode"] },
   marquee: { title: "Marquee",  sub: "SEL·04", fields: ["mode","feather","snap"] },
   lasso:   { title: "Lasso",    sub: "SEL·05", fields: ["mode","feather","smooth"] },
+
+  // ── Navmesh — a painted walkability field (normally-invisible overlay) ──
+  walkPaint:  { title: "Walkable Paint",sub: "NAV·01", fields: ["size","strength","brush"] },
+  blockPaint: { title: "Block Paint",   sub: "NAV·02", fields: ["size","strength","brush"] },
+  sinkPaint:  { title: "Sink Paint",    sub: "NAV·03", fields: ["size","sinkDepth","brush"] },
+  spawn:      { title: "Spawn / Trigger",sub: "NAV·04", fields: ["markerType","mlabel"] },
+
+  // ── Link (Objects → Selection) — compound objects, no options ─────────
+  link:       { title: "Link / Unlink", sub: "SEL·06", fields: [], note: "Trigger — no options. Several objects (incl. lights/sounds) selected → Link them into one compound object. A single linked object selected → Unlink it back into its base objects." },
+
+  // ── Sound — emitters & ecotopes (echo-engine) ─────────────────────────
+  point:     { title: "Point Emitter",   sub: "SND·01", fields: ["clip","gain","falloff","spatial","startHeight","endHeight","condition"] },
+  area:      { title: "Area / Volume",    sub: "SND·02", fields: ["clip","gain","falloff","mWidth","mHeight","mDepth","condition"] },
+  lineEmit:  { title: "Line / Spline",    sub: "SND·03", fields: ["clip","gain","spacing","falloff","condition"] },
+  listener:  { title: "Global / Listener",sub: "SND·04", fields: ["playlist","gain","condition"] },
+  biomeBrush:{ title: "Biome Brush",      sub: "SND·05", fields: ["biome","size","strength"] },
+  autoEco:   { title: "Auto-ecotope",     sub: "SND·06", fields: ["biome","threshold"] },
+
+  // ── Water — author parameters for a-water ─────────────────────────────
+  seaLevel:  { title: "Sea Level",        sub: "WTR·01", fields: ["seaLevelV"] },
+  lake:      { title: "Lake",             sub: "WTR·02", fields: ["lakeLevel","lakeSettings","mask"] },
+  river:     { title: "River / Channel",  sub: "WTR·03", fields: ["mWidth","carve"] },
+  waterSource:{ title: "Water Source",    sub: "WTR·04", fields: ["flowVolume","direction","mWidth","mHeight","mDepth","ttl","spray"] },
+  waterSink: { title: "Drain / Absorb",   sub: "WTR·05", fields: ["absorbRate"] },
+  waterType: { title: "Water Type",       sub: "WTR·06", fields: ["jerlov","turbidity","scattering","absorbColor","scatterColor","size","brush"] },
+  flowPaint: { title: "Flow Paint",       sub: "WTR·07", fields: ["direction","flowSpeed","size","brush"] },
+
+  // ── Paths — each route type shapes terrain itself; grade/blend are per-route settings ──
+  road:      { title: "Road / Trail",       sub: "PTH·01", fields: ["mWidth","mesh","grade","blend"] },
+  stairs:    { title: "Stairs / Switchback", sub: "PTH·02", fields: ["mWidth","mesh","stepRise","grade"] },
+  autoBridge:{ title: "Bridge",              sub: "PTH·03", fields: ["mWidth","deck","pierSpacing","spanTrigger"] },
+
+  // ── Lighting — real-time lights + (deferred) baked GI ─────────────────
+  rtLight:   { title: "Real-time Light", sub: "LGT·01", fields: ["lightType","intensity","range","lcolor","temperature","condition"] },
+  giSource:  { title: "GI Source",       sub: "LGT·02", fields: ["intensity","lcolor","shape","bounce","condition"] },
 };
 
 // `onChange` fires continuously (during a drag + each click). Pass the optional `onCommit`
@@ -162,6 +269,29 @@ function Seg({ label, options, value, onChange }) {
   );
 }
 
+// Multi-active version of Seg — every clicked pill toggles independently. Empty `values`
+// means "unconstrained" (matches everything) everywhere it's used for conditions.
+function CheckSet({ label, options, values, onChange }) {
+  const vals = values || [];
+  // Checking every option means the same thing as checking none (both are "unconstrained" —
+  // see ConditionEditor's semantics comment), so collapse back to [] rather than leaving the
+  // redundant all-checked state sitting there looking different from the equivalent default.
+  const toggle = (o) => {
+    const next = vals.includes(o) ? vals.filter(x => x !== o) : [...vals, o];
+    onChange(next.length === options.length ? [] : next);
+  };
+  return (
+    <div className="field">
+      <div className="lbl"><span>{label}</span></div>
+      <div className="seg">
+        {options.map(o => (
+          <div key={o} className={`opt ${vals.includes(o) ? "active" : ""}`} onClick={() => toggle(o)}>{o}</div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function ColorSwatches({ label, colors, active, onChange }) {
   return (
     <div className="field">
@@ -211,6 +341,127 @@ const MAT_PICK_GRAD = {
   grass: "linear-gradient(135deg,#3a5a3a,#6b8a4a)", dirt: "linear-gradient(135deg,#8a7a5a,#c4b894)",
   rock: "linear-gradient(135deg,#4a4a48,#8a8580)", sand: "linear-gradient(135deg,#5a4a3a,#c9b78f)",
 };
+// Real dropdown for the new chunks (biome, optical type, cross-section profile, deck,
+// parent, …). Click opens a VPopover (defined in viewport.jsx — loaded before this script
+// via a-land.html, shared as a plain global) listing every option; click a row to select.
+function SelectOpts({ label, options, value, onChange }) {
+  const [open, setOpen] = useState(false);
+  const cur = options.indexOf(value) >= 0 ? value : options[0];
+  return (
+    <div className="field">
+      <div className="lbl"><span>{label}</span></div>
+      <div className="vt-wrap">
+        <div className="select" style={{ cursor: "pointer" }} title="Click to choose" onClick={() => setOpen(o => !o)}>
+          <span>{cur}</span><span className="chev"><I.Chev /></span>
+        </div>
+        {open && (
+          <VPopover onClose={() => setOpen(false)}>
+            {options.map(o => (
+              <div key={o} className={`vt-row ${cur === o ? "sel" : ""}`}
+                   onClick={() => { onChange(o); setOpen(false); }}>
+                <span className="ck">{cur === o ? <I.Check /> : null}</span>
+                <span className="l">{o}</span>
+              </div>
+            ))}
+          </VPopover>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// Asset/box picker stand-in (sound clip, …): a swatch + name/sub, mirroring MaterialPicker's
+// header tile. The real picker (echo-engine pool browser) is a later pass.
+function BoxField({ label, value, sub, count, grad }) {
+  return (
+    <div className="field">
+      <div className="lbl">
+        <span>{label}</span>
+        {count && <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{count}</span>}
+      </div>
+      <div className="mat-pick">
+        <div className="sw" style={{ background: grad }} />
+        <div className="meta"><div className="n">{value}</div><div className="k">{sub}</div></div>
+      </div>
+    </div>
+  );
+}
+
+// Real colour picker — lights & water can be any colour, so a native <input type=color>
+// beats a fixed swatch palette. Stores a hex string.
+function ColorPicker({ label, value, onChange }) {
+  return (
+    <div className="field">
+      <div className="lbl"><span>{label}</span><span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{value}</span></div>
+      <div className="select" style={{ padding: 0, overflow: "hidden", height: 28 }}>
+        <input type="color" value={value} onChange={(e) => onChange(e.target.value)}
+               style={{ width: "100%", height: 28, border: 0, background: "transparent", cursor: "pointer", padding: 0 }} />
+      </div>
+    </div>
+  );
+}
+
+// Numeric-range condition: unchecked = ignored entirely (not a 0..0 range). Mirrors the
+// mask-editor's min/max Slider pair (rightpanel.jsx wind-exposure fields) rather than a
+// dual-handle slider.
+function RangeCond({ label, enabled, onToggle, min, max, onMinChange, onMaxChange, lo = 0, hi = 100, unit = "" }) {
+  return (
+    <div className="field cond-range">
+      <label className="cond-gate" title={`Enable ${label} condition`}>
+        <input type="checkbox" checked={!!enabled} onChange={(e) => onToggle(e.target.checked)} />
+        <span>{label}</span>
+      </label>
+      {enabled && (
+        <>
+          <Slider label="Min" value={min} min={lo} max={hi} unit={unit}
+                  onChange={(x) => onMinChange(Math.min(x, max))} />
+          <Slider label="Max" value={max} min={lo} max={hi} unit={unit}
+                  onChange={(x) => onMaxChange(Math.max(x, min))} />
+        </>
+      )}
+    </div>
+  );
+}
+
+const COND_TIME_OPTS    = ["Dawn", "Day", "Dusk", "Night"];
+const COND_WEATHER_OPTS = ["Clear", "Cloudy", "Rain", "Snow"];
+const COND_WATER_OPTS   = ["Above water", "Below water"];
+
+const DEFAULT_CONDITION = {
+  timeOfDay: [], weather: [], waterZone: [],   // [] = unconstrained/"always matches"
+  windEnabled: false, windMin: 0,  windMax: 40,
+  distEnabled: false, distMin: 0,  distMax: 50, // metres from listener/camera
+};
+
+// Shared "simple programming" block for Sound emitters AND Light sources — one editor, one
+// data shape, so both tool families get identical condition semantics. Semantics (documented
+// here since nothing else enforces them yet — bake-time consumption is future work):
+//   • within a category (timeOfDay / weather / waterZone), checked options OR together —
+//     matches if the current situation is ANY checked value.
+//   • a category with nothing checked is unconstrained — always matches.
+//   • windEnabled/distEnabled gate their own min/max range independently; disabled = ignored.
+//   • all enabled categories/ranges AND together for the final "is this active right now" test.
+function ConditionEditor({ value, onChange }) {
+  const c = { ...DEFAULT_CONDITION, ...(value || {}) };
+  const patch = (p) => onChange({ ...c, ...p });
+  return (
+    <>
+      <div className="opt-note" style={{ marginTop: 8, opacity: .7, textTransform: "uppercase", letterSpacing: ".08em", fontSize: 10 }}>
+        Conditions · active when
+      </div>
+      <CheckSet label="Time of day" options={COND_TIME_OPTS}    values={c.timeOfDay} onChange={(v) => patch({ timeOfDay: v })} />
+      <CheckSet label="Weather"     options={COND_WEATHER_OPTS} values={c.weather}   onChange={(v) => patch({ weather: v })} />
+      <CheckSet label="Water zone"  options={COND_WATER_OPTS}   values={c.waterZone} onChange={(v) => patch({ waterZone: v })} />
+      <RangeCond label="Wind velocity" enabled={c.windEnabled} onToggle={(b) => patch({ windEnabled: b })}
+                 min={c.windMin} max={c.windMax} lo={0} hi={120} unit=" km/h"
+                 onMinChange={(x) => patch({ windMin: x })} onMaxChange={(x) => patch({ windMax: x })} />
+      <RangeCond label="Distance from listener" enabled={c.distEnabled} onToggle={(b) => patch({ distEnabled: b })}
+                 min={c.distMin} max={c.distMax} lo={0} hi={500} unit="m"
+                 onMinChange={(x) => patch({ distMin: x })} onMaxChange={(x) => patch({ distMax: x })} />
+    </>
+  );
+}
+
 function matPickGrad(name) {
   const k = (name || "").toLowerCase();
   for (const key in MAT_PICK_GRAD) if (k.indexOf(key) >= 0) return MAT_PICK_GRAD[key];
@@ -621,7 +872,7 @@ function ToolOptions({ toolId, state, setState }) {
         </button>
       );
       case "color":     return null;
-      case "blend":     return null;
+      case "blend":     return <Slider key={f} label="Blend Width" value={v.blend ?? 6} min={0} max={40} onChange={(x) => set("blend", x)} unit="m" />;
       case "tolerance": return <Slider key={f} label="Tolerance"  value={v.tolerance ?? 30}  onChange={(x) => set("tolerance", x)} unit="%" />;
       case "contig":    return <Seg key={f} label="Region" options={["Contig.", "Global"]} value={v.contig ?? "Contig."} onChange={(x) => set("contig", x)} />;
       case "sample":    return <Seg key={f} label="Sample" options={["Layer", "All"]} value={v.sample ?? "All"} onChange={(x) => set("sample", x)} />;
@@ -661,6 +912,65 @@ function ToolOptions({ toolId, state, setState }) {
       case "smooth":    return <Slider key={f} label="Smoothing" value={v.smooth ?? 30} onChange={(x) => set("smooth", x)} unit="%" />;
       case "offsetX":   return <Slider key={f} label="Offset X" value={v.offsetX ?? 64} min={-512} max={512} onChange={(x) => set("offsetX", x)} unit="px" />;
       case "offsetY":   return <Slider key={f} label="Offset Y" value={v.offsetY ?? 0} min={-512} max={512} onChange={(x) => set("offsetY", x)} unit="px" />;
+
+      // ── Metre-scale extents (emitter volume, water/path width) ─────────
+      case "mWidth":    return <Slider key={f} label="Width"  value={v.mWidth  ?? 8} min={1} max={80}  onChange={(x) => set("mWidth", x)} unit="m" />;
+      case "mHeight":   return <Slider key={f} label="Height" value={v.mHeight ?? 4} min={1} max={200} onChange={(x) => set("mHeight", x)} unit="m" />;
+      case "mDepth":    return <Slider key={f} label="Depth"  value={v.mDepth  ?? 8} min={1} max={200} onChange={(x) => set("mDepth", x)} unit="m" />;
+      case "mesh":      return <SelectOpts key={f} label="Mesh" options={["Auto", "Dirt deck", "Plank deck", "Stone slab", "Gravel"]} value={v.mesh ?? "Auto"} onChange={(x) => set("mesh", x)} />;
+
+      // ── Navmesh ──────────────────────────────────────────────────────
+      case "markerType":return <Seg key={f} label="Marker" options={["Spawn", "Trigger"]} value={v.markerType ?? "Spawn"} onChange={(x) => set("markerType", x)} />;
+      case "mlabel":    return <Seg key={f} label="Label" options={["Off", "On"]} value={v.mlabel ?? "On"} onChange={(x) => set("mlabel", x)} />;
+      case "sinkDepth": return <Slider key={f} label="Sink Depth" value={v.sinkDepth ?? 20} min={0} max={200} onChange={(x) => set("sinkDepth", x)} unit="cm" />;
+
+      // ── Sound ────────────────────────────────────────────────────────
+      case "clip":      return <BoxField key={f} label="Sound Clip" value={v.clip ?? "Forest birds"} sub="echo-engine pool" count="24" grad="linear-gradient(135deg,#2e2a40,#5a4a7a)" />;
+      case "playlist":  return <BoxField key={f} label="Playlist" value={v.playlist ?? "Ambience mix"} sub="minor pool · cycles" count="3" grad="linear-gradient(135deg,#2a3440,#4a6a7a)" />;
+      case "gain":      return <Slider key={f} label="Gain" value={v.gain ?? -6} min={-60} max={12} onChange={(x) => set("gain", x)} unit=" dB" />;
+      case "falloff":   return <Slider key={f} label="Falloff" value={v.falloff ?? 60} min={1} max={500} onChange={(x) => set("falloff", x)} unit="m" />;
+      case "spatial":   return <Seg key={f} label="Spatial" options={["2D", "3D"]} value={v.spatial ?? "3D"} onChange={(x) => set("spatial", x)} />;
+      case "startHeight":return <Slider key={f} label="Start Height" value={v.startHeight ?? 0} min={-50} max={200} onChange={(x) => set("startHeight", x)} unit="m" />;
+      case "endHeight": return <Slider key={f} label="End Height" value={v.endHeight ?? 120} min={-50} max={200} onChange={(x) => set("endHeight", x)} unit="m" />;
+      // Situational conditions — a small extensible block pinned to the bottom. Key ones shown
+      // inline; the full set (cloud cover, snow, wind level, sunlight, …) grows here later, and
+      // could graduate into its own condition-graph section. Replaces the old Medium Zone tool.
+      case "condition": return <ConditionEditor key={f} value={v.condition} onChange={(c) => set("condition", c)} />;
+      case "biome":     return <SelectOpts key={f} label="Biome" options={["Forest", "Beach", "Meadow", "Alpine", "Wetland", "Cave"]} value={v.biome ?? "Forest"} onChange={(x) => set("biome", x)} />;
+      case "threshold": return <Slider key={f} label="Threshold" value={v.threshold ?? 55} onChange={(x) => set("threshold", x)} unit="%" />;
+
+      // ── Water ────────────────────────────────────────────────────────
+      case "seaLevelV": return <Slider key={f} label="Sea Level" value={v.seaLevelV ?? 12} min={-50} max={200} onChange={(x) => set("seaLevelV", x)} unit="m" />;
+      case "lakeLevel": return <Slider key={f} label="Water Level" value={v.lakeLevel ?? 8} min={-50} max={200} onChange={(x) => set("lakeLevel", x)} unit="m" />;
+      case "lakeSettings":return <SelectOpts key={f} label="Settings" options={["Calm tarn", "Murky pond", "Clear lake"]} value={v.lakeSettings ?? "Calm tarn"} onChange={(x) => set("lakeSettings", x)} />;
+      case "flowSpeed": return <Slider key={f} label="Flow Speed" value={v.flowSpeed ?? 2} min={0} max={12} onChange={(x) => set("flowSpeed", x)} unit=" m/s" />;
+      case "carve":     return <Seg key={f} label="Bed" options={["Carve", "None"]} value={v.carve ?? "Carve"} onChange={(x) => set("carve", x)} />;
+      case "spray":     return <Slider key={f} label="Spray" value={v.spray ?? 60} onChange={(x) => set("spray", x)} unit="%" />;
+      case "flowVolume":return <Slider key={f} label="Flow Volume" value={v.flowVolume ?? 50} onChange={(x) => set("flowVolume", x)} unit="%" />;
+      case "absorbRate":return <Slider key={f} label="Absorb Rate" value={v.absorbRate ?? 50} onChange={(x) => set("absorbRate", x)} unit="%" />;
+      case "ttl":       return <Slider key={f} label="Particle Life" value={v.ttl ?? 4} min={0.2} max={30} onChange={(x) => set("ttl", x)} unit="s" />;
+      case "jerlov":    return <SelectOpts key={f} label="Optical Type" options={["I clear", "II", "III", "1C coastal", "3C murky"]} value={v.jerlov ?? "II"} onChange={(x) => set("jerlov", x)} />;
+      case "turbidity": return <Slider key={f} label="Turbidity" value={v.turbidity ?? 20} onChange={(x) => set("turbidity", x)} unit="%" />;
+      case "scattering":return <Slider key={f} label="Scattering" value={v.scattering ?? 30} onChange={(x) => set("scattering", x)} unit="%" />;
+      case "absorbColor":return <ColorPicker key={f} label="Absorption Colour" value={v.absorbColor ?? "#2e5a6e"} onChange={(x) => set("absorbColor", x)} />;
+      case "scatterColor":return <ColorPicker key={f} label="Scattering Colour" value={v.scatterColor ?? "#9fc6d6"} onChange={(x) => set("scatterColor", x)} />;
+      case "direction": return <Slider key={f} label="Direction" value={v.direction ?? 90} min={0} max={359} onChange={(x) => set("direction", x)} unit="°" />;
+
+      // ── Paths ────────────────────────────────────────────────────────
+      case "grade":     return <Slider key={f} label="Max Grade" value={v.grade ?? 25} min={0} max={60} onChange={(x) => set("grade", x)} unit="°" />;
+      case "stepRise":  return <Slider key={f} label="Step Rise" value={v.stepRise ?? 16} min={5} max={40} onChange={(x) => set("stepRise", x)} unit="cm" />;
+      case "deck":      return <SelectOpts key={f} label="Deck" options={["Boardwalk", "Truss bridge", "Stone arch"]} value={v.deck ?? "Boardwalk"} onChange={(x) => set("deck", x)} />;
+      case "pierSpacing":return <Slider key={f} label="Pier Spacing" value={v.pierSpacing ?? 10} min={2} max={40} onChange={(x) => set("pierSpacing", x)} unit="m" />;
+      case "spanTrigger":return <Slider key={f} label="Span when grade >" value={v.spanTrigger ?? 35} min={10} max={60} onChange={(x) => set("spanTrigger", x)} unit="°" />;
+
+      // ── Lighting ─────────────────────────────────────────────────────
+      case "lightType": return <Seg key={f} label="Type" options={["Point", "Spot", "Area"]} value={v.lightType ?? "Spot"} onChange={(x) => set("lightType", x)} />;
+      case "intensity": return <Slider key={f} label="Intensity" value={v.intensity ?? 100} min={0} max={400} onChange={(x) => set("intensity", x)} unit="%" />;
+      case "range":     return <Slider key={f} label="Range" value={v.range ?? 40} min={1} max={200} onChange={(x) => set("range", x)} unit="m" />;
+      case "lcolor":    return <ColorPicker key={f} label="Colour" value={v.lcolor ?? "#fff1d6"} onChange={(x) => set("lcolor", x)} />;
+      case "temperature":return <Slider key={f} label="Temp" value={v.temperature ?? 5200} min={2000} max={10000} onChange={(x) => set("temperature", x)} unit=" K" />;
+      case "bounce":    return <Slider key={f} label="GI Bounce" value={v.bounce ?? 80} min={0} max={200} onChange={(x) => set("bounce", x)} unit="%" />;
+      case "shape":     return <SelectOpts key={f} label="Shape" options={["Sphere", "Rect", "Disc", "Custom mesh"]} value={v.shape ?? "Sphere"} onChange={(x) => set("shape", x)} />;
       default: return null;
     }
   };
@@ -816,7 +1126,7 @@ function LeftRail({ state, setState }) {
           // Mode follows the active layer's chunk — you don't pick a mode directly, you select/add
           // a layer of that type. So the inactive tabs are shown disabled with a hint, rather than
           // looking clickable.
-          const noun = { geom: "Terrain", paint: "Texture", objects: "Objects" }[m.id] || m.label;
+          const noun = { geom: "Terrain", paint: "Texture", objects: "Objects", sound: "Sound", water: "Water", paths: "Paths", lighting: "Lighting", navmesh: "Navmesh" }[m.id] || m.label;
           return (
             <div key={m.id} className={`mode-tab ${on ? "active" : "disabled"}`}
                  title={on ? m.label : `Select or add a ${noun} layer to work in ${m.label}`}>

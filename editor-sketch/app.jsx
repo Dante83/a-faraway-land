@@ -109,7 +109,7 @@ function App() {
   useEffect(() => {
     if (!activeChunk || activeChunk === lastChunk.current) return;
     lastChunk.current = activeChunk;
-    const mode = { terrain: "geom", texture: "paint", objects: "objects" }[activeChunk];
+    const mode = { terrain: "geom", texture: "paint", objects: "objects", sound: "sound", water: "water", paths: "paths", lighting: "lighting", navmesh: "navmesh" }[activeChunk];
     if (!mode) return;
     setState(s => {
       if (s.mode === mode) return s;

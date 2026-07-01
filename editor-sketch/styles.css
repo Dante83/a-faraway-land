@@ -327,6 +327,13 @@ input, select { font: inherit; color: inherit; }
 .field .select:hover { border-color: var(--accent); }
 .field .select .chev { color: var(--text-faint); }
 
+/* ConditionEditor's enable-gated min/max range (leftrail.jsx RangeCond) */
+.cond-gate {
+  display: flex; align-items: center; gap: 5px;
+  font-size: 10px; color: var(--text-dim); cursor: pointer;
+  margin-bottom: 6px;
+}
+
 /* inline numeric input (click value to edit) */
 .field .lbl .v { cursor: text; padding: 0 2px; border-radius: 2px; }
 .field .lbl .v:hover { background: var(--bg-hover); }
@@ -483,7 +490,10 @@ input, select { font: inherit; color: inherit; }
 
 /* viewport overlays */
 .overlay { position: absolute; pointer-events: auto; }
-.overlay .panel-mini {
+/* .panel-mini's solid backdrop is used both inside the viewport's .overlay (View/Snap/Camera
+   popovers, status chips) and outside it (SelectOpts dropdowns in the tool options panel) —
+   unscoped so it doesn't render see-through wherever there's no .overlay ancestor. */
+.panel-mini {
   background: rgba(20, 22, 27, 0.78);
   border: 1px solid var(--border);
   border-radius: var(--r);
@@ -491,7 +501,7 @@ input, select { font: inherit; color: inherit; }
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
 }
-[data-theme="light"] .overlay .panel-mini {
+[data-theme="light"] .panel-mini {
   background: rgba(248, 247, 244, 0.86);
 }
 

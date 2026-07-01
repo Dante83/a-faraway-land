@@ -109,6 +109,45 @@ const I = {
   FullscreenExit: () => <Icon><path d="M6 2 V6 H2 M14 6 H10 V2 M10 14 V10 H14 M2 10 H6 V14"/></Icon>,
   Persp: () => <Icon><path d="M3 4 L13 2.5 L13 13.5 L3 12 Z" opacity=".5"/><path d="M3 4 L13 2.5 M3 12 L13 13.5"/></Icon>,
   Ortho: () => <Icon><rect x="3" y="3" width="10" height="10"/></Icon>,
+
+  // ── Next-wave chunk mode tabs ──────────────────────────────────────
+  Sound: () => <Icon><path d="M3 6 L3 10 L6 10 L9 13 L9 3 L6 6 Z"/><path d="M11 6 C12.5 7.5 12.5 8.5 11 10" opacity=".7"/></Icon>,
+  Water: () => <Icon><path d="M2 6 C4 4 5 8 7 6 C9 4 10 8 12 6 C13 5 14 5.5 14 6" opacity=".8"/><path d="M2 10 C4 8 5 12 7 10 C9 8 10 12 12 10 C13 9 14 9.5 14 10"/></Icon>,
+  Paths: () => <Icon><path d="M5 14 C5 9 11 7 11 2" /><path d="M5 14 L3 14 M5 11 L3 11 M7 9 L5 9 M9 6 L7 6 M11 4 L9 4" opacity=".6"/></Icon>,
+  Lighting: () => <Icon><circle cx="8" cy="7" r="3.5"/><path d="M8 1 L8 2.5 M14 7 L12.5 7 M2 7 L3.5 7 M12.2 2.8 L11.2 3.8 M3.8 2.8 L4.8 3.8" opacity=".7"/><path d="M6.5 12 L9.5 12 M7 14 L9 14"/></Icon>,
+
+  // ── Sound tools ────────────────────────────────────────────────────
+  PointEmit: () => <Icon><circle cx="8" cy="8" r="1.5" fill="currentColor" stroke="none"/><circle cx="8" cy="8" r="4" opacity=".55"/><circle cx="8" cy="8" r="6.5" opacity=".3"/></Icon>,
+  AreaEmit: () => <Icon><rect x="3" y="3" width="10" height="10" rx="1" opacity=".6"/><circle cx="8" cy="8" r="1.3" fill="currentColor" stroke="none"/><circle cx="8" cy="8" r="3" opacity=".5"/></Icon>,
+  Listener: () => <Icon><path d="M4 9 C4 4 12 4 12 9 L12 11" /><path d="M3 9 L3 11 C3 12 4 12.5 5 12 L5 9 C5 8 3 8 3 9 Z"/><path d="M13 9 L13 11 C13 12 12 12.5 11 12 L11 9 C11 8 13 8 13 9 Z"/></Icon>,
+  Biome: () => <Icon><path d="M8 14 L8 8" /><path d="M8 8 C8 5 5 5 4 3 C7 3 8 5 8 7" /><path d="M8 9 C8 6 11 6 12 4 C9 4 8 6 8 8" opacity=".8"/></Icon>,
+  AutoFill: () => <Icon><path d="M3 8 L7 12 L13 4" /><path d="M2 12 L6 12" opacity=".5"/><path d="M10 13 L14 13" opacity=".5"/></Icon>,
+  Droplet: () => <Icon><path d="M8 2 C8 2 12 7 12 10 A4 4 0 0 1 4 10 C4 7 8 2 8 2 Z"/></Icon>,
+
+  // ── Water tools ────────────────────────────────────────────────────
+  Sea: () => <Icon><path d="M2 9 C4 7 5 11 7 9 C9 7 10 11 12 9 C13 8 14 8.5 14 9"/><path d="M2 12 L14 12" opacity=".4"/><path d="M2 6 L14 6" opacity=".4"/></Icon>,
+  Lake: () => <Icon><ellipse cx="8" cy="9" rx="6" ry="3.5"/><path d="M5 9 C6 8 7 10 8.5 9" opacity=".6"/></Icon>,
+  Waterfall: () => <Icon><path d="M4 2 L4 8 M7 2 L7 9 M10 2 L10 8 M13 2 L13 9" /><path d="M3 11 C5 9 6 13 8 11 C10 9 11 13 13 11" opacity=".7"/></Icon>,
+  Flow: () => <Icon><path d="M2 5 L11 5 M11 5 L9 3 M11 5 L9 7" /><path d="M2 9 L13 9 M13 9 L11 7 M13 9 L11 11" /><path d="M2 13 L8 13 M8 13 L6 11 M8 13 L6 15" opacity=".7"/></Icon>,
+  Shoreline: () => <Icon><path d="M2 4 C2 4 5 4 6 6 C7 8 5 9 6 11 C7 13 10 13 14 13" /><path d="M14 4 L14 13 L2 13" opacity=".35"/></Icon>,
+
+  // ── Paths tools ────────────────────────────────────────────────────
+  Road: () => <Icon><path d="M5 14 L7 2 M11 14 L9 2" /><path d="M8 4 L8 6 M8 8 L8 10 M8 12 L8 13" opacity=".7"/></Icon>,
+  Stairs: () => <Icon><path d="M2 13 L5 13 L5 10 L8 10 L8 7 L11 7 L11 4 L14 4" /></Icon>,
+  CrossSection: () => <Icon><path d="M2 11 L5 6 L11 6 L14 11 Z" opacity=".6"/><path d="M5 6 L6 4 L10 4 L11 6"/></Icon>,
+  Grade: () => <Icon><path d="M2 13 L13 13 L13 4 Z"/><path d="M5 13 L5 10.5 M8 13 L8 8 M11 13 L11 5.5" opacity=".6"/></Icon>,
+  Bridge: () => <Icon><path d="M2 6 C5 6 11 6 14 6" /><path d="M2 6 L2 11 M14 6 L14 11" /><path d="M2 11 C5 8 11 8 14 11" /><path d="M6 9 L6 11 M10 9 L10 11" opacity=".6"/></Icon>,
+
+  // ── Lighting tools ─────────────────────────────────────────────────
+  GiSource: () => <Icon><circle cx="8" cy="8" r="2.5"/><path d="M8 1.5 L8 3.5 M8 12.5 L8 14.5 M1.5 8 L3.5 8 M12.5 8 L14.5 8 M3.4 3.4 L4.8 4.8 M11.2 11.2 L12.6 12.6 M12.6 3.4 L11.2 4.8 M4.8 11.2 L3.4 12.6" opacity=".7"/></Icon>,
+  Emissive: () => <Icon><rect x="4" y="4" width="8" height="8" rx="1"/><path d="M8 1.5 L8 3 M8 13 L8 14.5 M1.5 8 L3 8 M13 8 L14.5 8" opacity=".6"/></Icon>,
+
+  // ── Navmesh + Link ─────────────────────────────────────────────────
+  Navmesh: () => <Icon><path d="M2 5 L8 2 L14 5 L8 8 Z"/><path d="M2 5 L2 10 L8 13 L8 8 M14 5 L14 10 L8 13" opacity=".6"/><path d="M5 3.5 L11 6.5 M11 3.5 L5 6.5" opacity=".4"/></Icon>,
+  Block: () => <Icon><circle cx="8" cy="8" r="6"/><path d="M4 4 L12 12"/></Icon>,
+  Walk: () => <Icon><circle cx="9" cy="3" r="1.3"/><path d="M9 5 L7 9 L9 9 L8 14" /><path d="M9 6.5 L12 8" /><path d="M7 9 L5 13" /></Icon>,
+  Pin: () => <Icon><path d="M8 14 C8 14 12 9 12 6 A4 4 0 0 0 4 6 C4 9 8 14 8 14 Z"/><circle cx="8" cy="6" r="1.4"/></Icon>,
+  Link: () => <Icon><path d="M6.5 9.5 L9.5 6.5" /><path d="M7 5 L8.5 3.5 A2.5 2.5 0 0 1 12.5 7.5 L11 9" /><path d="M9 11 L7.5 12.5 A2.5 2.5 0 0 1 3.5 8.5 L5 7" /></Icon>,
 };
 
 window.I = I;

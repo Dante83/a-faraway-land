@@ -6,6 +6,8 @@
 //  kind: 'terrain'  — a heightfield delta, folded by TerrainCompositor (blend + opacity).
 //  kind: 'texture'  — a PBR splat contribution, painted or program-driven.
 //  kind: 'objects'  — a scatter group (instances), no compositing hierarchy.
+//  kind: 'sound' | 'water' | 'paths' | 'lighting' — next-wave chunks; placement-style
+//                     payload (instances + paths + mask), folded like objects.
 //
 //Authoring truth for a content layer lives in its `opLog` (replayable Operations).
 //Visibility / opacity / blend are presentation state the evaluators read.
@@ -52,7 +54,27 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     };
   };
 
-  L.CONTENT_KINDS = ['terrain', 'texture', 'objects'];
+  //Next-wave chunks (Sound/Water/Paths/Lighting) share a placement-style payload shaped
+  //like `objects` (instances + paths + mask), so ObjectCompositor folds them with the same
+  //replay path. Paint-style authoring (ecotope/water-type/flow/physics coverage) lives in the
+  //op log and folds into a CoverageField at recompute time, so it needs no extra payload here.
+  //navmesh is paint-style (a walkability field) but shares the same flat payload shell here;
+  //its compositor folds the painted strokes into a mask field at bake (the markers ride
+  //`instances`). Binary walkable/blocked now; a future scalar can carry friction (mud/ice).
+  L.PLACEMENT_KINDS = ['sound', 'water', 'paths', 'lighting', 'navmesh'];
+  L.CONTENT_KINDS = ['terrain', 'texture', 'objects'].concat(L.PLACEMENT_KINDS);
+
+  //Coerce a (partial) placement payload into the full shape. Idempotent.
+  L.normalizePlacement = function(o){
+    o = o || {};
+    return {
+      instances: o.instances || [],   //committed placements (folded from the op log)
+      palette:   o.palette || [],     //authoring set (emitter clips / light presets), weight + range
+      mask:      L.normalizeMask(o.mask),
+      paths:     o.paths || {},        //re-editable vector runs (Line/Spline/River/Road), keyed by pathId
+      params:    o.params || null      //chunk-level settings (sea level, water type, GI defaults, …)
+    };
+  };
 
   var _seq = 0;
   function _genId(kind){ return (kind || 'layer') + '-' + (++_seq) + '-' + ((Math.random() * 1e6) | 0); }
@@ -104,6 +126,10 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       //paths = re-editable vector runs (Line/Path), keyed by pathId; derived by ObjectCompositor.fold
       //from the layer's `path` ops (the ops are the truth — this is just the live cache).
       layer.objects = { scatter: o.scatter || null, instances: o.instances || [], palette: o.palette || [], mask: L.normalizeMask(o.mask), paths: o.paths || {} };
+    } else if(L.PLACEMENT_KINDS.indexOf(kind) >= 0){
+      //Sound/Water/Paths/Lighting: one placement payload (named after the chunk so
+      //serialization stays a flat single object, like `objects`).
+      layer[kind] = L.normalizePlacement(spec[kind]);
     }
     return layer;
   };
@@ -124,6 +150,11 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     if(kind === 'terrain') return 'Terrain Layer';
     if(kind === 'texture') return 'Texture Layer';
     if(kind === 'objects') return 'Object Layer';
+    if(kind === 'sound')    return 'Sound Layer';
+    if(kind === 'water')    return 'Water Layer';
+    if(kind === 'paths')    return 'Paths Layer';
+    if(kind === 'lighting') return 'Lighting Layer';
+    if(kind === 'navmesh')  return 'Navmesh Layer';
     return 'Layer';
   }
 
@@ -137,6 +168,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     if(layer.kind === 'terrain'){ out.isBase = layer.isBase; out.mask = layer.mask; }
     if(layer.kind === 'texture'){ out.isBase = layer.isBase; out.texture = layer.texture; }
     if(layer.kind === 'objects') out.objects = layer.objects;
+    if(L.PLACEMENT_KINDS.indexOf(layer.kind) >= 0) out[layer.kind] = layer[layer.kind];
     return out;
   };
 })();

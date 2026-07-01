@@ -7,7 +7,7 @@
 const BLEND_LABEL = {
   add: "Add", replace: "Replace", raise: "Raise only", lower: "Lower only",
 };
-const CHUNK_ICON = { terrain: "Mountain", texture: "Paint", objects: "Tree" };
+const CHUNK_ICON = { terrain: "Mountain", texture: "Paint", objects: "Tree", sound: "Sound", water: "Water", paths: "Paths", lighting: "Lighting", navmesh: "Navmesh" };
 
 // Live per-layer thumbnail: renders what the layer actually holds, the same way the PREVIEW
 // pane does — terrain relief, texture coverage, or object-density dots. Reuses the bridge
@@ -96,6 +96,13 @@ function layerSubtitle(layer) {
   if (layer.kind === "objects") {
     const n = (layer.objects && layer.objects.instances && layer.objects.instances.length) || 0;
     return n ? `Scatter · ${n}` : "Scatter";
+  }
+  // Next-wave chunks share a placement payload (instances/paths); show the count or the kind.
+  if (layer.sound || layer.water || layer.paths || layer.lighting || layer.navmesh) {
+    const pl = layer[layer.kind] || {};
+    const n = (pl.instances && pl.instances.length) || 0;
+    const NOUN = { sound: "Emitters", water: "Bodies", paths: "Routes", lighting: "Lights", navmesh: "Walkability" }[layer.kind] || layer.kind;
+    return n ? `${NOUN} · ${n}` : NOUN;
   }
   return layer.kind;
 }

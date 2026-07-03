@@ -3,7 +3,17 @@
 
 AFRAME.registerComponent('land-terrain', {
   schema: {
-    src: {type: 'string', default: ''}
+    src: {type: 'string', default: ''},
+    //LOD tuning. minLod: finest quadtree level (negative = sub-tile nodes;
+    //each step halves near-camera vertex spacing). lodBands: max distance
+    //per LOD ring, indexed from minLod, strictly ascending — prepend a band
+    //when lowering minLod so only the near field densifies (shifting the
+    //whole ladder ~4x-es the triangle count). patchResolution: shared vertex
+    //grid per patch; global, so only the FIRST terrain entity can set it.
+    //Pre-2026-07 behavior: minLod -3, patchResolution 64, lodBands 40,80,...
+    minLod: {type: 'int', default: -4},
+    lodBands: {type: 'array', default: ['20', '40', '80', '160', '320', '640', '1280', '2560']},
+    patchResolution: {type: 'int', default: 128}
   },
 
   init: function(){
@@ -31,11 +41,39 @@ AFRAME.registerComponent('land-terrain', {
         }
       }
 
+      //A-Frame array props parse to string arrays — convert and validate.
+      //Invalid bands (non-finite / not strictly ascending) fall back to the
+      //director's defaults rather than half-applying.
+      var lodBands = (self.data.lodBands || []).map(Number);
+      var bandsValid = lodBands.length > 0;
+      for(var bi = 0; bi < lodBands.length; bi++){
+        if(!isFinite(lodBands[bi]) || lodBands[bi] <= 0 ||
+           (bi > 0 && lodBands[bi] <= lodBands[bi - 1])){ bandsValid = false; break; }
+      }
+      if(!bandsValid && self.data.lodBands && self.data.lodBands.length){
+        console.warn('[a-land] land-terrain lodBands must be finite, positive, ' +
+          'strictly ascending; using director defaults');
+      }
+
+      //The patch grid is a module-cached geometry shared by every patch, so
+      //the resolution can only be set before the first patch is built. A
+      //second terrain entity (or a late setAttribute) can't change it.
+      if(self.data.patchResolution !== ALand.runtime.PATCH_RESOLUTION){
+        if(ALand.runtime._patchGeometryCache){
+          console.warn('[a-land] patchResolution ' + self.data.patchResolution +
+            ' ignored: patch geometry already built at ' + ALand.runtime.PATCH_RESOLUTION);
+        } else {
+          ALand.runtime.PATCH_RESOLUTION = self.data.patchResolution;
+        }
+      }
+
       self.director = new ALand.runtime.director.TerrainDirector({
         sceneEl: sceneEl,
         parentObject3D: self.el.object3D,
         camera: camera,
-        mapUrl: self.data.src
+        mapUrl: self.data.src,
+        minLod: self.data.minLod,
+        lodBands: bandsValid ? lodBands : undefined
       });
 
       //Public api surface for sibling a-* components (and the editor, which is

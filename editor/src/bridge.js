@@ -613,6 +613,7 @@ window.ALandEditor = window.ALandEditor || {};
       var s = m._sources || {};
       return {
         name: m.name, index: i, tiling: (m.tiling != null ? m.tiling : 8), hasHeight: !!m.height,
+        displacementScale: (m.displacementScale != null ? m.displacementScale : 0.15),
         folder: (m.folder != null ? m.folder : null),
         maps: { albedo: !!s.albedo, normal: !!s.normal, orm: !!s.orm, height: !!m.height, emissive: !!m.emissive },
         normalFlipY: !!m._normalFlipY, ormRouting: m._ormRouting || null,
@@ -862,7 +863,8 @@ window.ALandEditor = window.ALandEditor || {};
         console.warn('[a-land editor] importMaterial: no usable maps'); return null;
       }
       var index = lib.addMaterial(
-        { name: spec.name, tiling: spec.tiling, heightBlend: spec.heightBlend, folder: spec.folder != null ? spec.folder : null },
+        { name: spec.name, tiling: spec.tiling, heightBlend: spec.heightBlend,
+          displacementScale: spec.displacementScale, folder: spec.folder != null ? spec.folder : null },
         { albedo: albedo, normal: normal, orm: orm, height: height, emissive: emissive },
         { normalFlipY: !!spec.normalFlipY, ormRouting: orm ? spec.ormRouting : null }
       );
@@ -894,7 +896,8 @@ window.ALandEditor = window.ALandEditor || {};
       if(!orm && (ao || rough || metal)) orm = ALand.runtime.MaterialLibrary.packORM(ao, rough, metal);
       lib.updateMaterial(
         spec.index,
-        { tiling: spec.tiling, heightBlend: spec.heightBlend, folder: spec.folder },
+        { tiling: spec.tiling, heightBlend: spec.heightBlend,
+          displacementScale: spec.displacementScale, folder: spec.folder },
         { albedo: albedo, normal: normal, orm: orm, height: height, emissive: emissive },
         { normalFlipY: !!spec.normalFlipY, ormRouting: orm ? spec.ormRouting : undefined }
       );

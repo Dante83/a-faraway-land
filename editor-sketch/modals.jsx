@@ -42,6 +42,7 @@ function ImportModal({ onClose, layerId }) {
   const [editingIndex, setEditingIndex] = useState(null);  // null = New; else editing that material
   const [matName, setMatName] = useState("");
   const [matTilingStr, setMatTilingStr] = useState("4");   // raw string so the field can be cleared
+  const [matDispStr, setMatDispStr] = useState("0.15");    // displacement relief depth (m), raw string
   const [matFolder, setMatFolder] = useState(null);
   const [slots, setSlots] = useState({});   // key -> { file, url } (new pick) | { current:true } (existing)
   const [normalFlipY, setNormalFlipY] = useState(false);   // GL(+Y) default; true = DX(-Y) source
@@ -122,7 +123,7 @@ function ImportModal({ onClose, layerId }) {
 
   const resetForm = () => {
     revokeAll();
-    setSlots({}); setMatName(""); setMatTilingStr("4"); setNormalFlipY(false);
+    setSlots({}); setMatName(""); setMatTilingStr("4"); setMatDispStr("0.15"); setNormalFlipY(false);
     setOrmRouting({ ao: "r", rough: "g", metal: "b" }); setMatFolder(null);
     setEditingIndex(null); setAttempted(false); setPreview(null);
   };
@@ -143,6 +144,7 @@ function ImportModal({ onClose, layerId }) {
     setSlots(seed);
     setMatName(m.name);
     setMatTilingStr(String(m.tiling));
+    setMatDispStr(String(m.displacementScale != null ? m.displacementScale : 0.15));
     setNormalFlipY(!!m.normalFlipY);
     setOrmRouting(m.ormRouting || { ao: "r", rough: "g", metal: "b" });
     setMatFolder(m.folder || null);
@@ -165,6 +167,8 @@ function ImportModal({ onClose, layerId }) {
     Object.keys(slots).forEach(k => { if (slots[k] && slots[k].file) files[k] = slots[k].file; });
     const tn = parseFloat(matTilingStr);
     const tiling = (isFinite(tn) && tn > 0) ? tn : 4;
+    const dn = parseFloat(matDispStr);
+    const displacementScale = (isFinite(dn) && dn >= 0) ? dn : 0.15;
     const done = (res) => {
       setBusy(false); bumpVersion();
       if (res) setActive(res.name);
@@ -172,9 +176,9 @@ function ImportModal({ onClose, layerId }) {
     };
     const fail = (err) => { console.error("[a-land editor] material save failed:", err); done(null); };
     if (isEdit && B && B.updateMaterial) {
-      B.updateMaterial({ index: editingIndex, tiling, folder: matFolder, normalFlipY, ormRouting, files }).then(done).catch(fail);
+      B.updateMaterial({ index: editingIndex, tiling, displacementScale, folder: matFolder, normalFlipY, ormRouting, files }).then(done).catch(fail);
     } else if (B && B.importMaterial) {
-      B.importMaterial({ name: matName.trim() || "Imported Material", tiling, folder: matFolder, normalFlipY, ormRouting, files }).then(done).catch(fail);
+      B.importMaterial({ name: matName.trim() || "Imported Material", tiling, displacementScale, folder: matFolder, normalFlipY, ormRouting, files }).then(done).catch(fail);
     } else done(null);
   };
 
@@ -330,6 +334,14 @@ function ImportModal({ onClose, layerId }) {
           <input type="number" min="0.1" step="0.1" value={matTilingStr}
                  onChange={(e) => setMatTilingStr(e.target.value)}
                  onBlur={() => { const n = parseFloat(matTilingStr); if (!isFinite(n) || n <= 0) setMatTilingStr("4"); }}
+                 style={{ background: "var(--bg2)", color: "var(--text)", border: "1px solid var(--border)",
+                          borderRadius: 4, padding: "7px 10px", fontSize: 14 }} />
+        </label>
+        <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11, color: "var(--text-dim)", flex: "1 1 110px" }}>
+          <span>Relief — m deep</span>
+          <input type="number" min="0" step="0.05" value={matDispStr}
+                 onChange={(e) => setMatDispStr(e.target.value)}
+                 onBlur={() => { const n = parseFloat(matDispStr); if (!isFinite(n) || n < 0) setMatDispStr("0.15"); }}
                  style={{ background: "var(--bg2)", color: "var(--text)", border: "1px solid var(--border)",
                           borderRadius: 4, padding: "7px 10px", fontSize: 14 }} />
         </label>

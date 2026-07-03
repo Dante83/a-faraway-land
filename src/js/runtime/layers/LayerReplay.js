@@ -50,13 +50,25 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       for(var i = 0; i < orderedOps.length; i++){
         var entry = orderedOps[i], op = entry.op;
         if(!op) continue;
-        //Selection transform: re-applied against the CURRENT replayed surface (the
-        //applier rebuilds its frozen source from the live field, so a transform stacked
-        //on earlier ops sees their result). Height field only here; coverage transforms
-        //replay in TextureCompositor.
+        //Selection transform. Committed transforms carry a FROZEN delta grid (deltaId →
+        //asset, captured against the on-screen composite at commit time) and replay
+        //exactly like a bake: re-apply the delta over the current tiles. That's what
+        //makes "cut what you see" survive a re-fold/reload — the parametric fallback
+        //below (legacy ops, or an unresolvable asset id) rebuilds its source from the
+        //replayed field and can only ever cut this layer's own contribution. Height
+        //field only here; coverage transforms replay in TextureCompositor.
         if(op.kind === 'transform'){
           var tp = op.payload || {};
           if(tp.field && tp.field !== 'height') continue;
+          var tAsset = (tp.deltaId && ctx.resolveBake) ? ctx.resolveBake(tp.deltaId) : null;
+          if(tAsset && tAsset.delta){ _applyBakeDelta(director, tAsset); continue; }
+          if(tp.deltaId){
+            //Captured op whose asset is gone (old save without assets/): replaying the
+            //parametric form would produce a DIFFERENT edit than the user committed —
+            //skip instead, matching an unresolvable bake.
+            console.warn('[a-land] transform delta ' + tp.deltaId + ' unresolved — op skipped');
+            continue;
+          }
           var tcmd = director.getBrushEngine().applySelectionTransform({
             field: ctx.field(), selection: tp.selection,
             pivotX: tp.pivotX, pivotZ: tp.pivotZ, dx: tp.dx, dz: tp.dz,
@@ -90,6 +102,9 @@ ALand.runtime.layers = ALand.runtime.layers || {};
           _resetTilesToBase(director);
           var ca = director._coverageAccum;
           if(ca){ for(var ck in ca){ if(ca.hasOwnProperty(ck)) delete ca[ck]; } }
+          //Wipe the in-replay journal too: the compositor snapshots the journal per layer
+          //right after this replay, so it must reflect paint-after-clear only.
+          director._heightJournal.clear();
           continue;
         }
         if(op.kind !== 'stroke') continue;
@@ -137,61 +152,81 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     return cnt ? sum / cnt : 0;
   }
 
-  //Apply a stored erosion delta grid over EVERY cached LOD tile, the layer-isolated way:
-  //the tiles were just reset to base, so adding the delta yields base+delta (this layer's
-  //absolute height). The delta grid spans the whole world [0..worldX]×[0..worldZ] with
-  //cell CENTRES at (i+0.5)/n (matching bridge.sampleHeightGrid), so each texel bilinear-
-  //samples it at its world position. Coverage is written into director._coverageAccum so
-  //the compositor's touched-tile set (and per-layer cache snapshot) includes these tiles.
-  //Texels outside the baked world footprint are left untouched (no edge smear).
-  function _applyBakeDelta(director, asset){
-    var cache = director.heightCache; if(!cache || !cache.map) return;
+  //Apply a stored bake/smooth delta grid to ONE cached tile. Shared by the layer replay
+  //(over base-reset tiles, opacity 1 — the fold applies opacity/mask) and by the editor's
+  //stream-in coherence hook (layer-bridge), which re-applies every visible bake grid —
+  //scaled by its layer's opacity — to a freshly decoded tile. Bake deltas never enter the
+  //height journal, so stream-in = journal (strokes) + these grids, applied exactly once.
+  //The delta grid spans a world-space REGION with cell CENTRES at (i+0.5)/n of the span
+  //(matching bridge.sampleHeightGrid): a whole-world bake omits originX/originZ/spanX/spanZ
+  //(defaults cover [0..worldX]×[0..worldZ]), while a selection-transform delta carries its
+  //union-AABB region so the grid maps across just that footprint. Each texel samples the
+  //grid at its world position — bilinear at LOD-0, box-averaged on coarser tiles (the
+  //true-mip relationship, identical at replay and stream-in so LODs agree). Coverage is
+  //written into director._coverageAccum only when set (replay); texels outside the region
+  //are left untouched (no edge smear).
+  function applyBakeAssetToTile(director, t, id, asset, opacity){
+    if(!t || !t.data || !asset || !asset.delta) return;
+    var op = (opacity != null ? opacity : 1); if(op <= 0) return;
     var tileSize = director.heightSource ? director.heightSource.tileSize : 256;
     var dg = asset.delta, gw = asset.w, gh = asset.h;
     var worldX = asset.worldX || 1, worldZ = asset.worldZ || 1;
+    var rox = asset.originX || 0, roz = asset.originZ || 0;
+    var rsx = asset.spanX || worldX, rsz = asset.spanZ || worldZ;
+    var lod = t.lod || 0, lodWorldSize = tileSize * (1 << lod);
+    var wpp = lodWorldSize / (tileSize - 1);
+    var originX = t.x * lodWorldSize, originZ = t.y * lodWorldSize;
+    //Cheap reject: tile entirely outside the asset's region.
+    if(originX > rox + rsx || originX + lodWorldSize < rox ||
+       originZ > roz + rsz || originZ + lodWorldSize < roz) return;
+    //Capture this tile's pristine base the first time the bake touches it (non-destructive).
+    if(director._onTilePreEdit) director._onTilePreEdit(id, lod, t);
     var covAccum = director._coverageAccum;
+    var W = t.width, H = t.height, data = t.data;
+    var cb = covAccum ? (covAccum[id] || (covAccum[id] = new Float32Array(data.length))) : null;
+    //Texel half-footprint in delta-grid cells: one tile texel spans `wpp` world units,
+    //which is wpp/(spanX/gw) grid cells; half of that is the box-average radius. ~0.5 at
+    //LOD-0 (1:1 → bilinear), grows with LOD so coarse tiles downsample the LOD-0 edit.
+    var gr = (wpp * gw) / (2 * rsx);
+    var touched = false;
+    for(var py = 0; py < H; py++){
+      var wz = originZ + py * wpp;
+      if(wz < roz || wz > roz + rsz) continue;
+      var fy = (wz - roz) / rsz * gh - 0.5, rowBase = py * W;
+      for(var px = 0; px < W; px++){
+        var wx = originX + px * wpp;
+        if(wx < rox || wx > rox + rsx) continue;
+        var dv = _sampleGridArea(dg, gw, gh, (wx - rox) / rsx * gw - 0.5, fy, gr) * op;
+        if(dv > -1e-7 && dv < 1e-7) continue;
+        var i = rowBase + px;
+        var nv = data[i] + dv; if(nv < 0) nv = 0; else if(nv > 1) nv = 1;
+        data[i] = nv;
+        if(cb) cb[i] = 1;
+        touched = true;
+      }
+    }
+    if(touched){
+      if(t.texture) t.texture.needsUpdate = true;
+      if(lod === 0 && director._modifiedHeightTiles) director._modifiedHeightTiles.add(id);
+      if(director.worldAuthority) director.worldAuthority.invalidateTile(lod, t.x, t.y, 'bake');
+    }
+  }
+  L.LayerReplay.applyBakeAssetToTile = applyBakeAssetToTile;
+
+  //Apply a stored erosion delta grid over EVERY cached LOD tile, the layer-isolated way:
+  //the tiles were just reset to base, so adding the delta yields base+delta (this layer's
+  //absolute height).
+  function _applyBakeDelta(director, asset){
+    var cache = director.heightCache; if(!cache || !cache.map) return;
     cache.map.forEach(function(e, id){
-      var t = e.tile; if(!t || !t.data) return;
-      var lod = t.lod || 0, lodWorldSize = tileSize * (1 << lod);
-      var wpp = lodWorldSize / (tileSize - 1);
-      var originX = t.x * lodWorldSize, originZ = t.y * lodWorldSize;
-      //Capture this tile's pristine base the first time the bake touches it (non-destructive).
-      if(director._onTilePreEdit) director._onTilePreEdit(id, lod, t);
-      var W = t.width, H = t.height, data = t.data;
-      var cb = covAccum ? (covAccum[id] || (covAccum[id] = new Float32Array(data.length))) : null;
-      //Texel half-footprint in delta-grid cells: one tile texel spans `wpp` world units,
-      //which is wpp/(worldX/gw) grid cells; half of that is the box-average radius. ~0.5 at
-      //LOD-0 (1:1 → bilinear), grows with LOD so coarse tiles downsample the LOD-0 edit.
-      var gr = (wpp * gw) / (2 * worldX);
-      var touched = false;
-      for(var py = 0; py < H; py++){
-        var wz = originZ + py * wpp;
-        if(wz < 0 || wz > worldZ) continue;
-        var fy = wz / worldZ * gh - 0.5, rowBase = py * W;
-        for(var px = 0; px < W; px++){
-          var wx = originX + px * wpp;
-          if(wx < 0 || wx > worldX) continue;
-          var dv = _sampleGridArea(dg, gw, gh, wx / worldX * gw - 0.5, fy, gr);
-          if(dv > -1e-7 && dv < 1e-7) continue;
-          var i = rowBase + px;
-          var nv = data[i] + dv; if(nv < 0) nv = 0; else if(nv > 1) nv = 1;
-          data[i] = nv;
-          if(cb) cb[i] = 1;
-          touched = true;
-        }
-      }
-      if(touched){
-        if(t.texture) t.texture.needsUpdate = true;
-        if(lod === 0 && director._modifiedHeightTiles) director._modifiedHeightTiles.add(id);
-        if(director.worldAuthority) director.worldAuthority.invalidateTile(lod, t.x, t.y, 'bake');
-      }
+      if(e.tile) applyBakeAssetToTile(director, e.tile, id, asset, 1);
     });
   }
 
   //Restore every snapshotted tile's height back to base (the 'clear' op's wipe). Mirrors
-  //TerrainCompositor.resetHeightToBase but touches ONLY tile data — the journal/modified-set
-  //are scratch the compositor owns and rebuilds after the full fold, so we leave them alone
-  //mid-replay (this runs inside a single layer's isolated replay).
+  //TerrainCompositor.resetHeightToBase but touches ONLY tile data — the 'clear' handler
+  //above wipes the in-replay journal itself, and the modified-set is scratch the compositor
+  //rebuilds after the full fold (this runs inside a single layer's isolated replay).
   function _resetTilesToBase(director){
     var base = director._compBase, cache = director.heightCache;
     if(!base || !cache) return;

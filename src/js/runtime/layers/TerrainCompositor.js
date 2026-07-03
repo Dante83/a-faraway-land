@@ -99,7 +99,15 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       for(var tid in touched){
         if(!touched.hasOwnProperty(tid)) continue;
         var bsrc = compBase[tid];
-        if(!bsrc){ var em = cache.map.get(Number(tid)); bsrc = em && em.tile && em.tile.data; }
+        if(!bsrc){
+          //Fallback for a tile with no pre-edit snapshot (pristine by the _onTilePreEdit
+          //invariant). SNAPSHOT it — never hold the live buffer by reference, because the
+          //commit below writes acc into that same buffer and would silently turn base
+          //into acc — and register it so the next fold reuses the same base.
+          var em = cache.map.get(Number(tid));
+          var liveData = em && em.tile && em.tile.data;
+          if(liveData){ bsrc = liveData.slice(); compBase[tid] = bsrc; }
+        }
         if(!bsrc){ delete touched[tid]; continue; }
         base[tid] = bsrc; acc[tid] = bsrc.slice();
       }
@@ -162,9 +170,10 @@ ALand.runtime.layers = ALand.runtime.layers || {};
         if(em3 && em3.tile && em3.tile.data && em3.tile.data.length === acc[tid3].length){
           em3.tile.data.set(acc[tid3]);
           if(em3.tile.texture) em3.tile.texture.needsUpdate = true;
+          if(em3.tile.lod === 0 && director._modifiedHeightTiles) director._modifiedHeightTiles.add(Number(tid3));
         }
       }
-      _rebuildJournal(director, acc, base, touched);
+      _composeJournal(director, plan, results);
 
       //5. Prune cache entries for layers no longer in the plan (deleted/hidden away).
       var live = {};
@@ -191,21 +200,51 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     return s;
   }
 
-  //World-space AABB the layer's dabs cover (each dab = centre ± its op radius). Null when
-  //the layer has no dabs. Used to decide which streamed-in tiles could affect this layer.
+  //Union AABB (source ∪ forward-mapped source, padded) of a parametric transform payload —
+  //the same corner math as BrushEngine.applySelectionTransform. Null when unresolvable.
+  function _transformBounds(p){
+    var SM = ALand.runtime.tools && ALand.runtime.tools.SelectionMask;
+    if(!SM || !p.selection) return null;
+    var sb = SM.bounds(p.selection); if(!sb) return null;
+    var px = p.pivotX, pz = p.pivotZ, dx = p.dx || 0, dz = p.dz || 0;
+    var ang = p.angle || 0, scl = (p.scale != null ? p.scale : 1);
+    var ca = Math.cos(ang), sa = Math.sin(ang);
+    var minX = sb.minX, maxX = sb.maxX, minZ = sb.minZ, maxZ = sb.maxZ;
+    var cs = [[sb.minX, sb.minZ], [sb.maxX, sb.minZ], [sb.maxX, sb.maxZ], [sb.minX, sb.maxZ]];
+    for(var i = 0; i < 4; i++){
+      var ox = cs[i][0] - px, oz = cs[i][1] - pz;
+      var fx = px + scl * (ca * ox - sa * oz) + dx, fz = pz + scl * (sa * ox + ca * oz) + dz;
+      if(fx < minX) minX = fx; if(fx > maxX) maxX = fx;
+      if(fz < minZ) minZ = fz; if(fz > maxZ) maxZ = fz;
+    }
+    return { minX: minX - 2, minZ: minZ - 2, maxX: maxX + 2, maxZ: maxZ + 2 };
+  }
+
+  //World-space AABB the layer's ops cover: brush dabs (centre ± op radius) plus selection
+  //transforms (their recorded delta region, or the parametric union AABB for legacy ops).
+  //Null when nothing has a bounded footprint. Used to decide which streamed-in tiles could
+  //affect this layer — a tile streaming into a transform's DESTINATION region must
+  //invalidate the cache even though no dab ever landed there. (Whole-world bake layers
+  //stay foot-null → trivially covered, the existing bake convention.)
   function _layerFootprint(layer){
     var ops = layer.ops || [], minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity, any = false;
+    function grow(b){
+      if(!b) return;
+      any = true;
+      if(b.minX < minX) minX = b.minX; if(b.maxX > maxX) maxX = b.maxX;
+      if(b.minZ < minZ) minZ = b.minZ; if(b.maxZ > maxZ) maxZ = b.maxZ;
+    }
     for(var i = 0; i < ops.length; i++){
       var op = ops[i].op, p = op && op.payload; if(!p) continue;
+      if(op.kind === 'transform' && (!p.field || p.field === 'height')){
+        grow(p.region || _transformBounds(p));
+        continue;
+      }
       var r = p.radius || 0, dabs = p.dabs || [];
       for(var d = 0; d < dabs.length; d++){
         var dx = dabs[d].worldX, dz = dabs[d].worldZ;
         if(dx == null || dz == null) continue;
-        any = true;
-        if(dx - r < minX) minX = dx - r;
-        if(dx + r > maxX) maxX = dx + r;
-        if(dz - r < minZ) minZ = dz - r;
-        if(dz + r > maxZ) maxZ = dz + r;
+        grow({ minX: dx - r, maxX: dx + r, minZ: dz - r, maxZ: dz + r });
       }
     }
     return any ? { minX: minX, maxX: maxX, minZ: minZ, maxZ: maxZ } : null;
@@ -314,45 +353,83 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       prof.paths.push(kind + ':' + nOps + 'ops');
     }
 
-    self.resetHeightToBase(director);                  //live tiles = base
+    self.resetHeightToBase(director);                  //live tiles = base, journal cleared
     director._coverageAccum = {};
     if(append){
-      //Restore the cached layer result (base + old ops) into live, seed its coverage, then
-      //replay only the appended tail over it — sequential replay's exact continuation.
+      //Restore the cached layer result (base + old ops) into live, seed its coverage AND
+      //its journal snapshot, then replay only the appended tail over it — sequential
+      //replay's exact continuation (the tail's journal deltas accumulate on the old ones).
       for(var rid in entry.tiles){
         if(!entry.tiles.hasOwnProperty(rid)) continue;
         var re = director.heightCache.map.get(Number(rid));
         if(re && re.tile && re.tile.data && re.tile.data.length === entry.tiles[rid].length) re.tile.data.set(entry.tiles[rid]);
       }
       for(var cid in entry.cov){ if(entry.cov.hasOwnProperty(cid)) director._coverageAccum[cid] = entry.cov[cid].slice(); }
+      _seedJournal(director, entry.journal);
       L.LayerReplay.replay(director, ops.slice(entry.opCount || 0), ctx);
     } else {
       L.LayerReplay.replay(director, ops, ctx);        //live tiles = base + this layer (full)
     }
     var cov = director._coverageAccum; director._coverageAccum = null;
 
+    //The isolated replay just re-recorded every stroke/transform op's LOD-0 deltas into
+    //director._heightJournal over the layer's FULL footprint (residency-independent — the
+    //journal pass has a snapshot fallback for uncached tiles). Snapshot it per layer: the
+    //composite journal is rebuilt from these in _composeJournal, so edits over non-resident
+    //regions survive the recompute instead of being rebuilt from resident tiles only.
+    //Bake/smooth grid ops never journal — they re-apply from their delta assets at stream-in.
+    var jsnap = _snapshotJournal(director);
+
     var snap = _snapshotTouched(director, cov);
-    entry = { sig: sig, tiles: snap.tiles, cov: cov, foot: _layerFootprint(layer), loadedAtReplay: snap.loaded, opCount: ops.length };
+    entry = { sig: sig, tiles: snap.tiles, cov: cov, foot: _layerFootprint(layer), loadedAtReplay: snap.loaded, opCount: ops.length, journal: jsnap };
     lc[layer.layerId] = entry;
     _pushCkpt(director, layer.layerId, entry);
     return entry;
   }
 
-  //Rebuild the LOD-0 height journal from the composited delta (acc − base) over the touched
-  //tiles so tiles that stream in later get the composite via _applyHeightJournalToTile.
-  function _rebuildJournal(director, acc, base, touched){
-    var cache = director.heightCache;
-    for(var tid in touched){
-      if(!touched.hasOwnProperty(tid)) continue;
-      var e = cache.map.get(Number(tid)); if(!e || !e.tile) continue;
-      var t = e.tile; if(t.lod !== 0) continue;
-      var a = acc[tid], b = base[tid]; if(!a || !b) continue;
-      var w = t.width, h = t.height;
-      for(var i = 0; i < a.length; i++){
-        var d = a[i] - b[i];
-        if(d > 1e-7 || d < -1e-7) director.addHeightJournalDelta(Number(tid), t.x, t.y, i, w, h, d);
-      }
-      if(director._modifiedHeightTiles) director._modifiedHeightTiles.add(Number(tid));
+  //Deep-clone the director's LOD-0 height journal (Map<tileId, {x,y,w,h, vals:Map}>) —
+  //the per-layer stroke-delta field captured right after that layer's isolated replay.
+  function _snapshotJournal(director){
+    var out = new Map();
+    director._heightJournal.forEach(function(entry, tid){
+      out.set(tid, { x: entry.x, y: entry.y, w: entry.w, h: entry.h, vals: new Map(entry.vals) });
+    });
+    return out;
+  }
+
+  //Seed the live journal from a per-layer snapshot (the append path's starting point).
+  function _seedJournal(director, jsnap){
+    if(!jsnap) return;
+    jsnap.forEach(function(entry, tid){
+      entry.vals.forEach(function(delta, texel){
+        director.addHeightJournalDelta(Number(tid), entry.x, entry.y, texel, entry.w, entry.h, delta);
+      });
+    });
+  }
+
+  //Rebuild the composite LOD-0 height journal from every visible layer's journal snapshot,
+  //scaled by layer opacity (isolated replays run at full strength; the fold plan carries
+  //opacity separately). Residency-independent: a snapshot covers the layer's full stroke
+  //footprint, so edits over non-resident tiles survive the recompute and land the moment
+  //those tiles stream in — the old acc−base rebuild only saw resident LOD-0 tiles and
+  //silently dropped everything else (the "LODs missing after a big edit" bug).
+  //INVARIANT: the journal carries stroke-class deltas ONLY. Bake/smooth grid ops never
+  //journal (LayerReplay._applyBakeDelta bypasses it); they re-apply from their delta
+  //assets at tile stream-in (layer-bridge), else stream-in would double-apply them.
+  //Approximation: procedural masks and non-add blends aren't modeled here — restreamed
+  //tiles compose additively until their next full fold (exact for add/opacity-1 layers,
+  //and strictly better than the old revert-to-pristine for the rest).
+  function _composeJournal(director, plan, results){
+    director._heightJournal.clear();
+    for(var k = 0; k < plan.length; k++){
+      var res = results[k]; if(!res || !res.journal) continue;
+      var op = (plan[k].opacity != null ? plan[k].opacity : 1);
+      if(op <= 0) continue;
+      res.journal.forEach(function(entry, tid){
+        entry.vals.forEach(function(delta, texel){
+          director.addHeightJournalDelta(Number(tid), entry.x, entry.y, texel, entry.w, entry.h, delta * op);
+        });
+      });
     }
   }
 })();

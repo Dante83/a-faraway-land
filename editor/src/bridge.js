@@ -1823,6 +1823,19 @@ window.ALandEditor = window.ALandEditor || {};
   //cut-only transform that eases the region to the layer base).
   B._clipboard = null;
   B._hoverWorld = null;
+  //Park a committed height transform's frozen delta (cmd.deltaAsset) as a grid asset and
+  //return the op-payload extras: { deltaId, region }. The replay then re-applies the
+  //captured grid ("cut/move what you see") instead of re-deriving the transform, and
+  //region lets the compositor scope caches/footprints. null when nothing was captured.
+  function _deltaPayload(cmd){
+    var da = cmd && cmd.deltaAsset;
+    if(!da || !B._storeTransformDelta) return null;
+    var id = B._storeTransformDelta(da);
+    if(!id) return null;
+    return { deltaId: id,
+             region: { minX: da.originX, minZ: da.originZ,
+                       maxX: da.originX + da.spanX, maxZ: da.originZ + da.spanZ } };
+  }
   function _cloneSelection(sel){ return sel ? JSON.parse(JSON.stringify(sel)) : null; }
   function _cloneInst(src){ var c = {}; for(var k in src) if(src.hasOwnProperty(k)) c[k] = src[k]; delete c.pathId; return c; }
 
@@ -1851,6 +1864,15 @@ window.ALandEditor = window.ALandEditor || {};
       if(!isPaint){
         var engine = B.director.getBrushEngine();
         clip.source = engine._buildRegionSource(new ALand.runtime.tools.HeightField(B.director), b.minX, b.minZ, b.maxX, b.maxZ);
+        //Geometry cut/paste carries the painted splat along: freeze each intersecting
+        //texture layer's coverage over the region (paste replays against these snapshots).
+        clip.coverage = B._captureCoverageSources ? B._captureCoverageSources(b) : [];
+      } else if(B._captureCoverageSources){
+        //Paint-mode copy: freeze the copied layer's coverage too, so paste-after-cut
+        //(or paste with a different layer active) deposits what was actually copied
+        //instead of re-sampling the by-then-cleared live region.
+        var covEntries = B._captureCoverageSources(b, B._targetLayer ? B._targetLayer() : null);
+        if(covEntries.length) clip.srcId = covEntries[0].srcId;
       }
       B._clipboard = clip;
       return true;
@@ -1867,13 +1889,32 @@ window.ALandEditor = window.ALandEditor || {};
       return true;
     }
     //Clear the region to the layer base (cut-only transform), recorded so it persists/undoes.
+    //Height cuts capture the effect as a frozen delta: the live clear removes the WHOLE
+    //composite (every layer + base) and only a captured grid replays that faithfully — the
+    //parametric op could only re-cut the active layer's own contribution (the old residue).
+    var xtra = null;
     if(clip.field !== 'coverage'){
-      B.director.getBrushEngine().applySelectionTransform({
+      var cutCmd = B.director.getBrushEngine().applySelectionTransform({
         field: new ALand.runtime.tools.HeightField(B.director), selection: clip.selection, source: clip.source,
-        pivotX: clip.pivot.x, pivotZ: clip.pivot.z, dx: 0, dz: 0, mode: 'move', cutOnly: true });
+        pivotX: clip.pivot.x, pivotZ: clip.pivot.z, dx: 0, dz: 0, mode: 'move', cutOnly: true, captureDelta: true });
+      if(!cutCmd){ if(B._clearSelection) B._clearSelection(); return true; }   //nothing changed → nothing to record
+      xtra = _deltaPayload(cutCmd);
     }
-    if(B._fileTransform) B._fileTransform({ field: clip.field, selection: clip.selection,
-      pivotX: clip.pivot.x, pivotZ: clip.pivot.z, dx: 0, dz: 0, angle: 0, scale: 1, mode: 'move', cutOnly: true });
+    if(B._fileTransform){
+      var cutOp = B._fileTransform({ field: clip.field, selection: clip.selection,
+        pivotX: clip.pivot.x, pivotZ: clip.pivot.z, dx: 0, dz: 0, angle: 0, scale: 1, mode: 'move', cutOnly: true,
+        deltaId: xtra && xtra.deltaId, region: xtra && xtra.region });
+      //Geometry cut carries the splat: clear each intersecting texture layer's coverage
+      //too, group-tagged so one Ctrl-Z / history-delete reverts heights + texture together.
+      if(cutOp && clip.field !== 'coverage' && clip.coverage){
+        for(var ci = 0; ci < clip.coverage.length; ci++){
+          B._fileTransform({ field: 'coverage', selection: clip.selection,
+            pivotX: clip.pivot.x, pivotZ: clip.pivot.z, dx: 0, dz: 0, angle: 0, scale: 1,
+            mode: 'move', cutOnly: true, region: xtra && xtra.region },
+            { layerId: clip.coverage[ci].layerId, group: cutOp.action });
+        }
+      }
+    }
     if(B._clearSelection) B._clearSelection();
     return true;
   };
@@ -1899,13 +1940,31 @@ window.ALandEditor = window.ALandEditor || {};
     if(clip.field === 'coverage' ? (B.ui.mode !== 'paint') : (B.ui.mode !== 'geom')) return false;
     if(tx == null){ tx = clip.pivot.x + 8; tz = clip.pivot.z + 8; }
     var pdx = tx - clip.pivot.x, pdz = tz - clip.pivot.z;
+    var pxtra = null;
     if(clip.field !== 'coverage'){
-      B.director.getBrushEngine().applySelectionTransform({
+      var pasteCmd = B.director.getBrushEngine().applySelectionTransform({
         field: new ALand.runtime.tools.HeightField(B.director), selection: clip.selection, source: clip.source,
-        pivotX: clip.pivot.x, pivotZ: clip.pivot.z, dx: pdx, dz: pdz, mode: 'duplicate' });
+        pivotX: clip.pivot.x, pivotZ: clip.pivot.z, dx: pdx, dz: pdz, mode: 'duplicate', captureDelta: true });
+      if(!pasteCmd) return false;               //destination not streamed / no visible change
+      pxtra = _deltaPayload(pasteCmd);
     }
-    if(B._fileTransform) B._fileTransform({ field: clip.field, selection: clip.selection,
-      pivotX: clip.pivot.x, pivotZ: clip.pivot.z, dx: pdx, dz: pdz, angle: 0, scale: 1, mode: 'duplicate' });
+    if(B._fileTransform){
+      var pasteOp = B._fileTransform({ field: clip.field, selection: clip.selection,
+        pivotX: clip.pivot.x, pivotZ: clip.pivot.z, dx: pdx, dz: pdz, angle: 0, scale: 1, mode: 'duplicate',
+        deltaId: pxtra && pxtra.deltaId, region: pxtra && pxtra.region,
+        srcId: clip.srcId || null });   //paint-mode paste replays the copy-time coverage snapshot
+      //Geometry paste re-deposits the carried splat: one grouped duplicate op per captured
+      //texture layer, replaying against the copy-time frozen coverage (srcId) so pasting
+      //after the cut doesn't sample the already-cleared region.
+      if(pasteOp && clip.field !== 'coverage' && clip.coverage){
+        for(var ci = 0; ci < clip.coverage.length; ci++){
+          B._fileTransform({ field: 'coverage', selection: clip.selection,
+            pivotX: clip.pivot.x, pivotZ: clip.pivot.z, dx: pdx, dz: pdz, angle: 0, scale: 1,
+            mode: 'duplicate', srcId: clip.coverage[ci].srcId, region: pxtra && pxtra.region },
+            { layerId: clip.coverage[ci].layerId, group: pasteOp.action });
+        }
+      }
+    }
     //Select the pasted copy (move the outline to the new location).
     B.selection = _transformSelection(clip.selection, clip.pivot.x, clip.pivot.z, { dx: pdx, dz: pdz, angle: 0, scale: 1 });
     if(B._updateSelectionOverlay) B._updateSelectionOverlay();
@@ -3008,23 +3067,45 @@ window.ALandEditor = window.ALandEditor || {};
           _updateSelectionOverlay();
           return;
         }
-        //Commit: replace the journal-free preview with ONE real apply (tiles + LOD-0 journal)
-        //so the edit survives tile streaming. When the layer needs folding, _fileTransform's
-        //recompute restores-to-base and replays the op anyway (this apply is then just the
-        //instant visible result before the async recompute lands).
+        //Commit: replace the journal-free preview with ONE real apply so the edit survives
+        //tile streaming — captured as a frozen delta grid (captureDelta), which is also
+        //what the filed op replays, so recompute/reload reproduce exactly what's on screen
+        //(the parametric replay re-derived the transform from the replayed field and could
+        //diverge — and its cut only removed the active layer's own contribution).
+        var xtra = null;
         if(!xs.isPaint){
           if(xs.prevCmd) xs.prevCmd.undo();
-          xs.engine.applySelectionTransform({
+          var xcmd = xs.engine.applySelectionTransform({
             field: xs.field, selection: xs.origSelection, source: xs.source,
             pivotX: xs.pivotX, pivotZ: xs.pivotZ,
-            dx: p.dx, dz: p.dz, angle: p.angle, scale: p.scale, mode: xs.mode
+            dx: p.dx, dz: p.dz, angle: p.angle, scale: p.scale, mode: xs.mode,
+            captureDelta: true
           });
+          xtra = _deltaPayload(xcmd);
         }
-        if(B._fileTransform) B._fileTransform({
-          field: xs.isPaint ? 'coverage' : 'height',
-          selection: xs.origSelection, pivotX: xs.pivotX, pivotZ: xs.pivotZ,
-          dx: p.dx, dz: p.dz, angle: p.angle, scale: p.scale, mode: xs.mode
-        });
+        if(B._fileTransform){
+          var xfOp = B._fileTransform({
+            field: xs.isPaint ? 'coverage' : 'height',
+            selection: xs.origSelection, pivotX: xs.pivotX, pivotZ: xs.pivotZ,
+            dx: p.dx, dz: p.dz, angle: p.angle, scale: p.scale, mode: xs.mode,
+            deltaId: xtra && xtra.deltaId, region: xtra && xtra.region
+          });
+          //A geometry transform carries the painted splat: file one grouped parametric
+          //coverage op per texture layer painted under the selection (a single move/
+          //rotate/scale replays correctly against each layer's own log — no snapshot
+          //needed). Coverage shows once the debounced texture fold lands.
+          if(xfOp && !xs.isPaint && B._texLayersIntersecting){
+            var SMb = ALand.runtime.tools.SelectionMask.bounds(xs.origSelection);
+            var covIds = SMb ? B._texLayersIntersecting(SMb) : [];
+            for(var cvi = 0; cvi < covIds.length; cvi++){
+              B._fileTransform({ field: 'coverage', selection: xs.origSelection,
+                pivotX: xs.pivotX, pivotZ: xs.pivotZ,
+                dx: p.dx, dz: p.dz, angle: p.angle, scale: p.scale, mode: xs.mode,
+                region: xtra && xtra.region },
+                { layerId: covIds[cvi], group: xfOp.action });
+            }
+          }
+        }
         if(xs.mode !== 'duplicate') B.selection = _transformSelection(xs.origSelection, xs.pivotX, xs.pivotZ, p);
         _updateSelectionOverlay();
         if(B.onChange) B.onChange();

@@ -34,10 +34,9 @@ self.onmessage = function(e){
     var n = d.w * d.h, delta = new Float32Array(n);
     for(var i = 0; i < n; i++) delta[i] = res.grid[i] - src[i];
     var maps = res.maps;
-    self.postMessage(
-      { type: 'done', delta: delta, maps: maps, w: res.w, h: res.h },
-      [delta.buffer, maps.flow.buffer, maps.sediment.buffer, maps.deposition.buffer, maps.talus.buffer]
-    );
+    var xfer = [delta.buffer, maps.flow.buffer, maps.sediment.buffer, maps.deposition.buffer, maps.talus.buffer];
+    if(maps.drainage) xfer.push(maps.drainage.buffer);   //valley pass byproduct (null when off)
+    self.postMessage({ type: 'done', delta: delta, maps: maps, w: res.w, h: res.h }, xfer);
   } catch(err){
     self.postMessage({ type: 'error', message: (err && err.message) || String(err) });
   }

@@ -29,11 +29,18 @@
 //arbitrarily deep (Nick McDonald notes this avalanching is essential for realism).
 //
 //UNITS. Heights are NORMALIZED 0..1 (a fraction of the world's vertical range),
-//matching everything else in the layer model. The droplet sim is scale-relative
-//and runs in this normalized / unit-cell space exactly like Lague's reference, so
-//its published default params apply unchanged. The THERMAL talus angle, however,
-//is a real-world angle, so it must account for the grid's vertical exaggeration
-//(vScale / spacingWorld) — see Tortho below.
+//matching everything else in the layer model. The droplet sim runs in this
+//normalized space, but its TRANSPORT budgets (carrying capacity, gravity coupling)
+//are converted to the tuned referenceSpacing first: dHref = dH · refSpacing/
+//spacingWorld is the one-cell drop the same WORLD slope would have at reference
+//spacing. Without that, carrying is ∝ slope·spacingWorld — a fine grid of a big
+//world (2 m cells of a 4096 m world) transports 4–8× less than the tuning
+//resolution, the "aggressive settings carve nothing" failure. CUT depth per visit
+//stays bounded by the REAL local drop plus an absolute meters overshoot
+//(incisionOvershootMeters) — bounding it locally is what keeps fine grids stable
+//(see _dropletBatch). The THERMAL talus angle is likewise a real-world angle and
+//accounts for the grid's vertical exaggeration (vScale / spacingWorld) — see
+//Tortho below.
 //
 //REGIONAL CONTROL (the "erode only the eastern half" case). Water must flow over
 //the TOTAL surface to route correctly, so the sim always reads the whole grid. To
@@ -66,12 +73,46 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     talusAngle:             35,     //degrees; rest angle below which slopes are stable (~35–40° rock debris).
     thermalRate:            0.5,    //fraction of the excess slope relaxed per pass.
     thermalIterations:      8,      //thermal passes, interleaved one-per-droplet-batch.
+    //--- valley carve (stream power) ---
+    //Droplet erosion is LOCAL and slope-limited: it carves gully-scale detail but can
+    //never dig the valley-scale dendritic networks a real drainage system does (each
+    //droplet only sees its one-cell drop). The valley pass is the missing macro half:
+    //priority-flood fill → D8 flow routing → drainage-area accumulation → stream-power
+    //incision (depth ∝ area^valleyExponent, in METERS) cut relative to the FILLED
+    //surface so riverbeds descend monotonically all the way off the map, then widened
+    //to talus-angle walls. Runs BEFORE the droplet batches so storms detail the valleys
+    //the rivers carved. 0 = off (byte-identical to a bake without the pass).
+    valleyDepthMeters:      0,      //trunk-river incision depth in world meters; 0 = off.
+    valleyThresholdM2:      20000,  //drainage area (m²) where channels initiate (~2 ha).
+    valleyExponent:         0.4,    //depth ∝ (area/trunkArea)^exp — how fast tributaries shallow.
     //--- strength ---
     //One intuitive "how aggressive" knob (1 = the tuned defaults above). Scaling up lets each
-    //droplet CARRY more (capacity), CUT faster (erodeSpeed) and REDEPOSIT less (depositSpeed) —
-    //so material is carried away instead of dropped a few cells downhill, which is what turns
-    //timid surface-scratch erosion into real incised channels. Applied in run().
+    //droplet CARRY more (capacity), INCISE deeper (see incision below), REDEPOSIT less
+    //(depositSpeed) and RELAX banks more gently (thermalRate) — so material is carried away
+    //instead of dropped a few cells downhill, which is what turns timid surface-scratch
+    //erosion into real incised channels. Applied in run(). (erodeSpeed is deliberately NOT
+    //scaled: the old min(0.98, 0.8·√st) saturated at st≈1.5, deadening the slider.)
     strength:               1,
+    //Channel incision: how far BELOW the downstream neighbour a droplet may cut per step
+    //(maxCut = −dH + incision·incisionOvershootMeters, see _dropletBatch). 0 = pure Lague
+    //(never cut below the downstream neighbour — stable but shallow). null → derived from
+    //strength in run(); set explicitly (the modal's "Channel depth") to control depth
+    //independently of sediment transport.
+    incision:               null,
+    //Meters a droplet may cut below its downstream neighbour PER incision unit PER visit.
+    //ABSOLUTE (meters), not a multiple of the local drop: the earlier drop-proportional
+    //overshoot (−dHref·(1+incision)) exceeded the LOCAL relief by ×kDepth·(1+incision) on
+    //fine grids, drilling below the whole neighbourhood — the needle-pit/speckle churn at
+    //native resolution. An absolute bound keeps the slope inversion small and uniform at
+    //every resolution; depth still ratchets over many visits along the drainage.
+    incisionOvershootMeters: 0.1,
+    //Absolute stability ceiling on a single erode OR deposit event, in WORLD METERS
+    //(divided by vScale into normalized height in run()). The incision overshoot is
+    //slope-proportional, so this only bites on extreme cliffs — it keeps
+    //incision×steep-drop from gouging (and a laden droplet from dumping) in one step.
+    //Meters, not normalized: a normalized cap means a shallow world caps at
+    //centimetres and a tall one at tens of metres for the same setting.
+    maxStepCutMeters:       2,
     //--- schedule ---
     seed:                   1337,   //deterministic: same seed + inputs → identical bake.
     //--- resolution normalization ---
@@ -171,7 +212,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
 
   //Simulate `count` droplets, mutating g in place and accumulating the flow and
   //sediment-transport byproduct maps. One macro-batch of the interleaved schedule.
-  function _dropletBatch(g, w, h, count, P, brush, rng, flow, sediment){
+  //`brush` spreads erode events; `depBrush` (smaller) spreads over-capacity deposits
+  //so shed sediment builds fans instead of per-step bilinear speckle bumps.
+  function _dropletBatch(g, w, h, count, P, brush, depBrush, rng, flow, sediment){
     var maxX = w - 1, maxY = h - 1;
     for(var drop = 0; drop < count; drop++){
       var posX = rng() * maxX, posY = rng() * maxY;
@@ -193,29 +236,56 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
 
         var newHeight = _heightGradient(g, w, h, posX, posY).height;
         var dH = newHeight - hg.height;   //negative downhill, positive uphill
+        //The same drop expressed at the tuned reference spacing (see UNITS header):
+        //all slope-derived budgets below use dHref so a given WORLD slope yields the
+        //same world-meters cut/carry at any bake resolution.
+        var dHref = dH * P._kDepth;
 
         flow[nodeY * w + nodeX] += water; //water passing through this node this step
 
         //Carrying capacity grows with downhill steepness, speed and remaining water.
-        var capacity = Math.max(-dH, P.minSedimentCapacity) * speed * water * P.sedimentCapacityFactor;
+        //The floor is slope-RELATIVE (a few % of a talus-steep drop, set in run()): the
+        //old absolute 0.01 dwarfed typical normalized drops (~0.001-0.003), making
+        //capacity nearly slope-independent and killing the slope→incision feedback.
+        var capacity = Math.max(-dHref, P._capFloor) * speed * water * P.sedimentCapacityFactor;
 
         if(sed > capacity || dH > 0){
-          //Over capacity, or flowed uphill into a pit: drop sediment. Filling a pit
-          //(dH>0) deposits only enough to reach the new height, never overflowing.
-          var deposit = (dH > 0) ? Math.min(dH, sed) : (sed - capacity) * P.depositSpeed;
-          sed -= deposit;
-          _deposit(g, w, h, nodeX, nodeY, offX, offY, deposit);
+          if(dH > 0){
+            //Flowed uphill into a pit: fill it — only enough to reach the new height,
+            //never overflowing, and locally (bilinear) so the droplet can continue.
+            var pitFill = Math.min(dH, sed);
+            sed -= pitFill;
+            _deposit(g, w, h, nodeX, nodeY, offX, offY, pitFill);
+          } else {
+            //Over capacity: shed sediment. Capped like erosion (a laden droplet sheds
+            //over several steps instead of dumping a bump) and spread over the small
+            //deposit brush — per-step 4-texel splats were the mottled-speckle artifact.
+            var deposit = (sed - capacity) * P.depositSpeed;
+            if(deposit > P._maxStepCut) deposit = P._maxStepCut;
+            sed -= deposit;
+            _erode(g, w, h, nodeX, nodeY, depBrush, -deposit);
+          }
         } else {
-          //Under capacity: erode, but never more than the height drop (don't invert
-          //the slope). Spread over the brush so it carves a channel, not a needle.
-          var erodeAmt = Math.min((capacity - sed) * P.erodeSpeed, -dH);
+          //Under capacity: erode. Lague's clamp (never more than the height drop, so the
+          //slope can't invert) also pins channel depth to one cell-drop per visit — so we
+          //allow a controlled ABSOLUTE overshoot below the downstream level (incision ×
+          //incisionOvershootMeters; 0 = classic behaviour), under the per-step cap. The
+          //overshoot uses the REAL local drop (−dH, not dHref): a scaled drop here would
+          //invert slopes by ×kDepth·(1+incision) of the local relief on fine grids —
+          //needle pits + speckle churn. Flats (−dH≈0) still can't be drilled deep, mild
+          //overdig self-heals (a droplet entering the dip has dH>0 and deposits), and the
+          //brush spread keeps it a channel, not a needle.
+          var maxCut = (-dH) + P._incision * P._incisionOver;
+          if(maxCut > P._maxStepCut) maxCut = P._maxStepCut;
+          var erodeAmt = Math.min((capacity - sed) * P.erodeSpeed, maxCut);
           _erode(g, w, h, nodeX, nodeY, brush, erodeAmt);
           sed += erodeAmt;
         }
 
         //Faster on descents (dH<0 with the +gravity coupling is Lague's convention),
-        //and a little water evaporates each step until the droplet peters out.
-        speed = Math.sqrt(Math.max(0, speed * speed + dH * P.gravity));
+        //and a little water evaporates each step until the droplet peters out. Uses
+        //dHref so the speed profile along a WORLD path is resolution-invariant too.
+        speed = Math.sqrt(Math.max(0, speed * speed + dHref * P.gravity));
         water *= (1 - P.evaporateSpeed);
         sediment[nodeY * w + nodeX] += sed;
       }
@@ -231,7 +301,16 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     [-1, 0, 1], [1, 0, 1], [0, -1, 1], [0, 1, 1],
     [-1, -1, 1.41421356], [1, -1, 1.41421356], [-1, 1, 1.41421356], [1, 1, 1.41421356]
   ];
-  function _thermalPass(g, w, h, Tortho, rate, talus){
+  //`flow`/`flowRef` (optional) shield carved channels from being refilled: interleaved
+  //relaxation is what keeps banks from over-steepening, but unmasked it also collapses
+  //every channel wall steeper than the rest angle back INTO the channel — the "no matter
+  //the settings the channels stay shallow" failure. True channels carry flux orders of
+  //magnitude above the mean, so a soft knee on flow/flowRef attenuates movement only
+  //there; ordinary talus below cliffs (near-zero flux) is untouched. Pass flow=null (or
+  //flowRef 0) for the classic unmasked pass.
+  function _thermalPass(g, w, h, Tortho, rate, talus, flow, flowRef){
+    var useFlow = !!flow && flowRef > 0;
+    var invRef = useFlow ? 1 / flowRef : 0;
     for(var y = 0; y < h; y++){
       for(var x = 0; x < w; x++){
         var i = y * w + x, hc = g[i];
@@ -248,6 +327,13 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         //Move half the largest excess this pass, shared among the unstable
         //neighbours in proportion to how far each is over the rest angle.
         var move = rate * maxExcess * 0.5;
+        if(useFlow){
+          var fm = flow[i] * invRef;
+          //~1 off-channel, →0.2 in strong channels: mostly shields carved walls from
+          //being avalanched back in, but keeps enough relaxation in the bed to heal
+          //the needle artifacts deep incision can drill (fully shielded beds pit).
+          move *= 0.2 + 0.8 / (1 + fm * fm);
+        }
         g[i] -= move;
         if(talus) talus[i] += move;
         for(var m = 0; m < 8; m++){
@@ -260,6 +346,192 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     }
   }
   var _ex = new Float64Array(8); //scratch reused across cells; avoids per-cell alloc.
+
+  //Reference flux for the thermal channel shield: 8× the mean nonzero flow, so the soft
+  //knee (1/(1+(f/ref)²)) leaves cells near the mean untouched and only damps the strong
+  //channels sitting far above it. 0 (no flow yet) disables the mask.
+  function _flowRef(flow){
+    var sum = 0, cnt = 0;
+    for(var i = 0; i < flow.length; i++){ var f = flow[i]; if(f > 0){ sum += f; cnt++; } }
+    return cnt ? 8 * (sum / cnt) : 0;
+  }
+
+  //--- valley carve (stream power) helpers -----------------------------------
+
+  //Priority-flood depression fill (Barnes 2014): seed the border into a min-heap, pop
+  //the lowest rim cell, claim unvisited neighbours at max(their height, rim + eps).
+  //Result F is g with every pit raised to its spill level plus a tiny monotone gradient,
+  //so EVERY cell has a strictly descending path to the border — the property the flow
+  //router needs (unfilled pits truncate the drainage tree into disconnected fragments).
+  function _priorityFlood(g, w, h){
+    var n = w * h, EPS = 1e-6;
+    var F = Float32Array.from(g);
+    var visited = new Uint8Array(n);
+    var hIdx = new Uint32Array(n), hKey = new Float32Array(n), hs = 0;
+    function hpush(i, k){
+      var c = hs++; hIdx[c] = i; hKey[c] = k;
+      while(c > 0){
+        var p = (c - 1) >> 1;
+        if(hKey[p] <= hKey[c]) break;
+        var ti = hIdx[p], tk = hKey[p];
+        hIdx[p] = hIdx[c]; hKey[p] = hKey[c]; hIdx[c] = ti; hKey[c] = tk; c = p;
+      }
+    }
+    function hpop(){
+      var top = hIdx[0]; hs--;
+      if(hs > 0){
+        hIdx[0] = hIdx[hs]; hKey[0] = hKey[hs];
+        var c = 0;
+        for(;;){
+          var l = 2 * c + 1, r = l + 1, m = c;
+          if(l < hs && hKey[l] < hKey[m]) m = l;
+          if(r < hs && hKey[r] < hKey[m]) m = r;
+          if(m === c) break;
+          var ti = hIdx[m], tk = hKey[m];
+          hIdx[m] = hIdx[c]; hKey[m] = hKey[c]; hIdx[c] = ti; hKey[c] = tk; c = m;
+        }
+      }
+      return top;
+    }
+    var x, y, i;
+    for(x = 0; x < w; x++){
+      i = x;                 if(!visited[i]){ visited[i] = 1; hpush(i, F[i]); }
+      i = (h - 1) * w + x;   if(!visited[i]){ visited[i] = 1; hpush(i, F[i]); }
+    }
+    for(y = 1; y < h - 1; y++){
+      i = y * w;             if(!visited[i]){ visited[i] = 1; hpush(i, F[i]); }
+      i = y * w + w - 1;     if(!visited[i]){ visited[i] = 1; hpush(i, F[i]); }
+    }
+    while(hs > 0){
+      i = hpop();
+      var cx = i % w, cy = (i - cx) / w, fi = F[i];
+      for(var k = 0; k < 8; k++){
+        var nx = cx + _NB[k][0], ny = cy + _NB[k][1];
+        if(nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
+        var j = ny * w + nx;
+        if(visited[j]) continue;
+        visited[j] = 1;
+        var lim = fi + EPS;
+        if(F[j] < lim) F[j] = lim;
+        hpush(j, F[j]);
+      }
+    }
+    return F;
+  }
+
+  //D8 steepest descent on the filled surface (distance-weighted so diagonals compete
+  //fairly), then drainage-area accumulation in topological order (Kahn queue on the
+  //in-degree of the flow graph — no sort). Returns { A, down }: A[i] = cells draining
+  //through i (incl. itself), down[i] = downstream cell index or -1 (drains off-map).
+  function _flowAccumulate(F, w, h){
+    var n = w * h;
+    var down = new Int32Array(n);
+    var indeg = new Uint8Array(n);
+    var i, x, y, k;
+    for(y = 0; y < h; y++){
+      for(x = 0; x < w; x++){
+        i = y * w + x;
+        var best = -1, bestDrop = 0, fi = F[i];
+        for(k = 0; k < 8; k++){
+          var nx = x + _NB[k][0], ny = y + _NB[k][1];
+          if(nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
+          var j = ny * w + nx;
+          var drop = (fi - F[j]) / _NB[k][2];
+          if(drop > bestDrop){ bestDrop = drop; best = j; }
+        }
+        down[i] = best;                       //-1 = local outlet (border cells draining off)
+        if(best >= 0) indeg[best]++;
+      }
+    }
+    var A = new Float32Array(n);
+    for(i = 0; i < n; i++) A[i] = 1;
+    var queue = new Uint32Array(n), head = 0, tail = 0;
+    for(i = 0; i < n; i++){ if(indeg[i] === 0) queue[tail++] = i; }
+    while(head < tail){
+      i = queue[head++];
+      var d = down[i];
+      if(d >= 0){
+        A[d] += A[i];
+        if(--indeg[d] === 0) queue[tail++] = d;
+      }
+    }
+    return { A: A, down: down };
+  }
+
+  //The valley pass. Mutates g in place; returns the normalized drainage map (A/Amax,
+  //the water system's river skeleton) or null when the pass is inactive/degenerate.
+  //Incision: bed = filled − depth(area) at channel cells (area > threshold), where
+  //depth = valleyDepthMeters · (area/trunkArea)^exp, feathered near the channel-
+  //initiation threshold so tributary heads taper in. Cutting relative to the FILLED
+  //surface makes each riverbed strictly descending downstream (fill is non-increasing
+  //along flow, depth is non-decreasing with area). Walls: two chamfer min-propagation
+  //sweeps expand each bed cell into a talus-angle cone, so deep trunks get wide
+  //V-valleys and shallow tributaries stay narrow — without planing any terrain the
+  //cones don't reach (non-channel bed starts at +∞; g only ever moves DOWN via min).
+  function _carveValleys(g, w, h, P, spacingWorld, vScale){
+    var n = w * h;
+    var cellArea = spacingWorld * spacingWorld;
+    var A0 = P.valleyThresholdM2;
+    var F = _priorityFlood(g, w, h);
+    var fa = _flowAccumulate(F, w, h);
+    var A = fa.A;
+    var Amax = 0, i;
+    for(i = 0; i < n; i++){ if(A[i] > Amax) Amax = A[i]; }
+    var trunkArea = Amax * cellArea;
+    if(trunkArea <= 2 * A0){                 //world smaller than a single catchment — nothing to carve
+      for(i = 0; i < n; i++) A[i] /= (Amax || 1);
+      return A;
+    }
+    var dMax = P.valleyDepthMeters / (vScale > 1e-6 ? vScale : 1);
+    var exp = P.valleyExponent;
+    var bed = new Float32Array(n);
+    for(i = 0; i < n; i++){
+      var area = A[i] * cellArea;
+      if(area > A0){
+        var t = (area - A0) / A0;            //smoothstep 0→1 over [A0, 2·A0]: feathered heads
+        if(t > 1) t = 1;
+        t = t * t * (3 - 2 * t);
+        bed[i] = F[i] - dMax * Math.pow(area / trunkArea, exp) * t;
+      } else {
+        bed[i] = Infinity;
+      }
+    }
+    //Chamfer wall expansion: forward + backward raster sweeps propagate min(bed + wall
+    //slope · distance); two sweeps resolve monotone cones to within the usual chamfer
+    //anisotropy (~5%), plenty for terrain walls the thermal pass will still relax.
+    var ko = Math.tan(P.talusAngle * DEG2RAD) * spacingWorld / (vScale > 1e-6 ? vScale : 1);
+    var kd = ko * 1.41421356;
+    var x, y, b;
+    for(y = 0; y < h; y++){
+      var row = y * w, up = row - w;
+      for(x = 0; x < w; x++){
+        i = row + x; b = bed[i];
+        if(x > 0             && bed[i - 1]      + ko < b) b = bed[i - 1] + ko;
+        if(y > 0){
+          if(bed[up + x]                        + ko < b) b = bed[up + x] + ko;
+          if(x > 0     && bed[up + x - 1]       + kd < b) b = bed[up + x - 1] + kd;
+          if(x < w - 1 && bed[up + x + 1]       + kd < b) b = bed[up + x + 1] + kd;
+        }
+        bed[i] = b;
+      }
+    }
+    for(y = h - 1; y >= 0; y--){
+      var row2 = y * w, dn = row2 + w;
+      for(x = w - 1; x >= 0; x--){
+        i = row2 + x; b = bed[i];
+        if(x < w - 1         && bed[i + 1]      + ko < b) b = bed[i + 1] + ko;
+        if(y < h - 1){
+          if(bed[dn + x]                        + ko < b) b = bed[dn + x] + ko;
+          if(x < w - 1 && bed[dn + x + 1]       + kd < b) b = bed[dn + x + 1] + kd;
+          if(x > 0     && bed[dn + x - 1]       + kd < b) b = bed[dn + x - 1] + kd;
+        }
+        bed[i] = b;
+      }
+    }
+    for(i = 0; i < n; i++){ if(bed[i] < g[i]) g[i] = bed[i]; }
+    for(i = 0; i < n; i++) A[i] /= Amax;     //byproduct: normalized drainage (river skeleton)
+    return A;
+  }
 
   T.ErosionBake = {
     DEFAULTS: DEFAULTS,
@@ -276,7 +548,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //  opts.params      overrides for DEFAULTS (optional).
     //  opts.applyMask   Float32Array|Array of 0..1 weights, length w*h (optional; null = whole map).
     //  opts.onProgress  fn(fraction0to1, phaseLabel) (optional).
-    //Returns { grid, maps:{ flow, sediment, deposition, talus }, w, h }. `grid` is a
+    //Returns { grid, maps:{ flow, sediment, deposition, talus, drainage }, w, h }.
+    //`drainage` is null unless the valley pass ran (valleyDepthMeters > 0). `grid` is a
     //fresh array; the caller's input grid is never mutated.
     run: function(opts){
       opts = opts || {};
@@ -302,16 +575,35 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       P.maxDropletLifetime = Math.max(8, Math.round(P.maxDropletLifetime * kScale));
       P.evaporateSpeed = Math.min(0.5, P.evaporateSpeed / kScale);
 
-      //Strength: scale carry/cut up and redeposit down so eroded material actually leaves the
-      //slope instead of settling a few cells on. capacity grows linearly (carry a lot more),
-      //erode-speed sub-linearly (don't over-spike), deposit-speed shrinks (carry away). At
-      //strength 1 these are no-ops.
+      //Slope→budget conversion (see UNITS header): dHref = dH·kDepth is the one-cell
+      //drop this world slope would have at reference spacing, so capacity/cut/gravity
+      //budgets are resolution-invariant IN WORLD METERS. Wider clamp than kScale — this
+      //one sets carving depth, and a 2 m-cell bake of a 4096 m world needs the full ×2.
+      P._kDepth = refSpacing / (spacingWorld > 1e-6 ? spacingWorld : refSpacing);
+      if(P._kDepth < 0.25) P._kDepth = 0.25; else if(P._kDepth > 8) P._kDepth = 8;
+
+      //Per-event erode/deposit ceiling: meters → normalized (0.05 guards tiny-vScale
+      //worlds where metres are a huge normalized fraction).
+      P._maxStepCut = Math.min(0.05, P.maxStepCutMeters / (vScale > 1e-6 ? vScale : 1));
+
+      //Strength: scale carry up, redeposit down, and bank relaxation down, so eroded material
+      //actually leaves the slope instead of settling a few cells on. capacity grows linearly
+      //(carry a lot more), deposit-speed shrinks (carry away), thermal-rate shrinks (carve
+      //hard → refill banks gently). erodeSpeed stays put — its old min(0.98, ·√st) scaling
+      //saturated at st≈1.5 and made the slider do nothing. Depth itself comes from incision
+      //(derived below unless the caller sets it), which never clamp-saturates, so strength
+      //1→8 stays monotone and visibly different. At strength 1 these are no-ops.
       var st = P.strength > 0 ? P.strength : 1;
       if(st !== 1){
         P.sedimentCapacityFactor *= st;
-        P.erodeSpeed = Math.min(0.98, P.erodeSpeed * Math.sqrt(st));
         P.depositSpeed = P.depositSpeed / Math.sqrt(st);
+        P.thermalRate = P.thermalRate / Math.sqrt(st);
       }
+      var incision = (P.incision != null) ? P.incision : (st - 1) * 0.5;
+      if(incision < 0) incision = 0; else if(incision > 4) incision = 4;
+      P._incision = incision;
+      //Per-visit incision overshoot, meters → normalized (see incisionOvershootMeters).
+      P._incisionOver = P.incisionOvershootMeters / (vScale > 1e-6 ? vScale : 1);
 
       var onProgress = typeof opts.onProgress === 'function' ? opts.onProgress : null;
       var rng = _prng(P.seed >>> 0);
@@ -329,19 +621,43 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var vexag = vScale / spacingWorld;
       var Tortho = Math.tan(P.talusAngle * DEG2RAD) / vexag;
 
+      //Slope-relative capacity floor: at most a few % of a talus-steep drop, so capacity is
+      //slope-dominated on any world scale. Expressed in REFERENCE space (tan·refSpacing/
+      //vScale) since it competes with dHref, not dH — so the floor is scale-invariant in
+      //the same units as the budgets it floors. The configured minSedimentCapacity stays
+      //an upper bound so explicit low overrides hold.
+      var TorthoRef = Math.tan(P.talusAngle * DEG2RAD) * refSpacing / (vScale > 1e-6 ? vScale : 1);
+      P._capFloor = Math.min(P.minSedimentCapacity, 0.05 * TorthoRef);
+
       var brush = _buildBrush(P.erosionRadius);
+      //Smaller spread for over-capacity deposits (half the erode radius): wide enough to
+      //kill per-step splat speckle, narrow enough that fans still read as landforms.
+      var depBrush = _buildBrush(Math.max(1, P.erosionRadius >> 1));
+
+      //Valley carve FIRST (stream power, see DEFAULTS): rivers dig the macro dendritic
+      //network, then the droplet storms below detail it (their flow concentrates into
+      //the fresh valleys, reinforcing the same drainage).
+      var drainage = null;
+      if(P.valleyDepthMeters > 0){
+        if(onProgress) onProgress(0.02, 'valleys');
+        drainage = _carveValleys(g, w, h, P, spacingWorld, vScale);
+        if(onProgress) onProgress(0.08, 'valleys');
+      }
 
       //Interleave: split the droplet budget into `thermalIterations` batches, each
-      //followed by one thermal relaxation pass so banks never over-steepen.
+      //followed by one flow-masked thermal relaxation pass so banks never over-steepen
+      //but the channels the droplets just carved don't get refilled.
+      var pBase = drainage ? 0.08 : 0, pSpan = 1 - pBase;
       var batches = Math.max(1, P.thermalIterations);
       var perBatch = Math.ceil(P.droplets / batches);
       for(var b = 0; b < batches; b++){
-        _dropletBatch(g, w, h, perBatch, P, brush, rng, flow, sediment);
-        _thermalPass(g, w, h, Tortho, P.thermalRate, talus);
-        if(onProgress) onProgress((b + 1) / (batches + 1), 'eroding');
+        _dropletBatch(g, w, h, perBatch, P, brush, depBrush, rng, flow, sediment);
+        _thermalPass(g, w, h, Tortho, P.thermalRate, talus, flow, _flowRef(flow));
+        if(onProgress) onProgress(pBase + pSpan * (b + 1) / (batches + 1), 'eroding');
       }
-      //Final light settle so freshly deposited fans relax to the rest angle.
-      _thermalPass(g, w, h, Tortho, P.thermalRate * 0.5, talus);
+      //Final light settle so freshly deposited fans relax to the rest angle (unmasked:
+      //half rate, and fans sit off-channel anyway).
+      _thermalPass(g, w, h, Tortho, P.thermalRate * 0.5, talus, null, 0);
 
       //Clamp the eroded surface back into range.
       for(var i = 0; i < w * h; i++){ var v = g[i]; g[i] = v < 0 ? 0 : (v > 1 ? 1 : v); }
@@ -361,7 +677,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       }
 
       if(onProgress) onProgress(1, 'done');
-      return { grid: g, maps: { flow: flow, sediment: sediment, deposition: deposition, talus: talus }, w: w, h: h };
+      //`drainage` (normalized accumulation, valley pass only) is the river skeleton —
+      //the natural seed for the future water-bodies system and river auto-paint.
+      return { grid: g, maps: { flow: flow, sediment: sediment, deposition: deposition, talus: talus, drainage: drainage }, w: w, h: h };
     }
   };
 })();

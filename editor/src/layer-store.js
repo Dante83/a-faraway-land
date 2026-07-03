@@ -259,11 +259,31 @@ window.ALandEditor = window.ALandEditor || {};
       if(this._redo[layerId]) this._redo[layerId].length = 0;
       this._bump();
     },
+    //Remove every op sharing `group` from all OTHER layers' logs (into their redo stacks
+    //when `toRedo`), recomposing each. Group members are cross-layer halves of one user
+    //action (a geometry cut/paste files the coverage ops it carried on their texture
+    //layers, tagged with the primary op's action) — undo/redo/delete treat them as a unit.
+    _popGroup: function(group, exceptLayerId, toRedo){
+      if(group == null || !this._stack) return;
+      var layers = this._stack.layers;
+      for(var i = 0; i < layers.length; i++){
+        var l = layers[i];
+        if(l.id === exceptLayerId || !l.opLog) continue;
+        for(var j = l.opLog.ops.length - 1; j >= 0; j--){
+          var op = l.opLog.ops[j];
+          if(!op || op.group !== group) continue;
+          l.opLog.deleteByAction(op.action);
+          if(toRedo) (this._redo[l.id] = this._redo[l.id] || []).push(op);
+          this._recompose(l, op);
+        }
+      }
+    },
     //Layer-scoped Ctrl+Z: move the active layer's last op to its redo stack + recompute.
     undoActive: function(){
       var l = this.getActiveLayer(); if(!l || !l.opLog) return false;
       var op = l.opLog.pop(); if(!op) return false;
       (this._redo[l.id] = this._redo[l.id] || []).push(op);
+      if(op.group != null) this._popGroup(op.group, l.id, true);
       this._recompose(l, op); this._bump();   //op → bridge scopes the recompute to its footprint
       return true;
     },
@@ -272,11 +292,28 @@ window.ALandEditor = window.ALandEditor || {};
       var st = this._redo[l.id]; if(!st || !st.length) return false;
       var op = st.pop();
       l.opLog.append(op);
+      //Re-append the group's members from their own layers' redo stacks (re-appending at
+      //the tail — ordering drift vs interleaved later ops is accepted).
+      if(op.group != null){
+        var layers = this._stack.layers;
+        for(var i = 0; i < layers.length; i++){
+          var ol = layers[i];
+          if(ol.id === l.id || !ol.opLog) continue;
+          var rs = this._redo[ol.id]; if(!rs || !rs.length) continue;
+          for(var j = rs.length - 1; j >= 0; j--){
+            if(!rs[j] || rs[j].group !== op.group) continue;
+            var g = rs.splice(j, 1)[0];
+            ol.opLog.append(g);
+            this._recompose(ol, g);
+          }
+        }
+      }
       this._recompose(l, op); this._bump();
       return true;
     },
 
     //Delete an op anywhere in the timeline, then recompute (replays the surviving ops).
+    //Deleting any member of a cross-layer group deletes the whole group.
     deleteOp: function(action){
       if(!this._stack) return;
       var layers = this._stack.layers, target = null;
@@ -287,6 +324,7 @@ window.ALandEditor = window.ALandEditor || {};
       var _idx = target.opLog.indexOfAction(action);
       var op = _idx >= 0 ? target.opLog.ops[_idx] : null;
       target.opLog.deleteByAction(action);
+      if(op && op.group != null) this._popGroup(op.group, target.id, false);
       this._recompose(target, op);   //op → bridge scopes the recompute to its footprint
       this._bump();
     },

@@ -69,7 +69,93 @@ window.ALandEditor = window.ALandEditor || {};
     if(!B.layers || !B.layers.serialize) return Promise.resolve(0);
     return postTile(LAYERS_PATH, jsonToBase64(B.layers.serialize()))
       .then(function(){ return B.saveObjects ? B.saveObjects() : 0; })
+      .then(function(){ return window.ALandEditor.saveGridAssets ? window.ALandEditor.saveGridAssets() : 0; })
       .then(function(){ return 1; });
+  };
+
+  //--- grid-asset persistence -------------------------------------------------
+  //Ops that reference a frozen Float32 grid (erosion/smooth bakes via payload.bakeId,
+  //selection-transform deltas via payload.deltaId, clipboard coverage sources via
+  //payload.srcId) are only replayable while the asset bytes exist. Save writes each
+  //REFERENCED asset to assets/<id>.bin (raw little-endian Float32) plus one assets.json
+  //manifest carrying the grid metadata; load pulls them back before the op replay.
+  //Unreferenced assets are simply not listed (natural GC on disk); already-written
+  //bytes are skipped per session.
+  var ASSETS_DIR = 'examples/test-world/assets';
+  var ASSETS_MANIFEST = 'examples/test-world/assets.json';
+
+  //Every asset id referenced by any op in the layer stack.
+  function _referencedAssetIds(B){
+    var ids = {}, stack = B.layers && B.layers._stack;
+    if(!stack || !stack.layers) return ids;
+    for(var i = 0; i < stack.layers.length; i++){
+      var log = stack.layers[i].opLog;
+      if(!log || !log.ops) continue;
+      for(var j = 0; j < log.ops.length; j++){
+        var p = log.ops[j].payload || {};
+        if(p.bakeId) ids[p.bakeId] = 1;
+        if(p.deltaId) ids[p.deltaId] = 1;
+        if(p.srcId) ids[p.srcId] = 1;
+      }
+    }
+    return ids;
+  }
+
+  window.ALandEditor.saveGridAssets = function(){
+    var B = window.ALandEditor;
+    var store = B._bakeAssets || {};
+    var refs = _referencedAssetIds(B), manifest = [], chain = Promise.resolve(), n = 0;
+    for(var id in refs){
+      if(!refs.hasOwnProperty(id)) continue;
+      var a = store[id];
+      if(!a || !a.delta) continue;   //unresolvable (e.g. pre-persistence project) → op stays a no-op
+      manifest.push({ id: id, file: id + '.bin', w: a.w, h: a.h,
+                      worldX: a.worldX, worldZ: a.worldZ,
+                      originX: a.originX, originZ: a.originZ, spanX: a.spanX, spanZ: a.spanZ });
+      if(a._persisted) continue;     //bytes already on disk this session (or loaded from disk)
+      (function(asset, assetId){
+        chain = chain.then(function(){
+          return blobToBase64(new Blob([asset.delta.buffer]))
+            .then(function(b64){ return postTile(ASSETS_DIR + '/' + assetId + '.bin', b64); })
+            .then(function(){ asset._persisted = true; n++; });
+        });
+      })(a, id);
+    }
+    return chain
+      .then(function(){ return postTile(ASSETS_MANIFEST, jsonToBase64({ version: '1', assets: manifest })); })
+      .then(function(){ return n; });
+  };
+
+  //Reload persisted grid assets into B._bakeAssets so op replay can resolve them.
+  //Best-effort: missing manifest/file → those ops replay as no-ops (same as before
+  //persistence existed). Returns Promise<count>.
+  window.ALandEditor.loadGridAssets = function(){
+    var B = window.ALandEditor;
+    B._bakeAssets = B._bakeAssets || {};
+    return fetch('/' + ASSETS_MANIFEST)
+      .then(function(r){ return r.ok ? r.json() : null; })
+      .then(function(doc){
+        if(!doc || !doc.assets || !doc.assets.length) return 0;
+        var chain = Promise.resolve(), n = 0;
+        doc.assets.forEach(function(entry){
+          if(B._bakeAssets[entry.id]) return;   //already in memory this session
+          chain = chain.then(function(){
+            return fetch('/' + ASSETS_DIR + '/' + entry.file)
+              .then(function(r){ return r.ok ? r.arrayBuffer() : null; })
+              .then(function(buf){
+                if(!buf) return;
+                var a = { delta: new Float32Array(buf), w: entry.w, h: entry.h,
+                          worldX: entry.worldX, worldZ: entry.worldZ, _persisted: true };
+                if(entry.originX != null) a.originX = entry.originX;
+                if(entry.originZ != null) a.originZ = entry.originZ;
+                if(entry.spanX != null) a.spanX = entry.spanX;
+                if(entry.spanZ != null) a.spanZ = entry.spanZ;
+                B._bakeAssets[entry.id] = a; n++;
+              })['catch'](function(){ /* skip a bad asset */ });
+          });
+        });
+        return chain.then(function(){ return n; });
+      })['catch'](function(){ return 0; });
   };
 
   //--- object asset persistence ----------------------------------------------

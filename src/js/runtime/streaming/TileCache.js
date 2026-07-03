@@ -49,6 +49,9 @@ ALand.runtime.streaming.TileCache.prototype._evictIfNeeded = function(){
     if(entry.tile && entry.tile._splatRT && entry.tile._splatRT.dispose){
       entry.tile._splatRT.dispose();
     }
+    //Let the owner drop per-tile side state (e.g. the editor's pristine-base
+    //snapshots) alongside the tile itself.
+    if(this.onEvict) this.onEvict(oldestKey, entry.tile);
     this.map.delete(oldestKey);
   }
 };

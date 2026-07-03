@@ -264,6 +264,29 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   //onto the Paint tools) fall back to COVER deposit, preserving existing coverage.
   //`store` (default fresh) and `startOp` (default 0) let _layerCoverage continue a
   //restored store for the incremental tail-append. Returns store.tiles: id → {data,…}.
+  //Wrap a stored coverage grid asset as the frozen `source` applySelectionTransform
+  //expects: bilinear sample over the region (cell centres at (i+0.5)/n of the span,
+  //matching the editor's _captureCoverageSources), base/outsideMean = 0 (empty coverage).
+  function _gridSource(asset){
+    var g = asset.delta, w = asset.w, h = asset.h;
+    var ox = asset.originX || 0, oz = asset.originZ || 0;
+    var sx = asset.spanX || 1, sz = asset.spanZ || 1;
+    return {
+      outsideMean: 0,
+      base: function(){ return 0; },
+      sample: function(wx, wz){
+        var fx = (wx - ox) / sx * w - 0.5, fz = (wz - oz) / sz * h - 0.5;
+        if(fx < 0) fx = 0; else if(fx > w - 1) fx = w - 1;
+        if(fz < 0) fz = 0; else if(fz > h - 1) fz = h - 1;
+        var x0 = Math.floor(fx), z0 = Math.floor(fz);
+        var x1 = x0 < w - 1 ? x0 + 1 : x0, z1 = z0 < h - 1 ? z0 + 1 : z0;
+        var tx = fx - x0, tz = fz - z0;
+        var a = g[z0 * w + x0], b = g[z0 * w + x1], c = g[z1 * w + x0], d = g[z1 * w + x1];
+        return a * (1 - tx) * (1 - tz) + b * tx * (1 - tz) + c * (1 - tx) * tz + d * tx * tz;
+      }
+    };
+  }
+
   function _replayCoverage(director, layer, ctx, store, startOp){
     store = store || { tiles: {} };
     var ops = layer.ops || [];
@@ -272,13 +295,18 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       if(!op) continue;
       //Selection transform on coverage: resample this layer's coverage by the affine and
       //re-deposit at the new location (survives recompute, same as the height path).
+      //Clipboard paste ops carry a frozen copy-time coverage snapshot (payload.srcId →
+      //grid asset): replaying against it means pasting AFTER the cut doesn't sample the
+      //already-cleared region, and repeat pastes stay identical.
       if(op.kind === 'transform'){
         var tp = op.payload || {};
         if(tp.field && tp.field !== 'coverage') continue;
+        var srcAsset = (tp.srcId && ctx && ctx.resolveBake) ? ctx.resolveBake(tp.srcId) : null;
         director.getBrushEngine().applySelectionTransform({
           field: new ALand.runtime.tools.CoverageField(director, store),
           selection: tp.selection, pivotX: tp.pivotX, pivotZ: tp.pivotZ,
-          dx: tp.dx, dz: tp.dz, angle: tp.angle, scale: tp.scale, mode: tp.mode, cutOnly: tp.cutOnly
+          dx: tp.dx, dz: tp.dz, angle: tp.angle, scale: tp.scale, mode: tp.mode, cutOnly: tp.cutOnly,
+          source: srcAsset ? _gridSource(srcAsset) : null
         });
         continue;
       }

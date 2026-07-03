@@ -117,6 +117,11 @@ ALand.runtime.director.TerrainDirector = function(opts){
   var self = this;
   //Re-apply overlapping journal edits to every tile the streamer decodes.
   this.heightStreamer.onTileLoaded = function(tile){ self._applyHeightJournalToTile(tile); };
+  //Drop the editor's pristine-base snapshot with its tile: a re-stream decodes
+  //pristine disk data again and _applyHeightJournalToTile re-captures it before
+  //any mutation, so keeping the old snapshot would only leak memory. The height
+  //journal itself must SURVIVE eviction — that's its whole purpose.
+  this.heightCache.onEvict = function(id){ if(self._compBase) delete self._compBase[id]; };
   if(this.mapUrl){
     fetch(this.mapUrl)
       .then(function(r){
@@ -757,6 +762,12 @@ ALand.runtime.director.TerrainDirector.prototype._applyHeightJournalToTile = fun
   });
 
   if(picks.size === 0) return;
+  //Editor compositor invariant: every path that mutates tile data fires _onTilePreEdit
+  //BEFORE its first write — live brush, selection transform, bake replay, and this
+  //journal stream-in — so a tile with no _compBase snapshot is genuinely pristine and
+  //the compositor's base fallback can never read session edits as "base" (which would
+  //double-apply the layer on the next fold).
+  if(this._onTilePreEdit) this._onTilePreEdit(tileMath.tileId(tile.lod, tile.x, tile.y), tile.lod, tile);
   picks.forEach(function(pick, i){
     //Add the chosen edit on top of the tile's real (streamed) base height, then clamp.
     var nv = tile.data[i] + pick.delta;

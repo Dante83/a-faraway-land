@@ -1352,30 +1352,35 @@ function ErosionModal({ onClose }) {
   const B = window.ALandEditor;
   const ready = !!(B && B._heightReady && B._heightReady());
   const native = (B && B.nativeBakeResolution) ? B.nativeBakeResolution() : 4096;
-  const [res, setRes] = useState(1024);
+  const [res, setRes] = useState(Math.min(2048, native)); // channels narrower than a sim cell can't survive write-back
   const [rain, setRain] = useState(50);     // % → droplet density
   const [strength, setStrength] = useState(3); // carry/cut aggressiveness (1 = gentle defaults)
+  const [depth, setDepth] = useState(1);    // channel incision (params.incision); 1 ≈ what strength 3 derives
+  const [valley, setValley] = useState(12); // stream-power valley carve, meters (0 = droplets only)
   const [talus, setTalus] = useState(35);   // angle of repose, degrees
   const [thermal, setThermal] = useState(8);// thermal relaxation passes
   const [seed, setSeed] = useState(1337);
   const [busy, setBusy] = useState(false);
   const [prog, setProg] = useState(0);      // 0..1 real progress from the worker
   const [phase, setPhase] = useState("");
+  const runningRef = useRef(false);         // double-click can race the busy state before re-render
 
   const run = () => {
-    if (!ready || !B.generateErosionBake || busy) return;
+    if (!ready || !B.generateErosionBake || busy || runningRef.current) return;
+    runningRef.current = true;
     setBusy(true); setProg(0); setPhase("starting");
     const droplets = Math.max(2000, Math.round(res * res * (rain / 100) * 0.5));
     // Worker-backed: streams real progress, never freezes the UI.
     B.generateErosionBake(
-      { resolution: res, droplets, strength, talusAngle: talus, thermalIterations: thermal, seed },
+      { resolution: res, droplets, strength, incision: depth, valleyDepthMeters: valley, talusAngle: talus, thermalIterations: thermal, seed },
       null,
       (frac, ph) => { setProg(frac || 0); if (ph) setPhase(ph); }
     ).then((id) => {
+      runningRef.current = false;
       setBusy(false);
       if (id) onClose();
       else console.warn("[a-land editor] erosion bake produced nothing");
-    }).catch((err) => { setBusy(false); console.error("[a-land editor] erosion bake error:", err); });
+    }).catch((err) => { runningRef.current = false; setBusy(false); console.error("[a-land editor] erosion bake error:", err); });
   };
 
   const pct = Math.round(prog * 100);
@@ -1384,49 +1389,58 @@ function ErosionModal({ onClose }) {
 
   return (
     <div className="scrim" onClick={() => !busy && onClose()}>
-      <div className="modal" style={{ width: 360 }} onClick={(e) => e.stopPropagation()}>
+      <div className="modal" style={{ width: 360, maxHeight: "88vh", display: "flex", flexDirection: "column" }}
+           onClick={(e) => e.stopPropagation()}>
         <div className="mtitle">
           <span className="t">Generate · Erosion Bake</span>
           <button className="x" onClick={() => !busy && onClose()}><I.Close /></button>
         </div>
-        <div className="mbody" style={{ padding: "16px 20px", display: "flex", flexDirection: "column", gap: 12 }}>
-          <p style={{ margin: 0, fontSize: 12, color: "var(--text-faint)", lineHeight: 1.5 }}>
-            Carves channels and talus into the composited terrain, added as a new non-destructive
-            layer. Higher resolution authors at LOD-0 and downsamples to coarser levels, so detail
-            stays consistent as you zoom. Runs in the background — the editor stays responsive.
-          </p>
-          {!ready && (
-            <p style={{ margin: 0, fontSize: 12, color: "var(--warn, #c98a3a)" }}>
-              Terrain isn't streamed yet — pan/zoom to load tiles, then bake.
+        <div className="mbody" style={{ padding: "16px 20px", display: "flex", flexDirection: "column", gap: 12, minHeight: 0, overflow: "hidden" }}>
+          {/* Scrollable field area so the pinned Cancel/Bake row is always reachable, however
+              many sliders this grows to. Extra right padding keeps the scrollbar off the sliders. */}
+          <div style={{ display: "flex", flexDirection: "column", gap: 12, overflowY: "auto", minHeight: 0, paddingRight: 10 }}>
+            <p style={{ margin: 0, fontSize: 12, color: "var(--text-faint)", lineHeight: 1.5 }}>
+              Carves dendritic valleys (Valley carve routes real drainage — rivers deepen and widen
+              downstream), storm channels and talus into the composited terrain, added as a new
+              non-destructive layer. Higher resolution authors at LOD-0 and downsamples to coarser
+              levels, so detail stays consistent as you zoom. Runs in the background — the editor
+              stays responsive.
             </p>
-          )}
-          <div className="field">
-            <div className="lbl"><span>Resolution</span></div>
-            <select value={res} onChange={(e) => setRes(Number(e.target.value))} disabled={busy}
-                    style={{ background: "var(--bg2)", color: "var(--text)", border: "1px solid var(--border)",
-                             borderRadius: 4, padding: "5px 8px", fontSize: 13, width: "100%" }}>
-              <option value={512}>512² · fast</option>
-              <option value={1024}>1024² · balanced</option>
-              <option value={2048}>2048² · detailed</option>
-              {showNative && (
-                <option value={native}>{`Native (${native}²) · full LOD-0${native > 2048 ? " · slow" : ""}`}</option>
-              )}
-            </select>
-          </div>
-          <Slider label="Rain (intensity)" value={rain} min={10} max={100} unit="%" onChange={setRain} />
-          <Slider label="Strength (carve)" value={strength} min={1} max={8} unit="×" onChange={setStrength} />
-          <Slider label="Talus angle"      value={talus} min={20} max={45} unit="°" onChange={setTalus} />
-          <Slider label="Thermal passes"   value={thermal} min={1} max={16} onChange={setThermal} />
-          <Slider label="Seed"             value={seed} min={1} max={9999} onChange={setSeed} />
-          {busy && (
-            <div className="bb" style={{ padding: 0 }}>
-              <div className="row" style={{ display: "flex", justifyContent: "space-between", fontSize: 12, marginBottom: 4 }}>
-                <span>{phase === "done" ? "Finishing…" : "Eroding…"}</span><span className="v">{pct}%</span>
-              </div>
-              <div className="bar"><div className="fill" style={{ width: pct + "%" }} /></div>
+            {!ready && (
+              <p style={{ margin: 0, fontSize: 12, color: "var(--warn, #c98a3a)" }}>
+                Terrain isn't streamed yet — pan/zoom to load tiles, then bake.
+              </p>
+            )}
+            <div className="field">
+              <div className="lbl"><span>Resolution</span></div>
+              <select value={res} onChange={(e) => setRes(Number(e.target.value))} disabled={busy}
+                      style={{ background: "var(--bg2)", color: "var(--text)", border: "1px solid var(--border)",
+                               borderRadius: 4, padding: "5px 8px", fontSize: 13, width: "100%" }}>
+                <option value={512}>512² · fast</option>
+                <option value={1024}>1024² · balanced</option>
+                <option value={2048}>2048² · detailed</option>
+                {showNative && (
+                  <option value={native}>{`Native (${native}²) · full LOD-0${native > 2048 ? " · slow" : ""}`}</option>
+                )}
+              </select>
             </div>
-          )}
-          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 4 }}>
+            <Slider label="Rain (intensity)" value={rain} min={10} max={100} unit="%" onChange={setRain} />
+            <Slider label="Strength (carve)" value={strength} min={1} max={8} unit="×" onChange={setStrength} />
+            <Slider label="Channel depth"    value={depth} min={0} max={4} onChange={setDepth} />
+            <Slider label="Valley carve"     value={valley} min={0} max={40} unit="m" onChange={setValley} />
+            <Slider label="Talus angle"      value={talus} min={20} max={45} unit="°" onChange={setTalus} />
+            <Slider label="Thermal passes"   value={thermal} min={1} max={16} onChange={setThermal} />
+            <Slider label="Seed"             value={seed} min={1} max={9999} onChange={setSeed} />
+            {busy && (
+              <div className="bb" style={{ padding: 0 }}>
+                <div className="row" style={{ display: "flex", justifyContent: "space-between", fontSize: 12, marginBottom: 4 }}>
+                  <span>{phase === "sampling" ? "Sampling terrain…" : phase === "valleys" ? "Carving valleys…" : phase === "done" ? "Finishing…" : "Eroding…"}</span><span className="v">{pct}%</span>
+                </div>
+                <div className="bar"><div className="fill" style={{ width: pct + "%" }} /></div>
+              </div>
+            )}
+          </div>
+          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 4, flex: "0 0 auto" }}>
             <button className="btn" onClick={onClose} disabled={busy}>Cancel</button>
             <button className="btn primary" onClick={run} disabled={!ready || busy}>
               {busy ? "Baking…" : "Bake erosion"}

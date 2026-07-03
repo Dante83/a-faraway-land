@@ -48,6 +48,11 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       params:  spec.params || {},
       payload: spec.payload || {},
       ts:      spec.ts || Date.now(),
+      //Cross-layer action group: ops filed together as ONE user action (a geometry
+      //cut/paste also files coverage ops on the texture layers it carried along) share
+      //the primary op's action number here, so undo/redo/delete treat them as a unit
+      //(see layer-store). null = standalone op.
+      group:   (spec.group != null ? spec.group : null),
       //Ops loaded from disk are already folded into the baked height tiles, so the
       //compositor must NOT replay them on top (that would double-apply). Set on load.
       baked:   !!spec.baked
@@ -71,6 +76,14 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       return 'Smooth' + (ps ? ' · ' + ps + 'p' : '');
     }
     if(op.kind === 'clear') return 'Clear';
+    if(op.kind === 'transform'){
+      var tp = op.payload || {};
+      if(tp.cutOnly) return 'Cut';
+      if(tp.mode === 'duplicate') return 'Paste';
+      if(tp.angle) return 'Rotate';
+      if(tp.scale != null && tp.scale !== 1) return 'Scale';
+      return 'Move';
+    }
     return tool;
   };
 })();

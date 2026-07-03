@@ -26,6 +26,7 @@
     var f = s._firstContent && s._firstContent();
     return f ? f.id : null;
   }
+  B._targetLayer = _targetLayerId;   //bridge.js needs it to tag clipboard coverage sources
 
   //Override the stroke-filing hook: build the replayable Operation from the brush
   //meta + dab list bridge.js captured, tag it with the active layer, and record both
@@ -107,9 +108,10 @@
     return {
       field: function(){ return new ALand.runtime.tools.HeightField(B.director); },
       resolveTip: function(tipId){ return B._resolveTip ? B._resolveTip(tipId) : null; },
-      //Resolve an erosion-bake op's stored height-delta grid (LayerReplay applies it).
-      //In-memory only for now — a reloaded project has no asset, so the bake replays as a
-      //no-op until re-baked (the eroded result isn't persisted yet; see generateErosionBake).
+      //Resolve a grid-asset op's stored delta (LayerReplay applies it): erosion/smooth
+      //bakes AND selection-transform deltas. Referenced assets persist on save
+      //(save.saveGridAssets) and reload before the eager replay (loadGridAssets in
+      //onDirectorReady); an unresolvable id (old project) replays as a no-op.
       resolveBake: function(bakeId){ return (B._bakeAssets && bakeId) ? B._bakeAssets[bakeId] : null; }
     };
   }
@@ -140,6 +142,32 @@
     }
     plan.reverse();                          //display is top-to-bottom; fold bottom-to-top
     return plan;
+  }
+
+  //Every visible grid-asset op (bake/smooth deltas AND committed transform deltas) in
+  //fold (bottom-to-top) order, with its layer's effective opacity. Stream-in coherence
+  //for grid ops: these deltas never enter the height journal (a whole-world bake would
+  //be a delta at literally every texel; a captured transform must not double-apply), so
+  //a freshly decoded tile gets them re-applied directly from the asset instead
+  //(LayerReplay.applyBakeAssetToTile — the same box-average sampler as the replay, so all
+  //LODs agree). Unresolved assets (old save without assets/) are skipped, matching the
+  //replay's no-op.
+  function _visibleBakeEntries(){
+    var plan = _buildFoldPlan(), out = [];
+    for(var i = 0; i < plan.length; i++){
+      var ops = plan[i].ops;
+      for(var j = 0; j < ops.length; j++){
+        var op = ops[j].op, p = op && op.payload;
+        if(!op || !p) continue;
+        var gid = null;
+        if(op.kind === 'bake' || op.kind === 'smooth') gid = p.bakeId;
+        else if(op.kind === 'transform' && (!p.field || p.field === 'height')) gid = p.deltaId;
+        if(!gid) continue;
+        var asset = B._bakeAssets ? B._bakeAssets[gid] : null;
+        if(asset && asset.delta) out.push({ asset: asset, opacity: plan[i].opacity });
+      }
+    }
+    return out;
   }
 
   //True when the live (linear, incremental) terrain differs from the folded result, so a
@@ -202,17 +230,104 @@
     return n;
   };
 
+  //UNIFORM bake-input sampler — the seam-free replacement for bridge.sampleHeightGrid as
+  //the whole-field bake input (erosion, smooth). sampleHeightGrid point-samples
+  //director.getHeightAt, which nearest-samples whatever mixed-LOD tiles the camera
+  //happened to leave in the render LRU — a stair-stepped patchwork with hard seams that
+  //the erosion sim then "erodes" (the mottled-mess-with-LOD-lines bake). This one hands
+  //BakeInputAssembler a guaranteed-LOD-0 tile source: resident LOD-0 tiles are the live
+  //composite already (journal + bake grids applied on stream-in / live edit); anything
+  //else is fetched pristine from disk and run through the SAME stream-in coherence
+  //composition (journal + visible bake grids) against a stub director, so composing
+  //leaks zero state into the live session. Returns Promise<Float32Array n×n | null>.
+  B.sampleHeightGridUniform = function(n, onProgress){
+    var d = B.director;
+    if(!d || !B._heightReady || !B._heightReady()) return Promise.resolve(null);
+    var size = B.getWorldSize(); if(!size) return Promise.resolve(null);
+    var A = ALand.runtime.terrain && ALand.runtime.terrain.BakeInputAssembler;
+    if(!A){
+      console.warn('[a-land editor] BakeInputAssembler not loaded — falling back to LRU-sampled grid');
+      return Promise.resolve(B.sampleHeightGrid(n));
+    }
+    n = n | 0; if(n < 8) n = 128;
+    var tileMath = ALand.core.tileMath;
+    var src = d.heightSource, tileSize = src.tileSize;
+
+    var getTile = function(tx, ty){
+      var id = tileMath.tileId(0, tx, ty);
+      var cached = d.heightCache.get(id);
+      if(cached && cached.data) return cached;
+      return ALand.runtime.streaming.decodeHeightmapPng(d._urlForTile('height', 0, tx, ty))
+        .then(function(res){
+          //Transient decode: dispose the DataTexture the decoder makes (never rendered)
+          //and do NOT insert into the render cache (no eviction churn, no side effects).
+          if(res.texture && res.texture.dispose) res.texture.dispose();
+          var tile = { data: res.data, width: res.width, height: res.height, lod: 0, x: tx, y: ty };
+          var stub = { _heightJournal: d._heightJournal, heightSource: d.heightSource };
+          d._applyHeightJournalToTile.call(stub, tile);
+          var bakes = _visibleBakeEntries();
+          for(var i = 0; i < bakes.length; i++){
+            ALand.runtime.layers.LayerReplay.applyBakeAssetToTile(stub, tile, id, bakes[i].asset, bakes[i].opacity);
+          }
+          return tile;
+        }, function(){ return null; });   //missing/corrupt tile → assembler falls back
+    };
+
+    //Failed-fetch fallback: best-cached-LOD clamped bilinear (soft, but only ever used
+    //where the LOD-0 tile itself is unreadable). −1 = unknown, assembler diffuses.
+    var fallbackAt = function(wx, wz){
+      for(var lod = 0; lod <= src.maxLod; lod++){
+        var tp = tileMath.worldToTile(wx, wz, lod, tileSize);
+        var t = d.heightCache.get(tileMath.tileId(lod, tp.x, tp.y));
+        if(!t || !t.data) continue;
+        var b = tileMath.tileBounds(tp.x, tp.y, lod, tileSize);
+        var fx = (wx - b.minX) / (b.maxX - b.minX) * (t.width - 1);
+        var fy = (wz - b.minZ) / (b.maxZ - b.minZ) * (t.height - 1);
+        if(fx < 0) fx = 0; else if(fx > t.width - 1) fx = t.width - 1;
+        if(fy < 0) fy = 0; else if(fy > t.height - 1) fy = t.height - 1;
+        var x0 = fx | 0, y0 = fy | 0;
+        var x1 = x0 < t.width - 1 ? x0 + 1 : x0, y1 = y0 < t.height - 1 ? y0 + 1 : y0;
+        var u = fx - x0, v = fy - y0, g = t.data, w0 = t.width;
+        return g[y0 * w0 + x0] * (1 - u) * (1 - v) + g[y0 * w0 + x1] * u * (1 - v) +
+               g[y1 * w0 + x0] * (1 - u) * v       + g[y1 * w0 + x1] * u * v;
+      }
+      return -1;
+    };
+
+    return A.assemble({
+      n: n, worldX: size[0], worldZ: size[1], tileSize: tileSize,
+      getTile: getTile, fallbackAt: fallbackAt, concurrency: 4, onProgress: onProgress || null
+    });
+  };
+
   //Take the worker/sim output (applied height delta + analysis maps) and commit it: store the
   //delta asset, park the analysis maps, drop a new 'add' "Erosion bake" terrain layer carrying
   //a bake op, and schedule the fold. Returns the new layer id. Shared by the worker and the
   //synchronous fallback so both paths commit identically.
-  //Park a frozen height-delta grid in the asset store and hand back its id (the op carries
-  //the id; the asset holds the bytes). Shared by erosion bake AND smooth.
+  //Park a frozen grid asset (bake/smooth delta, transform delta, coverage source) in the
+  //store and hand back its id (the op carries the id; the asset holds the bytes).
+  //asset = { delta: Float32Array, w, h, worldX, worldZ, originX?, originZ?, spanX?, spanZ? }
+  //— origin/span default to the whole world in applyBakeAssetToTile (region-scoped grids
+  //are the selection-transform case).
+  B._storeGridAsset = function(asset, prefix){
+    var id = (prefix || 'grid') + '-' + (++_bakeSeq) + '-' + Date.now();
+    B._bakeAssets[id] = asset;
+    return id;
+  };
+
+  //Whole-world height-delta convenience used by erosion bake AND smooth.
   function _storeBakeAsset(delta, n, size){
-    var bakeId = 'bake-' + (++_bakeSeq) + '-' + Date.now();
-    B._bakeAssets[bakeId] = { delta: delta, w: n, h: n, worldX: size[0], worldZ: size[1] };
-    return bakeId;
+    return B._storeGridAsset({ delta: delta, w: n, h: n, worldX: size[0], worldZ: size[1] }, 'bake');
   }
+
+  //Store a committed selection-transform's frozen delta (BrushEngine cmd.deltaAsset,
+  //region-scoped) and hand back its id for the transform op's payload.deltaId.
+  B._storeTransformDelta = function(da){
+    if(!da || !da.delta) return null;
+    var size = B.getWorldSize();
+    if(size){ da.worldX = size[0]; da.worldZ = size[1]; }
+    return B._storeGridAsset(da, 'xform');
+  };
 
   //Schedule the folds a height-delta op triggers: terrain re-fold, object re-drop (ground
   //moved), and a texture re-fold IF any texture layer's mask reads height/slope. Shared.
@@ -228,6 +343,7 @@
     var bakeId = _storeBakeAsset(delta, n, size);
     d._analysisMaps = {
       flow: maps.flow, sediment: maps.sediment, deposition: maps.deposition, talus: maps.talus,
+      drainage: maps.drainage || null,   //valley-pass river skeleton (water system seed)
       w: n, h: n, worldX: size[0], worldZ: size[1], vScale: vScale, seed: (params.seed != null ? params.seed : null)
     };
     var layerId = B.layers.addContentLayerWithOp('Erosion bake', function(lid){
@@ -250,27 +366,47 @@
   //  onProgress — fn(fraction0to1, phase) for the UI's progress bar.
   //Returns a Promise<layerId|null> (null = terrain not ready / no height sampled).
   B.generateErosionBake = function(params, applyMask, onProgress){
+    //One bake at a time: a bake COMMITS A LAYER on completion, so re-entry (a double-click
+    //racing the modal's busy state) would commit two identical layers. Unlike insolation's
+    //terminate-and-restart (idempotent field), just hand back the in-flight promise.
+    if(B._erosionBakePromise){
+      console.warn('[a-land editor] erosion bake already running — ignoring re-entry');
+      return B._erosionBakePromise;
+    }
     var d = B.director;
     if(!d || !B._heightReady || !B._heightReady()) return Promise.resolve(null);
     var size = B.getWorldSize(); if(!size) return Promise.resolve(null);
     params = params || {};
     var n = (params.resolution | 0) || B.nativeBakeResolution();
-    var grid = B.sampleHeightGrid(n);
-    if(!grid){ console.warn('[a-land editor] erosion bake: no height sampled (terrain not streamed?)'); return Promise.resolve(null); }
     var vr = (d.mapJson && d.mapJson.bounds && d.mapJson.bounds.verticalRange) || [0, 1];
     var vScale = (vr[1] - vr[0]) || 1;
     var geom = { spacingWorld: size[0] / n, vScale: vScale };
 
+    //Sampling (uniform LOD-0 assembly, may fetch tiles) owns the first 15% of the
+    //progress bar; the sim's own 0..1 is remapped into the remaining 85%.
+    var simProgress = onProgress ? function(frac, phase){ onProgress(0.15 + 0.85 * frac, phase); } : null;
+    var p = B.sampleHeightGridUniform(n, onProgress ? function(frac){ onProgress(frac * 0.15, 'sampling'); } : null)
+      .then(function(grid){
+        if(!grid){ console.warn('[a-land editor] erosion bake: no height sampled (terrain not streamed?)'); return null; }
+        return _runSim(grid);
+      });
+    //Release the guard on every terminal path (done, error, worker failure, inline).
+    p = p.then(function(r){ B._erosionBakePromise = null; return r; },
+               function(e){ B._erosionBakePromise = null; throw e; });
+    B._erosionBakePromise = p;
+    return p;
+
     //Worker path — preferred. Transfer the sampled grid in (we don't reuse it; the worker
     //computes the applied delta against it), stream progress, commit on done.
-    if(typeof Worker !== 'undefined'){
+    function _runSim(grid){
+      if(typeof Worker === 'undefined') return _runInline(grid);
       return new Promise(function(resolve){
         var worker;
         try { worker = new Worker('/editor/src/erosion-worker.js'); }
-        catch(err){ console.warn('[a-land editor] erosion worker spawn failed, running inline:', err); resolve(_runInline()); return; }
+        catch(err){ console.warn('[a-land editor] erosion worker spawn failed, running inline:', err); resolve(_runInline(grid)); return; }
         worker.onmessage = function(ev){
           var m = ev.data || {};
-          if(m.type === 'progress'){ if(onProgress) onProgress(m.frac, m.phase); return; }
+          if(m.type === 'progress'){ if(simProgress) simProgress(m.frac, m.phase); return; }
           if(m.type === 'error'){ console.error('[a-land editor] erosion bake failed:', m.message); worker.terminate(); resolve(null); return; }
           if(m.type === 'done'){
             worker.terminate();
@@ -282,13 +418,12 @@
                            applyMask ? [grid.buffer, applyMask.buffer] : [grid.buffer]);
       });
     }
-    return Promise.resolve(_runInline());
 
     //Synchronous fallback (no Worker support): blocks the main thread for the bake.
-    function _runInline(){
+    function _runInline(grid){
       var Bake = ALand.runtime.terrain && ALand.runtime.terrain.ErosionBake;
       if(!Bake){ console.warn('[a-land editor] ErosionBake not loaded'); return null; }
-      var res = Bake.run({ grid: grid, w: n, h: n, geom: geom, params: params, applyMask: applyMask || null, onProgress: onProgress || null });
+      var res = Bake.run({ grid: grid, w: n, h: n, geom: geom, params: params, applyMask: applyMask || null, onProgress: simProgress });
       var delta = new Float32Array(n * n);
       for(var i = 0; i < n * n; i++) delta[i] = res.grid[i] - grid[i];
       return _commitBake(delta, res.maps, n, size, vScale, params);
@@ -371,8 +506,6 @@
     //Insolation/horizon fields are spatially smooth, so a reduced resolution is plenty and
     //keeps the horizon ray-march affordable (capped well under the native erosion res).
     var n = (params.resolution | 0) || Math.min(1024, B.nativeBakeResolution());
-    var grid = B.sampleHeightGrid(n);
-    if(!grid){ console.warn('[a-land editor] insolation: no height sampled (terrain not streamed?)'); return Promise.resolve(null); }
     var vr = (d.mapJson && d.mapJson.bounds && d.mapJson.bounds.verticalRange) || [0, 1];
     var vScale = (vr[1] - vr[0]) || 1;
     var geom = { spacingWorld: size[0] / n, vScale: vScale };
@@ -393,7 +526,17 @@
                                 resolution: n, azimuths: params.azimuths || null, maxDays: maxDays, seed: seed,
                                 centerISO: centerISO, spreadDays: spreadDays, metric: params.metric || 'minutes' };
 
-    return new Promise(function(resolve){
+    //Uniform LOD-0 input (see sampleHeightGridUniform): the old sampleHeightGrid read the
+    //mixed-LOD render LRU, so a bake while zoomed out ray-marched horizons over stair-step
+    //plateaus. Sampling owns the first 10% of progress; the worker's 0..1 fills the rest.
+    return B.sampleHeightGridUniform(n, onProgress ? function(frac){ onProgress(frac * 0.1, 'sampling'); } : null)
+      .then(function(grid){
+        if(!grid){ console.warn('[a-land editor] insolation: no height sampled (terrain not streamed?)'); return null; }
+        return _runBake(grid);
+      });
+
+    function _runBake(grid){
+      return new Promise(function(resolve){
       //Guard overlapping bakes: a still-running worker (rapid Rebake clicks, or the pre-export
       //auto-refresh racing a manual bake) would run CONCURRENTLY and thrash CPU/GPU — exactly the
       //"gets slower the more I bake" symptom. Kill any in-flight bake before starting this one.
@@ -404,7 +547,7 @@
       B._insolationWorker = worker;
       worker.onmessage = function(ev){
         var m = ev.data || {};
-        if(m.type === 'progress'){ if(onProgress) onProgress(m.frac, m.phase); return; }
+        if(m.type === 'progress'){ if(onProgress) onProgress(0.1 + 0.9 * m.frac, m.phase); return; }
         if(m.type === 'error'){ console.error('[a-land editor] insolation bake:', m.message); worker.terminate(); B._insolationWorker = null; resolve(null); return; }
         if(m.type === 'done' && m.cmd === 'bake'){
           worker.terminate(); B._insolationWorker = null;
@@ -440,7 +583,8 @@
                            params: { metric: params.metric || 'minutes' },
                            horizonParams: params.azimuths ? { azimuths: params.azimuths } : null },
                           [grid.buffer]);
-    });
+      });
+    }
   };
 
   //True when any visible texture layer gates on an insolation mask — i.e. the baked field
@@ -498,47 +642,50 @@
     var passes = Math.max(1, Math.min(32, Math.round(params.passes || 6)));
     var strength = params.strength != null ? Math.max(0, Math.min(1, params.strength)) : 0.6;
 
-    var grid = B.sampleHeightGrid(n);
-    if(!grid){ console.warn('[a-land editor] smooth: no height sampled (terrain not streamed?)'); return Promise.resolve(null); }
-    if(onProgress) onProgress(0.05, 'sample');
+    return B.sampleHeightGridUniform(n, onProgress ? function(frac){ onProgress(frac * 0.05, 'sample'); } : null)
+      .then(function(grid){
+        if(!grid){ console.warn('[a-land editor] smooth: no height sampled (terrain not streamed?)'); return null; }
+        if(onProgress) onProgress(0.05, 'sample');
+        //Keep an untouched reference for the delta — the ping-pong below overwrites the
+        //`grid` buffer in-place on even pass counts (one copy beats re-assembling the grid).
+        var original = grid.slice();
 
-    //`passes` 3×3 box blurs, edge-clamped, ping-ponging a→b→a… (same relaxation as the
-    //brush Smooth tool, applied over the whole field).
-    var a = grid, b = new Float32Array(n * n);
-    for(var p = 0; p < passes; p++){
-      for(var y = 0; y < n; y++){
-        var y0 = y > 0 ? y - 1 : 0, y1 = y < n - 1 ? y + 1 : n - 1, rb = y * n;
-        for(var x = 0; x < n; x++){
-          var x0 = x > 0 ? x - 1 : 0, x1 = x < n - 1 ? x + 1 : n - 1;
-          b[rb + x] = (
-            a[y0 * n + x0] + a[y0 * n + x] + a[y0 * n + x1] +
-            a[y  * n + x0] + a[y  * n + x] + a[y  * n + x1] +
-            a[y1 * n + x0] + a[y1 * n + x] + a[y1 * n + x1]
-          ) / 9;
+        //`passes` 3×3 box blurs, edge-clamped, ping-ponging a→b→a… (same relaxation as the
+        //brush Smooth tool, applied over the whole field).
+        var a = grid, b = new Float32Array(n * n);
+        for(var p = 0; p < passes; p++){
+          for(var y = 0; y < n; y++){
+            var y0 = y > 0 ? y - 1 : 0, y1 = y < n - 1 ? y + 1 : n - 1, rb = y * n;
+            for(var x = 0; x < n; x++){
+              var x0 = x > 0 ? x - 1 : 0, x1 = x < n - 1 ? x + 1 : n - 1;
+              b[rb + x] = (
+                a[y0 * n + x0] + a[y0 * n + x] + a[y0 * n + x1] +
+                a[y  * n + x0] + a[y  * n + x] + a[y  * n + x1] +
+                a[y1 * n + x0] + a[y1 * n + x] + a[y1 * n + x1]
+              ) / 9;
+            }
+          }
+          var t = a; a = b; b = t;
+          if(onProgress) onProgress(0.1 + 0.8 * (p + 1) / passes, 'relax');
         }
-      }
-      var t = a; a = b; b = t;
-      if(onProgress) onProgress(0.1 + 0.8 * (p + 1) / passes, 'relax');
-    }
 
-    //delta = (smoothed − original) × strength. The ping-pong overwrote the `grid` buffer
-    //in-place on even pass counts, so re-sample the original fresh (cheap vs. the blur) to
-    //compute the delta against an untouched reference.
-    var smoothed = a, original = B.sampleHeightGrid(n);
-    var delta = new Float32Array(n * n);
-    for(var i = 0; i < n * n; i++){ var dv = (smoothed[i] - original[i]) * strength; delta[i] = dv; }
-    if(onProgress) onProgress(0.95, 'commit');
+        //delta = (smoothed − original) × strength.
+        var smoothed = a;
+        var delta = new Float32Array(n * n);
+        for(var i = 0; i < n * n; i++){ var dv = (smoothed[i] - original[i]) * strength; delta[i] = dv; }
+        if(onProgress) onProgress(0.95, 'commit');
 
-    var bakeId = _storeBakeAsset(delta, n, size);
-    //appendLayerOp recomposes the terrain (full re-fold + object re-drop + texture refold),
-    //so we don't call _afterDeltaCommit here — just refresh the status UI.
-    B.layers.appendLayerOp(layerId, L.Operation({
-      layerId: layerId, kind: 'smooth', toolId: 'smooth', params: { passes: passes, strength: strength, resolution: n },
-      payload: { bakeId: bakeId, resolution: n, passes: passes, worldX: size[0], worldZ: size[1] }
-    }));
-    if(B.onChange) B.onChange();
-    if(onProgress) onProgress(1, 'done');
-    return Promise.resolve(layerId);
+        var bakeId = _storeBakeAsset(delta, n, size);
+        //appendLayerOp recomposes the terrain (full re-fold + object re-drop + texture refold),
+        //so we don't call _afterDeltaCommit here — just refresh the status UI.
+        B.layers.appendLayerOp(layerId, L.Operation({
+          layerId: layerId, kind: 'smooth', toolId: 'smooth', params: { passes: passes, strength: strength, resolution: n },
+          payload: { bakeId: bakeId, resolution: n, passes: passes, worldX: size[0], worldZ: size[1] }
+        }));
+        if(B.onChange) B.onChange();
+        if(onProgress) onProgress(1, 'done');
+        return layerId;
+      });
   };
 
   //--- compositor: recompute the SPLAT from the texture op logs ----------------
@@ -546,7 +693,12 @@
   //folded + normalized into the two splat tiles (see TextureCompositor). Texture layers
   //have no incremental fast path, so any texture change recomputes.
   function _texReplayCtx(){
-    return { resolveTip: function(tipId){ return B._resolveTip ? B._resolveTip(tipId) : null; } };
+    return {
+      resolveTip: function(tipId){ return B._resolveTip ? B._resolveTip(tipId) : null; },
+      //Frozen coverage snapshots for clipboard paste ops (payload.srcId) live in the same
+      //grid-asset store as the height deltas.
+      resolveBake: function(id){ return (B._bakeAssets && id) ? B._bakeAssets[id] : null; }
+    };
   }
 
   //Bottom-to-top fold plan of visible texture layers: material, tiling, base flag,
@@ -675,6 +827,12 @@
   function _opFootprintTiles(op){
     if(!op || op.toolId === 'bucket') return null;
     var p = op.payload || {}, dabs = p.dabs || [], r = p.radius || 0;
+    //A transform op has no dabs but carries its union-AABB region (delta commits record
+    //it; see bridge._deltaPayload) — scope to that instead of a full recompute. Legacy
+    //transform ops without a region fall through to the dab scan → null → full recompute.
+    if(op.kind === 'transform' && p.region){
+      return _texTilesForAABB(p.region.minX, p.region.maxX, p.region.minZ, p.region.maxZ);
+    }
     var minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity, any = false;
     for(var i = 0; i < dabs.length; i++){
       var x = dabs[i].worldX, z = dabs[i].worldZ;
@@ -1092,14 +1250,18 @@
   B.layers.onRecompose = function(layer, op){ _recomputeFor(layer || null, op || null); };
   B.layers.onDeleteOp  = function(){ _scheduleRecompute(); _scheduleTextureRecompute(); _scheduleObjectRecompute(); };
 
-  //File a selection TRANSFORM as one replayable Operation on the active layer (height or
-  //coverage). The live tiles were already deformed by the gizmo's preview (height) or will
-  //be folded on the scheduled recompute (coverage); recording the op is what makes it
-  //survive recompute, undo (op-log pop + replay), save, and reload.
-  B._fileTransform = function(payload){
-    var layerId = _targetLayerId();
-    if(layerId == null) return;
-    var op = L.Operation({ layerId: layerId, kind: 'transform', toolId: 'transform', payload: payload });
+  //File a selection TRANSFORM as one replayable Operation (height or coverage). The live
+  //tiles were already deformed by the gizmo's preview (height) or will be folded on the
+  //scheduled recompute (coverage); recording the op is what makes it survive recompute,
+  //undo (op-log pop + replay), save, and reload. Defaults to the active layer; `extra`
+  //(optional) = { layerId, group } for the coverage ops a geometry cut/paste files on
+  //the texture layers it carries along (group-tagged so undo treats them as one action).
+  //Returns the filed Operation (its .action seeds the group id) or null.
+  B._fileTransform = function(payload, extra){
+    var layerId = (extra && extra.layerId != null) ? extra.layerId : _targetLayerId();
+    if(layerId == null) return null;
+    var op = L.Operation({ layerId: layerId, kind: 'transform', toolId: 'transform', payload: payload,
+                           group: extra && extra.group != null ? extra.group : null });
     B.layers.recordStroke(layerId, op);
     var layer = B.layers._stack.find(layerId);
     var chunk = layer && B.layers._stack.chunkOf(layer);
@@ -1113,6 +1275,94 @@
       _scheduleRecompute(); _scheduleTextureRecompute();
     }
     if(B.onChange) B.onChange();
+    return op;
+  };
+
+  //--- geometry cut/paste carrying texture coverage ---------------------------
+  //A geometry-mode cut/paste moves the painted splat along with the heights. Copy
+  //captures, per visible texture layer intersecting the selection, a compact frozen
+  //grid of that layer's ISOLATED coverage (≤COV_SRC_MAX cells/axis) stored as a grid
+  //asset — the paste op replays against this snapshot (payload.srcId), so pasting
+  //after the cut doesn't sample the already-cleared region. `onlyLayerId` (optional)
+  //scopes the capture to one layer (paint-mode copy). Returns [{layerId, srcId}].
+  var COV_SRC_MAX = 256;
+  B._captureCoverageSources = function(bounds, onlyLayerId){
+    var d = B.director, TC = ALand.runtime.layers.TextureCompositor;
+    if(!d || !TC || !TC.cloneLayerCoverage) return [];
+    var tileMath = ALand.core.tileMath;
+    var tileSize = d.heightSource ? d.heightSource.tileSize : 256;
+    var maxLod = d.heightSource ? d.heightSource.maxLod : 0;
+    var plan = _buildTextureFoldPlan(), out = [];
+    var pad = 4;
+    var ox = bounds.minX - pad, oz = bounds.minZ - pad;
+    var w = (bounds.maxX - bounds.minX) + 2 * pad, h = (bounds.maxZ - bounds.minZ) + 2 * pad;
+    var step = Math.max(tileSize / (tileSize - 1), Math.max(w, h) / COV_SRC_MAX);
+    var nx = Math.max(2, Math.ceil(w / step) + 1), nz = Math.max(2, Math.ceil(h / step) + 1);
+    var hit = {}, hitIds = B._texLayersIntersecting(bounds);
+    for(var hi = 0; hi < hitIds.length; hi++) hit[hitIds[hi]] = 1;
+    for(var i = 0; i < plan.length; i++){
+      var entry = plan[i];
+      if(!entry.ops || !entry.ops.length || !hit[entry.layerId]) continue;   //nothing painted here
+      if(onlyLayerId != null && entry.layerId !== onlyLayerId) continue;
+      var store = TC.cloneLayerCoverage(d, entry, _texReplayCtx());
+      var tiles = store.tiles, grid = new Float32Array(nx * nz), any = false;
+      for(var gz = 0; gz < nz; gz++){
+        var wz = oz + gz * step;
+        for(var gx = 0; gx < nx; gx++){
+          var wx = ox + gx * step;
+          //Best-resolution coverage read (fine→coarse over the layer's coverage tiles).
+          var val = 0;
+          for(var lod = 0; lod <= maxLod; lod++){
+            var tp = tileMath.worldToTile(wx, wz, lod, tileSize);
+            var t = tiles[tileMath.tileId(lod, tp.x, tp.y)];
+            if(!t) continue;
+            var tb = tileMath.tileBounds(tp.x, tp.y, lod, tileSize);
+            var u = (wx - tb.minX) / (tb.maxX - tb.minX), v = (wz - tb.minZ) / (tb.maxZ - tb.minZ);
+            var pxi = Math.min(t.width - 1, Math.max(0, Math.round(u * (t.width - 1))));
+            var pyi = Math.min(t.height - 1, Math.max(0, Math.round(v * (t.height - 1))));
+            val = t.data[pyi * t.width + pxi];
+            break;
+          }
+          if(val > 0){ grid[gz * nx + gx] = val; any = true; }
+        }
+      }
+      if(!any) continue;                              //this layer has no coverage here
+      var srcId = B._storeGridAsset({ delta: grid, w: nx, h: nz,
+        originX: ox - step * 0.5, originZ: oz - step * 0.5, spanX: nx * step, spanZ: nz * step }, 'covsrc');
+      out.push({ layerId: entry.layerId, srcId: srcId });
+    }
+    return out;
+  };
+
+  //Visible texture layers whose painted coverage could intersect `bounds` — the set a
+  //geometry drag-transform files parametric coverage ops on (no snapshot needed there:
+  //a single move/rotate/scale replays correctly against the layer's own log). Bucket
+  //fills and prior transforms have unbounded footprints, so those layers always count.
+  B._texLayersIntersecting = function(bounds){
+    var plan = _buildTextureFoldPlan(), out = [];
+    for(var i = 0; i < plan.length; i++){
+      var ops = plan[i].ops || [];
+      var minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+      var any = false, unbounded = false;
+      for(var j = 0; j < ops.length && !unbounded; j++){
+        var op = ops[j].op, p = op && op.payload; if(!op) continue;
+        if(op.toolId === 'bucket' || op.kind === 'transform'){ unbounded = true; break; }
+        if(!p) continue;
+        var r = p.radius || 0, dabs = p.dabs || [];
+        for(var k = 0; k < dabs.length; k++){
+          var x = dabs[k].worldX, z = dabs[k].worldZ;
+          if(x == null || z == null) continue;
+          any = true;
+          if(x - r < minX) minX = x - r; if(x + r > maxX) maxX = x + r;
+          if(z - r < minZ) minZ = z - r; if(z + r > maxZ) maxZ = z + r;
+        }
+      }
+      if(unbounded ||
+         (any && !(maxX < bounds.minX || minX > bounds.maxX || maxZ < bounds.minZ || minZ > bounds.maxZ))){
+        out.push(plan[i].layerId);
+      }
+    }
+    return out;
   };
 
   //--- base capture + load-then-replay once the director is ready ------------
@@ -1139,6 +1389,13 @@
       var _prevHeightLoaded = d.heightStreamer.onTileLoaded;
       d.heightStreamer.onTileLoaded = function(tile, id){
         if(_prevHeightLoaded) _prevHeightLoaded(tile, id);
+        //Grid-op stream-in coherence: the director's journal apply (just ran, and captured
+        //this tile's pristine base if it mutated) restores stroke edits; bake/smooth deltas
+        //live outside the journal, so re-apply every visible one from its asset here.
+        var bakes = _visibleBakeEntries();
+        for(var bi = 0; bi < bakes.length; bi++){
+          ALand.runtime.layers.LayerReplay.applyBakeAssetToTile(d, tile, id, bakes[bi].asset, bakes[bi].opacity);
+        }
         if(_textureDependsOnHeight()) _scheduleTextureTiles([id]);
         _scheduleObjectRedrop();   //new ground under placed objects → re-drop onto it
       };
@@ -1147,7 +1404,11 @@
     //bail. Re-fold the moment they land (and immediately if they already are).
     d.onMaterialsReady = function(){ _scheduleTextureRecompute(); };
     if(d._materialsReady) _scheduleTextureRecompute();
-    fetch('/examples/test-world/layers.json')
+    //Grid assets FIRST: bake/transform ops resolve their frozen delta grids by id at
+    //replay time, so the bytes must be in B._bakeAssets before layers.load replays.
+    var assetsReady = B.loadGridAssets ? B.loadGridAssets() : Promise.resolve(0);
+    assetsReady
+      .then(function(){ return fetch('/examples/test-world/layers.json'); })
       .then(function(r){ return r.ok ? r.json() : null; })
       .then(function(doc){ if(doc) B.layers.load(doc); })
       ['catch'](function(){ /* no saved project yet — keep the default stack */ })

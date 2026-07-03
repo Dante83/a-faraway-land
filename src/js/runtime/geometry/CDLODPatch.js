@@ -5,14 +5,18 @@
 
 ALand.runtime = ALand.runtime || {};
 
-//Vertex grid resolution per patch. Small on purpose: classic CDLOD spends
-//its triangle budget by SHRINKING THE NODE near the camera (the quadtree
-//recurses below tile level), not by inflating one patch's grid. The old
-//value (256, matching the heightmap tile) made every patch cost ~131k tris
-//regardless of LOD — a horizon patch burned as much geometry as the ground
-//underfoot, while near-field vertex spacing could never drop below one
-//heightmap texel. 64² ≈ 8k tris per patch.
-ALand.runtime.PATCH_RESOLUTION = 64;
+//Vertex grid resolution per patch. Kept moderate on purpose: classic CDLOD
+//spends its triangle budget by SHRINKING THE NODE near the camera (the
+//quadtree recurses below tile level), not by inflating one patch's grid.
+//The original value (256, matching the heightmap tile) made every patch
+//cost ~131k tris regardless of LOD — a horizon patch burned as much
+//geometry as the ground underfoot. 128² ≈ 33k tris per patch (was 64² ≈ 8k;
+//raised for material-displacement detail — the grid, not the heightmap, is
+//what resolves height-map relief up close). Overridable before first patch
+//creation via the land-terrain component's patchResolution attribute.
+//Vertex count (res+1)² + 4(res+1): 17,157 at 128 — fine for Uint16 indices;
+//even 256 works (THREE's setIndex auto-promotes to Uint32 in WebGL2).
+ALand.runtime.PATCH_RESOLUTION = 128;
 
 ALand.runtime._patchGeometryCache = null;
 
@@ -134,6 +138,9 @@ ALand.runtime.CDLODPatch = function(materialFactory){
   this.lod = -1;
   this.tileX = 0;
   this.tileY = 0;
+  //Spawn-collapse morph floor state: wall-clock spawn time while a floor is
+  //decaying, -1 when inactive. See setTile / updateMorphFloor.
+  this._morphFloorT0 = -1;
 };
 
 //Per-node uniform update. Called when the director assigns this patch to a
@@ -165,6 +172,12 @@ ALand.runtime.CDLODPatch.prototype.setTile = function(opts){
   u.u_splatmap2.value = opts.splatmap2 || null;
   u.u_morphStart.value = (opts.morphStart !== undefined) ? opts.morphStart : 1e9;
   u.u_morphEnd.value   = (opts.morphEnd   !== undefined) ? opts.morphEnd   : 1e9 + 1.0;
+
+  //Spawn-collapse morph floor (late LOD splits — see director's reconcile
+  //block). Patches are POOLED, so the floor must be reset unconditionally:
+  //a reused patch would otherwise inherit a stale floor and render collapsed.
+  u.u_morphFloor.value = opts.spawnCollapsed ? 1.0 : 0.0;
+  this._morphFloorT0 = opts.spawnCollapsed ? opts.spawnTime : -1;
 
   //Parent-LOD heightmap binding for the morph zone. The director passes the
   //parent NODE's backing tile + rect (for sub-tile nodes that's the same
@@ -218,6 +231,17 @@ ALand.runtime.CDLODPatch.prototype.setMaterials = function(library, channelLayer
     u.u_layerTiling.value.set(til('r'), til('g'), til('b'), til('a'));
     u.u_layerTiling2.value.set(til('r2'), til('g2'), til('b2'), til('a2'));
   }
+  //Per-channel displacement amplitude (meters), from the material's
+  //displacementScale. Derived here from the layer index so the compositor
+  //doesn't need a third channel map. Unassigned channels keep the default.
+  if(library.dispScale){
+    function dsc(k){
+      var li = idx(k);
+      return (li >= 0 && li < library.dispScale.length) ? library.dispScale[li] : 0.15;
+    }
+    u.u_layerDispScale.value.set(dsc('r'), dsc('g'), dsc('b'), dsc('a'));
+    u.u_layerDispScale2.value.set(dsc('r2'), dsc('g2'), dsc('b2'), dsc('a2'));
+  }
 };
 
 //Editor (Phase E). Re-point just the splat uniforms at the given textures, keeping
@@ -235,6 +259,15 @@ ALand.runtime.CDLODPatch.prototype.refreshSplat = function(splat, splat2, parent
 
 ALand.runtime.CDLODPatch.prototype.setCameraPos = function(camPos){
   this.material.uniforms.u_cameraPos.value.copy(camPos);
+};
+
+//Decay the spawn-collapse morph floor (1 → 0 linearly over decayMs). Called
+//by the director every tick; no-op once the floor has fully decayed.
+ALand.runtime.CDLODPatch.prototype.updateMorphFloor = function(time, decayMs){
+  if(this._morphFloorT0 < 0) return;
+  var f = 1 - (time - this._morphFloorT0) / decayMs;
+  if(f <= 0){ f = 0; this._morphFloorT0 = -1; }
+  this.material.uniforms.u_morphFloor.value = f;
 };
 
 ALand.runtime.CDLODPatch.prototype.setVisible = function(visible){

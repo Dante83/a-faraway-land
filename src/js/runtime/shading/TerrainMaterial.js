@@ -43,6 +43,9 @@ ALand.runtime.TerrainMaterial = function(opts){
       //CDLOD morph (defaults: morph never triggers — very large distances).
       u_morphStart:         {value: 1e9},
       u_morphEnd:           {value: 1e9 + 1.0},
+      //Spawn-collapse floor for late LOD splits (see terrain.vert). Director
+      //sets 1 on children spawned inside their morph band, decays to 0.
+      u_morphFloor:         {value: 0.0},
       u_patchResolution:    {value: ALand.runtime.PATCH_RESOLUTION},
       u_cameraPos:          {value: new THREE.Vector3()},
 
@@ -67,6 +70,12 @@ ALand.runtime.TerrainMaterial = function(opts){
       u_normalArray:        {value: null},
       u_ormArray:           {value: null},
       u_heightArray:        {value: null},
+
+      //Per-channel vertex-displacement amplitude in world METERS (from each
+      //material's displacementScale). u_displacementScale is just the LOD
+      //gate/global multiplier; this carries the per-material relief depth.
+      u_layerDispScale:     {value: new THREE.Vector4(0.15, 0.15, 0.15, 0.15)},
+      u_layerDispScale2:    {value: new THREE.Vector4(0.15, 0.15, 0.15, 0.15)},
 
       //Splatmap channel → array layer index. -1 = unused channel. The *2 set
       //maps the second splatmap's R/G/B/A (logical channels 5..8).

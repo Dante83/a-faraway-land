@@ -25,6 +25,12 @@ uniform float u_skirtDepth;
 // the parent fallback, making the mix a no-op.
 uniform float u_morphStart;
 uniform float u_morphEnd;
+// Spawn-collapse floor for LATE LOD splits: a child patch created after the
+// camera already crossed its split distance starts at u_morphFloor = 1 —
+// rendered fully collapsed to the parent it replaces — and the director
+// decays the floor to 0 over ~1/3 s, easing the new detail in instead of
+// popping it. 0 (the default) is a no-op for on-time swaps.
+uniform float u_morphFloor;
 uniform float u_patchResolution;
 uniform vec3 u_cameraPos;
 
@@ -45,12 +51,26 @@ uniform float u_parentSize;
 // wildly inconsistent per-material ranges, e.g. grass only spanned 63..133,
 // so grass barely displaced while its full-detail height map went unused.)
 uniform sampler2D u_splatmap;
+uniform sampler2D u_splatmap2;
+uniform sampler2D u_parentSplatmap;
+uniform sampler2D u_parentSplatmap2;
 uniform sampler2DArray u_heightArray;
 uniform int u_layerR;
 uniform int u_layerG;
 uniform int u_layerB;
 uniform int u_layerA;
+uniform int u_layerR2;
+uniform int u_layerG2;
+uniform int u_layerB2;
+uniform int u_layerA2;
 uniform vec4 u_layerTiling;
+uniform vec4 u_layerTiling2;
+// Per-channel relief depth in world meters (each material's
+// displacementScale). u_displacementScale/u_parentDisplacementScale are the
+// director's LOD gate (0 or 1), morph-blended so displacement fades where
+// the parent node has none.
+uniform vec4 u_layerDispScale;
+uniform vec4 u_layerDispScale2;
 uniform float u_displacementScale;
 uniform float u_parentDisplacementScale;
 
@@ -108,6 +128,14 @@ float sampleHexHeight(vec2 uv, int layer, float mip) {
   w /= (w.x + w.y + w.z);
   return s1 * w.x + s2 * w.y + s3 * w.z;
 }
+// One splat channel's displacement contribution. textureLod-only, so the
+// guard branches are safe in the vertex stage (no derivative requirements).
+float dispChannel(int layer, float w, float tiling, vec2 worldXZ,
+                  float vertexSpacing, float heightTexSize) {
+  if (layer < 0 || w <= 0.001) return 0.0;
+  return sampleHexHeight(worldXZ * tiling, layer,
+           log2(max(vertexSpacing * tiling * heightTexSize, 1.0))) * w;
+}
 // shadowmap_pars_vertex declares vDirectionalShadowCoord[] etc. so the
 // fragment shader can sample shadow maps. shadowmap_vertex (in main) fills
 // them in from worldPosition × directionalShadowMatrix[i] per directional
@@ -127,6 +155,7 @@ void main() {
   float dy = max(u_cameraPos.y - (u_verticalOffset + u_verticalScale), 0.0);
   float distToCam = sqrt(dXZ * dXZ + dy * dy);
   float morphT = clamp((distToCam - u_morphStart) / max(0.001, u_morphEnd - u_morphStart), 0.0, 1.0);
+  morphT = max(morphT, u_morphFloor);
   float parentRes = u_patchResolution * 0.5;
   vec2 parentXZ = floor(localXZ * parentRes + 0.5) / parentRes;
   vec2 morphedXZ = mix(localXZ, parentXZ, morphT);
@@ -154,40 +183,51 @@ void main() {
   float dispScale = mix(u_displacementScale, u_parentDisplacementScale, morphT);
   if (max(u_displacementScale, u_parentDisplacementScale) > 0.0) {
     // Splat tiles share the height tiles' resolution + edge-aligned bake.
-    vec4 sw = texture(u_splatmap, tileUV(tileLocal, u_heightmapTexelSize));
-    float wsum = sw.r + sw.g + sw.b + sw.a;
-    if (wsum > 0.001) sw /= wsum;
+    // The weights morph toward the parent tile's — same blend the fragment
+    // stage applies — so a spawning child (morphT = 1) displaces exactly
+    // what the outgoing parent displaced.
+    vec4 sw  = texture(u_splatmap,  tileUV(tileLocal, u_heightmapTexelSize));
+    vec4 sw2 = texture(u_splatmap2, tileUV(tileLocal, u_heightmapTexelSize));
+    vec2 parentSplatUV = tileUV(parentUV, u_heightmapTexelSize);
+    sw  = mix(sw,  texture(u_parentSplatmap,  parentSplatUV), morphT);
+    sw2 = mix(sw2, texture(u_parentSplatmap2, parentSplatUV), morphT);
+    // Normalize over ASSIGNED channels only, across BOTH splatmaps — the
+    // same semantics as the fragment stage, so the geometry displaces with
+    // exactly the height field POM/shading renders. (Previously: first
+    // splatmap only, normalized over the raw 4-channel weight, so channels
+    // 5-8 never displaced and mixed texels over-credited channels 1-4.)
+    float wsum =
+        (u_layerR  >= 0 ? sw.r  : 0.0) + (u_layerG  >= 0 ? sw.g  : 0.0)
+      + (u_layerB  >= 0 ? sw.b  : 0.0) + (u_layerA  >= 0 ? sw.a  : 0.0)
+      + (u_layerR2 >= 0 ? sw2.r : 0.0) + (u_layerG2 >= 0 ? sw2.g : 0.0)
+      + (u_layerB2 >= 0 ? sw2.b : 0.0) + (u_layerA2 >= 0 ? sw2.a : 0.0);
+    if (wsum > 0.001) {
+      sw /= wsum;
+      sw2 /= wsum;
 
-    // Band-limit the displacement field to the vertex grid. At material
-    // tiling scales one vertex step crosses HUNDREDS of height-map texels;
-    // point-sampling mip 0 at that stride aliases, and because the morph
-    // slides sample positions as the camera moves, the aliased heights
-    // crawl frame-to-frame — the near-field shimmer. Pick the mip whose
-    // texel pitch matches the (morph-widened) vertex spacing: the grid
-    // carries only frequencies it can represent, and POM + normal maps
-    // restore the rest per-fragment. The morph factor also doubles the
-    // spacing toward the parent's, so the mip matches the parent's at the
-    // swap — no height pop.
-    float vertexSpacing = (u_patchSize / u_patchResolution) * (1.0 + morphT);
-    float heightTexSize = float(textureSize(u_heightArray, 0).x);
-    float hDisp = 0.0;
-    if (u_layerR >= 0 && sw.r > 0.001) {
-      hDisp += sampleHexHeight(worldXZ * u_layerTiling.r, u_layerR,
-                 log2(max(vertexSpacing * u_layerTiling.r * heightTexSize, 1.0))) * sw.r;
+      // Band-limit the displacement field to the vertex grid. At material
+      // tiling scales one vertex step crosses HUNDREDS of height-map texels;
+      // point-sampling mip 0 at that stride aliases, and because the morph
+      // slides sample positions as the camera moves, the aliased heights
+      // crawl frame-to-frame — the near-field shimmer. Pick the mip whose
+      // texel pitch matches the (morph-widened) vertex spacing: the grid
+      // carries only frequencies it can represent, and POM + normal maps
+      // restore the rest per-fragment. The morph factor also doubles the
+      // spacing toward the parent's, so the mip matches the parent's at the
+      // swap — no height pop.
+      float vertexSpacing = (u_patchSize / u_patchResolution) * (1.0 + morphT);
+      float heightTexSize = float(textureSize(u_heightArray, 0).x);
+      float hDisp = 0.0;
+      hDisp += dispChannel(u_layerR,  sw.r,  u_layerTiling.r,  worldXZ, vertexSpacing, heightTexSize) * u_layerDispScale.r;
+      hDisp += dispChannel(u_layerG,  sw.g,  u_layerTiling.g,  worldXZ, vertexSpacing, heightTexSize) * u_layerDispScale.g;
+      hDisp += dispChannel(u_layerB,  sw.b,  u_layerTiling.b,  worldXZ, vertexSpacing, heightTexSize) * u_layerDispScale.b;
+      hDisp += dispChannel(u_layerA,  sw.a,  u_layerTiling.a,  worldXZ, vertexSpacing, heightTexSize) * u_layerDispScale.a;
+      hDisp += dispChannel(u_layerR2, sw2.r, u_layerTiling2.r, worldXZ, vertexSpacing, heightTexSize) * u_layerDispScale2.r;
+      hDisp += dispChannel(u_layerG2, sw2.g, u_layerTiling2.g, worldXZ, vertexSpacing, heightTexSize) * u_layerDispScale2.g;
+      hDisp += dispChannel(u_layerB2, sw2.b, u_layerTiling2.b, worldXZ, vertexSpacing, heightTexSize) * u_layerDispScale2.b;
+      hDisp += dispChannel(u_layerA2, sw2.a, u_layerTiling2.a, worldXZ, vertexSpacing, heightTexSize) * u_layerDispScale2.a;
+      worldY += hDisp * dispScale;
     }
-    if (u_layerG >= 0 && sw.g > 0.001) {
-      hDisp += sampleHexHeight(worldXZ * u_layerTiling.g, u_layerG,
-                 log2(max(vertexSpacing * u_layerTiling.g * heightTexSize, 1.0))) * sw.g;
-    }
-    if (u_layerB >= 0 && sw.b > 0.001) {
-      hDisp += sampleHexHeight(worldXZ * u_layerTiling.b, u_layerB,
-                 log2(max(vertexSpacing * u_layerTiling.b * heightTexSize, 1.0))) * sw.b;
-    }
-    if (u_layerA >= 0 && sw.a > 0.001) {
-      hDisp += sampleHexHeight(worldXZ * u_layerTiling.a, u_layerA,
-                 log2(max(vertexSpacing * u_layerTiling.a * heightTexSize, 1.0))) * sw.a;
-    }
-    worldY += hDisp * dispScale;
   }
 
   worldY -= skirt * u_skirtDepth;

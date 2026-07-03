@@ -69,11 +69,11 @@ ALand.runtime.director.TerrainDirector = function(opts){
 
   //Render-node LOD range. Nodes are quadtree squares; lod >= 0 nodes map
   //1:1 onto streamed tiles, NEGATIVE lods are sub-tile nodes that render a
-  //sub-region of their LOD-0 tile with the same 64² patch grid — that's how
-  //near-field vertex spacing gets below one heightmap texel (where material
-  //displacement supplies the detail). minLod -3 → 0.5m spacing underfoot
-  //with the 256-unit tiles.
-  this.minLod = (opts.minLod !== undefined) ? opts.minLod : -3;
+  //sub-region of their LOD-0 tile with the same shared patch grid — that's
+  //how near-field vertex spacing gets below one heightmap texel (where
+  //material displacement supplies the detail). minLod -4 + the 128 grid →
+  //~0.06m spacing underfoot with the 256-unit tiles.
+  this.minLod = (opts.minLod !== undefined) ? opts.minLod : -4;
 
   //Distance bands for node-LOD selection. Index i = max distance for node
   //lod (minLod + i); beyond the last band falls to maxLod. Geometric 2×
@@ -81,9 +81,14 @@ ALand.runtime.director.TerrainDirector = function(opts){
   //instead of the old flat bands that spent 131k-tri patches on the horizon.
   //Base 40 (was 24): the tighter ramp put every morph zone within arm's
   //reach, so the LOD transitions read as a shimmer/wave directly in front
-  //of the camera. ~2.8x the triangle count of base 24 — still a fraction of
-  //the old uniform-grid budget.
-  this.lodBands = opts.lodBands || [40, 80, 160, 320, 640, 1280, 2560];
+  //of the camera. The 20m band was PREPENDED for minLod -4 — prepending
+  //confines the extra density to a ~20m disc instead of shifting the whole
+  //ladder one step finer (which would ~4x the total triangle count).
+  this.lodBands = opts.lodBands || [20, 40, 80, 160, 320, 640, 1280, 2560];
+
+  //Decay time (ms) for the spawn-collapse morph floor on late LOD splits —
+  //see the reconcile block in tick() and u_morphFloor in terrain.vert.
+  this.morphCatchupMs = opts.morphCatchupMs || 350;
 
   this.patches = [];
   this.patchPool = [];
@@ -170,6 +175,10 @@ ALand.runtime.director.TerrainDirector.prototype._onMapLoaded = function(mapJson
       //(UV-per-world-unit scale), so we invert here. Fallback 1/16 keeps
       //unbound channels at the previous global scale.
       if(mapJson.layers && mapJson.layers.length > 0){
+        if(mapJson.layers.length > 1){
+          console.warn('[a-land] map declares ' + mapJson.layers.length +
+            ' splat layers; only layers[0].channelMap is honored at runtime');
+        }
         var l = mapJson.layers[0];
         //Eight logical channels: r/g/b/a = first splatmap, r2/g2/b2/a2 = second.
         var chans = ['r', 'g', 'b', 'a', 'r2', 'g2', 'b2', 'a2'];
@@ -294,9 +303,15 @@ ALand.runtime.director.TerrainDirector.prototype._tileForNode = function(node){
 //zero across one morph ring at ~60-80m, a visible shimmer band that swept
 //with the camera. Past lod 0 the residual band-limited amplitude is tiny,
 //so the final fade to 0 (in lod 0's morph zone, ~300m out) is sub-pixel.
+//Returns the LOD gate / global multiplier only — the actual relief depth in
+//meters is per-material (u_layerDispScale, from displacementScale). The old
+//flat 2.0 here applied TWO METERS of relief to every material; harmless when
+//the coarse grid's mip band-limiting averaged it away, but the 128-grid /
+//minLod -4 density resolves the height field almost fully near the camera,
+//which turned dirt and sand into meter-deep grooves.
 ALand.runtime.director.TerrainDirector.prototype._displacementForLod = function(lod, tileSize){
   var spacing = tileSize * ALand.core.tileMath.lodScale(lod) / ALand.runtime.PATCH_RESOLUTION;
-  return (spacing <= 4.01) ? 2.0 : 0.0;
+  return (spacing <= 4.01) ? 1.0 : 0.0;
 };
 
 //Enqueue one streamed tile (height + splat) if not already cached. The
@@ -517,6 +532,20 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
     }
   }
 
+  //Coarsest stale LOD per component, to tell swap direction below: a pending
+  //node finer than its component's stale patch is a SPLIT (candidate for the
+  //spawn-collapse morph floor); a coarser one is a merge, which must NOT be
+  //floored — a merge-spawned parent lives naturally mid-morph against its
+  //grandparent, and flooring it would momentarily render grandparent data.
+  var compMaxStaleLod = [];
+  for(var c2 = 0; c2 < nComp; c2++) compMaxStaleLod.push(-Infinity);
+  for(var s2 = 0; s2 < stalePatches.length; s2++){
+    var scomp = stalePatches[s2].comp;
+    if(scomp !== -1 && stalePatches[s2].patch.lod > compMaxStaleLod[scomp]){
+      compMaxStaleLod[scomp] = stalePatches[s2].patch.lod;
+    }
+  }
+
   //Release stale patches whose entire replacement region is ready; the loop
   //below creates those replacements in this same tick.
   for(var s1 = 0; s1 < stalePatches.length; s1++){
@@ -537,8 +566,6 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
     //morphEnd and the band edge the node renders fully collapsed (already
     //identical to the parent), so a swap that lands a few frames late —
     //streaming hiccup, cache miss — still exchanges matching geometry.
-    //Ending the morph exactly AT the swap distance left zero tolerance: any
-    //delay spawned the children mid-morph, a visible density/shape pop.
     var morphStart, morphEnd;
     var bandIdx = n.lod - self.minLod;
     if(bandIdx < bands.length){
@@ -547,6 +574,18 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
       morphEnd = bandMax * 0.92;
       morphStart = morphEnd - (bandMax - bandMin) * 0.3;
     }
+
+    //Spawn-collapse floor for LATE splits. When the camera outruns streaming
+    //(fast flight, cache miss) the children of a split spawn with the camera
+    //already inside their morph band — distance-driven morphT < 1, so the
+    //finer grid pops in mid-morph. Detect that case and spawn the children
+    //fully collapsed to the parent (u_morphFloor = 1: identical geometry,
+    //heights, macro normal, and splat to the patch being replaced), then
+    //decay the floor to 0 over morphCatchupMs — the new detail eases in
+    //instead of popping. Split-direction only (see compMaxStaleLod above);
+    //fresh horizon coverage (comp === -1) had nothing on screen to pop from.
+    var isSplit = pn.comp !== -1 && compMaxStaleLod[pn.comp] > n.lod;
+    var spawnCollapsed = isSplit && morphEnd !== undefined && n.distance < morphEnd;
 
     //Parent NODE's backing tile + rect for the morph-zone blend (heights,
     //macro normal, AND splat weights). Guaranteed cached by the loaded
@@ -603,13 +642,17 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
       morphStart: morphStart,
       morphEnd: morphEnd,
       displacementScale: self._displacementForLod(n.lod, tileSize),
-      parentDisplacementScale: self._displacementForLod(n.lod + 1, tileSize)
+      parentDisplacementScale: self._displacementForLod(n.lod + 1, tileSize),
+      spawnCollapsed: spawnCollapsed,
+      spawnTime: time
     });
   });
 
-  //Push camera position into uniforms for the morph calc.
+  //Push camera position into uniforms for the morph calc, and decay any
+  //spawn-collapse morph floors toward 0.
   for(var k = 0; k < this.patches.length; k++){
     this.patches[k].setCameraPos(this._tmpCamPos);
+    this.patches[k].updateMorphFloor(time, this.morphCatchupMs);
   }
 };
 

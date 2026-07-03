@@ -223,24 +223,26 @@ vec3 triplanarORM(int layer, vec3 worldPos, vec2 yProjXZ, vec3 w, float uvScale,
   return sX * w.x + sY * w.y + sZ * w.z;
 }
 
-// Triplanar normal in WORLD space. Each projection's tangent-space sample
-// (RGB in [0,1] → XYZ in [-1,+1]) is swizzled into world space according
-// to which axis was its "out of surface" direction. macroN's sign per axis
-// flips the projection direction when the surface faces -X / -Y / -Z.
-// Result is the world-space perturbation including the macro alignment;
-// downstream code uses it directly (no extra TBN math needed).
+// Triplanar normal in WORLD space, whiteout-style REORIENTED: each
+// projection PERTURBS macroN with its tangent-plane components (swizzled
+// per the projection's tangent plane: X-proj TS x,y → world Y,Z; Y-proj →
+// world X,Z; Z-proj → world X,Y) while the out-of-surface component scales
+// macroN's own axis, carrying its sign. A flat detail normal (0,0,1) makes
+// every projection return macroN exactly, so the blend equals macroN for
+// ANY projection weights — the weight sharpening can never collapse the
+// result toward a cardinal axis on steep slopes (which used to read as a
+// near-vertical wall normal: unlit/black faces in the 50-75° band).
+// Perturbations are additive offsets (no per-projection renormalize);
+// downstream normalizes once.
 // Hex taps blend the encoded [0,1] normals linearly before decoding —
 // valid because the offsets don't rotate the tangent frame.
 vec3 triplanarNormalWorld(int layer, vec3 worldPos, vec2 yProjXZ, vec3 macroN, vec3 w, float uvScale, vec2 dWdx, vec2 dWdy, vec3 dPdx, vec3 dPdy) {
   vec3 nX = sampleHexArray(u_normalArray, worldPos.yz * uvScale, layer, dPdx.yz * uvScale, dPdy.yz * uvScale) * 2.0 - 1.0;
   vec3 nY = sampleHexArray(u_normalArray, yProjXZ * uvScale, layer, dWdx * uvScale, dWdy * uvScale) * 2.0 - 1.0;
   vec3 nZ = sampleHexArray(u_normalArray, worldPos.xy * uvScale, layer, dPdx.xy * uvScale, dPdy.xy * uvScale) * 2.0 - 1.0;
-  // X-projection: tangent plane = YZ. (nx,ny,nz) in TS → (z * sign, x, y) in world.
-  // Y-projection: tangent plane = XZ. (nx,ny,nz) in TS → (x, z * sign, y) in world.
-  // Z-projection: tangent plane = XY. (nx,ny,nz) in TS → (x, y, z * sign) in world.
-  vec3 wX = vec3(nX.z * sign(macroN.x), nX.x, nX.y);
-  vec3 wY = vec3(nY.x, nY.z * sign(macroN.y), nY.y);
-  vec3 wZ = vec3(nZ.x, nZ.y, nZ.z * sign(macroN.z));
+  vec3 wX = vec3(abs(nX.z) * macroN.x, nX.x + macroN.y, nX.y + macroN.z);
+  vec3 wY = vec3(nY.x + macroN.x, abs(nY.z) * macroN.y, nY.y + macroN.z);
+  vec3 wZ = vec3(nZ.x + macroN.x, nZ.y + macroN.y, abs(nZ.z) * macroN.z);
   return wX * w.x + wY * w.y + wZ * w.z;
 }
 
@@ -599,7 +601,12 @@ void main() {
   // repetition becomes visible.
   float distFromCam = distance(v_worldPos, u_cameraPos);
   float fadeT = smoothstep(u_detailFadeStart, u_detailFadeEnd, distFromCam);
-  vec3 N = normalize(mix(normalize(worldN), macroN, fadeT));
+  // Guard the detail normal: near-zero accumulations would normalize to
+  // NaN, and a hostile detail-map texel can still push the perturbed normal
+  // below the surface horizon — both read as black fragments on slopes.
+  vec3 detailN = (dot(worldN, worldN) > 1e-6) ? normalize(worldN) : macroN;
+  if (dot(detailN, macroN) < 0.0) detailN = macroN;
+  vec3 N = normalize(mix(detailN, macroN, fadeT));
 
   // Repeat suppression: fade the albedo toward the splat-weighted material
   // average at range. Shape (macro normal), splat transitions, fog, and sun

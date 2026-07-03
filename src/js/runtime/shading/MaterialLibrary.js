@@ -28,11 +28,16 @@ ALand.runtime.MaterialLibrary = function(materials, baseUrl){
   this.heightArray = null;
 
   //Per-material parameters as Float32Arrays — passed as uniform arrays to the shader.
+  //displacementScale = world METERS of geometric relief this material's height map
+  //spans (vertex displacement amplitude). Default 0.15m suits soil/sand/grass;
+  //chunky materials (rock, scree) want 0.3-0.5 set per material in map.json.
   this.tiling      = new Float32Array(this.materials.length);
   this.heightBlend = new Float32Array(this.materials.length);
+  this.dispScale   = new Float32Array(this.materials.length);
   for(var j = 0; j < this.materials.length; j++){
     this.tiling[j]      = (this.materials[j].tiling      !== undefined) ? this.materials[j].tiling      : 4.0;
     this.heightBlend[j] = (this.materials[j].heightBlend !== undefined) ? this.materials[j].heightBlend : 0.3;
+    this.dispScale[j]   = (this.materials[j].displacementScale !== undefined) ? this.materials[j].displacementScale : 0.15;
   }
 };
 
@@ -312,7 +317,9 @@ ALand.runtime.MaterialLibrary.prototype.addMaterial = function(spec, images, opt
   }
   var tiling      = (spec.tiling      != null) ? spec.tiling      : 4.0;
   var heightBlend = (spec.heightBlend != null) ? spec.heightBlend : 0.3;
-  var mat = { name: name, tiling: tiling, heightBlend: heightBlend, height: hasHeight ? true : undefined };
+  var dispScale   = (spec.displacementScale != null) ? spec.displacementScale : 0.15;
+  var mat = { name: name, tiling: tiling, heightBlend: heightBlend,
+              displacementScale: dispScale, height: hasHeight ? true : undefined };
   //Future-proof metadata: emissive is captured but not yet lit (no emissive array in the
   //shader). _emissiveImage retains the source so a later shader pass can pack it without a
   //re-import. displacement is the authoring alias for the height map.
@@ -332,6 +339,7 @@ ALand.runtime.MaterialLibrary.prototype.addMaterial = function(spec, images, opt
 
   var t = new Float32Array(newN); t.set(this.tiling); t[n] = tiling; this.tiling = t;
   var b = new Float32Array(newN); b.set(this.heightBlend); b[n] = heightBlend; this.heightBlend = b;
+  var d = new Float32Array(newN); d.set(this.dispScale); d[n] = dispScale; this.dispScale = d;
 
   this.ready = true;
   console.info('[a-land] MaterialLibrary.addMaterial "' + name + '" → index ' + n +
@@ -382,6 +390,7 @@ ALand.runtime.MaterialLibrary.prototype.updateMaterial = function(index, spec, i
   //Update metadata + retained state. Name is deliberately left alone.
   if(spec.tiling != null){ mat.tiling = spec.tiling; if(this.tiling) this.tiling[index] = spec.tiling; }
   if(spec.heightBlend != null){ mat.heightBlend = spec.heightBlend; if(this.heightBlend) this.heightBlend[index] = spec.heightBlend; }
+  if(spec.displacementScale != null){ mat.displacementScale = spec.displacementScale; if(this.dispScale) this.dispScale[index] = spec.displacementScale; }
   if(spec.folder !== undefined) mat.folder = spec.folder;
   mat.height = lay.hasHeight ? true : undefined;
   mat.displacement = lay.hasHeight ? true : undefined;

@@ -136,11 +136,13 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   }
 
   //LOD-aware sample: the delta grid is authored at (≈)LOD-0 resolution, so a fine tile
-  //reads it 1:1 (bilinear), but a COARSE tile whose texel spans many grid cells must
-  //BOX-AVERAGE that footprint — i.e. downsample the LOD-0 edit to the coarse LOD, the
-  //true-mip relationship. Point-sampling a coarse tile instead aliases (it grabs one of
-  //the N cells under the texel and misses the channels/peaks), which is the cross-LOD
-  //mismatch. `r` is the texel's half-footprint in grid cells; r<0.75 → bilinear.
+  //reads it 1:1 (bilinear), but a COARSE tile whose texel spans many grid cells
+  //BOX-AVERAGES that footprint — the band-limited downsample. Point-sampling a coarse
+  //tile instead aliases (it grabs one of the N cells under the texel and misses the
+  //channels/peaks), and the CDLOD morph sliding vertices across aliased data flickers.
+  //Consistency, not the filter choice, is what kills seams: this function is the ONE
+  //producer for grid deltas at every lod, on live apply, replay, and stream-in alike.
+  //`r` is the texel's half-footprint in grid cells; r<0.75 → bilinear.
   function _sampleGridArea(g, w, h, fx, fy, r){
     if(r < 0.75) return _sampleGrid(g, w, h, fx, fy);
     var x0 = Math.round(fx - r), x1 = Math.round(fx + r);
@@ -162,9 +164,10 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   //(defaults cover [0..worldX]×[0..worldZ]), while a selection-transform delta carries its
   //union-AABB region so the grid maps across just that footprint. Each texel samples the
   //grid at its world position — bilinear at LOD-0, box-averaged on coarser tiles (the
-  //true-mip relationship, identical at replay and stream-in so LODs agree). Coverage is
-  //written into director._coverageAccum only when set (replay); texels outside the region
-  //are left untouched (no edge smear).
+  //band-limited downsample; see _sampleGridArea). Identical at live apply, replay, and
+  //stream-in, so every lod's tiles agree with their re-streamed twins. Coverage is
+  //written into director._coverageAccum only when set (replay); texels outside the
+  //region are left untouched (no edge smear).
   function applyBakeAssetToTile(director, t, id, asset, opacity){
     if(!t || !t.data || !asset || !asset.delta) return;
     var op = (opacity != null ? opacity : 1); if(op <= 0) return;

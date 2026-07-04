@@ -1,0 +1,21 @@
+#!/bin/bash
+# run.sh — Node guard checks for the LOD-coherence invariant (pure compute, no browser):
+# a coarse texel always equals the LOD-0 composite at its coincident world position,
+# on every producer path (live brush, journal stream-in, bake/transform delta grids),
+# and getHeightAt is bilinear-on-finest to match the render pipeline.
+set -e
+cd "$(dirname "$0")"
+echo "=== check-strokes ==="
+node check-strokes.js
+echo
+echo "=== check-bake ==="
+node check-bake.js
+echo
+echo "=== check-transform ==="
+node check-transform.js
+echo
+echo "=== check-getheight ==="
+node check-getheight.js
+echo
+echo "=== check-morph-seams ==="
+node check-morph-seams.js

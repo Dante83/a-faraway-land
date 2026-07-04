@@ -27,6 +27,11 @@ ALand.core.tileMath = {
     return ((lod & 0xff) << 24) | ((x & 0xfff) << 12) | (y & 0xfff);
   },
 
+  //Unpack a tileId back to {lod, x, y} — the exact inverse of tileId.
+  tileIdCoords: function(id){
+    return { lod: (id >>> 24) & 0xff, x: (id >>> 12) & 0xfff, y: id & 0xfff };
+  },
+
   //World XZ → tile coord at a given LOD.
   worldToTile: function(worldX, worldZ, lod, tileSize){
     var lodSize = tileSize * ALand.core.tileMath.lodScale(lod);
@@ -67,6 +72,72 @@ ALand.core.tileMath = {
       if(distance < lodBands[i]) return i;
     }
     return lodBands.length;
+  },
+
+  //--- LOD-0 delta box-filtering ------------------------------------------------
+  //THE single derivation for how stroke-class LOD-0 height deltas reach coarser
+  //tiles. Every producer (live brush coarse writes, journal stream-in re-apply,
+  //non-captured transforms) MUST route through these two functions: consistency
+  //between the live pass and the stream-in pass is what keeps re-streamed tiles
+  //byte-identical to their live-painted neighbours (no seams), and the box filter
+  //is what keeps coarse tiles BAND-LIMITED — raw decimation of sharp edit deltas
+  //aliased at texel scale, and the CDLOD morph sliding vertices across aliased
+  //data flickered ("the tris don't know where to land"). Grid-op deltas
+  //(bake/smooth/captured transforms) band-limit separately in
+  //LayerReplay.applyBakeAssetToTile with the same-box-both-sides property.
+  //
+  //Deltas are keyed by GLOBAL LOD-0 texel index gx = tileX*(S-1) + lpx (edge-
+  //aligned tiles share border texels; both copies collide onto one key, which
+  //dedupes them exactly). Values are per-texel delta TOTALS (set, not add).
+  deltaMapSet: function(map, tileX, tileY, texel, S, value){
+    var lpx = texel % S, lpy = (texel - lpx) / S;
+    //gx,gy < 2^21 each; key stays an exact float64 integer.
+    map.set((tileY * (S - 1) + lpy) * 0x400000 + (tileX * (S - 1) + lpx), value);
+  },
+
+  //Box-filter a global LOD-0 delta map onto one tile at `lod`. Returns
+  //Map<destTexelIndex, filteredDelta> — PURE (no tile writes), so callers can
+  //snapshot undo regions from the picks before applying. LOD 0 is identity
+  //placement. For lod L >= 1 each coarse texel (coincident with LOD-0 global
+  //index K*2^L) averages the deltas over [K*2^L - r, K*2^L + r] per axis with
+  //r = 2^(L-1), denominator fixed at (2r+1)^2 — unpainted texels count as zero,
+  //so the filter is linear in the deltas: box(sum of strokes) == sum of
+  //box(each stroke), which is exactly why live (per-stroke) and stream-in
+  //(whole-journal) land identical values.
+  boxFilterDeltasToTile: function(map, lod, tileX, tileY, S){
+    var picks = new Map();
+    if(map.size === 0) return picks;
+    var baseX = tileX * (S - 1), baseY = tileY * (S - 1);
+    if(lod === 0){
+      map.forEach(function(delta, key){
+        var gx = key % 0x400000, gy = (key - gx) / 0x400000;
+        var lpx = gx - baseX, lpy = gy - baseY;
+        if(lpx < 0 || lpx > S - 1 || lpy < 0 || lpy > S - 1) return;
+        picks.set(lpy * S + lpx, delta);
+      });
+      return picks;
+    }
+    var step = 1 << lod, r = step >> 1;
+    var denom = (2 * r + 1) * (2 * r + 1);
+    var sums = new Map();
+    map.forEach(function(delta, key){
+      var gx = key % 0x400000, gy = (key - gx) / 0x400000;
+      //Coarse global indices whose kernel [K*step - r, K*step + r] contains g.
+      var kx0 = Math.ceil((gx - r) / step), kx1 = Math.floor((gx + r) / step);
+      var ky0 = Math.ceil((gy - r) / step), ky1 = Math.floor((gy + r) / step);
+      for(var ky = ky0; ky <= ky1; ky++){
+        var lpy = ky - baseY;
+        if(lpy < 0 || lpy > S - 1) continue;
+        for(var kx = kx0; kx <= kx1; kx++){
+          var lpx = kx - baseX;
+          if(lpx < 0 || lpx > S - 1) continue;
+          var i = lpy * S + lpx;
+          sums.set(i, (sums.get(i) || 0) + delta);
+        }
+      }
+    });
+    sums.forEach(function(sum, i){ picks.set(i, sum / denom); });
+    return picks;
   },
 
   //Priority for upgrading a tile from its currently-loaded LOD to its target

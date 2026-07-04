@@ -38,6 +38,22 @@ uniform sampler2D u_parentHeightmap;
 uniform vec2 u_parentOrigin;
 uniform float u_parentSize;
 
+// SECOND morph stage: collapse the (already parent-collapsed) grid onward to
+// the GRANDPARENT grid across the parent lod's morph band. Needed because the
+// quadtree splits all four children of a node together, so a far child can be
+// over-refined for its own distance by up to two lods; clamping at the parent
+// grid left it frozen at parent density while true parent-lod neighbours kept
+// morphing toward THEIR parent — hard square density edges, T-junction cracks
+// (the distant paint flicker) and two-level pops at swaps. Stage 2 runs the
+// parent's own band, so an over-refined child renders bit-for-bit what a true
+// parent-lod patch renders at the same distance. Defaults (1e9) disable it.
+uniform float u_morphStart2;
+uniform float u_morphEnd2;
+uniform sampler2D u_grandHeightmap;
+uniform vec2 u_grandOrigin;
+uniform float u_grandSize;
+uniform float u_grandDisplacementScale;
+
 // Per-material vertex displacement: sample the splatmap + per-channel
 // material height at this vertex, weighted-blend, and add to worldY. Director
 // sets u_displacementScale to 0 on nodes whose vertex spacing is too coarse
@@ -77,6 +93,7 @@ uniform float u_parentDisplacementScale;
 out vec3 v_worldPos;
 out vec2 v_worldXZ;
 out float v_morphT;
+out float v_morphT2;
 
 #include <common>
 #include <fog_pars_vertex>
@@ -128,13 +145,21 @@ float sampleHexHeight(vec2 uv, int layer, float mip) {
   w /= (w.x + w.y + w.z);
   return s1 * w.x + s2 * w.y + s3 * w.z;
 }
-// One splat channel's displacement contribution. textureLod-only, so the
+// One splat channel's displacement contribution, ZERO-MEAN: the raw 0..1
+// height sample is re-centred on 0.5 so the weighted field oscillates AROUND
+// the macro surface instead of riding ~half the relief depth above it. With
+// a nonzero mean the whole surface sank by that mean wherever displacement
+// fades — across the lod-0 morph ring (~260-300m, where _displacementForLod
+// gates relief off) the sink formed a ~30m camera-following slope band lit
+// as a pale line; it also stepped the ground up along high-relief material
+// mask borders. Zero-mean also keeps the displaced GPU surface centred on
+// the CPU heightfield that raycasts/physics use. textureLod-only, so the
 // guard branches are safe in the vertex stage (no derivative requirements).
 float dispChannel(int layer, float w, float tiling, vec2 worldXZ,
                   float vertexSpacing, float heightTexSize) {
   if (layer < 0 || w <= 0.001) return 0.0;
-  return sampleHexHeight(worldXZ * tiling, layer,
-           log2(max(vertexSpacing * tiling * heightTexSize, 1.0))) * w;
+  return (sampleHexHeight(worldXZ * tiling, layer,
+           log2(max(vertexSpacing * tiling * heightTexSize, 1.0))) - 0.5) * w;
 }
 // shadowmap_pars_vertex declares vDirectionalShadowCoord[] etc. so the
 // fragment shader can sample shadow maps. shadowmap_vertex (in main) fills
@@ -158,7 +183,22 @@ void main() {
   morphT = max(morphT, u_morphFloor);
   float parentRes = u_patchResolution * 0.5;
   vec2 parentXZ = floor(localXZ * parentRes + 0.5) / parentRes;
-  vec2 morphedXZ = mix(localXZ, parentXZ, morphT);
+
+  // Stage 2 (parent band; starts only after stage 1 completed — the director
+  // sizes the bands so the zones never overlap). Everything is derived from
+  // PARENTXZ, not localXZ: the snap target, so odd verts stay glued to the
+  // even vert they collapsed onto and merged pairs travel to the same
+  // grandparent slot; and the DISTANCE, so a merged pair shares one morphT2
+  // (evaluated at raw grid positions they'd tear apart mid-morph) — and so an
+  // over-refined child evaluates stage 2 at exactly the grid positions a true
+  // parent-lod patch has, making the two byte-identical at any distance.
+  vec2 parentWorldXZ = u_patchOrigin + parentXZ * u_patchSize;
+  float dXZ2 = distance(u_cameraPos.xz, parentWorldXZ);
+  float distToCam2 = sqrt(dXZ2 * dXZ2 + dy * dy);
+  float morphT2 = clamp((distToCam2 - u_morphStart2) / max(0.001, u_morphEnd2 - u_morphStart2), 0.0, 1.0);
+  float grandRes = u_patchResolution * 0.25;
+  vec2 grandXZ = floor(parentXZ * grandRes + 0.5) / grandRes;
+  vec2 morphedXZ = mix(mix(localXZ, parentXZ, morphT), grandXZ, morphT2);
 
   vec2 worldXZ = u_patchOrigin + morphedXZ * u_patchSize;
 
@@ -174,13 +214,16 @@ void main() {
   float hThis = texture(u_heightmap, tileUV(tileLocal, u_heightmapTexelSize)).r;
   vec2 parentUV = (worldXZ - u_parentOrigin) / u_parentSize;
   float hParent = texture(u_parentHeightmap, tileUV(parentUV, u_heightmapTexelSize)).r;
-  float h = mix(hThis, hParent, morphT);
+  vec2 grandUV = (worldXZ - u_grandOrigin) / u_grandSize;
+  float hGrand = texture(u_grandHeightmap, tileUV(grandUV, u_heightmapTexelSize)).r;
+  float h = mix(mix(hThis, hParent, morphT), hGrand, morphT2);
   float worldY = u_verticalOffset + h * u_verticalScale;
 
   // Per-material vertex displacement. Skips entirely when neither this node
   // nor its parent displaces. The morph zone blends this node's amplitude
   // toward the parent's so the LOD swap has no elevation pop.
-  float dispScale = mix(u_displacementScale, u_parentDisplacementScale, morphT);
+  float dispScale = mix(mix(u_displacementScale, u_parentDisplacementScale, morphT),
+                        u_grandDisplacementScale, morphT2);
   if (max(u_displacementScale, u_parentDisplacementScale) > 0.0) {
     // Splat tiles share the height tiles' resolution + edge-aligned bake.
     // The weights morph toward the parent tile's — same blend the fragment
@@ -215,7 +258,7 @@ void main() {
       // restore the rest per-fragment. The morph factor also doubles the
       // spacing toward the parent's, so the mip matches the parent's at the
       // swap — no height pop.
-      float vertexSpacing = (u_patchSize / u_patchResolution) * (1.0 + morphT);
+      float vertexSpacing = (u_patchSize / u_patchResolution) * (1.0 + morphT) * (1.0 + morphT2);
       float heightTexSize = float(textureSize(u_heightArray, 0).x);
       float hDisp = 0.0;
       hDisp += dispChannel(u_layerR,  sw.r,  u_layerTiling.r,  worldXZ, vertexSpacing, heightTexSize) * u_layerDispScale.r;
@@ -230,22 +273,44 @@ void main() {
     }
   }
 
+  // Skirt walls SHADE AS THE SURFACE POINT AT THEIR TOP. The wall geometry
+  // must exist (it plugs hairline cracks between patches), but wherever a
+  // wall pixel becomes visible — a crack, a grazing brow silhouette, or two
+  // coincident neighbour walls z-fighting — it used to shade as a point up
+  // to u_skirtDepth UNDERGROUND: shadow lookups landed beneath the terrain
+  // (black), rendering exposed slivers as dark speckles whose per-pixel
+  // coverage flips as the camera moves — the ragged twitch that crawled
+  // along distant creases ("as if z-fighting" — it was). So: gl_Position
+  // gets the true dropped wall, while every shading input — v_worldPos/v_worldXZ
+  // (macro normal, splat, triplanar, POM, view vector) and the chunk inputs
+  // worldPosition/transformed (shadow + fog) — is pinned to the pre-drop
+  // edge position. An exposed wall pixel then renders the exact color of
+  // the ground beside it and disappears. For surface verts (skirt = 0) the
+  // two positions are identical and nothing changes.
+  // Walls hang STRAIGHT DOWN. An earlier fix slanted the bottoms inward so
+  // adjacent patches' coincident walls wouldn't z-fight — but shade-pinning
+  // makes that fight invisible anyway (both walls render as ground color),
+  // and the slant POKED walls out of cliff faces steeper than ~73°, where
+  // they showed as top-edge-colored streaks fighting the cliff surface.
+  // Vertical walls can never exit their own heightfield.
+  float shadeY = worldY;
   worldY -= skirt * u_skirtDepth;
 
-  v_worldPos = vec3(worldXZ.x, worldY, worldXZ.y);
+  v_worldPos = vec3(worldXZ.x, shadeY, worldXZ.y);
   v_worldXZ = worldXZ;
   v_morphT = morphT;
+  v_morphT2 = morphT2;
 
   // Three.js stock fog_vertex wants `mvPosition`; shadowmap_vertex wants
   // `worldPosition`; a-starry-sky's fog_vertex override wants `transformed`
   // (the local-space post-skinning position it then multiplies by modelMatrix
   // to get world). Our terrain mesh sits at identity modelMatrix and we've
   // already done the patch→world math, so `transformed` and `worldPosition`
-  // both collapse to v_worldPos. Provide all three so any combination of
-  // chunk overrides finds what it expects.
+  // both collapse to v_worldPos (the SHADING position — see the skirt note
+  // above). Only mvPosition/gl_Position use the true dropped wall geometry.
   vec3 transformed = v_worldPos;
   vec4 worldPosition = vec4(v_worldPos, 1.0);
-  vec4 mvPosition = modelViewMatrix * worldPosition;
+  vec4 mvPosition = modelViewMatrix * vec4(worldXZ.x, worldY, worldXZ.y, 1.0);
   gl_Position = projectionMatrix * mvPosition;
 
   #include <fog_vertex>

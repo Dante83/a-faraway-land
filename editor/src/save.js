@@ -241,18 +241,66 @@ window.ALandEditor = window.ALandEditor || {};
     return Promise.resolve(pre).then(function(){ return _bakeTiles(director); });
   };
 
-  function _bakeTiles(director){
+  //Export every affected HEIGHT tile across the whole LOD pyramid. Only LOD 0 is
+  //tracked as modified (it's the authoring source), but the disk pyramid must stay
+  //on the LOD-coherence invariant (coarse texel == LOD-0 composite at its coincident
+  //position) or the runtime — which streams disk tiles raw, no journal — renders a
+  //stale far field with hard region edges at every residency boundary. So each
+  //modified LOD-0 tile also re-exports its ancestor tile at every coarser lod.
+  //Tiles come from B.composeCoherentHeightTile: resident render-cache tiles as-is,
+  //anything else fetched pristine + journal + visible bake grids (the stream-in
+  //path) — which also fixes never-streamed LOD-0 tiles painted from afar, which the
+  //old cached-only export silently skipped.
+  function _bakeHeightPyramid(director){
+    var B = window.ALandEditor;
+    var tileMath = ALand.core.tileMath;
+    var maxLod = director.heightSource ? director.heightSource.maxLod : 0;
     var heightIds = director.getModifiedHeightTileIds();
+    if(!B.composeCoherentHeightTile || !director.encodeHeightTilePng){
+      //Editor booted without the bridge (tests, bare runtime): old cached-only export.
+      return saveField(director, heightIds, 'exportHeightTilePng', HEIGHT_PATH)
+        .then(function(){ return heightIds.length; });
+    }
+    var jobs = {};   //tileId -> {lod, x, y}, deduped across shared ancestors
+    heightIds.forEach(function(id){
+      var c = tileMath.tileIdCoords(id);
+      if(c.lod !== 0) return;   //modified set is LOD-0 only; guard against strays
+      for(var lod = 0; lod <= maxLod; lod++){
+        var ax = c.x >> lod, ay = c.y >> lod;
+        jobs[tileMath.tileId(lod, ax, ay)] = { lod: lod, x: ax, y: ay };
+      }
+    });
+    var chain = Promise.resolve(), n = 0;
+    Object.keys(jobs).forEach(function(key){
+      var j = jobs[key];
+      chain = chain.then(function(){
+        return B.composeCoherentHeightTile(j.lod, j.x, j.y).then(function(tile){
+          if(!tile || !tile.data) return;   //unfetchable tile → leave disk as-is
+          return director.encodeHeightTilePng(tile)
+            .then(blobToBase64)
+            .then(function(b64){
+              n++;
+              return postTile(HEIGHT_PATH + '/' + j.lod + '/' + j.x + '_' + j.y + '.png', b64);
+            });
+        });
+      });
+    });
+    return chain.then(function(){ return n; });
+  }
+
+  function _bakeTiles(director){
     var splatIds  = director.getModifiedSplatTileIds  ? director.getModifiedSplatTileIds()  : [];
     var splat2Ids = director.getModifiedSplat2TileIds ? director.getModifiedSplat2TileIds() : [];
-    return saveField(director, heightIds, 'exportHeightTilePng', HEIGHT_PATH)
-      .then(function(){ return saveField(director, splatIds,  'exportSplatTilePng',  SPLAT_PATH); })
-      .then(function(){ return saveField(director, splat2Ids, 'exportSplat2TilePng', SPLAT2_PATH); })
-      .then(function(){
-        director.clearModifiedHeightTiles();
-        if(director.clearModifiedSplatTiles)  director.clearModifiedSplatTiles();
-        if(director.clearModifiedSplat2Tiles) director.clearModifiedSplat2Tiles();
-        return heightIds.length + splatIds.length + splat2Ids.length;
+    return _bakeHeightPyramid(director)
+      .then(function(nHeight){
+        return saveField(director, splatIds,  'exportSplatTilePng',  SPLAT_PATH)
+          .then(function(){ return saveField(director, splat2Ids, 'exportSplat2TilePng', SPLAT2_PATH); })
+          .then(function(){
+            director.clearModifiedHeightTiles();
+            if(director.clearModifiedSplatTiles)  director.clearModifiedSplatTiles();
+            if(director.clearModifiedSplat2Tiles) director.clearModifiedSplat2Tiles();
+            return nHeight + splatIds.length + splat2Ids.length;
+          });
       });
   };
 

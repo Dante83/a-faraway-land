@@ -115,8 +115,8 @@ ALand.runtime.director.TerrainDirector = function(opts){
   //in. The BrushEngine records into it; _applyHeightJournalToTile re-applies it
   //to any tile entering the cache, so edits survive streaming + LRU eviction at
   //every LOD (no more snap-back/tear over a hill painted from afar). LOD 0 is the
-  //saved source; coarser tiles take the nearest LOD-0 delta (matching the shader's
-  //nearest height sampling, so neighbours agree at the morph seam).
+  //saved source; coarser tiles take the BOX-FILTERED deltas (the shared
+  //tileMath.boxFilterDeltasToTile derivation — see _applyHeightJournalToTile).
   this._heightJournal = new Map();
 
   var self = this;
@@ -347,6 +347,20 @@ ALand.runtime.director.TerrainDirector.prototype._parentTileForNode = function(n
   return pt;
 };
 
+//The GRANDPARENT node's backing tile — morph stage 2's height source (see
+//terrain.vert: over-refined children keep collapsing through the parent's
+//band). Null when no distinct tile is needed: deep sub-tile nodes (grand
+//backs onto the same LOD-0 tile — the patch self-falls-back, which is the
+//correct target there), no parent band (stage 2 disabled), or past maxLod.
+ALand.runtime.director.TerrainDirector.prototype._grandTileForNode = function(node){
+  if(node.lod + 2 > this.heightSource.maxLod) return null;
+  if(node.lod + 1 - this.minLod >= this.lodBands.length) return null;
+  var own = this._tileForNode(node);
+  var gt = this._tileForNode({lod: node.lod + 2, x: node.x >> 2, y: node.y >> 2});
+  if(gt.lod === own.lod && gt.x === own.x && gt.y === own.y) return null;
+  return gt;
+};
+
 ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta){
   if(!this._ready) return;
 
@@ -403,6 +417,8 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
     self._enqueueTile(tile.lod, tile.x, tile.y, prio);
     var ptile = self._parentTileForNode(n);
     if(ptile) self._enqueueTile(ptile.lod, ptile.x, ptile.y, prio * 0.9);
+    var gtile = self._grandTileForNode(n);
+    if(gtile) self._enqueueTile(gtile.lod, gtile.x, gtile.y, prio * 0.85);
   });
 
   //Prefetch ahead of quadtree splits. When a node crosses its split
@@ -470,23 +486,31 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
     var tile = self._tileForNode(n);
     var tileIdInt = tileMath.tileId(tile.lod, tile.x, tile.y);
     //"Loaded" = this node's backing tile AND its morph-target (parent) tile,
-    //both with their splat halves. Rendering without the parent tile would
-    //force a self-fallback morph that pops at the LOD swap.
+    //both with their splat halves, AND the stage-2 (grandparent) height tile.
+    //Rendering without the parent tile would force a self-fallback morph that
+    //pops at the LOD swap; without the grand tile, stage 2 would collapse
+    //geometry onto parent-tile heights instead of the grandparent's. Grand
+    //splat is NOT required — stage 2 is vertex-geometry only.
     var parentTile = self._parentTileForNode(n);
     var parentIdInt = parentTile ? tileMath.tileId(parentTile.lod, parentTile.x, parentTile.y) : null;
+    var grandTile = self._grandTileForNode(n);
+    var grandIdInt = grandTile ? tileMath.tileId(grandTile.lod, grandTile.x, grandTile.y) : null;
     var loaded = !!self.heightCache.get(tileIdInt) &&
                  (!self.splatSource || !!self.splatCache.get(tileIdInt)) &&
                  (!self.splat2Source || !!self.splat2Cache.get(tileIdInt)) &&
                  (parentIdInt === null ||
                    (!!self.heightCache.get(parentIdInt) &&
                     (!self.splatSource || !!self.splatCache.get(parentIdInt)) &&
-                    (!self.splat2Source || !!self.splat2Cache.get(parentIdInt))));
+                    (!self.splat2Source || !!self.splat2Cache.get(parentIdInt)))) &&
+                 (grandIdInt === null || !!self.heightCache.get(grandIdInt));
     pendingNodes.push({
       node: n,
       tile: tile,
       tileIdInt: tileIdInt,
       parentTile: parentTile,
       parentIdInt: parentIdInt,
+      grandTile: grandTile,
+      grandIdInt: grandIdInt,
       loaded: loaded,
       comp: -1,
       bounds: tileMath.tileBounds(n.x, n.y, n.lod, tileSize)
@@ -566,13 +590,32 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
     //morphEnd and the band edge the node renders fully collapsed (already
     //identical to the parent), so a swap that lands a few frames late —
     //streaming hiccup, cache miss — still exchanges matching geometry.
-    var morphStart, morphEnd;
+    //
+    //Stage 2 runs the PARENT lod's band with the same formula: a split
+    //creates all four children at the finer lod, so a far child can be
+    //over-refined for its own distance; clamped at one collapse it froze at
+    //parent density while true parent-lod neighbours kept morphing — hard
+    //square density edges, cracks (distant flicker on painted relief) and
+    //two-level pops at swaps. Running the parent band makes an over-refined
+    //child render exactly what a true parent-lod patch renders at the same
+    //distance, in both swap directions.
+    //
+    //The 0.2 morph-zone factor (was 0.3) is load-bearing: an over-refined
+    //child can reach out to splitDist + parentDiagonal ≈ 3.26x its own band
+    //end, and a true grandparent-lod neighbour there must still be UNMORPHED
+    //for the seam to close. morphStart two bands up = (0.92*4 - f*2)*band;
+    //f=0.2 gives 3.28 >= 3.26 (f=0.3's 3.08 left a mismatch annulus).
+    var morphStart, morphEnd, morphStart2, morphEnd2;
     var bandIdx = n.lod - self.minLod;
     if(bandIdx < bands.length){
       var bandMax = bands[bandIdx];
       var bandMin = (bandIdx > 0) ? bands[bandIdx - 1] : 0;
       morphEnd = bandMax * 0.92;
-      morphStart = morphEnd - (bandMax - bandMin) * 0.3;
+      morphStart = morphEnd - (bandMax - bandMin) * 0.2;
+    }
+    if(bandIdx + 1 < bands.length){
+      morphEnd2 = bands[bandIdx + 1] * 0.92;
+      morphStart2 = morphEnd2 - (bands[bandIdx + 1] - bands[bandIdx]) * 0.2;
     }
 
     //Spawn-collapse floor for LATE splits. When the camera outruns streaming
@@ -616,6 +659,23 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
       }
     }
 
+    //Grandparent height tile for morph stage 2 (guaranteed cached by the
+    //loaded check whenever _grandTileForNode returned one). Null = deep
+    //sub-tile node or no stage 2; CDLODPatch falls back to the parent
+    //binding, which for sub-tile nodes IS the correct grand target.
+    var grandHeightTexture = null;
+    var grandOrigin = null;
+    var grandWorldSize = 0;
+    if(pn.grandTile){
+      var grandTileObj = self.heightCache.get(pn.grandIdInt);
+      if(grandTileObj){
+        var gb = tileMath.tileBounds(pn.grandTile.x, pn.grandTile.y, pn.grandTile.lod, tileSize);
+        grandHeightTexture = grandTileObj.texture;
+        grandOrigin = [gb.minX, gb.minZ];
+        grandWorldSize = gb.maxX - gb.minX;
+      }
+    }
+
     var tb = tileMath.tileBounds(pn.tile.x, pn.tile.y, pn.tile.lod, tileSize);
     var patch = self._acquirePatch();
     patch.setTile({
@@ -641,8 +701,14 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
       verticalScale: vScale,
       morphStart: morphStart,
       morphEnd: morphEnd,
+      morphStart2: morphStart2,
+      morphEnd2: morphEnd2,
+      grandHeightmap: grandHeightTexture,
+      grandOrigin: grandOrigin,
+      grandWorldSize: grandWorldSize,
       displacementScale: self._displacementForLod(n.lod, tileSize),
       parentDisplacementScale: self._displacementForLod(n.lod + 1, tileSize),
+      grandDisplacementScale: self._displacementForLod(n.lod + 2, tileSize),
       spawnCollapsed: spawnCollapsed,
       spawnTime: time
     });
@@ -709,6 +775,16 @@ ALand.runtime.director.TerrainDirector.prototype.raycastTerrain = function(ndcX,
   return null;
 };
 
+//CPU height truth: BILINEAR sample of the FINEST resident tile. Bilinear matches
+//the render pipeline — HeightmapDecoder builds LinearFilter Float32 textures and
+//the vertex shader interpolates them — so raycasts, object drops, and overlays sit
+//on the rendered surface instead of the half-texel stair-steps nearest sampling
+//gave. Edge-aligned bake (pixel 0 ON the min edge, N-1 ON the max edge) means all
+//four taps clamp inside one tile yet stay continuous across tile seams (border
+//texels are shared with the neighbour). Finest-first: coarser fallbacks are the
+//band-limited (box-filtered) derivation of the same edits over the decimated disk
+//base, so a residency change shifts the answer by at most the sub-texel detail the
+//coarse lod cannot represent — never by a divergent edit path.
 ALand.runtime.director.TerrainDirector.prototype.getHeightAt = function(worldX, worldZ){
   if(!this._ready) return 0;
   var src = this.heightSource;
@@ -719,16 +795,18 @@ ALand.runtime.director.TerrainDirector.prototype.getHeightAt = function(worldX, 
     var tile = this.heightCache.get(id);
     if(tile){
       var b = tileMath.tileBounds(tp.x, tp.y, lod, src.tileSize);
-      var u = (worldX - b.minX) / (b.maxX - b.minX);
-      var v = (worldZ - b.minZ) / (b.maxZ - b.minZ);
-      //Edge-aligned bake: pixel 0 sits ON the tile's min edge, pixel N-1 ON
-      //the max edge, so the nearest sample is round(u * (N-1)) — matching the
-      //tileUV() texel-center remap the shaders use.
-      var px = Math.min(tile.width - 1,  Math.max(0, Math.round(u * (tile.width - 1))));
-      var py = Math.min(tile.height - 1, Math.max(0, Math.round(v * (tile.height - 1))));
-      //tile.data is now the decoded height already normalised to [0,1]
+      var fx = (worldX - b.minX) / (b.maxX - b.minX) * (tile.width - 1);
+      var fy = (worldZ - b.minZ) / (b.maxZ - b.minZ) * (tile.height - 1);
+      if(fx < 0) fx = 0; else if(fx > tile.width - 1) fx = tile.width - 1;
+      if(fy < 0) fy = 0; else if(fy > tile.height - 1) fy = tile.height - 1;
+      var x0 = fx | 0, y0 = fy | 0;
+      var x1 = x0 < tile.width - 1 ? x0 + 1 : x0;
+      var y1 = y0 < tile.height - 1 ? y0 + 1 : y0;
+      var tx = fx - x0, ty = fy - y0, W = tile.width, g = tile.data;
+      //tile.data is the decoded height already normalised to [0,1]
       //(HeightmapDecoder upgraded from Uint8 0..255 to Float32 0..1).
-      var raw = tile.data[py * tile.width + px];
+      var raw = g[y0 * W + x0] * (1 - tx) * (1 - ty) + g[y0 * W + x1] * tx * (1 - ty)
+              + g[y1 * W + x0] * (1 - tx) * ty       + g[y1 * W + x1] * tx * ty;
       var vr = this.mapJson.bounds.verticalRange || [0, 1];
       return vr[0] + raw * (vr[1] - vr[0]);
     }
@@ -757,53 +835,40 @@ ALand.runtime.director.TerrainDirector.prototype.paintStroke = function(opts){
 //`tile` onto its decoded data + texture. Called by the height streamer the moment
 //a tile lands in the cache (fresh stream OR re-stream after eviction), so an edit
 //painted earlier is never lost when a finer/coarser LOD tile arrives pristine from
-//disk. LOD 0 overrides map 1:1; coarser tiles take the nearest LOD-0 override
-//(matching the vertex shader's nearest height sampling, so neighbours agree at the
-//morph seam). Sub-tile (negative-LOD) nodes share their LOD-0 tile's texture and so
-//are covered automatically once that LOD-0 tile carries the edit.
+//disk.
+//
+//LOD 0 maps 1:1. Coarser tiles take the BOX-FILTERED deltas via
+//tileMath.boxFilterDeltasToTile — the same derivation the live brush loop uses, so
+//a re-streamed tile is byte-identical to its live-painted twin at every lod (no
+//seams against neighbours that didn't re-stream), and the coarse relief stays
+//band-limited (raw decimation of sharp deltas aliased at texel scale; the CDLOD
+//morph sliding vertices across aliased data flickered). Filter linearity makes
+//whole-journal-at-once here equal per-stroke accumulation there. Sub-tile
+//(negative-LOD) nodes share their LOD-0 tile's texture and so are covered
+//automatically once that LOD-0 tile carries the edit.
 ALand.runtime.director.TerrainDirector.prototype._applyHeightJournalToTile = function(tile){
   if(!tile || this._heightJournal.size === 0) return;
   var tileMath = ALand.core.tileMath;
   var tileSize = this.heightSource.tileSize;
-  var tw = tile.width, th = tile.height;
   var tb = tileMath.tileBounds(tile.x, tile.y, tile.lod, tileSize);
-  var tSpanX = tb.maxX - tb.minX, tSpanZ = tb.maxZ - tb.minZ;
 
-  //Gather-then-apply so each destination pixel takes only the NEAREST LOD-0 delta.
-  //On a coarser tile (LOD >= 1) many LOD-0 journal texels round to the same pixel;
-  //adding each one would stack the deltas (~4x@lod1, ~16x@lod2 …) and slam whole
-  //regions to the [0,1] ceiling — the torn-spike corruption. Picking the single
-  //nearest source per pixel matches the live-paint loop (one write per pixel) and
-  //the shader's nearest height read. LOD 0 is 1:1, so its result is unchanged.
-  var picks = new Map();   //destIndex -> { delta, dist2 }
-
+  //Global-index delta map from every journal entry that can touch this tile
+  //(shared border texels appear in both owners' entries with equal totals and
+  //collide onto one key — the dedupe that used to need a distance tie-break).
+  var gmap = new Map();
+  //Kernel reach in world units: half a coarse texel each side.
+  var pad = (tile.lod > 0 ? (1 << (tile.lod - 1)) : 0) * (tileSize / (tileSize - 1));
   this._heightJournal.forEach(function(entry){
     var lb = tileMath.tileBounds(entry.x, entry.y, 0, tileSize);
-    //Skip whole LOD-0 tiles whose footprint can't touch this tile.
-    if(lb.maxX <= tb.minX || lb.minX >= tb.maxX || lb.maxZ <= tb.minZ || lb.minZ >= tb.maxZ) return;
-    var lw = lb.maxX - lb.minX, lz = lb.maxZ - lb.minZ;
-    var ew = entry.w, eh = entry.h;
+    if(lb.maxX < tb.minX - pad || lb.minX > tb.maxX + pad ||
+       lb.maxZ < tb.minZ - pad || lb.minZ > tb.maxZ + pad) return;
     entry.vals.forEach(function(delta, texel){
-      var lpx = texel % ew, lpy = (texel - lpx) / ew;
-      //World position of this LOD-0 delta texel (edge-aligned bake).
-      var wx = lb.minX + (lpx / (ew - 1)) * lw;
-      var wz = lb.minZ + (lpy / (eh - 1)) * lz;
-      var u = (wx - tb.minX) / tSpanX, v = (wz - tb.minZ) / tSpanZ;
-      if(u < 0 || u > 1 || v < 0 || v > 1) return;
-      var px = Math.min(tw - 1, Math.max(0, Math.round(u * (tw - 1))));
-      var py = Math.min(th - 1, Math.max(0, Math.round(v * (th - 1))));
-      var i = py * tw + px;
-      //Distance from this source texel's world center to the destination pixel's
-      //world center — the tie-breaker so the closest LOD-0 edit wins this pixel.
-      var dcx = tb.minX + (px / (tw - 1)) * tSpanX;
-      var dcz = tb.minZ + (py / (th - 1)) * tSpanZ;
-      var ddx = wx - dcx, ddz = wz - dcz;
-      var dist2 = ddx * ddx + ddz * ddz;
-      var prev = picks.get(i);
-      if(!prev || dist2 < prev.dist2){ if(prev){ prev.delta = delta; prev.dist2 = dist2; } else picks.set(i, {delta: delta, dist2: dist2}); }
+      tileMath.deltaMapSet(gmap, entry.x, entry.y, texel, entry.w, delta);
     });
   });
+  if(gmap.size === 0) return;
 
+  var picks = tileMath.boxFilterDeltasToTile(gmap, tile.lod, tile.x, tile.y, tile.width);
   if(picks.size === 0) return;
   //Editor compositor invariant: every path that mutates tile data fires _onTilePreEdit
   //BEFORE its first write — live brush, selection transform, bake replay, and this
@@ -811,9 +876,9 @@ ALand.runtime.director.TerrainDirector.prototype._applyHeightJournalToTile = fun
   //the compositor's base fallback can never read session edits as "base" (which would
   //double-apply the layer on the next fold).
   if(this._onTilePreEdit) this._onTilePreEdit(tileMath.tileId(tile.lod, tile.x, tile.y), tile.lod, tile);
-  picks.forEach(function(pick, i){
-    //Add the chosen edit on top of the tile's real (streamed) base height, then clamp.
-    var nv = tile.data[i] + pick.delta;
+  picks.forEach(function(delta, i){
+    //Add the edit on top of the tile's real (streamed) base height, then clamp.
+    var nv = tile.data[i] + delta;
     tile.data[i] = nv < 0 ? 0 : (nv > 1 ? 1 : nv);
   });
   if(tile.texture) tile.texture.needsUpdate = true;
@@ -854,6 +919,12 @@ ALand.runtime.director.TerrainDirector.prototype.clearModifiedHeightTiles = func
 ALand.runtime.director.TerrainDirector.prototype.exportHeightTilePng = function(tileId){
   var tile = this.heightCache.get(tileId);
   if(!tile) return Promise.reject(new Error('a-land: tile ' + tileId + ' not cached'));
+  return this.encodeHeightTilePng(tile);
+};
+
+//Encode ANY height tile object ({data, width, height}) — cached or a transient
+//compose (the bake exporter's non-resident ancestor tiles) — to the same PNG.
+ALand.runtime.director.TerrainDirector.prototype.encodeHeightTilePng = function(tile){
   var w = tile.width, h = tile.height;
   var canvas = document.createElement('canvas');
   canvas.width = w; canvas.height = h;

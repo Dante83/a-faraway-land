@@ -394,7 +394,7 @@ window.ALandEditor = window.ALandEditor || {};
     if(m.wireframe !== wire) m.wireframe = wire;
     //Collapse the LOD-crack skirts onto the surface in wireframe so the chunk borders
     //don't draw as a fringe of vertical lines dropping into the ground.
-    if(m.uniforms && m.uniforms.u_skirtDepth) m.uniforms.u_skirtDepth.value = wire ? 0 : 20;
+    if(m.uniforms && m.uniforms.u_skirtDepth) m.uniforms.u_skirtDepth.value = wire ? 0 : 1.5;
   }
   B._applyViewToPatch = _applyViewToPatch;
   B.setViewMode = function(m){ B._viewMode = m || 'preview'; B.applyViewMode(); };
@@ -1263,7 +1263,11 @@ window.ALandEditor = window.ALandEditor || {};
       var _origAcquire = B.director._acquirePatch.bind(B.director);
       B.director._acquirePatch = function(){
         var p = _origAcquire();
-        if(B._viewMode !== 'preview') _applyViewToPatch(p);
+        //Unconditional: patches POOLED while a debug view was active keep that
+        //material state (wireframe on, skirts collapsed); reusing one after
+        //swapping back to preview rendered a stale wireframe square until the
+        //next full applyViewMode. Preview must reset it just like wire sets it.
+        _applyViewToPatch(p);
         return p;
       };
     }

@@ -218,7 +218,8 @@
   B.getAnalysisMaps = function(){ return B.director ? (B.director._analysisMaps || null) : null; };
 
   //LOD-0 native bake resolution = roughly one grid cell per LOD-0 texel across the world, so
-  //the delta grid IS the LOD-0 edit (coarser LODs then box-downsample it — see LayerReplay).
+  //the delta grid IS the LOD-0 edit (coarser LODs box-downsample it — see
+  //LayerReplay.applyBakeAssetToTile, one producer for every lod on live/replay/stream-in).
   //Capped so a giant world can't ask for an unbacked allocation; rounded to a tidy value.
   B.nativeBakeResolution = function(){
     var d = B.director, size = B.getWorldSize();
@@ -298,6 +299,35 @@
       n: n, worldX: size[0], worldZ: size[1], tileSize: tileSize,
       getTile: getTile, fallbackAt: fallbackAt, concurrency: 4, onProgress: onProgress || null
     });
+  };
+
+  //Coherent height tile at ANY lod, for the bake exporter. A tile resident in the render
+  //cache is returned as-is (live edits + stream-in coherence keep it on the LOD-coherence
+  //invariant); anything else is fetched pristine from disk and run through the SAME
+  //stream-in composition (journal + visible bake/transform grids) against a stub director,
+  //so composing leaks zero state into the live session. Resolves null when the tile can't
+  //be fetched (missing/corrupt on disk).
+  B.composeCoherentHeightTile = function(lod, tx, ty){
+    var d = B.director;
+    if(!d || !d._ready) return Promise.resolve(null);
+    var tileMath = ALand.core.tileMath;
+    var id = tileMath.tileId(lod, tx, ty);
+    var cached = d.heightCache.get(id);
+    if(cached && cached.data) return Promise.resolve(cached);
+    return ALand.runtime.streaming.decodeHeightmapPng(d._urlForTile('height', lod, tx, ty))
+      .then(function(res){
+        //Transient decode: dispose the DataTexture the decoder makes (never rendered)
+        //and do NOT insert into the render cache (no eviction churn, no side effects).
+        if(res.texture && res.texture.dispose) res.texture.dispose();
+        var tile = { data: res.data, width: res.width, height: res.height, lod: lod, x: tx, y: ty };
+        var stub = { _heightJournal: d._heightJournal, heightSource: d.heightSource };
+        d._applyHeightJournalToTile.call(stub, tile);
+        var bakes = _visibleBakeEntries();
+        for(var i = 0; i < bakes.length; i++){
+          ALand.runtime.layers.LayerReplay.applyBakeAssetToTile(stub, tile, id, bakes[i].asset, bakes[i].opacity);
+        }
+        return tile;
+      }, function(){ return null; });
   };
 
   //Take the worker/sim output (applied height delta + analysis maps) and commit it: store the

@@ -172,6 +172,8 @@ ALand.runtime.CDLODPatch.prototype.setTile = function(opts){
   u.u_splatmap2.value = opts.splatmap2 || null;
   u.u_morphStart.value = (opts.morphStart !== undefined) ? opts.morphStart : 1e9;
   u.u_morphEnd.value   = (opts.morphEnd   !== undefined) ? opts.morphEnd   : 1e9 + 1.0;
+  u.u_morphStart2.value = (opts.morphStart2 !== undefined) ? opts.morphStart2 : 1e9;
+  u.u_morphEnd2.value   = (opts.morphEnd2   !== undefined) ? opts.morphEnd2   : 1e9 + 1.0;
 
   //Spawn-collapse morph floor (late LOD splits — see director's reconcile
   //block). Patches are POOLED, so the floor must be reset unconditionally:
@@ -194,6 +196,21 @@ ALand.runtime.CDLODPatch.prototype.setTile = function(opts){
     u.u_parentSize.value = opts.tileWorldSize;
   }
 
+  //Grandparent heightmap for morph stage 2. Sub-tile nodes deep below tile
+  //level morph within their own LOD-0 texture (grid snap does the
+  //band-limiting), so falling back to the PARENT binding — itself falling
+  //back to self — is correct, not just safe. When morphStart2 stays at 1e9
+  //the stage is inert regardless of what's bound.
+  if(opts.grandHeightmap){
+    u.u_grandHeightmap.value = opts.grandHeightmap;
+    u.u_grandOrigin.value.set(opts.grandOrigin[0], opts.grandOrigin[1]);
+    u.u_grandSize.value = opts.grandWorldSize;
+  } else {
+    u.u_grandHeightmap.value = u.u_parentHeightmap.value;
+    u.u_grandOrigin.value.copy(u.u_parentOrigin.value);
+    u.u_grandSize.value = u.u_parentSize.value;
+  }
+
   //Parent splat for the morph-zone material blend — heights and normals
   //already morph toward the parent, but without this the SPLAT WEIGHTS
   //jumped to the finer tile's resolution at the swap, visibly sharpening
@@ -207,6 +224,7 @@ ALand.runtime.CDLODPatch.prototype.setTile = function(opts){
   //node will render (fading to zero only when the parent really has none).
   u.u_displacementScale.value = opts.displacementScale || 0.0;
   u.u_parentDisplacementScale.value = opts.parentDisplacementScale || 0.0;
+  u.u_grandDisplacementScale.value = opts.grandDisplacementScale || 0.0;
 };
 
 //Per-director material assignment. Called once when the MaterialLibrary

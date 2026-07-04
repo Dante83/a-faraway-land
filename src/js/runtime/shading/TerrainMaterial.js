@@ -38,7 +38,13 @@ ALand.runtime.TerrainMaterial = function(opts){
       u_heightmapTexelSize: {value: 1 / 256},
       u_verticalOffset:     {value: 0},
       u_verticalScale:      {value: 64},
-      u_skirtDepth:         {value: 20.0},
+      //Skirt walls only need to plug FP-rounding hairlines — the LOD-coherence
+      //invariant + two-stage morph make patch edges match exactly, so cracks are
+      //sub-cm. The old 20m depth hung a huge curtain below every patch edge that
+      //crossed a silhouette brow, occluding the terrain behind it in the wrong
+      //color; its per-frame coverage flips were the distant flicker. At 1.5m the
+      //curtain is sub-pixel beyond ~150m and still plugs every real crack.
+      u_skirtDepth:         {value: 1.5},
 
       //CDLOD morph (defaults: morph never triggers — very large distances).
       u_morphStart:         {value: 1e9},
@@ -56,6 +62,18 @@ ALand.runtime.TerrainMaterial = function(opts){
       u_parentHeightmap:    {value: null},
       u_parentOrigin:       {value: new THREE.Vector2(0, 0)},
       u_parentSize:         {value: 256},
+
+      //Second morph stage (vertex only): grandparent tile + the PARENT lod's
+      //morph band. Covers over-refined children — a split creates all four
+      //children at the finer lod, so a far child can sit two bands out; stage
+      //2 keeps collapsing it exactly like a true parent-lod patch would morph
+      //at the same distance. Defaults disable the stage (self-fallback).
+      u_morphStart2:        {value: 1e9},
+      u_morphEnd2:          {value: 1e9 + 1.0},
+      u_grandHeightmap:     {value: null},
+      u_grandOrigin:        {value: new THREE.Vector2(0, 0)},
+      u_grandSize:          {value: 256},
+      u_grandDisplacementScale: {value: 0.0},
 
       //Splatmap + per-material DataArrayTextures (set by director once loaded).
       //Parent splat rides along so material weights morph with heights and

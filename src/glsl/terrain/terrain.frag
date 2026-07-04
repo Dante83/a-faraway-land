@@ -4,6 +4,7 @@ precision highp sampler2DArray;
 in vec3 v_worldPos;
 in vec2 v_worldXZ;
 in float v_morphT;
+in float v_morphT2;
 
 // Tile (texture) rect — the world-space square the bound heightmap/splatmap
 // tiles cover. NOT the node/patch rect: sub-tile nodes (negative lods)
@@ -24,6 +25,14 @@ uniform float u_verticalScale;
 uniform sampler2D u_parentHeightmap;
 uniform vec2 u_parentOrigin;
 uniform float u_parentSize;
+
+// Grandparent heightmap for the macro normal's SECOND morph stage (see
+// macroNormalBlended). Bound alongside the vertex stage-2 uniforms; falls
+// back to the parent binding when no distinct grandparent exists (morphT2
+// is 0 there, so it never contributes).
+uniform sampler2D u_grandHeightmap;
+uniform vec2 u_grandOrigin;
+uniform float u_grandSize;
 
 uniform sampler2D u_splatmap;
 uniform sampler2D u_parentSplatmap;
@@ -448,14 +457,111 @@ vec3 macroNormalFromHmap(sampler2D hmap, vec2 local01, float worldSize) {
   ));
 }
 
+// Seam-aware macro normal for the CURRENT tile. Reflect-extrapolation (above)
+// preserves the gradient's baseline but extends each tile's OWN slope across
+// the seam — any curvature across it makes the two sides light a ~2-texel band
+// differently, and at coarse LODs (8-32 m texels) those bands read as the
+// tile-grid seam lines. Real neighbour data IS bound, though: the PARENT tile
+// covers this tile and its siblings continuously, and under the LOD-coherence
+// invariant its coincident texels equal this tile's — so taps that fall off
+// the tile sample the parent heightmap at the same WORLD position instead.
+// Both sides of a seam then read the same parent data for their cross-border
+// taps and the gradients agree (residual = this tile's odd-texel detail, one
+// order quieter than the slope mismatch). Falls back to reflect when no
+// DISTINCT parent is bound (sub-tile nodes and top-LOD/no-cache fallbacks bind
+// this same tile as parent, where "parent" taps would re-read clamped self —
+// the halved-baseline crease all over again). Parent-LOD normals keep the
+// plain reflect path (no grandparent bound); their seams only show inside the
+// morph band, one level sparser each ring.
+float seamTap(vec2 tapLocal, float h0, float hInner, bool hasParent) {
+  if (all(greaterThanEqual(tapLocal, vec2(0.0))) && all(lessThanEqual(tapLocal, vec2(1.0)))) {
+    return texture(u_heightmap, tileUV(tapLocal, u_heightmapTexelSize)).r;
+  }
+  if (hasParent) {
+    vec2 wpos = u_tileOrigin + tapLocal * u_tileSize;
+    vec2 pl = clamp((wpos - u_parentOrigin) / u_parentSize, 0.0, 1.0);
+    return texture(u_parentHeightmap, tileUV(pl, u_heightmapTexelSize)).r;
+  }
+  return 2.0 * h0 - hInner;   // reflect: constant-slope extrapolation
+}
+vec3 macroNormalThisTile(vec2 local01) {
+  float stencil = 2.0;
+  // Tap offset in LOCAL [0,1] space: `stencil` texels of the remapped
+  // texel-center range (see tileUV) span stencil*texel/(1-texel) of the tile.
+  float eL = stencil * u_heightmapTexelSize / (1.0 - u_heightmapTexelSize);
+  bool hasParent = u_parentSize > u_tileSize * 1.5;
+  float h0 = texture(u_heightmap, tileUV(local01, u_heightmapTexelSize)).r;
+  vec2 tL = local01 - vec2(eL, 0.0), tR = local01 + vec2(eL, 0.0);
+  vec2 tD = local01 - vec2(0.0, eL), tU = local01 + vec2(0.0, eL);
+  // Inner samples double as the reflect partners (clamped inside the tile).
+  float iL = texture(u_heightmap, tileUV(clamp(tL, 0.0, 1.0), u_heightmapTexelSize)).r;
+  float iR = texture(u_heightmap, tileUV(clamp(tR, 0.0, 1.0), u_heightmapTexelSize)).r;
+  float iD = texture(u_heightmap, tileUV(clamp(tD, 0.0, 1.0), u_heightmapTexelSize)).r;
+  float iU = texture(u_heightmap, tileUV(clamp(tU, 0.0, 1.0), u_heightmapTexelSize)).r;
+  float hL = seamTap(tL, h0, iR, hasParent);
+  float hR = seamTap(tR, h0, iL, hasParent);
+  float hD = seamTap(tD, h0, iU, hasParent);
+  float hU = seamTap(tU, h0, iD, hasParent);
+  float worldStep = 2.0 * stencil * u_tileSize * u_heightmapTexelSize / (1.0 - u_heightmapTexelSize);
+  return normalize(vec3(
+    (hL - hR) * u_verticalScale,
+    worldStep,
+    (hD - hU) * u_verticalScale
+  ));
+}
+
+// Seam-aware macro normal for the PARENT heightmap — macroNormalThisTile's
+// neighbour-data trick, one level up. The parent normal is blended in across
+// EVERY morph band (and dominates on over-refined nodes, where morphT sits at
+// 1 far beyond the node's own band), so its reflect-extrapolation creases
+// painted a pale contour line along parent-tile edges, visible only in the
+// narrow distance ring where the blend weight is high: approach and the
+// quadtree reshuffles the node (line POPS out), recede and the weight/size
+// fade it. Taps that run off the parent tile sample the GRANDPARENT (bound
+// since the two-stage morph) at the same world position; reflect only when
+// no DISTINCT grand is bound.
+float seamTapParent(vec2 tapLocal, float h0, float hInner, bool hasGrand) {
+  if (all(greaterThanEqual(tapLocal, vec2(0.0))) && all(lessThanEqual(tapLocal, vec2(1.0)))) {
+    return texture(u_parentHeightmap, tileUV(tapLocal, u_heightmapTexelSize)).r;
+  }
+  if (hasGrand) {
+    vec2 wpos = u_parentOrigin + tapLocal * u_parentSize;
+    vec2 pl = clamp((wpos - u_grandOrigin) / u_grandSize, 0.0, 1.0);
+    return texture(u_grandHeightmap, tileUV(pl, u_heightmapTexelSize)).r;
+  }
+  return 2.0 * h0 - hInner;   // reflect: constant-slope extrapolation
+}
+vec3 macroNormalParentTile(vec2 local01) {
+  float stencil = 2.0;
+  float eL = stencil * u_heightmapTexelSize / (1.0 - u_heightmapTexelSize);
+  bool hasGrand = u_grandSize > u_parentSize * 1.5;
+  float h0 = texture(u_parentHeightmap, tileUV(local01, u_heightmapTexelSize)).r;
+  vec2 tL = local01 - vec2(eL, 0.0), tR = local01 + vec2(eL, 0.0);
+  vec2 tD = local01 - vec2(0.0, eL), tU = local01 + vec2(0.0, eL);
+  float iL = texture(u_parentHeightmap, tileUV(clamp(tL, 0.0, 1.0), u_heightmapTexelSize)).r;
+  float iR = texture(u_parentHeightmap, tileUV(clamp(tR, 0.0, 1.0), u_heightmapTexelSize)).r;
+  float iD = texture(u_parentHeightmap, tileUV(clamp(tD, 0.0, 1.0), u_heightmapTexelSize)).r;
+  float iU = texture(u_parentHeightmap, tileUV(clamp(tU, 0.0, 1.0), u_heightmapTexelSize)).r;
+  float hL = seamTapParent(tL, h0, iR, hasGrand);
+  float hR = seamTapParent(tR, h0, iL, hasGrand);
+  float hD = seamTapParent(tD, h0, iU, hasGrand);
+  float hU = seamTapParent(tU, h0, iD, hasGrand);
+  float worldStep = 2.0 * stencil * u_parentSize * u_heightmapTexelSize / (1.0 - u_heightmapTexelSize);
+  return normalize(vec3(
+    (hL - hR) * u_verticalScale,
+    worldStep,
+    (hD - hU) * u_verticalScale
+  ));
+}
+
 // Blended macro normal: this-LOD and parent-LOD gradients mixed by morphT.
 // Outside the morph zone (morphT = 0) only this-LOD contributes; inside,
 // the lighting transitions smoothly to what the parent patch will render
-// after the LOD swap. 8 taps total per fragment.
+// after the LOD swap.
 vec3 macroNormalBlended(vec2 thisUV) {
-  vec3 nThis = macroNormalFromHmap(u_heightmap, thisUV, u_tileSize);
+  vec3 nThis = macroNormalThisTile(thisUV);
   vec2 parentUV = (v_worldXZ - u_parentOrigin) / u_parentSize;
-  vec3 nParent = macroNormalFromHmap(u_parentHeightmap, parentUV, u_parentSize);
+  vec3 nParent = macroNormalParentTile(parentUV);
   // v_morphT is a CLAMPED LINEAR ramp: continuous but with slope kinks at
   // morphStart and morphEnd. Mixing two differing LOD gradients by it injects
   // those kinks into the normal direction, and a slope-discontinuity in a
@@ -465,7 +571,22 @@ vec3 macroNormalBlended(vec2 thisUV) {
   // kink and the crease disappears. Geometry/height/splat still use the raw
   // linear v_morphT — this only smooths the lighting normal's crossfade.
   float nBlend = smoothstep(0.0, 1.0, v_morphT);
-  return normalize(mix(nThis, nParent, nBlend));
+  vec3 n = normalize(mix(nThis, nParent, nBlend));
+  // SECOND morph stage, mirroring the vertex shader's grandparent collapse.
+  // Over-refined nodes (split reach = band + parent diagonal lands children
+  // up to 2 lods finer than their distance wants) collapse their GEOMETRY to
+  // the grandparent grid, but a one-stage normal still ends at the parent
+  // heightmap — 2x too fine for that distance. The 2-texel stencil then
+  // undersamples it: adjacent pixels tap texels far apart, and every
+  // sub-texel camera shift resamples fresh gradient noise — the distant
+  // shimmer/twitch (and, through slope-driven shading, material flips).
+  // Blending on to the grandparent heightmap matches the taps' pitch to the
+  // true LOD for the distance, and lights the patch exactly like the coarse
+  // patch it swaps into.
+  vec2 grandUV = (v_worldXZ - u_grandOrigin) / u_grandSize;
+  vec3 nGrand = macroNormalFromHmap(u_grandHeightmap, grandUV, u_grandSize);
+  float nBlend2 = smoothstep(0.0, 1.0, v_morphT2);
+  return normalize(mix(n, nGrand, nBlend2));
 }
 
 // One splat channel's contribution: hex-tiled triplanar albedo, normal, AND

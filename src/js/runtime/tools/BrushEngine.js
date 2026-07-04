@@ -202,9 +202,15 @@ ALand.runtime.tools.BrushEngine.prototype.applyStroke = function(opts){
     ? this._recordJournalLod0(field, tool, stroke, params, worldX, worldZ, radius, radiusSq, tileSize)
     : null;
 
-  //--- Footprint traversal: every cached LOD tile under the brush -------------
-  //Paint LOD 0 (the saved source) AND every coarser cached LOD that overlaps,
-  //so the live render stays correct at every distance without a mip-regen step.
+  //--- Footprint traversal -----------------------------------------------------
+  //HEIGHT strokes: the kernel runs at LOD 0 ONLY (the saved source); every coarser
+  //cached tile then receives this stroke's LOD-0 journal deltas through the shared
+  //box-filter derivation (tileMath.boxFilterDeltasToTile) — the SAME code path the
+  //journal stream-in re-apply uses, so a live-painted coarse tile and its
+  //re-streamed twin are byte-identical (no seams), and coarse relief stays
+  //band-limited (evaluating the kernel per coarse texel point-sampled the edit:
+  //sharp strokes aliased at texel scale and shimmered under the CDLOD morph).
+  //SPLAT strokes keep the all-LOD kernel loop (no journal; separate seam).
   //Each touched tile contributes one before/after patch to the composite command.
   var subPatches = [];
   var tilesTouched = 0;
@@ -215,7 +221,8 @@ ALand.runtime.tools.BrushEngine.prototype.applyStroke = function(opts){
   //Null during normal live painting → zero overhead.
   var covAccum = (field.name === 'height') ? director._coverageAccum : null;
 
-  for(var lod = 0; lod <= src.maxLod; lod++){
+  var kernelMaxLod = (field.name === 'height') ? 0 : src.maxLod;
+  for(var lod = 0; lod <= kernelMaxLod; lod++){
     var lodWorldSize = tileSize * (1 << lod);
     var worldPerPixel = lodWorldSize / (tileSize - 1);
 
@@ -302,6 +309,17 @@ ALand.runtime.tools.BrushEngine.prototype.applyStroke = function(opts){
     }
   }
 
+  //Coarse (lod >= 1) height tiles: apply this stroke's box-filtered LOD-0 deltas.
+  //Works even when NO LOD-0 tile is cached (paint-from-afar) — the journal pass
+  //records deltas residency-independently, so the coarse tile you're looking at
+  //updates live with the very data a later stream-in would compose.
+  if(field.name === 'height' && journalPatch){
+    var coarse = this._applyDeltasToCoarseLods(field, journalPatch.entries,
+      worldX - radius, worldZ - radius, worldX + radius, worldZ + radius, tileSize, covAccum);
+    for(var cp = 0; cp < coarse.patches.length; cp++) subPatches.push(coarse.patches[cp]);
+    tilesTouched += coarse.tilesTouched;
+  }
+
   //The journal patch rides in the same composite so Ctrl-Z reverts both the
   //live tiles AND the journal (otherwise an undone hill would re-appear the next
   //time its tile streamed back in). It's pushed even if tilesTouched is 0 — the
@@ -310,6 +328,76 @@ ALand.runtime.tools.BrushEngine.prototype.applyStroke = function(opts){
   if(journalPatch) subPatches.push(journalPatch);
   if(subPatches.length === 0) return null;
   return new ALand.runtime.tools._CompositeCommand(subPatches, tilesTouched);
+};
+
+//Apply a recorded LOD-0 delta list (journal-pass entries, {x, y, texel, delta,
+//falloff}) onto every cached COARSE (lod >= 1) height tile overlapping the edit's
+//world AABB, through the shared box-filter derivation — one code path with the
+//journal stream-in re-apply, which is what keeps live == re-streamed at every lod.
+//Coverage (when covAccum is active, i.e. during a compositor replay) box-filters
+//the per-texel brush weights the same way, so the fold's feathered masks are also
+//residency-reproducible. Returns { patches: [_FieldTilePatch], tilesTouched }.
+ALand.runtime.tools.BrushEngine.prototype._applyDeltasToCoarseLods = function(field, entries, minX, minZ, maxX, maxZ, tileSize, covAccum){
+  var director = this.director;
+  var tileMath = ALand.core.tileMath;
+  var maxLod = director.heightSource.maxLod;
+  var patches = [], tilesTouched = 0;
+  if(!entries || !entries.length || maxLod < 1) return { patches: patches, tilesTouched: 0 };
+
+  //Global-index maps of this edit's deltas (+ weights for coverage). Shared border
+  //texels collide onto one key (equal values) — exact dedupe.
+  var gmap = new Map(), wmap = covAccum ? new Map() : null;
+  for(var e = 0; e < entries.length; e++){
+    var en = entries[e];
+    tileMath.deltaMapSet(gmap, en.x, en.y, en.texel, tileSize, en.delta);
+    if(wmap) tileMath.deltaMapSet(wmap, en.x, en.y, en.texel, tileSize, (en.falloff != null ? en.falloff : 1));
+  }
+
+  var wpp0 = tileSize / (tileSize - 1);
+  for(var lod = 1; lod <= maxLod; lod++){
+    var lodWorldSize = tileSize * (1 << lod);
+    var reach = (1 << (lod - 1)) * wpp0;   //kernel half-width in world units
+    var minTx = Math.floor((minX - reach) / lodWorldSize);
+    var maxTx = Math.floor((maxX + reach) / lodWorldSize);
+    var minTy = Math.floor((minZ - reach) / lodWorldSize);
+    var maxTy = Math.floor((maxZ + reach) / lodWorldSize);
+    for(var ty = minTy; ty <= maxTy; ty++){
+      for(var tx = minTx; tx <= maxTx; tx++){
+        var id = tileMath.tileId(lod, tx, ty);
+        var tile = field.cache.get(id);
+        if(!tile) continue;
+        var picks = tileMath.boxFilterDeltasToTile(gmap, lod, tx, ty, tile.width);
+        if(picks.size === 0) continue;
+        if(director._onTilePreEdit) director._onTilePreEdit(id, lod, tile);
+        //Undo bbox = the picks' pixel extents.
+        var W = tile.width;
+        var pxMin = W, pxMax = -1, pyMin = W, pyMax = -1;
+        picks.forEach(function(_d, i){
+          var px = i % W, py = (i - px) / W;
+          if(px < pxMin) pxMin = px; if(px > pxMax) pxMax = px;
+          if(py < pyMin) pyMin = py; if(py > pyMax) pyMax = py;
+        });
+        var bbox = { x: pxMin, y: pyMin, w: pxMax - pxMin + 1, h: pyMax - pyMin + 1 };
+        var before = field.copyRegion(tile, bbox);
+        picks.forEach(function(delta, i){
+          var nv = tile.data[i] + delta;
+          tile.data[i] = nv < 0 ? 0 : (nv > 1 ? 1 : nv);
+        });
+        if(wmap){
+          var cw = tileMath.boxFilterDeltasToTile(wmap, lod, tx, ty, tile.width);
+          var cb = covAccum[id] || (covAccum[id] = new Float32Array(tile.data.length));
+          cw.forEach(function(wv, i){ if(wv > cb[i]) cb[i] = wv; });
+        }
+        var after = field.copyRegion(tile, bbox);
+        tile.texture.needsUpdate = true;
+        field.markModified(id, lod);
+        director.worldAuthority.invalidateTile(lod, tx, ty, 'paint');
+        patches.push(new ALand.runtime.tools._FieldTilePatch(field, director, tile, id, lod, tx, ty, bbox, before, after));
+        tilesTouched++;
+      }
+    }
+  }
+  return { patches: patches, tilesTouched: tilesTouched };
 };
 
 //Record the stroke into the director's LOD-0 edit journal. Mirrors the lod===0
@@ -376,7 +464,10 @@ ALand.runtime.tools.BrushEngine.prototype._recordJournalLod0 = function(field, t
           //`current` here is only a coarse estimate when LOD 0 isn't cached yet.
           var delta = newVal - current;
           if(delta > -1e-7 && delta < 1e-7) continue;
-          entries.push({id: id, x: tx, y: ty, texel: i, delta: delta});
+          //falloff rides along for the coarse-LOD coverage box-filter
+          //(_applyDeltasToCoarseLods) — the fold's feathered masks then derive
+          //from the same recorded data as the heights.
+          entries.push({id: id, x: tx, y: ty, texel: i, delta: delta, falloff: falloff});
           director.addHeightJournalDelta(id, tx, ty, i, tileSize, tileSize, delta);
           field.markModified(id, 0);
         }
@@ -773,7 +864,13 @@ ALand.runtime.tools.BrushEngine.prototype.applySelectionTransform = function(opt
     }
   }
 
-  //--- live pass: every cached LOD tile under the union AABB --------------------
+  //--- live pass ------------------------------------------------------------------
+  //COMMITTED height transforms evaluate finalVal at LOD 0 only; coarse tiles then
+  //take the band-limited derived form — the captured delta grid (the exact data
+  //replay/stream-in re-apply) or the box-filtered journal deltas — so live, replay,
+  //and stream-in land identical coarse values through one derivation, and sharp
+  //stamp edges don't alias/flicker at distance. PREVIEWS (per-drag transient, no
+  //journal/capture) and splat fields keep the all-LOD finalVal loop.
   var subPatches = [], tilesTouched = 0;
   var EPS = 1e-6;
   if(journalPatch) subPatches.push(journalPatch);
@@ -782,7 +879,9 @@ ALand.runtime.tools.BrushEngine.prototype.applySelectionTransform = function(opt
   //texels it wrote or its destination tiles get reset to base and never folded back in.
   //Written texels count as weight 1, matching applyBakeAssetToTile.
   var covAccum = (field.name === 'height') ? director._coverageAccum : null;
-  for(var lod = 0; lod <= srcCache.maxLod; lod++){
+  var derivedCoarse = (field.name === 'height') && !opts.preview && (deltaAsset || journalPatch);
+  var liveMaxLod = derivedCoarse ? 0 : srcCache.maxLod;
+  for(var lod = 0; lod <= liveMaxLod; lod++){
     var lodWorldSize = tileSize * (1 << lod);
     var worldPerPixel = lodWorldSize / (tileSize - 1);
     var minTx = Math.floor(uMinX / lodWorldSize), maxTx = Math.floor(uMaxX / lodWorldSize);
@@ -824,6 +923,49 @@ ALand.runtime.tools.BrushEngine.prototype.applySelectionTransform = function(opt
         subPatches.push(new ALand.runtime.tools._FieldTilePatch(field, director, tile, id, lod, tx, ty, bbox, before, after));
         tilesTouched++;
       }
+    }
+  }
+
+  //Coarse tiles for committed height transforms (see the live-pass comment).
+  if(derivedCoarse){
+    if(deltaAsset){
+      //Captured commit: the frozen delta grid IS what replay/stream-in apply —
+      //apply it live too, wrapped in before/after patches for undo.
+      var LR = ALand.runtime.layers && ALand.runtime.layers.LayerReplay;
+      for(var clod = 1; LR && clod <= srcCache.maxLod; clod++){
+        var clws = tileSize * (1 << clod);
+        var cMinTx = Math.floor(uMinX / clws), cMaxTx = Math.floor(uMaxX / clws);
+        var cMinTy = Math.floor(uMinZ / clws), cMaxTy = Math.floor(uMaxZ / clws);
+        for(var cty = cMinTy; cty <= cMaxTy; cty++){
+          for(var ctx = cMinTx; ctx <= cMaxTx; ctx++){
+            var cid = tileMath.tileId(clod, ctx, cty);
+            var ctile = field.cache.get(cid); if(!ctile) continue;
+            var cwpp = clws / (tileSize - 1);
+            var cOriginX = ctx * clws, cOriginZ = cty * clws;
+            var cbx0 = Math.max(0, Math.floor((uMinX - cOriginX) / cwpp));
+            var cbx1 = Math.min(tileSize - 1, Math.ceil((uMaxX - cOriginX) / cwpp));
+            var cby0 = Math.max(0, Math.floor((uMinZ - cOriginZ) / cwpp));
+            var cby1 = Math.min(tileSize - 1, Math.ceil((uMaxZ - cOriginZ) / cwpp));
+            if(cbx1 < cbx0 || cby1 < cby0) continue;
+            var cbbox = { x: cbx0, y: cby0, w: cbx1 - cbx0 + 1, h: cby1 - cby0 + 1 };
+            var cBefore = field.copyRegion(ctile, cbbox);
+            //Fires _onTilePreEdit, writes covAccum, marks + invalidates itself.
+            LR.applyBakeAssetToTile(director, ctile, cid, deltaAsset, 1);
+            var cAfter = field.copyRegion(ctile, cbbox);
+            var changed = false;
+            for(var cc = 0; cc < cAfter.length; cc++){ if(cAfter[cc] !== cBefore[cc]){ changed = true; break; } }
+            if(!changed) continue;
+            subPatches.push(new ALand.runtime.tools._FieldTilePatch(field, director, ctile, cid, clod, ctx, cty, cbbox, cBefore, cAfter));
+            tilesTouched++;
+          }
+        }
+      }
+    } else if(journalPatch){
+      //Journaled (legacy/non-captured) transform: box-filtered LOD-0 deltas,
+      //identical to the stream-in derivation.
+      var coarseT = this._applyDeltasToCoarseLods(field, journalPatch.entries, uMinX, uMinZ, uMaxX, uMaxZ, tileSize, covAccum);
+      for(var cq = 0; cq < coarseT.patches.length; cq++) subPatches.push(coarseT.patches[cq]);
+      tilesTouched += coarseT.tilesTouched;
     }
   }
 

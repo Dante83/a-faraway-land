@@ -814,6 +814,88 @@ ALand.runtime.director.TerrainDirector.prototype.getHeightAt = function(worldX, 
   return 0;
 };
 
+//Sound (echo-engine) hook. Return the painted material COVERAGE at a world point as
+//{ materialName: weight } — the read echo-engine's runtime samples for surface
+//absorption + biome ("what surface is under the listener"). Weights are the raw splat
+//channel values in [0,1] (NOT renormalised: echo-engine's blend() does its own weight-sum
+//divide, and biomeFromMaterial picks the dominant); channels that map to no material or
+//read ~0 are omitted. Returns null when the map declares no splat, or the covering tile
+//isn't resident / can't be read to CPU.
+//
+//Mirrors getHeightAt's LOD cascade (finest resident tile outward) and bilinear sample, but
+//over the 8 splat channels (splat RGBA + splat2 RGBA) folded onto material names via the
+//live channel→index map. CPU bytes come from the editor's GPU-fold render target
+//(readSplatBytes) or, in the shipped runtime, a one-time canvas decode of the splat bitmap.
+ALand.runtime.director.TerrainDirector.prototype.getMaterialMaskAt = function(worldX, worldZ){
+  if(!this._ready || !this.splatSource || !this._channelLayers || !this.mapJson) return null;
+  var src = this.splatSource;
+  var tileMath = ALand.core.tileMath;
+  for(var lod = 0; lod <= src.maxLod; lod++){
+    var tp = tileMath.worldToTile(worldX, worldZ, lod, src.tileSize);
+    var id = tileMath.tileId(lod, tp.x, tp.y);
+    var tile = this.splatCache.get(id);
+    if(!tile || !this._ensureSplatCpu(tile)) continue;
+    var tile2 = this.splat2Source ? this.splat2Cache.get(id) : null;
+    if(tile2 && !this._ensureSplatCpu(tile2)) tile2 = null;
+
+    var b = tileMath.tileBounds(tp.x, tp.y, lod, src.tileSize);
+    var W = tile.width, H = tile.height;
+    var fx = (worldX - b.minX) / (b.maxX - b.minX) * (W - 1);
+    var fy = (worldZ - b.minZ) / (b.maxZ - b.minZ) * (H - 1);
+    if(fx < 0) fx = 0; else if(fx > W - 1) fx = W - 1;
+    if(fy < 0) fy = 0; else if(fy > H - 1) fy = H - 1;
+    var x0 = fx | 0, y0 = fy | 0;
+    var x1 = x0 < W - 1 ? x0 + 1 : x0;
+    var y1 = y0 < H - 1 ? y0 + 1 : y0;
+    var tx = fx - x0, ty = fy - y0;
+    var w00 = (1 - tx) * (1 - ty), w10 = tx * (1 - ty), w01 = (1 - tx) * ty, w11 = tx * ty;
+
+    var keys = ['r', 'g', 'b', 'a', 'r2', 'g2', 'b2', 'a2'];
+    var cl = this._channelLayers, mats = this.mapJson.materials || [], out = null;
+    for(var c = 0; c < 8; c++){
+      var idx = cl[keys[c]];
+      if(idx == null || idx < 0) continue;
+      var m = mats[idx];
+      if(!m || typeof m.name !== 'string') continue;
+      var data = c < 4 ? tile.data : (tile2 ? tile2.data : null);
+      if(!data) continue;
+      var ch = c & 3;
+      var i00 = (y0 * W + x0) * 4 + ch, i10 = (y0 * W + x1) * 4 + ch,
+          i01 = (y1 * W + x0) * 4 + ch, i11 = (y1 * W + x1) * 4 + ch;
+      var wgt = (data[i00] * w00 + data[i10] * w10 + data[i01] * w01 + data[i11] * w11) / 255;
+      if(wgt < 0.004) continue; //< 1/255: below splat-byte resolution, treat as absent
+      if(!out) out = {};
+      out[m.name] = (out[m.name] || 0) + wgt;
+    }
+    return out;
+  }
+  return null;
+};
+
+//Ensure a splat tile has CPU-readable RGBA bytes in tile.data. Two producers:
+//  • editor GPU fold — the splat lives in a render target (tile._splatRT); readSplatBytes
+//    pulls it back (the same idiom exportSplatTilePng uses; tile.data is cleared on re-fold).
+//  • shipped runtime — the splat is a decoded bitmap texture (data === null forever);
+//    decode it to bytes ONCE via a throwaway canvas and cache on tile.data.
+//Returns true if tile.data is populated. Node/headless (no document) with no _splatRT and
+//no prior data → false (callers just skip the tile). Tests populate tile.data directly.
+ALand.runtime.director.TerrainDirector.prototype._ensureSplatCpu = function(tile){
+  if(!tile) return false;
+  if(!tile.data && this._splatGPU && tile._splatRT) this._splatGPU.readSplatBytes(tile);
+  if(tile.data) return true;
+  var img = tile.texture && tile.texture.image;
+  if(img && typeof document !== 'undefined'){
+    try {
+      var w = tile.width || img.width, h = tile.height || img.height;
+      var cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+      var cx = cv.getContext('2d');
+      cx.drawImage(img, 0, 0, w, h);
+      tile.data = cx.getImageData(0, 0, w, h).data; //Uint8ClampedArray RGBA
+    } catch(e){ return false; }
+  }
+  return !!tile.data;
+};
+
 //Editor (Phase E). Brush strokes route through the BrushEngine + a Field adapter
 //(see runtime/tools/). The director just owns a lazily-built engine singleton and
 //forwards strokes; all footprint/falloff/snapshot/undo logic lives in the engine,

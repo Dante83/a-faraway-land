@@ -526,6 +526,15 @@ const ASSET_KINDS = {
     sub: (a) => a.size ? `${a.size.x.toFixed(1)}×${a.size.y.toFixed(1)}×${a.size.z.toFixed(1)} m` : "glTF",
     thumb: (a) => a.thumbnail,
   },
+  sound: {
+    title: "Sounds", icon: "Sound", noun: "sound", primary: "Use Sound",
+    accept: ".ogg,.oga,.mp3,.wav,.m4a,.aac,.flac,.webm,.opus,audio/*",
+    lib: () => window.ALandEditor && window.ALandEditor.sounds,
+    folders: () => window.ALandEditor && window.ALandEditor.soundFolders,
+    meta: (a) => a.duration != null ? `${a.duration.toFixed(1)}s` : (a._failed ? "failed" : "loading…"),
+    sub: (a) => (a.format || "audio").toUpperCase(),
+    thumb: (a) => a.thumbnail,
+  },
   heightmap: {
     title: "Heightmaps", icon: "Mountain", noun: "heightmap", primary: "Add Heightmap",
     accept: ".png,.tif,.tiff,.raw,.exr,image/*",

@@ -1092,6 +1092,78 @@ window.ALandEditor = window.ALandEditor || {};
     }
   };
 
+  //--- Sound clip library (browse + import) -----------------------------------
+  //Sibling of B.objects for audio clips (emitters reference clips by id). Lazily constructs
+  //a SoundLibrary (owns its own decode/thumbnail path, no director). React reads getAssets()
+  //+ subscribes for re-render, exactly like the object browser. The full import/browse UI is
+  //Claude Design's; this is the store + bridge it binds to. Exposed on ASSET_KINDS.sound.
+  B.sounds = {
+    _lib: null,
+    _subs: [],
+    _get: function(){
+      if(!this._lib){
+        this._lib = new ALand.runtime.SoundLibrary();
+        var slot = this;
+        this._lib.onAssetsChanged = function(){
+          slot._subs.slice().forEach(function(fn){ try { fn(); } catch(e){} });
+        };
+      }
+      return this._lib;
+    },
+    subscribe: function(fn){
+      this._get(); this._subs.push(fn);
+      var self = this;
+      return function(){ var i = self._subs.indexOf(fn); if(i >= 0) self._subs.splice(i, 1); };
+    },
+    getAssets:   function(){ return this._get().getAssets(); },
+    getAsset:    function(id){ return this._get().getAsset(id); },
+    importFiles: function(fileList){ return this._get().importFiles(fileList); },
+    //Config edits (gain/range/loop) can change how already-placed emitters export/play, so
+    //re-sync the emitter renderer if it's wired.
+    setConfig:   function(id, patch){ var r = this._get().setConfig(id, patch); if(B._refreshSounds) B._refreshSounds(); return r; },
+    setFolder:   function(id, folderId){ return this._get().setFolder(id, folderId); },
+    //Remove a clip AND drop it from any emitter that references it, then re-sync.
+    remove:      function(id){
+      var r = this._get().removeAsset(id);
+      if(B.layers && B.layers._stack && B.layers._stack.layers){
+        var touched = false;
+        B.layers._stack.layers.forEach(function(l){
+          var inst = l && l.sound && l.sound.instances; if(!inst) return;
+          for(var i = inst.length - 1; i >= 0; i--){ if(inst[i].assetId === id){ inst.splice(i, 1); touched = true; } }
+        });
+        if(touched && B.layers._bump) B.layers._bump();
+      }
+      if(B._refreshSounds) B._refreshSounds();
+      return r;
+    }
+  };
+
+  //Session-only sound-clip folders (parity with B.objectFolders).
+  B.soundFolders = {
+    list: [],
+    _seq: 1,
+    _subs: [],
+    _emit: function(){ this._subs.slice().forEach(function(fn){ try { fn(); } catch(e){} }); },
+    subscribe: function(fn){ this._subs.push(fn); var self = this; return function(){ var i = self._subs.indexOf(fn); if(i >= 0) self._subs.splice(i, 1); }; },
+    getFolders: function(){ return this.list.slice(); },
+    createFolder: function(name){
+      var id = 'sfld_' + (this._seq++);
+      this.list.push({ id: id, name: name || ('Folder ' + this._seq) });
+      this._emit();
+      return id;
+    },
+    renameFolder: function(id, name){
+      var f = this.list.find(function(x){ return x.id === id; });
+      if(f){ f.name = name; this._emit(); }
+    },
+    deleteFolder: function(id){
+      var assets = B.sounds.getAssets();
+      assets.forEach(function(a){ if(a.folder === id) B.sounds.setFolder(a.id, null); });
+      this.list = this.list.filter(function(x){ return x.id !== id; });
+      this._emit();
+    }
+  };
+
   //Session-only object folders (parity with B.materialFolders). Deleting a folder unfiles
   //its objects rather than deleting them. Persistence to project.json is a later pass.
   B.objectFolders = {
@@ -2166,7 +2238,12 @@ window.ALandEditor = window.ALandEditor || {};
   //height/coverage fields, so they bypass the brush kernel path: a pointer gesture turns
   //into an instance op (place/erase, filed by layer-bridge) or a transient reference gizmo.
   var OBJECT_TOOLS = { place: 1, erase: 1, scaleref: 1, line: 1, path: 1, scatter: 1 };
+  //Sound-mode placement tools handled here (emitter = object with a position). point/listener
+  //drop one emitter per click; lineEmit click-drags a straight source (thunder/shore/river).
+  //area/biomeBrush/autoEco are deferred (see the sound plan), so they're intentionally absent.
+  var SOUND_TOOLS = { point: 1, listener: 1, lineEmit: 1 };
   function _isObjectTool(){ return B.ui.mode === 'objects' && !!OBJECT_TOOLS[B.ui.toolId]; }
+  function _isSoundTool(){ return B.ui.mode === 'sound' && !!SOUND_TOOLS[B.ui.toolId]; }
 
   //The asset id to place: the tool's picked asset, else the first in the library (so a click
   //always does something). Null only when nothing is imported.
@@ -2205,6 +2282,35 @@ window.ALandEditor = window.ALandEditor || {};
     if(!assetId){ if(B._debug) console.warn('[a-land editor] Place: import an object first (Object Library).'); return; }
     var ti = _sampleTilt(tv);
     if(B._placeObject) B._placeObject(_newInstance(assetId, hit.worldX, hit.worldZ, _sampleScale(tv), Math.random() * Math.PI * 2, tv.alignNorm === 'Normal', ti[0], ti[1]));
+  }
+
+  //--- sound emitters (emitter = object with a position) ----------------------
+  //The clip id to attach: the tool's picked clip (leftrail 'clip'/'asset' field), else the
+  //first imported clip so a click always does something. Null only when nothing is imported.
+  function _activeSoundId(){
+    var tv = B.ui.toolValues || {};
+    if(tv.clip) return tv.clip;
+    if(tv.asset) return tv.asset;
+    var first = B.sounds && B.sounds.getAssets()[0];
+    return first ? first.id : null;
+  }
+  //Build one emitter instance. Rides the SAME placement/fold/save path as objects (an open
+  //payload on a sound-kind layer); loudness/range come from the clip at export, so the emitter
+  //only carries position + clip + kind (+ line points). yOffset lifts it off the surface at
+  //render time (like objects). Later inspector fields (volume trim, condition, attachTo) ride
+  //verbatim through fold/xform/save.
+  function _newEmitter(assetId, kind, x, z, points){
+    var e = {
+      id: 'emit-' + (B._emitSeq = (B._emitSeq || 0) + 1) + '-' + ((Math.random() * 1e6) | 0),
+      assetId: assetId, emitterKind: kind, x: x, z: z, yOffset: 0
+    };
+    if(kind === 'line' && points) e.points = points;
+    return e;
+  }
+  function _placeEmitterAt(hit, kind){
+    var assetId = _activeSoundId();
+    if(!assetId){ if(B._debug) console.warn('[a-land editor] Sound: import a clip first (Sound Library).'); return; }
+    if(B._placeEmitter) B._placeEmitter(_newEmitter(assetId, kind, hit.worldX, hit.worldZ));
   }
 
   //Seeded PRNG (mulberry32) → 0..1. Used to re-bake a saved path deterministically: the same seed
@@ -2563,6 +2669,7 @@ window.ALandEditor = window.ALandEditor || {};
     var session = null;   //{patches:[]} during a left-drag paint
     var objSession = null;//{dabs:[], radius} during an objects Erase drag
     var lineSession = null;//{start, end} during a Line click-drag
+    var soundLineSession = null;//{start, end} during a Sound Line (lineEmit) click-drag
     var pathSession = null;//{points:[]} during a multi-click Path (persists across clicks)
     var scatterSession = null;//{instances:[], grid:{}, radius, minSpacing} during a Scatter drag
     var selSession = null;//{kind:'rect'|'lasso', ...} during a Marquee/Lasso draw
@@ -2679,6 +2786,23 @@ window.ALandEditor = window.ALandEditor || {};
         var pts = pathSession.points, last = pts[pts.length - 1];
         if(!last || Math.abs(hit.worldX - last.x) + Math.abs(hit.worldZ - last.z) > 2) pts.push({ x: hit.worldX, z: hit.worldZ });
         if(B._previewObjects) B._previewObjects(_lineInstances(_curvePoints(pts.concat([{ x: hit.worldX, z: hit.worldZ }]))));
+      }
+    }
+
+    //Sound mode: emitters are placed objects. point/listener drop on click; lineEmit
+    //click-drags a straight source (committed on release). Deferred tools (area/ecotope) no-op.
+    function soundDown(e){
+      var c = canvas(); if(!c) return;
+      var n = _ndc(c, e); if(!n.inside) return;
+      var hit = B.director.raycastTerrain(n.x, n.y);
+      if(!hit) return;
+      _updateCursor(hit.worldX, hit.worldZ);
+      var t = B.ui.toolId;
+      if(t === 'point'){ hit.worldX = B.snapWorld(hit.worldX); hit.worldZ = B.snapWorld(hit.worldZ); _placeEmitterAt(hit, 'point'); }
+      else if(t === 'listener'){ _placeEmitterAt(hit, 'listener'); }
+      else if(t === 'lineEmit'){
+        soundLineSession = { start: { x: hit.worldX, z: hit.worldZ }, end: { x: hit.worldX, z: hit.worldZ } };
+        try{ canvas().setPointerCapture(e.pointerId); }catch(_){}
       }
     }
 
@@ -2888,6 +3012,8 @@ window.ALandEditor = window.ALandEditor || {};
       }
       //Objects-mode placement tools: handle the gesture here (no brush kernel involved).
       if(e.button === 0 && B.director && _isObjectTool()){ e.preventDefault(); objectDown(e); return; }
+      //Sound-mode emitter placement (emitter = object with a position).
+      if(e.button === 0 && B.director && _isSoundTool()){ e.preventDefault(); soundDown(e); return; }
       //Objects-mode selection + transform tools: pick / marquee / gizmo-drag.
       if(e.button === 0 && B.director && _isObjSelectTool()){ e.preventDefault(); objSelectDown(e); return; }
       //Geom/Paint selection tools: marquee/lasso draw, transforms gizmo (no brush kernel).
@@ -2945,6 +3071,12 @@ window.ALandEditor = window.ALandEditor || {};
           _updateCursor(lh.worldX, lh.worldZ);
           if(B._previewObjects) B._previewObjects(_lineInstances([lineSession.start, lineSession.end]));
         }
+        return;
+      }
+      //Sound Line drag: track the endpoint (no live ghost this pass; the gizmo lands on release).
+      if(soundLineSession){
+        var slh = n.inside ? B.director.raycastTerrain(n.x, n.y) : null;
+        if(slh){ soundLineSession.end = { x: slh.worldX, z: slh.worldZ }; _updateCursor(slh.worldX, slh.worldZ); }
         return;
       }
       //Path in progress: rubber-band the next segment from the last point to the cursor.
@@ -3139,6 +3271,22 @@ window.ALandEditor = window.ALandEditor || {};
         if(B._clearObjectPreview) B._clearObjectPreview();
         var dxz = Math.abs(ls.end.x - ls.start.x) + Math.abs(ls.end.z - ls.start.z);
         if(dxz > 1) _commitPath([ls.start, ls.end], 'line', 'line');   //store the run as an editable vector
+        if(B.onChange) B.onChange();
+        return;
+      }
+      //Finish a Sound Line drag: commit a 2-point line emitter (skip a zero-length tap).
+      if(soundLineSession){
+        var sls = soundLineSession; soundLineSession = null;
+        var sdxz = Math.abs(sls.end.x - sls.start.x) + Math.abs(sls.end.z - sls.start.z);
+        if(sdxz > 1){
+          var said = _activeSoundId();
+          if(said && B._placeEmitter){
+            var sy0 = B.director.getHeightAt(sls.start.x, sls.start.z);
+            var sy1 = B.director.getHeightAt(sls.end.x, sls.end.z);
+            B._placeEmitter(_newEmitter(said, 'line', (sls.start.x + sls.end.x) / 2, (sls.start.z + sls.end.z) / 2,
+              [[sls.start.x, sy0, sls.start.z], [sls.end.x, sy1, sls.end.z]]));
+          }
+        }
         if(B.onChange) B.onChange();
         return;
       }

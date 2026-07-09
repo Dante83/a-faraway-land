@@ -65,10 +65,14 @@ ALand.core.validateMap = function(mapJson){
     });
   }
 
-  //Materials: array of {name, albedo, normal, orm, [height], [tiling], [heightBlend], [color]}.
+  //Materials: array of {name, albedo, normal, orm, [height], [tiling], [heightBlend], [color],
+  //[surfaceType], [acoustic]}.
   //`height` is the optional material-scale heightmap for parallax-occlusion
   //mapping. Missing → MaterialLibrary substitutes a flat 128 layer (no POM).
-  //Names get cross-referenced from layer channelMaps below.
+  //`surfaceType` (e.g. 'grass'|'rock'|'water') + optional `acoustic` {low,mid,high}
+  //override tag the surface for the sound bake (echo-engine's materialAbsorption); both
+  //are ignored by the renderer. See core/acoustics.js. Names get cross-referenced from
+  //layer channelMaps below.
   var materialNames = {};
   if(!Array.isArray(mapJson.materials)){
     errors.push('map.materials must be an array');
@@ -87,6 +91,19 @@ ALand.core.validateMap = function(mapJson){
       if(m.height      !== undefined && typeof m.height      !== 'string') errors.push(label + '.height must be a string path');
       if(m.tiling      !== undefined && typeof m.tiling      !== 'number') errors.push(label + '.tiling must be a number');
       if(m.heightBlend !== undefined && typeof m.heightBlend !== 'number') errors.push(label + '.heightBlend must be a number');
+      //Sound (echo-engine) acoustic tags — optional, renderer-agnostic.
+      if(m.surfaceType !== undefined && typeof m.surfaceType !== 'string') errors.push(label + '.surfaceType must be a string');
+      if(m.acoustic !== undefined){
+        if(typeof m.acoustic !== 'object' || m.acoustic === null){
+          errors.push(label + '.acoustic must be an object {low,mid,high}');
+        } else {
+          ['low', 'mid', 'high'].forEach(function(band){
+            var v = m.acoustic[band];
+            if(v !== undefined && (typeof v !== 'number' || v < 0 || v > 1))
+              errors.push(label + '.acoustic.' + band + ' must be a number in [0,1]');
+          });
+        }
+      }
     });
   }
 

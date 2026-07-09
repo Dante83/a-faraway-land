@@ -83,7 +83,9 @@ AFRAME.registerComponent('land-terrain', {
         isReady: function(){ return self.director.isReady(); },
         getHeightAt: function(x, z){ return self.director.getHeightAt(x, z); },
         getNormalAt: function(x, z){ return {x: 0, y: 1, z: 0}; }, //Phase C.2: real Sobel sample
-        getMaterialMaskAt: function(){ return null; }, //Phase D
+        //Sound (echo-engine) read: painted material coverage at a world point,
+        //{ materialName: weight } or null. Drives surface absorption + biome selection.
+        getMaterialMaskAt: function(x, z){ return self.director.getMaterialMaskAt(x, z); },
         worldAuthority: self.director.worldAuthority,
         materialExtensions: self.director.materialExtensions,
         //Editor hook (Phase E). Returns the director so the editor can raycast,

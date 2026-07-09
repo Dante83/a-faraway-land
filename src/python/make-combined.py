@@ -33,6 +33,7 @@ def main():
         'core/history.js',
         'core/world-authority.js',
         'core/material-extensions.js',
+        'core/acoustics.js',
         #Phase C runtime: shaders → material → patch → streaming → director → A-Frame glue.
         #Phase D adds: MaterialLibrary, SplatmapDecoder.
         'runtime/shading/shaders.js',

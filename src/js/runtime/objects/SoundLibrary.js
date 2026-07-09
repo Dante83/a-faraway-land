@@ -1,0 +1,217 @@
+//SoundLibrary — the project's importable audio clips (browse + import side).
+//
+//The sound sibling of ObjectLibrary: it owns the list of audio clips the user can browse
+//and reference from emitters. It imports .ogg/.mp3/.wav files in-browser (object URLs for
+//playback), decodes them via Web Audio for a duration + a small waveform thumbnail, and
+//holds each clip's default ACOUSTIC PROFILE. Placement/rendering of emitters is NOT here —
+//that's the sound-mode bridge + EmitterGizmos.
+//
+//Clip config vs soundscape.json (echo-engine's frozen contract): a clip's `gain` is the
+//per-asset loudness that serialises to `assets[].gain`; the RANGE/MODEL params
+//(refDistance/maxDistance/distanceModel/loop) are per-emitter in the manifest, so they live
+//here as DEFAULTS copied onto each emitter that references the clip. There is no authored
+//falloff — echo-engine derives distance gain from these params at runtime.
+//
+//Classic ES5 module style (matches ObjectLibrary.js): a constructor on ALand.runtime, no
+//framework deps beyond an optional AudioContext for decode/thumbnails.
+
+ALand.runtime = ALand.runtime || {};
+
+ALand.runtime.SoundLibrary = function(){
+  this.assets = [];          //[{ id, name, kind:'Imported', url, file, format, duration, thumbnail, folder, config }]
+  this.onAssetsChanged = null;
+  this._seq = 0;
+  this._actx = undefined;    //lazily-created AudioContext (null if unavailable)
+};
+
+//Default per-clip acoustic profile. gain → assets[].gain (loudness); the rest are emitter
+//defaults (range/model/loop) copied at placement. Kept in one place so import + reload agree.
+ALand.runtime.SoundLibrary.defaultConfig = function(){
+  return {gain: 1, refDistance: 1, maxDistance: 60, distanceModel: 'inverse', loop: true};
+};
+
+ALand.runtime.SoundLibrary.prototype._changed = function(){
+  if(this.onAssetsChanged) this.onAssetsChanged();
+};
+
+ALand.runtime.SoundLibrary.prototype.getAssets = function(){ return this.assets; };
+
+ALand.runtime.SoundLibrary.prototype.getAsset = function(id){
+  for(var i = 0; i < this.assets.length; i++){ if(this.assets[i].id === id) return this.assets[i]; }
+  return null;
+};
+
+//Merge config (gain/refDistance/maxDistance/distanceModel/loop) onto a clip.
+ALand.runtime.SoundLibrary.prototype.setConfig = function(id, patch){
+  for(var i = 0; i < this.assets.length; i++){
+    if(this.assets[i].id === id){
+      var c = this.assets[i].config || (this.assets[i].config = ALand.runtime.SoundLibrary.defaultConfig());
+      for(var k in patch){ if(patch.hasOwnProperty(k)) c[k] = patch[k]; }
+      this._changed();
+      return;
+    }
+  }
+};
+
+//Remove a clip (revokes its blob URL). Fires onAssetsChanged. Returns true if removed.
+ALand.runtime.SoundLibrary.prototype.removeAsset = function(id){
+  for(var i = 0; i < this.assets.length; i++){
+    if(this.assets[i].id === id){
+      if(this.assets[i].url) URL.revokeObjectURL(this.assets[i].url);
+      this.assets.splice(i, 1);
+      this._changed();
+      return true;
+    }
+  }
+  return false;
+};
+
+//Assign a clip to a folder (or null to unfile). Fires onAssetsChanged.
+ALand.runtime.SoundLibrary.prototype.setFolder = function(id, folderId){
+  for(var i = 0; i < this.assets.length; i++){
+    if(this.assets[i].id === id){ this.assets[i].folder = folderId || null; this._changed(); return; }
+  }
+};
+
+//Lazily create (once) a shared AudioContext for decode + thumbnails. null if unavailable
+//(headless / no Web Audio) — imports still succeed, just without duration/waveform.
+ALand.runtime.SoundLibrary.prototype._ensureAudioCtx = function(){
+  if(this._actx !== undefined) return this._actx;
+  var AC = (typeof window !== 'undefined') && (window.AudioContext || window.webkitAudioContext);
+  try { this._actx = AC ? new AC() : null; } catch(e){ this._actx = null; }
+  return this._actx;
+};
+
+//Import one or more picked audio files. Accepts common web-audio containers. Returns the
+//count queued; fires onAssetsChanged immediately (so the tile shows) and again once each
+//clip decodes (duration + waveform). Decode failures leave the clip usable (URL plays),
+//just without metadata.
+ALand.runtime.SoundLibrary.prototype.importFiles = function(fileList){
+  var self = this;
+  var files = Array.prototype.slice.call(fileList || []);
+  var queued = 0;
+  files.forEach(function(file){
+    if(!/\.(ogg|oga|mp3|wav|m4a|aac|flac|webm|opus)$/i.test(file.name)) return;
+    queued++;
+    var ext = (file.name.match(/\.([^.]+)$/) || [])[1];
+    var asset = {
+      id: 'snd-' + (++self._seq),
+      name: file.name.replace(/\.[^.]+$/, ''),
+      kind: 'Imported',
+      url: URL.createObjectURL(file),
+      file: file,
+      format: ext ? ext.toLowerCase() : 'audio',
+      duration: null,
+      thumbnail: null,
+      folder: null,
+      config: ALand.runtime.SoundLibrary.defaultConfig(),
+      _failed: false
+    };
+    self.assets.push(asset);
+    self._changed();
+    self._decodeFromFile(asset, file);
+  });
+  return queued;
+};
+
+//Read a File → ArrayBuffer → decode for duration + waveform. Best-effort.
+ALand.runtime.SoundLibrary.prototype._decodeFromFile = function(asset, file){
+  var self = this;
+  if(typeof FileReader === 'undefined'){ return; }
+  var reader = new FileReader();
+  reader.onload = function(){ self._decodeBuffer(asset, reader.result); };
+  reader.onerror = function(){ asset._failed = true; self._changed(); };
+  reader.readAsArrayBuffer(file);
+};
+
+//Decode an ArrayBuffer (a copy — decodeAudioData detaches its input) into duration +
+//waveform on the asset. Shared by import + reload.
+ALand.runtime.SoundLibrary.prototype._decodeBuffer = function(asset, buffer){
+  var self = this;
+  var actx = self._ensureAudioCtx();
+  if(!actx || !buffer){ self._changed(); return; }
+  try {
+    actx.decodeAudioData(buffer.slice(0), function(audioBuf){
+      asset.duration = audioBuf.duration;
+      try { asset.thumbnail = self._renderWaveform(audioBuf); } catch(e){}
+      self._changed();
+    }, function(){ self._changed(); });
+  } catch(e){ self._changed(); }
+};
+
+//Render a small peak waveform to a PNG data-URL (channel 0). null in headless.
+ALand.runtime.SoundLibrary.prototype._renderWaveform = function(audioBuf){
+  if(typeof document === 'undefined') return null;
+  var W = 160, H = 48;
+  var cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  var cx = cv.getContext('2d');
+  cx.clearRect(0, 0, W, H);
+  var ch = audioBuf.getChannelData(0);
+  var step = Math.max(1, Math.floor(ch.length / W));
+  cx.strokeStyle = '#7cd6c8'; cx.lineWidth = 1;
+  cx.beginPath();
+  for(var x = 0; x < W; x++){
+    var min = 1, max = -1, base = x * step;
+    for(var i = 0; i < step; i++){ var v = ch[base + i] || 0; if(v < min) min = v; if(v > max) max = v; }
+    var y1 = (1 - (max * 0.5 + 0.5)) * H, y2 = (1 - (min * 0.5 + 0.5)) * H;
+    cx.moveTo(x + 0.5, y1); cx.lineTo(x + 0.5, y2 + 0.5);
+  }
+  cx.stroke();
+  return cv.toDataURL('image/png');
+};
+
+//Re-import a previously-saved clip from raw bytes, KEEPING its id + config (so emitters that
+//reference the id still resolve on project reload). Rebuilds a playable blob URL. Marks the
+//asset persisted so a re-save doesn't rewrite it. cb(true|false) when metadata decode settles.
+ALand.runtime.SoundLibrary.prototype.importBuffer = function(buffer, meta, cb){
+  var self = this; meta = meta || {};
+  if(meta.id){ var n = parseInt(String(meta.id).replace(/^snd-/, ''), 10); if(n > self._seq) self._seq = n; }
+  var mime = _alSoundMime(meta.format);
+  var blob = (typeof Blob !== 'undefined' && buffer) ? new Blob([buffer], {type: mime}) : null;
+  var asset = {
+    id: meta.id || ('snd-' + (++self._seq)),
+    name: meta.name || 'sound',
+    kind: 'Imported',
+    url: blob ? URL.createObjectURL(blob) : null,
+    file: null,
+    format: meta.format || 'audio',
+    duration: meta.duration || null,
+    thumbnail: null,
+    folder: meta.folder || null,
+    config: meta.config || ALand.runtime.SoundLibrary.defaultConfig(),
+    _failed: false, _persisted: true, _persistFile: meta.file || null
+  };
+  self.assets.push(asset);
+  if(buffer && self._ensureAudioCtx()){
+    var actx = self._actx;
+    try {
+      actx.decodeAudioData(buffer.slice(0), function(ab){
+        asset.duration = ab.duration;
+        try { asset.thumbnail = self._renderWaveform(ab); } catch(e){}
+        self._changed(); if(cb) cb(true);
+      }, function(){ self._changed(); if(cb) cb(false); });
+    } catch(e){ self._changed(); if(cb) cb(false); }
+  } else { self._changed(); if(cb) cb(!!asset.url); }
+};
+
+//Free blob URLs (e.g. on project close). Safe to call once.
+ALand.runtime.SoundLibrary.prototype.dispose = function(){
+  for(var i = 0; i < this.assets.length; i++){
+    if(this.assets[i].url) URL.revokeObjectURL(this.assets[i].url);
+  }
+  if(this._actx && this._actx.close){ try { this._actx.close(); } catch(e){} }
+  this._actx = undefined;
+};
+
+//MIME for a container extension (for rebuilding a blob URL from persisted bytes).
+function _alSoundMime(fmt){
+  switch(String(fmt || '').toLowerCase()){
+    case 'ogg': case 'oga': case 'opus': return 'audio/ogg';
+    case 'mp3': return 'audio/mpeg';
+    case 'wav': return 'audio/wav';
+    case 'm4a': case 'aac': return 'audio/mp4';
+    case 'flac': return 'audio/flac';
+    case 'webm': return 'audio/webm';
+    default: return 'audio/*';
+  }
+}

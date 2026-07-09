@@ -71,8 +71,8 @@
       if(fids && fids.length) _scheduleTextureTiles(fids); else _scheduleTextureRecompute();
     }
     else {
-      //A terrain height edit moves the ground under any placed objects → re-drop them.
-      if(B.layers._stack.chunkOf(layer) === 'terrain') _scheduleObjectRedrop();
+      //A terrain height edit moves the ground under any placed objects/emitters → re-drop them.
+      if(B.layers._stack.chunkOf(layer) === 'terrain'){ _scheduleObjectRedrop(); _scheduleSoundRedrop(); }
       if(B._needsFold && B._needsFold()) B._scheduleRecompute();
       //Terrain height just changed → re-fold textures so height/slope masks track it, but
       //ONLY over the sculpt stroke's footprint (height — and therefore the masks — changed
@@ -364,6 +364,7 @@
   function _afterDeltaCommit(){
     _scheduleRecompute();
     _scheduleObjectRedrop();
+    _scheduleSoundRedrop();
     if(_textureDependsOnHeight()) _scheduleTextureRecompute();
     if(B.onChange) B.onChange();
   }
@@ -987,6 +988,75 @@
     return true;
   };
 
+  //--- compositor: sound emitters (placed instances, rendered as gizmos) -------
+  //A sound layer's render is the replay of its place/erase ops into an emitter list
+  //(ObjectCompositor.fold is kind-agnostic over the op log), drawn as marker gizmos by
+  //EmitterGizmos — NOT ObjectInstancer meshes (emitters are non-visual). fold() caches its
+  //result on layer.objects only, so we mirror it to layer.sound.instances for the right-panel
+  //count. Emitters drop onto the LIVE surface, so a terrain sculpt schedules a re-drop.
+  function _foldSoundLayer(layer){
+    var list = ALand.runtime.layers.ObjectCompositor.fold(layer);
+    if(layer && layer.sound) layer.sound.instances = list;
+    return list;
+  }
+  function _buildSoundPlan(){
+    var stack = B.layers._stack, layers = stack.layers, plan = [];
+    for(var i = 0; i < layers.length; i++){
+      var l = layers[i];
+      if(l.kind !== 'sound' || !l.visible || !_ancestorsVisible(stack, l)) continue;
+      plan.push({ layerId: l.id, instances: _foldSoundLayer(l) });
+    }
+    return plan;
+  }
+  var _sndPending = false;
+  function _runSoundRecompute(){
+    _sndPending = false;
+    if(!B.director || !B.director._ready) return;
+    if(ALand.runtime.EmitterGizmos) ALand.runtime.EmitterGizmos.recompute(B.director, _buildSoundPlan());
+    if(B.onChange) B.onChange();
+  }
+  function _scheduleSoundRecompute(){
+    if(_sndPending) return; _sndPending = true;
+    (window.requestAnimationFrame || window.setTimeout)(_runSoundRecompute, 0);
+  }
+  B._scheduleSoundRecompute = _scheduleSoundRecompute;
+  B._refreshSounds = function(){ _scheduleSoundRecompute(); };
+
+  var _sndRedropPending = false;
+  function _scheduleSoundRedrop(){
+    if(_sndRedropPending) return; _sndRedropPending = true;
+    (window.requestAnimationFrame || window.setTimeout)(function(){
+      _sndRedropPending = false;
+      if(ALand.runtime.EmitterGizmos) ALand.runtime.EmitterGizmos.redrop(B.director);
+    }, 0);
+  }
+  B._scheduleSoundRedrop = _scheduleSoundRedrop;
+
+  //The sound layer a placement should file under: the active layer if it's a sound layer,
+  //else the first sound layer in the stack (so an emitter always has a home).
+  function _targetSoundLayerId(){
+    var id = _targetLayerId();
+    var l = id ? B.layers._stack.find(id) : null;
+    if(l && l.kind === 'sound') return id;
+    var ls = B.layers._stack.layers;
+    for(var i = 0; i < ls.length; i++) if(ls[i].kind === 'sound') return ls[i].id;
+    return null;
+  }
+
+  //File emitter placements: append a 'place' op + recompute (mirrors B._placeObjects).
+  B._placeEmitter = function(instance){ return instance ? B._placeEmitters([instance], 'place') : false; };
+  B._placeEmitters = function(instances, toolId){
+    var layerId = _targetSoundLayerId();
+    if(layerId == null || !instances || !instances.length) return false;
+    var op = L.Operation({ layerId: layerId, kind: 'place', toolId: toolId || 'place', payload: { instances: instances } });
+    B.layers.recordStroke(layerId, op);
+    _foldSoundLayer(B.layers._stack.find(layerId));
+    if(B.layers._bump) B.layers._bump();
+    _scheduleSoundRecompute();
+    if(B.onChange) B.onChange();
+    return true;
+  };
+
   //--- object selection + transform -------------------------------------------
   //Ids of the target objects layer's instances whose centre falls inside a SELECTION
   //descriptor (marquee/lasso) — the object analogue of _objectIdsInRegion, using the
@@ -1253,6 +1323,7 @@
   function _recomputeFor(layer, op){
     var chunk = layer ? B.layers._stack.chunkOf(layer) : null;
     if(chunk === 'objects'){ _scheduleObjectRecompute(); return; }
+    if(chunk === 'sound'){ _scheduleSoundRecompute(); return; }
     if(chunk === 'texture'){
       //Undo/redo/delete of one stroke → author just that op's footprint (the Ctrl-Z lag on
       //large brushes). Structural changes (no op: visibility/opacity/mask/reorder) re-fold all.
@@ -1274,11 +1345,12 @@
       //(redropping via onTileLoaded) but showing it re-folded in place — so objects dropped on
       //hide and never rose again on show.
       _scheduleObjectRedrop();
+      _scheduleSoundRedrop();                   //emitters drop onto the same moved ground
     }
-    else { _scheduleRecompute(); _scheduleTextureRecompute(); _scheduleObjectRecompute(); }
+    else { _scheduleRecompute(); _scheduleTextureRecompute(); _scheduleObjectRecompute(); _scheduleSoundRecompute(); }
   }
   B.layers.onRecompose = function(layer, op){ _recomputeFor(layer || null, op || null); };
-  B.layers.onDeleteOp  = function(){ _scheduleRecompute(); _scheduleTextureRecompute(); _scheduleObjectRecompute(); };
+  B.layers.onDeleteOp  = function(){ _scheduleRecompute(); _scheduleTextureRecompute(); _scheduleObjectRecompute(); _scheduleSoundRecompute(); };
 
   //File a selection TRANSFORM as one replayable Operation (height or coverage). The live
   //tiles were already deformed by the gizmo's preview (height) or will be folded on the
@@ -1301,6 +1373,7 @@
       if(B._needsFold && B._needsFold()) B._scheduleRecompute();   //else the live preview tiles stand
       if(_textureDependsOnHeight()) _scheduleTextureRecompute();   //masks track the moved surface
       _scheduleObjectRedrop();                  //ground moved under any placed objects
+      _scheduleSoundRedrop();                   //…and under any placed emitters
     } else {
       _scheduleRecompute(); _scheduleTextureRecompute();
     }
@@ -1428,6 +1501,7 @@
         }
         if(_textureDependsOnHeight()) _scheduleTextureTiles([id]);
         _scheduleObjectRedrop();   //new ground under placed objects → re-drop onto it
+        _scheduleSoundRedrop();    //…and under placed emitters
       };
     }
     //PBR maps load asynchronously; the first recompute can run before they're ready and

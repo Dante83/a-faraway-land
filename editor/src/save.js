@@ -228,6 +228,90 @@ window.ALandEditor = window.ALandEditor || {};
       })['catch'](function(){ return 0; });
   };
 
+  //--- sound clip persistence + soundscape.json export -----------------------
+  //Emitters ride the layer op log (layers.json) by clip id; the clips must live on disk to
+  //resolve on reload (mirrors object assets). soundscape.json is echo-engine's FROZEN manifest,
+  //written from the placed emitters + painted-material acoustics (SoundscapeExport.build).
+  var SOUNDS_DIR = 'examples/test-world/sounds';
+  var SOUNDS_MANIFEST = 'examples/test-world/sounds.json';
+  var SOUNDSCAPE_PATH = 'examples/test-world/soundscape.json';
+
+  function _soundFileName(a){
+    return a._persistFile || (a.file ? (a.id + '.' + String(a.format || 'ogg').replace(/[^a-z0-9]/gi, '')) : null);
+  }
+
+  window.ALandEditor.saveSounds = function(){
+    var B = window.ALandEditor;
+    if(!B.sounds || !B.sounds.getAssets) return Promise.resolve(0);
+    var assets = B.sounds.getAssets(), manifest = [], chain = Promise.resolve();
+    assets.forEach(function(a){
+      var fileName = _soundFileName(a);
+      if(!fileName) return;
+      manifest.push({ id: a.id, name: a.name, file: fileName, config: a.config || {},
+                      folder: a.folder || null, format: a.format || null, duration: a.duration || null });
+      a._persistFile = fileName;
+      if(a._persisted || !a.file) return;   //already on disk this session (or reloaded asset)
+      chain = chain.then(function(){
+        return blobToBase64(a.file)
+          .then(function(b64){ return postTile(SOUNDS_DIR + '/' + fileName, b64); })
+          .then(function(){ a._persisted = true; });
+      });
+    });
+    return chain
+      .then(function(){ return postTile(SOUNDS_MANIFEST, jsonToBase64({ version: '1', assets: manifest })); })
+      .then(function(){ return manifest.length; });
+  };
+
+  //Reload persisted clips into the live SoundLibrary (keeping ids) so emitters resolve on reopen.
+  window.ALandEditor.loadSounds = function(){
+    var B = window.ALandEditor;
+    var lib = (B.sounds && B.sounds._get) ? B.sounds._get() : null;
+    if(!lib || !lib.importBuffer) return Promise.resolve(0);
+    return fetch('/' + SOUNDS_MANIFEST)
+      .then(function(r){ return r.ok ? r.json() : null; })
+      .then(function(doc){
+        if(!doc || !doc.assets || !doc.assets.length) return 0;
+        var existing = {}; lib.getAssets().forEach(function(a){ existing[a.id] = 1; });
+        var chain = Promise.resolve(), n = 0;
+        doc.assets.forEach(function(entry){
+          if(existing[entry.id]) return;
+          chain = chain.then(function(){
+            return fetch('/' + SOUNDS_DIR + '/' + entry.file)
+              .then(function(r){ return r.ok ? r.arrayBuffer() : null; })
+              .then(function(buf){
+                if(!buf) return;
+                return new Promise(function(resolve){ lib.importBuffer(buf, entry, function(ok){ if(ok) n++; resolve(); }); });
+              })['catch'](function(){ /* skip a bad clip */ });
+          });
+        });
+        return chain.then(function(){ return n; });
+      })['catch'](function(){ return 0; });
+  };
+
+  //Build + write soundscape.json (echo-engine's manifest). The pure builder lives in
+  //SoundscapeExport; here we gather the live inputs. Returns Promise<emitterCount>.
+  window.ALandEditor.exportSoundscape = function(director){
+    var B = window.ALandEditor;
+    director = director || B.director;
+    if(!director || !ALand.runtime.SoundscapeExport) return Promise.resolve(0);
+    var emitters = [], stack = B.layers && B.layers._stack;
+    if(stack) stack.layers.forEach(function(l){
+      if(l.kind !== 'sound') return;
+      var list = ALand.runtime.layers.ObjectCompositor.fold(l);
+      for(var i = 0; i < list.length; i++) emitters.push(list[i]);
+    });
+    var mapJson = director.mapJson || {};
+    var manifest = ALand.runtime.SoundscapeExport.build({
+      bounds: mapJson.bounds,
+      emitters: emitters,
+      soundAssets: (B.sounds && B.sounds.getAssets) ? B.sounds.getAssets() : [],
+      materials: mapJson.materials || [],
+      heightAt: function(x, z){ return director.getHeightAt(x, z); },
+      assetUrl: function(a){ var f = _soundFileName(a); return f ? ('sounds/' + f) : (a.url || a.id); }
+    });
+    return postTile(SOUNDSCAPE_PATH, jsonToBase64(manifest)).then(function(){ return manifest.emitters.length; });
+  };
+
   //--- BAKE = flatten the composite to tiles (for the runtime) ----------------
   //Export every modified tile across both fields. tile.data is the live composite, so
   //this writes the flattened result the runtime loads. Explicit (⌘B / Bake & Export),

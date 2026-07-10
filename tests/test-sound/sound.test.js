@@ -95,6 +95,20 @@ eq(manifest.materialAbsorption['plain-dirt'], echoMaterials.MATERIALS.default, '
 
 //No biome tags → biomeMap omitted (ecotope seam stays clean).
 ok(manifest.biomeMap === undefined, 'biomeMap omitted when no material tags a biome');
+ok(manifest.probeField === undefined, 'probeField omitted when no acoustic bake ran');
+
+//probeField (baked acoustics header) rides through additively and echo still validates.
+const withProbes = ALand.runtime.SoundscapeExport.build({
+  bounds: { size: [512, 512], verticalRange: [0, 200] },
+  emitters, soundAssets, materials,
+  heightAt: (x, z) => 10,
+  probeField: { url: 'soundscape-probes.bin', version: 1,
+                bounds: { min: { x: 0, y: 0, z: 0 }, max: { x: 512, y: 200, z: 512 } },
+                dims: { nx: 33, ny: 8, nz: 33 }, stride: 8,
+                fields: ['rt60', 'preDelay', 'reverbGain', 'lpfCutoff', 'occlusion', 'arrivalX', 'arrivalY', 'arrivalZ'] }
+});
+ok(echoStreaming.validateManifest(withProbes).ok, 'echo validateManifest accepts manifest + probeField');
+eq(withProbes.probeField.url, 'soundscape-probes.bin', 'probeField header carried verbatim');
 
 //--- 3: getMaterialMaskAt normalisation over a synthetic splat tile ----------
 const tm = ALand.core.tileMath;

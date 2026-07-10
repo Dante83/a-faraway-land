@@ -1057,6 +1057,136 @@
     return true;
   };
 
+  //--- acoustic probe bake (Sound ▸ derived, echo-engine contract) -------------
+  //Bake the world's acoustics into echo-engine's frozen probe field (SoundProbeBake):
+  //terrain heights via the same uniform LOD-0 assembly the erosion bake uses, placed
+  //objects as absorbing boxes, painted-surface absorption via getMaterialMaskAt. Runs in
+  //a Web Worker (sound-probe-worker.js) so the editor stays live; falls back inline.
+  //The result is a DERIVED artifact (like insolation): stashed on B._acousticBake and
+  //written next to soundscape.json at Bake & Export — never precious, always rebuildable.
+
+  //Blend the painted-material mask at (wx,wz) into one {low,mid,high} absorption.
+  function _surfaceAbsorptionAt(wx, wz){
+    var d = B.director, AC = ALand.core && ALand.core.acoustics;
+    if(!d || !d.getMaterialMaskAt || !AC) return null;
+    var mask = d.getMaterialMaskAt(wx, wz);
+    if(!mask) return null;
+    var mats = (d.mapJson && d.mapJson.materials) || [];
+    if(!B._matByName || B._matByName._src !== mats){
+      var byName = { _src: mats };
+      for(var i = 0; i < mats.length; i++) if(mats[i] && mats[i].name) byName[mats[i].name] = mats[i];
+      B._matByName = byName;
+    }
+    var lo = 0, mi = 0, hi = 0, wSum = 0;
+    for(var name in mask){
+      var wgt = mask[name]; if(!(wgt > 0)) continue;
+      var abs = AC.resolve(B._matByName[name]);
+      lo += abs.low * wgt; mi += abs.mid * wgt; hi += abs.high * wgt; wSum += wgt;
+    }
+    return wSum > 0 ? { low: lo / wSum, mid: mi / wSum, high: hi / wSum } : null;
+  }
+
+  //Every visible placed object as a solid acoustic box: asset bounds × instance scale,
+  //yaw-rotated, resting on the live surface (+ yOffset). Absorption comes from the
+  //asset's (optional) surfaceType/acoustic config — unset imports read as 'default'.
+  function _gatherAcousticBoxes(){
+    var d = B.director, AC = ALand.core && ALand.core.acoustics, out = [];
+    var plan = _buildObjectPlan();
+    for(var p = 0; p < plan.length; p++){
+      var insts = plan[p].instances || [];
+      for(var i = 0; i < insts.length; i++){
+        var inst = insts[i];
+        var a = (B.objects && B.objects.getAsset) ? B.objects.getAsset(inst.assetId) : null;
+        if(!a || !a.size) continue;
+        var s = inst.scale != null ? inst.scale : 1;
+        var cfg = a.config || {};
+        out.push({
+          x: inst.x, z: inst.z,
+          y: (d && d.getHeightAt) ? d.getHeightAt(inst.x, inst.z) + (inst.yOffset || 0) : null,
+          yaw: inst.rotationY || 0,
+          sx: a.size.x * s, sy: a.size.y * s, sz: a.size.z * s,
+          absorption: AC ? AC.resolve({ surfaceType: cfg.surfaceType, acoustic: cfg.acoustic }) : null
+        });
+      }
+    }
+    return out;
+  }
+
+  //Run the acoustic probe bake against the LIVE world. params → SoundProbeBake params +
+  //optional { resolution } (height-grid input size; default 512). Returns Promise<result
+  //|null> and stashes the result on B._acousticBake for Bake & Export to write.
+  B.generateAcousticBake = function(params, onProgress){
+    if(B._acousticBakePromise) return B._acousticBakePromise;   //idempotent re-entry
+    var d = B.director;
+    if(!d || !B._heightReady || !B._heightReady()) return Promise.resolve(null);
+    var size = B.getWorldSize(); if(!size) return Promise.resolve(null);
+    params = params || {};
+    var n = (params.resolution | 0) || 512;
+    var vr = (d.mapJson && d.mapJson.bounds && d.mapJson.bounds.verticalRange) || [0, 1];
+    var Bake = ALand.runtime.terrain && ALand.runtime.terrain.SoundProbeBake;
+    if(!Bake){ console.warn('[a-land editor] SoundProbeBake not loaded'); return Promise.resolve(null); }
+
+    var simProgress = onProgress ? function(frac, phase){ onProgress(0.15 + 0.85 * frac, phase); } : null;
+    var p = B.sampleHeightGridUniform(n, onProgress ? function(frac){ onProgress(frac * 0.15, 'sampling'); } : null)
+      .then(function(grid){
+        if(!grid){ console.warn('[a-land editor] acoustic bake: no height sampled (terrain not streamed?)'); return null; }
+        //Thread-bound inputs, sampled main-side: painted absorption + object boxes.
+        var absGrid = Bake.sampleAbsorptionGrid(_surfaceAbsorptionAt, 128, size[0], size[1]);
+        var objects = _gatherAcousticBoxes();
+        return _runProbes(grid, absGrid, objects);
+      })
+      .then(function(res){
+        if(res){ B._acousticBake = { result: res, bakedAt: Date.now() }; if(B.onChange) B.onChange(); }
+        return res;
+      });
+    p = p.then(function(r){ B._acousticBakePromise = null; return r; },
+               function(e){ B._acousticBakePromise = null; throw e; });
+    B._acousticBakePromise = p;
+    return p;
+
+    function _runProbes(grid, absGrid, objects){
+      if(typeof Worker === 'undefined') return _runInline(grid, absGrid, objects);
+      return new Promise(function(resolve){
+        var worker;
+        try { worker = new Worker('/editor/src/sound-probe-worker.js'); }
+        catch(err){ console.warn('[a-land editor] sound-probe worker spawn failed, running inline:', err); resolve(_runInline(grid, absGrid, objects)); return; }
+        worker.onmessage = function(ev){
+          var m = ev.data || {};
+          if(m.type === 'progress'){ if(simProgress) simProgress(m.frac, m.phase); return; }
+          if(m.type === 'error'){ console.error('[a-land editor] acoustic bake failed:', m.message); worker.terminate(); resolve(null); return; }
+          if(m.type === 'done'){ worker.terminate(); resolve(m.result || null); }
+        };
+        worker.onerror = function(err){ console.error('[a-land editor] sound-probe worker error:', err.message); worker.terminate(); resolve(null); };
+        worker.postMessage(
+          { cmd: 'bake', grid: grid, w: n, h: n, worldX: size[0], worldZ: size[1],
+            verticalRange: vr, objects: objects, absorptionGrid: absGrid, params: params },
+          [grid.buffer, absGrid.low.buffer, absGrid.mid.buffer, absGrid.high.buffer]);
+      });
+    }
+    function _runInline(grid, absGrid, objects){
+      return Bake.run({ grid: grid, w: n, h: n, worldX: size[0], worldZ: size[1],
+                        verticalRange: vr, objects: objects, absorptionGrid: absGrid,
+                        params: params, onProgress: simProgress });
+    }
+  };
+
+  //Bake-time refresh (the insolation pattern): acoustics are a function of the terrain +
+  //objects + paint, so ⌘B re-derives them whenever the project HAS any sound authoring —
+  //that way soundscape.json never ships with stale (or missing) probes. No sound layers →
+  //no probe field, and the export simply omits it.
+  window.ALandEditor.refreshAcousticsForBake = function(){
+    var stack = B.layers && B.layers._stack;
+    var hasSound = false;
+    if(stack) for(var i = 0; i < stack.layers.length; i++){
+      if(stack.layers[i].kind === 'sound'){ hasSound = true; break; }
+    }
+    if(!hasSound) return Promise.resolve(null);
+    return B.generateAcousticBake().then(null, function(e){
+      console.error('[a-land editor] acoustic bake at export failed:', e);
+      return null;
+    });
+  };
+
   //--- object selection + transform -------------------------------------------
   //Ids of the target objects layer's instances whose centre falls inside a SELECTION
   //descriptor (marquee/lasso) — the object analogue of _objectIdsInRegion, using the
@@ -1517,9 +1647,11 @@
       .then(function(doc){ if(doc) B.layers.load(doc); })
       ['catch'](function(){ /* no saved project yet — keep the default stack */ })
       .then(function(){
-        //Re-import any persisted object assets (so placed instances resolve), then fold.
-        var done = function(){ _scheduleRecompute(); _scheduleTextureRecompute(); _scheduleObjectRecompute(); };
-        if(B.loadObjects) B.loadObjects().then(done, done); else done();
+        //Re-import any persisted object + sound assets (so placed instances/emitters
+        //resolve), then fold everything.
+        var done = function(){ _scheduleRecompute(); _scheduleTextureRecompute(); _scheduleObjectRecompute(); _scheduleSoundRecompute(); };
+        var afterObjects = function(){ if(B.loadSounds) B.loadSounds().then(done, done); else done(); };
+        if(B.loadObjects) B.loadObjects().then(afterObjects, afterObjects); else afterObjects();
       });
   };
 })();

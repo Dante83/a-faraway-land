@@ -69,6 +69,7 @@ window.ALandEditor = window.ALandEditor || {};
     if(!B.layers || !B.layers.serialize) return Promise.resolve(0);
     return postTile(LAYERS_PATH, jsonToBase64(B.layers.serialize()))
       .then(function(){ return B.saveObjects ? B.saveObjects() : 0; })
+      .then(function(){ return B.saveSounds ? B.saveSounds() : 0; })
       .then(function(){ return window.ALandEditor.saveGridAssets ? window.ALandEditor.saveGridAssets() : 0; })
       .then(function(){ return 1; });
   };
@@ -235,6 +236,11 @@ window.ALandEditor = window.ALandEditor || {};
   var SOUNDS_DIR = 'examples/test-world/sounds';
   var SOUNDS_MANIFEST = 'examples/test-world/sounds.json';
   var SOUNDSCAPE_PATH = 'examples/test-world/soundscape.json';
+  //Baked acoustic probe field (echo-engine probe contract): raw little-endian Float32,
+  //8 floats per probe in PROBE_FIELDS order; the manifest's probeField key carries the
+  //grid header (bounds/dims/stride/fields) + this file's name (manifest-relative).
+  var PROBES_FILE = 'soundscape-probes.bin';
+  var PROBES_PATH = 'examples/test-world/' + PROBES_FILE;
 
   function _soundFileName(a){
     return a._persistFile || (a.file ? (a.id + '.' + String(a.format || 'ogg').replace(/[^a-z0-9]/gi, '')) : null);
@@ -301,15 +307,27 @@ window.ALandEditor = window.ALandEditor || {};
       for(var i = 0; i < list.length; i++) emitters.push(list[i]);
     });
     var mapJson = director.mapJson || {};
+    //Baked acoustic probes ride along when a bake has run (refreshAcousticsForBake at ⌘B):
+    //the manifest carries the grid header, the raw floats land in a sibling .bin.
+    var bakeRes = B._acousticBake && B._acousticBake.result;
     var manifest = ALand.runtime.SoundscapeExport.build({
       bounds: mapJson.bounds,
       emitters: emitters,
       soundAssets: (B.sounds && B.sounds.getAssets) ? B.sounds.getAssets() : [],
       materials: mapJson.materials || [],
       heightAt: function(x, z){ return director.getHeightAt(x, z); },
-      assetUrl: function(a){ var f = _soundFileName(a); return f ? ('sounds/' + f) : (a.url || a.id); }
+      assetUrl: function(a){ var f = _soundFileName(a); return f ? ('sounds/' + f) : (a.url || a.id); },
+      probeField: bakeRes ? {
+        url: PROBES_FILE, version: bakeRes.version, bounds: bakeRes.bounds,
+        dims: bakeRes.dims, stride: bakeRes.stride, fields: bakeRes.fields
+      } : null
     });
-    return postTile(SOUNDSCAPE_PATH, jsonToBase64(manifest)).then(function(){ return manifest.emitters.length; });
+    var writeProbes = bakeRes
+      ? blobToBase64(new Blob([bakeRes.probes])).then(function(b64){ return postTile(PROBES_PATH, b64); })
+      : Promise.resolve();
+    return writeProbes
+      .then(function(){ return postTile(SOUNDSCAPE_PATH, jsonToBase64(manifest)); })
+      .then(function(){ return manifest.emitters.length; });
   };
 
   //--- BAKE = flatten the composite to tiles (for the runtime) ----------------
@@ -322,7 +340,21 @@ window.ALandEditor = window.ALandEditor || {};
     //was last baked leaves it stale. Refresh + re-fold it BEFORE we snapshot the modified
     //tiles, so the exported splat can never ship a stale sun. No-op when insolation isn't used.
     var pre = window.ALandEditor.refreshInsolationForBake ? window.ALandEditor.refreshInsolationForBake() : Promise.resolve(false);
-    return Promise.resolve(pre).then(function(){ return _bakeTiles(director); });
+    return Promise.resolve(pre)
+      .then(function(){ return _bakeTiles(director); })
+      .then(function(count){
+        //Sound is a bake output too: re-derive the acoustic probe field against the
+        //just-baked terrain, then write soundscape.json (+ probes .bin) so the runtime's
+        //audio artifacts are never stale. Projects with no sound authoring skip all of it.
+        var B = window.ALandEditor, hasSound = false;
+        var stack = B.layers && B.layers._stack;
+        if(stack) stack.layers.forEach(function(l){ if(l.kind === 'sound') hasSound = true; });
+        if(!hasSound && !(B.sounds && B.sounds.getAssets && B.sounds.getAssets().length)) return count;
+        var ac = B.refreshAcousticsForBake ? B.refreshAcousticsForBake() : Promise.resolve(null);
+        return Promise.resolve(ac)
+          .then(function(){ return B.exportSoundscape ? B.exportSoundscape(director) : 0; })
+          .then(function(){ return count; }, function(){ return count; });
+      });
   };
 
   //Export every affected HEIGHT tile across the whole LOD pyramid. Only LOD 0 is

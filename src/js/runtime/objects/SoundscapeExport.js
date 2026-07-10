@@ -34,6 +34,9 @@ ALand.runtime.SoundscapeExport = {
   //  heightAt      : optional fn(x,z)→y for point-emitter elevation (else inst.y||0)
   //  assetUrl      : optional fn(asset)→url (else asset.url || asset.id)
   //  baseUrl       : optional manifest baseUrl prefix
+  //  probeField    : optional baked-acoustics header { url, version, bounds, dims,
+  //                  stride, fields } (additive manifest key; the raw Float32 probes
+  //                  live in the sibling file `url` names — see SoundProbeBake)
   build: function(opts){
     opts = opts || {};
     var soundAssets = opts.soundAssets || [];
@@ -81,6 +84,7 @@ ALand.runtime.SoundscapeExport = {
     if(opts.baseUrl) out.baseUrl = opts.baseUrl;
     if(hasAbs) out.materialAbsorption = materialAbsorption;
     if(hasBiome) out.biomeMap = biomeMap;   //ecotope seam: only when materials tag a biome
+    if(opts.probeField) out.probeField = opts.probeField;   //baked acoustics (additive)
     return out;
   }
 };

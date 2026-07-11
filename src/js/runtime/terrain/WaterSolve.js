@@ -1,0 +1,601 @@
+//WaterSolve — steady-state hydrology bake: authored INTENTS in, water FIELDS out.
+//
+//This is the water system's keystone (see ../../../../../a-water/a-land-water-contract.md,
+//§1): the user authors what they MEAN — a global sea level, lakes as "water surface at
+//this height here" bits, sources that emit indefinitely, sinks that absorb — and the
+//solve derives everything a renderer or exporter needs: where water is, how high it
+//sits, how fast and which way it moves, how rough it is, and where it falls off cliffs.
+//No transient CFD: every question here has a closed-form steady-state answer on a
+//heightfield, which is why this runs in seconds, not on a supercomputer.
+//
+//PURE COMPUTE. No DOM, no Three, no director coupling — plain typed arrays in and out,
+//same contract as ErosionBake so it drops into a classic Web Worker via importScripts.
+//
+//THE PIPELINE (each stage feeds the next):
+//  1. Priority-flood fill (Barnes 2014) → F: every pit raised to its spill level with a
+//     tiny monotone gradient, so all water has a strictly descending path off the map.
+//     F is both the flow-routing surface AND the "how full can this basin get" oracle.
+//  2. D8 steepest-descent routing on F + topological discharge accumulation. Unlike the
+//     erosion bake (uniform rain, A[i]=1 per cell), discharge here is INJECTED: sources
+//     add their authored m³/s, overflowing lakes add an outlet proportional to their
+//     area, optional ambient runoff rains a little everywhere. Sinks and a gentle
+//     per-km decay absorb — conservation is deliberately magical (see the contract:
+//     water appears at the volume the author implied and excess quietly vanishes).
+//  3. Body claiming: ocean = border flood at sea level; user lakes fill their basin to
+//     min(requested, spill) — asking for MORE than the spill turns the excess into an
+//     outlet river, which is exactly the "set it high and let it carve" behaviour;
+//     natural depressions that a routed river flows into fill themselves (auto-lakes).
+//  4. River hydraulics per channel cell: width from hydraulic geometry (w ∝ √Q,
+//     Leopold–Maddock), depth from Manning's equation, velocity = Q/(w·d), and the
+//     FROUDE number Fr = v/√(g·d) classifies the regime — Fr≪1 calm (FFT-plane water),
+//     Fr≳1 whitewater (wave-particle water), bed slope past the threshold = waterfall.
+//     Each channel cell stamps a stadium of wet surface `width` across so rivers have
+//     bodies, not centrelines.
+//
+//UNITS. Heights are NORMALIZED 0..1 of geom.vScale (the world's vertical span), like
+//every other bake input. Discharge is m³/s, velocities m/s, depths/widths meters —
+//hydraulics live in physical units and only surface heights cross the normalized
+//boundary. Intent positions are CELL coordinates (the caller converts from world; this
+//engine never sees world XY), intent levels are normalized heights.
+
+ALand.runtime = ALand.runtime || {};
+ALand.runtime.terrain = ALand.runtime.terrain || {};
+
+(function(){
+  var T = ALand.runtime.terrain;
+  var DEG2RAD = Math.PI / 180;
+  var GRAVITY = 9.81;
+
+  var DEFAULTS = {
+    //--- discharge budget (the magical-conservation knobs) ---
+    outletPerKm2:       2.0,    //m³/s of outlet river per km² of lake surface when the
+                                //requested level tops the basin's spill (min floor below).
+    outletFloorM3s:     0.4,    //smallest overflow outlet — a lake bit on a slope with no
+                                //real basin still "produces water out of the lower areas".
+    rainRunoffPerKm2:   0,      //m³/s ambient runoff per km² (0 = rivers only where authored).
+    riverAbsorbPerKm:   0.02,   //fraction of discharge lost per km travelled — the soft
+                                //absorption that keeps an accidental overflow from flooding
+                                //the whole map ("it comes at the volume set... though we
+                                //might want to make some of it get absorbed").
+    //--- channel hydraulics ---
+    minRiverDischarge:  0.05,   //m³/s below which a channel is damp ground, not water.
+    manningN:           0.035,  //Manning roughness (natural channel, some stones/weeds).
+    widthK:             4.0,    //width = widthK·√Q meters (Leopold–Maddock exponent 0.5).
+    maxRiverWidthM:     80,     //hydraulic-geometry cap so a flood stays a river.
+    minChannelSlope:    1e-4,   //slope floor for Manning (dead-flat reaches still flow).
+    //--- regime classification ---
+    froudeWhitewater:   1.0,    //Fr where energy saturates to 1 (critical flow = whitewater).
+    waterfallSlopeDeg:  30,     //bed slope along the channel beyond which a cell is a fall.
+    waterfallMinDropM:  2,      //segments dropping less than this are culled (rapids, not falls).
+    //--- routing ---
+    routeWander:        0.5,    //0 = pure D8 (steepest neighbour always wins — parallel
+                                //streams on a smooth planar slope NEVER merge, the classic
+                                //D8 artifact), 1 = full ρ8-style stochastic descent
+                                //(neighbour picked ∝ drop², deterministic per cell). The
+                                //wander makes nearby streams random-walk laterally until
+                                //they meet — and D8 paths that join never split again.
+    //--- body claiming ---
+    minLakeDepthM:      0.05,   //ponds shallower than this are puddles — ignored.
+    autoLakes:          true,   //rivers flowing into an unclaimed depression fill it to spill.
+    //--- water-type seeds (indices into simulation.waterTypes; the Look layer paints over) ---
+    typeOcean: 0, typeLake: 1, typeRiver: 2, typeWhitewater: 3,
+    whitewaterTypeAt:   0.75    //energy above which a river cell seeds the whitewater type.
+  };
+
+  function _mergeParams(p){
+    var out = {}; p = p || {};
+    for(var k in DEFAULTS){ if(DEFAULTS.hasOwnProperty(k)){
+      out[k] = (p[k] === undefined || p[k] === null) ? DEFAULTS[k] : p[k];
+    }}
+    return out;
+  }
+
+  //8-neighbourhood: dx, dy, distance-in-cells. Shared by flood, routing and stamping.
+  var _NB = [
+    [-1, 0, 1], [1, 0, 1], [0, -1, 1], [0, 1, 1],
+    [-1, -1, 1.41421356], [1, -1, 1.41421356], [-1, 1, 1.41421356], [1, 1, 1.41421356]
+  ];
+
+  //Priority-flood depression fill (Barnes 2014) — same construction as the erosion
+  //bake's: seed the border into a min-heap, claim inward at max(height, rim + eps).
+  //The eps gradient matters twice here: it routes flow ACROSS filled ponds to their
+  //spill (a river entering a lake exits at the outlet with no special casing), and it
+  //keeps every riverbed strictly descending off the map.
+  function _priorityFlood(g, w, h){
+    var n = w * h, EPS = 1e-6;
+    var F = Float32Array.from(g);
+    var visited = new Uint8Array(n);
+    var hIdx = new Uint32Array(n), hKey = new Float32Array(n), hs = 0;
+    function hpush(i, k){
+      var c = hs++; hIdx[c] = i; hKey[c] = k;
+      while(c > 0){
+        var p = (c - 1) >> 1;
+        if(hKey[p] <= hKey[c]) break;
+        var ti = hIdx[p], tk = hKey[p];
+        hIdx[p] = hIdx[c]; hKey[p] = hKey[c]; hIdx[c] = ti; hKey[c] = tk; c = p;
+      }
+    }
+    function hpop(){
+      var top = hIdx[0]; hs--;
+      if(hs > 0){
+        hIdx[0] = hIdx[hs]; hKey[0] = hKey[hs];
+        var c = 0;
+        for(;;){
+          var l = 2 * c + 1, r = l + 1, m = c;
+          if(l < hs && hKey[l] < hKey[m]) m = l;
+          if(r < hs && hKey[r] < hKey[m]) m = r;
+          if(m === c) break;
+          var ti = hIdx[m], tk = hKey[m];
+          hIdx[m] = hIdx[c]; hKey[m] = hKey[c]; hIdx[c] = ti; hKey[c] = tk; c = m;
+        }
+      }
+      return top;
+    }
+    var x, y, i;
+    for(x = 0; x < w; x++){
+      i = x;                 if(!visited[i]){ visited[i] = 1; hpush(i, F[i]); }
+      i = (h - 1) * w + x;   if(!visited[i]){ visited[i] = 1; hpush(i, F[i]); }
+    }
+    for(y = 1; y < h - 1; y++){
+      i = y * w;             if(!visited[i]){ visited[i] = 1; hpush(i, F[i]); }
+      i = y * w + w - 1;     if(!visited[i]){ visited[i] = 1; hpush(i, F[i]); }
+    }
+    while(hs > 0){
+      i = hpop();
+      var cx = i % w, cy = (i - cx) / w, fi = F[i];
+      for(var k = 0; k < 8; k++){
+        var nx = cx + _NB[k][0], ny = cy + _NB[k][1];
+        if(nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
+        var j = ny * w + nx;
+        if(visited[j]) continue;
+        visited[j] = 1;
+        var lim = fi + EPS;
+        if(F[j] < lim) F[j] = lim;
+        hpush(j, F[j]);
+      }
+    }
+    return F;
+  }
+
+  //Integer hash → [0,1). Deterministic per cell, so re-solving the same terrain at the
+  //same resolution reproduces the same rivers exactly (no reshuffle on Re-solve).
+  function _hash01(i){
+    i = Math.imul(i ^ (i >>> 16), 0x45d9f3b);
+    i = Math.imul(i ^ (i >>> 16), 0x45d9f3b);
+    i ^= i >>> 16;
+    return (i >>> 0) / 4294967296;
+  }
+
+  //D8 descent on the filled surface + a topologically ordered cell list.
+  //Returns { down, order }: down[i] = downstream index or -1 (drains off the border);
+  //order = every cell, upstream before downstream (Kahn on flow-graph in-degree), so a
+  //single forward pass over it can push any quantity downstream.
+  //
+  //`wander` blends pure D8 (0: steepest neighbour always wins) toward ρ8-style
+  //stochastic descent (1: neighbour picked with probability ∝ drop², via the per-cell
+  //hash). Pure D8 on a smooth planar slope locks every stream to the same one of 8
+  //directions — parallel rivers a few cells apart run to the edge without ever meeting.
+  //The weighted pick makes each path wander laterally (expectation still down the true
+  //aspect); wandering neighbours meet, and once two D8 paths share a cell they are one
+  //river forever. In carved valleys the trunk's drop dominates the weights, so real
+  //channels barely feel it. Descent stays strictly downhill on F either way — the flow
+  //graph is acyclic and every path still drains off the map.
+  function _routeFlow(F, w, h, wander){
+    var n = w * h;
+    var down = new Int32Array(n);
+    var indeg = new Uint16Array(n);
+    var useWander = wander > 0.001;
+    var wExp = useWander ? 2 / wander : 0;    //wander 1 → drop², 0.5 → drop⁴, → ∞ = argmax
+    var cand = new Int32Array(8), cwt = new Float32Array(8);
+    var i, x, y, k;
+    for(y = 0; y < h; y++){
+      for(x = 0; x < w; x++){
+        i = y * w + x;
+        var best = -1, bestDrop = 0, fi = F[i], nc = 0;
+        for(k = 0; k < 8; k++){
+          var nx = x + _NB[k][0], ny = y + _NB[k][1];
+          if(nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
+          var j = ny * w + nx;
+          var drop = (fi - F[j]) / _NB[k][2];
+          if(drop <= 0) continue;
+          if(drop > bestDrop){ bestDrop = drop; best = j; }
+          if(useWander){ cand[nc] = j; cwt[nc] = drop; nc++; }
+        }
+        if(useWander && nc > 1){
+          var tot = 0;
+          for(k = 0; k < nc; k++){ var t = Math.pow(cwt[k] / bestDrop, wExp); cwt[k] = t; tot += t; }
+          var r = _hash01(i) * tot;
+          for(k = 0; k < nc; k++){ r -= cwt[k]; if(r <= 0){ best = cand[k]; break; } }
+        }
+        down[i] = best;
+        if(best >= 0) indeg[best]++;
+      }
+    }
+    var order = new Uint32Array(n), head = 0, tail = 0;
+    for(i = 0; i < n; i++){ if(indeg[i] === 0) order[tail++] = i; }
+    while(head < tail){
+      i = order[head++];
+      var d = down[i];
+      if(d >= 0 && --indeg[d] === 0) order[tail++] = d;
+    }
+    return { down: down, order: order };
+  }
+
+  //Slide a lake seed downhill to the pit below it (steepest descent on GROUND, so it
+  //stops in the local hollow — descending the filled surface would walk clean off the
+  //map). "Fill the hollow you pointed into", not "flood from the rim cell you happened
+  //to hit": a lake bit dropped on a rim or slope has its own ground as its spill, so
+  //it claims nothing and reads as broken (browser round 4 — the crater-rim lake).
+  function _descendToPit(g, w, h, seed){
+    var i = seed, guard = 4 * (w + h);
+    while(guard-- > 0){
+      var x = i % w, y = (i - x) / w;
+      var best = -1, bestH = g[i];
+      for(var k = 0; k < 8; k++){
+        var nx = x + _NB[k][0], ny = y + _NB[k][1];
+        if(nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
+        var j = ny * w + nx;
+        if(g[j] < bestH){ bestH = g[j]; best = j; }
+      }
+      if(best < 0) return i;
+      i = best;
+    }
+    return i;
+  }
+
+  //Flood-claim a body: BFS from `seed` over UNCLAIMED cells with ground < level,
+  //writing the surface into wl and the body id into body. The fill can't escape its
+  //basin as long as level <= the basin's spill (the caller guarantees that via F).
+  //Returns the claimed cell count.
+  function _claimBody(g, w, h, seed, level, bodyId, wl, body, queue){
+    if(g[seed] >= level || body[seed] >= 0) return 0;
+    var head = 0, tail = 0, count = 0;
+    queue[tail++] = seed;
+    body[seed] = bodyId; wl[seed] = level; count++;
+    while(head < tail){
+      var i = queue[head++];
+      var cx = i % w, cy = (i - cx) / w;
+      for(var k = 0; k < 8; k++){
+        var nx = cx + _NB[k][0], ny = cy + _NB[k][1];
+        if(nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
+        var j = ny * w + nx;
+        if(body[j] >= 0 || g[j] >= level) continue;
+        body[j] = bodyId; wl[j] = level; count++;
+        queue[tail++] = j;
+      }
+    }
+    return count;
+  }
+
+  T.WaterSolve = {
+    DEFAULTS: DEFAULTS,
+
+    //run(opts) — the solve.
+    //  opts.grid      Float32Array normalized heights 0..1, length w*h, row-major.
+    //  opts.w/h       grid dimensions in cells.
+    //  opts.geom      { spacingWorld, vScale } — meters per cell, meters of a full 0..1.
+    //  opts.intents   { seaLevel:  normalized height or null,
+    //                   lakes:   [{cx, cy, level}]          (cells + normalized height),
+    //                   sources: [{cx, cy, discharge}]      (m³/s),
+    //                   sinks:   [{cx, cy, radiusM, absorb}] (absorb 0..1) }
+    //  opts.params    overrides for DEFAULTS (optional).
+    //  opts.onProgress fn(fraction0to1, phaseLabel) (optional).
+    //Returns {
+    //  level     Float32Array — normalized water-surface height; -1 where dry.
+    //  depth     Float32Array — meters of water; 0 where dry (the coverage mask).
+    //  velX/velZ Float32Array — m/s, world axes; exactly 0 in ponds and oceans.
+    //  energy    Float32Array — 0..1 Froude-derived turbulence (backend cross-fade field).
+    //  type      Uint8Array   — waterTypes index seed (Look layer paints over).
+    //  discharge Float32Array — m³/s routed through each cell (analysis byproduct).
+    //  bodies    [{ kind:'ocean'|'lake', level, cells, areaM2, outletM3s?, auto? }]
+    //  waterfalls[{ cx0,cy0,h0, cx1,cy1,h1, widthM, dischargeM3s, dropM }] (cells + normalized h)
+    //  stats     { wetCells, riverCells, maxDischarge } }
+    //The caller's grid is never mutated. The solve does not modify terrain — any future
+    //carve pass lands as a generated terrain layer upstream of this engine.
+    run: function(opts){
+      opts = opts || {};
+      var w = opts.w | 0, h = opts.h | 0, g = opts.grid;
+      if(!g || !w || !h || g.length < w * h){
+        throw new Error('[WaterSolve] opts.grid + opts.w + opts.h are required (grid length must be w*h)');
+      }
+      var geom = opts.geom || {};
+      var spacing = geom.spacingWorld || 1, vScale = geom.vScale || 1;
+      if(vScale <= 1e-6) vScale = 1;
+      var P = _mergeParams(opts.params);
+      var intents = opts.intents || {};
+      var onProgress = typeof opts.onProgress === 'function' ? opts.onProgress : null;
+      var n = w * h, i, k, x, y;
+
+      var cellAreaM2 = spacing * spacing;
+      var minDepthN = P.minLakeDepthM / vScale;
+
+      //--- 1. fill + route --------------------------------------------------------
+      if(onProgress) onProgress(0.02, 'flood');
+      var F = _priorityFlood(g, w, h);
+      if(onProgress) onProgress(0.18, 'routing');
+      var route = _routeFlow(F, w, h, P.routeWander);
+      var down = route.down, order = route.order;
+
+      //--- 2. discharge injection + absorption ------------------------------------
+      if(onProgress) onProgress(0.3, 'discharge');
+      var R = new Float32Array(n);          //injected m³/s per cell
+      var keep = new Float32Array(n);       //per-cell pass-through after sinks
+      for(i = 0; i < n; i++) keep[i] = 1;
+
+      if(P.rainRunoffPerKm2 > 0){
+        var rainPerCell = P.rainRunoffPerKm2 * cellAreaM2 / 1e6;
+        for(i = 0; i < n; i++) R[i] += rainPerCell;
+      }
+      var sources = intents.sources || [];
+      for(k = 0; k < sources.length; k++){
+        var so = sources[k];
+        var sc = _cellIndex(so.cx, so.cy, w, h);
+        if(sc >= 0) R[sc] += Math.max(0, +so.discharge || 0);
+      }
+      var sinks = intents.sinks || [];
+      for(k = 0; k < sinks.length; k++){
+        var sk = sinks[k];
+        var scx = Math.round(sk.cx), scy = Math.round(sk.cy);
+        var rC = Math.max(0, (+sk.radiusM || 0) / spacing);
+        var absorb = Math.min(1, Math.max(0, +sk.absorb || 0));
+        var r0 = Math.max(0, Math.ceil(rC));
+        for(y = scy - r0; y <= scy + r0; y++){
+          if(y < 0 || y >= h) continue;
+          for(x = scx - r0; x <= scx + r0; x++){
+            if(x < 0 || x >= w) continue;
+            var dx = x - scx, dy = y - scy;
+            if(dx * dx + dy * dy > rC * rC && !(dx === 0 && dy === 0)) continue;
+            keep[y * w + x] *= (1 - absorb);
+          }
+        }
+      }
+      //Soft downstream decay: the "accidental overflow gets absorbed a bit" clause.
+      //Applied per cell traversal, so long rivers thin out unless replenished.
+      var decayOrtho = Math.max(0, 1 - P.riverAbsorbPerKm * spacing / 1000);
+
+      //--- 3. bodies: ocean, user lakes, (later) auto-lakes ------------------------
+      if(onProgress) onProgress(0.38, 'bodies');
+      var wl = new Float32Array(n);          //normalized surface; -1 = dry
+      for(i = 0; i < n; i++) wl[i] = -1;
+      var body = new Int32Array(n);          //body id per cell; -1 = none
+      for(i = 0; i < n; i++) body[i] = -1;
+      var bodies = [];
+      var queue = new Uint32Array(n);
+
+      //Ocean: flood inward from every border cell below sea level. Multiple disconnected
+      //coasts share one body — they're the same sea.
+      var seaLevel = (intents.seaLevel != null) ? +intents.seaLevel : null;
+      if(seaLevel != null){
+        var ocean = { kind: 'ocean', level: seaLevel, cells: 0, areaM2: 0 };
+        var oceanId = bodies.length; bodies.push(ocean);
+        for(x = 0; x < w; x++){
+          ocean.cells += _claimBody(g, w, h, x, seaLevel, oceanId, wl, body, queue);
+          ocean.cells += _claimBody(g, w, h, (h - 1) * w + x, seaLevel, oceanId, wl, body, queue);
+        }
+        for(y = 1; y < h - 1; y++){
+          ocean.cells += _claimBody(g, w, h, y * w, seaLevel, oceanId, wl, body, queue);
+          ocean.cells += _claimBody(g, w, h, y * w + w - 1, seaLevel, oceanId, wl, body, queue);
+        }
+        ocean.areaM2 = ocean.cells * cellAreaM2;
+        if(!ocean.cells) bodies.pop();       //sea level below all border terrain → no ocean
+      }
+
+      //User lakes, highest level first so an upper lake can't be swallowed by a lower
+      //neighbour's fill. Each fills to min(requested, spill): F[seed] IS the spill level
+      //of the basin containing the seed (priority-flood's invariant), so the fill can
+      //never pour over the rim — the part of the request ABOVE the rim becomes an
+      //outlet river instead (injected at the seed; the eps gradient routes it out over
+      //the spill on its own).
+      var lakes = (intents.lakes || []).slice().sort(function(a, b){ return b.level - a.level; });
+      for(k = 0; k < lakes.length; k++){
+        var lk = lakes[k];
+        var seed = _cellIndex(lk.cx, lk.cy, w, h);
+        if(seed < 0) continue;
+        seed = _descendToPit(g, w, h, seed);
+        var reqLevel = +lk.level;
+        var spill = F[seed];
+        var level = Math.min(reqLevel, spill);
+        var lakeBody = { kind: 'lake', level: level, cells: 0, areaM2: 0, outletM3s: 0 };
+        var lakeId = bodies.length;
+        if(level > g[seed] + minDepthN && body[seed] < 0){
+          lakeBody.cells = _claimBody(g, w, h, seed, level, lakeId, wl, body, queue);
+          lakeBody.areaM2 = lakeBody.cells * cellAreaM2;
+        }
+        if(reqLevel > spill){
+          //Overflow: the author asked for more water than the basin holds. The excess
+          //runs out of the basin indefinitely, at a volume set by the lake's area (with
+          //a floor so a lake bit dropped on an open slope still starts a stream).
+          lakeBody.outletM3s = Math.max(P.outletFloorM3s, P.outletPerKm2 * lakeBody.areaM2 / 1e6);
+          R[seed] += lakeBody.outletM3s;
+        }
+        if(lakeBody.cells || lakeBody.outletM3s) bodies.push(lakeBody);
+      }
+
+      //--- 4. discharge accumulation ----------------------------------------------
+      if(onProgress) onProgress(0.48, 'accumulate');
+      var Q = Float32Array.from(R);
+      for(k = 0; k < n; k++){
+        i = order[k];
+        var d = down[i];
+        if(d < 0 || Q[i] <= 0) continue;
+        //Ocean cells swallow whatever reaches them — the sea is the sink of sinks.
+        if(body[i] >= 0 && bodies[body[i]].kind === 'ocean'){ continue; }
+        var stepKeep = keep[i] * (down[i] >= 0 ? decayOrtho : 1);
+        Q[d] += Q[i] * stepKeep;
+      }
+
+      //Auto-lakes: a routed river that crosses an unclaimed depression pools there in
+      //steady state — fill the pond to its spill (wl = F, the filled surface, which
+      //includes the eps tilt that keeps the outlet flowing). Detection is cheap: pond
+      //cells are exactly where F meaningfully exceeds ground; claim connected runs of
+      //them that carry real discharge.
+      if(P.autoLakes){
+        for(i = 0; i < n; i++){
+          if(body[i] >= 0 || F[i] - g[i] <= minDepthN || Q[i] < P.minRiverDischarge) continue;
+          //BFS this pond component: unclaimed cells with F > g (+eps floor), claiming at
+          //each cell's own F (the pond surface is F by construction).
+          var autoBody = { kind: 'lake', level: F[i], cells: 0, areaM2: 0, auto: true };
+          var autoId = bodies.length;
+          var head = 0, tail = 0;
+          queue[tail++] = i; body[i] = autoId; wl[i] = F[i]; autoBody.cells++;
+          while(head < tail){
+            var pi = queue[head++];
+            var pcx = pi % w, pcy = (pi - pcx) / w;
+            for(var pk = 0; pk < 8; pk++){
+              var pnx = pcx + _NB[pk][0], pny = pcy + _NB[pk][1];
+              if(pnx < 0 || pnx >= w || pny < 0 || pny >= h) continue;
+              var pj = pny * w + pnx;
+              if(body[pj] >= 0 || F[pj] - g[pj] <= minDepthN) continue;
+              body[pj] = autoId; wl[pj] = F[pj]; autoBody.cells++;
+              queue[tail++] = pj;
+            }
+          }
+          autoBody.areaM2 = autoBody.cells * cellAreaM2;
+          bodies.push(autoBody);
+        }
+      }
+
+      //--- 5. river hydraulics + stamping ------------------------------------------
+      if(onProgress) onProgress(0.6, 'rivers');
+      var velX = new Float32Array(n), velZ = new Float32Array(n);
+      var energy = new Float32Array(n);
+      var type = new Uint8Array(n);
+      var stampQ = new Float32Array(n);      //strongest channel that wetted each cell wins vel/energy
+      var isFall = new Uint8Array(n);
+      var fallW = new Float32Array(n), fallQ = new Float32Array(n);
+      var riverCells = 0, maxQ = 0;
+
+      var slopeFallTan = Math.tan(P.waterfallSlopeDeg * DEG2RAD);
+      var sqrtHalf = Math.SQRT1_2;
+
+      for(k = 0; k < n; k++){
+        i = order[k];
+        var q = Q[i];
+        if(q > maxQ) maxQ = q;
+        if(q < P.minRiverDischarge) continue;
+        if(body[i] >= 0) continue;           //through-lake flow is already underwater — skip stamping
+        var di = down[i];
+        if(di < 0) continue;
+        riverCells++;
+
+        //Bed slope along the flow direction, on GROUND (F only routes; the bed is real).
+        var cx2 = i % w, cy2 = (i - cx2) / w;
+        var dxc = (di % w) - cx2, dyc = ((di - (di % w)) / w) - cy2;
+        var stepM = spacing * ((dxc !== 0 && dyc !== 0) ? 1.41421356 : 1);
+        var dropM = Math.max(0, (g[i] - g[di]) * vScale);
+        var S = Math.max(P.minChannelSlope, dropM / stepM);
+
+        //Hydraulic geometry + Manning: w ∝ √Q; Q = (1/n)·w·d^(5/3)·√S → d, then v = Q/(w·d).
+        var widthM = Math.min(P.maxRiverWidthM, P.widthK * Math.sqrt(q));
+        if(widthM < spacing * 0.5) widthM = spacing * 0.5;
+        var depthM = Math.pow(q * P.manningN / (widthM * Math.sqrt(S)), 0.6);
+        if(depthM < 0.02) depthM = 0.02;
+        var vMs = q / (widthM * depthM);
+        var Fr = vMs / Math.sqrt(GRAVITY * depthM);
+        var e = Fr / P.froudeWhitewater; if(e > 1) e = 1;
+
+        //Waterfall: the bed drops steeper than the threshold along the flow step.
+        var fall = (dropM / stepM) > slopeFallTan && dropM >= 0.5;
+        if(fall){ isFall[i] = 1; fallW[i] = widthM; fallQ[i] = q; e = 1; }
+
+        //Flow direction, world axes (grid x → world X, grid y → world Z), normalized.
+        var invLen = 1 / Math.sqrt(dxc * dxc + dyc * dyc);
+        var dirX = dxc * invLen, dirZ = dyc * invLen;
+
+        //Stamp the wet stadium: the water surface is horizontal ACROSS the channel (banks
+        //flood up to the centreline's bed + depth) but follows the bed ALONG the flow —
+        //each stamped cell's level caps at ITS OWN ground + the channel depth, otherwise
+        //a stamp from one cell uphill juts `slope·cellsize` above the water on any steep
+        //reach and max() keeps the bogus deep plate (the steeper-reads-DEEPER inversion
+        //the check-rivers suite caught). min(bed here, bed at j) + depth gives both
+        //behaviours in one expression. Velocity fades parabolically toward the banks;
+        //the strongest stamping channel wins contested cells so confluences keep the
+        //trunk's direction.
+        var depthN = depthM / vScale;
+        var surfN = g[i] + depthN;
+        var rCells = Math.max(0, Math.ceil((widthM * 0.5) / spacing));
+        var r2 = Math.pow(widthM * 0.5 / spacing + 0.5, 2);
+        var seedType = e >= P.whitewaterTypeAt ? P.typeWhitewater : P.typeRiver;
+        for(var sy = cy2 - rCells; sy <= cy2 + rCells; sy++){
+          if(sy < 0 || sy >= h) continue;
+          for(var sx = cx2 - rCells; sx <= cx2 + rCells; sx++){
+            if(sx < 0 || sx >= w) continue;
+            var ddx = sx - cx2, ddy = sy - cy2;
+            var dr2 = ddx * ddx + ddy * ddy;
+            if(dr2 > r2) continue;
+            var j = sy * w + sx;
+            if(body[j] >= 0) continue;                  //never restamp lakes/ocean
+            var levelJ = (g[j] < g[i] ? g[j] : g[i]) + depthN;
+            if(levelJ > surfN) levelJ = surfN;
+            if(g[j] >= levelJ) continue;                //bank above the water line stays dry
+            if(levelJ > wl[j]) wl[j] = levelJ;
+            if(q > stampQ[j]){
+              stampQ[j] = q;
+              var fade = 1 - dr2 / (r2 + 1);
+              var vCell = vMs * (0.35 + 0.65 * fade);
+              velX[j] = dirX * vCell; velZ[j] = dirZ * vCell;
+              energy[j] = e;
+              type[j] = seedType;
+            }
+          }
+        }
+      }
+
+      //--- 6. finalize fields: ponds/ocean fill in depth, zero velocity ------------
+      if(onProgress) onProgress(0.85, 'fields');
+      var depth = new Float32Array(n);
+      var wetCells = 0;
+      for(i = 0; i < n; i++){
+        if(wl[i] < 0) continue;
+        var dM = (wl[i] - g[i]) * vScale;
+        if(dM <= 0){ wl[i] = -1; continue; }
+        depth[i] = dM; wetCells++;
+        if(body[i] >= 0){
+          //Still water: exact zeros (the contract's bit-exact-still clause starts here).
+          velX[i] = 0; velZ[i] = 0; energy[i] = 0;
+          type[i] = bodies[body[i]].kind === 'ocean' ? P.typeOcean : P.typeLake;
+        }
+      }
+
+      //--- 7. waterfall segments: merge consecutive fall cells along the flow ------
+      if(onProgress) onProgress(0.92, 'waterfalls');
+      var waterfalls = [];
+      var inSeg = new Uint8Array(n);
+      for(i = 0; i < n; i++){
+        if(!isFall[i] || inSeg[i]) continue;
+        //Walk to this fall's head (no fall cell flows into it) is overkill — instead
+        //start where we are and extend downstream; the outer loop's scan order plus the
+        //inSeg mark still yields one segment per connected run.
+        var top = i, bot = i, widthSum = fallW[i], qMax = fallQ[i], count = 1;
+        inSeg[i] = 1;
+        var cur = down[i];
+        while(cur >= 0 && isFall[cur] && !inSeg[cur]){
+          inSeg[cur] = 1; bot = cur;
+          widthSum += fallW[cur]; if(fallQ[cur] > qMax) qMax = fallQ[cur];
+          count++; cur = down[cur];
+        }
+        var botEnd = down[bot] >= 0 ? down[bot] : bot;   //foot = first non-fall cell below
+        var dropMSeg = (g[top] - g[botEnd]) * vScale;
+        if(dropMSeg < P.waterfallMinDropM) continue;
+        waterfalls.push({
+          cx0: top % w,    cy0: (top - top % w) / w,       h0: g[top],
+          cx1: botEnd % w, cy1: (botEnd - botEnd % w) / w, h1: g[botEnd],
+          widthM: widthSum / count, dischargeM3s: qMax, dropM: dropMSeg
+        });
+      }
+
+      if(onProgress) onProgress(1, 'done');
+      return {
+        level: wl, depth: depth, velX: velX, velZ: velZ, energy: energy, type: type,
+        discharge: Q, bodies: bodies, waterfalls: waterfalls, w: w, h: h,
+        stats: { wetCells: wetCells, riverCells: riverCells, maxDischarge: maxQ }
+      };
+    }
+  };
+
+  function _cellIndex(cx, cy, w, h){
+    var x = Math.round(cx), y = Math.round(cy);
+    if(x < 0 || x >= w || y < 0 || y >= h) return -1;
+    return y * w + x;
+  }
+})();

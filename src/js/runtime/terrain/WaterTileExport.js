@@ -1,0 +1,195 @@
+//WaterTileExport — sample WaterSolve fields into the per-tile RGBA payloads of the
+//water tile stack (a-water/a-land-water-contract.md §2):
+//
+//  waterLevel  RGB = 24-bit water-surface height over verticalRange (bit-identical
+//              convention to height tiles: V = round(h·16777215), big-endian R hi G mid
+//              B lo), A = sqrt-encoded depth over maxDepth (0 = dry; doubles as the
+//              coverage mask). Sqrt puts the depth resolution at the shoreline where
+//              shoaling lives (~1 mm first step) instead of at the lake bottom.
+//  waterFlow   16-bit velocity per axis, split-channel like height: R/G = world-X
+//              hi/lo, B/A = world-Z hi/lo, signed over ±velocityRange with raw 32768 =
+//              EXACTLY zero — still water is bit-exact still (the "lakes don't move"
+//              clause), and steps at ±16 m/s are ~0.5 mm/s.
+//  waterClass  R = turbulence energy (the backend cross-fade field), G = water-type
+//              index, B/A reserved.
+//
+//DRY TILES ARE OMITTED: buildTile returns null when nothing in the tile footprint is
+//wet, and the exporter simply doesn't write those files — a missing water tile means
+//all-dry, so the stack costs nothing over dry land.
+//
+//COHERENCE. Every lod of every tile samples THE SAME solve-resolution float fields,
+//with a box footprint matched to its texel spacing — one derivation per producer, the
+//LOD-coherence v2 rule, so coarse tiles agree with fine ones and shared edge texels of
+//neighbouring tiles are identical by construction (same world position → same sample).
+//
+//PURE COMPUTE: typed arrays in/out, no DOM/canvas — PNG encoding is the caller's job
+//(the editor rides a canvas; Node tests read the arrays directly).
+
+ALand.runtime = ALand.runtime || {};
+ALand.runtime.terrain = ALand.runtime.terrain || {};
+
+(function(){
+  var T = ALand.runtime.terrain;
+
+  //--- scalar encoders (exposed for tests and the future runtime decoder) -----------
+  var E = {
+    //Depth (meters) → sqrt-encoded byte over maxDepth; 0 stays exactly 0 (dry).
+    depthByte: function(depthM, maxDepth){
+      if(!(depthM > 0)) return 0;
+      var t = Math.sqrt(Math.min(1, depthM / maxDepth));
+      var b = Math.round(t * 255);
+      return b < 1 ? 1 : b;                       //any real water must survive encoding
+    },
+    depthFromByte: function(b, maxDepth){
+      var t = b / 255;
+      return t * t * maxDepth;
+    },
+    //Velocity component (m/s) → 16-bit raw over ±range; 32768 = exactly 0.
+    vel16: function(v, range){
+      var raw = Math.round(v / range * 32767) + 32768;
+      return raw < 0 ? 0 : (raw > 65535 ? 65535 : raw);
+    },
+    velFrom16: function(raw, range){
+      return (raw - 32768) / 32767 * range;
+    }
+  };
+
+  //Box/bilinear hybrid sampler over one solve field. Fields are cell-centred (cell i at
+  //(i+0.5)/w·worldX, the BakeInputAssembler convention). When the texel footprint spans
+  //at least a cell it box-averages; finer than a cell it bilinearly interpolates — so
+  //LOD-0 tiles at native solve resolution read the field essentially verbatim and every
+  //coarser lod is its box-filtered derivation.
+  //Returns {depth, level, vx, vz, energy, type}: depth averaged over the whole footprint
+  //(dry cells count as 0 — mass-consistent), level averaged over WET cells only (a dry
+  //neighbour must not drag a shoreline surface toward 0), vel/energy over the whole
+  //footprint (dry contribute 0, matching depth), type from the wettest cell.
+  function _sample(fields, wx, wz, halfX, halfZ, worldX, worldZ){
+    var w = fields.w, h = fields.h;
+    var cellX = worldX / w, cellZ = worldZ / h;
+    var out = { depth: 0, level: 0, vx: 0, vz: 0, energy: 0, type: 0 };
+
+    if(halfX >= cellX * 0.5 || halfZ >= cellZ * 0.5){
+      //Box: average all cells whose centre falls inside the footprint.
+      var x0 = Math.max(0, Math.floor((wx - halfX) / cellX - 0.5));
+      var x1 = Math.min(w - 1, Math.ceil((wx + halfX) / cellX - 0.5));
+      var z0 = Math.max(0, Math.floor((wz - halfZ) / cellZ - 0.5));
+      var z1 = Math.min(h - 1, Math.ceil((wz + halfZ) / cellZ - 0.5));
+      var count = 0, wetCount = 0, levelSum = 0, bestDepth = 0;
+      for(var zz = z0; zz <= z1; zz++){
+        for(var xx = x0; xx <= x1; xx++){
+          var i = zz * w + xx;
+          count++;
+          var d = fields.depth[i];
+          out.depth += d; out.vx += fields.velX[i]; out.vz += fields.velZ[i]; out.energy += fields.energy[i];
+          if(d > 0){
+            wetCount++; levelSum += fields.level[i];
+            if(d > bestDepth){ bestDepth = d; out.type = fields.type[i]; }
+          }
+        }
+      }
+      if(!count) return out;
+      out.depth /= count; out.vx /= count; out.vz /= count; out.energy /= count;
+      if(wetCount) out.level = levelSum / wetCount; else out.depth = 0;
+      return out;
+    }
+
+    //Bilinear: four nearest cell centres; level weights renormalized over wet corners.
+    var fx = wx / cellX - 0.5, fz = wz / cellZ - 0.5;
+    if(fx < 0) fx = 0; else if(fx > w - 1) fx = w - 1;
+    if(fz < 0) fz = 0; else if(fz > h - 1) fz = h - 1;
+    var ix = fx | 0, iz = fz | 0;
+    var jx = ix < w - 1 ? ix + 1 : ix, jz = iz < h - 1 ? iz + 1 : iz;
+    var tx = fx - ix, tz = fz - iz;
+    var idx = [iz * w + ix, iz * w + jx, jz * w + ix, jz * w + jx];
+    var wt  = [(1 - tx) * (1 - tz), tx * (1 - tz), (1 - tx) * tz, tx * tz];
+    var wetW = 0, bestW = -1;
+    for(var k = 0; k < 4; k++){
+      var ii = idx[k], wk = wt[k];
+      var dk = fields.depth[ii];
+      out.depth += dk * wk; out.vx += fields.velX[ii] * wk; out.vz += fields.velZ[ii] * wk;
+      out.energy += fields.energy[ii] * wk;
+      if(dk > 0){
+        out.level += fields.level[ii] * wk; wetW += wk;
+        if(wk > bestW){ bestW = wk; out.type = fields.type[ii]; }
+      }
+    }
+    if(wetW > 0) out.level /= wetW; else out.depth = 0;
+    return out;
+  }
+
+  T.WaterTileExport = {
+    encode: E,
+
+    //Minimum sampled depth (m) that still counts as wet after filtering. Slightly
+    //permissive: a texel 10% covered by 10 cm of water stays wet (shoreline feather).
+    MIN_WET_DEPTH: 0.01,
+
+    //Build one tile's three RGBA payloads, or null when its footprint is fully dry.
+    //  fields — WaterSolve.run() output ({level, depth, velX, velZ, energy, type, w, h}).
+    //  opts   — { texels, tileMinX, tileMinZ, tileSpan, worldX, worldZ,
+    //             maxDepth, velocityRange }.
+    buildTile: function(fields, opts){
+      var t = opts.texels | 0;
+      var span = +opts.tileSpan, minX = +opts.tileMinX, minZ = +opts.tileMinZ;
+      var worldX = +opts.worldX, worldZ = +opts.worldZ;
+      var maxDepth = +opts.maxDepth || 60, velRange = +opts.velocityRange || 16;
+      var step = span / (t - 1);                  //edge-aligned: texel 0 ON the min edge
+      var half = step * 0.5;
+      var minWet = this.MIN_WET_DEPTH;
+
+      var level = new Uint8ClampedArray(4 * t * t);
+      var flow  = new Uint8ClampedArray(4 * t * t);
+      var cls   = new Uint8ClampedArray(4 * t * t);
+      var wet = 0;
+
+      for(var ty = 0; ty < t; ty++){
+        var wz = minZ + ty * step;
+        for(var tx = 0; tx < t; tx++){
+          var wx = minX + tx * step;
+          var o = 4 * (ty * t + tx);
+          var s = _sample(fields, wx, wz, half, half, worldX, worldZ);
+          if(!(s.depth > minWet)){
+            //Dry texel: all-zero level (A=0 is the mask), EXACT-ZERO velocity, empty class.
+            flow[o] = 128; flow[o + 1] = 0; flow[o + 2] = 128; flow[o + 3] = 0;
+            //(raw 32768 big-endian = 128,0 — "no velocity", not "hard -range".)
+            continue;
+          }
+          wet++;
+          var V = Math.round(Math.min(1, Math.max(0, s.level)) * 16777215);
+          level[o]     = (V >> 16) & 255;
+          level[o + 1] = (V >> 8) & 255;
+          level[o + 2] = V & 255;
+          level[o + 3] = E.depthByte(s.depth, maxDepth);
+          var rx = E.vel16(s.vx, velRange), rz = E.vel16(s.vz, velRange);
+          flow[o]     = (rx >> 8) & 255;
+          flow[o + 1] = rx & 255;
+          flow[o + 2] = (rz >> 8) & 255;
+          flow[o + 3] = rz & 255;
+          cls[o]     = Math.round(Math.min(1, Math.max(0, s.energy)) * 255);
+          cls[o + 1] = s.type & 255;
+          cls[o + 2] = 0;
+          cls[o + 3] = 255;
+        }
+      }
+      if(!wet) return null;
+      return { level: level, flow: flow, cls: cls, wetTexels: wet };
+    },
+
+    //Enumerate every {lod, x, y, minX, minZ, span} tile job for a world of the given
+    //size/tiling — the exporter runs buildTile over this list and skips the nulls.
+    tileJobs: function(worldX, worldZ, tileSize, maxLod){
+      var jobs = [];
+      for(var lod = 0; lod <= maxLod; lod++){
+        var span = tileSize * Math.pow(2, lod);
+        var nx = Math.max(1, Math.ceil(worldX / span));
+        var ny = Math.max(1, Math.ceil(worldZ / span));
+        for(var y = 0; y < ny; y++){
+          for(var x = 0; x < nx; x++){
+            jobs.push({ lod: lod, x: x, y: y, minX: x * span, minZ: y * span, span: span });
+          }
+        }
+      }
+      return jobs;
+    }
+  };
+})();

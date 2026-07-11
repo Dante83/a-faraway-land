@@ -2309,6 +2309,9 @@ window.ALandEditor = window.ALandEditor || {};
   //drop one emitter per click; lineEmit click-drags a straight source (thunder/shore/river).
   //area/biomeBrush/autoEco are deferred (see the sound plan), so they're intentionally absent.
   var SOUND_TOOLS = { point: 1, listener: 1, lineEmit: 1 };
+  //Water intent placements (Solve Water inputs). seaLevel is panel-only (a global, not a
+  //marker); river spline hints and the look/flow paints are later passes.
+  var WATER_TOOLS = { lake: 1, waterSource: 1, waterSink: 1 };
   //Sound-mode selection/transform tools — the objects set minus Scale (a point emitter has no
   //size; a line "scales" better by dragging its nodes). Routed through the shared SEL gesture
   //engine (selDown/_selXfMove/_selXfCommit) with the sound provider.
@@ -2316,6 +2319,7 @@ window.ALandEditor = window.ALandEditor || {};
   function _isSoundSelectTool(){ return B.ui.mode === 'sound' && !!SND_SELECT_TOOLS[B.ui.toolId]; }
   function _isObjectTool(){ return B.ui.mode === 'objects' && !!OBJECT_TOOLS[B.ui.toolId]; }
   function _isSoundTool(){ return B.ui.mode === 'sound' && !!SOUND_TOOLS[B.ui.toolId]; }
+  function _isWaterTool(){ return B.ui.mode === 'water' && !!WATER_TOOLS[B.ui.toolId]; }
 
   //The asset id to place: the tool's picked asset, else the first in the library (so a click
   //always does something). Null only when nothing is imported.
@@ -2888,6 +2892,7 @@ window.ALandEditor = window.ALandEditor || {};
     var lineSession = null;//{start, end} during a Line click-drag
     var soundLineSession = null;//{points:[[x,y,z]…]} during a multi-click Line/Spline emitter draw
     var soundDragSession = null;//{layerId, id, nodeIndex, orig, origPoints, startX/Z, dx/dz, moved} — emitter drag-move
+    var waterDragSession = null;//{layerId, inst, retune, startX/Z, dx/dz, moved} — water intent drag-move
     var pathSession = null;//{points:[]} during a multi-click Path (persists across clicks)
     var scatterSession = null;//{instances:[], grid:{}, radius, minSpacing} during a Scatter drag
     var selSession = null;//{kind:'rect'|'lasso', ...} during a Marquee/Lasso draw
@@ -3105,6 +3110,59 @@ window.ALandEditor = window.ALandEditor || {};
       }
     }
 
+    //Water mode: intent placements for the Solve Water bake. Each click drops one marker
+    //carrying its tool's authored values (level in world-Y meters, discharge as the Flow
+    //Volume %, absorb %) — the solve converts to engine units at gather time, so editing
+    //a marker later (future SEL pass) needs no re-baking of stored payloads.
+    function waterDown(e){
+      var c = canvas(); if(!c) return;
+      var n = _ndc(c, e); if(!n.inside) return;
+      var hit = B.director.raycastTerrain(n.x, n.y);
+      if(!hit) return;
+      _updateCursor(hit.worldX, hit.worldZ);
+      var tv = B.ui.toolValues || {};
+      var t = B.ui.toolId;
+      //Edit-in-place before the SEL-provider pass lands: Alt+click near a marker deletes
+      //it; a grab on a SAME-KIND marker starts a drag-move (browser round 4: "the lake
+      //is hard to move along x/z") — release without moving = the old retune-to-sliders
+      //click. Either way one undoable place-with-same-id op, never a stacked twin.
+      var near = B._waterIntentAt ? B._waterIntentAt(hit.worldX, hit.worldZ, 8) : null;
+      if(near && e.altKey){ B._eraseWaterIntent(near.layerId, near.id); return; }
+      var kindOf = { lake: 'lake', waterSource: 'source', waterSink: 'sink' };
+      if(near && near.inst.waterKind === kindOf[t]){
+        var upd = Object.assign({}, near.inst);
+        if(t === 'lake' && tv.lakeLevel != null) upd.levelM = tv.lakeLevel;
+        else if(t === 'waterSource' && tv.flowVolume != null) upd.flowVolume = tv.flowVolume;
+        else if(t === 'waterSink'){
+          if(tv.absorbRate != null) upd.absorbRate = tv.absorbRate;
+          if(tv.mWidth != null) upd.radiusM = tv.mWidth / 2;
+        }
+        waterDragSession = { layerId: near.layerId, inst: near.inst, retune: upd,
+                             startX: hit.worldX, startZ: hit.worldZ, dx: 0, dz: 0, moved: false };
+        try{ c.setPointerCapture(e.pointerId); }catch(_){}
+        return;
+      }
+      var inst = {
+        id: 'wtr-' + (B._wtrSeq = (B._wtrSeq || 0) + 1) + '-' + ((Math.random() * 1e6) | 0),
+        x: B.snapWorld(hit.worldX), z: B.snapWorld(hit.worldZ)
+      };
+      if(t === 'lake'){
+        inst.waterKind = 'lake';
+        //Default the level a couple of meters above the clicked ground so a bare click
+        //always makes water; the slider (world-Y meters) overrides.
+        inst.levelM = (tv.lakeLevel != null) ? tv.lakeLevel
+                    : Math.round(B.director.getHeightAt(inst.x, inst.z) + 3);
+      } else if(t === 'waterSource'){
+        inst.waterKind = 'source';
+        if(tv.flowVolume != null) inst.flowVolume = tv.flowVolume;
+      } else if(t === 'waterSink'){
+        inst.waterKind = 'sink';
+        if(tv.absorbRate != null) inst.absorbRate = tv.absorbRate;
+        if(tv.mWidth != null) inst.radiusM = tv.mWidth / 2;
+      } else return;
+      if(B._placeWaterIntent) B._placeWaterIntent(inst);
+    }
+
     //Geom/Paint Selection draw tools: a left-down starts a Marquee rectangle or a Lasso
     //polyline (no brush kernel). The drag previews the shape; release folds it into
     //B.selection. Transform tools (move/rotate/scale/duplicate) capture here too but are
@@ -3319,6 +3377,7 @@ window.ALandEditor = window.ALandEditor || {};
       if(e.button === 0 && B.director && _isObjectTool()){ e.preventDefault(); objectDown(e); return; }
       //Sound-mode emitter placement (emitter = object with a position).
       if(e.button === 0 && B.director && _isSoundTool()){ e.preventDefault(); soundDown(e); return; }
+      if(e.button === 0 && B.director && _isWaterTool()){ e.preventDefault(); waterDown(e); return; }
       //Sound-mode selection + transform tools: shared gesture engine, sound provider.
       if(e.button === 0 && B.director && _isSoundSelectTool()){ e.preventDefault(); selDown(SEL.sound, e); return; }
       //Objects-mode selection + transform tools: pick / marquee / gizmo-drag.
@@ -3397,6 +3456,22 @@ window.ALandEditor = window.ALandEditor || {};
           if(sds.dx || sds.dz) sds.moved = true;
           _updateCursor(sdh.worldX, sdh.worldZ);
           if(B._previewSoundTransform) B._previewSoundTransform([{ layerId: sds.layerId, id: sds.id }], { patch: function(c){ _applySoundDrag(c, sds); } });
+        }
+        return;
+      }
+      //Water intent drag-move: ghost the marker (and its lake fill preview) under the
+      //cursor via the layer-bridge override; the retune op files on release.
+      if(waterDragSession){
+        var wdh = n.inside ? B.director.raycastTerrain(n.x, n.y) : null;
+        if(wdh){
+          var wds = waterDragSession;
+          wds.dx = wdh.worldX - wds.startX; wds.dz = wdh.worldZ - wds.startZ;
+          if(Math.abs(wds.dx) + Math.abs(wds.dz) > 0.5) wds.moved = true;
+          if(wds.moved){
+            B._waterDragPreview = { id: wds.inst.id, x: wds.inst.x + wds.dx, z: wds.inst.z + wds.dz };
+            if(B._scheduleWaterRecompute) B._scheduleWaterRecompute();
+          }
+          _updateCursor(wdh.worldX, wdh.worldZ);
         }
         return;
       }
@@ -3610,6 +3685,21 @@ window.ALandEditor = window.ALandEditor || {};
           B._endSoundTransformPreview();   //restore the committed view (clears any stray preview)
         }
         if(B.onChange) B.onChange();
+        return;
+      }
+      //Finish a water intent drag-move (one undoable retune op at the new spot) — or,
+      //when the pointer never really moved, apply the original click-retune-to-sliders.
+      if(waterDragSession){
+        var wds2 = waterDragSession; waterDragSession = null;
+        B._waterDragPreview = null;
+        if(wds2.moved){
+          var movedInst = Object.assign({}, wds2.inst);
+          movedInst.x = B.snapWorld(wds2.inst.x + wds2.dx);
+          movedInst.z = B.snapWorld(wds2.inst.z + wds2.dz);
+          B._updateWaterIntent(wds2.layerId, movedInst);
+        } else {
+          B._updateWaterIntent(wds2.layerId, wds2.retune);
+        }
         return;
       }
       //A Line/Spline emitter draw is click-to-drop: pointerup does nothing (points land on

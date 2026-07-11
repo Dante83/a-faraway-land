@@ -88,12 +88,14 @@ const MODES = [
   // we only query above/below. Audition section dropped.
   { id: "water", label: "Water", icon: "Water",
     sections: [
+      //Slimmed on browser feedback: rivers/falls/absorption all FALL OUT of the solve
+      //(lakes overflow, sources route, Fr classifies), so their manual tools went away —
+      //water authoring is "a lake and a height", plus springs. River spline hints may
+      //return later as solve overrides.
       { id: "body", label: "Bodies", tools: [
         { id: "seaLevel",    icon: "Sea",       label: "Sea Level" },
         { id: "lake",        icon: "Lake",      label: "Lake" },
-        { id: "river",       icon: "Path",      label: "River / Channel" },
         { id: "waterSource", icon: "Waterfall", label: "Water Source" },
-        { id: "waterSink",   icon: "Droplet",   label: "Drain / Absorb" },
       ]},
       { id: "look", label: "Look & Energy", tools: [
         { id: "waterType", icon: "Droplet",   label: "Water Type" },
@@ -187,11 +189,16 @@ const TOOL_OPTS = {
                note: "An ambient bed that follows the listener everywhere, gated by Conditions (no range ring)." },
 
   // ── Water — author parameters for a-water ─────────────────────────────
-  seaLevel:  { title: "Sea Level",        sub: "WTR·01", fields: ["seaLevelV"] },
-  lake:      { title: "Lake",             sub: "WTR·02", fields: ["lakeLevel","lakeSettings","mask"] },
-  river:     { title: "River / Channel",  sub: "WTR·03", fields: ["mWidth","carve"] },
-  waterSource:{ title: "Water Source",    sub: "WTR·04", fields: ["flowVolume","direction","mWidth","mHeight","mDepth","ttl","spray"] },
-  waterSink: { title: "Drain / Absorb",   sub: "WTR·05", fields: ["absorbRate"] },
+  seaLevel:  { title: "Sea Level",        sub: "WTR·01", fields: ["seaLevelV"],
+               note: "Global ocean height (world metres). Touching the slider enables the ocean — Solve Water floods every coast the border can reach. Sticky across sessions." },
+  lake:      { title: "Lake",             sub: "WTR·02", fields: ["lakeLevel","lakeSettings"],
+               note: "Click to drop a lake bit: \"water surface at this height here\" (untouched slider = ~3 m above the clicked ground). The blue patch IS the lake at that level — drag the slider to raise/lower it live, click the marker to commit, Alt-click to delete. Solve fills the basin — ask for more than it holds and the excess runs out as a river." },
+  river:     { title: "River / Channel",  sub: "WTR·03", fields: ["mWidth","carve"],
+               note: "Spline hints that override the solve's routing — a later pass. For now rivers come from Sources, overflowing Lakes and gravity." },
+  waterSource:{ title: "Water Source",    sub: "WTR·04", fields: ["flowVolume","direction","mWidth","mHeight","mDepth","ttl","spray"],
+               note: "Click to place a spring: emits indefinitely at Flow Volume (cubic curve: 20% ≈ a brook, 50% ≈ a creek, 100% = a 100 m³/s river); the solve routes it downhill, pools it in depressions, and marks falls and whitewater." },
+  waterSink: { title: "Drain / Absorb",   sub: "WTR·05", fields: ["absorbRate"],
+               note: "Click to place a drain: rivers passing through lose Absorb Rate of their flow (where DOES it go?)." },
   waterType: { title: "Water Type",       sub: "WTR·06", fields: ["jerlov","turbidity","scattering","absorbColor","scatterColor","size","brush"] },
   flowPaint: { title: "Flow Paint",       sub: "WTR·07", fields: ["direction","flowSpeed","size","brush"] },
 
@@ -999,8 +1006,18 @@ function ToolOptions({ toolId, state, setState }) {
       case "condition": return <ConditionEditor key={f} value={v.condition} onChange={(c) => set("condition", c)} />;
 
       // ── Water ────────────────────────────────────────────────────────
-      case "seaLevelV": return <Slider key={f} label="Sea Level" value={v.seaLevelV ?? 12} min={-50} max={200} onChange={(x) => set("seaLevelV", x)} unit="m" />;
-      case "lakeLevel": return <Slider key={f} label="Water Level" value={v.lakeLevel ?? 8} min={-50} max={200} onChange={(x) => set("lakeLevel", x)} unit="m" />;
+      // Level sliders span the WORLD's vertical range (Olympus Mons worlds included),
+      // falling back to a generic band when the map doesn't declare one.
+      case "seaLevelV": {
+        const vr = window.ALandEditor?.director?.mapJson?.bounds?.verticalRange || null;
+        const lo = vr ? Math.floor(vr[0]) : -50, hi = vr ? Math.ceil(vr[1]) : 200;
+        return <Slider key={f} label="Sea Level" value={v.seaLevelV ?? Math.min(12, hi)} min={lo} max={hi} onChange={(x) => set("seaLevelV", x)} unit="m" />;
+      }
+      case "lakeLevel": {
+        const vr = window.ALandEditor?.director?.mapJson?.bounds?.verticalRange || null;
+        const lo = vr ? Math.floor(vr[0]) : -50, hi = vr ? Math.ceil(vr[1]) : 200;
+        return <Slider key={f} label="Water Level" value={v.lakeLevel ?? Math.min(8, hi)} min={lo} max={hi} onChange={(x) => set("lakeLevel", x)} unit="m" />;
+      }
       case "lakeSettings":return <SelectOpts key={f} label="Settings" options={["Calm tarn", "Murky pond", "Clear lake"]} value={v.lakeSettings ?? "Calm tarn"} onChange={(x) => set("lakeSettings", x)} />;
       case "flowSpeed": return <Slider key={f} label="Flow Speed" value={v.flowSpeed ?? 2} min={0} max={12} onChange={(x) => set("flowSpeed", x)} unit=" m/s" />;
       case "carve":     return <Seg key={f} label="Bed" options={["Carve", "None"]} value={v.carve ?? "Carve"} onChange={(x) => set("carve", x)} />;

@@ -1,0 +1,95 @@
+//check-bodies — ocean flood and lake claiming semantics.
+//  1. Ocean floods border-connected terrain below sea level and nothing else.
+//  2. A lake intent fills its basin to the REQUESTED level when that's under the spill.
+//  3. A lake intent ABOVE the spill clamps to the spill and emits an outlet river.
+//  4. An inland depression below sea level is NOT ocean (Death Valley stays dry).
+const { loadEngine, bowl, coast, GEOM, assert } = require('./common');
+
+const Solve = loadEngine();
+const n = 128;
+
+//--- 1+4: coastal shelf with an inland bowl also below sea level ---------------
+{
+  //Shelf runs 0.6 (row 0, inland) down to 0.1 (row n-1, off-shore). Sea at 0.3.
+  const g = coast(n, 0.6, 0.1);
+  //Inland bowl around (32, 20): floor 0.15, rim ~0.55 — below sea level but landlocked.
+  for(let y = 8; y < 32; y++){
+    for(let x = 20; x < 44; x++){
+      const d2 = ((x - 32) ** 2 + (y - 20) ** 2) / 144;
+      if(d2 < 1) g[y * n + x] = Math.min(g[y * n + x], 0.55 - 0.4 * (1 - d2));
+    }
+  }
+  const res = Solve.run({ grid: g, w: n, h: n, geom: GEOM, intents: { seaLevel: 0.3 } });
+  const ocean = res.bodies.find(b => b.kind === 'ocean');
+  assert(!!ocean && ocean.cells > 0, 'sea level floods the coast (ocean body exists)');
+
+  //Every wet cell below the shelf's 0.3 contour should be at exactly sea level…
+  let seaCells = 0, badLevel = 0, bowlWet = 0;
+  for(let y = 0; y < n; y++){
+    for(let x = 0; x < n; x++){
+      const i = y * n + x;
+      if(res.depth[i] <= 0) continue;
+      if(y >= 8 && y < 32 && x >= 20 && x < 44){ bowlWet++; continue; }
+      seaCells++;
+      if(Math.abs(res.level[i] - 0.3) > 1e-5) badLevel++;
+    }
+  }
+  assert(seaCells > 1000 && badLevel === 0, `ocean sits exactly at sea level (${seaCells} cells)`);
+  assert(bowlWet === 0, 'landlocked below-sea depression stays dry (no teleporting ocean)');
+  //Ocean is still: exact zeros.
+  let moving = 0;
+  for(let i = 0; i < n * n; i++) if(res.depth[i] > 0 && (res.velX[i] !== 0 || res.velZ[i] !== 0)) moving++;
+  assert(moving === 0, 'ocean and ponds are bit-exact still');
+}
+
+//--- 2: lake fills to requested level when under the spill ----------------------
+{
+  const rim = 0.6, depthN = 0.3;                    //bowl floor at 0.3, rim 0.6
+  const g = bowl(n, 64, 64, 40, depthN, rim);
+  const req = 0.45;                                 //well under the spill
+  const res = Solve.run({ grid: g, w: n, h: n, geom: GEOM,
+                          intents: { lakes: [{ cx: 64, cy: 64, level: req }] } });
+  const lake = res.bodies.find(b => b.kind === 'lake');
+  assert(!!lake && lake.cells > 0, 'lake intent claims its basin');
+  assert(Math.abs(lake.level - req) < 1e-6, 'under-spill lake sits at the REQUESTED level');
+  assert(!lake.outletM3s, 'under-spill lake has no outlet river');
+  const c = res.level[64 * n + 64];
+  assert(Math.abs(c - req) < 1e-6 && res.depth[64 * n + 64] > 0, 'lake centre is wet at that level');
+  //Depth at centre = (0.45 − 0.30) · vScale = 33 m.
+  const dC = res.depth[64 * n + 64];
+  assert(Math.abs(dC - (req - (rim - depthN)) * GEOM.vScale) < 0.5, `centre depth ≈ ${dC.toFixed(1)} m matches level − floor`);
+}
+
+//--- 2b: a lake bit dropped on the basin SLOPE slides to the pit (descend-to-pit) ----
+//Before round 4 a slope/rim seed had its own ground as its spill → claimed nothing
+//(the crater-rim lake that "wasn't visible").
+{
+  const g = bowl(n, 64, 64, 40, 0.3, 0.6);
+  const res = Solve.run({ grid: g, w: n, h: n, geom: GEOM,
+                          intents: { lakes: [{ cx: 94, cy: 64, level: 0.45 }] } });   //ground ≈ 0.47 there
+  const lake = res.bodies.find(b => b.kind === 'lake');
+  assert(!!lake && lake.cells > 0, 'slope-dropped lake bit slides downhill and claims the basin');
+  assert(res.depth[64 * n + 64] > 0, 'the bowl centre is wet from a slope-side click');
+}
+
+//--- 3: lake set above the spill clamps + overflows -----------------------------
+{
+  const g = bowl(n, 64, 64, 30, 0.25, 0.5);         //rim (spill) at 0.5
+  const res = Solve.run({ grid: g, w: n, h: n, geom: GEOM,
+                          intents: { lakes: [{ cx: 64, cy: 64, level: 0.7 }] } });
+  const lake = res.bodies.find(b => b.kind === 'lake');
+  assert(!!lake, 'over-spill lake exists');
+  assert(lake.level <= 0.5 + 1e-4, `over-spill lake clamps to the spill (level ${lake.level.toFixed(3)})`);
+  assert(lake.outletM3s > 0, `over-spill lake emits an outlet river (${lake.outletM3s.toFixed(2)} m³/s)`);
+  //And the outlet actually shows up as discharge beyond the rim.
+  let outsideQ = 0;
+  for(let y = 0; y < n; y++){
+    for(let x = 0; x < n; x++){
+      const d2 = (x - 64) ** 2 + (y - 64) ** 2;
+      if(d2 > 34 * 34) outsideQ = Math.max(outsideQ, res.discharge[y * n + x]);
+    }
+  }
+  assert(outsideQ > 0.01, 'outlet discharge escapes the basin');
+}
+
+console.log(process.exitCode ? 'check-bodies: FAIL' : 'check-bodies: PASS');

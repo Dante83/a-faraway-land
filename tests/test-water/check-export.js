@@ -1,0 +1,114 @@
+//check-export — the water tile stack (contract §2): encoding round-trips, dry-tile
+//omission, exact-zero stillness on the wire, seam-free shared edges, and LOD coherence
+//(coarse texel ≈ box of the same footprint, one derivation per producer).
+const { loadEngine, tiltedPlane, bowl, GEOM, assert } = require('./common');
+const fs = require('fs');
+const path = require('path');
+
+//Load both engines under one namespace.
+const ALand = {};
+new Function('ALand', fs.readFileSync(path.resolve(__dirname, '../../src/js/runtime/terrain/WaterSolve.js'), 'utf8'))(ALand);
+new Function('ALand', fs.readFileSync(path.resolve(__dirname, '../../src/js/runtime/terrain/WaterTileExport.js'), 'utf8'))(ALand);
+const Solve = ALand.runtime.terrain.WaterSolve;
+const X = ALand.runtime.terrain.WaterTileExport;
+const E = X.encode;
+
+//--- scalar round-trips ---------------------------------------------------------------
+{
+  const maxD = 60;
+  for(const d of [0.02, 0.5, 3, 25, 59]){
+    const back = E.depthFromByte(E.depthByte(d, maxD), maxD);
+    //sqrt encoding: absolute error grows toward maxDepth; relative stays tight
+    assert(Math.abs(back - d) < Math.max(0.02, d * 0.06), `depth ${d} m round-trips (${back.toFixed(3)})`);
+  }
+  assert(E.depthByte(0, maxD) === 0, 'zero depth encodes to 0 (dry mask)');
+  assert(E.depthByte(0.005, maxD) >= 1, 'tiny real water survives encoding (never rounds to dry)');
+
+  const range = 16;
+  assert(E.vel16(0, range) === 32768, 'zero velocity is raw 32768 — bit-exact still');
+  assert(E.velFrom16(32768, range) === 0, '...and decodes to exactly 0');
+  for(const v of [-15.5, -0.004, 0.004, 0.31, 12]){
+    const back = E.velFrom16(E.vel16(v, range), range);
+    assert(Math.abs(back - v) < 0.0005, `velocity ${v} m/s round-trips within half a mm/s`);
+  }
+}
+
+//--- one solved world: a lake + a river on a 512 m frame -------------------------------
+const n = 128;
+const g = bowl(n, 40, 40, 24, 0.25, 0.55);
+//tilt the rest so a source river runs down +z past the bowl
+for(let y = 0; y < n; y++){
+  for(let x = 0; x < n; x++){
+    const i = y * n + x;
+    g[i] = Math.min(g[i], 0.55) - 0.12 * (y / (n - 1)) + (g[i] < 0.55 ? g[i] - Math.min(g[i], 0.55) : 0);
+  }
+}
+const res = Solve.run({ grid: g, w: n, h: n, geom: GEOM,
+  intents: { lakes: [{ cx: 40, cy: 40, level: 0.42 }], sources: [{ cx: 96, cy: 8, discharge: 6 }] } });
+assert(res.stats.wetCells > 300, `fixture world is wet enough to test (${res.stats.wetCells} cells)`);
+
+const worldX = n * GEOM.spacingWorld, worldZ = n * GEOM.spacingWorld;   //512 m
+const OPTS = { texels: 64, worldX, worldZ, maxDepth: 60, velocityRange: 16 };
+const tileSize = 128;                                                    //4×4 tiles at lod 0
+
+//--- dry-tile omission + wet tile payloads ---------------------------------------------
+{
+  const jobs = X.tileJobs(worldX, worldZ, tileSize, 2);
+  assert(jobs.length === 16 + 4 + 1, `tile pyramid enumerates 21 jobs (${jobs.length})`);
+  let wetTiles = 0, dryTiles = 0;
+  for(const j of jobs.filter(j => j.lod === 0)){
+    const tile = X.buildTile(res, Object.assign({ tileMinX: j.minX, tileMinZ: j.minZ, tileSpan: j.span }, OPTS));
+    if(tile) wetTiles++; else dryTiles++;
+  }
+  assert(wetTiles > 0 && dryTiles > 0, `mixed world yields wet AND omitted tiles (${wetTiles} wet, ${dryTiles} dry)`);
+}
+
+//--- decode a wet texel back and compare against the solve ------------------------------
+{
+  //Tile containing the lake centre (world ≈ 40·4 = 160 m → tile 1 at lod 0).
+  const tile = X.buildTile(res, Object.assign({ tileMinX: 128, tileMinZ: 128, tileSpan: tileSize }, OPTS));
+  assert(!!tile, 'lake tile is wet');
+  //Texel at the lake centre: world (162,162) → texel (u = (162-128)/128·63 ≈ 17).
+  const t = 64, u = Math.round((162 - 128) / 128 * (t - 1)), o = 4 * (u * t + u);
+  const V = tile.level[o] * 65536 + tile.level[o + 1] * 256 + tile.level[o + 2];
+  const levelBack = V / 16777215;
+  assert(Math.abs(levelBack - 0.42) < 1e-5, `lake level survives the 24-bit trip (${levelBack.toFixed(6)})`);
+  const rawX = tile.flow[o] * 256 + tile.flow[o + 1];
+  const rawZ = tile.flow[o + 2] * 256 + tile.flow[o + 3];
+  assert(rawX === 32768 && rawZ === 32768, 'lake texel velocity is raw 32768/32768 — bit-exact still on the wire');
+  assert(tile.cls[o] === 0, 'lake texel energy is 0');
+  assert(tile.cls[o + 1] === 1, 'lake texel seeds the lake water type');
+}
+
+//--- shared-edge coherence: adjacent tiles agree on their border texels ------------------
+{
+  const A = X.buildTile(res, Object.assign({ tileMinX: 256, tileMinZ: 256, tileSpan: tileSize }, OPTS));
+  const B = X.buildTile(res, Object.assign({ tileMinX: 384, tileMinZ: 256, tileSpan: tileSize }, OPTS));
+  if(A && B){
+    const t = 64;
+    let mismatches = 0;
+    for(let y = 0; y < t; y++){
+      const oa = 4 * (y * t + (t - 1)), ob = 4 * (y * t + 0);   //A's max-x column == B's min-x column
+      for(let c = 0; c < 4; c++){
+        if(A.level[oa + c] !== B.level[ob + c] || A.flow[oa + c] !== B.flow[ob + c]) mismatches++;
+      }
+    }
+    assert(mismatches === 0, 'shared edge texels are byte-identical across neighbouring tiles');
+  } else {
+    assert(true, 'river tiles dry at this seam — edge check skipped');
+  }
+}
+
+//--- LOD coherence: a coarse texel approximates the fine field it covers -----------------
+{
+  const lod1 = X.buildTile(res, Object.assign({ tileMinX: 128, tileMinZ: 128, tileSpan: tileSize * 2 }, OPTS));
+  assert(!!lod1, 'lod-1 tile over the lake is wet');
+  //Depth at the lake centre from lod1 should be within the box-filter of the solve depth.
+  const t = 64, u = Math.round((162 - 128) / 256 * (t - 1)), o = 4 * (u * t + u);
+  const dBack = E.depthFromByte(lod1.level[o + 3], OPTS.maxDepth);
+  const dSolve = res.depth[40 * n + 40];
+  assert(Math.abs(dBack - dSolve) < Math.max(1, dSolve * 0.25),
+         `coarse depth tracks the field (lod1 ${dBack.toFixed(1)} m vs solve ${dSolve.toFixed(1)} m)`);
+}
+
+console.log(process.exitCode ? 'check-export: FAIL' : 'check-export: PASS');

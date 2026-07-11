@@ -330,6 +330,184 @@ window.ALandEditor = window.ALandEditor || {};
       .then(function(){ return manifest.emitters.length; });
   };
 
+  //--- water tile stack + simulation block (a-water/a-land-water-contract.md §2) ---
+  //The solve's fields export as three per-tile PNG pyramids (water-level / water-flow /
+  //water-class) plus a `simulation` block in map.json. These tiles carry DATA in the
+  //alpha channel (level.A = depth, flow.A = velocity-Z low byte), and the canvas
+  //putImageData→toBlob path premultiplies — alpha<255 corrupts RGB irrecoverably. So
+  //water tiles are encoded by hand: a minimal byte-exact PNG writer (filter-0 scanlines,
+  //zlib via CompressionStream where available, stored deflate blocks otherwise). The
+  //decoder side is already safe (createImageBitmap premultiplyAlpha:'none').
+  var WATER_TILE_PATHS = {
+    level: 'examples/test-world/tiles/water-level',
+    flow:  'examples/test-world/tiles/water-flow',
+    cls:   'examples/test-world/tiles/water-class'
+  };
+  var MAP_PATH = 'examples/test-world/map.json';
+
+  var _crcTable = (function(){
+    var t = new Uint32Array(256);
+    for(var n = 0; n < 256; n++){
+      var c = n;
+      for(var k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+      t[n] = c >>> 0;
+    }
+    return t;
+  })();
+  function _crc32(bytes, from, to){
+    var c = 0xFFFFFFFF;
+    for(var i = from; i < to; i++) c = _crcTable[(c ^ bytes[i]) & 255] ^ (c >>> 8);
+    return (c ^ 0xFFFFFFFF) >>> 0;
+  }
+  function _adler32(bytes){
+    var a = 1, b = 0;
+    for(var i = 0; i < bytes.length; i++){ a = (a + bytes[i]) % 65521; b = (b + a) % 65521; }
+    return ((b << 16) | a) >>> 0;
+  }
+  function _pngChunk(type, data){
+    var out = new Uint8Array(12 + data.length);
+    var dv = new DataView(out.buffer);
+    dv.setUint32(0, data.length);
+    for(var i = 0; i < 4; i++) out[4 + i] = type.charCodeAt(i);
+    out.set(data, 8);
+    dv.setUint32(8 + data.length, _crc32(out, 4, 8 + data.length));
+    return out;
+  }
+  //zlib-wrap the filtered scanlines: CompressionStream('deflate') emits RFC1950 zlib
+  //directly; the fallback writes stored (uncompressed) deflate blocks + adler32.
+  function _zlib(raw){
+    if(typeof CompressionStream !== 'undefined'){
+      var cs = new CompressionStream('deflate');
+      var stream = new Blob([raw]).stream().pipeThrough(cs);
+      return new Response(stream).arrayBuffer().then(function(buf){ return new Uint8Array(buf); });
+    }
+    var blocks = [], MAXB = 65535, off = 0;
+    blocks.push(new Uint8Array([0x78, 0x01]));
+    while(off < raw.length){
+      var len = Math.min(MAXB, raw.length - off), last = (off + len >= raw.length) ? 1 : 0;
+      var hd = new Uint8Array(5);
+      hd[0] = last; hd[1] = len & 255; hd[2] = len >> 8; hd[3] = ~len & 255; hd[4] = (~len >> 8) & 255;
+      blocks.push(hd, raw.subarray(off, off + len));
+      off += len;
+    }
+    var ad = new Uint8Array(4);
+    new DataView(ad.buffer).setUint32(0, _adler32(raw));
+    blocks.push(ad);
+    var total = 0; blocks.forEach(function(b){ total += b.length; });
+    var out = new Uint8Array(total), p = 0;
+    blocks.forEach(function(b){ out.set(b, p); p += b.length; });
+    return Promise.resolve(out);
+  }
+  function _encodePngRGBA(rgba, w, h){
+    var raw = new Uint8Array(h * (1 + w * 4));
+    for(var y = 0; y < h; y++){
+      var ro = y * (1 + w * 4);
+      raw[ro] = 0;                                     //filter: None
+      raw.set(rgba.subarray(y * w * 4, (y + 1) * w * 4), ro + 1);
+    }
+    return _zlib(raw).then(function(idat){
+      var ihdr = new Uint8Array(13);
+      var dv = new DataView(ihdr.buffer);
+      dv.setUint32(0, w); dv.setUint32(4, h);
+      ihdr[8] = 8; ihdr[9] = 6; ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0;   //8-bit RGBA
+      var sig = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+      var parts = [sig, _pngChunk('IHDR', ihdr), _pngChunk('IDAT', idat), _pngChunk('IEND', new Uint8Array(0))];
+      var total = 0; parts.forEach(function(b){ total += b.length; });
+      var out = new Uint8Array(total), p = 0;
+      parts.forEach(function(b){ out.set(b, p); p += b.length; });
+      return out;
+    });
+  }
+  function _bytesToBase64(u8){
+    var s = '', CH = 0x8000;
+    for(var i = 0; i < u8.length; i += CH) s += String.fromCharCode.apply(null, u8.subarray(i, i + CH));
+    return btoa(s);
+  }
+
+  //Export the parked solve as the water tile stack + rewrite map.json's sources and
+  //`simulation` block. Dry tiles are omitted (contract: missing tile = all-dry); the
+  //simulation block carries a wetTiles index so consumers (and future saves) can tell
+  //a never-written tile from a stale leftover. Returns Promise<tileCount>.
+  window.ALandEditor.exportWaterTiles = function(director){
+    var B = window.ALandEditor, S = B._waterSolve;
+    var X = window.ALand && ALand.runtime.terrain && ALand.runtime.terrain.WaterTileExport;
+    if(!S || !X || !director || !director.heightSource) return Promise.resolve(0);
+    var tileSize = director.heightSource.tileSize;
+    var maxLod = director.heightSource.maxLod;
+    var texels = tileSize;                             //height-tile convention: texels == tileSize
+
+    //Physical ranges, rounded up to friendly numbers so re-bakes rarely re-scale.
+    var maxDepth = 0, maxVel = 0, i;
+    for(i = 0; i < S.depth.length; i++){
+      if(S.depth[i] > maxDepth) maxDepth = S.depth[i];
+      var vx = S.velX[i], vz = S.velZ[i];
+      var v2 = vx * vx + vz * vz;
+      if(v2 > maxVel) maxVel = v2;
+    }
+    maxDepth = Math.max(10, Math.ceil(maxDepth / 10) * 10);
+    var velocityRange = Math.max(4, Math.ceil(Math.sqrt(maxVel)));
+
+    var jobs = X.tileJobs(S.worldX, S.worldZ, tileSize, maxLod);
+    var wetTiles = {};
+    var chain = Promise.resolve(), count = 0;
+    jobs.forEach(function(j){
+      chain = chain.then(function(){
+        var tile = X.buildTile(S, {
+          texels: texels, tileMinX: j.minX, tileMinZ: j.minZ, tileSpan: j.span,
+          worldX: S.worldX, worldZ: S.worldZ, maxDepth: maxDepth, velocityRange: velocityRange
+        });
+        if(!tile) return;                              //dry → omitted
+        (wetTiles[j.lod] = wetTiles[j.lod] || []).push([j.x, j.y]);
+        var suffix = '/' + j.lod + '/' + j.x + '_' + j.y + '.png';
+        return _encodePngRGBA(tile.level, texels, texels)
+          .then(function(png){ return postTile(WATER_TILE_PATHS.level + suffix, _bytesToBase64(png)); })
+          .then(function(){ return _encodePngRGBA(tile.flow, texels, texels); })
+          .then(function(png){ return postTile(WATER_TILE_PATHS.flow + suffix, _bytesToBase64(png)); })
+          .then(function(){ return _encodePngRGBA(tile.cls, texels, texels); })
+          .then(function(png){ return postTile(WATER_TILE_PATHS.cls + suffix, _bytesToBase64(png)); })
+          .then(function(){ count += 3; });
+      });
+    });
+
+    return chain.then(function(){
+      //map.json: register the three sources + the simulation block (field already in
+      //KNOWN_MAP_FIELDS). World-Y conversions happen here — the engine talked normalized.
+      return fetch('/' + MAP_PATH).then(function(r){ return r.ok ? r.json() : null; });
+    }).then(function(mapJson){
+      if(!mapJson) return count;
+      var vr0 = S.vr[0], vScale = S.vScale;
+      mapJson.sources = mapJson.sources || {};
+      mapJson.sources.waterLevel = { type: 'water-level-png', url: 'tiles/water-level/{lod}/{x}_{y}.png', tileSize: tileSize, maxLod: maxLod };
+      mapJson.sources.waterFlow  = { type: 'water-flow-png',  url: 'tiles/water-flow/{lod}/{x}_{y}.png',  tileSize: tileSize, maxLod: maxLod };
+      mapJson.sources.waterClass = { type: 'water-class-png', url: 'tiles/water-class/{lod}/{x}_{y}.png', tileSize: tileSize, maxLod: maxLod };
+      mapJson.simulation = {
+        version: '0.1.0',
+        seaLevel: (S.seaLevel != null) ? +(vr0 + S.seaLevel * vScale).toFixed(2) : null,
+        maxDepth: maxDepth,
+        velocityRange: velocityRange,
+        //Seed palette in solve-type order (0 ocean, 1 lake, 2 river, 3 whitewater);
+        //the Look layer's paints refine these later.
+        waterTypes: [
+          { jerlov: 'IB', turbidity: 0.05 }, { jerlov: 'I',  turbidity: 0.02 },
+          { jerlov: '1C', turbidity: 0.3 },  { jerlov: '3C', turbidity: 0.7 }
+        ],
+        bodies: S.bodies.map(function(b){
+          return { kind: b.kind, level: +(vr0 + b.level * vScale).toFixed(2),
+                   areaM2: Math.round(b.areaM2 || 0), outletM3s: b.outletM3s || undefined,
+                   auto: b.auto || undefined };
+        }),
+        waterfalls: S.waterfalls.map(function(f){
+          var kx = S.worldX / S.w, kz = S.worldZ / S.h;
+          return { top:    [+(((f.cx0 + 0.5) * kx).toFixed(1)), +((vr0 + f.h0 * vScale).toFixed(1)), +(((f.cy0 + 0.5) * kz).toFixed(1))],
+                   bottom: [+(((f.cx1 + 0.5) * kx).toFixed(1)), +((vr0 + f.h1 * vScale).toFixed(1)), +(((f.cy1 + 0.5) * kz).toFixed(1))],
+                   width: +f.widthM.toFixed(1), discharge: +f.dischargeM3s.toFixed(2), drop: +f.dropM.toFixed(1) };
+        }),
+        wetTiles: wetTiles
+      };
+      return postTile(MAP_PATH, jsonToBase64(mapJson)).then(function(){ return count; });
+    });
+  };
+
   //--- BAKE = flatten the composite to tiles (for the runtime) ----------------
   //Export every modified tile across both fields. tile.data is the live composite, so
   //this writes the flattened result the runtime loads. Explicit (⌘B / Bake & Export),
@@ -353,6 +531,16 @@ window.ALandEditor = window.ALandEditor || {};
         var ac = B.refreshAcousticsForBake ? B.refreshAcousticsForBake() : Promise.resolve(null);
         return Promise.resolve(ac)
           .then(function(){ return B.exportSoundscape ? B.exportSoundscape(director) : 0; })
+          .then(function(){ return count; }, function(){ return count; });
+      })
+      .then(function(count){
+        //Water is a derived field too (the terrain just changed under it): re-solve
+        //against the freshly baked surface, then write the tile stack + simulation
+        //block. Worlds with no water authoring skip everything (refresh returns false).
+        var B = window.ALandEditor;
+        var wr = B.refreshWaterForBake ? B.refreshWaterForBake() : Promise.resolve(false);
+        return Promise.resolve(wr)
+          .then(function(ran){ return (ran && B.exportWaterTiles) ? B.exportWaterTiles(director) : 0; })
           .then(function(){ return count; }, function(){ return count; });
       });
   };

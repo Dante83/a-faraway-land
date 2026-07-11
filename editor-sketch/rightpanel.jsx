@@ -202,6 +202,109 @@ function InsolationBakeRow() {
   );
 }
 
+// Solve Water — the global hydrology bake (WaterSolve engine via ALandEditor). Water is
+// a WORLD bit, not a per-layer recompute: intents (sea level, lake bits, sources, sinks)
+// live on the water layers; this row derives the actual water from them + the current
+// terrain. Shown whenever the active chunk is Water. Sea level rides the Sea Level
+// tool's slider (untouched = no ocean); results park on B._waterSolve for the viewport
+// preview and the Bake & Export tile stack.
+function WaterSolveRow() {
+  const B = window.ALandEditor;
+  const [busy, setBusy] = useState(false);
+  const [prog, setProg] = useState(0);
+  const [showSettings, setShowSettings] = useState(false);
+  const [, bump] = useState(0);
+  const S = (B && B._waterSolve) || null;
+  const intents = (B && B.waterIntentCount) ? B.waterIntentCount() : 0;
+  // Sticky solve settings (localStorage via the bridge). Interactive solves default to
+  // 2048 for iteration speed; Bake & Export always re-solves at native resolution.
+  const cfg = (B && B.waterSettings) ? B.waterSettings() : {};
+  const P = cfg.params || {};
+  const saveCfg = (patch, paramPatch) => {
+    if (!B || !B.saveWaterSettings) return;
+    const next = { ...cfg, ...patch, params: { ...P, ...(paramPatch || {}) } };
+    B.saveWaterSettings(next); bump(x => x + 1);
+  };
+  const solve = () => {
+    if (!B || !B.generateWaterSolve || busy) return;
+    setBusy(true); setProg(0);
+    B.generateWaterSolve({ resolution: cfg.resolution || 2048 }, (f) => setProg(f || 0))
+      .then(() => { setBusy(false); bump(x => x + 1); })
+      .catch((e) => { setBusy(false); console.error("[a-land editor] water solve:", e); });
+  };
+  const togglePreview = () => {
+    if (!B || !B.setWaterPreview) return;
+    B.setWaterPreview(!(B.ui && B.ui.waterPreview));
+    bump(x => x + 1);
+  };
+  let info;
+  if (S && S.stats) {
+    const falls = S.waterfalls ? S.waterfalls.length : 0;
+    info = `💧 ${S.bodies.length} bodies · ${S.stats.riverCells} river cells · ${falls} waterfall${falls === 1 ? "" : "s"}`;
+  } else {
+    info = intents
+      ? `${intents} intent${intents === 1 ? "" : "s"} placed — Solve to derive extent, flow and falls.`
+      : "Place lake / source / sink intents (or set Sea Level), then Solve. Gravity does the rest.";
+  }
+  // Round 3: runoff quietly rains rivers everywhere — when it's on, SAY so up front
+  // ("why are there rivers without a lake" was this, working as designed).
+  if (P.rainRunoffPerKm2 > 0) info += ` · ⚠ ambient runoff ON (${P.rainRunoffPerKm2} m³/s·km²)`;
+  return (
+    <div style={{ margin: "6px 8px", display: "flex", flexDirection: "column", gap: 4 }}>
+      <div style={{ fontSize: 11, color: "var(--text-faint)", lineHeight: 1.4 }}>{info}</div>
+      <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+        <button className="btn" style={{ fontSize: 12, flex: 1 }} onClick={solve} disabled={busy}>
+          {busy ? `Solving… ${Math.round(prog * 100)}%` : (S ? "Re-solve Water" : "Solve Water")}
+        </button>
+        <label style={{ fontSize: 11, display: "flex", alignItems: "center", gap: 4, cursor: "pointer" }}
+               title="Show the solved water surface in the viewport">
+          <input type="checkbox" checked={!!(B && B.ui && B.ui.waterPreview)} onChange={togglePreview} />
+          Preview
+        </label>
+        <button className="btn" style={{ fontSize: 12 }} onClick={() => setShowSettings(s => !s)}
+                title="Solve settings">⚙</button>
+      </div>
+      {showSettings && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "6px 2px 2px" }}>
+          <label style={{ fontSize: 11, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+            Solve resolution
+            <select value={cfg.resolution || 2048} style={{ fontSize: 11 }}
+                    onChange={(e) => saveCfg({ resolution: +e.target.value })}>
+              <option value={1024}>Fast · 1024</option>
+              <option value={2048}>Balanced · 2048</option>
+              <option value={4096}>Native · 4096</option>
+            </select>
+          </label>
+          <Slider label="River width" unit="×√Q m"
+                  value={P.widthK != null ? P.widthK : 4} min={1} max={12}
+                  onChange={(v) => saveCfg({}, { widthK: v })} />
+          <Slider label="Meander" unit="%"
+                  value={Math.round((P.routeWander != null ? P.routeWander : 0.5) * 100)} min={0} max={100}
+                  onChange={(v) => saveCfg({}, { routeWander: v / 100 })} />
+          <Slider label="Ambient runoff (rain)" unit=" m³/s·km²"
+                  value={P.rainRunoffPerKm2 != null ? Math.round(P.rainRunoffPerKm2) : 0} min={0} max={5}
+                  onChange={(v) => saveCfg({}, { rainRunoffPerKm2: v })} />
+          <Slider label="River absorb" unit="%/km"
+                  value={Math.round((P.riverAbsorbPerKm != null ? P.riverAbsorbPerKm : 0.02) * 100)} min={0} max={20}
+                  onChange={(v) => saveCfg({}, { riverAbsorbPerKm: v / 100 })} />
+          <label style={{ fontSize: 11, display: "flex", alignItems: "center", gap: 4, cursor: "pointer" }}
+                 title="Rivers pooling in unclaimed depressions fill them to their spill">
+            <input type="checkbox" checked={P.autoLakes !== false}
+                   onChange={(e) => saveCfg({}, { autoLakes: e.target.checked })} />
+            Auto-lakes in depressions
+          </label>
+          <div style={{ fontSize: 10, color: "var(--text-faint)" }}>
+            River width = width factor · √(m³/s). Meander lets channels wander off pure
+            steepest-descent so parallel streams can merge. Ambient runoff rains rivers out
+            of EVERY km² of terrain even with no sources placed (0 = only authored water).
+            Bake & Export always re-solves at native resolution.
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // Procedural mask editor for a terrain layer: limit where the layer applies by the
 // surface below — height, slope, the direction a slope faces (aspect), or concave/convex
 // shape (curvature). Switching type away from "None" picks sensible defaults (store-side),
@@ -516,6 +619,8 @@ function RightPanel({ state, setState, onAction }) {
                   onChange={(v) => A.setOpacity && A.setOpacity(activeId, v / 100)} />
         )}
       </div>
+
+      {activeChunk === "water" && <WaterSolveRow />}
 
       {showMask && <MaskEditor layer={active} onChange={(patch) => {
         // Call as a METHOD on A so `this` stays the store (a detached `fn(...)` loses it →

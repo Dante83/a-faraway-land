@@ -562,7 +562,11 @@ window.ALandEditor = window.ALandEditor || {};
       '<a-scene embedded vr-mode-ui="enabled: false" background="color: #87ceeb" ' +
         'fog="type: exponential; color: #87ceeb; density: 0.0005">' +
         '<a-land-terrain src="/examples/test-world/map.json"></a-land-terrain>' +
-        '<a-camera position="2048 480 2560" rotation="-44 0 0" ' +
+        //near: 0.3 (A-Frame's default is 0.005 m!) — depth precision goes with the
+        //near plane, and at 5 mm the far field quantizes into metres-thick bands: the
+        //sea sheet z-striped against the seabed from any high viewpoint. 30 cm is
+        //still closer than the orbit camera ever gets to terrain, and buys ~60×.
+        '<a-camera position="2048 480 2560" rotation="-44 0 0" camera="near: 0.3" ' +
           'wasd-controls="acceleration: 200" aland-fly-controls="speed: 120" ' +
           'aland-cam-clamp="margin: 8" aland-projection></a-camera>' +
       '</a-scene>');
@@ -1593,7 +1597,9 @@ window.ALandEditor = window.ALandEditor || {};
     //Path and the Scale Marker have no radius, so the big ring is meaningless → show a precise
     //crosshair at the exact point instead.
     var isPointTool = B.ui.mode === 'objects' && (B.ui.toolId === 'line' || B.ui.toolId === 'path' || B.ui.toolId === 'scaleref');
-    B._cursor.visible = (_strokeActive() || _isObjectTool()) && !isPointTool;
+    //Dry Zone is a brush too — its footprint guide is the same truth-telling ring.
+    var isWaterBrush = B.ui.mode === 'water' && B.ui.toolId === 'dryZone';
+    B._cursor.visible = (_strokeActive() || _isObjectTool() || isWaterBrush) && !isPointTool;
     _updateCursorFill(worldX, worldZ, r);
     _updatePointMarker(worldX, worldZ, isPointTool);
     _updatePathOverlay();   //show stored vector paths while the Line/Path tool is active
@@ -3124,11 +3130,11 @@ window.ALandEditor = window.ALandEditor || {};
       var tv = B.ui.toolValues || {};
       var t = B.ui.toolId;
       //Dry Zone: a brush drag, not a marker — accumulate dabs, file ONE 'paint' op on
-      //release (Alt/Ctrl = erase the mask back to ocean).
+      //release. The Mode seg picks Hide/Restore; Alt/Ctrl flips to Restore on the fly.
       if(t === 'dryZone'){
         dryZoneSession = { dabs: [{ worldX: hit.worldX, worldZ: hit.worldZ }],
-                           radius: Math.max(1, (tv.size != null ? tv.size : 48) / 2),
-                           erase: !!(e.altKey || e.ctrlKey) };
+                           radius: B.paramMap.radius(tv),
+                           erase: tv.dryMode === 'Restore' || !!(e.altKey || e.ctrlKey) };
         try{ c.setPointerCapture(e.pointerId); }catch(_){}
         return;
       }

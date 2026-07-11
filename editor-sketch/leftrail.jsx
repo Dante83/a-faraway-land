@@ -96,7 +96,7 @@ const MODES = [
         { id: "seaLevel",    icon: "Sea",       label: "Sea Level" },
         { id: "lake",        icon: "Lake",      label: "Lake" },
         { id: "waterSource", icon: "Waterfall", label: "Water Source" },
-        { id: "dryZone",     icon: "Droplet",   label: "Dry Zone" },
+        { id: "dryZone",     icon: "Eraser",    label: "Dry Zone" },
       ]},
       { id: "look", label: "Look & Energy", tools: [
         { id: "waterType", icon: "Droplet",   label: "Water Type" },
@@ -200,8 +200,8 @@ const TOOL_OPTS = {
                note: "Click to place a spring: emits indefinitely at Flow Volume (cubic curve: 20% ≈ a brook, 50% ≈ a creek, 100% = a 100 m³/s river); the solve routes it downhill, pools it in depressions, and marks falls and whitewater." },
   waterSink: { title: "Drain / Absorb",   sub: "WTR·05", fields: ["absorbRate"],
                note: "Click to place a drain: rivers passing through lose Absorb Rate of their flow (where DOES it go?)." },
-  dryZone:   { title: "Dry Zone",         sub: "WTR·08", fields: ["size"],
-               note: "Paint \"no ocean here\": masked ground stays dry even below sea level, and the mask DAMS the flood — paint a strip across a bay mouth and everything behind it drains too (dikes, polders, magically drained trenches). Alt-drag erases the mask. The sea sheet cuts a hole as soon as the stroke lands; Solve makes it real." },
+  dryZone:   { title: "Dry Zone",         sub: "WTR·08", fields: ["size","dryMode"],
+               note: "Paint \"no ocean here\": masked ground stays dry even below sea level, and the mask DAMS the flood — paint a strip across a bay mouth and everything behind it drains too (dikes, polders, magically drained trenches). Mode: Hide ocean paints the mask, Restore erases it back to sea (Alt-drag = quick Restore). The sea sheet cuts a hole as soon as the stroke lands; Solve makes it real." },
   waterType: { title: "Water Type",       sub: "WTR·06", fields: ["jerlov","turbidity","scattering","absorbColor","scatterColor","size","brush"] },
   flowPaint: { title: "Flow Paint",       sub: "WTR·07", fields: ["direction","flowSpeed","size","brush"] },
 
@@ -1024,6 +1024,7 @@ function ToolOptions({ toolId, state, setState }) {
       case "lakeSettings":return <SelectOpts key={f} label="Settings" options={["Calm tarn", "Murky pond", "Clear lake"]} value={v.lakeSettings ?? "Calm tarn"} onChange={(x) => set("lakeSettings", x)} />;
       case "flowSpeed": return <Slider key={f} label="Flow Speed" value={v.flowSpeed ?? 2} min={0} max={12} onChange={(x) => set("flowSpeed", x)} unit=" m/s" />;
       case "carve":     return <Seg key={f} label="Bed" options={["Carve", "None"]} value={v.carve ?? "Carve"} onChange={(x) => set("carve", x)} />;
+      case "dryMode":   return <Seg key={f} label="Mode" options={["Hide ocean", "Restore"]} value={v.dryMode ?? "Hide ocean"} onChange={(x) => set("dryMode", x)} />;
       case "spray":     return <Slider key={f} label="Spray" value={v.spray ?? 60} onChange={(x) => set("spray", x)} unit="%" />;
       case "flowVolume":return <Slider key={f} label="Flow Volume" value={v.flowVolume ?? 50} onChange={(x) => set("flowVolume", x)} unit="%" />;
       case "absorbRate":return <Slider key={f} label="Absorb Rate" value={v.absorbRate ?? 50} onChange={(x) => set("absorbRate", x)} unit="%" />;

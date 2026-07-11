@@ -92,6 +92,24 @@ const n = 128;
   assert(outsideQ > 0.01, 'outlet discharge escapes the basin');
 }
 
+//--- 3b: weir head — raising the slider over the rim widens the outlet ------------
+//q ≈ 1.7·L·H^1.5: more head, more river ("as the lake rises the mouth should grow"),
+//until the cap keeps an extreme over-ask from becoming a flood.
+{
+  const outletAt = (level) => {
+    const g = bowl(n, 64, 64, 30, 0.25, 0.5);       //spill at 0.5
+    const res = Solve.run({ grid: g, w: n, h: n, geom: GEOM,
+                            intents: { lakes: [{ cx: 64, cy: 64, level }] } });
+    const lake = res.bodies.find(b => b.kind === 'lake');
+    return lake ? lake.outletM3s : 0;
+  };
+  const low = outletAt(0.51), mid = outletAt(0.52), capped = outletAt(0.9);
+  assert(mid > low * 1.5, `more head pours harder (${low.toFixed(1)} → ${mid.toFixed(1)} m³/s)`);
+  assert(capped <= 1.7 * 4 * Math.pow(6, 1.5) + 1e-6,
+         `head cap holds an extreme over-ask to a river (${capped.toFixed(1)} m³/s)`);
+  assert(capped >= mid, 'outlet never shrinks as the slider rises');
+}
+
 //--- 4: Dry Zone ocean mask — polders and dams ------------------------------------
 {
   //4a: a masked blob in open sea stays dry (polder), the sea around it doesn't care.

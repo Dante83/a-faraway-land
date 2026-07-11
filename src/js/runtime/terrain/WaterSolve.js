@@ -52,6 +52,12 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
                                 //requested level tops the basin's spill (min floor below).
     outletFloorM3s:     0.4,    //smallest overflow outlet — a lake bit on a slope with no
                                 //real basin still "produces water out of the lower areas".
+    weirCrestM:         4.0,    //effective crest length (m) of the overflow notch for the
+                                //broad-crested weir term: q ≈ 1.7·L·H^1.5 — raising the
+                                //lake slider ABOVE the rim now widens its outlet river
+                                //instead of only the area term deciding.
+    weirHeadCapM:       6.0,    //head (m above spill) beyond which the weir term stops
+                                //growing — a 40 m over-ask stays a river, not a flood.
     rainRunoffPerKm2:   0,      //m³/s ambient runoff per km² (0 = rivers only where authored).
     riverAbsorbPerKm:   0.02,   //fraction of discharge lost per km travelled — the soft
                                 //absorption that keeps an accidental overflow from flooding
@@ -412,9 +418,15 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         }
         if(reqLevel > spill){
           //Overflow: the author asked for more water than the basin holds. The excess
-          //runs out of the basin indefinitely, at a volume set by the lake's area (with
-          //a floor so a lake bit dropped on an open slope still starts a stream).
-          lakeBody.outletM3s = Math.max(P.outletFloorM3s, P.outletPerKm2 * lakeBody.areaM2 / 1e6);
+          //runs out of the basin indefinitely, at whichever is bigger: the area term
+          //(big lakes make big rivers), the weir term (the HIGHER the slider sits over
+          //the rim, the harder it pours — broad-crested weir, q ≈ 1.7·L·H^1.5, head
+          //capped so an extreme over-ask stays a river), or the floor (a lake bit on
+          //an open slope still starts a stream).
+          var headM = Math.min(P.weirHeadCapM, (reqLevel - spill) * vScale);
+          var weirM3s = headM > 0 ? 1.7 * P.weirCrestM * Math.pow(headM, 1.5) : 0;
+          lakeBody.outletM3s = Math.max(P.outletFloorM3s,
+                                        P.outletPerKm2 * lakeBody.areaM2 / 1e6, weirM3s);
           R[seed] += lakeBody.outletM3s;
         }
         if(lakeBody.cells || lakeBody.outletM3s) bodies.push(lakeBody);

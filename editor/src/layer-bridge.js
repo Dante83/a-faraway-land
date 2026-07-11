@@ -1398,19 +1398,26 @@
           //Flood-fill patch at the authored (or live-slider) level: the lake this
           //intent would make, drawn from the real heightfield before any solve. The
           //fill clamps to the basin's spill; asking for more shows the pour point
-          //(orange cone = "overflow → the solve starts a river here").
-          var patchMat = new THREE.MeshBasicMaterial({ color: live ? 0x5fb4ff : 0x3f8fe8,
-            transparent: true, opacity: 0.38, depthWrite: false, side: THREE.DoubleSide,
-            polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-          var fill = _lakeFillMesh(ix, iz, lakeY, patchMat);
-          if(fill && fill.mesh){ fill.mesh.renderOrder = 995; _waterMarkerGroup.add(fill.mesh); }
-          if(fill && fill.spill){
-            var pour = new THREE.Mesh(new THREE.ConeGeometry(1.4, 3.2, 10),
-              new THREE.MeshBasicMaterial({ color: 0xff9a3d, transparent: true, opacity: 0.95 }));
-            pour.rotation.x = Math.PI;                    //tip down: water pours out HERE
-            pour.position.set(fill.spill.x, fill.spill.levelM + 1.8, fill.spill.z);
-            pour.renderOrder = 996;
-            _waterMarkerGroup.add(pour);
+          //(orange cone = "overflow → the solve starts a river here"). Shown only
+          //while the LAKE TOOL is active — with other tools the solved preview is the
+          //truth, and stacking both translucent surfaces read as "an ocean inside my
+          //lake" (round 6). Once a solve exists the patch dims to a faint authoring
+          //hint even on the Lake tool.
+          if(B.ui && B.ui.toolId === 'lake'){
+            var patchOp = B._waterSolve ? 0.16 : 0.38;
+            var patchMat = new THREE.MeshBasicMaterial({ color: live ? 0x5fb4ff : 0x3f8fe8,
+              transparent: true, opacity: live ? 0.38 : patchOp, depthWrite: false, side: THREE.DoubleSide,
+              polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+            var fill = _lakeFillMesh(ix, iz, lakeY, patchMat);
+            if(fill && fill.mesh){ fill.mesh.renderOrder = 995; _waterMarkerGroup.add(fill.mesh); }
+            if(fill && fill.spill){
+              var pour = new THREE.Mesh(new THREE.ConeGeometry(1.4, 3.2, 10),
+                new THREE.MeshBasicMaterial({ color: 0xff9a3d, transparent: true, opacity: 0.95 }));
+              pour.rotation.x = Math.PI;                  //tip down: water pours out HERE
+              pour.position.set(fill.spill.x, fill.spill.levelM + 1.8, fill.spill.z);
+              pour.renderOrder = 996;
+              _waterMarkerGroup.add(pour);
+            }
           }
         } else if(inst.waterKind === 'source'){
           m = new THREE.Mesh(new THREE.ConeGeometry(1.6, 4.2, 12), mats.source);
@@ -1529,6 +1536,15 @@
     B.setMode = function(mode){
       var r = B._waterModeWrap.apply(B, arguments);
       if(B._updateSeaPreview) B._updateSeaPreview();
+      return r;
+    };
+  }
+  //Tool changes re-gate the lake fill patches (Lake tool only — see _syncWaterMarkers).
+  if(B.setTool && !B._waterToolWrap){
+    B._waterToolWrap = B.setTool;
+    B.setTool = function(toolId){
+      var r = B._waterToolWrap.apply(B, arguments);
+      if(B.ui && B.ui.mode === 'water') _scheduleWaterRecompute();
       return r;
     };
   }

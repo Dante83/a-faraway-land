@@ -107,8 +107,15 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //The eps gradient matters twice here: it routes flow ACROSS filled ponds to their
   //spill (a river entering a lake exits at the outlet with no special casing), and it
   //keeps every riverbed strictly descending off the map.
-  function _priorityFlood(g, w, h){
-    var n = w * h, EPS = 1e-6;
+  //
+  //eps is a PARAMETER because the solve needs the fill twice: with eps for ROUTING,
+  //and with eps = 0 for SPILL LEVELS. The eps chains accumulate along flats — on a
+  //plateau the eps-filled surface sits eps·(run length) ABOVE the true ground, so a
+  //lake claimed against it pours over its own rim and floods everything connected
+  //below (round 7's drowned world). The eps-0 fill's values are exact ground heights,
+  //so containment comparisons against it are float-exact.
+  function _priorityFlood(g, w, h, eps){
+    var n = w * h, EPS = eps;
     var F = Float32Array.from(g);
     var visited = new Uint8Array(n);
     var hIdx = new Uint32Array(n), hKey = new Float32Array(n), hs = 0;
@@ -323,8 +330,11 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var minDepthN = P.minLakeDepthM / vScale;
 
       //--- 1. fill + route --------------------------------------------------------
+      //Two fills: F (eps-graded) routes flow; F0 (eps-0, exact ground heights) is the
+      //spill oracle lakes are claimed against — see _priorityFlood's header.
       if(onProgress) onProgress(0.02, 'flood');
-      var F = _priorityFlood(g, w, h);
+      var F = _priorityFlood(g, w, h, 1e-6);
+      var F0 = _priorityFlood(g, w, h, 0);
       if(onProgress) onProgress(0.18, 'routing');
       var route = _routeFlow(F, w, h, P.routeWander);
       var down = route.down, order = route.order;
@@ -396,11 +406,12 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       }
 
       //User lakes, highest level first so an upper lake can't be swallowed by a lower
-      //neighbour's fill. Each fills to min(requested, spill): F[seed] IS the spill level
-      //of the basin containing the seed (priority-flood's invariant), so the fill can
-      //never pour over the rim — the part of the request ABOVE the rim becomes an
-      //outlet river instead (injected at the seed; the eps gradient routes it out over
-      //the spill on its own).
+      //neighbour's fill. Each fills to min(requested, spill): F0[seed] IS the spill
+      //level of the basin containing the seed (priority-flood's invariant, on the
+      //eps-0 fill so the value is an exact ground height — claiming against the
+      //eps-graded F leaked over flat rims), so the fill can never pour over the rim —
+      //the part of the request ABOVE the rim becomes an outlet river instead
+      //(injected at the seed; F's eps gradient routes it out over the spill).
       var lakes = (intents.lakes || []).slice().sort(function(a, b){ return b.level - a.level; });
       for(k = 0; k < lakes.length; k++){
         var lk = lakes[k];
@@ -408,7 +419,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         if(seed < 0) continue;
         seed = _descendToPit(g, w, h, seed);
         var reqLevel = +lk.level;
-        var spill = F[seed];
+        var spill = F0[seed];
         var level = Math.min(reqLevel, spill);
         var lakeBody = { kind: 'lake', level: level, cells: 0, areaM2: 0, outletM3s: 0 };
         var lakeId = bodies.length;
@@ -446,19 +457,20 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       }
 
       //Auto-lakes: a routed river that crosses an unclaimed depression pools there in
-      //steady state — fill the pond to its spill (wl = F, the filled surface, which
-      //includes the eps tilt that keeps the outlet flowing). Detection is cheap: pond
-      //cells are exactly where F meaningfully exceeds ground; claim connected runs of
-      //them that carry real discharge.
+      //steady state — fill the pond to its spill (wl = F0, the eps-0 filled surface:
+      //exact ground-height spills, so a long river flat can't read as a phantom
+      //mm-deep pond the way the eps-graded F does; routing still runs on F, so the
+      //outlet keeps flowing). Detection is cheap: pond cells are exactly where F0
+      //meaningfully exceeds ground; claim connected runs carrying real discharge.
       if(P.autoLakes){
         for(i = 0; i < n; i++){
-          if(body[i] >= 0 || F[i] - g[i] <= minDepthN || Q[i] < P.minRiverDischarge) continue;
-          //BFS this pond component: unclaimed cells with F > g (+eps floor), claiming at
-          //each cell's own F (the pond surface is F by construction).
-          var autoBody = { kind: 'lake', level: F[i], cells: 0, areaM2: 0, auto: true };
+          if(body[i] >= 0 || F0[i] - g[i] <= minDepthN || Q[i] < P.minRiverDischarge) continue;
+          //BFS this pond component: unclaimed cells with F0 > g (+depth floor), claiming
+          //at each cell's own F0 (the pond surface is F0 by construction).
+          var autoBody = { kind: 'lake', level: F0[i], cells: 0, areaM2: 0, auto: true };
           var autoId = bodies.length;
           var head = 0, tail = 0;
-          queue[tail++] = i; body[i] = autoId; wl[i] = F[i]; autoBody.cells++;
+          queue[tail++] = i; body[i] = autoId; wl[i] = F0[i]; autoBody.cells++;
           while(head < tail){
             var pi = queue[head++];
             var pcx = pi % w, pcy = (pi - pcx) / w;
@@ -466,8 +478,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
               var pnx = pcx + _NB[pk][0], pny = pcy + _NB[pk][1];
               if(pnx < 0 || pnx >= w || pny < 0 || pny >= h) continue;
               var pj = pny * w + pnx;
-              if(body[pj] >= 0 || F[pj] - g[pj] <= minDepthN) continue;
-              body[pj] = autoId; wl[pj] = F[pj]; autoBody.cells++;
+              if(body[pj] >= 0 || F0[pj] - g[pj] <= minDepthN) continue;
+              body[pj] = autoId; wl[pj] = F0[pj]; autoBody.cells++;
               queue[tail++] = pj;
             }
           }

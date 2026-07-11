@@ -110,6 +110,31 @@ const n = 128;
   assert(capped >= mid, 'outlet never shrinks as the slider rises');
 }
 
+//--- 3c: flat-plateau over-ask stays in its pond (the eps-chain claim leak) --------
+//A shallow pond dented into a dead-flat plateau, lower land all around. The
+//eps-graded routing fill sits eps·(flat run) ABOVE true ground, so claiming against
+//it poured over the rim and drowned everything connected below ("the river floods
+//everything" — round 7). Claiming against the eps-0 fill is float-exact.
+{
+  const g = new Float32Array(n * n).fill(0.6);      //plateau
+  for(let y = 0; y < n; y++){
+    for(let x = 0; x < n; x++){
+      const r = Math.hypot(x - 64, y - 64);
+      if(r > 40) g[y * n + x] = Math.max(0.2, 0.6 - (r - 40) / 60 * 0.4);   //falls away
+      if(r < 8)  g[y * n + x] = 0.55;               //the shallow pond
+    }
+  }
+  const res = Solve.run({ grid: g, w: n, h: n, geom: GEOM,
+                          intents: { lakes: [{ cx: 64, cy: 64, level: 0.9 }] } });   //way over
+  const lake = res.bodies.find(b => b.kind === 'lake');
+  assert(!!lake && lake.cells > 0 && lake.cells < 400,
+         `over-asked pond stays a pond (${lake ? lake.cells : 0} cells, not the world)`);
+  assert(Math.abs(lake.level - 0.6) < 1e-6, `pond clamps to the exact rim ground (${lake ? lake.level.toFixed(4) : '—'})`);
+  assert(res.depth[64 * n + 84] === 0, 'the flat plateau around it stays dry');
+  assert(lake.outletM3s > 10, `the over-ask pours out as a weir river instead (${lake ? lake.outletM3s.toFixed(1) : 0} m³/s)`);
+  assert(res.stats.riverCells > 20, `...and the outlet actually stamps a river (${res.stats.riverCells} cells)`);
+}
+
 //--- 4: Dry Zone ocean mask — polders and dams ------------------------------------
 {
   //4a: a masked blob in open sea stays dry (polder), the sea around it doesn't care.

@@ -2311,7 +2311,7 @@ window.ALandEditor = window.ALandEditor || {};
   var SOUND_TOOLS = { point: 1, listener: 1, lineEmit: 1 };
   //Water intent placements (Solve Water inputs). seaLevel is panel-only (a global, not a
   //marker); river spline hints and the look/flow paints are later passes.
-  var WATER_TOOLS = { lake: 1, waterSource: 1, waterSink: 1 };
+  var WATER_TOOLS = { lake: 1, waterSource: 1, waterSink: 1, dryZone: 1 };
   //Sound-mode selection/transform tools — the objects set minus Scale (a point emitter has no
   //size; a line "scales" better by dragging its nodes). Routed through the shared SEL gesture
   //engine (selDown/_selXfMove/_selXfCommit) with the sound provider.
@@ -2893,6 +2893,7 @@ window.ALandEditor = window.ALandEditor || {};
     var soundLineSession = null;//{points:[[x,y,z]…]} during a multi-click Line/Spline emitter draw
     var soundDragSession = null;//{layerId, id, nodeIndex, orig, origPoints, startX/Z, dx/dz, moved} — emitter drag-move
     var waterDragSession = null;//{layerId, inst, retune, startX/Z, dx/dz, moved} — water intent drag-move
+    var dryZoneSession = null;  //{dabs:[], radius, erase} — Dry Zone (ocean mask) paint drag
     var pathSession = null;//{points:[]} during a multi-click Path (persists across clicks)
     var scatterSession = null;//{instances:[], grid:{}, radius, minSpacing} during a Scatter drag
     var selSession = null;//{kind:'rect'|'lasso', ...} during a Marquee/Lasso draw
@@ -3122,6 +3123,15 @@ window.ALandEditor = window.ALandEditor || {};
       _updateCursor(hit.worldX, hit.worldZ);
       var tv = B.ui.toolValues || {};
       var t = B.ui.toolId;
+      //Dry Zone: a brush drag, not a marker — accumulate dabs, file ONE 'paint' op on
+      //release (Alt/Ctrl = erase the mask back to ocean).
+      if(t === 'dryZone'){
+        dryZoneSession = { dabs: [{ worldX: hit.worldX, worldZ: hit.worldZ }],
+                           radius: Math.max(1, (tv.size != null ? tv.size : 48) / 2),
+                           erase: !!(e.altKey || e.ctrlKey) };
+        try{ c.setPointerCapture(e.pointerId); }catch(_){}
+        return;
+      }
       //Edit-in-place before the SEL-provider pass lands: Alt+click near a marker deletes
       //it; a grab on a SAME-KIND marker starts a drag-move (browser round 4: "the lake
       //is hard to move along x/z") — release without moving = the old retune-to-sliders
@@ -3459,6 +3469,19 @@ window.ALandEditor = window.ALandEditor || {};
         }
         return;
       }
+      //Dry Zone paint drag: accumulate dabs along the stroke (spaced ~⅓ radius so an op
+      //stays small); the single op files on release.
+      if(dryZoneSession){
+        var dzh = n.inside ? B.director.raycastTerrain(n.x, n.y) : null;
+        if(dzh){
+          var dzd = dryZoneSession.dabs, dzl = dzd[dzd.length - 1];
+          if(Math.abs(dzh.worldX - dzl.worldX) + Math.abs(dzh.worldZ - dzl.worldZ) > Math.max(1, dryZoneSession.radius * 0.35)){
+            dzd.push({ worldX: dzh.worldX, worldZ: dzh.worldZ });
+          }
+          _updateCursor(dzh.worldX, dzh.worldZ);
+        }
+        return;
+      }
       //Water intent drag-move: ghost the marker (and its lake fill preview) under the
       //cursor via the layer-bridge override; the retune op files on release.
       if(waterDragSession){
@@ -3685,6 +3708,12 @@ window.ALandEditor = window.ALandEditor || {};
           B._endSoundTransformPreview();   //restore the committed view (clears any stray preview)
         }
         if(B.onChange) B.onChange();
+        return;
+      }
+      //Finish a Dry Zone paint stroke: file the dabs as ONE undoable op on the water layer.
+      if(dryZoneSession){
+        var dz2 = dryZoneSession; dryZoneSession = null;
+        if(B._fileDryZoneStroke) B._fileDryZoneStroke(dz2.dabs, dz2.radius, dz2.erase);
         return;
       }
       //Finish a water intent drag-move (one undoable retune op at the new spot) — or,

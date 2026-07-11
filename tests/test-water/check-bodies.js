@@ -92,4 +92,44 @@ const n = 128;
   assert(outsideQ > 0.01, 'outlet discharge escapes the basin');
 }
 
+//--- 4: Dry Zone ocean mask — polders and dams ------------------------------------
+{
+  //4a: a masked blob in open sea stays dry (polder), the sea around it doesn't care.
+  const seaLevel = 0.5;
+  const g = coast(n, 0.7, 0.3);                     //bottom ~half below sea level
+  const mask = new Uint8Array(n * n);
+  for(let y = 100; y <= 110; y++) for(let x = 60; x <= 70; x++) mask[y * n + x] = 1;
+  const res = Solve.run({ grid: g, w: n, h: n, geom: GEOM,
+                          intents: { seaLevel, oceanMask: mask } });
+  const inBlob = 105 * n + 65, beside = 105 * n + 30;
+  assert(res.depth[inBlob] === 0, 'polder: masked cells below sea level stay dry');
+  assert(res.depth[beside] > 0, 'polder: unmasked sea beside it still floods');
+  assert(!!res.oceanDry && res.oceanDry[inBlob] === 1, 'polder: oceanDry flags the masked cells');
+  assert(res.oceanDry[10 * n + 64] === 0, 'oceanDry ignores ground above sea level');
+}
+{
+  //4b: the mask DAMS the flood — a below-sea pond connected to the border by a channel
+  //dries out when a strip is painted across the channel (paint = seawall).
+  const seaLevel = 0.5;
+  const mk = () => {
+    const g = new Float32Array(n * n).fill(0.7);    //plain above sea level
+    for(let y = 58; y < n; y++) for(let x = 62; x <= 66; x++) g[y * n + x] = 0.3;   //channel to border
+    for(let y = 0; y < n; y++) for(let x = 0; x < n; x++){
+      const d2 = (x - 64) ** 2 + (y - 52) ** 2;
+      if(d2 < 100) g[y * n + x] = 0.3;              //pond disc, only reachable via the channel
+    }
+    return g;
+  };
+  const pond = 52 * n + 64, channelSeaward = 120 * n + 64;
+  const open = Solve.run({ grid: mk(), w: n, h: n, geom: GEOM, intents: { seaLevel } });
+  assert(open.depth[pond] > 0, 'dam: without a mask the sea reaches the pond up the channel');
+  const dam = new Uint8Array(n * n);
+  for(let y = 100; y <= 103; y++) for(let x = 58; x <= 70; x++) dam[y * n + x] = 1;
+  const closed = Solve.run({ grid: mk(), w: n, h: n, geom: GEOM,
+                             intents: { seaLevel, oceanMask: dam } });
+  assert(closed.depth[pond] === 0, 'dam: a painted strip across the channel dries the pond behind it');
+  assert(closed.depth[channelSeaward] > 0, 'dam: the channel seaward of the strip stays ocean');
+  assert(closed.oceanDry[pond] === 1, 'dam: oceanDry flags the dammed pond for the sea-plane hole');
+}
+
 console.log(process.exitCode ? 'check-bodies: FAIL' : 'check-bodies: PASS');

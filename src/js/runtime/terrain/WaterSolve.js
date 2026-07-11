@@ -246,9 +246,11 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //Flood-claim a body: BFS from `seed` over UNCLAIMED cells with ground < level,
   //writing the surface into wl and the body id into body. The fill can't escape its
   //basin as long as level <= the basin's spill (the caller guarantees that via F).
-  //Returns the claimed cell count.
-  function _claimBody(g, w, h, seed, level, bodyId, wl, body, queue){
-    if(g[seed] >= level || body[seed] >= 0) return 0;
+  //`mask` (optional, Uint8) cells are unclaimable AND block the spread — a painted
+  //strip across a bay mouth is a seawall: everything behind it stays dry (the Dry
+  //Zone tool's whole point). Returns the claimed cell count.
+  function _claimBody(g, w, h, seed, level, bodyId, wl, body, queue, mask){
+    if(g[seed] >= level || body[seed] >= 0 || (mask && mask[seed])) return 0;
     var head = 0, tail = 0, count = 0;
     queue[tail++] = seed;
     body[seed] = bodyId; wl[seed] = level; count++;
@@ -259,7 +261,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         var nx = cx + _NB[k][0], ny = cy + _NB[k][1];
         if(nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
         var j = ny * w + nx;
-        if(body[j] >= 0 || g[j] >= level) continue;
+        if(body[j] >= 0 || g[j] >= level || (mask && mask[j])) continue;
         body[j] = bodyId; wl[j] = level; count++;
         queue[tail++] = j;
       }
@@ -277,7 +279,10 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //  opts.intents   { seaLevel:  normalized height or null,
     //                   lakes:   [{cx, cy, level}]          (cells + normalized height),
     //                   sources: [{cx, cy, discharge}]      (m³/s),
-    //                   sinks:   [{cx, cy, radiusM, absorb}] (absorb 0..1) }
+    //                   sinks:   [{cx, cy, radiusM, absorb}] (absorb 0..1),
+    //                   oceanMask: Uint8Array w·h or null   (1 = never ocean; blocks the
+    //                              flood's SPREAD too, so a painted dam dries the bay
+    //                              behind it — the Dry Zone paint) }
     //  opts.params    overrides for DEFAULTS (optional).
     //  opts.onProgress fn(fraction0to1, phaseLabel) (optional).
     //Returns {
@@ -287,6 +292,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //  energy    Float32Array — 0..1 Froude-derived turbulence (backend cross-fade field).
     //  type      Uint8Array   — waterTypes index seed (Look layer paints over).
     //  discharge Float32Array — m³/s routed through each cell (analysis byproduct).
+    //  oceanDry  Uint8Array|null — 1 where ground < seaLevel but NOT ocean (Dry Zones,
+    //            dammed bays, sub-sea lakes/rivers); null without a sea level.
     //  bodies    [{ kind:'ocean'|'lake', level, cells, areaM2, outletM3s?, auto? }]
     //  waterfalls[{ cx0,cy0,h0, cx1,cy1,h1, widthM, dischargeM3s, dropM }] (cells + normalized h)
     //  stats     { wetCells, riverCells, maxDischarge } }
@@ -363,18 +370,20 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var queue = new Uint32Array(n);
 
       //Ocean: flood inward from every border cell below sea level. Multiple disconnected
-      //coasts share one body — they're the same sea.
+      //coasts share one body — they're the same sea. The Dry Zone mask makes cells
+      //unclaimable and dams the spread (see _claimBody).
       var seaLevel = (intents.seaLevel != null) ? +intents.seaLevel : null;
+      var oceanMask = intents.oceanMask && intents.oceanMask.length >= n ? intents.oceanMask : null;
       if(seaLevel != null){
         var ocean = { kind: 'ocean', level: seaLevel, cells: 0, areaM2: 0 };
         var oceanId = bodies.length; bodies.push(ocean);
         for(x = 0; x < w; x++){
-          ocean.cells += _claimBody(g, w, h, x, seaLevel, oceanId, wl, body, queue);
-          ocean.cells += _claimBody(g, w, h, (h - 1) * w + x, seaLevel, oceanId, wl, body, queue);
+          ocean.cells += _claimBody(g, w, h, x, seaLevel, oceanId, wl, body, queue, oceanMask);
+          ocean.cells += _claimBody(g, w, h, (h - 1) * w + x, seaLevel, oceanId, wl, body, queue, oceanMask);
         }
         for(y = 1; y < h - 1; y++){
-          ocean.cells += _claimBody(g, w, h, y * w, seaLevel, oceanId, wl, body, queue);
-          ocean.cells += _claimBody(g, w, h, y * w + w - 1, seaLevel, oceanId, wl, body, queue);
+          ocean.cells += _claimBody(g, w, h, y * w, seaLevel, oceanId, wl, body, queue, oceanMask);
+          ocean.cells += _claimBody(g, w, h, y * w + w - 1, seaLevel, oceanId, wl, body, queue, oceanMask);
         }
         ocean.areaM2 = ocean.cells * cellAreaM2;
         if(!ocean.cells) bodies.pop();       //sea level below all border terrain → no ocean
@@ -557,6 +566,21 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         }
       }
 
+      //oceanDry: cells that LOOK like sea by height (ground below sea level) but are
+      //NOT ocean — painted Dry Zones, bays dammed off by them, and sub-sea lake/river
+      //surfaces. The editor's sea-level plane (which stands in for the ocean body)
+      //cuts alpha holes over exactly these, so "below sea level but no ocean" reads
+      //true in the viewport. Null when there's no sea level.
+      var oceanDry = null;
+      if(seaLevel != null){
+        oceanDry = new Uint8Array(n);
+        for(i = 0; i < n; i++){
+          if(g[i] >= seaLevel) continue;
+          if(body[i] >= 0 && bodies[body[i]].kind === 'ocean') continue;
+          oceanDry[i] = 1;
+        }
+      }
+
       //--- 7. waterfall segments: merge consecutive fall cells along the flow ------
       if(onProgress) onProgress(0.92, 'waterfalls');
       var waterfalls = [];
@@ -587,7 +611,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       if(onProgress) onProgress(1, 'done');
       return {
         level: wl, depth: depth, velX: velX, velZ: velZ, energy: energy, type: type,
-        discharge: Q, bodies: bodies, waterfalls: waterfalls, w: w, h: h,
+        discharge: Q, oceanDry: oceanDry, bodies: bodies, waterfalls: waterfalls, w: w, h: h,
         stats: { wetCells: wetCells, riverCells: riverCells, maxDischarge: maxQ }
       };
     }

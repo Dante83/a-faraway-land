@@ -96,6 +96,7 @@ const MODES = [
         { id: "seaLevel",    icon: "Sea",       label: "Sea Level" },
         { id: "lake",        icon: "Lake",      label: "Lake" },
         { id: "waterSource", icon: "Waterfall", label: "Water Source" },
+        { id: "dryZone",     icon: "Droplet",   label: "Dry Zone" },
       ]},
       { id: "look", label: "Look & Energy", tools: [
         { id: "waterType", icon: "Droplet",   label: "Water Type" },
@@ -199,6 +200,8 @@ const TOOL_OPTS = {
                note: "Click to place a spring: emits indefinitely at Flow Volume (cubic curve: 20% ≈ a brook, 50% ≈ a creek, 100% = a 100 m³/s river); the solve routes it downhill, pools it in depressions, and marks falls and whitewater." },
   waterSink: { title: "Drain / Absorb",   sub: "WTR·05", fields: ["absorbRate"],
                note: "Click to place a drain: rivers passing through lose Absorb Rate of their flow (where DOES it go?)." },
+  dryZone:   { title: "Dry Zone",         sub: "WTR·08", fields: ["size"],
+               note: "Paint \"no ocean here\": masked ground stays dry even below sea level, and the mask DAMS the flood — paint a strip across a bay mouth and everything behind it drains too (dikes, polders, magically drained trenches). Alt-drag erases the mask. The sea sheet cuts a hole as soon as the stroke lands; Solve makes it real." },
   waterType: { title: "Water Type",       sub: "WTR·06", fields: ["jerlov","turbidity","scattering","absorbColor","scatterColor","size","brush"] },
   flowPaint: { title: "Flow Paint",       sub: "WTR·07", fields: ["direction","flowSpeed","size","brush"] },
 

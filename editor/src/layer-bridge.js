@@ -1136,6 +1136,69 @@
     return true;
   };
 
+  //--- Dry Zone paint: "no ocean here, even below sea level" ------------------------------
+  //Strokes file as 'paint' ops on the water layer (ObjectCompositor skips unknown op
+  //kinds, so masks and markers share one op log — undo/history/save for free). The
+  //rasterized mask feeds the solve as intents.oceanMask: painted cells are unclaimable
+  //AND dam the flood's spread, so a strip across a bay mouth dries the whole bay
+  //behind it — dikes, polders, magically drained trenches.
+  B._fileDryZoneStroke = function(dabs, radiusM, erase){
+    if(!dabs || !dabs.length) return false;
+    var layerId = _targetWaterLayerId();
+    if(layerId == null) return false;
+    var op = L.Operation({ layerId: layerId, kind: 'paint',
+                           toolId: erase ? 'dryZoneErase' : 'dryZone',
+                           payload: { radius: radiusM, dabs: dabs } });
+    B.layers.recordStroke(layerId, op);
+    if(B.layers._bump) B.layers._bump();
+    _scheduleWaterRecompute();
+    if(B.onChange) B.onChange();
+    return true;
+  };
+
+  //Visible water layers' dry-zone ops, stack + log order (a later erase re-wets).
+  function _dryZoneOps(){
+    var stack = B.layers._stack, layers = stack.layers, out = [];
+    for(var i = 0; i < layers.length; i++){
+      var l = layers[i];
+      if(l.kind !== 'water' || !l.visible || !_ancestorsVisible(stack, l) || !l.opLog) continue;
+      var ops = l.opLog.ops;
+      for(var j = 0; j < ops.length; j++){
+        var op = ops[j];
+        if(op.kind === 'paint' && (op.toolId === 'dryZone' || op.toolId === 'dryZoneErase')) out.push(op);
+      }
+    }
+    return out;
+  }
+
+  //Rasterize the dry-zone ops into a wq×hq bitmap over the world (1 = never ocean).
+  //Returns null when nothing is painted — the solve then skips the mask entirely.
+  function _rasterDryMask(wq, hq, worldX, worldZ){
+    var ops = _dryZoneOps();
+    if(!ops.length) return null;
+    var mask = new Uint8Array(wq * hq);
+    for(var o = 0; o < ops.length; o++){
+      var op = ops[o];
+      var v = op.toolId === 'dryZoneErase' ? 0 : 1;
+      var p = op.payload || {};
+      var dabs = p.dabs || [];
+      var r = Math.max(0.5, (p.radius || 10) / (worldX / wq));   //radius in mask cells
+      var r2 = r * r;
+      for(var d = 0; d < dabs.length; d++){
+        var cx = dabs[d].worldX / worldX * wq - 0.5, cy = dabs[d].worldZ / worldZ * hq - 0.5;
+        var x0 = Math.max(0, Math.round(cx - r)), x1 = Math.min(wq - 1, Math.round(cx + r));
+        var y0 = Math.max(0, Math.round(cy - r)), y1 = Math.min(hq - 1, Math.round(cy + r));
+        for(var y = y0; y <= y1; y++){
+          for(var x = x0; x <= x1; x++){
+            var ddx = x - cx, ddy = y - cy;
+            if(ddx * ddx + ddy * ddy <= r2) mask[y * wq + x] = v;
+          }
+        }
+      }
+    }
+    return mask;
+  }
+
   //"This is what a lake looks like here at this level": a local flood-fill preview on
   //the LIVE heightfield, no solve needed. Samples a window around the marker with
   //getHeightAt (bilinear), runs a mini priority-flood to learn the basin's SPILL level
@@ -1404,7 +1467,62 @@
     }
     _seaPreviewMesh.position.y = +sea;
     _seaPreviewMesh.visible = true;
+    _updateSeaPlaneAlpha();
   };
+
+  //Alpha holes in the sea plane: the solved oceanDry field (exact — includes bays
+  //dammed off by a painted strip) unioned with the raw painted Dry Zones (live
+  //feedback the moment a stroke commits, before any solve). Everywhere else stays
+  //alpha 1, so the depth-intersection coastline keeps its pixel-exact edge. 512²
+  //RGBA DataTexture (alphaMap reads the green channel; we fill all four).
+  var _seaAlphaSolve, _seaAlphaSig;
+  function _updateSeaPlaneAlpha(){
+    if(!_seaPreviewMesh) return;
+    var S = B._waterSolve;
+    var ops = _dryZoneOps();
+    var dabTotal = 0;
+    for(var oi = 0; oi < ops.length; oi++) dabTotal += ((ops[oi].payload || {}).dabs || []).length;
+    var sig = ops.length + ':' + dabTotal;
+    if(S === _seaAlphaSolve && sig === _seaAlphaSig) return;
+    _seaAlphaSolve = S; _seaAlphaSig = sig;
+    var mat = _seaPreviewMesh.material;
+    var hasDry = !!(S && S.oceanDry) || ops.length > 0;
+    if(!hasDry){
+      if(mat.alphaMap){ mat.alphaMap.dispose(); mat.alphaMap = null; mat.needsUpdate = true; }
+      return;
+    }
+    var size = B.getWorldSize(); if(!size) return;
+    var T = 512;
+    var painted = _rasterDryMask(T, T, size[0], size[1]);      //may be null
+    var data = new Uint8Array(4 * T * T);
+    for(var zi = 0; zi < T; zi++){
+      //PlaneGeometry v=0 lands on world z = max after the -π/2 X rotation → flip rows.
+      var row = T - 1 - zi;
+      for(var tx = 0; tx < T; tx++){
+        var a = 255;
+        if(painted && painted[zi * T + tx]) a = 0;
+        else if(S && S.oceanDry){
+          //Box-max the solve's dry field over this texel: a thin dammed channel or
+          //painted sliver must survive the downsample.
+          var sx0 = Math.floor(tx / T * S.w), sx1 = Math.min(S.w - 1, Math.floor((tx + 1) / T * S.w));
+          var sz0 = Math.floor(zi / T * S.h), sz1 = Math.min(S.h - 1, Math.floor((zi + 1) / T * S.h));
+          for(var sz2 = sz0; sz2 <= sz1 && a; sz2++){
+            for(var sx2 = sx0; sx2 <= sx1; sx2++){
+              if(S.oceanDry[sz2 * S.w + sx2]){ a = 0; break; }
+            }
+          }
+        }
+        var o4 = 4 * (row * T + tx);
+        data[o4] = a; data[o4 + 1] = a; data[o4 + 2] = a; data[o4 + 3] = 255;
+      }
+    }
+    var tex = new THREE.DataTexture(data, T, T, THREE.RGBAFormat);
+    tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearFilter;
+    tex.needsUpdate = true;
+    if(mat.alphaMap) mat.alphaMap.dispose();
+    mat.alphaMap = tex;
+    mat.needsUpdate = true;                 //program change when alphaMap toggles on
+  }
   //Mode changes gate the sea plane; wrap setMode the same way setToolValues is wrapped.
   if(B.setMode && !B._waterModeWrap){
     B._waterModeWrap = B.setMode;
@@ -1468,11 +1586,12 @@
     var toCellX = function(x){ return x / size[0] * n - 0.5; };
     var toCellY = function(z){ return z / size[1] * n - 0.5; };
     var toNorm = function(m){ return (m - vr[0]) / vScale; };
-    var intents = { seaLevel: null, lakes: [], sources: [], sinks: [] };
+    var intents = { seaLevel: null, lakes: [], sources: [], sinks: [], oceanMask: null };
     var tv = (B.ui && B.ui.toolValues) || {};
     var saved = B.waterSettings();
     var sea = (tv.seaLevelV != null) ? tv.seaLevelV : saved.seaLevelM;
     if(sea != null) intents.seaLevel = toNorm(+sea);
+    intents.oceanMask = _rasterDryMask(n, n, size[0], size[1]);
     var plan = _buildWaterPlan();
     for(var p = 0; p < plan.length; p++){
       var insts = plan[p].instances || [];
@@ -1542,6 +1661,7 @@
         //worker messages carry the per-cell type as `waterType` (a `type` key would
         //collide with the message discriminator); the inline path keeps `type`.
         energy: m.energy, type: m.waterType || m.type, discharge: m.discharge,
+        oceanDry: m.oceanDry || null,
         bodies: m.bodies, waterfalls: m.waterfalls, stats: m.stats,
         w: m.w, h: m.h, worldX: size[0], worldZ: size[1],
         vr: vr, vScale: vScale, seaLevel: intents.seaLevel,
@@ -1565,7 +1685,9 @@
           if(m.type === 'done'){ worker.terminate(); resolve(_park(m)); }
         };
         worker.onerror = function(err){ console.error('[a-land editor] water worker error:', err.message); worker.terminate(); resolve(null); };
-        worker.postMessage({ cmd: 'solve', grid: grid, w: n, h: n, geom: geom, intents: intents, params: engineParams }, [grid.buffer]);
+        var transfers = [grid.buffer];
+        if(intents.oceanMask) transfers.push(intents.oceanMask.buffer);
+        worker.postMessage({ cmd: 'solve', grid: grid, w: n, h: n, geom: geom, intents: intents, params: engineParams }, transfers);
       });
     }
     function _runInline(grid){

@@ -248,7 +248,7 @@ function WaterSolveRow() {
   }
   // Round 3: runoff quietly rains rivers everywhere — when it's on, SAY so up front
   // ("why are there rivers without a lake" was this, working as designed).
-  if (P.rainRunoffPerKm2 > 0) info += ` · ⚠ ambient runoff ON (${P.rainRunoffPerKm2} m³/s·km²)`;
+  if (P.rainRunoffPerKm2 > 0) info += ` · ⚠ ambient runoff ON (${P.rainRunoffPerKm2} m³/s·km² — set 0 in ⚙ for authored-only water)`;
   return (
     <div style={{ margin: "6px 8px", display: "flex", flexDirection: "column", gap: 4 }}>
       <div style={{ fontSize: 11, color: "var(--text-faint)", lineHeight: 1.4 }}>{info}</div>

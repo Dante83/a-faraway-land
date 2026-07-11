@@ -1409,6 +1409,9 @@
               transparent: true, opacity: live ? 0.38 : patchOp, depthWrite: false, side: THREE.DoubleSide,
               polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
             var fill = _lakeFillMesh(ix, iz, lakeY, patchMat);
+            //AMBER = capped: the basin can't hold the slider's level (water stands at
+            //the rim, the rest pours out at the cone). Blue = fills to the slider.
+            if(fill && fill.clipped) patchMat.color.setHex(0xd99a3f);
             if(fill && fill.mesh){ fill.mesh.renderOrder = 995; _waterMarkerGroup.add(fill.mesh); }
             if(fill && fill.spill){
               var pour = new THREE.Mesh(new THREE.ConeGeometry(1.4, 3.2, 10),

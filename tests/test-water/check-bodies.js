@@ -135,6 +135,23 @@ const n = 128;
   assert(res.stats.riverCells > 20, `...and the outlet actually stamps a river (${res.stats.riverCells} cells)`);
 }
 
+//--- 3d: source dropped IN a lake siphons over the rim as a second outlet ---------
+//D8 drains a body through exactly one spill; a spring at the lake's east edge means
+//"a second river leaves HERE", so its injection walks over the rim outward from
+//where it was dropped. Lake level must not care.
+{
+  const g = bowl(n, 64, 64, 30, 0.25, 0.5);
+  const res = Solve.run({ grid: g, w: n, h: n, geom: GEOM, params: { routeWander: 0 },
+    intents: { lakes: [{ cx: 64, cy: 64, level: 0.45 }],
+               sources: [{ cx: 80, cy: 64, discharge: 5 }] } });   //inside, east side
+  const lake = res.bodies.find(b => b.kind === 'lake');
+  assert(!!lake && Math.abs(lake.level - 0.45) < 1e-6, 'in-lake source leaves the lake level alone');
+  let eastQ = 0;
+  for(let y = 44; y <= 84; y++)
+    for(let x = 96; x < n; x++) eastQ = Math.max(eastQ, res.discharge[y * n + x]);
+  assert(eastQ > 4, `its discharge pours over the EAST rim where it was dropped (${eastQ.toFixed(1)} m³/s outside)`);
+}
+
 //--- 4: Dry Zone ocean mask — polders and dams ------------------------------------
 {
   //4a: a masked blob in open sea stays dry (polder), the sea around it doesn't care.

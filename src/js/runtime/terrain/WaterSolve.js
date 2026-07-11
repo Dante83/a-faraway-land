@@ -349,11 +349,15 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         var rainPerCell = P.rainRunoffPerKm2 * cellAreaM2 / 1e6;
         for(i = 0; i < n; i++) R[i] += rainPerCell;
       }
+      //Sources are COLLECTED here but injected after body claiming — a source dropped
+      //INSIDE a lake needs the bodies to exist so it can be siphoned over the rim
+      //(see stage 3½).
       var sources = intents.sources || [];
+      var srcList = [];
       for(k = 0; k < sources.length; k++){
         var so = sources[k];
         var sc = _cellIndex(so.cx, so.cy, w, h);
-        if(sc >= 0) R[sc] += Math.max(0, +so.discharge || 0);
+        if(sc >= 0) srcList.push({ cell: sc, q: Math.max(0, +so.discharge || 0) });
       }
       var sinks = intents.sinks || [];
       for(k = 0; k < sinks.length; k++){
@@ -441,6 +445,47 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           R[seed] += lakeBody.outletM3s;
         }
         if(lakeBody.cells || lakeBody.outletM3s) bodies.push(lakeBody);
+      }
+
+      //--- 3½. inject sources (siphoning lake-dropped ones over the rim) -----------
+      //D8 gives a body exactly ONE exit, so a source dropped inside a lake would swim
+      //across and leave by the same spill as the lake's own outlet. But an author who
+      //drops a spring at the lake's south edge MEANS "a second river leaves here" —
+      //so walk outward from the source, away from the body's centre, until we've left
+      //the body and the ground stops rising (crested the rim), and pour there. A
+      //magical siphon — the same magic sources already are. A walk that never crests
+      //(map edge) falls back to the original cell.
+      var cenX = null, cenY = null;
+      for(k = 0; k < srcList.length; k++){
+        var s = srcList[k];
+        var b0 = body[s.cell];
+        if(b0 >= 0 && bodies[b0] && bodies[b0].kind === 'lake'){
+          if(cenX === null){
+            cenX = new Float64Array(bodies.length); cenY = new Float64Array(bodies.length);
+            var cenN = new Float64Array(bodies.length);
+            for(i = 0; i < n; i++){
+              if(body[i] < 0) continue;
+              cenX[body[i]] += i % w; cenY[body[i]] += (i - i % w) / w; cenN[body[i]]++;
+            }
+            for(i = 0; i < bodies.length; i++){ if(cenN[i]){ cenX[i] /= cenN[i]; cenY[i] /= cenN[i]; } }
+          }
+          var sx0 = s.cell % w, sy0 = (s.cell - sx0) / w;
+          var dirX0 = sx0 - cenX[b0], dirY0 = sy0 - cenY[b0];
+          var dLen = Math.sqrt(dirX0 * dirX0 + dirY0 * dirY0);
+          if(dLen < 0.5){ dirX0 = 1; dirY0 = 0; } else { dirX0 /= dLen; dirY0 /= dLen; }
+          var prevG = g[s.cell], out = false;
+          for(var st = 1; st < 2 * (w + h); st++){
+            var wxC = Math.round(sx0 + dirX0 * st * 0.7), wyC = Math.round(sy0 + dirY0 * st * 0.7);
+            if(wxC < 0 || wxC >= w || wyC < 0 || wyC >= h) break;
+            var wc = wyC * w + wxC;
+            if(body[wc] === b0){ prevG = g[wc]; continue; }
+            //Outside the body: still climbing the rim → keep going; flat or falling →
+            //we've crested, pour here.
+            if(out && g[wc] <= prevG + 1e-7){ s.cell = wc; break; }
+            out = true; prevG = g[wc];
+          }
+        }
+        R[s.cell] += s.q;
       }
 
       //--- 4. discharge accumulation ----------------------------------------------

@@ -62,19 +62,25 @@ const MODES = [
       ]},
     ],
   },
-  // ── Sound ── emitters reuse Objects placement; ecotope reuses Paint + masks. Acoustics
-  // live on Materials (not a tool here); audition/attach dropped (attach → Objects Link).
+  // ── Sound ── emitters ride the Objects placement/fold path (emitter = object with a
+  // position). Acoustics live on Materials (Material editor ▸ Acoustics), loudness/range on
+  // the CLIP (Sound Library ▸ Configure); the emitter carries clip + volume trim + conditions.
+  // Area/Volume + ecotope brushes are deferred (see next-wave design notes).
   { id: "sound", label: "Sound", icon: "Sound",
     sections: [
       { id: "emit", label: "Emitters", tools: [
         { id: "point",    icon: "PointEmit", label: "Point Emitter" },
-        { id: "area",     icon: "AreaEmit",  label: "Area / Volume" },
         { id: "lineEmit", icon: "Line",      label: "Line / Spline" },
         { id: "listener", icon: "Listener",  label: "Global / Listener" },
       ]},
-      { id: "eco", label: "Ecotope", tools: [
-        { id: "biomeBrush", icon: "Biome",    label: "Biome Brush" },
-        { id: "autoEco",    icon: "AutoFill", label: "Auto-ecotope" },
+      // Same gesture engine as Objects ▸ Selection (shared SEL providers in the bridge);
+      // no Scale — a point emitter has no size, lines reshape by node drags.
+      { id: "xf", label: "Selection", tools: [
+        { id: "select",    icon: "Select",    label: "Pick Emitter" },
+        { id: "marquee",   icon: "Marquee",   label: "Marquee" },
+        { id: "move",      icon: "Move",      label: "Move" },
+        { id: "rotate",    icon: "Rotate",    label: "Rotate" },
+        { id: "duplicate", icon: "Duplicate", label: "Duplicate" },
       ]},
     ],
   },
@@ -159,6 +165,7 @@ const TOOL_OPTS = {
   select:  { title: "Pick",     sub: "SEL·00", fields: ["mode"] },
   marquee: { title: "Marquee",  sub: "SEL·04", fields: ["mode","feather","snap"] },
   lasso:   { title: "Lasso",    sub: "SEL·05", fields: ["mode","feather","smooth"] },
+  duplicate:{ title: "Duplicate", sub: "SEL·07", fields: ["snap","axis"], note: "Drag the selection to stamp offset copies — the originals stay put. Works on whatever the mode selects (objects or sound emitters)." },
 
   // ── Navmesh — a painted walkability field (normally-invisible overlay) ──
   walkPaint:  { title: "Walkable Paint",sub: "NAV·01", fields: ["size","strength","brush"] },
@@ -169,13 +176,15 @@ const TOOL_OPTS = {
   // ── Link (Objects → Selection) — compound objects, no options ─────────
   link:       { title: "Link / Unlink", sub: "SEL·06", fields: [], note: "Trigger — no options. Several objects (incl. lights/sounds) selected → Link them into one compound object. A single linked object selected → Unlink it back into its base objects." },
 
-  // ── Sound — emitters & ecotopes (echo-engine) ─────────────────────────
-  point:     { title: "Point Emitter",   sub: "SND·01", fields: ["clip","gain","falloff","spatial","startHeight","endHeight","condition"] },
-  area:      { title: "Area / Volume",    sub: "SND·02", fields: ["clip","gain","falloff","mWidth","mHeight","mDepth","condition"] },
-  lineEmit:  { title: "Line / Spline",    sub: "SND·03", fields: ["clip","gain","spacing","falloff","condition"] },
-  listener:  { title: "Global / Listener",sub: "SND·04", fields: ["playlist","gain","condition"] },
-  biomeBrush:{ title: "Biome Brush",      sub: "SND·05", fields: ["biome","size","strength"] },
-  autoEco:   { title: "Auto-ecotope",     sub: "SND·06", fields: ["biome","threshold"] },
+  // ── Sound — emitters (echo-engine). Click places; click an existing marker to select +
+  // drag it. Loudness/range are the CLIP's config (Sound Library ▸ Configure); Volume is a
+  // per-emitter trim on top. The ground ring previews how far the sound carries.
+  point:     { title: "Point Emitter",   sub: "SND·01", fields: ["clip","volume","condition"],
+               note: "Click to place. Click a placed marker to select it; drag to move. The ring shows its audible range." },
+  lineEmit:  { title: "Line / Spline",    sub: "SND·02", fields: ["clip","lineKind","volume","condition"],
+               note: "Click to drop points along a sounding line (shore, river, wind edge); double-click or Enter to finish, Esc to cancel. Curve lays a smooth spline through the points — echo-engine plays it from the nearest point. Drag a node to reshape." },
+  listener:  { title: "Global / Listener",sub: "SND·03", fields: ["clip","volume","condition"],
+               note: "An ambient bed that follows the listener everywhere, gated by Conditions (no range ring)." },
 
   // ── Water — author parameters for a-water ─────────────────────────────
   seaLevel:  { title: "Sea Level",        sub: "WTR·01", fields: ["seaLevelV"] },
@@ -370,23 +379,6 @@ function SelectOpts({ label, options, value, onChange }) {
   );
 }
 
-// Asset/box picker stand-in (sound clip, …): a swatch + name/sub, mirroring MaterialPicker's
-// header tile. The real picker (echo-engine pool browser) is a later pass.
-function BoxField({ label, value, sub, count, grad }) {
-  return (
-    <div className="field">
-      <div className="lbl">
-        <span>{label}</span>
-        {count && <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{count}</span>}
-      </div>
-      <div className="mat-pick">
-        <div className="sw" style={{ background: grad }} />
-        <div className="meta"><div className="n">{value}</div><div className="k">{sub}</div></div>
-      </div>
-    </div>
-  );
-}
-
 // Real colour picker — lights & water can be any colour, so a native <input type=color>
 // beats a fixed swatch palette. Stores a hex string.
 function ColorPicker({ label, value, onChange }) {
@@ -548,6 +540,75 @@ function ObjectPicker({ v, set }) {
       </button>
       {assets.length === 0 && (
         <div style={{ marginTop: 8, padding: "12px 10px", fontSize: 11, lineHeight: 1.5, color: "var(--text-faint)", textAlign: "center", border: "1px dashed var(--border)", borderRadius: 6 }}>No objects yet — open the Object Library to import.</div>
+      )}
+    </div>
+  );
+}
+
+// Sound clip picker — the audio sibling of ObjectPicker. Waveform tiles from the real
+// SoundLibrary (B.sounds); click a tile to set the tool's clip, ▶ to audition it, and the
+// Sound Library button opens the full browse/import/configure modal. The FIRST imported clip
+// is the implicit default (the bridge's _activeSoundId falls back to it), so placing works
+// the moment anything is imported.
+function SoundClipPicker({ v, set }) {
+  const B = window.ALandEditor;
+  const [, force] = React.useReducer((x) => x + 1, 0);
+  const [playingId, setPlayingId] = useState(null);
+  React.useEffect(() => {
+    if (!B || !B.sounds || !B.sounds.subscribe) return;
+    return B.sounds.subscribe(force);
+  }, []);
+  React.useEffect(() => () => { if (B && B.sounds && B.sounds.stopPreview) B.sounds.stopPreview(); }, []);
+  const assets = (B && B.sounds && B.sounds.getAssets) ? B.sounds.getAssets() : [];
+  const activeId = v.clip || (assets[0] && assets[0].id);   // mirror the bridge's fallback
+  const openBrowser = () => window.dispatchEvent(new CustomEvent("aland:open-sounds"));
+  const audition = (e, a) => {
+    e.stopPropagation();
+    if (!B || !B.sounds || !B.sounds.preview) return;
+    if (playingId === a.id) { B.sounds.stopPreview(); return; }   // stop fires onEnd → reset
+    setPlayingId(a.id);
+    if (!B.sounds.preview(a.id, () => setPlayingId(null))) setPlayingId(null);
+  };
+  return (
+    <div className="field">
+      <div className="lbl">
+        <span>Sound Clip</span>
+        <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{assets.length}</span>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        {assets.map(a => (
+          <div key={a.id} title={a.name} onClick={() => set("clip", a.id)}
+               style={{ position: "relative", display: "flex", alignItems: "center", gap: 8, padding: 5,
+                        borderRadius: 5, cursor: "pointer", background: "#0e1014", overflow: "hidden",
+                        border: `1px solid ${a.id === activeId ? "var(--accent, #6b8aff)" : "var(--border)"}` }}>
+            <button type="button" title={playingId === a.id ? "Stop" : "Play"}
+                    onClick={(e) => audition(e, a)}
+                    style={{ flex: "0 0 auto", width: 22, height: 22, borderRadius: 11, cursor: "pointer",
+                             border: "1px solid var(--border)", background: "var(--bg2)", color: "var(--text)",
+                             display: "flex", alignItems: "center", justifyContent: "center", fontSize: 9, padding: 0 }}>
+              {playingId === a.id ? "■" : "▶"}
+            </button>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: 11, color: "var(--text)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{a.name}</div>
+              <div style={{ height: 16, marginTop: 2 }}>
+                {a.thumbnail
+                  ? <img src={a.thumbnail} alt="" style={{ height: "100%", width: "100%", objectFit: "fill", display: "block", opacity: .8 }} />
+                  : <div style={{ fontSize: 9, color: "var(--text-faint)" }}>{a._failed ? "decode failed" : "decoding…"}</div>}
+              </div>
+            </div>
+            <span style={{ flex: "0 0 auto", fontFamily: "var(--font-mono)", fontSize: 9, color: "var(--text-faint)" }}>
+              {a.duration != null ? `${a.duration.toFixed(1)}s` : "…"}
+            </span>
+          </div>
+        ))}
+      </div>
+      <button type="button" className="btn sm" onClick={openBrowser}
+              title="Open the sound library to import, audition and configure clips (loudness, range, loop)"
+              style={{ marginTop: 8, width: "100%", display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
+        <I.Sound /> Sound Library
+      </button>
+      {assets.length === 0 && (
+        <div style={{ marginTop: 8, padding: "12px 10px", fontSize: 11, lineHeight: 1.5, color: "var(--text-faint)", textAlign: "center", border: "1px dashed var(--border)", borderRadius: 6 }}>No clips yet — open the Sound Library to import audio.</div>
       )}
     </div>
   );
@@ -925,19 +986,17 @@ function ToolOptions({ toolId, state, setState }) {
       case "sinkDepth": return <Slider key={f} label="Sink Depth" value={v.sinkDepth ?? 20} min={0} max={200} onChange={(x) => set("sinkDepth", x)} unit="cm" />;
 
       // ── Sound ────────────────────────────────────────────────────────
-      case "clip":      return <BoxField key={f} label="Sound Clip" value={v.clip ?? "Forest birds"} sub="echo-engine pool" count="24" grad="linear-gradient(135deg,#2e2a40,#5a4a7a)" />;
-      case "playlist":  return <BoxField key={f} label="Playlist" value={v.playlist ?? "Ambience mix"} sub="minor pool · cycles" count="3" grad="linear-gradient(135deg,#2a3440,#4a6a7a)" />;
-      case "gain":      return <Slider key={f} label="Gain" value={v.gain ?? -6} min={-60} max={12} onChange={(x) => set("gain", x)} unit=" dB" />;
-      case "falloff":   return <Slider key={f} label="Falloff" value={v.falloff ?? 60} min={1} max={500} onChange={(x) => set("falloff", x)} unit="m" />;
-      case "spatial":   return <Seg key={f} label="Spatial" options={["2D", "3D"]} value={v.spatial ?? "3D"} onChange={(x) => set("spatial", x)} />;
-      case "startHeight":return <Slider key={f} label="Start Height" value={v.startHeight ?? 0} min={-50} max={200} onChange={(x) => set("startHeight", x)} unit="m" />;
-      case "endHeight": return <Slider key={f} label="End Height" value={v.endHeight ?? 120} min={-50} max={200} onChange={(x) => set("endHeight", x)} unit="m" />;
+      // Real clip picker (SoundLibrary) — loudness/range live on the clip's config; the
+      // per-emitter Volume is a trim (100% = the clip as configured).
+      case "clip":      return <SoundClipPicker key={f} v={v} set={set} />;
+      case "volume":    return <Slider key={f} label="Volume" value={v.volume ?? 100} min={0} max={200} onChange={(x) => set("volume", x)} unit="%" />;
+      // Line/Spline emitter shape: Straight connects the clicked points; Curve lays a smooth
+      // Catmull-Rom through them (same densifier at render + export).
+      case "lineKind":  return <Seg key={f} label="Shape" options={["Straight", "Curve"]} value={v.lineKind ?? "Straight"} onChange={(x) => set("lineKind", x)} />;
       // Situational conditions — a small extensible block pinned to the bottom. Key ones shown
       // inline; the full set (cloud cover, snow, wind level, sunlight, …) grows here later, and
       // could graduate into its own condition-graph section. Replaces the old Medium Zone tool.
       case "condition": return <ConditionEditor key={f} value={v.condition} onChange={(c) => set("condition", c)} />;
-      case "biome":     return <SelectOpts key={f} label="Biome" options={["Forest", "Beach", "Meadow", "Alpine", "Wetland", "Cave"]} value={v.biome ?? "Forest"} onChange={(x) => set("biome", x)} />;
-      case "threshold": return <Slider key={f} label="Threshold" value={v.threshold ?? 55} onChange={(x) => set("threshold", x)} unit="%" />;
 
       // ── Water ────────────────────────────────────────────────────────
       case "seaLevelV": return <Slider key={f} label="Sea Level" value={v.seaLevelV ?? 12} min={-50} max={200} onChange={(x) => set("seaLevelV", x)} unit="m" />;
@@ -1111,6 +1170,182 @@ function TransformInspector({ tool }) {
 // not the placement tools (Place/Scatter/Line/Path/Ruler/Erase).
 const OBJ_XF_TOOLS = { select: 1, marquee: 1, move: 1, rotate: 1, scale: 1 };
 
+// Sound-mode selection/transform tools (mirrors OBJ_XF_TOOLS; no Scale — see SND_SELECT_TOOLS
+// in the bridge). Gates the SoundInspector below.
+const SND_XF_TOOLS = { select: 1, marquee: 1, move: 1, rotate: 1, duplicate: 1 };
+
+// Sound selection inspector — the emitter sibling of TransformInspector. Two blocks:
+// Transform (position/height-offset/rotate/pivot through the shared xform payload, so the
+// sliders and the viewport gizmo file identical ops) and Emitter (clip reassign, volume trim,
+// line curve mode, conditions — all per-instance edits via _patchSoundInstances = one undo
+// step each). Selection may span sound layers; commits scope ops per layer.
+function SoundInspector({ tool }) {
+  const B = window.ALandEditor;
+  const [, force] = React.useReducer((x) => x + 1, 0);
+  React.useEffect(() => { const id = setInterval(force, 250); return () => clearInterval(id); }, []);
+  const sel = B && B.soundSelection;
+  if (!B || !sel || !sel.items || !sel.items.length) return null;
+  const items = sel.items;
+  // Group per layer once — instance reads, patches and transform commits all follow it.
+  const groups = [];
+  {
+    const seen = {};
+    for (const it of items) {
+      const k = String(it.layerId);
+      if (!seen[k]) { seen[k] = { layerId: it.layerId, ids: [] }; groups.push(seen[k]); }
+      seen[k].ids.push(it.id);
+    }
+  }
+  const insts = [];
+  for (const g of groups) {
+    const got = (B._soundInstancesByIds && B._soundInstancesByIds(g.layerId, g.ids)) || [];
+    for (const it of got) insts.push(it);
+  }
+  if (!insts.length) return null;
+
+  let sx = 0, sz = 0, syo = 0, sr = 0, sv = 0, nLine = 0, nCurve = 0;
+  for (const it of insts) {
+    sx += it.x; sz += it.z; syo += (it.yOffset || 0); sr += (it.rotationY || 0);
+    sv += (it.volume != null ? it.volume : 1);
+    if (it.emitterKind === "line") { nLine++; if (it.curve === "curve") nCurve++; }
+  }
+  const n = insts.length, mx = sx / n, mz = sz / n, myo = syo / n, mvol = sv / n;
+  const mrot = (sr / n) * 180 / Math.PI;
+  const piv = sel.pivot || { x: mx, z: mz };
+  const pivY = (piv.y != null) ? piv.y : 0;
+  const size = (B.getWorldSize && B.getWorldSize()) || [1024, 1024];
+  const deg = (a) => ((a % 360) + 360) % 360;
+  const degDelta = (target, cur) => { let d = deg(target - cur); if (d > 180) d -= 360; return d * Math.PI / 180; };
+  const multi = n > 1;
+
+  const full = (patch) => Object.assign(
+    { ids: items.map((i) => i.id), dx: 0, dz: 0, dy: 0, dAngle: 0, dScale: 1, pivotX: piv.x, pivotZ: piv.z, pivotY: pivY }, patch);
+  const preview = (patch) => { if (B._previewSoundTransform) B._previewSoundTransform(items, { xform: full(patch) }); };
+  const file = (patch) => { if (B._fileSoundTransformItems) B._fileSoundTransformItems(items, full(patch)); };
+  const patchAll = (fn) => { for (const g of groups) if (B._patchSoundInstances) B._patchSoundInstances(g.layerId, g.ids, fn); };
+  const setPivot = (px, py, pz) => { sel.pivot = { x: px, y: py, z: pz }; if (B._updateObjGizmo) B._updateObjGizmo(); force(); };
+  const armed = !!B._objPivotArmed;
+
+  const fPos = (
+    <React.Fragment>
+      <Slider label="Position X" value={Math.round(mx)} min={0} max={Math.round(size[0])} unit="m"
+              onChange={(x) => preview({ dx: x - mx })} onCommit={(x) => file({ dx: x - mx })} />
+      <Slider label="Position Z" value={Math.round(mz)} min={0} max={Math.round(size[1])} unit="m"
+              onChange={(x) => preview({ dz: x - mz })} onCommit={(x) => file({ dz: x - mz })} />
+      <Slider label="Height offset" value={Math.round(myo)} min={-10} max={60} unit="m"
+              onChange={(x) => preview({ dy: x - myo })} onCommit={(x) => file({ dy: x - myo })} />
+    </React.Fragment>
+  );
+  const fRot = (
+    <Slider label={multi ? "Rotate (orbit)" : "Rotate"} value={Math.round(deg(mrot))} min={0} max={360} unit="°"
+            onChange={(x) => preview({ dAngle: degDelta(x, mrot) })}
+            onCommit={(x) => file({ dAngle: degDelta(x, mrot) })} />
+  );
+  const fPivot = (
+    <React.Fragment>
+      <Slider label="Pivot X" value={Math.round(piv.x)} min={0} max={Math.round(size[0])} unit="m" onChange={(x) => setPivot(x, pivY, piv.z)} />
+      <Slider label="Pivot Z" value={Math.round(piv.z)} min={0} max={Math.round(size[1])} unit="m" onChange={(z) => setPivot(piv.x, pivY, z)} />
+      <button type="button" className={`btn sm ${armed ? "active" : ""}`} style={{ marginTop: 6, width: "100%", justifyContent: "center" }}
+              title="Click here, then click in the viewport to drop the rotation hotspot — selection is kept"
+              onClick={() => { if (B._armObjPivotMove) B._armObjPivotMove(); force(); }}>
+        {armed ? "Click in viewport…" : "Move hotspot"}
+      </button>
+    </React.Fragment>
+  );
+
+  // Clip reassign reuses the tool's picker UI, but writes the SELECTION's assetId (not the
+  // tool value): common clip shown when every selected emitter agrees, else no highlight.
+  const commonClip = insts.every((i) => i.assetId === insts[0].assetId) ? insts[0].assetId : null;
+  const fEmitter = (
+    <React.Fragment>
+      <Slider label="Volume trim" value={Math.round(mvol * 100)} min={0} max={200} unit="%"
+              onCommit={(x) => patchAll((c) => { if (x === 100) delete c.volume; else c.volume = x / 100; })} />
+      {nLine > 0 && (
+        <Seg label="Line shape" options={["Straight", "Curve"]} value={nCurve > 0 ? "Curve" : "Straight"}
+             onChange={(m) => patchAll((c) => { if (c.emitterKind === "line") c.curve = (m === "Curve" ? "curve" : "line"); })} />
+      )}
+      <SoundClipPicker v={{ clip: commonClip }} set={(k, id) => patchAll((c) => { c.assetId = id; })} />
+      <ConditionEditor value={insts[0].condition} onChange={(cond) => patchAll((c) => { c.condition = cond; })} />
+      <button type="button" className="btn sm" style={{ marginTop: 8, width: "100%", justifyContent: "center" }}
+              title="Delete the selected emitters (one undoable erase per layer) — same as Delete/Backspace"
+              onClick={() => { if (B._deleteSoundItems) B._deleteSoundItems(items); if (B._clearSoundSelection) B._clearSoundSelection(); }}>
+        Delete {n > 1 ? `${n} emitters` : "emitter"}
+      </button>
+    </React.Fragment>
+  );
+
+  const body = (tool === "rotate")
+    ? <React.Fragment>{fRot}{fPivot}{fEmitter}</React.Fragment>
+    : <React.Fragment>{fPos}{nLine > 0 ? fRot : null}{fEmitter}</React.Fragment>;
+
+  return (
+    <div className="tool-opts" style={{ marginTop: 8 }}>
+      <div className="title">
+        <span>Emitter{multi ? "s" : ""}</span>
+        <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{n} selected</span>
+      </div>
+      {body}
+    </div>
+  );
+}
+
+// Listen-here audition (Sound mode) — the REAL echo-engine runtime with the listener bound
+// to the editor camera (B.audition, editor/src/audition.js). The button click is the user
+// gesture that unlocks the AudioContext. Shows live voice count + whether baked acoustics
+// drive the reverb, a bake button with progress, and an amber "stale" chip when the world
+// has drifted from what the last probe bake saw (emitter edits hot-reload — never stale).
+function ListenBlock() {
+  const B = window.ALandEditor;
+  const [, force] = React.useReducer((x) => x + 1, 0);
+  const [bakeProg, setBakeProg] = useState(0);   // 0 = idle, else 0..1
+  React.useEffect(() => { const id = setInterval(force, 500); return () => clearInterval(id); }, []);
+  const A = B && B.audition;
+  if (!A) return null;
+  const d = A.describe();
+  const hasBake = !!(B._acousticBake && B._acousticBake.result);
+  const stale = !!(B._acousticBakeStale && B._acousticBakeStale());
+  const toggle = () => { (A.active ? Promise.resolve(A.stop()) : A.start()).then(force); };
+  const bake = () => {
+    if (bakeProg) return;
+    setBakeProg(0.01);
+    B.generateAcousticBake(null, (frac) => setBakeProg(Math.max(0.01, Math.min(1, frac))))
+      .then(() => setBakeProg(0), () => setBakeProg(0));
+  };
+  const status = A.state === "error" ? (A.error || "audio unavailable")
+    : A.active ? `${d.voices} playing · ${d.baked ? "baked acoustics" : "distance only"}`
+    : hasBake ? "ready · bake loaded" : "no acoustic bake — distance preview only";
+  return (
+    <div className="tool-section">
+      <div className="head">
+        <span>Listen</span>
+        {stale && <span title="Terrain/objects/materials changed since the last acoustic bake"
+                        style={{ color: "#e8b04a", fontSize: 10, textTransform: "uppercase", letterSpacing: ".06em" }}>bake stale</span>}
+      </div>
+      <div style={{ padding: "0 10px 10px" }}>
+        <button type="button" className={`btn sm ${A.active ? "active" : ""}`}
+                title="Hear the world from the editor camera — echo-engine's real spatializer (HRTF + baked reverb/occlusion)"
+                style={{ width: "100%", justifyContent: "center" }}
+                onClick={toggle}>
+          {A.active ? "■ Stop listening" : "▶ Listen"}
+        </button>
+        <div style={{ marginTop: 6, fontSize: 10, color: A.state === "error" ? "#e07a6a" : "var(--text-faint)", fontFamily: "var(--font-mono)" }}>
+          {status}
+        </div>
+        {A.active && (
+          <Slider label="Volume" value={Math.round((A.volume ?? 1) * 100)} min={0} max={200} unit="%"
+                  onChange={(x) => { A.setVolume(x / 100); }} />
+        )}
+        <button type="button" className="btn sm" disabled={!!bakeProg}
+                title="Voxelize the world + cast the acoustic probe rays (runs in a worker; feeds reverb/occlusion here and in soundscape.json)"
+                style={{ marginTop: 8, width: "100%", justifyContent: "center", opacity: bakeProg ? 0.7 : 1 }}
+                onClick={bake}>
+          {bakeProg ? `Baking… ${Math.round(bakeProg * 100)}%` : (hasBake ? (stale ? "Re-bake acoustics (stale)" : "Re-bake acoustics") : "Bake acoustics")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function LeftRail({ state, setState }) {
   const mode = MODES.find(m => m.id === state.mode);
   const collapsed = state.collapsedSections || {};
@@ -1135,6 +1370,8 @@ function LeftRail({ state, setState }) {
           );
         })}
       </div>
+
+      {state.mode === "sound" && <ListenBlock />}
 
       {mode.sections.map(sec => {
         const key = state.mode + '.' + sec.id;
@@ -1171,6 +1408,7 @@ function LeftRail({ state, setState }) {
       <div className="opts-scroll">
         <ToolOptions toolId={state.tool} state={state} setState={setState} />
         {state.mode === "objects" && OBJ_XF_TOOLS[state.tool] && <TransformInspector tool={state.tool} />}
+        {state.mode === "sound" && SND_XF_TOOLS[state.tool] && <SoundInspector tool={state.tool} />}
       </div>
     </div>
   );

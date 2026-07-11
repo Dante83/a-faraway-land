@@ -4,12 +4,13 @@
 //fields) is a few seconds of tight loops at default resolution; on the main thread that
 //would freeze the editor and starve the progress bar. SoundProbeBake.js is pure — no DOM,
 //no Three, no director coupling — so it drops straight into a classic Web Worker exactly
-//like erosion-worker.js. The one thread-bound input (painted-surface absorption, which
+//like erosion-worker.js. The one thread-bound input (painted-surface acoustics, which
 //reads live tile caches) is pre-sampled on the main thread and shipped in as plain grids.
 //
 //Protocol:
 //  main → worker : { cmd:'bake', grid, w, h, worldX, worldZ, verticalRange, objects,
-//                    absorptionGrid:{n,low,mid,high}, params }        (grids transferred)
+//                    acousticGrid:{n,absLow,absMid,absHigh,scatter,transLow,transMid,
+//                    transHigh}, params }                              (grids transferred)
 //  worker → main : { type:'progress', frac, phase }                   (0..1, repeated)
 //  worker → main : { type:'done', result }                           (probes transferred)
 //  worker → main : { type:'error', message }
@@ -24,7 +25,7 @@ self.onmessage = function(e){
     var res = self.ALand.runtime.terrain.SoundProbeBake.run({
       grid: d.grid, w: d.w, h: d.h,
       worldX: d.worldX, worldZ: d.worldZ, verticalRange: d.verticalRange,
-      objects: d.objects || [], absorptionGrid: d.absorptionGrid || null,
+      objects: d.objects || [], acousticGrid: d.acousticGrid || null,
       params: d.params || null,
       onProgress: function(frac, phase){ self.postMessage({ type: 'progress', frac: frac, phase: phase }); }
     });

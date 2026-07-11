@@ -1,44 +1,55 @@
-//SoundProbeBake — bake the world's ACOUSTICS into echo-engine's frozen probe field.
+//SoundProbeBake — bake the world's ACOUSTICS into echo-engine's probe field (contract v2).
 //
-//echo-engine (the sibling spatial-audio repo) froze the artifact shape in
+//echo-engine (the sibling spatial-audio repo) defines the artifact shape in
 //core/bake/probe-contract.js: a regular 3D grid over the world where every probe carries
-//the acoustic "fingerprint" of standing there — reverb decay (rt60), pre-delay, reverb
-//gain, a tonal LPF cutoff, an enclosure/occlusion factor, and the dominant arrival
-//direction (which way the open air is — out of the cave mouth). The runtime trilinearly
-//interpolates the 8 surrounding probes; ALL the expensive geometry reasoning happens
-//here, offline, exactly like the erosion/insolation bakes (same "bake offline, sample
-//cheap" thesis; see HOW-IT-WORKS §4b in echo-engine).
+//the acoustic "fingerprint" of standing there — per-band reverb decay (rt60 low/mid/high),
+//pre-delay, reverb gain, echo character (specular slapback ↔ diffuse wash), per-band
+//occlusion (bass leaks through thin walls), and the dominant arrival direction (which way
+//the open air is — out of the cave mouth). The runtime trilinearly interpolates the 8
+//surrounding probes; ALL the expensive geometry reasoning happens here, offline, exactly
+//like the erosion/insolation bakes (same "bake offline, sample cheap" thesis).
 //
 //PURE COMPUTE. No DOM, no Three, no director coupling. Inputs are plain grids/arrays so
 //this runs on the main thread for small maps or transfers into a Web Worker for big ones
 //(the editor wraps it; the engine does not care where it runs). The caller injects the
-//surface-absorption sampler so Node tests can drive it synthetically.
+//surface-acoustics sampler so Node tests can drive it synthetically.
 //
-//HOW IT WORKS (v1, geometric-acoustics-lite):
+//HOW IT WORKS (v2, ABRDF-lite geometric acoustics):
 //  1. VOXELIZE — a solid/air voxel grid over [0,worldX]×[minY,maxY]×[0,worldZ]: solid
 //     below the terrain heightfield, solid inside every placed-object box (yaw-rotated
-//     OBB). Terrain voxels remember their column's painted-surface absorption (sampled
-//     via the injected absorptionAt — the same {low,mid,high} coefficients soundscape.json
-//     already exports per material); object voxels remember their object's absorption.
+//     OBB). Terrain voxels read their column's painted-surface acoustics at hit time
+//     (absorption {low,mid,high} + scattering + transmission {low,mid,high}); object
+//     voxels use their object's own acoustics.
 //  2. PROBE — at every air probe, march a Fibonacci-sphere fan of rays through the voxels
-//     (Amanatides–Woo DDA). Each ray either HITS a surface (distance + its absorption) or
-//     ESCAPES the world (open air). That tiny census is enough to characterise the space:
-//       openness   = escaped fraction        (flat open ground ≈ 0.45 — the ground eats
-//                                             the down hemisphere; a sealed cave → 0)
-//       enclosure  = 1 - openness/OPEN_REF   (0 in the open, →1 as the sky closes over)
-//       meanFree   = mean ray path            (the room's size; escapes count maxRayDist)
-//  3. DERIVE the 8 contract fields per probe from that census (Sabine-flavoured rt60 from
-//     meanFree/absorption scaled by enclosure; first-reflection preDelay from the nearest
-//     hit; LPF darkening from high-band absorption of the enclosing surfaces; occlusion
-//     only as the space seals; arrival = mean escape direction, zeroed when the field is
-//     open enough to be isotropic).
+//     (Amanatides–Woo DDA), now with BOUNCES: on a hit each ray loses per-band energy to
+//     the surface's absorption, then relaunches — SPECULAR off the crossed voxel face
+//     with probability (1−scattering), else cosine-hemisphere DIFFUSE (deterministic
+//     mulberry32, seeded per probe+ray, so bakes are byte-reproducible). Rays terminate
+//     on escape, after maxBounces, or when their loudest band falls under energyCutoff.
+//     On every hit a TRANSMITTED branch also probes straight through the solid run: the
+//     energy that survives pow(transmission, thickness_m) counts as leaked-to-outside —
+//     that is how a thin wooden wall passes bass while a mountain stays sealed.
+//     The census per probe:
+//       openness   = primary-ray escaped fraction   (pure geometry: flat open ground
+//                                                    ≈ 0.45, a sealed cave → 0)
+//       escE[band] = energy escaping per band, any path (bounces + transmission leaks)
+//       meanFree   = mean primary path               (the room's size)
+//       aBand      = energy-weighted mean absorption of every surface seen
+//       sBar       = energy-weighted mean scattering of every surface seen
+//  3. DERIVE the 12 contract fields per probe: Sabine-flavoured per-band rt60 from
+//     meanFree/aBand gated by enclosure; first-reflection preDelay from the nearest
+//     primary hit; reverbGain from enclosure×(1−aMid); echoDensity = sBar (0 = every wall
+//     is a mirror → the runtime builds a sparse-tap early pattern, 1 = diffusing surfaces
+//     → dense wash); per-band occlusion from escE (bass-transparent walls give occLow <
+//     occHigh); arrival = mean primary-escape direction, zeroed when the field is open
+//     enough to be isotropic.
 //  4. Below-ground/inside-object probes copy the nearest AIR probe above them in the same
 //     column (then below, then defaults) so the runtime's trilerp near the surface never
 //     blends against garbage.
 //
-//OUTPUT matches the frozen contract: { version:1, bounds, dims, probes } with probes a
-//packed Float32Array of PROBE_FIELDS.length floats per probe, probe index x-fastest then
-//y then z (idx = ix + nx*(iy + ny*iz)), field order exactly PROBE_FIELDS. echo-engine's
+//OUTPUT matches the v2 contract: { version:2, bounds, dims, probes } with probes a packed
+//Float32Array of PROBE_FIELDS.length floats per probe, probe index x-fastest then y then
+//z (idx = ix + nx*(iy + ny*iz)), field order exactly PROBE_FIELDS. echo-engine's
 //B.validate accepts it as-is; its B.trilerp samples it through the getter() helper below.
 
 ALand.runtime = ALand.runtime || {};
@@ -47,13 +58,26 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
 (function(){
   var T = ALand.runtime.terrain;
 
-  //Frozen mirror of echo-engine Echo.core.bake.PROBE_FIELDS — order is the wire format.
-  var PROBE_FIELDS = ['rt60', 'preDelay', 'reverbGain', 'lpfCutoff', 'occlusion', 'arrivalX', 'arrivalY', 'arrivalZ'];
+  //Mirror of echo-engine Echo.core.bake.PROBE_FIELDS (v2) — order is the wire format.
+  var PROBE_FIELDS = ['rt60Low', 'rt60Mid', 'rt60High', 'preDelay', 'reverbGain', 'echoDensity',
+                      'occLow', 'occMid', 'occHigh', 'arrivalX', 'arrivalY', 'arrivalZ'];
   var STRIDE = PROBE_FIELDS.length;
+  var VERSION = 2;
 
   var SPEED_OF_SOUND = 343;      //m/s (preDelay = round trip to nearest reflector)
   var OPEN_REF = 0.45;           //openness of flat open ground (down hemisphere absorbed)
-  var DEFAULT_ABS = { low: 0.10, mid: 0.20, high: 0.30 };   //mirrors acoustics TABLE default
+  var ESC_REF = 0.25;            //escaped-energy fraction below which a probe reads occluded
+  //Occlusion is a DIRECT/EARLY-path percept: a reflective room with one open side must
+  //still read enclosed even though most bounced energy eventually finds the mouth. Each
+  //bounce's escape (and transmission leak) therefore counts a quarter of the previous
+  //one's — primary escapes full, 1-bounce ×0.25, 2-bounce ×0.0625.
+  var BOUNCE_ESC_CREDIT = 0.25;
+  //Mirrors the acoustics TABLE default row (absorption + scattering + transmission).
+  var DEFAULT_ACOUSTICS = {
+    absorption:   { low: 0.10, mid: 0.20, high: 0.30 },
+    scattering:   0.40,
+    transmission: { low: 0.10, mid: 0.05, high: 0.02 }
+  };
 
   var DEFAULTS = {
     probeSpacing:   16,     //m between probes horizontally
@@ -65,15 +89,17 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     maxVoxels:      48e6,   //voxel budget; voxelSize grows to fit
     rayCount:       48,     //Fibonacci-sphere directions per probe
     maxRayDist:     96,     //m — beyond this a ray counts as escaped (open air)
-    absGridN:       128     //surface-absorption sample resolution (per axis, capped to vx)
+    maxBounces:     3,      //reflection relaunches per ray (0 = v1-style first-hit census)
+    energyCutoff:   0.05,   //ray dies when its loudest band drops below this
+    maxThickness:   24,     //m — transmission gives up beyond this solid run (sealed)
+    absGridN:       128     //surface-acoustics sample resolution (per axis, capped to vx)
   };
 
   //--- small pure helpers ------------------------------------------------------
 
   function _clamp(v, lo, hi){ return v < lo ? lo : (v > hi ? hi : v); }
-  function _lerp(a, b, t){ return a + (b - a) * t; }
 
-  //Evenly-distributed unit directions (Fibonacci sphere) — the ray fan.
+  //Evenly-distributed unit directions (Fibonacci sphere) — the primary ray fan.
   function _fibonacciSphere(n){
     var dirs = new Float32Array(n * 3), golden = Math.PI * (3 - Math.sqrt(5));
     for(var i = 0; i < n; i++){
@@ -82,6 +108,18 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       dirs[i * 3] = Math.cos(th) * r; dirs[i * 3 + 1] = y; dirs[i * 3 + 2] = Math.sin(th) * r;
     }
     return dirs;
+  }
+
+  //Deterministic per-probe/ray RNG (mulberry32) — bounce directions must reproduce
+  //byte-identically across runs and across the worker/inline paths.
+  function _mulberry32(seed){
+    var a = (seed >>> 0) || 1;
+    return function(){
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      var t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
   }
 
   //Clamped bilinear read of the normalized height grid at world (wx, wz).
@@ -102,14 +140,17 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //  w, h          grid dimensions
   //  worldX/Z      world footprint in world units (origin 0,0 — BakeInputAssembler frame)
   //  verticalRange [lo, hi] world-Y range the normalized heights span
-  //  objects       [{ x, z, y?, yaw?, sx, sy, sz, absorption?:{low,mid,high} }] — placed
-  //                solid boxes in WORLD units (sx/sy/sz full extents, already scaled).
-  //                y = box BOTTOM (omit → sits on the terrain at (x,z)).
-  //  absorptionAt  fn(wx, wz) → {low,mid,high} | null — painted-surface absorption
-  //                (editor binds getMaterialMaskAt + acoustics.resolve; null → default)
-  //  absorptionGrid pre-sampled alternative to absorptionAt for Worker runs (the sampler
-  //                reads live tile caches, so it can't cross the thread): { n, low, mid,
-  //                high } with three Float32Array(n*n) — build via sampleAbsorptionGrid.
+  //  objects       [{ x, z, y?, yaw?, sx, sy, sz, acoustics?:{absorption,scattering,
+  //                transmission} | absorption?:{low,mid,high} }] — placed solid boxes in
+  //                WORLD units (sx/sy/sz full extents, already scaled). y = box BOTTOM
+  //                (omit → sits on the terrain at (x,z)). The old absorption-only shape
+  //                still works (scattering/transmission fall back to the defaults).
+  //  acousticsAt   fn(wx, wz) → {absorption:{low,mid,high}, scattering, transmission:
+  //                {low,mid,high}} | null — painted-surface acoustics (editor binds
+  //                getMaterialMaskAt + acoustics.resolveAcoustics; null → default)
+  //  acousticGrid  pre-sampled alternative for Worker runs (the sampler reads live tile
+  //                caches, so it can't cross the thread): { n, absLow, absMid, absHigh,
+  //                scatter, transLow, transMid, transHigh } — build via sampleAcousticGrid.
   //  params        overrides for DEFAULTS
   //  onProgress    fn(fraction0to1, phase)
   //run(opts) → { version, bounds, dims, probes, fields, stride, stats } | null
@@ -117,6 +158,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
 
     PROBE_FIELDS: PROBE_FIELDS,
     STRIDE: STRIDE,
+    VERSION: VERSION,
 
     run: function(opts){
       opts = opts || {};
@@ -153,8 +195,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       }
       //solid: 0 = air, 1 = terrain, 2+k = objects[k]
       var solid = new Uint8Array(vx * vy * vz);
-      var objAbs = [DEFAULT_ABS, DEFAULT_ABS];   //index parity: solid value → absorption (0/1 placeholders)
-      for(i = 0; i < objects.length; i++) objAbs.push(objects[i].absorption || DEFAULT_ABS);
+      var objAc = [DEFAULT_ACOUSTICS, DEFAULT_ACOUSTICS];   //index parity: solid value → acoustics
+      for(i = 0; i < objects.length; i++) objAc.push(objects[i].acoustics || DEFAULT_ACOUSTICS);
 
       //Terrain fill, column-major: everything below the surface is solid rock/soil.
       var cz, cx, cy;
@@ -173,18 +215,21 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         _fillObject(solid, vx, vy, vz, vs, minY, objects[i], 2 + i > 255 ? 255 : 2 + i);
       }
 
-      //Painted-surface absorption, sampled once at a coarse grid (nearest-looked-up per
+      //Painted-surface acoustics, sampled once at a coarse grid (nearest-looked-up per
       //column at hit time — getMaterialMaskAt is a tile read; don't do it 260k times).
-      //Worker runs pass the grid in pre-sampled (absorptionGrid); main-thread runs may
-      //hand the sampler itself (absorptionAt).
-      var an, absLow, absMid, absHigh;
-      var pre = opts.absorptionGrid;
-      if(pre && pre.n >= 2 && pre.low && pre.mid && pre.high){
-        an = pre.n | 0; absLow = pre.low; absMid = pre.mid; absHigh = pre.high;
+      //Worker runs pass the grid in pre-sampled (acousticGrid); main-thread runs may hand
+      //the sampler itself (acousticsAt).
+      var an, gAbsL, gAbsM, gAbsH, gScat, gTrL, gTrM, gTrH;
+      var pre = opts.acousticGrid;
+      if(pre && pre.n >= 2 && pre.absLow && pre.scatter && pre.transLow){
+        an = pre.n | 0;
+        gAbsL = pre.absLow; gAbsM = pre.absMid; gAbsH = pre.absHigh;
+        gScat = pre.scatter; gTrL = pre.transLow; gTrM = pre.transMid; gTrH = pre.transHigh;
       } else {
         an = Math.min(P.absGridN, vx, vz) | 0; if(an < 2) an = 2;
-        var g2 = T.SoundProbeBake.sampleAbsorptionGrid(opts.absorptionAt, an, worldX, worldZ);
-        absLow = g2.low; absMid = g2.mid; absHigh = g2.high;
+        var g2 = T.SoundProbeBake.sampleAcousticGrid(opts.acousticsAt, an, worldX, worldZ);
+        gAbsL = g2.absLow; gAbsM = g2.absMid; gAbsH = g2.absHigh;
+        gScat = g2.scatter; gTrL = g2.transLow; gTrM = g2.transMid; gTrH = g2.transHigh;
       }
       progress(0.25, 'voxelize');
 
@@ -194,6 +239,29 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var solidProbe = new Uint8Array(nx * ny * nz);
       var sx = nx > 1 ? worldX / (nx - 1) : 0, sy = ny > 1 ? (maxY - minY) / (ny - 1) : 0, sz = nz > 1 ? worldZ / (nz - 1) : 0;
       var maxSteps = Math.ceil(P.maxRayDist / vs) + 2;
+      var maxBounces = Math.max(0, P.maxBounces | 0), eCut = +P.energyCutoff || 0.05;
+      var thickSteps = Math.max(1, Math.ceil(P.maxThickness / vs));
+
+      //Per-hit surface acoustics lookup (object value ≥ 2 → the object's own; terrain →
+      //the painted grid at the hit column). Writes into the shared _surf scratch.
+      var _surf = { aL: 0, aM: 0, aH: 0, sc: 0, tL: 0, tM: 0, tH: 0 };
+      function surfAt(hitValue, hx, hz){
+        if(hitValue >= 2){
+          var oa = objAc[hitValue] || DEFAULT_ACOUSTICS;
+          var ab = oa.absorption || DEFAULT_ACOUSTICS.absorption;
+          var tr = oa.transmission || DEFAULT_ACOUSTICS.transmission;
+          _surf.aL = ab.low; _surf.aM = ab.mid; _surf.aH = ab.high;
+          _surf.sc = (oa.scattering != null) ? oa.scattering : DEFAULT_ACOUSTICS.scattering;
+          _surf.tL = tr.low; _surf.tM = tr.mid; _surf.tH = tr.high;
+        } else {
+          var gx = _clamp((hx / worldX * an) | 0, 0, an - 1);
+          var gz = _clamp((hz / worldZ * an) | 0, 0, an - 1);
+          var gi = gz * an + gx;
+          _surf.aL = gAbsL[gi]; _surf.aM = gAbsM[gi]; _surf.aH = gAbsH[gi];
+          _surf.sc = gScat[gi];
+          _surf.tL = gTrL[gi]; _surf.tM = gTrM[gi]; _surf.tH = gTrH[gi];
+        }
+      }
 
       var iz, iy, ix;
       for(iz = 0; iz < nz; iz++){
@@ -205,57 +273,115 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
             var pvx = _clamp((px / vs) | 0, 0, vx - 1), pvy = _clamp(((py - minY) / vs) | 0, 0, vy - 1), pvz = _clamp((pz / vs) | 0, 0, vz - 1);
             if(solid[(pvz * vy + pvy) * vx + pvx]){ solidProbe[pIdx] = 1; continue; }
 
-            var esc = 0, sumDist = 0, minHit = Infinity;
-            var sLow = 0, sMid = 0, sHigh = 0, hits = 0;
+            var esc = 0, sumDist = 0, minHit = Infinity, hits = 0;
+            var escL = 0, escM = 0, escH = 0;                   //escaped ENERGY per band
+            var absSumL = 0, absSumM = 0, absSumH = 0;          //energy-weighted surface absorption
+            var scatSum = 0, seenW = 0;                         //energy-weighted surface scattering
             var eDirX = 0, eDirY = 0, eDirZ = 0;
+            var rng = _mulberry32((pIdx * 2654435761) ^ 0x9e3779b9);
+
             for(var r = 0; r < N; r++){
-              var dist = _march(solid, vx, vy, vz, vs, minY, px, py, pz,
-                                dirs[r * 3], dirs[r * 3 + 1], dirs[r * 3 + 2], P.maxRayDist, maxSteps);
-              if(dist < 0){   //escaped (left the world or exceeded maxRayDist)
-                esc++; sumDist += P.maxRayDist;
-                eDirX += dirs[r * 3]; eDirY += dirs[r * 3 + 1]; eDirZ += dirs[r * 3 + 2];
-              } else {
-                hits++;
-                sumDist += dist;
-                if(dist < minHit) minHit = dist;
-                //Absorption of what we hit: object boxes carry their own; terrain reads
-                //the painted-surface grid at the hit column.
-                var hv = _lastHitValue;
-                if(hv >= 2){
-                  var oa = objAbs[hv] || DEFAULT_ABS;
-                  sLow += oa.low; sMid += oa.mid; sHigh += oa.high;
+              var ox = px, oy = py, oz = pz;
+              var dx = dirs[r * 3], dy = dirs[r * 3 + 1], dz = dirs[r * 3 + 2];
+              var eL = 1, eM = 1, eH = 1, credit = 1;
+              for(var b = 0; b <= maxBounces; b++){
+                var dist = _march(solid, vx, vy, vz, vs, minY, ox, oy, oz, dx, dy, dz, P.maxRayDist, maxSteps);
+                if(dist < 0){   //escaped (left the world or exceeded maxRayDist)
+                  escL += eL * credit; escM += eM * credit; escH += eH * credit;
+                  if(b === 0){
+                    esc++; sumDist += P.maxRayDist;
+                    eDirX += dx; eDirY += dy; eDirZ += dz;
+                  }
+                  break;
+                }
+                //Primary-segment census: room size + first-reflection timing.
+                if(b === 0){
+                  hits++;
+                  sumDist += dist;
+                  if(dist < minHit) minHit = dist;
+                }
+                surfAt(_lastHitValue, _lastHitX, _lastHitZ);
+                //Surface census, weighted by the energy arriving at it (mid band as the
+                //perceptual anchor): what the probe "hears the walls made of".
+                var wgt = eM;
+                absSumL += _surf.aL * wgt; absSumM += _surf.aM * wgt; absSumH += _surf.aH * wgt;
+                scatSum += _surf.sc * wgt; seenW += wgt;
+                //TRANSMITTED branch (occlusion census only, never reverb): energy that
+                //survives the solid run behind this face leaks toward "outside".
+                if(_surf.tL > 0 || _surf.tM > 0 || _surf.tH > 0){
+                  var thick = _solidRunM(solid, vx, vy, vz, vs, minY,
+                                         _lastHitIx, _lastHitIy, _lastHitIz, dx, dy, dz, thickSteps);
+                  if(thick >= 0){   //-1 = run exceeded maxThickness (sealed)
+                    escL += eL * Math.pow(_surf.tL, thick) * credit;
+                    escM += eM * Math.pow(_surf.tM, thick) * credit;
+                    escH += eH * Math.pow(_surf.tH, thick) * credit;
+                  }
+                }
+                //Reflect: absorb, then relaunch or die. Later escapes earn less occlusion
+                //credit (see BOUNCE_ESC_CREDIT).
+                eL *= (1 - _surf.aL); eM *= (1 - _surf.aM); eH *= (1 - _surf.aH);
+                credit *= BOUNCE_ESC_CREDIT;
+                var loud = eL > eM ? (eL > eH ? eL : eH) : (eM > eH ? eM : eH);
+                if(loud < eCut || b === maxBounces) break;
+                //New origin: just shy of the hit face, still in air.
+                var back = _lastHitT - Math.min(0.5 * vs, 1e-2 + 0.05 * vs);
+                if(back < 0) break;                            //degenerate: probe kisses a wall
+                ox = ox + dx * back; oy = oy + dy * back; oz = oz + dz * back;
+                //Relaunch: specular mirror off the crossed face with prob (1−scattering),
+                //else cosine-weighted diffuse about the face normal. Face normals are
+                //axis-aligned (voxel faces) — coarse, but this is an energy census, not
+                //an imaging renderer; scattering diffusion hides the quantisation.
+                var nAxis = _lastHitAxis, nSign = _lastHitSign;
+                if(rng() < _surf.sc){
+                  var r1 = rng(), r2 = rng();
+                  var zl = Math.sqrt(r1), rl = Math.sqrt(1 - r1), phi = 2 * Math.PI * r2;
+                  var xl = Math.cos(phi) * rl, yl = Math.sin(phi) * rl;
+                  if(nAxis === 0){      dx = zl * nSign; dy = xl; dz = yl; }
+                  else if(nAxis === 1){ dx = xl; dy = zl * nSign; dz = yl; }
+                  else {                dx = xl; dy = yl; dz = zl * nSign; }
                 } else {
-                  var hx = _clamp((_lastHitX / worldX * an) | 0, 0, an - 1);
-                  var hz = _clamp((_lastHitZ / worldZ * an) | 0, 0, an - 1);
-                  var hAi = hz * an + hx;
-                  sLow += absLow[hAi]; sMid += absMid[hAi]; sHigh += absHigh[hAi];
+                  if(nAxis === 0) dx = -dx; else if(nAxis === 1) dy = -dy; else dz = -dz;
                 }
               }
             }
 
             var openness = esc / N;
             var meanFree = sumDist / N;
-            var aMid  = hits ? sMid / hits : DEFAULT_ABS.mid;
-            var aHigh = hits ? sHigh / hits : DEFAULT_ABS.high;
+            var aL = seenW > 0 ? absSumL / seenW : DEFAULT_ACOUSTICS.absorption.low;
+            var aM = seenW > 0 ? absSumM / seenW : DEFAULT_ACOUSTICS.absorption.mid;
+            var aH = seenW > 0 ? absSumH / seenW : DEFAULT_ACOUSTICS.absorption.high;
             var enclosure = _clamp(1 - openness / OPEN_REF, 0, 1);
+            var encGate = Math.pow(enclosure, 1.5);
 
-            //Sabine on the mean-free-path sphere (V/S = r/3 → rt60 ≈ 0.054·r/α), gated
-            //hard by enclosure so open ground stays dry however big meanFree gets.
-            var rt60 = _clamp(0.054 * meanFree / Math.max(aMid, 0.02), 0.05, 6) * Math.pow(enclosure, 1.5);
-            if(rt60 < 0.05) rt60 = 0.05;
+            //Sabine on the mean-free-path sphere (V/S = r/3 → rt60 ≈ 0.054·r/α), per band,
+            //gated hard by enclosure so open ground stays dry however big meanFree gets.
+            var rt60L = _clamp(0.054 * meanFree / Math.max(aL, 0.02), 0.05, 6) * encGate;
+            var rt60M = _clamp(0.054 * meanFree / Math.max(aM, 0.02), 0.05, 6) * encGate;
+            var rt60H = _clamp(0.054 * meanFree / Math.max(aH, 0.02), 0.05, 6) * encGate;
             var preDelay = hits ? _clamp(2 * minHit / SPEED_OF_SOUND, 0.002, 0.12) : 0.02;
-            var reverbGain = _clamp(enclosure * (1 - aMid), 0, 1);
-            var lpf = _lerp(20000, _lerp(20000, 1500, aHigh), enclosure);
-            var occlusion = _clamp(1 - openness / 0.25, 0, 1);
+            var reverbGain = _clamp(enclosure * (1 - aM), 0, 1);
+            //Echo character: what the surrounding surfaces DO to a wavefront. Open air has
+            //no echo to shape → dense/smooth (1) so the runtime adds no slapback taps.
+            var echoDensity = seenW > 0 ? _clamp(scatSum / seenW, 0, 1) : 1;
+            //Per-band occlusion from escaped ENERGY (bounces find canyon mouths;
+            //transmission leaks bass through thin walls → occLow < occHigh there).
+            var occL = _clamp(1 - (escL / N) / ESC_REF, 0, 1);
+            var occM = _clamp(1 - (escM / N) / ESC_REF, 0, 1);
+            var occH = _clamp(1 - (escH / N) / ESC_REF, 0, 1);
 
             var o = pIdx * STRIDE;
-            probes[o] = rt60; probes[o + 1] = preDelay; probes[o + 2] = reverbGain;
-            probes[o + 3] = lpf; probes[o + 4] = occlusion;
+            probes[o]     = rt60L < 0.05 ? 0.05 : rt60L;
+            probes[o + 1] = rt60M < 0.05 ? 0.05 : rt60M;
+            probes[o + 2] = rt60H < 0.05 ? 0.05 : rt60H;
+            probes[o + 3] = preDelay;
+            probes[o + 4] = reverbGain;
+            probes[o + 5] = echoDensity;
+            probes[o + 6] = occL; probes[o + 7] = occM; probes[o + 8] = occH;
             //Arrival: the dominant open direction (out of the cave mouth). Isotropic/open
             //spaces carry the zero vector = "no dominant direction".
             if(esc > 0 && openness < 0.4){
               var el = Math.sqrt(eDirX * eDirX + eDirY * eDirY + eDirZ * eDirZ);
-              if(el > 1e-6){ probes[o + 5] = eDirX / el; probes[o + 6] = eDirY / el; probes[o + 7] = eDirZ / el; }
+              if(el > 1e-6){ probes[o + 9] = eDirX / el; probes[o + 10] = eDirY / el; probes[o + 11] = eDirZ / el; }
             }
           }
         }
@@ -269,49 +395,58 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           if(!solidProbe[idx]) continue;
           var src = -1;
           for(var uy = iy + 1; uy < ny; uy++){ var u = ix + nx * (uy + ny * iz); if(!solidProbe[u]){ src = u; break; } }
-          if(src < 0) for(var dy = iy - 1; dy >= 0; dy--){ var dn = ix + nx * (dy + ny * iz); if(!solidProbe[dn]){ src = dn; break; } }
+          if(src < 0) for(var dyi = iy - 1; dyi >= 0; dyi--){ var dn = ix + nx * (dyi + ny * iz); if(!solidProbe[dn]){ src = dn; break; } }
           var oD = idx * STRIDE;
           if(src >= 0){
             var oS = src * STRIDE;
             for(var f = 0; f < STRIDE; f++) probes[oD + f] = probes[oS + f];
           } else {   //a fully-solid column: inert, sealed defaults
-            probes[oD] = 0.05; probes[oD + 1] = 0.02; probes[oD + 2] = 0;
-            probes[oD + 3] = 20000; probes[oD + 4] = 1;
+            probes[oD] = 0.05; probes[oD + 1] = 0.05; probes[oD + 2] = 0.05;
+            probes[oD + 3] = 0.02; probes[oD + 4] = 0; probes[oD + 5] = 1;
+            probes[oD + 6] = 1; probes[oD + 7] = 1; probes[oD + 8] = 1;
           }
         }
       }
       progress(1, 'done');
 
       return {
-        version: 1,
+        version: VERSION,
         bounds: bounds,
         dims: { nx: nx, ny: ny, nz: nz },
         probes: probes,
         fields: PROBE_FIELDS.slice(),
         stride: STRIDE,
-        stats: { voxelSize: vs, voxels: vx * vy * vz, rayCount: N }
+        stats: { voxelSize: vs, voxels: vx * vy * vz, rayCount: N, maxBounces: maxBounces }
       };
     },
 
-    //Pre-sample the painted-surface absorption into transferable grids (for Worker runs;
-    //the sampler reads live tile caches so it must run on the main thread).
-    sampleAbsorptionGrid: function(absorptionAt, n, worldX, worldZ){
+    //Pre-sample the painted-surface acoustics into transferable grids (for Worker runs;
+    //the sampler reads live tile caches so it must run on the main thread). acousticsAt =
+    //fn(wx,wz) → { absorption:{low,mid,high}, scattering, transmission:{low,mid,high} }.
+    sampleAcousticGrid: function(acousticsAt, n, worldX, worldZ){
       n = n | 0; if(n < 2) n = 2;
-      var low = new Float32Array(n * n), mid = new Float32Array(n * n), high = new Float32Array(n * n);
-      var fn = typeof absorptionAt === 'function' ? absorptionAt : null;
+      var absLow = new Float32Array(n * n), absMid = new Float32Array(n * n), absHigh = new Float32Array(n * n);
+      var scatter = new Float32Array(n * n);
+      var transLow = new Float32Array(n * n), transMid = new Float32Array(n * n), transHigh = new Float32Array(n * n);
+      var fn = typeof acousticsAt === 'function' ? acousticsAt : null;
       for(var cz = 0; cz < n; cz++){
         for(var cx = 0; cx < n; cx++){
           var a = fn ? fn((cx + 0.5) / n * worldX, (cz + 0.5) / n * worldZ) : null;
-          if(!a) a = DEFAULT_ABS;
+          if(!a) a = DEFAULT_ACOUSTICS;
+          var ab = a.absorption || DEFAULT_ACOUSTICS.absorption;
+          var tr = a.transmission || DEFAULT_ACOUSTICS.transmission;
           var i = cz * n + cx;
-          low[i] = a.low; mid[i] = a.mid; high[i] = a.high;
+          absLow[i] = ab.low; absMid[i] = ab.mid; absHigh[i] = ab.high;
+          scatter[i] = (a.scattering != null) ? a.scattering : DEFAULT_ACOUSTICS.scattering;
+          transLow[i] = tr.low; transMid[i] = tr.mid; transHigh[i] = tr.high;
         }
       }
-      return { n: n, low: low, mid: mid, high: high };
+      return { n: n, absLow: absLow, absMid: absMid, absHigh: absHigh,
+               scatter: scatter, transLow: transLow, transMid: transMid, transHigh: transHigh };
     },
 
     //Scalar-field getter for one contract field, shaped for echo-engine's B.trilerp:
-    //getter(result, 'rt60') → fn(ix,iy,iz) → value.
+    //getter(result, 'rt60Mid') → fn(ix,iy,iz) → value.
     getter: function(result, fieldName){
       var f = PROBE_FIELDS.indexOf(fieldName);
       if(f < 0 || !result) return null;
@@ -321,8 +456,12 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   };
 
   //--- ray march (Amanatides–Woo DDA) — returns hit distance, or -1 = escaped ---------
-  //Hit details ride module-locals (single-threaded bake; avoids per-ray allocations).
+  //Hit details ride module-locals (single-threaded bake; avoids per-ray allocations):
+  //value/world XZ of the hit, the crossed-face axis + sign (the voxel-face normal points
+  //-step along that axis, i.e. back toward the ray), the hit voxel indices, and t.
   var _lastHitValue = 0, _lastHitX = 0, _lastHitZ = 0;
+  var _lastHitAxis = 1, _lastHitSign = 1, _lastHitT = 0;
+  var _lastHitIx = 0, _lastHitIy = 0, _lastHitIz = 0;
   function _march(solid, vx, vy, vz, vs, minY, px, py, pz, dx, dy, dz, maxDist, maxSteps){
     //Current voxel.
     var ix = (px / vs) | 0, iy = ((py - minY) / vs) | 0, iz = (pz / vs) | 0;
@@ -336,27 +475,51 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     var tMaxX = dx !== 0 ? ((dx > 0 ? bx + vs - px : px - bx) / Math.abs(dx)) : INF;
     var tMaxY = dy !== 0 ? ((dy > 0 ? by + vs - py : py - by) / Math.abs(dy)) : INF;
     var tMaxZ = dz !== 0 ? ((dz > 0 ? bz + vs - pz : pz - bz) / Math.abs(dz)) : INF;
-    var t = 0;
+    var t = 0, axis = 1, sign = 1;
     for(var s = 0; s < maxSteps; s++){
-      //Advance to the next voxel boundary.
-      if(tMaxX <= tMaxY && tMaxX <= tMaxZ){ t = tMaxX; tMaxX += tDeltaX; ix += stepX; }
-      else if(tMaxY <= tMaxZ){ t = tMaxY; tMaxY += tDeltaY; iy += stepY; }
-      else { t = tMaxZ; tMaxZ += tDeltaZ; iz += stepZ; }
+      //Advance to the next voxel boundary, remembering which face we cross.
+      if(tMaxX <= tMaxY && tMaxX <= tMaxZ){ t = tMaxX; tMaxX += tDeltaX; ix += stepX; axis = 0; sign = -stepX; }
+      else if(tMaxY <= tMaxZ){ t = tMaxY; tMaxY += tDeltaY; iy += stepY; axis = 1; sign = -stepY; }
+      else { t = tMaxZ; tMaxZ += tDeltaZ; iz += stepZ; axis = 2; sign = -stepZ; }
       if(t > maxDist) return -1;
       if(ix < 0 || ix >= vx || iz < 0 || iz >= vz || iy >= vy) return -1;   //left the world = open air
-      if(iy < 0) { _lastHitValue = 1; _lastHitX = px + dx * t; _lastHitZ = pz + dz * t; return t; }  //under the world skirt = ground
+      if(iy < 0){   //under the world skirt = ground (face normal: up)
+        _lastHitValue = 1; _lastHitX = px + dx * t; _lastHitZ = pz + dz * t;
+        _lastHitAxis = 1; _lastHitSign = 1; _lastHitT = t;
+        _lastHitIx = ix; _lastHitIy = 0; _lastHitIz = iz;
+        return t;
+      }
       var v = solid[(iz * vy + iy) * vx + ix];
       if(v){
         _lastHitValue = v;
         _lastHitX = px + dx * t; _lastHitZ = pz + dz * t;
+        _lastHitAxis = axis; _lastHitSign = sign; _lastHitT = t;
+        _lastHitIx = ix; _lastHitIy = iy; _lastHitIz = iz;
         return t;
       }
     }
     return -1;
   }
 
+  //Length (m) of the solid run behind a hit, along the ray: coarse voxel steps from the
+  //hit voxel until air/world-edge. Returns -1 when the run exceeds the step budget
+  //(sealed — nothing audible transmits). Used ONLY by the transmission (occlusion)
+  //census, so voxel-resolution thickness is plenty.
+  function _solidRunM(solid, vx, vy, vz, vs, minY, ix, iy, iz, dx, dy, dz, maxStepsRun){
+    var fx = ix + 0.5, fy = iy + 0.5, fz = iz + 0.5;   //walk in voxel units
+    for(var s = 1; s <= maxStepsRun; s++){
+      fx += dx; fy += dy; fz += dz;
+      var jx = fx | 0, jy = fy | 0, jz = fz | 0;
+      if(jx < 0 || jx >= vx || jz < 0 || jz >= vz || jy >= vy) return s * vs;   //out the far side
+      if(jy < 0) return -1;                                    //into the under-skirt: sealed
+      if(!solid[(jz * vy + jy) * vx + jx]) return s * vs;      //air on the far side
+    }
+    return -1;
+  }
+
   //--- object plumbing ----------------------------------------------------------------
-  //Normalise caller boxes: resolve resting height from the terrain when y is omitted.
+  //Normalise caller boxes: resolve resting height from the terrain when y is omitted, and
+  //accept either the v2 `acoustics` struct or the old absorption-only shape.
   function _normObjects(objects, grid, w, h, worldX, worldZ, yLo, yScale){
     if(!objects || !objects.length) return [];
     var out = [];
@@ -364,8 +527,13 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var ob = objects[i];
       if(!ob || !(ob.sx > 0) || !(ob.sy > 0) || !(ob.sz > 0)) continue;
       var y = ob.y != null ? +ob.y : (yLo + _heightAt(grid, w, h, worldX, worldZ, +ob.x || 0, +ob.z || 0) * yScale);
+      var ac = ob.acoustics || (ob.absorption ? {
+        absorption: ob.absorption,
+        scattering: DEFAULT_ACOUSTICS.scattering,
+        transmission: DEFAULT_ACOUSTICS.transmission
+      } : null);
       out.push({ x: +ob.x || 0, z: +ob.z || 0, y: y, yaw: +ob.yaw || 0,
-                 sx: +ob.sx, sy: +ob.sy, sz: +ob.sz, absorption: ob.absorption || null });
+                 sx: +ob.sx, sy: +ob.sy, sz: +ob.sz, acoustics: ac });
     }
     return out;
   }

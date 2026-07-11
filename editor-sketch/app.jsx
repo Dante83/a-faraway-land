@@ -155,15 +155,18 @@ function App() {
   useEffect(() => {
     const openImp = (e) => { setMaterialTarget((e.detail && e.detail.layerId) || null); setModal("import"); };
     const openObj = () => setModal("object");
+    const openSnd = () => setModal("sound");
     const openHm = () => setModal("heightmap");
     const openInsol = () => setModal("insolation");
     window.addEventListener("aland:open-import", openImp);
     window.addEventListener("aland:open-objects", openObj);
+    window.addEventListener("aland:open-sounds", openSnd);
     window.addEventListener("aland:open-heightmap", openHm);
     window.addEventListener("aland:open-insolation", openInsol);
     return () => {
       window.removeEventListener("aland:open-import", openImp);
       window.removeEventListener("aland:open-objects", openObj);
+      window.removeEventListener("aland:open-sounds", openSnd);
       window.removeEventListener("aland:open-heightmap", openHm);
       window.removeEventListener("aland:open-insolation", openInsol);
     };
@@ -174,6 +177,10 @@ function App() {
   const useObjectAsset = (id) => setState(s => ({
     ...s, toolValues: { ...s.toolValues, [s.tool]: { ...(s.toolValues[s.tool] || {}), asset: id } }
   }));
+  // Same idea for sounds: picking a clip in the Sound Library sets the active tool's clip.
+  const useSoundClip = (id) => setState(s => ({
+    ...s, toolValues: { ...s.toolValues, [s.tool]: { ...(s.toolValues[s.tool] || {}), clip: id } }
+  }));
 
   const onAction = (id, payload) => {
     const B = window.ALandEditor;
@@ -182,6 +189,7 @@ function App() {
     else if (id === "openMaterial") { setMaterialTarget(payload || null); setModal("import"); }
     else if (id === "openHeightmap") setModal("heightmap");
     else if (id === "openObjects") setModal("object");
+    else if (id === "openSounds") setModal("sound");
     else if (id === "openBake") setModal("bake");
     // Terrain ▸ Generate (layers-panel button) and the Terrain menu's "Hydraulic Erosion…"
     // both open the erosion bake modal.
@@ -256,6 +264,7 @@ function App() {
 
       {modal === "import"    && <ImportModal    layerId={materialTarget} onClose={() => { setModal(null); setMaterialTarget(null); }} />}
       {modal === "object"    && <AssetBrowseModal kind="object"    onClose={() => setModal(null)} onSelect={useObjectAsset} />}
+      {modal === "sound"     && <AssetBrowseModal kind="sound"     onClose={() => setModal(null)} onSelect={useSoundClip} />}
       {modal === "heightmap" && <AssetBrowseModal kind="heightmap" onClose={() => setModal(null)} onSelect={() => {}} />}
       {modal === "bake"      && <BakePopover    onClose={() => setModal(null)} />}
       {modal === "erosion"   && <ErosionModal   onClose={() => setModal(null)} />}

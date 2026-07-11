@@ -115,6 +115,23 @@ ALand.runtime.layers = ALand.runtime.layers || {};
         if(dtz){ var cz = Math.cos(dtz), sz2 = Math.sin(dtz), nx = cz * rx - sz2 * ry, ny2 = sz2 * rx + cz * ry; rx = nx; ry = ny2; }//about Z (XY plane)
         nu.x = pvx + rx; nu.z = pvz + rz; nu.yAbs = pvy + ry;
       }
+      //Polyline instances (line sound emitters): the points ARE the instance, so they ride the
+      //same pivot scale/rotate/translate as the anchor, and the anchor re-tracks their midpoint
+      //(the convention every reader relies on for pick/export). Point y is the terrain height at
+      //each node — vertical lift stays on yOffset (dy above), so y passes through untouched.
+      if(inst.points && inst.points.length){
+        var np = new Array(inst.points.length), mpx = 0, mpz = 0;
+        for(var pi = 0; pi < inst.points.length; pi++){
+          var pt = inst.points[pi];
+          var pox = pt[0] - pvx, poz = pt[2] - pvz;
+          var npx = pvx + posScale * (ca * pox - sa * poz) + (xp.dx || 0);
+          var npz = pvz + posScale * (sa * pox + ca * poz) + (xp.dz || 0);
+          np[pi] = [npx, pt[1], npz];
+          mpx += npx; mpz += npz;
+        }
+        nu.points = np;
+        nu.x = mpx / np.length; nu.z = mpz / np.length;
+      }
       return nu;
     },
 

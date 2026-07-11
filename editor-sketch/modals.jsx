@@ -47,6 +47,26 @@ function ImportModal({ onClose, layerId }) {
   const [slots, setSlots] = useState({});   // key -> { file, url } (new pick) | { current:true } (existing)
   const [normalFlipY, setNormalFlipY] = useState(false);   // GL(+Y) default; true = DX(-Y) source
   const [ormRouting, setOrmRouting] = useState({ ao: "r", rough: "g", metal: "b" });
+  // Acoustic profile — lives ON the material (the painted splat spatializes it; nothing to
+  // paint twice). surfaceType picks a preset row; the custom toggles override per property:
+  // absorption {low,mid,high} (energy eaten per reflection), scattering (specular slapback ↔
+  // diffuse wash — auto-derivable from the displacement map's macro roughness), transmission
+  // {low,mid,high} (through ~1 m of the surface; bass leaks first). Consumed by the sound
+  // probe bake + soundscape export.
+  const [matSurface, setMatSurface] = useState("");        // "" = default
+  const [matAcousticOn, setMatAcousticOn] = useState(false);
+  const [matAbs, setMatAbs] = useState({ low: 30, mid: 30, high: 30 });
+  const [matScatterAuto, setMatScatterAuto] = useState(true);   // derive from displacement at save
+  const [matScatter, setMatScatter] = useState(null);      // % | null = preset/underived
+  const [matTransOn, setMatTransOn] = useState(false);
+  const [matTrans, setMatTrans] = useState({ low: 10, mid: 5, high: 2 });
+  const [deriving, setDeriving] = useState(false);
+  // Preset row for the picked surface type (scattering/transmission placeholders + trans seeds).
+  const acousticPreset = (type) => {
+    const AC = (typeof ALand !== "undefined") && ALand.core && ALand.core.acoustics;
+    return (AC && AC.TABLE && (AC.TABLE[type] || AC.TABLE["default"])) ||
+           { scattering: 0.4, transmission: { low: 0.1, mid: 0.05, high: 0.02 } };
+  };
   const [preview, setPreview] = useState(null);
   const [busy, setBusy] = useState(false);
   const [attempted, setAttempted] = useState(false);       // show validation marks after a submit try
@@ -125,6 +145,8 @@ function ImportModal({ onClose, layerId }) {
     revokeAll();
     setSlots({}); setMatName(""); setMatTilingStr("4"); setMatDispStr("0.15"); setNormalFlipY(false);
     setOrmRouting({ ao: "r", rough: "g", metal: "b" }); setMatFolder(null);
+    setMatSurface(""); setMatAcousticOn(false); setMatAbs({ low: 30, mid: 30, high: 30 });
+    setMatScatterAuto(true); setMatScatter(null); setMatTransOn(false); setMatTrans({ low: 10, mid: 5, high: 2 });
     setEditingIndex(null); setAttempted(false); setPreview(null);
   };
 
@@ -148,6 +170,21 @@ function ImportModal({ onClose, layerId }) {
     setNormalFlipY(!!m.normalFlipY);
     setOrmRouting(m.ormRouting || { ao: "r", rough: "g", metal: "b" });
     setMatFolder(m.folder || null);
+    setMatSurface(m.surfaceType || "");
+    //Seed from either acoustic shape: v2 nested { absorption, scattering, transmission,
+    //scatterAuto } or the original flat { low, mid, high } (absorption-only override).
+    const ac = m.acoustic || {};
+    const abs = ac.absorption || ((ac.low != null || ac.mid != null || ac.high != null) ? ac : null);
+    setMatAcousticOn(!!abs);
+    setMatAbs(abs
+      ? { low: Math.round((abs.low || 0) * 100), mid: Math.round((abs.mid || 0) * 100), high: Math.round((abs.high || 0) * 100) }
+      : { low: 30, mid: 30, high: 30 });
+    setMatScatterAuto(ac.scattering == null || ac.scatterAuto !== false);
+    setMatScatter(ac.scattering != null ? Math.round(ac.scattering * 100) : null);
+    setMatTransOn(!!ac.transmission);
+    setMatTrans(ac.transmission
+      ? { low: Math.round((ac.transmission.low || 0) * 100), mid: Math.round((ac.transmission.mid || 0) * 100), high: Math.round((ac.transmission.high || 0) * 100) }
+      : { low: 10, mid: 5, high: 2 });
     setEditingIndex(m.index);
     setAttempted(false); setPreview(null);
     setStep("configure");
@@ -175,11 +212,37 @@ function ImportModal({ onClose, layerId }) {
       setStep("browse"); resetForm();   // back to the library; assign from there if you want
     };
     const fail = (err) => { console.error("[a-land editor] material save failed:", err); done(null); };
-    if (isEdit && B && B.updateMaterial) {
-      B.updateMaterial({ index: editingIndex, tiling, displacementScale, folder: matFolder, normalFlipY, ormRouting, files }).then(done).catch(fail);
-    } else if (B && B.importMaterial) {
-      B.importMaterial({ name: matName.trim() || "Imported Material", tiling, displacementScale, folder: matFolder, normalFlipY, ormRouting, files }).then(done).catch(fail);
-    } else done(null);
+    // Acoustics: per-property overrides win; else the surface-type preset row; null clears
+    // everything back to the preset (update path). Auto scattering derives from the
+    // displacement map at save time (the table can't know THIS material's roughness).
+    const surfaceType = matSurface || null;
+    const buildAcoustic = (derivedS) => {
+      const a = {};
+      if (matAcousticOn) a.absorption = { low: matAbs.low / 100, mid: matAbs.mid / 100, high: matAbs.high / 100 };
+      if (matScatterAuto) {
+        if (derivedS != null) { a.scattering = derivedS; a.scatterAuto = true; }
+      } else if (matScatter != null) {
+        a.scattering = matScatter / 100;
+      }
+      if (matTransOn) a.transmission = { low: matTrans.low / 100, mid: matTrans.mid / 100, high: matTrans.high / 100 };
+      return Object.keys(a).length ? a : null;
+    };
+    const hasHeightSource = !!(files.displacement || (isEdit && slots.displacement));
+    const deriveP = (matScatterAuto && hasHeightSource && B && B.deriveMaterialScattering)
+      ? B.deriveMaterialScattering({
+          file: files.displacement || null,
+          index: (!files.displacement && isEdit) ? editingIndex : null,
+          displacementScale, tiling
+        })
+      : Promise.resolve(null);
+    deriveP.then((derivedS) => {
+      const acoustic = buildAcoustic(derivedS);
+      if (isEdit && B && B.updateMaterial) {
+        B.updateMaterial({ index: editingIndex, tiling, displacementScale, folder: matFolder, normalFlipY, ormRouting, surfaceType, acoustic, files }).then(done).catch(fail);
+      } else if (B && B.importMaterial) {
+        B.importMaterial({ name: matName.trim() || "Imported Material", tiling, displacementScale, folder: matFolder, normalFlipY, ormRouting, surfaceType, acoustic, files }).then(done).catch(fail);
+      } else done(null);
+    }).catch(fail);
   };
 
   const assign = () => {
@@ -460,6 +523,101 @@ function ImportModal({ onClose, layerId }) {
             inverted. Missing maps use neutral defaults. Configure once — the material then
             lives in the library to reuse.
           </div>
+
+          {/* Sound — the surface's acoustic response (ABRDF-lite). On the MATERIAL so the
+              painted splat spatializes it: wherever this material is painted, the world
+              sounds like it. Feeds the acoustic probe bake + the soundscape export. */}
+          <div style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".08em", marginTop: 10 }}>
+            Sound — surface acoustics
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: 10, border: "1px solid var(--border)", borderRadius: 6 }}>
+            <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11, color: "var(--text-dim)" }}>
+              <span>Surface type</span>
+              <select value={matSurface} onChange={(e) => setMatSurface(e.target.value)}
+                      style={{ background: "var(--bg2)", color: "var(--text)", border: "1px solid var(--border)",
+                               borderRadius: 4, padding: "6px 9px", fontSize: 12 }}>
+                <option value="">Default (neutral)</option>
+                {(((typeof ALand !== "undefined") && ALand.core && ALand.core.acoustics && ALand.core.acoustics.SURFACE_TYPES) ||
+                  ["rock", "stone", "sand", "soil", "grass", "moss", "snow", "wood", "foliage", "water"])
+                  .filter(t => t !== "default")
+                  .map(t => <option key={t} value={t}>{t[0].toUpperCase() + t.slice(1)}</option>)}
+              </select>
+            </label>
+
+            {/* Absorption — energy the surface eats per reflection. */}
+            <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: "var(--text-dim)", cursor: "pointer" }}>
+              <input type="checkbox" checked={matAcousticOn} onChange={(e) => setMatAcousticOn(e.target.checked)} />
+              <span>Custom absorption (overrides the type)</span>
+            </label>
+            {matAcousticOn && ["low", "mid", "high"].map(band => (
+              <label key={band} style={{ fontSize: 10, color: "var(--text-dim)", display: "flex", flexDirection: "column", gap: 3 }}>
+                <span>{band === "low" ? "Low (rumble)" : band === "mid" ? "Mid (voices)" : "High (hiss)"} · {matAbs[band]}% absorbed</span>
+                <input type="range" min={0} max={100} step={1} value={matAbs[band]}
+                       onChange={(e) => setMatAbs(p => ({ ...p, [band]: +e.target.value }))} />
+              </label>
+            ))}
+
+            {/* Scattering — specular slapback ↔ diffuse wash. Auto derives from the
+                displacement map's macro roughness (the relief the probe grid can't see). */}
+            <div style={{ borderTop: "1px solid var(--border)", paddingTop: 8, display: "flex", flexDirection: "column", gap: 6 }}>
+              <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: "var(--text-dim)", cursor: "pointer" }}>
+                <input type="checkbox" checked={matScatterAuto} onChange={(e) => setMatScatterAuto(e.target.checked)} />
+                <span>Scattering: auto from displacement map{matScatterAuto && matScatter != null ? ` (≈${matScatter}%)` : ""}</span>
+              </label>
+              {matScatterAuto ? (
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <button type="button" className="btn sm" disabled={deriving || !(slots.displacement)}
+                          title={slots.displacement ? "Analyse the displacement map's roughness now (also runs at save)" : "Needs a displacement map"}
+                          onClick={() => {
+                            setDeriving(true);
+                            const f = slots.displacement && slots.displacement.file;
+                            const tn = parseFloat(matTilingStr), dn = parseFloat(matDispStr);
+                            B.deriveMaterialScattering({
+                              file: f || null, index: (!f && isEdit) ? editingIndex : null,
+                              displacementScale: (isFinite(dn) && dn >= 0) ? dn : 0.15,
+                              tiling: (isFinite(tn) && tn > 0) ? tn : 4
+                            }).then(s => { setDeriving(false); if (s != null) setMatScatter(Math.round(s * 100)); })
+                              .catch(() => setDeriving(false));
+                          }}>
+                    {deriving ? "Analysing…" : "Derive now"}
+                  </button>
+                  <span style={{ fontSize: 10, color: "var(--text-faint)" }}>
+                    {slots.displacement ? "runs on Save too" : "no displacement map — preset used"}
+                  </span>
+                </div>
+              ) : (
+                <label style={{ fontSize: 10, color: "var(--text-dim)", display: "flex", flexDirection: "column", gap: 3 }}>
+                  <span>Scattering · {matScatter != null ? matScatter : Math.round(acousticPreset(matSurface || "default").scattering * 100)}% diffuse
+                    <span style={{ color: "var(--text-faint)" }}> (0 = mirror slapback, 100 = smeared wash)</span></span>
+                  <input type="range" min={0} max={100} step={1}
+                         value={matScatter != null ? matScatter : Math.round(acousticPreset(matSurface || "default").scattering * 100)}
+                         onChange={(e) => setMatScatter(+e.target.value)} />
+                </label>
+              )}
+            </div>
+
+            {/* Transmission — what passes THROUGH ~1 m of the surface (bass leaks first). */}
+            <div style={{ borderTop: "1px solid var(--border)", paddingTop: 8, display: "flex", flexDirection: "column", gap: 6 }}>
+              <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: "var(--text-dim)", cursor: "pointer" }}>
+                <input type="checkbox" checked={matTransOn} onChange={(e) => setMatTransOn(e.target.checked)} />
+                <span>Custom transmission (through the surface)</span>
+              </label>
+              {matTransOn && ["low", "mid", "high"].map(band => (
+                <label key={band} style={{ fontSize: 10, color: "var(--text-dim)", display: "flex", flexDirection: "column", gap: 3 }}>
+                  <span>{band === "low" ? "Low (rumble)" : band === "mid" ? "Mid (voices)" : "High (hiss)"} · {matTrans[band]}% passes / m</span>
+                  <input type="range" min={0} max={100} step={1} value={matTrans[band]}
+                         onChange={(e) => setMatTrans(p => ({ ...p, [band]: +e.target.value }))} />
+                </label>
+              ))}
+            </div>
+
+            <div style={{ fontSize: 10.5, color: "var(--text-faint)", lineHeight: 1.45 }}>
+              Soft surfaces (snow, moss, foliage) swallow echoes; hard ones throw them back —
+              flat stone as a distinct slap, broken rock as a diffuse wash. Transmission lets
+              muffled sound leak through thin walls (a wooden hut passes bass). Where you paint
+              this material, the acoustic bake hears it — no separate painting pass.
+            </div>
+          </div>
         </div>
       </div>
       <input ref={fileRef} type="file" accept="image/*" style={{ display: "none" }}
@@ -660,7 +818,9 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
   // Apply the inspector's edits and return to the library (no "use" — assignment lives in
   // the leftrail object picker, not this manager modal).
   const saveInspect = () => {
-    if (sel && lib.setConfig) lib.setConfig(sel.id, { ...draftCfg, lodMode, useLOD: lodMode !== "none" });
+    if (sel && lib.setConfig) lib.setConfig(sel.id, kind === "object"
+      ? { ...draftCfg, lodMode, useLOD: lodMode !== "none" }   // LOD policy is object-only
+      : { ...draftCfg });
     if (sel && lib.setFolder) lib.setFolder(sel.id, draftFolder);
     setView("browse");
   };
@@ -759,6 +919,17 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
     if (playing) { prev.pause(); setPlaying(false); }
     else { prev.playClip(clipIdx); setPlaying(true); }
   };
+
+  // Sound audition (browse + configure panes) — one preview at a time via the library.
+  const [auditioning, setAuditioning] = useState(false);
+  const toggleAudition = () => {
+    if (kind !== "sound" || !sel || !lib.preview) return;
+    if (auditioning) { lib.stopPreview(); return; }          // stop fires onEnd → resets state
+    setAuditioning(true);
+    if (!lib.preview(sel.id, () => setAuditioning(false))) setAuditioning(false);
+  };
+  useEffect(() => { if (auditioning && lib.stopPreview) lib.stopPreview(); }, [activeId, view]); // eslint-disable-line
+  useEffect(() => () => { if (kind === "sound" && lib && lib.stopPreview) lib.stopPreview(); }, []);
 
   // LOD rows: the embedded mesh (LOD0), plus either auto-decimated placeholders or the
   // hand-authored meshes the user uploaded, depending on the LOD policy.
@@ -864,7 +1035,7 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                 </div>
                 {picked && <div style={{ position: "absolute", top: 4, left: 4, zIndex: 2, width: 18, height: 18, borderRadius: 9,
                         background: "var(--accent,#6b8aff)", color: "#fff", fontSize: 12, lineHeight: "18px", textAlign: "center" }}>✓</div>}
-                <div className="badge">{kind === "object" ? (a.format || "glTF").split(" ")[0] : "HM"}</div>
+                <div className="badge">{kind === "object" ? (a.format || "glTF").split(" ")[0] : kind === "sound" ? (a.format || "aud").toUpperCase() : "HM"}</div>
                 {!selectMode && lib.remove && <button className="x" title="Delete from library"
                         style={{ position: "absolute", top: 4, right: 4, zIndex: 2 }}
                         onClick={(e) => { e.stopPropagation(); removeAsset(a); }}><I.Close /></button>}
@@ -899,7 +1070,7 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                     pointerEvents: "none", letterSpacing: ".04em" }}>drag · scroll</span>}
         </div>
         <div className="pv-info">
-          <div className="pk">{kind === "object" ? `Object · ${sel ? (sel.format || "glTF") : "glTF"}` : "Terrain · Heightmap"}</div>
+          <div className="pk">{kind === "object" ? `Object · ${sel ? (sel.format || "glTF") : "glTF"}` : kind === "sound" ? `Sound · ${sel ? (sel.format || "clip") : "clip"}` : "Terrain · Heightmap"}</div>
           <div className="pn">{sel ? sel.name : "—"}</div>
         </div>
         {sel && clips.length > 0 && (
@@ -924,8 +1095,13 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
               {sel.skinned ? `Rigged · ${sel.bones || 0} bones` : ""}{sel.skinned && sel.animations.length ? " · " : ""}
               {sel.animations.length ? `${sel.animations.length} clip${sel.animations.length === 1 ? "" : "s"}` : ""}</div>}
         </div>
-        {canInspect && sel &&
-          <button className="btn sm" style={{ margin: "8px 12px" }} onClick={() => openInspect()}><I.Cog /> Configure import…</button>}
+        {kind === "sound" && sel && (
+          <button className="btn sm" style={{ margin: "8px 12px 0" }} onClick={toggleAudition}>
+            {auditioning ? "■ Stop" : "▶ Play clip"}
+          </button>
+        )}
+        {(canInspect || kind === "sound") && sel &&
+          <button className="btn sm" style={{ margin: "8px 12px" }} onClick={() => openInspect()}><I.Cog /> {kind === "sound" ? "Configure clip…" : "Configure import…"}</button>}
       </div>
     </div>
   );
@@ -1158,7 +1334,88 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
     );
   };
 
-  const inspecting = view === "inspect" && canInspect && sel;
+  // Sound clip Configure — the audio analogue of the object import pane. Loudness/range are
+  // the clip's DEFAULTS (echo-engine derives distance gain from them; every emitter that
+  // references the clip inherits them, with a per-emitter Volume trim on top). The audible-
+  // range readout mirrors the viewport ring: SoundLibrary.audibleRadius on the draft values.
+  const inspectSound = () => {
+    const a = sel || {};
+    const SL = (typeof ALand !== "undefined") && ALand.runtime && ALand.runtime.SoundLibrary;
+    const gain = draftCfg.gain != null ? +draftCfg.gain : 1;
+    const ref = draftCfg.refDistance != null ? +draftCfg.refDistance : 1;
+    const max = draftCfg.maxDistance != null ? +draftCfg.maxDistance : 60;
+    const model = draftCfg.distanceModel || "inverse";
+    const radius = SL ? SL.audibleRadius({ gain, refDistance: ref, maxDistance: max, distanceModel: model }) : 0;
+    const num = (label, val, min, max_, step, key, unit) => aField(`${label}${unit ? ` — ${unit}` : ""}`, (
+      <input type="number" min={min} max={max_} step={step} value={val} style={selStyle}
+             onChange={(e) => { const n = parseFloat(e.target.value); if (isFinite(n)) setCfg(key, n); }} />
+    ));
+    return (
+      <div className="mbody" style={{ gridTemplateColumns: "1fr" }}>
+        <div style={{ padding: 16, display: "grid", gridTemplateColumns: "240px 1fr", gap: 16, overflowY: "auto" }}>
+          {/* Waveform + audition + stats */}
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <div style={{ aspectRatio: "2 / 1", borderRadius: 6, border: "1px solid var(--border)", background: "#0e1014",
+                          position: "relative", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
+              {a.thumbnail
+                ? <img src={a.thumbnail} alt={a.name} style={{ width: "100%", height: "100%", objectFit: "fill", opacity: .9 }} />
+                : <span style={{ color: "var(--text-faint)", fontSize: 11 }}>{a._failed ? "decode failed" : "decoding…"}</span>}
+            </div>
+            <button className="btn sm" onClick={toggleAudition}>{auditioning ? "■ Stop" : "▶ Play clip"}</button>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+              {aStat("Duration", a.duration != null ? `${a.duration.toFixed(2)} s` : "—")}
+              {aStat("Format", (a.format || "audio").toUpperCase())}
+              {aStat("Audible range", radius > 0 ? `~${Math.round(radius)} m` : "—")}
+              {aStat("Loops", draftCfg.loop === false ? "one-shot" : "loops")}
+            </div>
+          </div>
+
+          {/* Loudness / range defaults */}
+          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <div style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".08em" }}>
+              Loudness &amp; range — defaults for every emitter using this clip
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+              {aField(`Loudness · ${(gain * 100).toFixed(0)}%`, (
+                <input type="range" min={0} max={200} step={1} value={Math.min(200, Math.max(0, gain * 100))}
+                       onChange={(e) => setCfg("gain", +e.target.value / 100)} />
+              ))}
+              {aField("Distance model", (
+                <select style={selStyle} value={model} onChange={(e) => setCfg("distanceModel", e.target.value)}>
+                  <option value="inverse">Inverse (natural)</option>
+                  <option value="linear">Linear (fades to silent)</option>
+                  <option value="exponential">Exponential (steep)</option>
+                </select>
+              ))}
+              {num("Ref distance", ref, 0.1, 100, 0.1, "refDistance", "m at full volume")}
+              {num("Max distance", max, 1, 2000, 1, "maxDistance", "m falloff cap")}
+              {aField("Playback", (
+                <button onClick={() => setCfg("loop", draftCfg.loop === false)}
+                        style={{ ...selStyle, cursor: "pointer", textAlign: "left",
+                                 background: draftCfg.loop === false ? "var(--bg2)" : "var(--accent,#6f8aa6)" }}>
+                  {draftCfg.loop === false ? "One-shot" : "Looping"}
+                </button>
+              ))}
+              {aField("Folder", (
+                <select style={selStyle} value={draftFolder || ""} onChange={(e) => setDraftFolder(e.target.value || null)}>
+                  <option value="">Unfiled</option>
+                  {folders.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
+                </select>
+              ))}
+            </div>
+            <div style={{ fontSize: 11, color: "var(--text-faint)", lineHeight: 1.5 }}>
+              Ref distance is where the clip plays at full loudness; beyond it the distance model
+              rolls it off, capped at Max distance. The viewport's ground ring around each emitter
+              shows the resulting audible range (≈ where it drops below a quiet room). Placed
+              emitters using this clip update on Save.
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const inspecting = view === "inspect" && (canInspect || kind === "sound") && sel;
 
   return (
     <div className="scrim" onClick={onClose}>
@@ -1170,7 +1427,7 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
           <button className="x" onClick={onClose}><I.Close /></button>
         </div>
 
-        {inspecting ? inspect() : browseBody()}
+        {inspecting ? (kind === "sound" ? inspectSound() : inspect()) : browseBody()}
 
         <div className="mfoot">
           {inspecting ? (

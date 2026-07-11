@@ -86,12 +86,59 @@ eq(byId['e-line'].maxDistance, 90, 'line emitter maxDistance from clip');
 eq(manifest.assets.length, 3, 'manifest has 3 assets');
 eq(manifest.assets[0], { id: 'bird', url: 'bird', gain: 0.8 }, 'asset entry {id,url,gain}');
 
-//materialAbsorption: matches echo's OWN table for the surface types (byte-identical mirror),
-//partial override respected, unset → default.
-eq(manifest.materialAbsorption['meadow-grass'], echoMaterials.MATERIALS.grass, 'grass absorption == echo table');
+//materialAbsorption: matches echo's OWN table for the surface types (byte-identical mirror
+//— compared band-by-band since echo entries also carry scattering/transmission), partial
+//override respected, unset → default.
+const absOnly = (e) => ({ low: e.low, mid: e.mid, high: e.high });
+eq(manifest.materialAbsorption['meadow-grass'], absOnly(echoMaterials.MATERIALS.grass), 'grass absorption == echo table');
 eq(manifest.materialAbsorption['granite'].mid, 0.02, 'rock override mid respected');
 eq(manifest.materialAbsorption['granite'].low, echoMaterials.MATERIALS.rock.low, 'rock override keeps table low');
-eq(manifest.materialAbsorption['plain-dirt'], echoMaterials.MATERIALS.default, 'unset material → default absorption');
+eq(manifest.materialAbsorption['plain-dirt'], absOnly(echoMaterials.MATERIALS.default), 'unset material → default absorption');
+
+//FULL-TABLE lockstep: every a-land surface type mirrors echo's entry byte-for-byte —
+//absorption bands, scattering AND transmission (the maintenance obligation both headers
+//declare, now enforced across all v2 fields).
+{
+  const alTable = ALand.core.acoustics.TABLE;
+  let locked = true, missing = false;
+  ALand.core.acoustics.SURFACE_TYPES.forEach(t => {
+    const a = alTable[t], e = echoMaterials.MATERIALS[t];
+    if(!e){ missing = true; return; }
+    if(a.low !== e.low || a.mid !== e.mid || a.high !== e.high) locked = false;
+    if(a.scattering !== e.scattering) locked = false;
+    if(JSON.stringify(a.transmission) !== JSON.stringify(e.transmission)) locked = false;
+  });
+  ok(!missing && locked, 'acoustics TABLE mirrors echo MATERIALS across absorption+scattering+transmission');
+}
+
+//materialAcoustics (additive v2 block): the FULL ABRDF struct per material — absorption
+//matches the frozen block, scattering/transmission resolve override → type → default.
+{
+  const mac = manifest.materialAcoustics;
+  ok(!!mac, 'manifest carries materialAcoustics');
+  eq(mac['meadow-grass'].absorption, manifest.materialAbsorption['meadow-grass'], 'materialAcoustics absorption == materialAbsorption');
+  eq(mac['meadow-grass'].scattering, echoMaterials.MATERIALS.grass.scattering, 'grass scattering from the table');
+  eq(mac['granite'].transmission, echoMaterials.MATERIALS.rock.transmission, 'rock transmission from the table');
+  eq(mac['plain-dirt'].scattering, echoMaterials.MATERIALS.default.scattering, 'unset material → default scattering');
+  //v2 nested override: explicit scattering + transmission survive resolveAcoustics.
+  const custom = ALand.core.acoustics.resolveAcoustics({
+    surfaceType: 'rock',
+    acoustic: { absorption: { mid: 0.5 }, scattering: 0.9, transmission: { low: 0.4 } }
+  });
+  ok(custom.absorption.mid === 0.5 && custom.absorption.low === echoMaterials.MATERIALS.rock.low,
+     'nested absorption override is partial (missing bands fall back to the type)');
+  ok(custom.scattering === 0.9, 'scattering override wins');
+  ok(custom.transmission.low === 0.4 && custom.transmission.mid === echoMaterials.MATERIALS.rock.transmission.mid,
+     'transmission override is partial too');
+  //deriveScattering: flat map → near-floor; strong relief → clearly rougher.
+  const n = 16, flat = new Float32Array(n * n).fill(0.5);
+  const bumpy = new Float32Array(n * n);
+  for(let i = 0; i < n * n; i++) bumpy[i] = (i % 2) ? 1 : 0;   //checkerboard = max slope
+  const sFlat = ALand.core.acoustics.deriveScattering(flat, n, 0.15, 0.25);
+  const sBumpy = ALand.core.acoustics.deriveScattering(bumpy, n, 0.15, 0.25);
+  ok(sFlat === 0.05, 'flat displacement → scattering floor (got ' + sFlat + ')');
+  ok(sBumpy > sFlat + 0.3, 'strong relief → high scattering (got ' + sBumpy + ')');
+}
 
 //No biome tags → biomeMap omitted (ecotope seam stays clean).
 ok(manifest.biomeMap === undefined, 'biomeMap omitted when no material tags a biome');
@@ -102,13 +149,65 @@ const withProbes = ALand.runtime.SoundscapeExport.build({
   bounds: { size: [512, 512], verticalRange: [0, 200] },
   emitters, soundAssets, materials,
   heightAt: (x, z) => 10,
-  probeField: { url: 'soundscape-probes.bin', version: 1,
+  probeField: { url: 'soundscape-probes.bin', version: 2,
                 bounds: { min: { x: 0, y: 0, z: 0 }, max: { x: 512, y: 200, z: 512 } },
-                dims: { nx: 33, ny: 8, nz: 33 }, stride: 8,
-                fields: ['rt60', 'preDelay', 'reverbGain', 'lpfCutoff', 'occlusion', 'arrivalX', 'arrivalY', 'arrivalZ'] }
+                dims: { nx: 33, ny: 8, nz: 33 }, stride: 12,
+                fields: ['rt60Low', 'rt60Mid', 'rt60High', 'preDelay', 'reverbGain', 'echoDensity',
+                         'occLow', 'occMid', 'occHigh', 'arrivalX', 'arrivalY', 'arrivalZ'] }
 });
 ok(echoStreaming.validateManifest(withProbes).ok, 'echo validateManifest accepts manifest + probeField');
 eq(withProbes.probeField.url, 'soundscape-probes.bin', 'probeField header carried verbatim');
+
+//--- 2b: xform ops transform line-emitter POINTS (move/rotate fold + stack) --
+//A line emitter IS its polyline: applyXform must carry the points through the same pivot
+//math as the anchor, re-track the anchor to their midpoint, and keep vertical lift on
+//yOffset (point y = terrain height at the node, untouched by planar transforms).
+const lineLayer = { kind: 'sound', opLog: { ops: [
+  { kind: 'place', payload: { instances: [
+    { id: 'e-rot', assetId: 'river', emitterKind: 'line', x: 20, z: 0, yOffset: 1,
+      points: [[10, 1, 0], [20, 2, 0], [30, 3, 0]] }
+  ] } },
+  { kind: 'xform', payload: { ids: ['e-rot'], dAngle: Math.PI / 2, pivotX: 0, pivotZ: 0, dy: 2 } },
+  { kind: 'xform', payload: { ids: ['e-rot'], dx: 5, dz: -5 } }
+] } };
+const rot = ALand.runtime.layers.ObjectCompositor.fold(lineLayer)[0];
+const near = (a, b) => Math.abs(a - b) < 1e-9;
+ok(near(rot.points[0][0], 5) && near(rot.points[0][2], 5),  '90° orbit + move: [10,·,0] → [5,·,5]');
+ok(near(rot.points[2][0], 5) && near(rot.points[2][2], 25), '90° orbit + move: [30,·,0] → [5,·,25]');
+ok(near(rot.points[1][1], 2), 'point y (terrain height) unchanged by planar transforms');
+ok(near(rot.x, 5) && near(rot.z, 15), 'anchor re-tracks the points midpoint');
+ok(near(rot.yOffset, 3), 'dy lands on yOffset (the single vertical channel)');
+
+//--- 2c: curve line emitters — Catmull-Rom densified at export ----------------
+//curve:'curve' emitters store CONTROL points; export densifies them through core/curve so
+//echo's LineEmitter (nearest-point playback) just receives more points — contract untouched.
+new Function('ALand', fs.readFileSync(path.resolve(ROOT, 'src/js/core/curve.js'), 'utf8'))(ALand);
+const curveLayer = { kind: 'sound', opLog: { ops: [
+  { kind: 'place', payload: { instances: [
+    { id: 'e-curve', assetId: 'river', emitterKind: 'line', x: 75, z: 25, yOffset: 2, curve: 'curve',
+      points: [[0, 1, 0], [50, 2, 50], [100, 3, 0], [150, 4, 50]] }
+  ] } }
+] } };
+const curveManifest = ALand.runtime.SoundscapeExport.build({
+  bounds: { size: [512, 512], verticalRange: [0, 200] },
+  emitters: ALand.runtime.layers.ObjectCompositor.fold(curveLayer),
+  soundAssets, materials, heightAt: (x, z) => 10
+});
+ok(echoStreaming.validateManifest(curveManifest).ok, 'echo validateManifest accepts a curve-line manifest');
+const ce = curveManifest.emitters.find(e => e.id === 'e-curve');
+ok(ce && ce.points.length > 4, 'curve export densifies beyond the 4 control points (got ' + (ce && ce.points.length) + ')');
+eq(ce.points[0], [0, 3, 0], 'curve start = first control point + yOffset');
+eq(ce.points[ce.points.length - 1], [150, 6, 50], 'curve end = last control point + yOffset');
+ok(ce.points.some(p => Math.abs(p[0] - 50) < 1e-6 && Math.abs(p[2] - 50) < 1e-6),
+   'curve passes through the interior control points');
+//echo's real factory builds a LineEmitter from the densified entry.
+const echoEmitters = require(path.join(ECHO, 'src/js/core/emitters/Emitter.js'));
+require(path.join(ECHO, 'src/js/core/emitters/LineEmitter.js'));
+const le = echoEmitters.fromEntry(ce);
+ok(le && le.kind === 'line' && le.points && le.points.length === ce.points.length,
+   'echo fromEntry builds a LineEmitter carrying every densified point');
+//Straight lines (no curve flag) still export their raw control points untouched.
+ok(byId['e-line'].points.length === 2, 'straight line export keeps raw control points');
 
 //--- 3: getMaterialMaskAt normalisation over a synthetic splat tile ----------
 const tm = ALand.core.tileMath;
@@ -129,6 +228,26 @@ eq(proto.getMaterialMaskAt.call(dir, b.minX + 0.05, b.minZ + 0.05), { 'meadow-gr
 const mid = proto.getMaterialMaskAt.call(dir, (b.minX + b.maxX) / 2, b.minZ + 0.05);
 ok(Math.abs(mid['meadow-grass'] - 0.5) < 0.02 && Math.abs(mid['granite'] - 0.5) < 0.02, 'mask: boundary → 50/50 blend');
 ok(proto.getMaterialMaskAt.call({ _ready: true, splatSource: null }, 0, 0) === null, 'mask: null when no splat');
+
+//--- 4: audibleRadius — the editor's range-ring calibration ------------------
+//Inverts echo's distanceGain (audio-math.js): the ring sits where gain falls to AUDIBLE_EPS.
+new Function('ALand', fs.readFileSync(path.resolve(ROOT, 'src/js/runtime/objects/SoundLibrary.js'), 'utf8'))(ALand);
+const AR = ALand.runtime.SoundLibrary.audibleRadius;
+const EPS = ALand.runtime.SoundLibrary.AUDIBLE_EPS;
+ok(Math.abs(AR({ gain: 1, refDistance: 1, maxDistance: 10000, distanceModel: 'inverse' }) - (1 / EPS)) < 1e-9,
+   'inverse: unit clip audible to ref/eps metres');
+eq(AR({ gain: 1, refDistance: 1, maxDistance: 30, distanceModel: 'inverse' }), 30, 'inverse: capped at maxDistance');
+eq(AR({ gain: 1, refDistance: 1, maxDistance: 80, distanceModel: 'linear' }), 80, 'linear: silent exactly at maxDistance');
+ok(AR({ gain: 0.01 }) === 0, 'sub-threshold clip → no ring');
+ok(AR({ gain: 2, refDistance: 2, maxDistance: 10000, distanceModel: 'inverse' }, 0.5)
+   === AR({ gain: 1, refDistance: 2, maxDistance: 10000, distanceModel: 'inverse' }),
+   'volume trim folds into effective gain');
+//Cross-check against echo's REAL distanceGain: at the ring the gain ≈ AUDIBLE_EPS.
+const echoMath = require(path.join(ECHO, 'src/js/core/spatializer/audio-math.js'));
+const cfg = { gain: 1, refDistance: 2, maxDistance: 10000, distanceModel: 'inverse' };
+const ring = AR(cfg);
+ok(Math.abs(cfg.gain * echoMath.distanceGain('inverse', ring, 2, 10000, 1) - EPS) < 1e-9,
+   'ring radius lands where echo\'s distanceGain hits the audibility threshold');
 
 console.log((fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

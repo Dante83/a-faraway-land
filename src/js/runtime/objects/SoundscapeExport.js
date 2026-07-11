@@ -65,12 +65,16 @@ ALand.runtime.SoundscapeExport = {
 
     //materialAbsorption: resolve EVERY painted material by name (echo blends by the names
     //getMaterialMaskAt returns; our names rarely match echo's built-in table, so emit them all).
-    var materialAbsorption = {}, hasAbs = false, biomeMap = {}, hasBiome = false;
+    //materialAcoustics (additive, v2): the full ABRDF-lite struct per material —
+    //{ absorption, scattering, transmission } — for consumers that speak it; absorption-only
+    //readers keep using materialAbsorption unchanged.
+    var materialAbsorption = {}, materialAcoustics = {}, hasAbs = false, biomeMap = {}, hasBiome = false;
     var AC = ALand.core && ALand.core.acoustics;
     for(var m = 0; m < materials.length; m++){
       var mat = materials[m];
       if(!mat || typeof mat.name !== 'string') continue;
       materialAbsorption[mat.name] = AC ? AC.resolve(mat) : { low: 0.1, mid: 0.2, high: 0.3 };
+      if(AC && AC.resolveAcoustics) materialAcoustics[mat.name] = AC.resolveAcoustics(mat);
       hasAbs = true;
       if(typeof mat.biome === 'string' && mat.biome){ biomeMap[mat.name] = mat.biome; hasBiome = true; }
     }
@@ -83,6 +87,7 @@ ALand.runtime.SoundscapeExport = {
     };
     if(opts.baseUrl) out.baseUrl = opts.baseUrl;
     if(hasAbs) out.materialAbsorption = materialAbsorption;
+    if(hasAbs && AC && AC.resolveAcoustics) out.materialAcoustics = materialAcoustics;
     if(hasBiome) out.biomeMap = biomeMap;   //ecotope seam: only when materials tag a biome
     if(opts.probeField) out.probeField = opts.probeField;   //baked acoustics (additive)
     return out;
@@ -100,7 +105,18 @@ function _alEmitterEntry(inst, byId, heightAt){
   if(inst.volume != null) e.volume = inst.volume;   //optional per-emitter trim (clip gain rides assets[])
 
   if(kind === 'line'){
-    e.points = (inst.points && inst.points.length) ? inst.points : [[inst.x, 0, inst.z]];
+    //curve:'curve' densifies the stored CONTROL points through the shared Catmull-Rom
+    //(core/curve) — echo's LineEmitter contract is untouched, it just receives more points.
+    //yOffset lifts every point (matching the gizmo render); node y stays the terrain height.
+    var pts;
+    if(inst.curve === 'curve' && ALand.core && ALand.core.curve){
+      pts = ALand.core.curve.emitterShape(inst);
+    } else {
+      pts = []; var srcPts = (inst.points && inst.points.length) ? inst.points : [[inst.x, 0, inst.z]];
+      for(var pi = 0; pi < srcPts.length; pi++) pts.push(srcPts[pi].slice());
+    }
+    if(inst.yOffset){ for(var yi = 0; yi < pts.length; yi++) pts[yi][1] += inst.yOffset; }
+    e.points = pts;
   } else if(kind === 'listener'){
     //Head-locked ambience: echo ignores world position (it follows the listener).
   } else {

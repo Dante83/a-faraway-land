@@ -30,6 +30,26 @@ ALand.runtime.SoundLibrary.defaultConfig = function(){
   return {gain: 1, refDistance: 1, maxDistance: 60, distanceModel: 'inverse', loop: true};
 };
 
+//How far away a clip is audible at "normal volume", in metres — the calibration behind the
+//editor's range rings. Inverts echo-engine's distanceGain (spatializer/audio-math.js): find
+//the distance where the clip's effective gain (config.gain × emitter volume trim) falls to
+//AUDIBLE_EPS (~-34 dB, quiet-room threshold). Echo clamps distance to maxDistance — beyond it
+//gain stops falling — so the radius also caps there. Pure + headless (unit-testable).
+ALand.runtime.SoundLibrary.AUDIBLE_EPS = 0.02;
+ALand.runtime.SoundLibrary.audibleRadius = function(config, volumeTrim){
+  var c = config || {};
+  var G = (c.gain != null ? c.gain : 1) * (volumeTrim != null ? volumeTrim : 1);
+  var eps = ALand.runtime.SoundLibrary.AUDIBLE_EPS;
+  var ref = c.refDistance != null ? c.refDistance : 1;
+  var max = c.maxDistance != null ? c.maxDistance : 10000;
+  if(!(G > eps)) return 0;                            //inaudible even at the source
+  var model = c.distanceModel || 'inverse', d;
+  if(model === 'linear') d = max;                     //linear hits 0 exactly at maxDistance
+  else if(model === 'exponential') d = ref * (G / eps);         //(d/ref)^-1 = eps/G
+  else d = ref + ref * (G / eps - 1);                 //inverse: ref/(ref+(d-ref)) = eps/G
+  return Math.min(d, max);
+};
+
 ALand.runtime.SoundLibrary.prototype._changed = function(){
   if(this.onAssetsChanged) this.onAssetsChanged();
 };
@@ -194,8 +214,32 @@ ALand.runtime.SoundLibrary.prototype.importBuffer = function(buffer, meta, cb){
   } else { self._changed(); if(cb) cb(!!asset.url); }
 };
 
+//Audition a clip through a plain <audio> element (streams the blob URL — no decode needed).
+//One preview at a time: starting a new one stops the last. onEnd fires when playback finishes
+//or is stopped, so UI play-buttons can reset. Returns true if playback started.
+ALand.runtime.SoundLibrary.prototype.preview = function(id, onEnd){
+  this.stopPreview();
+  var asset = this.getAsset(id);
+  if(!asset || !asset.url || typeof Audio === 'undefined') return false;
+  var el = new Audio(asset.url);
+  this._previewEl = el;
+  this._previewEnd = onEnd || null;
+  var self = this;
+  el.onended = function(){ if(self._previewEl === el) self.stopPreview(); };
+  try { el.play(); } catch(e){ this.stopPreview(); return false; }
+  return true;
+};
+
+ALand.runtime.SoundLibrary.prototype.stopPreview = function(){
+  var el = this._previewEl, end = this._previewEnd;
+  this._previewEl = null; this._previewEnd = null;
+  if(el){ try { el.pause(); } catch(e){} }
+  if(end){ try { end(); } catch(e){} }
+};
+
 //Free blob URLs (e.g. on project close). Safe to call once.
 ALand.runtime.SoundLibrary.prototype.dispose = function(){
+  this.stopPreview();
   for(var i = 0; i < this.assets.length; i++){
     if(this.assets[i].url) URL.revokeObjectURL(this.assets[i].url);
   }

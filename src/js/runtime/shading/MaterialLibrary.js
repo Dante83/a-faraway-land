@@ -325,6 +325,11 @@ ALand.runtime.MaterialLibrary.prototype.addMaterial = function(spec, images, opt
   //re-import. displacement is the authoring alias for the height map.
   if(images.emissive){ mat.emissive = true; mat._emissiveImage = images.emissive; }
   if(hasHeight) mat.displacement = true;
+  //Acoustic profile (optional; see core/acoustics.js): surfaceType names a preset absorption
+  //row, acoustic {low,mid,high} overrides it outright. Consumed by the sound probe bake +
+  //soundscape export (acoustics.resolve falls back to 'default' when both are unset).
+  if(spec.surfaceType) mat.surfaceType = spec.surfaceType;
+  if(spec.acoustic) mat.acoustic = spec.acoustic;
   //Folder is an editor-side organizational tag (null = unfiled). Retain the decoded source
   //images + the flip/routing opts so the New Material editor can Edit this material later
   //(re-rasterize a layer) and so ensureThumb() can render its preview ball on demand.
@@ -392,6 +397,9 @@ ALand.runtime.MaterialLibrary.prototype.updateMaterial = function(index, spec, i
   if(spec.heightBlend != null){ mat.heightBlend = spec.heightBlend; if(this.heightBlend) this.heightBlend[index] = spec.heightBlend; }
   if(spec.displacementScale != null){ mat.displacementScale = spec.displacementScale; if(this.dispScale) this.dispScale[index] = spec.displacementScale; }
   if(spec.folder !== undefined) mat.folder = spec.folder;
+  //Acoustic profile: undefined = leave alone; null = clear back to the type default.
+  if(spec.surfaceType !== undefined){ if(spec.surfaceType) mat.surfaceType = spec.surfaceType; else delete mat.surfaceType; }
+  if(spec.acoustic !== undefined){ if(spec.acoustic) mat.acoustic = spec.acoustic; else delete mat.acoustic; }
   mat.height = lay.hasHeight ? true : undefined;
   mat.displacement = lay.hasHeight ? true : undefined;
   if(merged.emissive){ mat.emissive = true; mat._emissiveImage = merged.emissive; }

@@ -58,11 +58,45 @@ function editorApiPlugin() {
   };
 }
 
+//Serve the sibling echo-engine repo's files at /echo-engine/* so the editor can load the
+//REAL runtime spatializer for listen-here audition (listener = editor camera). Source files,
+//not the dist concat — during co-development the editor should always hear current echo src.
+//Read-only GETs with the same traversal guard as the write API; dev-server-only (an Electron
+//build would vendor echo-engine properly).
+const echoRoot = path.resolve(projectRoot, '../echo-engine');
+const ECHO_MIME = { '.js': 'text/javascript', '.json': 'application/json', '.map': 'application/json' };
+function echoEnginePlugin() {
+  return {
+    name: 'a-land-echo-engine',
+    configureServer(server) {
+      server.middlewares.use('/echo-engine', async (req, res, next) => {
+        if (req.method !== 'GET') return next();
+        try {
+          const rel = decodeURIComponent((req.url || '').split('?')[0]);
+          const target = path.resolve(echoRoot, '.' + rel);
+          if (path.relative(echoRoot, target).startsWith('..')) {
+            res.statusCode = 403;
+            res.end('path traversal blocked');
+            return;
+          }
+          const data = await fs.readFile(target);
+          res.statusCode = 200;
+          res.setHeader('Content-Type', ECHO_MIME[path.extname(target)] || 'application/octet-stream');
+          res.end(data);
+        } catch (err) {
+          res.statusCode = (err && err.code === 'ENOENT') ? 404 : 500;
+          res.end(String(err && err.message || err));
+        }
+      });
+    }
+  };
+}
+
 export default defineConfig({
   root: projectRoot,
   publicDir: false,
   appType: 'mpa',
-  plugins: [editorApiPlugin()],
+  plugins: [editorApiPlugin(), echoEnginePlugin()],
   server: {
     port: 5173,
     open: '/editor/',

@@ -279,7 +279,7 @@ window.ALandEditor = window.ALandEditor || {};
   //Scale-marker reference gizmos persist across mode/layer changes (they're a global size
   //reference) — only the explicit "Clear markers" button removes them. The in-progress Path and
   //hover preview ARE mode-transient, so those still clear here.
-  B.setMode = function(mode){ B.ui.mode = mode; if(B._cancelObjectPath) B._cancelObjectPath(); if(B._clearObjectPreview) B._clearObjectPreview(); if(B._updateSelectionOverlay) B._updateSelectionOverlay(); if(B._updateObjSelOverlay) B._updateObjSelOverlay(); if(B._updateObjGizmo) B._updateObjGizmo(); _syncCameraControls(); };
+  B.setMode = function(mode){ B.ui.mode = mode; if(B._cancelObjectPath) B._cancelObjectPath(); if(B._cancelSoundLine) B._cancelSoundLine(); if(B._clearObjectPreview) B._clearObjectPreview(); if(B._updateSelectionOverlay) B._updateSelectionOverlay(); if(B._updateObjSelOverlay) B._updateObjSelOverlay(); if(B._updateObjGizmo) B._updateObjGizmo(); if(mode !== 'sound' && B._clearSoundSelection) B._clearSoundSelection(); if(mode !== 'sound' && B.audition && B.audition.active) B.audition.stop(); _syncCameraControls(); };
   B.setTool = function(toolId){
     B.ui.toolId = toolId;
     //Switching tools clears the clone source (the next Clone session starts fresh), any
@@ -287,6 +287,7 @@ window.ALandEditor = window.ALandEditor || {};
     //size reference while you switch to Place/Line and build next to them) — cleared on mode exit.
     B._cloneSource = null; B._cloneSnapshot = null;
     if(B._cancelObjectPath) B._cancelObjectPath();
+    if(B._cancelSoundLine) B._cancelSoundLine();
     if(B._clearObjectPreview) B._clearObjectPreview();
     if(B._updateSelectionOverlay) B._updateSelectionOverlay();
     if(B._updateObjSelOverlay) B._updateObjSelOverlay();
@@ -617,6 +618,7 @@ window.ALandEditor = window.ALandEditor || {};
         folder: (m.folder != null ? m.folder : null),
         maps: { albedo: !!s.albedo, normal: !!s.normal, orm: !!s.orm, height: !!m.height, emissive: !!m.emissive },
         normalFlipY: !!m._normalFlipY, ormRouting: m._ormRouting || null,
+        surfaceType: m.surfaceType || null, acoustic: m.acoustic || null,
         thumb: m.thumb || null
       };
     });
@@ -864,16 +866,69 @@ window.ALandEditor = window.ALandEditor || {};
       }
       var index = lib.addMaterial(
         { name: spec.name, tiling: spec.tiling, heightBlend: spec.heightBlend,
-          displacementScale: spec.displacementScale, folder: spec.folder != null ? spec.folder : null },
+          displacementScale: spec.displacementScale, folder: spec.folder != null ? spec.folder : null,
+          surfaceType: spec.surfaceType, acoustic: spec.acoustic },
         { albedo: albedo, normal: normal, orm: orm, height: height, emissive: emissive },
         { normalFlipY: !!spec.normalFlipY, ormRouting: orm ? spec.ormRouting : null }
       );
       d.refreshMaterials();
       var m = lib.materials[index];
+      _syncMaterialAcoustics(m);
       if(B.onChange) B.onChange();
       return { name: m.name, index: index };
     });
   };
+
+  //Mirror a material's acoustic profile onto mapJson.materials (matched by name, created if
+  //missing) — that's the list the sound probe bake (_surfaceAbsorptionAt) and soundscape
+  //export read, so painted surfaces sound right without re-plumbing those consumers.
+  function _syncMaterialAcoustics(mat){
+    var d = B.director, mj = d && d.mapJson;
+    if(!mj || !mat || !mat.name) return;
+    var list = mj.materials || (mj.materials = []), entry = null;
+    for(var i = 0; i < list.length; i++){ if(list[i] && list[i].name === mat.name){ entry = list[i]; break; } }
+    if(!entry){ entry = { name: mat.name }; list.push(entry); }
+    if(mat.surfaceType) entry.surfaceType = mat.surfaceType; else delete entry.surfaceType;
+    if(mat.acoustic) entry.acoustic = mat.acoustic; else delete entry.acoustic;
+  }
+
+  //Derive a material's acoustic SCATTERING from its displacement map (the ABRDF roughness:
+  //sub-voxel relief the probe bake's grid can't see). opts: { file } = a freshly-picked
+  //displacement File (Configure pane, pre-save) OR { index } = existing material (retained
+  //height source). displacementScale (m) / tiling (repeats per metre → period = 1/tiling)
+  //override the material's stored values when given. Resolves to a scattering value in
+  //[0.05, 0.9], or null (no image / decode failed). Pure math in ALand.core.acoustics.
+  B.deriveMaterialScattering = function(opts){
+    opts = opts || {};
+    var AC = ALand.core && ALand.core.acoustics;
+    if(!AC || !AC.deriveScattering) return Promise.resolve(null);
+    var d = B.director, lib = d && d.materialLibrary;
+    var mat = (opts.index != null && lib) ? lib.materials[opts.index] : null;
+    var imgP = opts.file ? _decodeImageFile(opts.file)
+             : Promise.resolve((mat && mat._sources && mat._sources.height) || null);
+    var disp = (opts.displacementScale != null) ? opts.displacementScale
+             : (mat && mat.displacementScale != null) ? mat.displacementScale : 0.15;
+    var tiling = (opts.tiling != null) ? opts.tiling
+               : (mat && mat.tiling != null) ? mat.tiling : 4.0;
+    return imgP.then(function(img){
+      if(!img) return null;
+      var n = 64, grid = _heightGridFromImage(img, n);
+      if(!grid) return null;
+      return AC.deriveScattering(grid, n, disp, 1 / Math.max(tiling, 1e-6));
+    })['catch'](function(){ return null; });
+  };
+  //Downsample a displacement image to an n×n [0,1] luminance grid (height maps are
+  //grayscale, so the R channel suffices).
+  function _heightGridFromImage(img, n){
+    try {
+      var c = document.createElement('canvas'); c.width = n; c.height = n;
+      var ctx = c.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(img, 0, 0, n, n);
+      var px = ctx.getImageData(0, 0, n, n).data, out = new Float32Array(n * n);
+      for(var i = 0; i < n * n; i++) out[i] = px[i * 4] / 255;
+      return out;
+    } catch(e){ return null; }
+  }
 
   //Re-author an existing material (the editor's "Update"). Decodes any newly-picked files
   //(unchanged slots stay null → the runtime reuses the material's retained source) and
@@ -897,12 +952,14 @@ window.ALandEditor = window.ALandEditor || {};
       lib.updateMaterial(
         spec.index,
         { tiling: spec.tiling, heightBlend: spec.heightBlend,
-          displacementScale: spec.displacementScale, folder: spec.folder },
+          displacementScale: spec.displacementScale, folder: spec.folder,
+          surfaceType: spec.surfaceType, acoustic: spec.acoustic },
         { albedo: albedo, normal: normal, orm: orm, height: height, emissive: emissive },
         { normalFlipY: !!spec.normalFlipY, ormRouting: orm ? spec.ormRouting : undefined }
       );
       d.refreshMaterials();
       var m = lib.materials[spec.index];
+      _syncMaterialAcoustics(m);
       if(B.onChange) B.onChange();
       return { name: m.name, index: spec.index };
     });
@@ -1122,6 +1179,14 @@ window.ALandEditor = window.ALandEditor || {};
     //re-sync the emitter renderer if it's wired.
     setConfig:   function(id, patch){ var r = this._get().setConfig(id, patch); if(B._refreshSounds) B._refreshSounds(); return r; },
     setFolder:   function(id, folderId){ return this._get().setFolder(id, folderId); },
+    //Audition: play a clip once through a plain <audio> element (stops any prior preview).
+    preview:     function(id, onEnd){ return this._get().preview(id, onEnd); },
+    stopPreview: function(){ return this._get().stopPreview(); },
+    //Range-ring calibration (pure; see SoundLibrary.audibleRadius).
+    audibleRadius: function(id, volumeTrim){
+      var a = this._get().getAsset(id);
+      return a ? ALand.runtime.SoundLibrary.audibleRadius(a.config, volumeTrim) : 0;
+    },
     //Remove a clip AND drop it from any emitter that references it, then re-sync.
     remove:      function(id){
       var r = this._get().removeAsset(id);
@@ -1824,7 +1889,7 @@ window.ALandEditor = window.ALandEditor || {};
   // { ids:[...], pivot:{x,z} } or null — editor-session state (not saved to layers.json).
   B.objSelection = B.objSelection || null;
   B._objSelectionIds = function(){ return (B.objSelection && B.objSelection.ids) || []; };
-  B._clearObjSelection = function(){ B.objSelection = null; _updateObjSelOverlay(); _updateObjGizmo(); if(B.onChange) B.onChange(); };
+  B._clearObjSelection = function(){ B.objSelection = null; _updateObjSelOverlay(); _updateSelGizmo(); if(B.onChange) B.onChange(); };
 
   //Pivot defaults to the centroid of the current selection (the gizmo's pivot handle moves it).
   function _recenterObjPivot(){
@@ -1883,7 +1948,7 @@ window.ALandEditor = window.ALandEditor || {};
     var out = []; for(k in set) if(set.hasOwnProperty(k)) out.push(k);
     B.objSelection = out.length ? { ids: out, pivot: null } : null;
     _recenterObjPivot();
-    _updateObjSelOverlay(); _updateObjGizmo();
+    _updateObjSelOverlay(); _updateSelGizmo();
     if(B.onChange) B.onChange();
   }
   B._setObjSelection = _setObjSelection;
@@ -2106,27 +2171,28 @@ window.ALandEditor = window.ALandEditor || {};
     B._objGizmo = grp;
     B.director.parentObject3D.add(grp);
   }
-  function _updateObjGizmo(){
+  //Provider-aware: the SAME gizmo group serves whichever selection world (objects/sound) the
+  //current mode maps to via SEL (see the provider table below the sound emitter section).
+  function _updateSelGizmo(){
     _ensureObjGizmo(); if(!B._objGizmo) return;
-    var sel = B.objSelection;
-    var active = !!(sel && sel.ids && sel.ids.length && sel.pivot && B.ui.mode === 'objects' &&
-      OBJ_SELECT_TOOLS[B.ui.toolId] && B.ui.toolId !== 'select' && B.ui.toolId !== 'marquee');
+    var prov = SEL[B.ui.mode];
+    var pivot = (prov && prov.active()) ? prov.pivot() : null;
+    var active = !!(pivot && prov.tools[B.ui.toolId] && B.ui.toolId !== 'select' && B.ui.toolId !== 'marquee');
     if(!active){ B._objGizmo.visible = false; return; }
     //The amber pivot KNOB is meaningful only for rotate/scale (move/duplicate don't pivot). The
-    //green vertical AXIS is the Free-mode Y handle: only when the Move tool is in Free axis AND
-    //the selection is Absolute (relative = ground-glued; X/Z/Y axes move via the drag itself).
-    var anyAbs = _objSelectionAbsolute();
+    //green vertical AXIS is the Free-mode Y handle, only when the selection can move vertically
+    //(objects: any Absolute instance; sound: always — dy drives the emitter's yOffset lift).
     var ax = (B.ui.toolValues && B.ui.toolValues.axis) || 'Free';
-    var showKnob = (B.ui.toolId === 'rotate' || B.ui.toolId === 'scale');
-    var showAxis = anyAbs && B.ui.toolId === 'move' && ax === 'Free';
+    var showKnob = (B.ui.toolId === 'rotate' || (prov.hasScale && B.ui.toolId === 'scale'));
+    var showAxis = prov.verticalOK() && B.ui.toolId === 'move' && ax === 'Free';
     if(B._objGizmo._knob) B._objGizmo._knob.visible = showKnob;
     if(B._objGizmo._axis) B._objGizmo._axis.visible = showAxis;
     B._objGizmo.visible = (showKnob || showAxis);
     if(!B._objGizmo.visible) return;
-    var gy = (sel.pivot.y != null) ? sel.pivot.y : B.director.getHeightAt(sel.pivot.x, sel.pivot.z);
-    B._objGizmo.position.set(sel.pivot.x, gy, sel.pivot.z);
+    var gy = (pivot.y != null) ? pivot.y : B.director.getHeightAt(pivot.x, pivot.z);
+    B._objGizmo.position.set(pivot.x, gy, pivot.z);
   }
-  B._updateObjGizmo = _updateObjGizmo;
+  B._updateObjGizmo = _updateSelGizmo;   //legacy name (leftrail inspector, setMode/setTool hooks)
 
   //Camera ray from NDC (reused for gizmo handle picking + the vertical-axis plane drag).
   var _objRC = null, _objNDCv = null;
@@ -2162,14 +2228,15 @@ window.ALandEditor = window.ALandEditor || {};
   }
 
   //Compute the in-progress transform payload for the current pointer + drive the live preview.
-  function _objTransformMove(session, n){
+  //Provider-agnostic: session.prov supplies preview/commit/pivot plumbing (objects or sound).
+  function _selXfMove(session, n){
     if(session.kind === 'vertical'){
       var y = _objVerticalAt(n, session.pivot);
       if(y == null || session.startY == null) return;
       session.payload = { ids: session.ids, dx: 0, dz: 0, dy: y - session.startY, dAngle: 0, dScale: 1, pivotX: session.pivot.x, pivotZ: session.pivot.z };
     } else if(session.kind === 'pivot'){
       var ph = n.inside ? B.director.raycastTerrain(n.x, n.y) : null;
-      if(ph){ session.pivot = { x: ph.worldX, z: ph.worldZ, y: B.director.getHeightAt(ph.worldX, ph.worldZ) }; if(B.objSelection) B.objSelection.pivot = session.pivot; _updateObjGizmo(); }
+      if(ph){ session.pivot = { x: ph.worldX, z: ph.worldZ, y: B.director.getHeightAt(ph.worldX, ph.worldZ) }; session.prov.setPivot(session.pivot); _updateSelGizmo(); }
       return;   //moving the pivot doesn't transform instances → no preview
     } else {
       var hit = n.inside ? B.director.raycastTerrain(n.x, n.y) : null; if(!hit) return;
@@ -2215,21 +2282,21 @@ window.ALandEditor = window.ALandEditor || {};
       }
       session.payload = p;
     }
-    if(session.payload){ B._previewObjectTransform(session.ids, session.payload); _updateObjSelOverlay(); }
+    if(session.payload) session.prov.preview(session);
   }
   //Commit (or discard) the drag: revert the live preview, then file one undoable op.
-  function _objTransformCommit(session){
-    if(B._endObjectTransformPreview) B._endObjectTransformPreview();
-    if(session.kind === 'pivot'){ _updateObjGizmo(); return; }   //pivot already moved on B.objSelection
+  function _selXfCommit(session){
+    var prov = session.prov;
+    prov.endPreview();
+    if(session.kind === 'pivot'){ _updateSelGizmo(); return; }   //pivot already moved on the selection
     var pl = session.payload; if(!pl) return;
     var changed = Math.abs(pl.dx) + Math.abs(pl.dz) + Math.abs(pl.dy) > 0.02 || Math.abs(pl.dAngle) > 1e-3 || Math.abs(pl.dScale - 1) > 1e-3;
     if(!changed) return;
     if(session.isDup){
-      var newIds = B._duplicateObjects(session.ids, pl.dx, pl.dz);
-      if(newIds && newIds.length) _setObjSelection(newIds, null);
+      prov.duplicate(session);
     } else {
-      B._fileObjectTransform(pl);
-      _recenterObjPivot(); _updateObjSelOverlay(); _updateObjGizmo();
+      prov.commit(session);
+      prov.recenter(); prov.refresh();
     }
   }
 
@@ -2242,6 +2309,11 @@ window.ALandEditor = window.ALandEditor || {};
   //drop one emitter per click; lineEmit click-drags a straight source (thunder/shore/river).
   //area/biomeBrush/autoEco are deferred (see the sound plan), so they're intentionally absent.
   var SOUND_TOOLS = { point: 1, listener: 1, lineEmit: 1 };
+  //Sound-mode selection/transform tools — the objects set minus Scale (a point emitter has no
+  //size; a line "scales" better by dragging its nodes). Routed through the shared SEL gesture
+  //engine (selDown/_selXfMove/_selXfCommit) with the sound provider.
+  var SND_SELECT_TOOLS = { select: 1, marquee: 1, move: 1, rotate: 1, duplicate: 1 };
+  function _isSoundSelectTool(){ return B.ui.mode === 'sound' && !!SND_SELECT_TOOLS[B.ui.toolId]; }
   function _isObjectTool(){ return B.ui.mode === 'objects' && !!OBJECT_TOOLS[B.ui.toolId]; }
   function _isSoundTool(){ return B.ui.mode === 'sound' && !!SOUND_TOOLS[B.ui.toolId]; }
 
@@ -2296,15 +2368,23 @@ window.ALandEditor = window.ALandEditor || {};
   }
   //Build one emitter instance. Rides the SAME placement/fold/save path as objects (an open
   //payload on a sound-kind layer); loudness/range come from the clip at export, so the emitter
-  //only carries position + clip + kind (+ line points). yOffset lifts it off the surface at
-  //render time (like objects). Later inspector fields (volume trim, condition, attachTo) ride
-  //verbatim through fold/xform/save.
+  //carries position + clip + kind (+ line points) plus the tool's per-emitter trims: `volume`
+  //(linear; leftrail % slider, omitted at 100%) and `condition` (rides verbatim — bake-time
+  //consumption is future work). yOffset lifts it off the surface at render time (like objects).
   function _newEmitter(assetId, kind, x, z, points){
+    var tv = B.ui.toolValues || {};
     var e = {
       id: 'emit-' + (B._emitSeq = (B._emitSeq || 0) + 1) + '-' + ((Math.random() * 1e6) | 0),
       assetId: assetId, emitterKind: kind, x: x, z: z, yOffset: 0
     };
-    if(kind === 'line' && points) e.points = points;
+    if(kind === 'line' && points){
+      e.points = points;
+      //Seg toggle on the lineEmit tool: Curve stores curve:'curve' (Catmull-Rom densified at
+      //render/export via core/curve); Straight omits the field ('line' is the absent-default).
+      if(tv.lineKind === 'Curve') e.curve = 'curve';
+    }
+    if(tv.volume != null && tv.volume !== 100) e.volume = tv.volume / 100;
+    if(tv.condition) e.condition = tv.condition;
     return e;
   }
   function _placeEmitterAt(hit, kind){
@@ -2312,6 +2392,143 @@ window.ALandEditor = window.ALandEditor || {};
     if(!assetId){ if(B._debug) console.warn('[a-land editor] Sound: import a clip first (Sound Library).'); return; }
     if(B._placeEmitter) B._placeEmitter(_newEmitter(assetId, kind, hit.worldX, hit.worldZ));
   }
+
+  //--- sound selection (a SET of emitters, possibly spanning sound layers) ----
+  //{ items:[{layerId,id}], ids:{id:1}, layerId/id/nodeIndex (first item — single-pick node
+  //drags read these), pivot:{x,z,y} } or null. Editor-session state, like B.objSelection.
+  //Emitter ids are globally unique ('emit-N-rand'), so set folds key on id alone; layerId
+  //rides along so ops file to each emitter's OWN layer (picking spans all visible layers).
+  B.soundSelection = B.soundSelection || null;
+  function _soundItems(){ return (B.soundSelection && B.soundSelection.items) || []; }
+  function _soundSelectionIds(){ var it = _soundItems(), out = [], i; for(i = 0; i < it.length; i++) out.push(it[i].id); return out; }
+  //Group selection items per layer (preserving each layerId's original value — object keys
+  //stringify, so the id itself is carried in the group record, never read back off the key).
+  function _soundItemsByLayer(items){
+    var out = [], map = {}, i;
+    for(i = 0; i < (items || []).length; i++){
+      var k = String(items[i].layerId);
+      if(!map[k]){ map[k] = { layerId: items[i].layerId, ids: [] }; out.push(map[k]); }
+      map[k].ids.push(items[i].id);
+    }
+    return out;
+  }
+  //Pivot = centroid of the selected emitters at their lifted height (mirrors _recenterObjPivot).
+  function _recenterSoundPivot(){
+    var it = _soundItems();
+    if(!B.soundSelection) return;
+    if(!it.length){ B.soundSelection.pivot = null; return; }
+    var groups = _soundItemsByLayer(it), sx = 0, sz = 0, sy = 0, n = 0;
+    for(var g = 0; g < groups.length; g++){
+      var insts = B._soundInstancesByIds ? B._soundInstancesByIds(groups[g].layerId, groups[g].ids) : [];
+      for(var i = 0; i < insts.length; i++){
+        sx += insts[i].x; sz += insts[i].z;
+        sy += B.director.getHeightAt(insts[i].x, insts[i].z) + (insts[i].yOffset || 0);
+        n++;
+      }
+    }
+    if(n) B.soundSelection.pivot = { x: sx / n, z: sz / n, y: sy / n };
+  }
+  //Fold freshly-picked items into B.soundSelection per op ('add'/'sub'/'int', else replace) —
+  //mirrors _setObjSelection. nodeIndex survives only a single-item replace (a line-node grab).
+  function _setSoundSelection(items, op, nodeIndex){
+    var cur = _soundItems(), map = {}, order = [], i, k;
+    function put(it){ if(!map[it.id]){ map[it.id] = it; order.push(it.id); } else map[it.id] = it; }
+    items = items || [];
+    if(op === 'add'){ for(i = 0; i < cur.length; i++) put(cur[i]); for(i = 0; i < items.length; i++) put(items[i]); }
+    else if(op === 'sub'){
+      for(i = 0; i < cur.length; i++) put(cur[i]);
+      for(i = 0; i < items.length; i++){ if(map[items[i].id]){ delete map[items[i].id]; order.splice(order.indexOf(items[i].id), 1); } }
+    }
+    else if(op === 'int'){
+      var nw = {}; for(i = 0; i < items.length; i++) nw[items[i].id] = 1;
+      for(i = 0; i < cur.length; i++) if(nw[cur[i].id]) put(cur[i]);
+    }
+    else { for(i = 0; i < items.length; i++) put(items[i]); }
+    var out = [], ids = {};
+    for(i = 0; i < order.length; i++){ k = order[i]; if(map[k]){ out.push(map[k]); ids[k] = 1; } }
+    B.soundSelection = out.length ? {
+      items: out, ids: ids,
+      layerId: out[0].layerId, id: out[0].id,
+      nodeIndex: (out.length === 1 && nodeIndex != null) ? nodeIndex : null,
+      pivot: null
+    } : null;
+    if(B.soundSelection) _recenterSoundPivot();
+    if(ALand.runtime.EmitterGizmos && B.director){
+      ALand.runtime.EmitterGizmos.setSelection(B.director, B.soundSelection && B.soundSelection.ids);
+    }
+    _updateSelGizmo();
+    if(B.onChange) B.onChange();
+  }
+  B._setSoundSelection = _setSoundSelection;
+  B._clearSoundSelection = function(){ if(B.soundSelection) _setSoundSelection([], null); };
+  //File one 'xform' op per layer touched by the selection (same delta, ids scoped to the
+  //layer — B._fileSoundTransformItems). A cross-layer gesture therefore costs one undo press
+  //per layer — accepted; worlds rarely have more than one sound layer.
+  function _commitSoundTransform(payload){
+    if(B._fileSoundTransformItems) B._fileSoundTransformItems(_soundItems(), payload);
+  }
+
+  //--- selection providers: ONE gesture engine (selDown/_selXfMove/_selXfCommit + the shared
+  //gizmo/marquee), TWO selection worlds. A provider supplies the state + filing plumbing; the
+  //gesture code stays payload-shaped (ObjectCompositor.applyXform deltas) for both.
+  var SEL = {
+    objects: {
+      kind: 'objects',
+      tools: OBJ_SELECT_TOOLS,
+      hasScale: true,
+      active: function(){ var s = B.objSelection; return !!(s && s.ids && s.ids.length); },
+      selIds: function(){ return B._objSelectionIds(); },
+      setSel: function(items, op){ _setObjSelection(items || [], op); },   //items = plain ids
+      clear: function(){ B._clearObjSelection(); },
+      pivot: function(){ return B.objSelection && B.objSelection.pivot; },
+      setPivot: function(p){ if(B.objSelection) B.objSelection.pivot = p; },
+      recenter: function(){ _recenterObjPivot(); },
+      verticalOK: function(){ return _objSelectionAbsolute(); },
+      pick: function(n, hit){ var id = _pickObjectId(n, hit); return id ? { items: [id] } : null; },
+      marquee: function(desc){ return B._objectIdsInSelection(desc); },
+      preview: function(session){ B._previewObjectTransform(session.ids, session.payload); _updateObjSelOverlay(); },
+      endPreview: function(){ if(B._endObjectTransformPreview) B._endObjectTransformPreview(); },
+      commit: function(session){ B._fileObjectTransform(session.payload); },
+      duplicate: function(session){
+        var nid = B._duplicateObjects(session.ids, session.payload.dx, session.payload.dz);
+        if(nid && nid.length) _setObjSelection(nid, null);
+      },
+      refresh: function(){ _updateObjSelOverlay(); _updateSelGizmo(); }
+    },
+    sound: {
+      kind: 'sound',
+      tools: SND_SELECT_TOOLS,
+      hasScale: false,
+      active: function(){ return _soundItems().length > 0; },
+      selIds: _soundSelectionIds,
+      setSel: function(items, op){ _setSoundSelection(items, op); },       //items = {layerId,id}
+      clear: function(){ B._clearSoundSelection(); },
+      pivot: function(){ return B.soundSelection && B.soundSelection.pivot; },
+      setPivot: function(p){ if(B.soundSelection) B.soundSelection.pivot = p; },
+      recenter: _recenterSoundPivot,
+      verticalOK: function(){ return true; },        //dy → yOffset lift on any emitter
+      pick: function(n, hit){
+        var EG = ALand.runtime.EmitterGizmos;
+        var p = (EG && EG.pick) ? EG.pick(B.director, _objRay(n)) : null;
+        if(!p && hit && B._soundIdAt){
+          var near = B._soundIdAt(hit.worldX, hit.worldZ, 2.5);
+          if(near) p = { emitterId: near.id, layerId: near.layerId, nodeIndex: near.nodeIndex };
+        }
+        return p ? { items: [{ layerId: p.layerId, id: p.emitterId }],
+                     nodeIndex: (p.nodeIndex != null ? p.nodeIndex : null) } : null;
+      },
+      marquee: function(desc){ return B._soundItemsInSelection ? B._soundItemsInSelection(desc) : []; },
+      preview: function(session){ if(B._previewSoundTransform) B._previewSoundTransform(_soundItems(), { xform: session.payload }); },
+      endPreview: function(){ if(B._endSoundTransformPreview) B._endSoundTransformPreview(); },
+      commit: function(session){ _commitSoundTransform(session.payload); },
+      duplicate: function(session){
+        if(!B._duplicateSounds) return;
+        var nit = B._duplicateSounds(_soundItems(), session.payload.dx, session.payload.dz);
+        if(nit && nit.length) _setSoundSelection(nit, null);
+      },
+      refresh: function(){ _updateSelGizmo(); }
+    }
+  };
 
   //Seeded PRNG (mulberry32) → 0..1. Used to re-bake a saved path deterministically: the same seed
   //reproduces the same jitter/scale/yaw per index, so moving a control point only shifts positions.
@@ -2669,7 +2886,8 @@ window.ALandEditor = window.ALandEditor || {};
     var session = null;   //{patches:[]} during a left-drag paint
     var objSession = null;//{dabs:[], radius} during an objects Erase drag
     var lineSession = null;//{start, end} during a Line click-drag
-    var soundLineSession = null;//{start, end} during a Sound Line (lineEmit) click-drag
+    var soundLineSession = null;//{points:[[x,y,z]…]} during a multi-click Line/Spline emitter draw
+    var soundDragSession = null;//{layerId, id, nodeIndex, orig, origPoints, startX/Z, dx/dz, moved} — emitter drag-move
     var pathSession = null;//{points:[]} during a multi-click Path (persists across clicks)
     var scatterSession = null;//{instances:[], grid:{}, radius, minSpacing} during a Scatter drag
     var selSession = null;//{kind:'rect'|'lasso', ...} during a Marquee/Lasso draw
@@ -2690,6 +2908,32 @@ window.ALandEditor = window.ALandEditor || {};
     }
     function cancelPath(){ pathSession = null; if(B._clearObjectPreview) B._clearObjectPreview(); }
     B._cancelObjectPath = cancelPath;
+
+    //Finish / cancel the in-progress Line/Spline emitter draw (click-to-drop, mirrors Path).
+    //Finish needs ≥2 points: commits ONE line emitter whose anchor is the points' midpoint,
+    //curve mode from the tool's Seg (see _newEmitter). Both clear the ghost polyline.
+    function _soundLineGhost(cursorPt){
+      if(!B.director || !ALand.runtime.EmitterGizmos || !ALand.runtime.EmitterGizmos.setPreviewLine) return;
+      var pts = soundLineSession ? soundLineSession.points.slice() : null;
+      if(pts && cursorPt) pts.push(cursorPt);
+      var curved = ((B.ui.toolValues || {}).lineKind === 'Curve') ? 'curve' : 'line';
+      ALand.runtime.EmitterGizmos.setPreviewLine(B.director, pts, curved);
+    }
+    function finishSoundLine(){
+      var pts = soundLineSession ? soundLineSession.points : null; soundLineSession = null;
+      _soundLineGhost(null);
+      if(pts && pts.length >= 2){
+        var said = _activeSoundId();
+        if(said && B._placeEmitter){
+          var mx = 0, mz = 0;
+          for(var i = 0; i < pts.length; i++){ mx += pts[i][0]; mz += pts[i][2]; }
+          B._placeEmitter(_newEmitter(said, 'line', mx / pts.length, mz / pts.length, pts));
+        }
+      }
+      if(B.onChange) B.onChange();
+    }
+    function cancelSoundLine(){ soundLineSession = null; _soundLineGhost(null); }
+    B._cancelSoundLine = cancelSoundLine;
 
     function dab(e){
       var c = canvas(); if(!c) return;
@@ -2789,20 +3033,75 @@ window.ALandEditor = window.ALandEditor || {};
       }
     }
 
+    //Start a direct drag-move of ONE just-picked emitter (or one line node). Shared by the
+    //Select tool and the placement tools' grab-beats-place path. pick = {items:[{layerId,id}],
+    //nodeIndex} (the sound provider's shape).
+    function _startSoundDrag(pick, hit, e){
+      var it = pick.items[0];
+      var inst = B._soundInstancesByIds ? B._soundInstancesByIds(it.layerId, [it.id])[0] : null;
+      if(!inst) return;
+      soundDragSession = {
+        layerId: it.layerId, id: it.id,
+        nodeIndex: (pick.nodeIndex != null ? pick.nodeIndex : null),
+        orig: inst, origPoints: inst.points ? inst.points.map(function(p){ return p.slice(); }) : null,
+        startX: hit ? hit.worldX : null, startZ: hit ? hit.worldZ : null,
+        dx: 0, dz: 0, moved: false
+      };
+      var c = canvas();
+      try{ c && c.setPointerCapture(e.pointerId); }catch(_){}
+    }
+
     //Sound mode: emitters are placed objects. point/listener drop on click; lineEmit
-    //click-drags a straight source (committed on release). Deferred tools (area/ecotope) no-op.
+    //click-drags a straight source (committed on release). Selection/transform tools route
+    //through the shared SEL gesture engine (selDown) — this handles PLACEMENT clicks only,
+    //with a grab-beats-place pick so clicking a marker never stacks a new emitter on it.
     function soundDown(e){
       var c = canvas(); if(!c) return;
       var n = _ndc(c, e); if(!n.inside) return;
       var hit = B.director.raycastTerrain(n.x, n.y);
+      var pick = SEL.sound.pick(n, hit);
+      if(pick){
+        _setSoundSelection(pick.items, null, pick.nodeIndex);
+        _startSoundDrag(pick, hit, e);
+        return;
+      }
       if(!hit) return;
       _updateCursor(hit.worldX, hit.worldZ);
       var t = B.ui.toolId;
       if(t === 'point'){ hit.worldX = B.snapWorld(hit.worldX); hit.worldZ = B.snapWorld(hit.worldZ); _placeEmitterAt(hit, 'point'); }
       else if(t === 'listener'){ _placeEmitterAt(hit, 'listener'); }
       else if(t === 'lineEmit'){
-        soundLineSession = { start: { x: hit.worldX, z: hit.worldZ }, end: { x: hit.worldX, z: hit.worldZ } };
-        try{ canvas().setPointerCapture(e.pointerId); }catch(_){}
+        //Click-to-drop (mirrors the objects Path tool): each click appends a control point;
+        //double-click / Enter commits, Escape cancels. Skip a point on top of the previous
+        //one (also absorbs the dblclick's pair). Node y = terrain height (node drags re-sample).
+        if(!soundLineSession) soundLineSession = { points: [] };
+        var pts = soundLineSession.points, last = pts[pts.length - 1];
+        if(!last || Math.abs(hit.worldX - last[0]) + Math.abs(hit.worldZ - last[2]) > 2){
+          pts.push([hit.worldX, B.director.getHeightAt(hit.worldX, hit.worldZ), hit.worldZ]);
+        }
+        _soundLineGhost([hit.worldX, 0, hit.worldZ]);
+      }
+    }
+
+    //Apply the in-flight drag to a clone of the ORIGINAL instance (never the live fold —
+    //deltas always measure from the grab point, so the preview can't accumulate). Line node
+    //drags move one control point; whole-line drags shift anchor + every point; the anchor
+    //(x,z) tracks the points' midpoint so export/pick stay coherent.
+    function _applySoundDrag(c, s){
+      if(s.origPoints){
+        var pts = s.origPoints.map(function(p){ return p.slice(); });
+        if(s.nodeIndex != null && pts[s.nodeIndex]){
+          pts[s.nodeIndex][0] += s.dx; pts[s.nodeIndex][2] += s.dz;
+          if(B.director && B.director.getHeightAt) pts[s.nodeIndex][1] = B.director.getHeightAt(pts[s.nodeIndex][0], pts[s.nodeIndex][2]);
+        } else {
+          for(var i = 0; i < pts.length; i++){ pts[i][0] += s.dx; pts[i][2] += s.dz; }
+        }
+        c.points = pts;
+        var mx = 0, mz = 0;
+        for(var j = 0; j < pts.length; j++){ mx += pts[j][0]; mz += pts[j][2]; }
+        c.x = mx / pts.length; c.z = mz / pts.length;
+      } else {
+        c.x = s.orig.x + s.dx; c.z = s.orig.z + s.dz;
       }
     }
 
@@ -2831,19 +3130,18 @@ window.ALandEditor = window.ALandEditor || {};
       }
     }
 
-    //Objects-mode selection + transform gestures (the discrete-instance analogue of
-    //selectionDown). Select / Marquee build B.objSelection; the transform tools drag the
-    //selection about its pivot — with the green vertical axis (→ yOffset) and amber knob
-    //(→ move the pivot) grabbable as gizmo handles. Click-pick uses nearest-instance, the
-    //marquee folds every instance whose (x,z) falls inside.
-    function objSelectDown(e){
+    //Selection + transform gestures for DISCRETE instances (the analogue of selectionDown),
+    //shared by objects and sound via the SEL provider table. Select / Marquee build the
+    //provider's selection; the transform tools drag it about its pivot — with the green
+    //vertical axis (→ yOffset) and amber knob (→ move the pivot) grabbable as gizmo handles.
+    function selDown(prov, e){
       var c = canvas(); if(!c) return;
       var n = _ndc(c, e); if(!n.inside) return;
       var hit = B.director.raycastTerrain(n.x, n.y);
       //"Move hotspot" armed: this click only relocates the pivot (keeps the selection + tool).
       if(B._objPivotArmed){
         B._objPivotArmed = false;
-        if(hit && B.objSelection){ B.objSelection.pivot = { x: hit.worldX, z: hit.worldZ, y: B.director.getHeightAt(hit.worldX, hit.worldZ) }; _updateObjGizmo(); }
+        if(hit && prov.active()){ prov.setPivot({ x: hit.worldX, z: hit.worldZ, y: B.director.getHeightAt(hit.worldX, hit.worldZ) }); _updateSelGizmo(); }
         if(B.onChange) B.onChange();
         return;
       }
@@ -2851,41 +3149,48 @@ window.ALandEditor = window.ALandEditor || {};
       var combine = _objCombineOp(forceOp);   //modifier wins, else the Mode button
       var tool = B.ui.toolId;
       if(tool === 'select'){
-        var id = _pickObjectId(n, hit);
-        if(id) _setObjSelection([id], combine);
-        else if(!combine) B._clearObjSelection();
+        var picked = prov.pick(n, hit);
+        //Sound keeps its direct-manipulation grab: an unmodified click on a marker selects it
+        //AND starts a drag-move (incl. single line-node grabs). Modifier clicks only combine.
+        if(picked && prov.kind === 'sound' && !combine){
+          _setSoundSelection(picked.items, null, picked.nodeIndex);
+          _startSoundDrag(picked, hit, e);
+          return;
+        }
+        if(picked) prov.setSel(picked.items, combine);
+        else if(!combine) prov.clear();
         return;
       }
       if(tool === 'marquee'){
         if(!hit) return;
         var a = { x: hit.worldX, z: hit.worldZ };
-        objSelSession = { a: a, b: a, forceOp: combine };   //effective combine op (modifier or Mode)
+        objSelSession = { prov: prov, a: a, b: a, forceOp: combine };   //effective combine op (modifier or Mode)
         _updateSelectionOverlay(_rectShape(a, a));
         try{ canvas().setPointerCapture(e.pointerId); }catch(_){}
         return;
       }
       //Transform tools: need a live selection. With none, treat the down as a pick so the
-      //user can grab an object first; the next drag transforms it.
-      var ids = B._objSelectionIds();
-      if(!ids.length){
-        var pid = _pickObjectId(n, hit); if(pid) _setObjSelection([pid], null);
+      //user can grab an instance first; the next drag transforms it.
+      if(!prov.active()){
+        var pk = prov.pick(n, hit); if(pk) prov.setSel(pk.items, null);
         return;
       }
-      if(!B.objSelection.pivot) _recenterObjPivot();
-      var pivot = B.objSelection.pivot;
+      if(!prov.pivot()) prov.recenter();
+      var pivot = prov.pivot(); if(!pivot) return;
+      var ids = prov.selIds();
       //Gizmo handle grab first (vertical axis / pivot knob), else a ground drag for the affine.
-      //Move tool with Axis=Y on an absolute selection IS a vertical drag (no arrow needed — the
-      //arrow only earns its place in Free, where the ground-drag is X/Z).
-      var axisY = (tool === 'move' && (B.ui.toolValues && B.ui.toolValues.axis) === 'Y' && _objSelectionAbsolute());
+      //Move tool with Axis=Y IS a vertical drag when the selection can move vertically (no
+      //arrow needed — the arrow only earns its place in Free, where the ground-drag is X/Z).
+      var axisY = (tool === 'move' && (B.ui.toolValues && B.ui.toolValues.axis) === 'Y' && prov.verticalOK());
       var handle = _objGizmoPick(n);
       if(handle === 'vertical' || axisY){
-        objXfSession = { kind: 'vertical', ids: ids, pivot: pivot, startY: _objVerticalAt(n, pivot) };
+        objXfSession = { prov: prov, kind: 'vertical', ids: ids, pivot: pivot, startY: _objVerticalAt(n, pivot) };
       } else if(handle === 'pivot'){
-        objXfSession = { kind: 'pivot', ids: ids, pivot: pivot };
+        objXfSession = { prov: prov, kind: 'pivot', ids: ids, pivot: pivot };
       } else {
         if(!hit) return;
         objXfSession = {
-          kind: (tool === 'duplicate') ? 'move' : tool, isDup: (tool === 'duplicate'),
+          prov: prov, kind: (tool === 'duplicate') ? 'move' : tool, isDup: (tool === 'duplicate'),
           ids: ids, pivot: pivot, start: { x: hit.worldX, z: hit.worldZ },
           startAng: Math.atan2(hit.worldZ - pivot.z, hit.worldX - pivot.x),
           startDist: Math.max(0.5, Math.sqrt((hit.worldX - pivot.x) * (hit.worldX - pivot.x) + (hit.worldZ - pivot.z) * (hit.worldZ - pivot.z))),
@@ -3014,8 +3319,10 @@ window.ALandEditor = window.ALandEditor || {};
       if(e.button === 0 && B.director && _isObjectTool()){ e.preventDefault(); objectDown(e); return; }
       //Sound-mode emitter placement (emitter = object with a position).
       if(e.button === 0 && B.director && _isSoundTool()){ e.preventDefault(); soundDown(e); return; }
+      //Sound-mode selection + transform tools: shared gesture engine, sound provider.
+      if(e.button === 0 && B.director && _isSoundSelectTool()){ e.preventDefault(); selDown(SEL.sound, e); return; }
       //Objects-mode selection + transform tools: pick / marquee / gizmo-drag.
-      if(e.button === 0 && B.director && _isObjSelectTool()){ e.preventDefault(); objSelectDown(e); return; }
+      if(e.button === 0 && B.director && _isObjSelectTool()){ e.preventDefault(); selDown(SEL.objects, e); return; }
       //Geom/Paint selection tools: marquee/lasso draw, transforms gizmo (no brush kernel).
       if(e.button === 0 && B.director && _isSelectionTool()){ e.preventDefault(); selectionDown(e); return; }
       if(e.button !== 0 || !B.director || !_strokeActive()) return;
@@ -3073,10 +3380,24 @@ window.ALandEditor = window.ALandEditor || {};
         }
         return;
       }
-      //Sound Line drag: track the endpoint (no live ghost this pass; the gizmo lands on release).
+      //Line/Spline emitter in progress: rubber-band the ghost from the last point to the cursor.
       if(soundLineSession){
         var slh = n.inside ? B.director.raycastTerrain(n.x, n.y) : null;
-        if(slh){ soundLineSession.end = { x: slh.worldX, z: slh.worldZ }; _updateCursor(slh.worldX, slh.worldZ); }
+        if(slh){ _updateCursor(slh.worldX, slh.worldZ); _soundLineGhost([slh.worldX, 0, slh.worldZ]); }
+        return;
+      }
+      //Sound emitter drag-move: live-preview the grabbed emitter (or line node) under the
+      //cursor; the op files on release. Deltas measure from the grab point (see soundDown).
+      if(soundDragSession){
+        var sdh = n.inside ? B.director.raycastTerrain(n.x, n.y) : null;
+        if(sdh){
+          var sds = soundDragSession;
+          if(sds.startX == null){ sds.startX = sdh.worldX; sds.startZ = sdh.worldZ; }   //grabbed via sky ray
+          sds.dx = sdh.worldX - sds.startX; sds.dz = sdh.worldZ - sds.startZ;
+          if(sds.dx || sds.dz) sds.moved = true;
+          _updateCursor(sdh.worldX, sdh.worldZ);
+          if(B._previewSoundTransform) B._previewSoundTransform([{ layerId: sds.layerId, id: sds.id }], { patch: function(c){ _applySoundDrag(c, sds); } });
+        }
         return;
       }
       //Path in progress: rubber-band the next segment from the last point to the cursor.
@@ -3112,8 +3433,8 @@ window.ALandEditor = window.ALandEditor || {};
         if(meh){ objSelSession.b = { x: meh.worldX, z: meh.worldZ }; _updateSelectionOverlay(_rectShape(objSelSession.a, objSelSession.b)); }
         return;
       }
-      //Objects transform drag: recompute the delta + drive the live instance preview.
-      if(objXfSession){ _objTransformMove(objXfSession, n); return; }
+      //Objects/sound transform drag: recompute the delta + drive the live preview.
+      if(objXfSession){ _selXfMove(objXfSession, n); return; }
       //Transform drag: recompute the affine, re-run the live preview (height: apply→undo→
       //reapply the SelectionTransform; paint: just move the outline), and draw the
       //transformed selection outline.
@@ -3179,21 +3500,21 @@ window.ALandEditor = window.ALandEditor || {};
         }
         return;
       }
-      //Finish an Objects marquee: pick every instance inside the rect (per Shift/Ctrl). A
-      //near-stationary tap clears the selection (mirrors the pixel marquee tap-to-deselect).
+      //Finish an instance marquee (objects or sound): pick everything inside the rect (per
+      //Shift/Ctrl). A near-stationary tap clears the selection (mirrors the pixel marquee).
       if(objSelSession){
         var ms = objSelSession; objSelSession = null;
         _updateSelectionOverlay(null);
         var mdxz = Math.abs(ms.b.x - ms.a.x) + Math.abs(ms.b.z - ms.a.z);
         if(mdxz > 3){
-          var shape = _rectShape(ms.a, ms.b); shape.op = 'add'; shape.feather = 0;   //objects = hard rect (no feather)
-          var mids = B._objectIdsInSelection({ shapes: [ shape ] });
-          _setObjSelection(mids, ms.forceOp);
-        } else if(!ms.forceOp){ B._clearObjSelection(); }
+          var shape = _rectShape(ms.a, ms.b); shape.op = 'add'; shape.feather = 0;   //instances = hard rect (no feather)
+          var mit = ms.prov.marquee({ shapes: [ shape ] });
+          ms.prov.setSel(mit, ms.forceOp);
+        } else if(!ms.forceOp){ ms.prov.clear(); }
         return;
       }
-      //Finish an Objects transform/gizmo drag: revert the live preview + file one undoable op.
-      if(objXfSession){ var oxs = objXfSession; objXfSession = null; _objTransformCommit(oxs); if(B.onChange) B.onChange(); return; }
+      //Finish an instance transform/gizmo drag: revert the live preview + file one undoable op.
+      if(objXfSession){ var oxs = objXfSession; objXfSession = null; _selXfCommit(oxs); if(B.onChange) B.onChange(); return; }
       //Finish a transform drag: file the replayable 'transform' op (or discard a no-op
       //nudge), then move the selection with the result (move/rotate/scale) — Duplicate
       //leaves the original in place so you can stamp again.
@@ -3274,22 +3595,25 @@ window.ALandEditor = window.ALandEditor || {};
         if(B.onChange) B.onChange();
         return;
       }
-      //Finish a Sound Line drag: commit a 2-point line emitter (skip a zero-length tap).
-      if(soundLineSession){
-        var sls = soundLineSession; soundLineSession = null;
-        var sdxz = Math.abs(sls.end.x - sls.start.x) + Math.abs(sls.end.z - sls.start.z);
-        if(sdxz > 1){
-          var said = _activeSoundId();
-          if(said && B._placeEmitter){
-            var sy0 = B.director.getHeightAt(sls.start.x, sls.start.z);
-            var sy1 = B.director.getHeightAt(sls.end.x, sls.end.z);
-            B._placeEmitter(_newEmitter(said, 'line', (sls.start.x + sls.end.x) / 2, (sls.start.z + sls.end.z) / 2,
-              [[sls.start.x, sy0, sls.start.z], [sls.end.x, sy1, sls.end.z]]));
+      //Finish a sound emitter drag-move: one undoable op. Points/listeners file an 'xform'
+      //(the objects idiom); lines re-place patched clones (same ids) because an affine xform
+      //can't move their control points. A no-move click was just the select — nothing files.
+      if(soundDragSession){
+        var sds2 = soundDragSession; soundDragSession = null;
+        if(sds2.moved){
+          if(sds2.origPoints){
+            if(B._patchSoundInstances) B._patchSoundInstances(sds2.layerId, [sds2.id], function(c){ _applySoundDrag(c, sds2); });
+          } else {
+            if(B._fileSoundTransform) B._fileSoundTransform(sds2.layerId, { ids: [sds2.id], dx: sds2.dx, dz: sds2.dz });
           }
+        } else if(B._endSoundTransformPreview){
+          B._endSoundTransformPreview();   //restore the committed view (clears any stray preview)
         }
         if(B.onChange) B.onChange();
         return;
       }
+      //A Line/Spline emitter draw is click-to-drop: pointerup does nothing (points land on
+      //down; double-click / Enter commits, Escape cancels — see finishSoundLine).
       if(!session) return;
       var patches = session.patches, meta = session.meta, dabs = session.dabs; session = null;
       B._cloneSnapshot = null;   //next clone drag re-freezes from the same source
@@ -3309,6 +3633,7 @@ window.ALandEditor = window.ALandEditor || {};
     //on-top dedupe in objectDown). Enter commits, Escape cancels — handled in keydown below.
     stageEl.addEventListener('dblclick', function(e){
       if(pathSession){ e.preventDefault(); finishPath(); }
+      else if(soundLineSession){ e.preventDefault(); finishSoundLine(); }
     }, {capture: true});
     window.addEventListener('keydown', function(e){
       var t = e.target; if(t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
@@ -3321,6 +3646,10 @@ window.ALandEditor = window.ALandEditor || {};
       if(e.key === 'Escape' && B.objSelection && B.objSelection.ids && B.objSelection.ids.length){
         e.preventDefault(); B._clearObjSelection(); return;
       }
+      //…and a sound emitter selection.
+      if(e.key === 'Escape' && B.soundSelection){
+        e.preventDefault(); B._clearSoundSelection(); return;
+      }
       //Delete / Backspace removes the selected Objects from the world — one undoable 'erase'
       //op (undo/redo/save/reload via the op log, same as the brush eraser). Typing in a field
       //is excluded by the INPUT/TEXTAREA guard above.
@@ -3328,6 +3657,18 @@ window.ALandEditor = window.ALandEditor || {};
         e.preventDefault();
         if(B._deleteObjectsByIds) B._deleteObjectsByIds(B.objSelection.ids);
         B._clearObjSelection();
+        return;
+      }
+      //Same for the selected sound emitters (one undoable 'erase' op per layer touched).
+      if((e.key === 'Delete' || e.key === 'Backspace') && B.soundSelection){
+        e.preventDefault();
+        if(B._deleteSoundItems) B._deleteSoundItems(B.soundSelection.items);
+        B._clearSoundSelection();
+        return;
+      }
+      if(soundLineSession){
+        if(e.key === 'Enter'){ e.preventDefault(); finishSoundLine(); }
+        else if(e.key === 'Escape'){ e.preventDefault(); cancelSoundLine(); }
         return;
       }
       if(!pathSession) return;

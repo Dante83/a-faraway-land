@@ -1008,11 +1008,27 @@
     }
     return plan;
   }
+  B._buildSoundPlan = _buildSoundPlan;   //audition.js builds its in-memory manifest from this
+  //Gizmo options: the audible-range ring radius comes from the CLIP's config × the emitter's
+  //volume trim (mirrors echo's distance-gain math — see SoundLibrary.audibleRadius); the
+  //selection tint mirrors B.soundSelection (sound-mode click-pick, bridge.js).
+  function _soundGizmoOpts(){
+    return {
+      radiusFor: function(inst){
+        return (B.sounds && B.sounds.audibleRadius) ? B.sounds.audibleRadius(inst.assetId, inst.volume) : 0;
+      },
+      selectedIds: (B.soundSelection && B.soundSelection.ids) ? B.soundSelection.ids : null
+    };
+  }
+  B._soundGizmoOpts = _soundGizmoOpts;
   var _sndPending = false;
   function _runSoundRecompute(){
     _sndPending = false;
     if(!B.director || !B.director._ready) return;
-    if(ALand.runtime.EmitterGizmos) ALand.runtime.EmitterGizmos.recompute(B.director, _buildSoundPlan());
+    if(ALand.runtime.EmitterGizmos) ALand.runtime.EmitterGizmos.recompute(B.director, _buildSoundPlan(), _soundGizmoOpts());
+    //Live audition hot-reload: a committed emitter change re-syncs the playing engine
+    //(emitters don't touch the probe field, so no re-bake and no stale flag).
+    if(B.audition && B.audition.active && B.audition._soundsChanged) B.audition._soundsChanged();
     if(B.onChange) B.onChange();
   }
   function _scheduleSoundRecompute(){
@@ -1057,6 +1073,208 @@
     return true;
   };
 
+  //--- sound emitter selection + editing (the objects machinery, sound-flavored) -----------
+  //Emitters ride the SAME ObjectCompositor op log as objects, so select/move/delete reuse its
+  //op kinds ('xform'/'place'-with-same-id/'erase') — undo/redo/save come for free. Unlike
+  //objects (target-layer-scoped), picking searches EVERY visible sound layer: emitters are
+  //sparse and an author thinks "that marker", not "that layer". Ops file to the emitter's own
+  //layer. The primary pick is the gizmo raycast (bridge.js); this is the ground-hit fallback.
+
+  //Nearest emitter to a world point within maxDist metres, across visible sound layers.
+  //Line emitters match on their closest NODE (nodeIndex tells the caller which). Returns
+  //{ layerId, id, nodeIndex|null } or null.
+  B._soundIdAt = function(wx, wz, maxDist){
+    var plan = _buildSoundPlan(), md = maxDist || 4, best = null, bestD = md * md;
+    for(var p = 0; p < plan.length; p++){
+      var insts = plan[p].instances || [];
+      for(var i = 0; i < insts.length; i++){
+        var inst = insts[i], d, dx, dz;
+        if(inst.emitterKind === 'line' && inst.points){
+          for(var n = 0; n < inst.points.length; n++){
+            dx = inst.points[n][0] - wx; dz = inst.points[n][2] - wz; d = dx * dx + dz * dz;
+            if(d < bestD){ bestD = d; best = { layerId: plan[p].layerId, id: inst.id, nodeIndex: n }; }
+          }
+        } else {
+          dx = inst.x - wx; dz = inst.z - wz; d = dx * dx + dz * dz;
+          if(d < bestD){ bestD = d; best = { layerId: plan[p].layerId, id: inst.id, nodeIndex: null }; }
+        }
+      }
+    }
+    return best;
+  };
+
+  //Folded instance records for a set of ids on ONE sound layer (id order preserved).
+  B._soundInstancesByIds = function(layerId, ids){
+    var layer = layerId != null ? B.layers._stack.find(layerId) : null;
+    if(!layer || !ids || !ids.length) return [];
+    var insts = _foldSoundLayer(layer), set = {}, out = [];
+    for(var i = 0; i < ids.length; i++) set[ids[i]] = 1;
+    for(var j = 0; j < insts.length; j++) if(set[insts[j].id]) out.push(insts[j]);
+    return out;
+  };
+
+  //File a non-destructive transform (dx/dz about a pivot — ObjectCompositor.applyXform) of
+  //the given emitters as ONE 'xform' op on their layer. Mirrors B._fileObjectTransform.
+  B._fileSoundTransform = function(layerId, payload){
+    if(layerId == null || !payload || !payload.ids || !payload.ids.length) return false;
+    var op = L.Operation({ layerId: layerId, kind: 'xform', toolId: 'transform', payload: payload });
+    B.layers.recordStroke(layerId, op);
+    _foldSoundLayer(B.layers._stack.find(layerId));
+    if(B.layers._bump) B.layers._bump();
+    _scheduleSoundRecompute();
+    if(B.onChange) B.onChange();
+    return true;
+  };
+
+  //Re-place patched clones (SAME ids → fold replaces them) — for per-instance edits that
+  //aren't an affine delta, i.e. dragging one line NODE. Mirrors B._patchObjects.
+  B._patchSoundInstances = function(layerId, ids, patch){
+    var src = B._soundInstancesByIds(layerId, ids);
+    if(!src.length) return false;
+    var out = [];
+    for(var i = 0; i < src.length; i++){
+      var c = {}; for(var k in src[i]) if(src[i].hasOwnProperty(k)) c[k] = src[i][k];
+      patch(c);
+      out.push(c);
+    }
+    var op = L.Operation({ layerId: layerId, kind: 'place', toolId: 'edit', payload: { instances: out } });
+    B.layers.recordStroke(layerId, op);
+    _foldSoundLayer(B.layers._stack.find(layerId));
+    if(B.layers._bump) B.layers._bump();
+    _scheduleSoundRecompute();
+    if(B.onChange) B.onChange();
+    return true;
+  };
+
+  //Delete emitters by id (Delete/Backspace on the sound selection). Same 'erase' op as objects.
+  B._deleteSoundByIds = function(layerId, ids){
+    if(layerId == null || !ids || !ids.length) return 0;
+    var op = L.Operation({ layerId: layerId, kind: 'erase', toolId: 'delete', payload: { removedIds: ids.slice() } });
+    B.layers.recordStroke(layerId, op);
+    _foldSoundLayer(B.layers._stack.find(layerId));
+    if(B.layers._bump) B.layers._bump();
+    _scheduleSoundRecompute();
+    if(B.onChange) B.onChange();
+    return ids.length;
+  };
+
+  //File a cross-layer transform: one 'xform' op per layer touched, same delta with ids scoped
+  //to that layer (items = [{layerId,id}]). The gesture engine and the Sound inspector both
+  //commit through here.
+  B._fileSoundTransformItems = function(items, payload){
+    var byLayer = {}, order = [], i;
+    for(i = 0; i < (items || []).length; i++){
+      var k = String(items[i].layerId);
+      if(!byLayer[k]){ byLayer[k] = { layerId: items[i].layerId, ids: [] }; order.push(byLayer[k]); }
+      byLayer[k].ids.push(items[i].id);
+    }
+    for(i = 0; i < order.length; i++){
+      var pl = {}; for(var key in payload) if(payload.hasOwnProperty(key)) pl[key] = payload[key];
+      pl.ids = order[i].ids;
+      B._fileSoundTransform(order[i].layerId, pl);
+    }
+    return order.length;
+  };
+
+  //Delete a cross-layer selection: one 'erase' op per layer touched (items = [{layerId,id}]).
+  B._deleteSoundItems = function(items){
+    var byLayer = {}, order = [], i, n = 0;
+    for(i = 0; i < (items || []).length; i++){
+      var k = String(items[i].layerId);
+      if(!byLayer[k]){ byLayer[k] = { layerId: items[i].layerId, ids: [] }; order.push(byLayer[k]); }
+      byLayer[k].ids.push(items[i].id);
+    }
+    for(i = 0; i < order.length; i++) n += B._deleteSoundByIds(order[i].layerId, order[i].ids);
+    return n;
+  };
+
+  //Duplicate a cross-layer selection: clones with fresh emit- ids, offset by (dx,dz), filed
+  //as one 'place' op per layer (mirrors B._duplicateObjects). Returns the new [{layerId,id}]
+  //items so the caller can select the copies. Line clones shift their points too.
+  B._duplicateSounds = function(items, dx, dz){
+    var newItems = [], byLayer = {}, order = [], i, j, k;
+    for(i = 0; i < (items || []).length; i++){
+      k = String(items[i].layerId);
+      if(!byLayer[k]){ byLayer[k] = { layerId: items[i].layerId, ids: [] }; order.push(byLayer[k]); }
+      byLayer[k].ids.push(items[i].id);
+    }
+    for(i = 0; i < order.length; i++){
+      var layerId = order[i].layerId;
+      var src = B._soundInstancesByIds(layerId, order[i].ids);
+      if(!src.length) continue;
+      var clones = [];
+      for(j = 0; j < src.length; j++){
+        var c = {}; for(k in src[j]) if(src[j].hasOwnProperty(k)) c[k] = src[j][k];
+        c.id = 'emit-' + (B._emitSeq = (B._emitSeq || 0) + 1) + '-' + ((Math.random() * 1e6) | 0);
+        c.x += (dx || 0); c.z += (dz || 0);
+        if(c.points) c.points = c.points.map(function(p){ return [p[0] + (dx || 0), p[1], p[2] + (dz || 0)]; });
+        clones.push(c); newItems.push({ layerId: layerId, id: c.id });
+      }
+      var op = L.Operation({ layerId: layerId, kind: 'place', toolId: 'duplicate', payload: { instances: clones } });
+      B.layers.recordStroke(layerId, op);
+      _foldSoundLayer(B.layers._stack.find(layerId));
+    }
+    if(B.layers._bump) B.layers._bump();
+    _scheduleSoundRecompute();
+    if(B.onChange) B.onChange();
+    return newItems;
+  };
+
+  //Items ([{layerId,id}]) of every visible sound layer's emitters inside a SELECTION descriptor
+  //(the sound analogue of B._objectIdsInSelection — spans layers, like picking). Points and
+  //listeners match on their anchor; a line matches if ANY control node falls inside.
+  B._soundItemsInSelection = function(desc){
+    if(!desc) return [];
+    var SM = ALand.runtime.tools.SelectionMask;
+    var plan = _buildSoundPlan(), out = [];
+    for(var p = 0; p < plan.length; p++){
+      var insts = plan[p].instances || [];
+      for(var i = 0; i < insts.length; i++){
+        var inst = insts[i], inSel = false;
+        if(inst.emitterKind === 'line' && inst.points){
+          for(var n = 0; n < inst.points.length && !inSel; n++){
+            inSel = SM.weightAt(desc, inst.points[n][0], inst.points[n][2]) > 0.001;
+          }
+        } else {
+          inSel = SM.weightAt(desc, inst.x, inst.z) > 0.001;
+        }
+        if(inSel) out.push({ layerId: plan[p].layerId, id: inst.id });
+      }
+    }
+    return out;
+  };
+
+  //Live drag preview: rebuild the gizmo plan with the dragged emitters provisionally
+  //transformed (nothing recorded). items = [{layerId,id}] (may span layers); patchOrXform =
+  //{ xform: payload } for a whole-selection affine, or { patch: fn(clone) } for a node drag.
+  //End = re-run the committed recompute.
+  B._previewSoundTransform = function(items, patchOrXform){
+    if(!B.director || !B.director._ready) return;
+    var plan = _buildSoundPlan(), byLayer = {};
+    for(var i = 0; i < (items || []).length; i++){
+      var k = String(items[i].layerId);
+      (byLayer[k] = byLayer[k] || {})[items[i].id] = 1;
+    }
+    for(var p = 0; p < plan.length; p++){
+      var set = byLayer[String(plan[p].layerId)];
+      if(!set) continue;
+      var src = plan[p].instances, out = new Array(src.length);
+      for(var j = 0; j < src.length; j++){
+        if(!set[src[j].id]){ out[j] = src[j]; continue; }
+        if(patchOrXform.xform){
+          out[j] = L.ObjectCompositor.applyXform(src[j], patchOrXform.xform);
+        } else {
+          var c = {}; for(var kk in src[j]) if(src[j].hasOwnProperty(kk)) c[kk] = src[j][kk];
+          patchOrXform.patch(c);
+          out[j] = c;
+        }
+      }
+      plan[p] = { layerId: plan[p].layerId, instances: out };
+    }
+    if(ALand.runtime.EmitterGizmos) ALand.runtime.EmitterGizmos.recompute(B.director, plan, _soundGizmoOpts());
+  };
+  B._endSoundTransformPreview = function(){ _runSoundRecompute(); };
+
   //--- acoustic probe bake (Sound ▸ derived, echo-engine contract) -------------
   //Bake the world's acoustics into echo-engine's frozen probe field (SoundProbeBake):
   //terrain heights via the same uniform LOD-0 assembly the erosion bake uses, placed
@@ -1065,10 +1283,12 @@
   //The result is a DERIVED artifact (like insolation): stashed on B._acousticBake and
   //written next to soundscape.json at Bake & Export — never precious, always rebuildable.
 
-  //Blend the painted-material mask at (wx,wz) into one {low,mid,high} absorption.
-  function _surfaceAbsorptionAt(wx, wz){
+  //Blend the painted-material mask at (wx,wz) into one full acoustic struct
+  //{ absorption:{low,mid,high}, scattering, transmission:{low,mid,high} } — the ABRDF-lite
+  //surface the bake's bounce/transmission census consumes.
+  function _surfaceAcousticsAt(wx, wz){
     var d = B.director, AC = ALand.core && ALand.core.acoustics;
-    if(!d || !d.getMaterialMaskAt || !AC) return null;
+    if(!d || !d.getMaterialMaskAt || !AC || !AC.resolveAcoustics) return null;
     var mask = d.getMaterialMaskAt(wx, wz);
     if(!mask) return null;
     var mats = (d.mapJson && d.mapJson.materials) || [];
@@ -1077,18 +1297,26 @@
       for(var i = 0; i < mats.length; i++) if(mats[i] && mats[i].name) byName[mats[i].name] = mats[i];
       B._matByName = byName;
     }
-    var lo = 0, mi = 0, hi = 0, wSum = 0;
+    var aL = 0, aM = 0, aH = 0, sc = 0, tL = 0, tM = 0, tH = 0, wSum = 0;
     for(var name in mask){
       var wgt = mask[name]; if(!(wgt > 0)) continue;
-      var abs = AC.resolve(B._matByName[name]);
-      lo += abs.low * wgt; mi += abs.mid * wgt; hi += abs.high * wgt; wSum += wgt;
+      var ac = AC.resolveAcoustics(B._matByName[name]);
+      aL += ac.absorption.low * wgt; aM += ac.absorption.mid * wgt; aH += ac.absorption.high * wgt;
+      sc += ac.scattering * wgt;
+      tL += ac.transmission.low * wgt; tM += ac.transmission.mid * wgt; tH += ac.transmission.high * wgt;
+      wSum += wgt;
     }
-    return wSum > 0 ? { low: lo / wSum, mid: mi / wSum, high: hi / wSum } : null;
+    if(!(wSum > 0)) return null;
+    return {
+      absorption:   { low: aL / wSum, mid: aM / wSum, high: aH / wSum },
+      scattering:   sc / wSum,
+      transmission: { low: tL / wSum, mid: tM / wSum, high: tH / wSum }
+    };
   }
 
   //Every visible placed object as a solid acoustic box: asset bounds × instance scale,
-  //yaw-rotated, resting on the live surface (+ yOffset). Absorption comes from the
-  //asset's (optional) surfaceType/acoustic config — unset imports read as 'default'.
+  //yaw-rotated, resting on the live surface (+ yOffset). Acoustics come from the asset's
+  //(optional) surfaceType/acoustic config — unset imports read as 'default'.
   function _gatherAcousticBoxes(){
     var d = B.director, AC = ALand.core && ALand.core.acoustics, out = [];
     var plan = _buildObjectPlan();
@@ -1105,12 +1333,40 @@
           y: (d && d.getHeightAt) ? d.getHeightAt(inst.x, inst.z) + (inst.yOffset || 0) : null,
           yaw: inst.rotationY || 0,
           sx: a.size.x * s, sy: a.size.y * s, sz: a.size.z * s,
-          absorption: AC ? AC.resolve({ surfaceType: cfg.surfaceType, acoustic: cfg.acoustic }) : null
+          acoustics: (AC && AC.resolveAcoustics)
+            ? AC.resolveAcoustics({ surfaceType: cfg.surfaceType, acoustic: cfg.acoustic }) : null
         });
       }
     }
     return out;
   }
+
+  //Cheap fingerprint of every acoustics-RELEVANT input: non-sound layer edits (terrain/
+  //objects/paint reshape the voxel + absorption world), material acoustic properties, and
+  //the world size. Emitter edits are deliberately EXCLUDED — they hot-reload into a live
+  //audition and never touch the probe field. Undo shrinks an op log back, so a reverted
+  //edit correctly un-stales the bake.
+  function _acousticFingerprint(){
+    var parts = [], stack = B.layers && B.layers._stack;
+    if(stack) for(var i = 0; i < stack.layers.length; i++){
+      var l = stack.layers[i];
+      if(l.kind === 'sound') continue;
+      parts.push(l.id + ':' + ((l.opLog && l.opLog.ops) ? l.opLog.ops.length : 0) + ':' + (l.visible ? 1 : 0));
+    }
+    var mats = (B.director && B.director.mapJson && B.director.mapJson.materials) || [];
+    for(var m = 0; m < mats.length; m++){
+      var mt = mats[m] || {};
+      parts.push(mt.name + '|' + (mt.surfaceType || '') + '|' + JSON.stringify(mt.acoustic || null));
+    }
+    var size = B.getWorldSize && B.getWorldSize();
+    if(size) parts.push('w' + size[0] + 'x' + size[1]);
+    return parts.join(';');
+  }
+  //True when the world has drifted from what the last probe bake saw (drives the leftrail
+  //"Bake stale" chip). No bake at all → false ("no bake yet" is a different message).
+  B._acousticBakeStale = function(){
+    return !!(B._acousticBake && B._acousticBake.fingerprint !== _acousticFingerprint());
+  };
 
   //Run the acoustic probe bake against the LIVE world. params → SoundProbeBake params +
   //optional { resolution } (height-grid input size; default 512). Returns Promise<result
@@ -1120,6 +1376,8 @@
     var d = B.director;
     if(!d || !B._heightReady || !B._heightReady()) return Promise.resolve(null);
     var size = B.getWorldSize(); if(!size) return Promise.resolve(null);
+    //Fingerprint the inputs NOW (bake start) — edits landing mid-bake must read as stale.
+    var bakeFp = _acousticFingerprint();
     params = params || {};
     var n = (params.resolution | 0) || 512;
     var vr = (d.mapJson && d.mapJson.bounds && d.mapJson.bounds.verticalRange) || [0, 1];
@@ -1130,13 +1388,18 @@
     var p = B.sampleHeightGridUniform(n, onProgress ? function(frac){ onProgress(frac * 0.15, 'sampling'); } : null)
       .then(function(grid){
         if(!grid){ console.warn('[a-land editor] acoustic bake: no height sampled (terrain not streamed?)'); return null; }
-        //Thread-bound inputs, sampled main-side: painted absorption + object boxes.
-        var absGrid = Bake.sampleAbsorptionGrid(_surfaceAbsorptionAt, 128, size[0], size[1]);
+        //Thread-bound inputs, sampled main-side: painted surface acoustics + object boxes.
+        var acGrid = Bake.sampleAcousticGrid(_surfaceAcousticsAt, 128, size[0], size[1]);
         var objects = _gatherAcousticBoxes();
-        return _runProbes(grid, absGrid, objects);
+        return _runProbes(grid, acGrid, objects);
       })
       .then(function(res){
-        if(res){ B._acousticBake = { result: res, bakedAt: Date.now() }; if(B.onChange) B.onChange(); }
+        if(res){
+          B._acousticBake = { result: res, bakedAt: Date.now(), fingerprint: bakeFp };
+          //A live audition adopts the fresh field immediately (walk into the cave, hear it).
+          if(B.audition && B.audition._onBake) B.audition._onBake();
+          if(B.onChange) B.onChange();
+        }
         return res;
       });
     p = p.then(function(r){ B._acousticBakePromise = null; return r; },
@@ -1144,12 +1407,12 @@
     B._acousticBakePromise = p;
     return p;
 
-    function _runProbes(grid, absGrid, objects){
-      if(typeof Worker === 'undefined') return _runInline(grid, absGrid, objects);
+    function _runProbes(grid, acGrid, objects){
+      if(typeof Worker === 'undefined') return _runInline(grid, acGrid, objects);
       return new Promise(function(resolve){
         var worker;
         try { worker = new Worker('/editor/src/sound-probe-worker.js'); }
-        catch(err){ console.warn('[a-land editor] sound-probe worker spawn failed, running inline:', err); resolve(_runInline(grid, absGrid, objects)); return; }
+        catch(err){ console.warn('[a-land editor] sound-probe worker spawn failed, running inline:', err); resolve(_runInline(grid, acGrid, objects)); return; }
         worker.onmessage = function(ev){
           var m = ev.data || {};
           if(m.type === 'progress'){ if(simProgress) simProgress(m.frac, m.phase); return; }
@@ -1159,13 +1422,16 @@
         worker.onerror = function(err){ console.error('[a-land editor] sound-probe worker error:', err.message); worker.terminate(); resolve(null); };
         worker.postMessage(
           { cmd: 'bake', grid: grid, w: n, h: n, worldX: size[0], worldZ: size[1],
-            verticalRange: vr, objects: objects, absorptionGrid: absGrid, params: params },
-          [grid.buffer, absGrid.low.buffer, absGrid.mid.buffer, absGrid.high.buffer]);
+            verticalRange: vr, objects: objects, acousticGrid: acGrid, params: params },
+          [grid.buffer,
+           acGrid.absLow.buffer, acGrid.absMid.buffer, acGrid.absHigh.buffer,
+           acGrid.scatter.buffer,
+           acGrid.transLow.buffer, acGrid.transMid.buffer, acGrid.transHigh.buffer]);
       });
     }
-    function _runInline(grid, absGrid, objects){
+    function _runInline(grid, acGrid, objects){
       return Bake.run({ grid: grid, w: n, h: n, worldX: size[0], worldZ: size[1],
-                        verticalRange: vr, objects: objects, absorptionGrid: absGrid,
+                        verticalRange: vr, objects: objects, acousticGrid: acGrid,
                         params: params, onProgress: simProgress });
     }
   };

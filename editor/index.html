@@ -24,6 +24,7 @@
     <script src="/src/js/core/world-authority.js"></script>
     <script src="/src/js/core/material-extensions.js"></script>
     <script src="/src/js/core/acoustics.js"></script>
+    <script src="/src/js/core/curve.js"></script>
     <script src="/src/js/runtime/shading/shaders.js"></script>
     <script src="/src/js/runtime/shading/TerrainMaterial.js"></script>
     <script src="/src/js/runtime/shading/MaterialLibrary.js"></script>
@@ -84,6 +85,39 @@
     <!-- Runtime diagnostics overlays (fps/stats/debug-render) intentionally left
          out of the editor — they're for the runtime demo pages, not editor chrome. -->
 
+    <!-- echo-engine (sibling repo, served by the vite echoEnginePlugin) — the REAL runtime
+         spatializer for listen-here audition (listener = editor camera). Source files in the
+         dist-concat order (make-combined.py), minus the A-Frame/three adapters (audition
+         drives ThreadedEngine directly) and the worker/worklet entries (the editor runs the
+         no-worker main-thread resolver — no COOP/COEP needed). -->
+    <script src="/echo-engine/src/js/Echo.js"></script>
+    <script src="/echo-engine/src/js/core/version.js"></script>
+    <script src="/echo-engine/src/js/core/thread/schema.js"></script>
+    <script src="/echo-engine/src/js/core/thread/RingBuffer.js"></script>
+    <script src="/echo-engine/src/js/core/thread/ParamTransport.js"></script>
+    <script src="/echo-engine/src/js/core/thread/env.js"></script>
+    <script src="/echo-engine/src/js/core/spatializer/audio-math.js"></script>
+    <script src="/echo-engine/src/js/core/spatializer/SourceVoice.js"></script>
+    <script src="/echo-engine/src/js/core/spatializer/ReverbBus.js"></script>
+    <script src="/echo-engine/src/js/core/spatializer/VoicePool.js"></script>
+    <script src="/echo-engine/src/js/core/spatializer/Engine.js"></script>
+    <script src="/echo-engine/src/js/core/medium/air-absorption.js"></script>
+    <script src="/echo-engine/src/js/core/medium/material-absorption.js"></script>
+    <script src="/echo-engine/src/js/core/medium/underwater.js"></script>
+    <script src="/echo-engine/src/js/core/emitters/Emitter.js"></script>
+    <script src="/echo-engine/src/js/core/emitters/PointEmitter.js"></script>
+    <script src="/echo-engine/src/js/core/emitters/ConeEmitter.js"></script>
+    <script src="/echo-engine/src/js/core/emitters/AreaEmitter.js"></script>
+    <script src="/echo-engine/src/js/core/emitters/LineEmitter.js"></script>
+    <script src="/echo-engine/src/js/core/emitters/ListenerAttachedEmitter.js"></script>
+    <script src="/echo-engine/src/js/core/ecotope/EcotopeEngine.js"></script>
+    <script src="/echo-engine/src/js/core/bake/probe-contract.js"></script>
+    <script src="/echo-engine/src/js/core/bake/probe-field.js"></script>
+    <script src="/echo-engine/src/js/core/worker/PhysicsResolver.js"></script>
+    <script src="/echo-engine/src/js/core/worklet/SnapshotReader.js"></script>
+    <script src="/echo-engine/src/js/runtime/streaming/SoundscapeStreamer.js"></script>
+    <script src="/echo-engine/src/js/runtime/ThreadedEngine.js"></script>
+
     <!-- Editor bridge (classic scripts → window.ALandEditor). Load before the
          babel-transpiled sketch, which calls in on mount. -->
     <script src="/editor/src/param-map.js"></script>
@@ -93,6 +127,10 @@
          they can hook B.layers ↔ the runtime compositor/replay. -->
     <script src="/editor/src/layer-store.js"></script>
     <script src="/editor/src/layer-bridge.js"></script>
+    <!-- Listen-here audition: echo-engine ThreadedEngine (no-worker) fed by the in-memory
+         manifest + probe bake, listener bound to the editor camera. After layer-bridge (it
+         reads _buildSoundPlan outputs via the same exported seams). -->
+    <script src="/editor/src/audition.js"></script>
 
     <!-- React + in-browser Babel for the sketch (zero build). -->
     <script src="https://unpkg.com/react@18.3.1/umd/react.development.js" crossorigin="anonymous"></script>

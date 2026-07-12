@@ -1144,12 +1144,15 @@
   //cut lake pours through the cut as rivers): painted cells are unclaimable
   //AND dam the flood's spread, so a strip across a bay mouth dries the whole bay
   //behind it — dikes, polders, magically drained trenches.
-  B._fileDryZoneStroke = function(dabs, radiusM, erase){
+  //Two paint families ride this: 'dryZone' (no standing water — ocean + lakes) and
+  //'lakePaint' (round 12: an AUTHORED lake region — the region is the authority, so a
+  //hand-painted lake can never escape; its layer's lake marker carries the level).
+  B._fileWaterPaintStroke = function(baseId, dabs, radiusM, erase){
     if(!dabs || !dabs.length) return false;
     var layerId = _targetWaterLayerId();
     if(layerId == null) return false;
     var op = L.Operation({ layerId: layerId, kind: 'paint',
-                           toolId: erase ? 'dryZoneErase' : 'dryZone',
+                           toolId: erase ? baseId + 'Erase' : baseId,
                            payload: { radius: radiusM, dabs: dabs } });
     B.layers.recordStroke(layerId, op);
     if(B.layers._bump) B.layers._bump();
@@ -1172,18 +1175,28 @@
     }
     return out;
   }
+  //ONE layer's lake-paint ops (a lake region is per-layer: base = ocean, each other
+  //water layer = one hand-painted lake).
+  function _lakePaintOps(layer){
+    var out = [];
+    if(!layer || !layer.opLog) return out;
+    var ops = layer.opLog.ops;
+    for(var j = 0; j < ops.length; j++){
+      var op = ops[j];
+      if(op.kind === 'paint' && (op.toolId === 'lakePaint' || op.toolId === 'lakePaintErase')) out.push(op);
+    }
+    return out;
+  }
 
-  //Rasterize the dry-zone ops into a wq×hq bitmap over the rect [ox, oz, spanX, spanZ]
-  //in world metres (1 = no standing water). Whole-world callers pass 0,0,worldX,worldZ;
-  //the lake preview passes its 480 m window. Returns null when nothing is painted —
-  //the solve then skips the mask entirely.
-  function _rasterDryMask(wq, hq, ox, oz, spanX, spanZ){
-    var ops = _dryZoneOps();
+  //Rasterize paint ops into a wq×hq bitmap over the rect [ox, oz, spanX, spanZ] in
+  //world metres (1 = painted). Whole-world callers pass 0,0,worldX,worldZ; the lake
+  //preview passes its 480 m window. Returns null when nothing is painted.
+  function _rasterPaintOps(ops, eraseId, wq, hq, ox, oz, spanX, spanZ){
     if(!ops.length) return null;
     var mask = new Uint8Array(wq * hq);
     for(var o = 0; o < ops.length; o++){
       var op = ops[o];
-      var v = op.toolId === 'dryZoneErase' ? 0 : 1;
+      var v = op.toolId === eraseId ? 0 : 1;
       var p = op.payload || {};
       var dabs = p.dabs || [];
       var r = Math.max(0.5, (p.radius || 10) / (spanX / wq));    //radius in mask cells
@@ -1201,6 +1214,12 @@
       }
     }
     return mask;
+  }
+  function _rasterDryMask(wq, hq, ox, oz, spanX, spanZ){
+    return _rasterPaintOps(_dryZoneOps(), 'dryZoneErase', wq, hq, ox, oz, spanX, spanZ);
+  }
+  function _rasterLakeRegion(layer, wq, hq, ox, oz, spanX, spanZ){
+    return _rasterPaintOps(_lakePaintOps(layer), 'lakePaintErase', wq, hq, ox, oz, spanX, spanZ);
   }
 
   //"This is what a lake looks like here at this level": a local flood-fill preview on
@@ -1277,7 +1296,7 @@
     return { F: F, gate: gate };
   }
 
-  function _lakeFillMesh(x, z, levelM, mat){
+  function _lakeFillMesh(x, z, levelM, mat, layer){
     var d = B.director;
     var N = _LAKE_PREV_N, W = _LAKE_PREV_W, cs = W / N;
     var x0 = x - W / 2, z0 = z - W / 2;
@@ -1287,6 +1306,40 @@
       for(i = 0; i < N; i++){
         hts[j * N + i] = d.getHeightAt(x0 + (i + 0.5) * cs, z0 + (j + 0.5) * cs);
       }
+    }
+    //PAINTED lake (the layer has Lake Paint ops): the region is the authority — fill
+    //painted cells under the level, pour cones at paint-edge crossings below it, and
+    //skip all the basin cleverness (no descend, no flood, no monotone rules).
+    var region = layer ? _rasterLakeRegion(layer, N, N, x0, z0, W, W) : null;
+    if(region){
+      var rWet = new Uint8Array(N * N);
+      var rQueue = new Int32Array(N * N), rHead = 0, rTail = 0;
+      var rSeed = -1, rLow = Infinity;
+      for(i = 0; i < N * N; i++){ if(region[i] && hts[i] < rLow){ rLow = hts[i]; rSeed = i; } }
+      if(rSeed < 0 || hts[rSeed] >= levelM) return null;
+      rWet[rSeed] = 1; rQueue[rTail++] = rSeed;
+      var rPourLip = Infinity, rPourAt = -1;
+      while(rHead < rTail){
+        var rc = rQueue[rHead++], rx2 = rc % N, ry2 = (rc - rx2) / N;
+        for(var rb = 0; rb < 4; rb++){
+          var rnx = rx2 + (rb === 0 ? 1 : rb === 1 ? -1 : 0);
+          var rny = ry2 + (rb === 2 ? 1 : rb === 3 ? -1 : 0);
+          if(rnx < 0 || rnx >= N || rny < 0 || rny >= N) continue;
+          var rnk = rny * N + rnx;
+          if(rWet[rnk] || hts[rnk] >= levelM) continue;
+          if(!region[rnk]){
+            var rLip = hts[rnk] > hts[rc] ? hts[rnk] : hts[rc];
+            if(rLip < rPourLip){ rPourLip = rLip; rPourAt = rnk; }
+            continue;
+          }
+          rWet[rnk] = 1; rQueue[rTail++] = rnk;
+        }
+      }
+      return _meshWetCells(rWet, N, x0, z0, cs, levelM, mat,
+        rPourAt >= 0
+          ? { x: x0 + ((rPourAt % N) + 0.5) * cs, z: z0 + (((rPourAt - rPourAt % N) / N) + 0.5) * cs, levelM: levelM }
+          : null,
+        rPourAt >= 0);
     }
     //Painted Dry Zones in this window: the fill refuses them like the solve does
     //("no standing water here" — a painted shoreline right through a lobe).
@@ -1355,7 +1408,14 @@
       ? { x: x0 + ((pourAt % N) + 0.5) * cs, z: z0 + (((pourAt - pourAt % N) / N) + 0.5) * cs, levelM: effLevel }
       : null;
 
+    return _meshWetCells(wet, N, x0, z0, cs, effLevel, mat, spill, clipped);
+  }
+
+  //Mesh a wet-cell bitmap as flat quads at the surface level (shared by the basin fill
+  //and the painted-region fill). Returns { mesh, level, clipped, spill } or null.
+  function _meshWetCells(wet, N, x0, z0, cs, effLevel, mat, spill, clipped){
     var pos = [], idx = [], map = new Int32Array((N + 1) * (N + 1));
+    var i, j;
     for(i = 0; i < map.length; i++) map[i] = -1;
     function corner(cx, cy){
       var mi = cy * (N + 1) + cx;
@@ -1380,7 +1440,7 @@
       mesh = new THREE.Mesh(geo, mat);
     }
     if(!mesh && !spill) return null;
-    return { mesh: mesh, level: effLevel, clipped: clipped, spill: spill };
+    return { mesh: mesh, level: effLevel, clipped: !!clipped, spill: spill };
   }
 
   //Intent markers: one THREE group, rebuilt on any water-layer change. Deliberately dumb
@@ -1404,6 +1464,7 @@
     };
     for(var p = 0; p < plan.length; p++){
       var insts = plan[p].instances || [];
+      var planLayer = B.layers._stack.find(plan[p].layerId);
       for(var i = 0; i < insts.length; i++){
         var inst = insts[i];
         if(!inst || !inst.waterKind) continue;
@@ -1431,7 +1492,7 @@
             var patchMat = new THREE.MeshBasicMaterial({ color: live ? 0x5fb4ff : 0x3f8fe8,
               transparent: true, opacity: live ? 0.38 : patchOp, depthWrite: false, side: THREE.DoubleSide,
               polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-            var fill = _lakeFillMesh(ix, iz, lakeY, patchMat);
+            var fill = _lakeFillMesh(ix, iz, lakeY, patchMat, planLayer);
             //AMBER = pouring: the surface stands at the slider but tops some crest, so
             //rivers leave at the low edges (cone = lowest lip). Blue = fully contained.
             if(fill && fill.clipped) patchMat.color.setHex(0xd99a3f);
@@ -1457,46 +1518,53 @@
         _waterMarkerGroup.add(m);
       }
     }
-    //Dry Zone overlay (round 11: "I need a texture on the ground for ocean/no-ocean"):
-    //while the brush is active, painted "no standing water" ground drapes in red —
-    //everywhere unpainted is implicitly water-allowed. 256² sample (~16 m quads on a
-    //4 km world): coarse but instantly readable, rebuilt on stroke commit/tool switch.
-    if(B.ui && B.ui.toolId === 'dryZone'){
-      var wsz = B.getWorldSize();
+    //Paint drapes (round 11: "I need a texture on the ground"): while a water brush is
+    //active its mask drapes over the terrain — RED = Dry Zone (no standing water,
+    //unpainted ground implicitly allowed), BLUE = the target layer's Lake Paint (the
+    //authored lake region). 256² sample (~16 m quads on a 4 km world): coarse but
+    //instantly readable, rebuilt on stroke commit / tool switch.
+    function _drapeMask(dmask, wsz, colorHex, opacity){
       var M = 256;
-      var dmask = wsz ? _rasterDryMask(M, M, 0, 0, wsz[0], wsz[1]) : null;
-      if(dmask){
-        var cw = wsz[0] / M, ch = wsz[1] / M;
-        var dpos = [], didx = [], dmap = new Int32Array((M + 1) * (M + 1));
-        for(var mi = 0; mi < dmap.length; mi++) dmap[mi] = -1;
-        var cornerD = function(cx3, cy3){
-          var mi2 = cy3 * (M + 1) + cx3;
-          if(dmap[mi2] < 0){
-            dmap[mi2] = dpos.length / 3;
-            var wx3 = cx3 * cw, wz3 = cy3 * ch;
-            dpos.push(wx3, d.getHeightAt(wx3, wz3) + 0.4, wz3);
-          }
-          return dmap[mi2];
-        };
-        for(var my = 0; my < M; my++){
-          for(var mx = 0; mx < M; mx++){
-            if(!dmask[my * M + mx]) continue;
-            var da = cornerD(mx, my), db = cornerD(mx + 1, my), dc = cornerD(mx, my + 1), dd2 = cornerD(mx + 1, my + 1);
-            didx.push(da, dc, db, db, dc, dd2);
-          }
+      var cw = wsz[0] / M, ch = wsz[1] / M;
+      var dpos = [], didx = [], dmap = new Int32Array((M + 1) * (M + 1));
+      for(var mi = 0; mi < dmap.length; mi++) dmap[mi] = -1;
+      var cornerD = function(cx3, cy3){
+        var mi2 = cy3 * (M + 1) + cx3;
+        if(dmap[mi2] < 0){
+          dmap[mi2] = dpos.length / 3;
+          var wx3 = cx3 * cw, wz3 = cy3 * ch;
+          dpos.push(wx3, d.getHeightAt(wx3, wz3) + 0.4, wz3);
         }
-        if(didx.length){
-          var dgeo = new THREE.BufferGeometry();
-          dgeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(dpos), 3));
-          dgeo.setIndex(didx);
-          var dmat = new THREE.MeshBasicMaterial({ color: 0xd94545, transparent: true, opacity: 0.28,
-            depthWrite: false, side: THREE.DoubleSide,
-            polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-          var dmesh = new THREE.Mesh(dgeo, dmat);
-          dmesh.renderOrder = 994;
-          _waterMarkerGroup.add(dmesh);
+        return dmap[mi2];
+      };
+      for(var my = 0; my < M; my++){
+        for(var mx = 0; mx < M; mx++){
+          if(!dmask[my * M + mx]) continue;
+          var da = cornerD(mx, my), db = cornerD(mx + 1, my), dc = cornerD(mx, my + 1), dd2 = cornerD(mx + 1, my + 1);
+          didx.push(da, dc, db, db, dc, dd2);
         }
       }
+      if(!didx.length) return;
+      var dgeo = new THREE.BufferGeometry();
+      dgeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(dpos), 3));
+      dgeo.setIndex(didx);
+      var dmat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: opacity,
+        depthWrite: false, side: THREE.DoubleSide,
+        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+      var dmesh = new THREE.Mesh(dgeo, dmat);
+      dmesh.renderOrder = 994;
+      _waterMarkerGroup.add(dmesh);
+    }
+    var wsz0 = B.getWorldSize();
+    if(wsz0 && B.ui && B.ui.toolId === 'dryZone'){
+      var dryFull = _rasterDryMask(256, 256, 0, 0, wsz0[0], wsz0[1]);
+      if(dryFull) _drapeMask(dryFull, wsz0, 0xd94545, 0.28);
+    }
+    if(wsz0 && B.ui && B.ui.toolId === 'lakePaint'){
+      var tgtId = _targetWaterLayerId();
+      var tgtLyr = tgtId != null ? B.layers._stack.find(tgtId) : null;
+      var lakeFull = tgtLyr ? _rasterLakeRegion(tgtLyr, 256, 256, 0, 0, wsz0[0], wsz0[1]) : null;
+      if(lakeFull) _drapeMask(lakeFull, wsz0, 0x3f8fe8, 0.25);
     }
     d.parentObject3D.add(_waterMarkerGroup);
   }
@@ -1675,6 +1743,7 @@
     var sea = (tv.seaLevelV != null) ? tv.seaLevelV : saved.seaLevelM;
     if(sea != null) intents.seaLevel = toNorm(+sea);
     intents.dryMask = _rasterDryMask(n, n, 0, 0, size[0], size[1]);
+    var _lakeRegionCache = {};               //layerId → Uint8Array|null (one raster per layer)
     var plan = _buildWaterPlan();
     for(var p = 0; p < plan.length; p++){
       var insts = plan[p].instances || [];
@@ -1682,7 +1751,16 @@
         var it = insts[i];
         if(!it || !it.waterKind) continue;
         if(it.waterKind === 'lake'){
-          intents.lakes.push({ cx: toCellX(it.x), cy: toCellY(it.z), level: toNorm(it.levelM != null ? it.levelM : 8) });
+          //A layer with Lake Paint ops makes its lakes PAINTED (region = the paint,
+          //rasterized once per layer at solve res — the region is the authority).
+          var rlid = plan[p].layerId;
+          if(!(rlid in _lakeRegionCache)){
+            var rLyr = B.layers._stack.find(rlid);
+            _lakeRegionCache[rlid] = rLyr ? _rasterLakeRegion(rLyr, n, n, 0, 0, size[0], size[1]) : null;
+          }
+          intents.lakes.push({ cx: toCellX(it.x), cy: toCellY(it.z),
+                               level: toNorm(it.levelM != null ? it.levelM : 8),
+                               region: _lakeRegionCache[rlid] });
         } else if(it.waterKind === 'source'){
           //Cubic Flow Volume curve (round 5: "how do we get rivers of different
           //sizes"): 20% ≈ 0.8 m³/s brook, 50% ≈ 12.5 creek, 100% = 100 m³/s river —

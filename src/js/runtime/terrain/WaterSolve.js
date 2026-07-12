@@ -366,7 +366,11 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //  opts.w/h       grid dimensions in cells.
     //  opts.geom      { spacingWorld, vScale } — meters per cell, meters of a full 0..1.
     //  opts.intents   { seaLevel:  normalized height or null,
-    //                   lakes:   [{cx, cy, level}]          (cells + normalized height),
+    //                   lakes:   [{cx, cy, level, region?}] (cells + normalized height;
+    //                            region = optional Uint8Array w·h authored lake PAINT —
+    //                            the region is the authority: water exists only inside
+    //                            it, paint-edge crossings below the level pour weirs.
+    //                            Unpainted lakes keep pressure/contained behaviour.),
     //                   sources: [{cx, cy, discharge}]      (m³/s),
     //                   sinks:   [{cx, cy, radiusM, absorb}] (absorb 0..1),
     //                   dryMask: Uint8Array w·h or null    (1 = NO STANDING WATER here:
@@ -508,16 +512,81 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       //neighbour valley below the surface joins the lake; an OPEN one becomes a pour.
       var lakes = (intents.lakes || []).slice().sort(function(a, b){ return b.level - a.level; });
       var labels = null;
+
+      //Shared pour → outlet machinery (pressure AND painted lakes): one weir at the
+      //deepest head total (max of floor / area term / q ≈ 1.7·L·H^1.5, head capped),
+      //split ∝ head^1.5 across up to maxLakeOutlets lowest crests outletSepM apart.
+      function _pourOutlets(pourList, lakeBody2, reqLevel2){
+        pourList.sort(function(a, b){ return a.crest - b.crest; });
+        var sepC = Math.max(1, Math.round(P.outletSepM / spacing));
+        var picks = [];
+        for(var pi = 0; pi < pourList.length && picks.length < P.maxLakeOutlets; pi++){
+          var cand = pourList[pi], px2 = cand.cell % w, py2 = (cand.cell - px2) / w, okSep = true;
+          for(var ps = 0; ps < picks.length; ps++){
+            var qx2 = picks[ps].cell % w, qy2 = (picks[ps].cell - qx2) / w;
+            if(Math.max(Math.abs(px2 - qx2), Math.abs(py2 - qy2)) < sepC){ okSep = false; break; }
+          }
+          if(okSep) picks.push(cand);
+        }
+        var headMaxM = Math.min(P.weirHeadCapM, Math.max(0, (reqLevel2 - picks[0].crest) * vScale));
+        var total = Math.max(P.outletFloorM3s,
+                             P.outletPerKm2 * lakeBody2.areaM2 / 1e6,
+                             1.7 * P.weirCrestM * Math.pow(headMaxM, 1.5));
+        var wSum = 0, wts = [];
+        for(pi = 0; pi < picks.length; pi++){
+          var hM2 = Math.max(0.05, Math.min(P.weirHeadCapM, (reqLevel2 - picks[pi].crest) * vScale));
+          var wt2 = Math.pow(hM2, 1.5); wts.push(wt2); wSum += wt2;
+        }
+        for(pi = 0; pi < picks.length; pi++) R[picks[pi].cell] += total * (wts[pi] / wSum);
+        lakeBody2.outletM3s = total;
+        lakeBody2.outlets = picks.length;
+      }
       for(k = 0; k < lakes.length; k++){
         var lk = lakes[k];
-        var seed = _cellIndex(lk.cx, lk.cy, w, h);
-        if(seed < 0) continue;
-        seed = _descendToPit(g, w, h, seed, dryMask);
         var reqLevel = +lk.level;
-        var spill = F0[seed];
         var lakeBody = { kind: 'lake', level: reqLevel, cells: 0, areaM2: 0, outletM3s: 0 };
         var lakeId = bodies.length;
         var pour = [];                       //{cell: outside cell, crest: lip height}
+        //PAINTED LAKES (round 12 — "hand painting lakes isn't... bad"): lk.region
+        //(Uint8Array w·h) is an AUTHORED region, and the region is the authority:
+        //water exists ONLY inside the paint, so escape is impossible by construction
+        //— no spills, no labels, no cleverness for terrain to outwit. The seed is the
+        //region's lowest ground; every paint-edge crossing below the surface is a
+        //pour edge feeding the shared weir machinery — "run the simulation to see how
+        //much water they produce out that's part of an actual river flow".
+        if(lk.region && lk.region.length >= n){
+          var reg = lk.region;
+          var rSeed = -1, rLow = Infinity;
+          for(i = 0; i < n; i++){ if(reg[i] && g[i] < rLow && body[i] < 0){ rLow = g[i]; rSeed = i; } }
+          if(rSeed >= 0 && reqLevel > g[rSeed] + minDepthN){
+            var rHead = 0, rTail = 0;
+            queue[rTail++] = rSeed; body[rSeed] = lakeId; wl[rSeed] = reqLevel; lakeBody.cells++;
+            while(rHead < rTail){
+              var ri = queue[rHead++];
+              var rcx = ri % w, rcy = (ri - rcx) / w;
+              for(var rk = 0; rk < 8; rk++){
+                var rnx = rcx + _NB[rk][0], rny = rcy + _NB[rk][1];
+                if(rnx < 0 || rnx >= w || rny < 0 || rny >= h) continue;
+                var rj = rny * w + rnx;
+                if(body[rj] >= 0 || g[rj] >= reqLevel) continue;
+                if(!reg[rj]){
+                  pour.push({ cell: rj, crest: g[rj] > g[ri] ? g[rj] : g[ri] });
+                  continue;
+                }
+                body[rj] = lakeId; wl[rj] = reqLevel; lakeBody.cells++;
+                queue[rTail++] = rj;
+              }
+            }
+          }
+          lakeBody.areaM2 = lakeBody.cells * cellAreaM2;
+          if(pour.length) _pourOutlets(pour, lakeBody, reqLevel);
+          if(lakeBody.cells || lakeBody.outletM3s) bodies.push(lakeBody);
+          continue;
+        }
+        var seed = _cellIndex(lk.cx, lk.cy, w, h);
+        if(seed < 0) continue;
+        seed = _descendToPit(g, w, h, seed, dryMask);
+        var spill = F0[seed];
         if(reqLevel <= spill){
           //Contained: the classic fill.
           if(reqLevel > g[seed] + minDepthN && body[seed] < 0){
@@ -548,29 +617,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         }
         lakeBody.areaM2 = lakeBody.cells * cellAreaM2;
         if(pour.length){
-          pour.sort(function(a, b){ return a.crest - b.crest; });
-          var sepC = Math.max(1, Math.round(P.outletSepM / spacing));
-          var picks = [];
-          for(i = 0; i < pour.length && picks.length < P.maxLakeOutlets; i++){
-            var cand = pour[i], px2 = cand.cell % w, py2 = (cand.cell - px2) / w, okSep = true;
-            for(var ps = 0; ps < picks.length; ps++){
-              var qx2 = picks[ps].cell % w, qy2 = (picks[ps].cell - qx2) / w;
-              if(Math.max(Math.abs(px2 - qx2), Math.abs(py2 - qy2)) < sepC){ okSep = false; break; }
-            }
-            if(okSep) picks.push(cand);
-          }
-          var headMaxM = Math.min(P.weirHeadCapM, Math.max(0, (reqLevel - picks[0].crest) * vScale));
-          var total = Math.max(P.outletFloorM3s,
-                               P.outletPerKm2 * lakeBody.areaM2 / 1e6,
-                               1.7 * P.weirCrestM * Math.pow(headMaxM, 1.5));
-          var wSum = 0, wts = [];
-          for(i = 0; i < picks.length; i++){
-            var hM2 = Math.max(0.05, Math.min(P.weirHeadCapM, (reqLevel - picks[i].crest) * vScale));
-            var wt2 = Math.pow(hM2, 1.5); wts.push(wt2); wSum += wt2;
-          }
-          for(i = 0; i < picks.length; i++) R[picks[i].cell] += total * (wts[i] / wSum);
-          lakeBody.outletM3s = total;
-          lakeBody.outlets = picks.length;
+          _pourOutlets(pour, lakeBody, reqLevel);
         } else if(reqLevel > spill && !lakeBody.cells){
           //Lake bit on an open slope: nothing can stand, but it still starts a stream.
           lakeBody.outletM3s = P.outletFloorM3s;

@@ -95,6 +95,7 @@ const MODES = [
       { id: "body", label: "Bodies", tools: [
         { id: "seaLevel",    icon: "Sea",       label: "Sea Level" },
         { id: "lake",        icon: "Lake",      label: "Lake" },
+        { id: "lakePaint",   icon: "Mask",      label: "Lake Paint" },
         { id: "waterSource", icon: "Waterfall", label: "Water Source" },
         { id: "dryZone",     icon: "Eraser",    label: "Dry Zone" },
       ]},
@@ -200,6 +201,8 @@ const TOOL_OPTS = {
                note: "Click to place a spring: emits indefinitely at Flow Volume (cubic curve: 20% ≈ a brook, 50% ≈ a creek, 100% = a 100 m³/s river); the solve routes it downhill, pools it in depressions, and marks falls and whitewater." },
   waterSink: { title: "Drain / Absorb",   sub: "WTR·05", fields: ["absorbRate"],
                note: "Click to place a drain: rivers passing through lose Absorb Rate of their flow (where DOES it go?)." },
+  lakePaint: { title: "Lake Paint",       sub: "WTR·09", fields: ["size","lakeMode"],
+               note: "Paint the lake's REGION by hand — the paint is the authority, so the water can never escape it (round 12's lesson). Each water layer holds ONE painted lake: paint here, drop a Lake bit inside it for the level, keep the base layer for the ocean. Where the paint's edge dips below the level, the solve pours weir rivers out — hand-drawn shorelines, simulated outflows. Alt-drag erases." },
   dryZone:   { title: "Dry Zone",         sub: "WTR·08", fields: ["size","dryMode"],
                note: "Paint \"no STANDING water here\" — works on the ocean AND lakes: masked ground refuses still water even below the surface, and the mask blocks the claim's spread (a strip across a bay mouth drains the bay; a strip through a lake lobe is a painted shoreline). Flowing water still crosses — cut a lake and its pours run through as rivers. Mode: Hide water / Restore (Alt-drag = quick Restore). Solve makes it real; the sea sheet cuts its hole live." },
   waterType: { title: "Water Type",       sub: "WTR·06", fields: ["jerlov","turbidity","scattering","absorbColor","scatterColor","size","brush"] },
@@ -1025,6 +1028,7 @@ function ToolOptions({ toolId, state, setState }) {
       case "flowSpeed": return <Slider key={f} label="Flow Speed" value={v.flowSpeed ?? 2} min={0} max={12} onChange={(x) => set("flowSpeed", x)} unit=" m/s" />;
       case "carve":     return <Seg key={f} label="Bed" options={["Carve", "None"]} value={v.carve ?? "Carve"} onChange={(x) => set("carve", x)} />;
       case "dryMode":   return <Seg key={f} label="Mode" options={["Hide water", "Restore"]} value={v.dryMode ?? "Hide water"} onChange={(x) => set("dryMode", x)} />;
+      case "lakeMode":  return <Seg key={f} label="Mode" options={["Paint lake", "Erase"]} value={v.lakeMode ?? "Paint lake"} onChange={(x) => set("lakeMode", x)} />;
       case "spray":     return <Slider key={f} label="Spray" value={v.spray ?? 60} onChange={(x) => set("spray", x)} unit="%" />;
       case "flowVolume":return <Slider key={f} label="Flow Volume" value={v.flowVolume ?? 50} onChange={(x) => set("flowVolume", x)} unit="%" />;
       case "absorbRate":return <Slider key={f} label="Absorb Rate" value={v.absorbRate ?? 50} onChange={(x) => set("absorbRate", x)} unit="%" />;

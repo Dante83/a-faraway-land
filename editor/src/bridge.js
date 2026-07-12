@@ -1598,7 +1598,7 @@ window.ALandEditor = window.ALandEditor || {};
     //crosshair at the exact point instead.
     var isPointTool = B.ui.mode === 'objects' && (B.ui.toolId === 'line' || B.ui.toolId === 'path' || B.ui.toolId === 'scaleref');
     //Dry Zone is a brush too — its footprint guide is the same truth-telling ring.
-    var isWaterBrush = B.ui.mode === 'water' && B.ui.toolId === 'dryZone';
+    var isWaterBrush = B.ui.mode === 'water' && (B.ui.toolId === 'dryZone' || B.ui.toolId === 'lakePaint');
     B._cursor.visible = (_strokeActive() || _isObjectTool() || isWaterBrush) && !isPointTool;
     _updateCursorFill(worldX, worldZ, r);
     _updatePointMarker(worldX, worldZ, isPointTool);
@@ -2317,7 +2317,7 @@ window.ALandEditor = window.ALandEditor || {};
   var SOUND_TOOLS = { point: 1, listener: 1, lineEmit: 1 };
   //Water intent placements (Solve Water inputs). seaLevel is panel-only (a global, not a
   //marker); river spline hints and the look/flow paints are later passes.
-  var WATER_TOOLS = { lake: 1, waterSource: 1, waterSink: 1, dryZone: 1 };
+  var WATER_TOOLS = { lake: 1, waterSource: 1, waterSink: 1, dryZone: 1, lakePaint: 1 };
   //Sound-mode selection/transform tools — the objects set minus Scale (a point emitter has no
   //size; a line "scales" better by dragging its nodes). Routed through the shared SEL gesture
   //engine (selDown/_selXfMove/_selXfCommit) with the sound provider.
@@ -3129,12 +3129,14 @@ window.ALandEditor = window.ALandEditor || {};
       _updateCursor(hit.worldX, hit.worldZ);
       var tv = B.ui.toolValues || {};
       var t = B.ui.toolId;
-      //Dry Zone: a brush drag, not a marker — accumulate dabs, file ONE 'paint' op on
-      //release. The Mode seg picks Hide/Restore; Alt/Ctrl flips to Restore on the fly.
-      if(t === 'dryZone'){
-        dryZoneSession = { dabs: [{ worldX: hit.worldX, worldZ: hit.worldZ }],
+      //Dry Zone / Lake Paint: brush drags, not markers — accumulate dabs, file ONE
+      //'paint' op on release. The Mode seg picks paint/erase; Alt/Ctrl flips to erase.
+      if(t === 'dryZone' || t === 'lakePaint'){
+        var modeErase = t === 'lakePaint' ? tv.lakeMode === 'Erase' : tv.dryMode === 'Restore';
+        dryZoneSession = { baseId: t,
+                           dabs: [{ worldX: hit.worldX, worldZ: hit.worldZ }],
                            radius: B.paramMap.radius(tv),
-                           erase: tv.dryMode === 'Restore' || !!(e.altKey || e.ctrlKey) };
+                           erase: modeErase || !!(e.altKey || e.ctrlKey) };
         try{ c.setPointerCapture(e.pointerId); }catch(_){}
         return;
       }
@@ -3719,7 +3721,7 @@ window.ALandEditor = window.ALandEditor || {};
       //Finish a Dry Zone paint stroke: file the dabs as ONE undoable op on the water layer.
       if(dryZoneSession){
         var dz2 = dryZoneSession; dryZoneSession = null;
-        if(B._fileDryZoneStroke) B._fileDryZoneStroke(dz2.dabs, dz2.radius, dz2.erase);
+        if(B._fileWaterPaintStroke) B._fileWaterPaintStroke(dz2.baseId, dz2.dabs, dz2.radius, dz2.erase);
         return;
       }
       //Finish a water intent drag-move (one undoable retune op at the new spot) — or,

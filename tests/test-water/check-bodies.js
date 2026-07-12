@@ -3,7 +3,7 @@
 //  2. A lake intent fills its basin to the REQUESTED level when that's under the spill.
 //  3. A lake intent ABOVE the spill clamps to the spill and emits an outlet river.
 //  4. An inland depression below sea level is NOT ocean (Death Valley stays dry).
-const { loadEngine, bowl, coast, GEOM, assert } = require('./common');
+const { loadEngine, bowl, coast, tiltedPlane, GEOM, assert } = require('./common');
 
 const Solve = loadEngine();
 const n = 128;
@@ -174,6 +174,34 @@ const n = 128;
   assert(res.depth[64 * n + 76] === 0, 'the painted strip itself is dry');
   assert(res.depth[64 * n + 84] === 0, 'the lobe beyond the cut is no longer lake');
   assert(!lake.outletM3s, 'an authored shoreline is not a pour edge (contained ask stays quiet)');
+}
+
+//--- 3f: PAINTED lakes — the region is the authority (round 12) --------------------
+//A hand-painted region on a tilted plane (no basin at all — the old escape nightmare):
+//water fills the paint to the requested level, NEVER exists outside it, and every
+//paint-edge crossing below the level pours a weir river downhill.
+{
+  const g = tiltedPlane(n, 0.6, 0.3);               //smooth slope, nothing to contain water
+  const region = new Uint8Array(n * n);
+  for(let y = 40; y <= 70; y++) for(let x = 40; x <= 90; x++) region[y * n + x] = 1;
+  const res = Solve.run({ grid: g, w: n, h: n, geom: GEOM, params: { routeWander: 0 },
+                          intents: { lakes: [{ cx: 64, cy: 55, level: 0.52, region }] } });
+  const lake = res.bodies.find(b => b.kind === 'lake');
+  assert(!!lake && Math.abs(lake.level - 0.52) < 1e-6, `painted lake stands at the request (${lake ? lake.level.toFixed(3) : '—'})`);
+  //Wet exactly where painted AND under the level; bone dry outside the paint.
+  let outsideWet = 0, insideWet = 0;
+  for(let y = 0; y < n; y++){
+    for(let x = 0; x < n; x++){
+      const i = y * n + x, wetHere = res.depth[i] > 0 && res.velX[i] === 0 && res.velZ[i] === 0;
+      const inR = y >= 40 && y <= 70 && x >= 40 && x <= 90;
+      if(wetHere && !inR) outsideWet++;
+      if(wetHere && inR) insideWet++;
+    }
+  }
+  assert(outsideWet === 0, 'still water NEVER escapes the paint (the round-12 nightmare, dead)');
+  assert(insideWet > 500, `the paint fills where it is below the level (${insideWet} cells)`);
+  assert(lake.outletM3s > 1 && lake.outlets >= 1, `paint edges below the level pour rivers (${lake.outletM3s.toFixed(1)} m³/s from ${lake.outlets})`);
+  assert(res.stats.riverCells > 20, `...and they stamp real rivers downhill (${res.stats.riverCells} cells)`);
 }
 
 //--- 4: Dry Zone ocean mask — polders and dams ------------------------------------

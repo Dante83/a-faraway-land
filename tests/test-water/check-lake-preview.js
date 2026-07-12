@@ -32,8 +32,10 @@ const THREE = {
   Mesh
 };
 const _LAKE_PREV_N = 96, _LAKE_PREV_W = 480;
-const body = extract('_dryZoneOps') + '\n' + extract('_rasterDryMask') + '\n' +
-             extract('_lakePrevFlood') + '\n' + extract('_lakeFillMesh') + '\nreturn _lakeFillMesh;';
+const body = extract('_dryZoneOps') + '\n' + extract('_lakePaintOps') + '\n' +
+             extract('_rasterPaintOps') + '\n' + extract('_rasterDryMask') + '\n' +
+             extract('_rasterLakeRegion') + '\n' + extract('_lakePrevFlood') + '\n' +
+             extract('_meshWetCells') + '\n' + extract('_lakeFillMesh') + '\nreturn _lakeFillMesh;';
 const lakeFillMesh = new Function('B', 'THREE', '_LAKE_PREV_N', '_LAKE_PREV_W', '_ancestorsVisible',
                                   body)(B, THREE, _LAKE_PREV_N, _LAKE_PREV_W, _ancestorsVisible);
 
@@ -116,6 +118,25 @@ heightFn = (x, z) => 5 + 0.001 * Math.hypot(x, z);         //broad dish, rim way
 {
   heightFn = () => 50;
   assert(lakeFillMesh(0, 0, 15, {}) === null, 'underground level: returns null');
+}
+
+//--- 5: PAINTED lake preview — the paint is the authority (round 12) ----------------
+//A hand-painted blob on a bare open slope (nothing natural contains water here):
+//the fill stands at the slider strictly inside the paint, and the below-level paint
+//edge marks a pour.
+{
+  heightFn = (x) => 5 + 0.02 * (x + 240);          //gentle slope, no basin at all
+  const paintLayer = { kind: 'water', visible: true, opLog: { ops: [
+    { kind: 'paint', toolId: 'lakePaint',
+      payload: { radius: 60, dabs: [{ worldX: -40, worldZ: 0 }, { worldX: 40, worldZ: 0 }] } }
+  ] } };
+  const fill = lakeFillMesh(0, 0, 25, {}, paintLayer);
+  assert(!!fill && !!fill.mesh, 'painted: preview exists on a bare slope');
+  assert(Math.abs(fill.level - 25) < 1e-6, 'painted: stands at the slider');
+  const st = wetStats(fill);
+  assert(st.maxX < 110 && st.minX > -110 && Math.abs(st.minZ) < 110,
+         `painted: never escapes the paint (x ${st.minX.toFixed(0)}..${st.maxX.toFixed(0)})`);
+  assert(fill.clipped && !!fill.spill, 'painted: below-level paint edge marks a pour');
 }
 
 console.log(fails ? 'check-lake-preview: FAIL' : 'check-lake-preview: PASS');

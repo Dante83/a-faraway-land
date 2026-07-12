@@ -1457,6 +1457,47 @@
         _waterMarkerGroup.add(m);
       }
     }
+    //Dry Zone overlay (round 11: "I need a texture on the ground for ocean/no-ocean"):
+    //while the brush is active, painted "no standing water" ground drapes in red —
+    //everywhere unpainted is implicitly water-allowed. 256² sample (~16 m quads on a
+    //4 km world): coarse but instantly readable, rebuilt on stroke commit/tool switch.
+    if(B.ui && B.ui.toolId === 'dryZone'){
+      var wsz = B.getWorldSize();
+      var M = 256;
+      var dmask = wsz ? _rasterDryMask(M, M, 0, 0, wsz[0], wsz[1]) : null;
+      if(dmask){
+        var cw = wsz[0] / M, ch = wsz[1] / M;
+        var dpos = [], didx = [], dmap = new Int32Array((M + 1) * (M + 1));
+        for(var mi = 0; mi < dmap.length; mi++) dmap[mi] = -1;
+        var cornerD = function(cx3, cy3){
+          var mi2 = cy3 * (M + 1) + cx3;
+          if(dmap[mi2] < 0){
+            dmap[mi2] = dpos.length / 3;
+            var wx3 = cx3 * cw, wz3 = cy3 * ch;
+            dpos.push(wx3, d.getHeightAt(wx3, wz3) + 0.4, wz3);
+          }
+          return dmap[mi2];
+        };
+        for(var my = 0; my < M; my++){
+          for(var mx = 0; mx < M; mx++){
+            if(!dmask[my * M + mx]) continue;
+            var da = cornerD(mx, my), db = cornerD(mx + 1, my), dc = cornerD(mx, my + 1), dd2 = cornerD(mx + 1, my + 1);
+            didx.push(da, dc, db, db, dc, dd2);
+          }
+        }
+        if(didx.length){
+          var dgeo = new THREE.BufferGeometry();
+          dgeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(dpos), 3));
+          dgeo.setIndex(didx);
+          var dmat = new THREE.MeshBasicMaterial({ color: 0xd94545, transparent: true, opacity: 0.28,
+            depthWrite: false, side: THREE.DoubleSide,
+            polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+          var dmesh = new THREE.Mesh(dgeo, dmat);
+          dmesh.renderOrder = 994;
+          _waterMarkerGroup.add(dmesh);
+        }
+      }
+    }
     d.parentObject3D.add(_waterMarkerGroup);
   }
   function _disposeGroup(g){
@@ -1675,6 +1716,27 @@
     var d = B.director;
     if(!d || !B._heightReady || !B._heightReady()) return Promise.resolve(null);
     var size = B.getWorldSize(); if(!size) return Promise.resolve(null);
+    //Round 11 ("the solve doesn't respect my slider"): the Lake slider previews LIVE
+    //on the last-touched lake, but only a marker CLICK committed it — so drag-then-
+    //Solve quietly solved the stale level (amber patch at 158, water at the old
+    //number). Commit the live level as a normal retune op right before gathering:
+    //drag → Solve now just works, and the commit is undoable like any click.
+    if(B._lakeLiveLevel != null && B._lastLakeIntent){
+      var livePlan = _buildWaterPlan();
+      for(var lp = 0; lp < livePlan.length; lp++){
+        var lIn = livePlan[lp].instances || [];
+        for(var li = 0; li < lIn.length; li++){
+          var lInst = lIn[li];
+          if(!lInst || lInst.id !== B._lastLakeIntent || lInst.waterKind !== 'lake') continue;
+          if(lInst.levelM !== B._lakeLiveLevel){
+            var lUpd = Object.assign({}, lInst);
+            lUpd.levelM = B._lakeLiveLevel;
+            B._updateWaterIntent(livePlan[lp].layerId, lUpd);
+          }
+          lp = livePlan.length; break;
+        }
+      }
+    }
     params = params || {};
     var n = (params.resolution | 0) || B.nativeBakeResolution();
     var vrOk = !!(d.mapJson && d.mapJson.bounds && d.mapJson.bounds.verticalRange);

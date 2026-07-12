@@ -58,6 +58,11 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
                                 //instead of only the area term deciding.
     weirHeadCapM:       6.0,    //head (m above spill) beyond which the weir term stops
                                 //growing — a 40 m over-ask stays a river, not a flood.
+    maxLakeOutlets:     6,      //a pressure lake pours from up to this many low edges
+                                //(lowest crests first; the total is ONE weir at max head,
+                                //split ∝ each notch's own head^1.5).
+    outletSepM:         40,     //minimum spacing between those pour points, so a long low
+                                //rim reads as a few distinct rivers, not a curtain.
     rainRunoffPerKm2:   0,      //m³/s ambient runoff per km² (0 = rivers only where authored).
     riverAbsorbPerKm:   0.02,   //fraction of discharge lost per km travelled — the soft
                                 //absorption that keeps an accidental overflow from flooding
@@ -256,6 +261,76 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     return i;
   }
 
+  //Standing-water labels — the pressure-lake containment oracle. Every cell resolves
+  //to either a PIT it drains into (id ≥ 0: water placed here can STAND — some closed
+  //basin holds it) or AWAY (-1: descent runs off the map — water here FLOWS). A
+  //pressure lake claims "ground under my surface that can stand", which ends exactly
+  //at the crest lines where pouring starts: no glass walls, no drowned worlds, and a
+  //submerged saddle into a CLOSED neighbour valley joins the lake while an OPEN one
+  //becomes a pour edge. Pit floors = no strictly-lower neighbour AND the eps-0 fill
+  //sits above ground; a dry PLATEAU has F0 == g, so it resolves along the routed
+  //descent and drains away (round 7's flat lesson, from the other side). Descent
+  //prefers the steepest strictly-lower ground neighbour; flats follow down[].
+  function _standingLabels(g, F0, down, w, h){
+    var n = w * h;
+    var label = new Int32Array(n);
+    var i, k;
+    for(i = 0; i < n; i++) label[i] = -2;                  //-2 unresolved · -3 on path
+    var stack = new Int32Array(n);
+    function isFloor(c){
+      if(F0[c] - g[c] <= 1e-9) return false;
+      var x = c % w, y = (c - x) / w, gc = g[c];
+      for(var kk = 0; kk < 8; kk++){
+        var nx = x + _NB[kk][0], ny = y + _NB[kk][1];
+        if(nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
+        if(g[ny * w + nx] < gc) return false;
+      }
+      return true;
+    }
+    //Pit-floor components first (BFS so a flat floor shares one id).
+    var pits = 0;
+    for(i = 0; i < n; i++){
+      if(label[i] !== -2 || !isFloor(i)) continue;
+      var id = pits++, head = 0, tail = 0;
+      stack[tail++] = i; label[i] = id;
+      while(head < tail){
+        var c = stack[head++];
+        var cx = c % w, cy = (c - cx) / w;
+        for(k = 0; k < 8; k++){
+          var nx = cx + _NB[k][0], ny = cy + _NB[k][1];
+          if(nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
+          var j = ny * w + nx;
+          if(label[j] !== -2 || !isFloor(j)) continue;
+          label[j] = id; stack[tail++] = j;
+        }
+      }
+    }
+    //Everyone else chases downhill (memoized: each cell resolved once).
+    for(i = 0; i < n; i++){
+      if(label[i] !== -2) continue;
+      var plen = 0, cur = i, res = -1;
+      for(;;){
+        if(label[cur] === -3){ res = -1; break; }          //flat oddity looped → away
+        if(label[cur] !== -2){ res = label[cur]; break; }
+        label[cur] = -3; stack[plen++] = cur;
+        var ccx = cur % w, ccy = (cur - ccx) / w;
+        var best = -1, bestDrop = 0, gc2 = g[cur];
+        for(k = 0; k < 8; k++){
+          var nx2 = ccx + _NB[k][0], ny2 = ccy + _NB[k][1];
+          if(nx2 < 0 || nx2 >= w || ny2 < 0 || ny2 >= h) continue;
+          var j2 = ny2 * w + nx2;
+          var drop = (gc2 - g[j2]) / _NB[k][2];
+          if(drop > bestDrop){ bestDrop = drop; best = j2; }
+        }
+        if(best < 0) best = down[cur];                     //dry flat → routed descent
+        if(best < 0){ res = -1; break; }                   //border → away
+        cur = best;
+      }
+      for(k = 0; k < plen; k++) label[stack[k]] = res;
+    }
+    return label;
+  }
+
   //Flood-claim a body: BFS from `seed` over UNCLAIMED cells with ground < level,
   //writing the surface into wl and the body id into body. The fill can't escape its
   //basin as long as level <= the basin's spill (the caller guarantees that via F).
@@ -410,13 +485,22 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       }
 
       //User lakes, highest level first so an upper lake can't be swallowed by a lower
-      //neighbour's fill. Each fills to min(requested, spill): F0[seed] IS the spill
-      //level of the basin containing the seed (priority-flood's invariant, on the
-      //eps-0 fill so the value is an exact ground height — claiming against the
-      //eps-graded F leaked over flat rims), so the fill can never pour over the rim —
-      //the part of the request ABOVE the rim becomes an outlet river instead
-      //(injected at the seed; F's eps gradient routes it out over the spill).
+      //neighbour's fill.
+      //
+      //PRESSURE LAKES (round 9 — Dante: "water is this high! And the pressure it
+      //creates tells us the volume leaving on any edge below the lake level"): the
+      //surface stands at the REQUESTED level, full stop. Containment isn't the lowest
+      //rim — it's the standing labels: the claim floods ground under the surface that
+      //drains to SOME pit (still water can exist there) and stops exactly where
+      //descent runs off the map — the crest lines. Every blocked crossing below the
+      //surface is a POUR EDGE: the lake pours ONE weir at max head total
+      //(q ≈ 1.7·L·H^1.5, head capped), split ∝ head^1.5 across up to maxLakeOutlets
+      //lowest crests spaced outletSepM apart — raise the slider, every mouth widens.
+      //An under-rim ask degenerates to the classic contained fill (float-exact against
+      //F0 — the round-7 leak lesson). Submerged saddles cascade correctly: a CLOSED
+      //neighbour valley below the surface joins the lake; an OPEN one becomes a pour.
       var lakes = (intents.lakes || []).slice().sort(function(a, b){ return b.level - a.level; });
+      var labels = null;
       for(k = 0; k < lakes.length; k++){
         var lk = lakes[k];
         var seed = _cellIndex(lk.cx, lk.cy, w, h);
@@ -424,24 +508,64 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         seed = _descendToPit(g, w, h, seed);
         var reqLevel = +lk.level;
         var spill = F0[seed];
-        var level = Math.min(reqLevel, spill);
-        var lakeBody = { kind: 'lake', level: level, cells: 0, areaM2: 0, outletM3s: 0 };
+        var lakeBody = { kind: 'lake', level: reqLevel, cells: 0, areaM2: 0, outletM3s: 0 };
         var lakeId = bodies.length;
-        if(level > g[seed] + minDepthN && body[seed] < 0){
-          lakeBody.cells = _claimBody(g, w, h, seed, level, lakeId, wl, body, queue);
-          lakeBody.areaM2 = lakeBody.cells * cellAreaM2;
+        var pour = [];                       //{cell: outside cell, crest: lip height}
+        if(reqLevel <= spill){
+          //Contained: the classic fill.
+          if(reqLevel > g[seed] + minDepthN && body[seed] < 0){
+            lakeBody.cells = _claimBody(g, w, h, seed, reqLevel, lakeId, wl, body, queue);
+          }
+        } else if(body[seed] < 0 && reqLevel > g[seed] + minDepthN){
+          if(!labels) labels = _standingLabels(g, F0, down, w, h);
+          var headQ = 0, tailQ = 0;
+          queue[tailQ++] = seed; body[seed] = lakeId; wl[seed] = reqLevel; lakeBody.cells++;
+          while(headQ < tailQ){
+            var ci = queue[headQ++];
+            var ccx2 = ci % w, ccy2 = (ci - ccx2) / w;
+            for(var ck = 0; ck < 8; ck++){
+              var cnx = ccx2 + _NB[ck][0], cny = ccy2 + _NB[ck][1];
+              if(cnx < 0 || cnx >= w || cny < 0 || cny >= h) continue;
+              var cj = cny * w + cnx;
+              if(body[cj] >= 0 || g[cj] >= reqLevel) continue;
+              if(labels[cj] < 0){
+                //Water would FLOW here, not stand — a pour edge at this crest.
+                pour.push({ cell: cj, crest: g[cj] > g[ci] ? g[cj] : g[ci] });
+                continue;
+              }
+              body[cj] = lakeId; wl[cj] = reqLevel; lakeBody.cells++;
+              queue[tailQ++] = cj;
+            }
+          }
         }
-        if(reqLevel > spill){
-          //Overflow: the author asked for more water than the basin holds. The excess
-          //runs out of the basin indefinitely, at whichever is bigger: the area term
-          //(big lakes make big rivers), the weir term (the HIGHER the slider sits over
-          //the rim, the harder it pours — broad-crested weir, q ≈ 1.7·L·H^1.5, head
-          //capped so an extreme over-ask stays a river), or the floor (a lake bit on
-          //an open slope still starts a stream).
-          var headM = Math.min(P.weirHeadCapM, (reqLevel - spill) * vScale);
-          var weirM3s = headM > 0 ? 1.7 * P.weirCrestM * Math.pow(headM, 1.5) : 0;
-          lakeBody.outletM3s = Math.max(P.outletFloorM3s,
-                                        P.outletPerKm2 * lakeBody.areaM2 / 1e6, weirM3s);
+        lakeBody.areaM2 = lakeBody.cells * cellAreaM2;
+        if(pour.length){
+          pour.sort(function(a, b){ return a.crest - b.crest; });
+          var sepC = Math.max(1, Math.round(P.outletSepM / spacing));
+          var picks = [];
+          for(i = 0; i < pour.length && picks.length < P.maxLakeOutlets; i++){
+            var cand = pour[i], px2 = cand.cell % w, py2 = (cand.cell - px2) / w, okSep = true;
+            for(var ps = 0; ps < picks.length; ps++){
+              var qx2 = picks[ps].cell % w, qy2 = (picks[ps].cell - qx2) / w;
+              if(Math.max(Math.abs(px2 - qx2), Math.abs(py2 - qy2)) < sepC){ okSep = false; break; }
+            }
+            if(okSep) picks.push(cand);
+          }
+          var headMaxM = Math.min(P.weirHeadCapM, Math.max(0, (reqLevel - picks[0].crest) * vScale));
+          var total = Math.max(P.outletFloorM3s,
+                               P.outletPerKm2 * lakeBody.areaM2 / 1e6,
+                               1.7 * P.weirCrestM * Math.pow(headMaxM, 1.5));
+          var wSum = 0, wts = [];
+          for(i = 0; i < picks.length; i++){
+            var hM2 = Math.max(0.05, Math.min(P.weirHeadCapM, (reqLevel - picks[i].crest) * vScale));
+            var wt2 = Math.pow(hM2, 1.5); wts.push(wt2); wSum += wt2;
+          }
+          for(i = 0; i < picks.length; i++) R[picks[i].cell] += total * (wts[i] / wSum);
+          lakeBody.outletM3s = total;
+          lakeBody.outlets = picks.length;
+        } else if(reqLevel > spill && !lakeBody.cells){
+          //Lake bit on an open slope: nothing can stand, but it still starts a stream.
+          lakeBody.outletM3s = P.outletFloorM3s;
           R[seed] += lakeBody.outletM3s;
         }
         if(lakeBody.cells || lakeBody.outletM3s) bodies.push(lakeBody);

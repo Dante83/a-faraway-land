@@ -1306,15 +1306,21 @@
     var spillLvl = flood.F[c], gateC = flood.gate[c];
     var gx = gateC % N, gy = (gateC - gx) / N;
     var gateOnFrame = (gx === 0 || gx === N - 1 || gy === 0 || gy === N - 1);
-    var clipped = levelM > spillLvl + 0.05 && !gateOnFrame;
-    var effLevel = clipped ? spillLvl : levelM;
 
-    //Fill BFS. When clamped to the spill, the extra F-guard keeps the fill from walking
-    //over the saddle (ground there sits a hair BELOW the eps-graded spill level); the
-    //0.02 m slack absorbs the eps chains (≤ 192 cells · 1e-4).
+    //PRESSURE-LAKE fill (matches the solve): the surface stands at the SLIDER, always.
+    //The fill may cross submerged basin ground (Fw within slack of the spill — the eps
+    //chains of the window flood) and may CLIMB (monotone-up along walls), but never
+    //steps DOWNHILL past a crest — those blocked crossings are pour edges: amber patch
+    //+ the cone at the lowest lip ("a river leaves here"). A basin bigger than the
+    //window (gate on the frame) falls back to the plain sheet — the solve is the
+    //authority out there.
+    var effLevel = levelM;
+    var overAsk = levelM > spillLvl + 0.05;
+    var plainFill = gateOnFrame;
+    var guard = spillLvl - 0.02;
     var wet = new Uint8Array(N * N);
     var queue = new Int32Array(N * N), head = 0, tail = 0;
-    var guard = effLevel - 0.02;
+    var pourLip = Infinity, pourAt = -1;
     wet[c] = 1; queue[tail++] = c;
     while(head < tail){
       var k = queue[head++], kx = k % N, ky = (k - kx) / N;
@@ -1324,12 +1330,20 @@
         if(nx < 0 || nx >= N || ny < 0 || ny >= N) continue;
         var nk = ny * N + nx;
         if(wet[nk] || hts[nk] >= effLevel) continue;
-        if(clipped && flood.F[nk] < guard) continue;
+        if(!plainFill && flood.F[nk] < guard && hts[nk] <= hts[k] + 1e-4){
+          //Downhill OR flat past the crest: that water pours/drains, it doesn't stand
+          //(matches the solve's labels — a flat bench outside the basin drains away;
+          //only strictly-climbing ground holds a standing face).
+          var lip = hts[nk] > hts[k] ? hts[nk] : hts[k];
+          if(lip < pourLip){ pourLip = lip; pourAt = nk; }
+          continue;
+        }
         wet[nk] = 1; queue[tail++] = nk;
       }
     }
+    var clipped = overAsk && pourAt >= 0;
     var spill = clipped
-      ? { x: x0 + (gx + 0.5) * cs, z: z0 + (gy + 0.5) * cs, levelM: effLevel }
+      ? { x: x0 + ((pourAt % N) + 0.5) * cs, z: z0 + (((pourAt - pourAt % N) / N) + 0.5) * cs, levelM: effLevel }
       : null;
 
     var pos = [], idx = [], map = new Int32Array((N + 1) * (N + 1));
@@ -1409,8 +1423,8 @@
               transparent: true, opacity: live ? 0.38 : patchOp, depthWrite: false, side: THREE.DoubleSide,
               polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
             var fill = _lakeFillMesh(ix, iz, lakeY, patchMat);
-            //AMBER = capped: the basin can't hold the slider's level (water stands at
-            //the rim, the rest pours out at the cone). Blue = fills to the slider.
+            //AMBER = pouring: the surface stands at the slider but tops some crest, so
+            //rivers leave at the low edges (cone = lowest lip). Blue = fully contained.
             if(fill && fill.clipped) patchMat.color.setHex(0xd99a3f);
             if(fill && fill.mesh){ fill.mesh.renderOrder = 995; _waterMarkerGroup.add(fill.mesh); }
             if(fill && fill.spill){

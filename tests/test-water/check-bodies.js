@@ -72,14 +72,20 @@ const n = 128;
   assert(res.depth[64 * n + 64] > 0, 'the bowl centre is wet from a slope-side click');
 }
 
-//--- 3: lake set above the spill clamps + overflows -----------------------------
+//--- 3: pressure lake — the surface stands at the REQUEST, pours off every low edge
 {
-  const g = bowl(n, 64, 64, 30, 0.25, 0.5);         //rim (spill) at 0.5
+  const g = bowl(n, 64, 64, 30, 0.25, 0.5);         //rim (lowest exits) at 0.5
   const res = Solve.run({ grid: g, w: n, h: n, geom: GEOM,
                           intents: { lakes: [{ cx: 64, cy: 64, level: 0.7 }] } });
   const lake = res.bodies.find(b => b.kind === 'lake');
   assert(!!lake, 'over-spill lake exists');
-  assert(lake.level <= 0.5 + 1e-4, `over-spill lake clamps to the spill (level ${lake.level.toFixed(3)})`);
+  assert(Math.abs(lake.level - 0.7) < 1e-6, `pressure lake stands at the REQUESTED level (${lake.level.toFixed(3)})`);
+  //Standing above the rim: centre depth = req − floor, well over the old rim-clamped depth.
+  assert(res.depth[64 * n + 64] > (0.7 - 0.5) * GEOM.vScale,
+         `the surface really stands above the rim (${res.depth[64 * n + 64].toFixed(1)} m deep at centre)`);
+  //...but the flat plain outside can't stand water — it stays dry (no drowned world).
+  assert(res.depth[64 * n + 24 - 40] === 0 && res.depth[20 * n + 64] === 0, 'the plain outside stays dry');
+  assert(lake.outlets >= 2, `it pours from several edges (${lake.outlets} pour points)`);
   assert(lake.outletM3s > 0, `over-spill lake emits an outlet river (${lake.outletM3s.toFixed(2)} m³/s)`);
   //And the outlet actually shows up as discharge beyond the rim.
   let outsideQ = 0;
@@ -129,7 +135,7 @@ const n = 128;
   const lake = res.bodies.find(b => b.kind === 'lake');
   assert(!!lake && lake.cells > 0 && lake.cells < 400,
          `over-asked pond stays a pond (${lake ? lake.cells : 0} cells, not the world)`);
-  assert(Math.abs(lake.level - 0.6) < 1e-6, `pond clamps to the exact rim ground (${lake ? lake.level.toFixed(4) : '—'})`);
+  assert(Math.abs(lake.level - 0.9) < 1e-6, `pressure pond stands at the request (${lake ? lake.level.toFixed(4) : '—'})`);
   assert(res.depth[64 * n + 84] === 0, 'the flat plateau around it stays dry');
   assert(lake.outletM3s > 10, `the over-ask pours out as a weir river instead (${lake ? lake.outletM3s.toFixed(1) : 0} m³/s)`);
   assert(res.stats.riverCells > 20, `...and the outlet actually stamps a river (${res.stats.riverCells} cells)`);

@@ -1,11 +1,12 @@
 //check-lake-preview — the Lake tool's flood-fill preview (editor-side, no engine).
 //Extracts _lakePrevFlood + _lakeFillMesh from layer-bridge.js (they're pure given a
 //getHeightAt) and drives them against synthetic terrain via a stubbed director/THREE.
-//Verifies the round-3 basin-escape fix: an over-asked crater clamps to its spill and
-//marks the pour point; a contained lake fills to the slider; a basin bigger than the
-//preview window falls back to fill-to-slider ("keeps going" — the solve is the
-//authority). Extraction is by function name, so renaming those functions breaks this
-//check loudly — that's intended.
+//Verifies the pressure-lake preview (round 9): the surface STANDS at the slider even
+//over the rim — contained by crest lines, never escaping downhill (round 3's
+//basin-escape fix, upgraded) — and an over-ask marks the lowest pour lip with a cone;
+//a basin bigger than the preview window falls back to fill-to-slider ("keeps going" —
+//the solve is the authority). Extraction is by function name, so renaming those
+//functions breaks this check loudly — that's intended.
 const fs = require('fs');
 const path = require('path');
 const src = fs.readFileSync(path.resolve(__dirname, '../../editor/src/layer-bridge.js'), 'utf8');
@@ -47,8 +48,8 @@ const wetStats = (fill) => {
 
 //--- 1: open crater — sloped walls, crest 30 m at r=75 with a 20 m notch toward +X;
 //floor 10 m; plains 8 m outside. Sloped (not stepped) so descend-to-pit has gradients,
-//like real sculpted terrain. Request 35 m (over everything): must clamp to the notch
-//(~20 m) and mark the pour there.
+//like real sculpted terrain. Request 35 m (over everything): the surface stands at 35
+//inside the crest lines, pours at the notch (lowest lip), and never escapes downhill.
 heightFn = (x, z) => {
   const r = Math.hypot(x, z);
   let hgt;
@@ -63,8 +64,8 @@ heightFn = (x, z) => {
   const fill = lakeFillMesh(0, 0, 35, {});
   assert(!!fill, 'crater: preview exists');
   const st = wetStats(fill);
-  assert(fill.clipped === true, `crater: over-ask clamps (level ${fill.level.toFixed(1)} m, asked 35)`);
-  assert(Math.abs(fill.level - 20) < 1.5, `crater: clamps to the gap height (${fill.level.toFixed(1)} ≈ 20 m)`);
+  assert(fill.clipped === true, `crater: over-ask marks pouring (level ${fill.level.toFixed(1)} m, asked 35)`);
+  assert(Math.abs(fill.level - 35) < 1e-6, `crater: pressure surface STANDS at the slider (${fill.level.toFixed(1)} m)`);
   assert(st.maxX < 95 && st.minX > -95 && Math.abs(st.minZ) < 95, `crater: fill stays in the basin (x ${st.minX.toFixed(0)}..${st.maxX.toFixed(0)})`);
   assert(!!fill.spill, 'crater: pour point marked');
   if(fill.spill){

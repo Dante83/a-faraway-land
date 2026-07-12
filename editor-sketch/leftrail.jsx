@@ -193,7 +193,7 @@ const TOOL_OPTS = {
   seaLevel:  { title: "Sea Level",        sub: "WTR·01", fields: ["seaLevelV"],
                note: "Global ocean height (world metres). Touching the slider enables the ocean — Solve Water floods every coast the border can reach. Sticky across sessions." },
   lake:      { title: "Lake",             sub: "WTR·02", fields: ["lakeLevel","lakeSettings"],
-               note: "Click to drop a lake bit: \"water surface at this height here\" (untouched slider = ~3 m above the clicked ground). The blue patch IS the lake at that level — drag the slider to raise/lower it live, click the marker to commit, Alt-click to delete. Solve fills the basin — ask for more than it holds and the excess runs out as a river." },
+               note: "Click to drop a lake bit: \"water surface at this height here\" — and the surface WINS: ask for more than the basin holds and the water still stands at your height, pouring off every lower edge as rivers (pressure sets each mouth's volume; the cone marks the lowest lip). Blue patch = fully contained, amber = pouring somewhere. Drag the slider to raise/lower live, click the marker to commit, Alt-click to delete." },
   river:     { title: "River / Channel",  sub: "WTR·03", fields: ["mWidth","carve"],
                note: "Spline hints that override the solve's routing — a later pass. For now rivers come from Sources, overflowing Lakes and gravity." },
   waterSource:{ title: "Water Source",    sub: "WTR·04", fields: ["flowVolume","direction","mWidth","mHeight","mDepth","ttl","spray"],

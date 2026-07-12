@@ -201,7 +201,7 @@ const TOOL_OPTS = {
   waterSink: { title: "Drain / Absorb",   sub: "WTR·05", fields: ["absorbRate"],
                note: "Click to place a drain: rivers passing through lose Absorb Rate of their flow (where DOES it go?)." },
   dryZone:   { title: "Dry Zone",         sub: "WTR·08", fields: ["size","dryMode"],
-               note: "Paint \"no ocean here\": masked ground stays dry even below sea level, and the mask DAMS the flood — paint a strip across a bay mouth and everything behind it drains too (dikes, polders, magically drained trenches). Mode: Hide ocean paints the mask, Restore erases it back to sea (Alt-drag = quick Restore). The sea sheet cuts a hole as soon as the stroke lands; Solve makes it real." },
+               note: "Paint \"no STANDING water here\" — works on the ocean AND lakes: masked ground refuses still water even below the surface, and the mask blocks the claim's spread (a strip across a bay mouth drains the bay; a strip through a lake lobe is a painted shoreline). Flowing water still crosses — cut a lake and its pours run through as rivers. Mode: Hide water / Restore (Alt-drag = quick Restore). Solve makes it real; the sea sheet cuts its hole live." },
   waterType: { title: "Water Type",       sub: "WTR·06", fields: ["jerlov","turbidity","scattering","absorbColor","scatterColor","size","brush"] },
   flowPaint: { title: "Flow Paint",       sub: "WTR·07", fields: ["direction","flowSpeed","size","brush"] },
 
@@ -1024,7 +1024,7 @@ function ToolOptions({ toolId, state, setState }) {
       case "lakeSettings":return <SelectOpts key={f} label="Settings" options={["Calm tarn", "Murky pond", "Clear lake"]} value={v.lakeSettings ?? "Calm tarn"} onChange={(x) => set("lakeSettings", x)} />;
       case "flowSpeed": return <Slider key={f} label="Flow Speed" value={v.flowSpeed ?? 2} min={0} max={12} onChange={(x) => set("flowSpeed", x)} unit=" m/s" />;
       case "carve":     return <Seg key={f} label="Bed" options={["Carve", "None"]} value={v.carve ?? "Carve"} onChange={(x) => set("carve", x)} />;
-      case "dryMode":   return <Seg key={f} label="Mode" options={["Hide ocean", "Restore"]} value={v.dryMode ?? "Hide ocean"} onChange={(x) => set("dryMode", x)} />;
+      case "dryMode":   return <Seg key={f} label="Mode" options={["Hide water", "Restore"]} value={v.dryMode ?? "Hide water"} onChange={(x) => set("dryMode", x)} />;
       case "spray":     return <Slider key={f} label="Spray" value={v.spray ?? 60} onChange={(x) => set("spray", x)} unit="%" />;
       case "flowVolume":return <Slider key={f} label="Flow Volume" value={v.flowVolume ?? 50} onChange={(x) => set("flowVolume", x)} unit="%" />;
       case "absorbRate":return <Slider key={f} label="Absorb Rate" value={v.absorbRate ?? 50} onChange={(x) => set("absorbRate", x)} unit="%" />;

@@ -22,7 +22,9 @@ function extract(name){
 }
 
 let heightFn = null;
-const B = { director: { getHeightAt: (x, z) => heightFn(x, z) } };
+const B = { director: { getHeightAt: (x, z) => heightFn(x, z) },
+            layers: { _stack: { layers: [] } } };   //no painted dry zones in these fixtures
+function _ancestorsVisible(){ return true; }
 class Mesh { constructor(geo, mat){ this.geo = geo; this.mat = mat; } }
 const THREE = {
   BufferGeometry: class { setAttribute(n, a){ this[n] = a; } setIndex(ix){ this.index = ix; } },
@@ -30,8 +32,10 @@ const THREE = {
   Mesh
 };
 const _LAKE_PREV_N = 96, _LAKE_PREV_W = 480;
-const body = extract('_lakePrevFlood') + '\n' + extract('_lakeFillMesh') + '\nreturn _lakeFillMesh;';
-const lakeFillMesh = new Function('B', 'THREE', '_LAKE_PREV_N', '_LAKE_PREV_W', body)(B, THREE, _LAKE_PREV_N, _LAKE_PREV_W);
+const body = extract('_dryZoneOps') + '\n' + extract('_rasterDryMask') + '\n' +
+             extract('_lakePrevFlood') + '\n' + extract('_lakeFillMesh') + '\nreturn _lakeFillMesh;';
+const lakeFillMesh = new Function('B', 'THREE', '_LAKE_PREV_N', '_LAKE_PREV_W', '_ancestorsVisible',
+                                  body)(B, THREE, _LAKE_PREV_N, _LAKE_PREV_W, _ancestorsVisible);
 
 let fails = 0;
 const assert = (ok, msg) => { console.log((ok ? '  ok — ' : '  FAIL — ') + msg); if(!ok){ fails = 1; process.exitCode = 1; } };

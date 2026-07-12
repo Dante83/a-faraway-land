@@ -1139,7 +1139,9 @@
   //--- Dry Zone paint: "no ocean here, even below sea level" ------------------------------
   //Strokes file as 'paint' ops on the water layer (ObjectCompositor skips unknown op
   //kinds, so masks and markers share one op log — undo/history/save for free). The
-  //rasterized mask feeds the solve as intents.oceanMask: painted cells are unclaimable
+  //rasterized mask feeds the solve as intents.dryMask ("no STANDING water" — ocean,
+  //lakes and auto-lakes all refuse painted cells; flowing water still crosses, so a
+  //cut lake pours through the cut as rivers): painted cells are unclaimable
   //AND dam the flood's spread, so a strip across a bay mouth dries the whole bay
   //behind it — dikes, polders, magically drained trenches.
   B._fileDryZoneStroke = function(dabs, radiusM, erase){
@@ -1171,9 +1173,11 @@
     return out;
   }
 
-  //Rasterize the dry-zone ops into a wq×hq bitmap over the world (1 = never ocean).
-  //Returns null when nothing is painted — the solve then skips the mask entirely.
-  function _rasterDryMask(wq, hq, worldX, worldZ){
+  //Rasterize the dry-zone ops into a wq×hq bitmap over the rect [ox, oz, spanX, spanZ]
+  //in world metres (1 = no standing water). Whole-world callers pass 0,0,worldX,worldZ;
+  //the lake preview passes its 480 m window. Returns null when nothing is painted —
+  //the solve then skips the mask entirely.
+  function _rasterDryMask(wq, hq, ox, oz, spanX, spanZ){
     var ops = _dryZoneOps();
     if(!ops.length) return null;
     var mask = new Uint8Array(wq * hq);
@@ -1182,10 +1186,10 @@
       var v = op.toolId === 'dryZoneErase' ? 0 : 1;
       var p = op.payload || {};
       var dabs = p.dabs || [];
-      var r = Math.max(0.5, (p.radius || 10) / (worldX / wq));   //radius in mask cells
+      var r = Math.max(0.5, (p.radius || 10) / (spanX / wq));    //radius in mask cells
       var r2 = r * r;
       for(var d = 0; d < dabs.length; d++){
-        var cx = dabs[d].worldX / worldX * wq - 0.5, cy = dabs[d].worldZ / worldZ * hq - 0.5;
+        var cx = (dabs[d].worldX - ox) / spanX * wq - 0.5, cy = (dabs[d].worldZ - oz) / spanZ * hq - 0.5;
         var x0 = Math.max(0, Math.round(cx - r)), x1 = Math.min(wq - 1, Math.round(cx + r));
         var y0 = Math.max(0, Math.round(cy - r)), y1 = Math.min(hq - 1, Math.round(cy + r));
         for(var y = y0; y <= y1; y++){
@@ -1284,6 +1288,9 @@
         hts[j * N + i] = d.getHeightAt(x0 + (i + 0.5) * cs, z0 + (j + 0.5) * cs);
       }
     }
+    //Painted Dry Zones in this window: the fill refuses them like the solve does
+    //("no standing water here" — a painted shoreline right through a lobe).
+    var dry = _rasterDryMask(N, N, x0, z0, W, W);
     var ci = (N >> 1), c = ci * N + ci;
     //Slide the seed downhill to the pit below the marker (mirrors the solve's
     //_descendToPit): a lake bit on a crater rim fills the crater, instead of "its own
@@ -1295,6 +1302,7 @@
         var nx0 = dx0 + NB8X[nb0], ny0 = dy0 + NB8Y[nb0];
         if(nx0 < 0 || nx0 >= N || ny0 < 0 || ny0 >= N) continue;
         var j0 = ny0 * N + nx0;
+        if(dry && dry[j0]) continue;
         if(hts[j0] < bestH){ bestH = hts[j0]; bestC = j0; }
       }
       if(bestC < 0) break;
@@ -1330,6 +1338,7 @@
         if(nx < 0 || nx >= N || ny < 0 || ny >= N) continue;
         var nk = ny * N + nx;
         if(wet[nk] || hts[nk] >= effLevel) continue;
+        if(dry && dry[nk]) continue;         //painted shoreline: not lake, not a pour
         if(!plainFill && flood.F[nk] < guard && hts[nk] <= hts[k] + 1e-4){
           //Downhill OR flat past the crest: that water pours/drains, it doesn't stand
           //(matches the solve's labels — a flat bench outside the basin drains away;
@@ -1517,7 +1526,7 @@
     }
     var size = B.getWorldSize(); if(!size) return;
     var T = 512;
-    var painted = _rasterDryMask(T, T, size[0], size[1]);      //may be null
+    var painted = _rasterDryMask(T, T, 0, 0, size[0], size[1]);   //may be null
     var data = new Uint8Array(4 * T * T);
     for(var zi = 0; zi < T; zi++){
       //PlaneGeometry v=0 lands on world z = max after the -π/2 X rotation → flip rows.
@@ -1619,12 +1628,12 @@
     var toCellX = function(x){ return x / size[0] * n - 0.5; };
     var toCellY = function(z){ return z / size[1] * n - 0.5; };
     var toNorm = function(m){ return (m - vr[0]) / vScale; };
-    var intents = { seaLevel: null, lakes: [], sources: [], sinks: [], oceanMask: null };
+    var intents = { seaLevel: null, lakes: [], sources: [], sinks: [], dryMask: null };
     var tv = (B.ui && B.ui.toolValues) || {};
     var saved = B.waterSettings();
     var sea = (tv.seaLevelV != null) ? tv.seaLevelV : saved.seaLevelM;
     if(sea != null) intents.seaLevel = toNorm(+sea);
-    intents.oceanMask = _rasterDryMask(n, n, size[0], size[1]);
+    intents.dryMask = _rasterDryMask(n, n, 0, 0, size[0], size[1]);
     var plan = _buildWaterPlan();
     for(var p = 0; p < plan.length; p++){
       var insts = plan[p].instances || [];
@@ -1719,7 +1728,7 @@
         };
         worker.onerror = function(err){ console.error('[a-land editor] water worker error:', err.message); worker.terminate(); resolve(null); };
         var transfers = [grid.buffer];
-        if(intents.oceanMask) transfers.push(intents.oceanMask.buffer);
+        if(intents.dryMask) transfers.push(intents.dryMask.buffer);
         worker.postMessage({ cmd: 'solve', grid: grid, w: n, h: n, geom: geom, intents: intents, params: engineParams }, transfers);
       });
     }

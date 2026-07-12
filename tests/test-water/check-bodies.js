@@ -158,6 +158,24 @@ const n = 128;
   assert(eastQ > 4, `its discharge pours over the EAST rim where it was dropped (${eastQ.toFixed(1)} m³/s outside)`);
 }
 
+//--- 3e: the dry mask sculpts LAKES too (round 10: "define the lake with the brush") -
+//Paint a strip through a bowl and the lake keeps its level but loses the far lobe —
+//a painted shoreline. No pour there (author's cut, not a crest), so a fully-contained
+//ask stays quiet.
+{
+  const g = bowl(n, 64, 64, 30, 0.25, 0.5);
+  const mask = new Uint8Array(n * n);
+  for(let y = 34; y <= 94; y++) for(let x = 74; x <= 78; x++) mask[y * n + x] = 1;   //north-south cut
+  const res = Solve.run({ grid: g, w: n, h: n, geom: GEOM,
+                          intents: { lakes: [{ cx: 64, cy: 64, level: 0.45 }], dryMask: mask } });
+  const lake = res.bodies.find(b => b.kind === 'lake');
+  assert(!!lake && Math.abs(lake.level - 0.45) < 1e-6, 'masked lake keeps its level');
+  assert(res.depth[64 * n + 60] > 0, 'west of the cut is still lake');
+  assert(res.depth[64 * n + 76] === 0, 'the painted strip itself is dry');
+  assert(res.depth[64 * n + 84] === 0, 'the lobe beyond the cut is no longer lake');
+  assert(!lake.outletM3s, 'an authored shoreline is not a pour edge (contained ask stays quiet)');
+}
+
 //--- 4: Dry Zone ocean mask — polders and dams ------------------------------------
 {
   //4a: a masked blob in open sea stays dry (polder), the sea around it doesn't care.

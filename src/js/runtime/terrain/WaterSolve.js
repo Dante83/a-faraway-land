@@ -244,7 +244,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //map). "Fill the hollow you pointed into", not "flood from the rim cell you happened
   //to hit": a lake bit dropped on a rim or slope has its own ground as its spill, so
   //it claims nothing and reads as broken (browser round 4 — the crater-rim lake).
-  function _descendToPit(g, w, h, seed){
+  function _descendToPit(g, w, h, seed, mask){
     var i = seed, guard = 4 * (w + h);
     while(guard-- > 0){
       var x = i % w, y = (i - x) / w;
@@ -253,6 +253,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         var nx = x + _NB[k][0], ny = y + _NB[k][1];
         if(nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
         var j = ny * w + nx;
+        if(mask && mask[j]) continue;
         if(g[j] < bestH){ bestH = g[j]; best = j; }
       }
       if(best < 0) return i;
@@ -368,9 +369,14 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //                   lakes:   [{cx, cy, level}]          (cells + normalized height),
     //                   sources: [{cx, cy, discharge}]      (m³/s),
     //                   sinks:   [{cx, cy, radiusM, absorb}] (absorb 0..1),
-    //                   oceanMask: Uint8Array w·h or null   (1 = never ocean; blocks the
-    //                              flood's SPREAD too, so a painted dam dries the bay
-    //                              behind it — the Dry Zone paint) }
+    //                   dryMask: Uint8Array w·h or null    (1 = NO STANDING WATER here:
+    //                              ocean, lakes and auto-lakes all refuse these cells,
+    //                              and the mask blocks the claims' SPREAD too — a strip
+    //                              across a bay mouth dries the bay, a strip through a
+    //                              lake lobe is a painted shoreline. FLOWING water still
+    //                              routes/stamps through: cut a lake and the pours from
+    //                              its real crests run through the cut as rivers. The
+    //                              legacy key `oceanMask` is accepted as an alias.) }
     //  opts.params    overrides for DEFAULTS (optional).
     //  opts.onProgress fn(fraction0to1, phaseLabel) (optional).
     //Returns {
@@ -468,17 +474,18 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       //coasts share one body — they're the same sea. The Dry Zone mask makes cells
       //unclaimable and dams the spread (see _claimBody).
       var seaLevel = (intents.seaLevel != null) ? +intents.seaLevel : null;
-      var oceanMask = intents.oceanMask && intents.oceanMask.length >= n ? intents.oceanMask : null;
+      var dryMaskIn = intents.dryMask || intents.oceanMask;
+      var dryMask = dryMaskIn && dryMaskIn.length >= n ? dryMaskIn : null;
       if(seaLevel != null){
         var ocean = { kind: 'ocean', level: seaLevel, cells: 0, areaM2: 0 };
         var oceanId = bodies.length; bodies.push(ocean);
         for(x = 0; x < w; x++){
-          ocean.cells += _claimBody(g, w, h, x, seaLevel, oceanId, wl, body, queue, oceanMask);
-          ocean.cells += _claimBody(g, w, h, (h - 1) * w + x, seaLevel, oceanId, wl, body, queue, oceanMask);
+          ocean.cells += _claimBody(g, w, h, x, seaLevel, oceanId, wl, body, queue, dryMask);
+          ocean.cells += _claimBody(g, w, h, (h - 1) * w + x, seaLevel, oceanId, wl, body, queue, dryMask);
         }
         for(y = 1; y < h - 1; y++){
-          ocean.cells += _claimBody(g, w, h, y * w, seaLevel, oceanId, wl, body, queue, oceanMask);
-          ocean.cells += _claimBody(g, w, h, y * w + w - 1, seaLevel, oceanId, wl, body, queue, oceanMask);
+          ocean.cells += _claimBody(g, w, h, y * w, seaLevel, oceanId, wl, body, queue, dryMask);
+          ocean.cells += _claimBody(g, w, h, y * w + w - 1, seaLevel, oceanId, wl, body, queue, dryMask);
         }
         ocean.areaM2 = ocean.cells * cellAreaM2;
         if(!ocean.cells) bodies.pop();       //sea level below all border terrain → no ocean
@@ -505,7 +512,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         var lk = lakes[k];
         var seed = _cellIndex(lk.cx, lk.cy, w, h);
         if(seed < 0) continue;
-        seed = _descendToPit(g, w, h, seed);
+        seed = _descendToPit(g, w, h, seed, dryMask);
         var reqLevel = +lk.level;
         var spill = F0[seed];
         var lakeBody = { kind: 'lake', level: reqLevel, cells: 0, areaM2: 0, outletM3s: 0 };
@@ -514,7 +521,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         if(reqLevel <= spill){
           //Contained: the classic fill.
           if(reqLevel > g[seed] + minDepthN && body[seed] < 0){
-            lakeBody.cells = _claimBody(g, w, h, seed, reqLevel, lakeId, wl, body, queue);
+            lakeBody.cells = _claimBody(g, w, h, seed, reqLevel, lakeId, wl, body, queue, dryMask);
           }
         } else if(body[seed] < 0 && reqLevel > g[seed] + minDepthN){
           if(!labels) labels = _standingLabels(g, F0, down, w, h);
@@ -528,6 +535,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
               if(cnx < 0 || cnx >= w || cny < 0 || cny >= h) continue;
               var cj = cny * w + cnx;
               if(body[cj] >= 0 || g[cj] >= reqLevel) continue;
+              if(dryMask && dryMask[cj]) continue;   //painted shoreline: not lake, not a pour — flow may still cross
               if(labels[cj] < 0){
                 //Water would FLOW here, not stand — a pour edge at this crest.
                 pour.push({ cell: cj, crest: g[cj] > g[ci] ? g[cj] : g[ci] });
@@ -633,7 +641,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       //meaningfully exceeds ground; claim connected runs carrying real discharge.
       if(P.autoLakes){
         for(i = 0; i < n; i++){
-          if(body[i] >= 0 || F0[i] - g[i] <= minDepthN || Q[i] < P.minRiverDischarge) continue;
+          if(body[i] >= 0 || F0[i] - g[i] <= minDepthN || Q[i] < P.minRiverDischarge || (dryMask && dryMask[i])) continue;
           //BFS this pond component: unclaimed cells with F0 > g (+depth floor), claiming
           //at each cell's own F0 (the pond surface is F0 by construction).
           var autoBody = { kind: 'lake', level: F0[i], cells: 0, areaM2: 0, auto: true };
@@ -647,7 +655,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
               var pnx = pcx + _NB[pk][0], pny = pcy + _NB[pk][1];
               if(pnx < 0 || pnx >= w || pny < 0 || pny >= h) continue;
               var pj = pny * w + pnx;
-              if(body[pj] >= 0 || F0[pj] - g[pj] <= minDepthN) continue;
+              if(body[pj] >= 0 || F0[pj] - g[pj] <= minDepthN || (dryMask && dryMask[pj])) continue;
               body[pj] = autoId; wl[pj] = F0[pj]; autoBody.cells++;
               queue[tail++] = pj;
             }

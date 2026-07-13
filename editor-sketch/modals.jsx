@@ -1217,6 +1217,20 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                   {draftCfg.wind ? "Sways in wind" : "Static (no wind)"}
                 </button>
               ))}
+              {/* How the LIGHT BAKE traces this asset. The bake only ever sees the bounding
+                  box, and a tree's box is mostly air — call it Solid and a scattered wood
+                  bakes the ground beneath it as if it were under a bunker. Foliage makes the
+                  box a medium that dims light instead of stopping it. */}
+              {aField("Blocks light", (
+                <select style={selStyle}
+                        value={draftCfg.occlusion || (draftCfg.wind ? "foliage" : "solid")}
+                        onChange={(e) => setCfg("occlusion", e.target.value)}
+                        title="What the light bake traces. Solid = an opaque box (buildings, rocks). Foliage = dappled shade, light filters through (trees, bushes). None = ignored (grass, small props).">
+                  <option value="solid">Solid — an opaque box</option>
+                  <option value="foliage">Foliage — dapples the light</option>
+                  <option value="none">None — invisible to light</option>
+                </select>
+              ))}
             </div>
 
             {/* Hand-authored LOD meshes (capture now; swap-in at placement is deferred). */}

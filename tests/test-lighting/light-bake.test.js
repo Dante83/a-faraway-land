@@ -522,5 +522,45 @@ function terrainWorld(worldM, gridN, f){
      'the dial does not chase lightmap resolution (the XZ projection, not the texel count, is the ceiling)');
 }
 
+//--- foliage: a canopy DAPPLES the light, it does not seal the sky ----------------
+//The bake only ever sees an object's bounding BOX, and a tree's box is mostly air. Baked as
+//opaque bricks, a scattered wood collapses the ground's ao/skyVis to nothing — and since
+//those two occlude the AMBIENT term, the forest floor goes black while the canopy stays lit.
+//(Found in the browser, 2026-07-13, on a 1,986-tree scatter.) This is the tripwire.
+{
+  const W = flatWorld(64);
+  //A grove: 4×4 crowns, 8 m thick, floating clear of the ground (crowns, not trunks).
+  const grove = [];
+  for(let gx = 0; gx < 4; gx++) for(let gz = 0; gz < 4; gz++)
+    grove.push({x: 16 + gx * 8, z: 16 + gz * 8, y: 4, sx: 7, sy: 8, sz: 7});
+  const common = {lights: [], params: {probeSpacing: 32, probeSpacingY: 16, surfaceTexelM: 2,
+                                       surfaceRays: 32, probeRays: 8, bounces: 1, voxelSize: 1}};
+  const bakeAs = (occlusion, extra) => BAKE.run(Object.assign({}, W, common, {
+    objects: grove.map(o => Object.assign({}, o, {occlusion: occlusion})),
+    params: Object.assign({}, common.params, extra || {})
+  }));
+  const solid = bakeAs('solid'), leafy = bakeAs('foliage'), none = bakeAs('none');
+  const dense = bakeAs('foliage', {foliageDensity: 1.0});
+  const mid = surfAt(solid, 28, 28);    //deep in the grove, under a crown
+  const out = surfAt(solid, 59, 59);    //open ground, clear of it
+
+  ok(solid.surface.skyVis[mid] < 0.2,
+     'a SOLID grove seals the sky over the ground below it — skyVis ' + solid.surface.skyVis[mid].toFixed(3));
+  ok(leafy.surface.skyVis[mid] > solid.surface.skyVis[mid] * 2.5,
+     'FOLIAGE lets far more sky through than a solid box (' + leafy.surface.skyVis[mid].toFixed(3) +
+     ' vs ' + solid.surface.skyVis[mid].toFixed(3) + ')');
+  ok(leafy.surface.skyVis[mid] < 0.85 * leafy.surface.skyVis[out],
+     'but it is still SHADE — under the canopy is darker than open ground (' +
+     leafy.surface.skyVis[mid].toFixed(3) + ' vs ' + leafy.surface.skyVis[out].toFixed(3) + ')');
+  ok(none.surface.skyVis[mid] > 0.9,
+     "occlusion 'none' makes an asset invisible to light entirely (" + none.surface.skyVis[mid].toFixed(3) + ')');
+  //Beer–Lambert, not a coin flip: denser leaves must cast deeper shade, monotonically.
+  ok(dense.surface.skyVis[mid] < leafy.surface.skyVis[mid],
+     'denser foliage casts deeper shade (' + dense.surface.skyVis[mid].toFixed(3) +
+     ' < ' + leafy.surface.skyVis[mid].toFixed(3) + ')');
+  ok(Math.abs(leafy.surface.skyVis[out] - none.surface.skyVis[out]) < 0.05,
+     'open ground away from the grove is untouched by any of it');
+}
+
 console.log((fail ? '✗' : '✓') + ' LightBake: ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

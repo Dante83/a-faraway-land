@@ -2948,12 +2948,20 @@
         var a = (B.objects && B.objects.getAsset) ? B.objects.getAsset(inst.assetId) : null;
         if(!a || !a.size) continue;
         var s = inst.scale != null ? inst.scale : 1;
+        var cfg = a.config || {};
+        //An asset's bounding box is what the bake gets to trace, and a tree's box is mostly
+        //air — bake it as an opaque brick and a scattered wood turns the ground under it into
+        //a bunker (ao/skyVis → 0, and those two occlude the AMBIENT, so the forest floor goes
+        //black while the canopy stays lit). `occlusion` lets the asset say what it is. The
+        //default reads `wind`, which foliage already sets: if it sways, it's leaves.
+        var occ = cfg.occlusion || (cfg.wind ? 'foliage' : 'solid');
         var box = {
           x: inst.x, z: inst.z,
           y: (d && d.getHeightAt) ? d.getHeightAt(inst.x, inst.z) + (inst.yOffset || 0) : null,
           yaw: inst.rotationY || 0,
           sx: a.size.x * s, sy: a.size.y * s, sz: a.size.z * s,
-          albedo: _hex01((a.config && a.config.albedoColor) || null)
+          albedo: _hex01(cfg.albedoColor || null),
+          occlusion: occ
         };
         out.push(box);
         //A GI 'mesh' source names an ASSET; the bake needs every instance of it.

@@ -111,6 +111,12 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //sub-metre voxels for a handful of buildings instead of 4 m across an empty world.
     voxelSize:        1,      //m — solid/air resolution inside the objects' bounding box
     maxVoxels:        32e6,   //voxel budget; voxelSize grows to fit
+    //Extinction of a 'foliage' object, per metre of path through its box (Beer–Lambert). A
+    //ray crossing 6 m of crown keeps exp(−0.25·6) ≈ 22% of its light — dappled shade, which
+    //is what a wood does. Raise it for a dense conifer stand, drop it toward 0 for a sparse
+    //orchard. It is per-METRE precisely so the answer doesn't change when the voxel budget
+    //picks a different cell size on a bigger map.
+    foliageDensity:   0.25,
     albedoGridN:      256,    //surface-albedo sample resolution per axis
     irradianceRange:  64,     //lx — the encode ceiling for tiles (sqrt-encoded); also the clamp
     emitterCutoff:    0.02    //lx — an emitter stops mattering below this; sets its cull radius
@@ -422,17 +428,28 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       if(vx * vy * vz <= P.maxVoxels) break;
       vs *= 1.26;
     }
-    var O = {solid: new Uint8Array(vx * vy * vz), vx: vx, vy: vy, vz: vz, vs: vs,
+    //TWO grids, not one. `solid` is what stops a ray (and carries the object id, for the
+    //bounce's albedo); `medium` is what merely dims one — the canopies. They are separate
+    //arrays rather than one id-with-a-flag because the id is clamped to a byte (255 objects),
+    //and a forest is thousands: a foliage marker packed into that id would start lying at
+    //the 254th tree. A plain bit per voxel cannot.
+    var O = {solid: new Uint8Array(vx * vy * vz), medium: null, dens: P.foliageDensity,
+             vx: vx, vy: vy, vz: vz, vs: vs,
              x0: x0, y0: y0, z0: z0, x1: x0 + vx * vs, y1: y0 + vy * vs, z1: z0 + vz * vs};
     for(i = 0; i < objects.length; i++){
-      _fillObject(O, objects[i], Math.min(255, 2 + i));
+      if(objects[i].occlusion === 'foliage'){
+        if(!O.medium) O.medium = new Uint8Array(vx * vy * vz);
+        _fillObject(O, objects[i], 1, O.medium);
+      } else {
+        _fillObject(O, objects[i], Math.min(255, 2 + i), O.solid);
+      }
       progress(0.02 + 0.10 * (i + 1) / objects.length, 'voxelize');
     }
     return O;
   }
 
   //Yaw-rotated OBB fill, tested at voxel centres inside the box's AABB.
-  function _fillObject(O, o, value){
+  function _fillObject(O, o, value, grid){
     var vs = O.vs, c = Math.cos(-o.yaw), s = Math.sin(-o.yaw);
     var hx = o.sx / 2, hy = o.sy / 2, hz = o.sz / 2;
     var cx0 = o.x, cy0 = o.y + hy, cz0 = o.z;
@@ -443,15 +460,20 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     for(var k = k0; k <= k1; k++) for(var j = j0; j <= j1; j++) for(var i = i0; i <= i1; i++){
       var px = O.x0 + (i + 0.5) * vs - cx0, py = O.y0 + (j + 0.5) * vs - cy0, pz = O.z0 + (k + 0.5) * vs - cz0;
       var lx = px * c - pz * s, lz = px * s + pz * c;
-      if(Math.abs(lx) <= hx && Math.abs(py) <= hy && Math.abs(lz) <= hz) O.solid[(k * O.vy + j) * O.vx + i] = value;
+      if(Math.abs(lx) <= hx && Math.abs(py) <= hy && Math.abs(lz) <= hz) grid[(k * O.vy + j) * O.vx + i] = value;
     }
   }
 
   //Amanatides–Woo DDA through the OBJECT grid. Returns the distance to the first solid
   //voxel, or -1. Hit details land on V (hitValue / hitAxis / hitSign / hitX / hitY / hitZ) —
   //one scratch record, no allocation.
+  //Sets V.trans — the fraction of light that SURVIVES the foliage this ray crossed before it
+  //stopped (1 if it crossed none). Callers that only want a shadow answer read it; callers
+  //that want a bounce read it too, because light through a canopy arrives dimmed, not absent.
   function _marchVoxels(V, ox, oy, oz, dx, dy, dz, maxDist){
     var O = V.obj, vs = O.vs, vx = O.vx, vy = O.vy, vz = O.vz, solid = O.solid;
+    var medium = O.medium, dens = O.dens;
+    V.trans = 1;
     //Slab-clip to the grid box FIRST. Under the old world-sized field the origin was always
     //inside; now it is almost always outside (out on the terrain somewhere), and this test is
     //the early-out that makes objects nearly free on a map that is mostly ground.
@@ -506,19 +528,32 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     var tDeltaZ = dz !== 0 ? vs / Math.abs(dz) : Infinity;
     //A zero direction vector (degenerate relaunch) crosses nothing: it can only escape.
     if(tMaxX === Infinity && tMaxY === Infinity && tMaxZ === Infinity) return -1;
-    var t = t0, axis = 0, sign = 0;
+    var t = t0, tPrev = t0, axis = 0, sign = 0;
+    //Beer–Lambert through the canopy: the voxel we are LEAVING attenuates by exp(−k·path),
+    //where path is the distance actually travelled inside it. Attenuating per-voxel-crossed
+    //instead would make the answer depend on the voxel size, which the bake picks from a
+    //memory budget — i.e. the forest would get darker on a bigger map.
+    var inMed = medium ? medium[(iz * vy + iy) * vx + ix] : 0;
     for(;;){
       if(tMaxX < tMaxY && tMaxX < tMaxZ){ ix += stepX; t = tMaxX; tMaxX += tDeltaX; axis = 0; sign = -stepX; }
       else if(tMaxY < tMaxZ){            iy += stepY; t = tMaxY; tMaxY += tDeltaY; axis = 1; sign = -stepY; }
       else {                             iz += stepZ; t = tMaxZ; tMaxZ += tDeltaZ; axis = 2; sign = -stepZ; }
+      var seg = (t < maxDist ? t : maxDist) - tPrev;
+      if(inMed && seg > 0) V.trans *= Math.exp(-dens * seg);
+      tPrev = t;
       if(t > maxDist) return -1;
       if(ix < 0 || iy < 0 || iz < 0 || ix >= vx || iy >= vy || iz >= vz) return -1;
-      var val = solid[(iz * vy + iy) * vx + ix];
+      var vi = (iz * vy + iy) * vx + ix;
+      var val = solid[vi];
       if(val){
         V.hitValue = val; V.hitAxis = axis; V.hitSign = sign;
         V.hitX = ox + dx * t; V.hitY = oy + dy * t; V.hitZ = oz + dz * t;
         return t;
       }
+      //Deep enough inside a thicket that nothing meaningful gets through: stop walking. The
+      //surviving V.trans is what the caller multiplies by, so this is a cost cut, not a cliff.
+      if(V.trans < 0.004) return -1;
+      inMed = medium ? medium[vi] : 0;
     }
   }
 
@@ -527,6 +562,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   function _march(V, ox, oy, oz, dx, dy, dz, maxDist){
     //Reject non-finite inputs up front. NaN indices defeat EVERY bounds test in both marchers
     //(NaN < 0 and NaN >= vx are both false), so a single NaN would march forever.
+    V.trans = 1;
     if(!(ox === ox && oy === oy && oz === oz && dx === dx && dy === dy && dz === dz)) return -1;
     if(dx === 0 && dy === 0 && dz === 0) return -1;
     var H = V.H;
@@ -542,17 +578,22 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     return tH;
   }
 
-  //Shadow ray: is anything solid between p and a point `dist` away along (dx,dy,dz)?
-  //Both endpoints are nudged off their surfaces by the caller; we only need occluded/not —
-  //so this deliberately does NOT go through _march. It is the hottest path in the bake
-  //(areaSamples × emitters × texels) and must not pay for nearest-hit ordering or a normal.
-  function _occluded(V, ox, oy, oz, dx, dy, dz, dist){
-    if(!(ox === ox && oy === oy && oz === oz && dx === dx && dy === dy && dz === dz)) return false;
-    if(_marchHeight(V.H, ox, oy, oz, dx, dy, dz, dist) >= 0) return true;
-    return !!V.obj && _marchVoxels(V, ox, oy, oz, dx, dy, dz, dist) >= 0;
+  //Shadow ray: how much light survives the trip from p to a point `dist` away? 0 = blocked,
+  //1 = clear, in between = it came through a canopy. Both endpoints are nudged off their
+  //surfaces by the caller; we never need the hit's normal or its distance — so this
+  //deliberately does NOT go through _march. It is the hottest path in the bake
+  //(areaSamples × emitters × texels) and must not pay for nearest-hit ordering.
+  //
+  //(This used to answer a bool. Foliage is exactly the thing a bool cannot say: dappled.)
+  function _transmit(V, ox, oy, oz, dx, dy, dz, dist){
+    if(!(ox === ox && oy === oy && oz === oz && dx === dx && dy === dy && dz === dz)) return 1;
+    if(_marchHeight(V.H, ox, oy, oz, dx, dy, dz, dist) >= 0) return 0;   //the ground is opaque
+    if(!V.obj) return 1;
+    return _marchVoxels(V, ox, oy, oz, dx, dy, dz, dist) >= 0 ? 0 : V.trans;
   }
 
-  //Is this point inside solid matter? (Probe burial test.)
+  //Is this point inside solid matter? (Probe burial test.) Foliage does NOT bury a probe —
+  //you can stand inside a tree's bounding box; you cannot stand inside a wall.
   function _insideSolid(V, px, py, pz){
     if(py < _terrainY(V.H, px, pz)) return true;
     var O = V.obj;
@@ -707,7 +748,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //directions and is not. So they sample the panel at very different rates — see DEFAULTS.
     var nSamp = scaleBounce ? (P.bounceAreaSamples | 0) : (P.areaSamples | 0);
     if(nSamp < 1) nSamp = 1;
-    var dx, dy, dz, d2, d, ndl, atten, i, samples, contrib;
+    var dx, dy, dz, d2, d, ndl, atten, i, samples, contrib, vis;
 
     if(e.type === 'point' || e.type === 'spot'){
       dx = e.x - px; dy = e.y - py; dz = e.z - pz;
@@ -723,8 +764,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         atten *= _spotAtten(ca, e.cosOuter, e.cosInner);
         if(atten <= 0) return;
       }
-      if(shadow && _occluded(V, px + nx * eps, py + ny * eps, pz + nz * eps, dx, dy, dz, d - eps * 2)) return;
-      contrib = ndl * atten * k;
+      vis = shadow ? _transmit(V, px + nx * eps, py + ny * eps, pz + nz * eps, dx, dy, dz, d - eps * 2) : 1;
+      if(vis <= 0) return;
+      contrib = ndl * atten * k * vis;
       acc[0] += e.r * contrib; acc[1] += e.g * contrib; acc[2] += e.b * contrib;
       return;
     }
@@ -740,8 +782,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       //sinα = r/d. Exact in the far field, and it saturates (never blows up) as d → r.
       var sin2 = Math.min(1, (e.radius * e.radius) / d2);
       var omega = Math.PI * sin2;
-      if(shadow && _occluded(V, px + nx * eps, py + ny * eps, pz + nz * eps, dx, dy, dz, Math.max(0, d - e.radius - eps))) return;
-      contrib = ndl * omega * k;
+      vis = shadow ? _transmit(V, px + nx * eps, py + ny * eps, pz + nz * eps, dx, dy, dz, Math.max(0, d - e.radius - eps)) : 1;
+      if(vis <= 0) return;
+      contrib = ndl * omega * k * vis;
       acc[0] += e.r * contrib; acc[1] += e.g * contrib; acc[2] += e.b * contrib;
       return;
     }
@@ -779,8 +822,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       //Single-sided, like THREE's RectAreaLight: it emits along its own forward only.
       var cosE = -(nn[0] * dx + nn[1] * dy + nn[2] * dz);
       if(cosE <= 0) continue;
-      if(shadow && _occluded(V, px + nx * eps, py + ny * eps, pz + nz * eps, dx, dy, dz, d - eps * 2)) continue;
-      s = ndl * cosE / d2;
+      vis = shadow ? _transmit(V, px + nx * eps, py + ny * eps, pz + nz * eps, dx, dy, dz, d - eps * 2) : 1;
+      if(vis <= 0) continue;
+      s = ndl * cosE * vis / d2;
       sr += s; sg += s; sb += s;
     }
     acc[0] += e.r * sr * perSample;
@@ -1011,6 +1055,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
               for(var b = 0; b < maxBounce; b++){
                 var dist = _march(V, ox, oy, oz, dx, dy, dz, P.probeRayDist);
                 if(dist < 0) break;                        //escaped: the sky is the runtime's job
+                tr *= V.trans;                             //dimmed by whatever canopy it crossed
+                if(tr < 0.02) break;
                 _hitNormal(V, hitN);
                 _albedoAtHit(V, A, worldX, worldZ, objAlbedo, alb);
                 //The bias belongs to the surface we LANDED on, not the one we left.
@@ -1102,23 +1148,28 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
             _r2(m, hjx, hjy, huv);
             _cosineHemi(n[0], n[1], n[2], huv[0], huv[1], dir);
             var hd = _march(V, ppx, ppy, ppz, dir[0], dir[1], dir[2], giR);
+            //How much of this ray survived the canopy on the way out. Grab it NOW: the
+            //_direct call below fires its own rays and overwrites V.trans.
+            var tr = V.trans;
             if(hd < 0){
-              //Nothing within the GI radius: this ray sees open sky.
-              open++; aoOpen++;
-              bx += dir[0]; by += dir[1]; bz += dir[2];
+              //Nothing solid within the GI radius: this ray sees sky — through however much
+              //foliage stood in the way. A leaf roof therefore DIMS the sky rather than
+              //deleting it, which is the whole point of the medium.
+              open += tr; aoOpen += tr;
+              bx += dir[0] * tr; by += dir[1] * tr; bz += dir[2] * tr;
               continue;
             }
             //Occluded. AO only counts CONTACT occlusion (inside aoRadius) — a distant ridge
             //should darken the sky term, not smear a dirt shadow across the whole valley.
-            if(hd > aoR) aoOpen++;
+            if(hd > aoR) aoOpen += tr;
             _hitNormal(V, hitN);
             _albedoAtHit(V, A, worldX, worldZ, objAlbedo, alb);
             var qe = V.hitAxis < 0 ? EPS_T : epsO;
             var qx = V.hitX + hitN[0] * qe, qy = V.hitY + hitN[1] * qe, qz = V.hitZ + hitN[2] * qe;
             _direct(V, emitters, qx, qy, qz, hitN[0], hitN[1], hitN[2], sRng, P, acc2, false, true, qe);
-            giR2 += acc2[0] * alb[0] / Math.PI;
-            giG2 += acc2[1] * alb[1] / Math.PI;
-            giB2 += acc2[2] * alb[2] / Math.PI;
+            giR2 += acc2[0] * alb[0] * tr / Math.PI;
+            giG2 += acc2[1] * alb[1] * tr / Math.PI;
+            giB2 += acc2[2] * alb[2] * tr / Math.PI;
           }
           //Cosine-weighted estimator: E = π · mean(radiance). skyVis/AO are plain fractions
           //(the cosine weighting is exactly what a diffuse surface wants).
@@ -1193,10 +1244,23 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     for(var i = 0; i < (list || []).length; i++){
       var o = list[i];
       if(!o) continue;
+      //HOW THIS OBJECT BLOCKS LIGHT. A bounding box is a fine model of a shed and a terrible
+      //model of a tree — a tree's box is mostly air. Baking a scattered forest as opaque
+      //bricks collapses the ground's AO and sky visibility to nothing, and since those two
+      //occlude the AMBIENT term, the forest floor goes black while the canopy stays lit. So
+      //an asset declares what it is:
+      //  'solid'   (default) an opaque brick — rays stop at its surface.
+      //  'foliage' a PARTICIPATING MEDIUM — rays cross it and are attenuated (Beer–Lambert,
+      //            `foliageDensity` per metre of path). A canopy dapples the light instead
+      //            of sealing the sky, which is the difference between a wood and a bunker.
+      //  'none'    invisible to light (grass, pebbles, small dressing).
+      var occ = (o.occlusion === 'foliage' || o.occlusion === 'none') ? o.occlusion : 'solid';
+      if(occ === 'none') continue;
       var sx = Math.max(0.01, +o.sx || 0), sy = Math.max(0.01, +o.sy || 0), sz = Math.max(0.01, +o.sz || 0);
       var x = +o.x || 0, z = +o.z || 0;
       var y = (o.y != null) ? +o.y : (yLo + _heightAt(grid, w, h, worldX, worldZ, x, z) * yScale);
-      out.push({x: x, y: y, z: z, yaw: +o.yaw || 0, sx: sx, sy: sy, sz: sz, albedo: o.albedo || null});
+      out.push({x: x, y: y, z: z, yaw: +o.yaw || 0, sx: sx, sy: sy, sz: sz,
+                albedo: o.albedo || null, occlusion: occ});
     }
     return out;
   }

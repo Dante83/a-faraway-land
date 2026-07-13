@@ -25,9 +25,15 @@
     <script src="/src/js/core/material-extensions.js"></script>
     <script src="/src/js/core/acoustics.js"></script>
     <script src="/src/js/core/curve.js"></script>
+    <script src="/src/js/core/lights.js"></script>
+    <!-- LTC BRDF lookup textures for THREE.RectAreaLight (area lights). The A-Frame
+         build's renderer reads these off THREE.UniformsLib but doesn't ship them, so
+         without this vendored script every area light renders black. -->
+    <script src="/src/js/vendor/rect-area-lights.js"></script>
     <script src="/src/js/runtime/shading/shaders.js"></script>
     <script src="/src/js/runtime/shading/TerrainMaterial.js"></script>
     <script src="/src/js/runtime/shading/MaterialLibrary.js"></script>
+    <script src="/src/js/runtime/shading/ObjectMaterial.js"></script>
     <script src="/src/js/runtime/shading/MaterialPreview.js"></script>
     <script src="/src/js/runtime/geometry/CDLODPatch.js"></script>
     <script src="/src/js/runtime/streaming/HeightmapDecoder.js"></script>
@@ -75,10 +81,14 @@
     <script src="/src/js/runtime/terrain/SoundProbeBake.js"></script>
     <script src="/src/js/runtime/terrain/WaterSolve.js"></script>
     <script src="/src/js/runtime/terrain/WaterTileExport.js"></script>
+    <script src="/src/js/runtime/terrain/LightBake.js"></script>
+    <script src="/src/js/runtime/terrain/LightTileExport.js"></script>
     <script src="/src/js/runtime/objects/ObjectLibrary.js"></script>
     <script src="/src/js/runtime/objects/SoundLibrary.js"></script>
     <script src="/src/js/runtime/objects/ObjectInstancer.js"></script>
     <script src="/src/js/runtime/objects/EmitterGizmos.js"></script>
+    <script src="/src/js/runtime/objects/LightGizmos.js"></script>
+    <script src="/src/js/runtime/objects/LightInstancer.js"></script>
     <script src="/src/js/runtime/objects/SoundscapeExport.js"></script>
     <script src="/src/js/runtime/objects/ObjectPreview.js"></script>
     <script src="/src/js/runtime/components/land-terrain.js"></script>

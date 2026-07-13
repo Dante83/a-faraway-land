@@ -72,7 +72,7 @@
     }
     else {
       //A terrain height edit moves the ground under any placed objects/emitters → re-drop them.
-      if(B.layers._stack.chunkOf(layer) === 'terrain'){ _scheduleObjectRedrop(); _scheduleSoundRedrop(); }
+      if(B.layers._stack.chunkOf(layer) === 'terrain'){ _scheduleObjectRedrop(); _scheduleSoundRedrop(); _scheduleLightingRedrop(); }
       if(B._needsFold && B._needsFold()) B._scheduleRecompute();
       //Terrain height just changed → re-fold textures so height/slope masks track it, but
       //ONLY over the sculpt stroke's footprint (height — and therefore the masks — changed
@@ -365,6 +365,7 @@
     _scheduleRecompute();
     _scheduleObjectRedrop();
     _scheduleSoundRedrop();
+    _scheduleLightingRedrop();
     if(_textureDependsOnHeight()) _scheduleTextureRecompute();
     if(B.onChange) B.onChange();
   }
@@ -1047,6 +1048,92 @@
     }, 0);
   }
   B._scheduleSoundRedrop = _scheduleSoundRedrop;
+
+  //--- compositor: lights (placed instances → gizmos + LIVE THREE lights) -------
+  //A lighting layer's render is the replay of its place/erase ops into a light list
+  //(the same kind-agnostic ObjectCompositor.fold sound rides), drawn twice: LightGizmos
+  //for the authoring handles (marker/ring/aim cone) and LightInstancer for the actual
+  //THREE.PointLight/SpotLight objects lighting the viewport. Records normalize through
+  //core/lights.normalizeLight at fold time so old saves revive with current defaults.
+  function _foldLightingLayer(layer){
+    var list = ALand.runtime.layers.ObjectCompositor.fold(layer);
+    var LT = ALand.core.lights;
+    for(var i = 0; i < list.length; i++) LT.normalizeLight(list[i]);
+    if(layer && layer.lighting) layer.lighting.instances = list;
+    return list;
+  }
+  function _buildLightingPlan(){
+    var stack = B.layers._stack, layers = stack.layers, plan = [];
+    for(var i = 0; i < layers.length; i++){
+      var l = layers[i];
+      if(l.kind !== 'lighting' || !l.visible || !_ancestorsVisible(stack, l)) continue;
+      plan.push({ layerId: l.id, instances: _foldLightingLayer(l) });
+    }
+    return plan;
+  }
+  B._buildLightingPlan = _buildLightingPlan;
+  function _lightGizmoOpts(){
+    return { selectedIds: (B.lightSelection && B.lightSelection.ids) ? B.lightSelection.ids : null };
+  }
+  B._lightGizmoOpts = _lightGizmoOpts;
+  //A light parented to a placed object rides at that instance's live world position
+  //(the same ground-drop math ObjectInstancer applies). Null when the parent is gone —
+  //the light falls back to its own stored transform.
+  function _resolveLightAttach(layerId, instanceId){
+    var layer = layerId != null ? B.layers._stack.find(layerId) : null;
+    if(!layer) return null;
+    var insts = ALand.runtime.layers.ObjectCompositor.fold(layer);
+    for(var i = 0; i < insts.length; i++){
+      if(insts[i].id !== instanceId) continue;
+      var o = insts[i];
+      var y = o.yMode === 'absolute' ? (o.yAbs || 0)
+            : (B.director && B.director.getHeightAt ? B.director.getHeightAt(o.x, o.z) : 0) + (o.yOffset || 0);
+      return { x: o.x, y: y, z: o.z };
+    }
+    return null;
+  }
+  function _lightInstancerOpts(){
+    return {
+      //A live bake has ABSORBED every static area light (shadowed direct + bounce), so
+      //they must leave the real-time scene or their unshadowed LTC direct lands on top of
+      //the shadowed direct we just baked — the same light, twice, one of them leaking
+      //through hills. keepLive is the per-light opt-out (LightInstancer honours it).
+      bakeActive: !!(B._lightingBake && B.ui && B.ui.lightingBakePreview !== false),
+      resolveAttach: _resolveLightAttach,
+      resolveCookie: function(cookieId){ return (B.cookies && B.cookies.getTexture) ? B.cookies.getTexture(cookieId) : null; },
+      getCamera: function(){
+        if(!B.director || !B.director.camera || !window.THREE) return null;
+        var v = new THREE.Vector3(); B.director.camera.getWorldPosition(v);
+        return { x: v.x, y: v.y, z: v.z };
+      }
+    };
+  }
+  var _lgtPending = false;
+  function _runLightingRecompute(){
+    _lgtPending = false;
+    if(!B.director || !B.director._ready) return;
+    var plan = _buildLightingPlan();
+    if(ALand.runtime.LightGizmos) ALand.runtime.LightGizmos.recompute(B.director, plan, _lightGizmoOpts());
+    if(ALand.runtime.LightInstancer) ALand.runtime.LightInstancer.sync(B.director, plan, _lightInstancerOpts());
+    if(B.onChange) B.onChange();
+  }
+  function _scheduleLightingRecompute(){
+    if(_lgtPending) return; _lgtPending = true;
+    (window.requestAnimationFrame || window.setTimeout)(_runLightingRecompute, 0);
+  }
+  B._scheduleLightingRecompute = _scheduleLightingRecompute;
+  B._refreshLights = function(){ _scheduleLightingRecompute(); };
+
+  var _lgtRedropPending = false;
+  function _scheduleLightingRedrop(){
+    if(_lgtRedropPending) return; _lgtRedropPending = true;
+    (window.requestAnimationFrame || window.setTimeout)(function(){
+      _lgtRedropPending = false;
+      if(ALand.runtime.LightGizmos) ALand.runtime.LightGizmos.redrop(B.director);
+      if(ALand.runtime.LightInstancer) ALand.runtime.LightInstancer.redrop(B.director);
+    }, 0);
+  }
+  B._scheduleLightingRedrop = _scheduleLightingRedrop;
 
   //--- water: intents, the Solve Water bake, preview -------------------------------------
   //Water authoring is INTENTS (a-water/a-land-water-contract.md §1): sea level, lakes as
@@ -2287,6 +2374,242 @@
   };
   B._endSoundTransformPreview = function(){ _runSoundRecompute(); };
 
+  //--- light selection + editing (the sound machinery, light-flavored) ----------
+  //Lights ride the SAME ObjectCompositor op log, so every seam below is the sound
+  //family with fold/recompute swapped — see the sound block above for the design
+  //notes (cross-layer picking, per-layer op filing, preview-vs-commit).
+
+  function _targetLightingLayerId(){
+    var id = _targetLayerId();
+    var l = id ? B.layers._stack.find(id) : null;
+    if(l && l.kind === 'lighting') return id;
+    var ls = B.layers._stack.layers;
+    for(var i = 0; i < ls.length; i++) if(ls[i].kind === 'lighting') return ls[i].id;
+    return null;
+  }
+
+  B._placeLight = function(instance){ return instance ? B._placeLights([instance], 'place') : false; };
+  B._placeLights = function(instances, toolId){
+    var layerId = _targetLightingLayerId();
+    if(layerId == null || !instances || !instances.length) return false;
+    var op = L.Operation({ layerId: layerId, kind: 'place', toolId: toolId || 'place', payload: { instances: instances } });
+    B.layers.recordStroke(layerId, op);
+    _foldLightingLayer(B.layers._stack.find(layerId));
+    if(B.layers._bump) B.layers._bump();
+    _scheduleLightingRecompute();
+    if(B.onChange) B.onChange();
+    return true;
+  };
+
+  //Nearest light to a world point within maxDist metres, across visible lighting layers
+  //(the ground-hit fallback; the primary pick is the gizmo raycast in bridge.js).
+  B._lightIdAt = function(wx, wz, maxDist){
+    var plan = _buildLightingPlan(), md = maxDist || 4, best = null, bestD = md * md;
+    for(var p = 0; p < plan.length; p++){
+      var insts = plan[p].instances || [];
+      for(var i = 0; i < insts.length; i++){
+        var dx = insts[i].x - wx, dz = insts[i].z - wz, d = dx * dx + dz * dz;
+        if(d < bestD){ bestD = d; best = { layerId: plan[p].layerId, id: insts[i].id, nodeIndex: null }; }
+      }
+    }
+    return best;
+  };
+
+  B._lightInstancesByIds = function(layerId, ids){
+    var layer = layerId != null ? B.layers._stack.find(layerId) : null;
+    if(!layer || !ids || !ids.length) return [];
+    var insts = _foldLightingLayer(layer), set = {}, out = [];
+    for(var i = 0; i < ids.length; i++) set[ids[i]] = 1;
+    for(var j = 0; j < insts.length; j++) if(set[insts[j].id]) out.push(insts[j]);
+    return out;
+  };
+
+  B._fileLightTransform = function(layerId, payload){
+    if(layerId == null || !payload || !payload.ids || !payload.ids.length) return false;
+    var op = L.Operation({ layerId: layerId, kind: 'xform', toolId: 'transform', payload: payload });
+    B.layers.recordStroke(layerId, op);
+    _foldLightingLayer(B.layers._stack.find(layerId));
+    if(B.layers._bump) B.layers._bump();
+    _scheduleLightingRecompute();
+    if(B.onChange) B.onChange();
+    return true;
+  };
+
+  //Re-place patched clones (SAME ids → fold replaces them) — the inspector's per-field
+  //edits (intensity, temperature, aim pitch…) and the aim-handle drag commit here.
+  B._patchLightInstances = function(layerId, ids, patch){
+    var src = B._lightInstancesByIds(layerId, ids);
+    if(!src.length) return false;
+    var out = [];
+    for(var i = 0; i < src.length; i++){
+      var c = {}; for(var k in src[i]) if(src[i].hasOwnProperty(k)) c[k] = src[i][k];
+      patch(c);
+      out.push(c);
+    }
+    var op = L.Operation({ layerId: layerId, kind: 'place', toolId: 'edit', payload: { instances: out } });
+    B.layers.recordStroke(layerId, op);
+    _foldLightingLayer(B.layers._stack.find(layerId));
+    if(B.layers._bump) B.layers._bump();
+    _scheduleLightingRecompute();
+    if(B.onChange) B.onChange();
+    return true;
+  };
+
+  B._deleteLightByIds = function(layerId, ids){
+    if(layerId == null || !ids || !ids.length) return 0;
+    var op = L.Operation({ layerId: layerId, kind: 'erase', toolId: 'delete', payload: { removedIds: ids.slice() } });
+    B.layers.recordStroke(layerId, op);
+    _foldLightingLayer(B.layers._stack.find(layerId));
+    if(B.layers._bump) B.layers._bump();
+    _scheduleLightingRecompute();
+    if(B.onChange) B.onChange();
+    return ids.length;
+  };
+
+  B._fileLightTransformItems = function(items, payload){
+    var byLayer = {}, order = [], i;
+    for(i = 0; i < (items || []).length; i++){
+      var k = String(items[i].layerId);
+      if(!byLayer[k]){ byLayer[k] = { layerId: items[i].layerId, ids: [] }; order.push(byLayer[k]); }
+      byLayer[k].ids.push(items[i].id);
+    }
+    for(i = 0; i < order.length; i++){
+      var pl = {}; for(var key in payload) if(payload.hasOwnProperty(key)) pl[key] = payload[key];
+      pl.ids = order[i].ids;
+      B._fileLightTransform(order[i].layerId, pl);
+    }
+    return order.length;
+  };
+
+  B._deleteLightItems = function(items){
+    var byLayer = {}, order = [], i, n = 0;
+    for(i = 0; i < (items || []).length; i++){
+      var k = String(items[i].layerId);
+      if(!byLayer[k]){ byLayer[k] = { layerId: items[i].layerId, ids: [] }; order.push(byLayer[k]); }
+      byLayer[k].ids.push(items[i].id);
+    }
+    for(i = 0; i < order.length; i++) n += B._deleteLightByIds(order[i].layerId, order[i].ids);
+    return n;
+  };
+
+  B._duplicateLights = function(items, dx, dz){
+    var newItems = [], byLayer = {}, order = [], i, j, k;
+    for(i = 0; i < (items || []).length; i++){
+      k = String(items[i].layerId);
+      if(!byLayer[k]){ byLayer[k] = { layerId: items[i].layerId, ids: [] }; order.push(byLayer[k]); }
+      byLayer[k].ids.push(items[i].id);
+    }
+    for(i = 0; i < order.length; i++){
+      var layerId = order[i].layerId;
+      var src = B._lightInstancesByIds(layerId, order[i].ids);
+      if(!src.length) continue;
+      var clones = [];
+      for(j = 0; j < src.length; j++){
+        var c = {}; for(k in src[j]) if(src[j].hasOwnProperty(k)) c[k] = src[j][k];
+        c.id = 'light-' + (B._lightSeq = (B._lightSeq || 0) + 1) + '-' + ((Math.random() * 1e6) | 0);
+        c.x += (dx || 0); c.z += (dz || 0);
+        clones.push(c); newItems.push({ layerId: layerId, id: c.id });
+      }
+      var op = L.Operation({ layerId: layerId, kind: 'place', toolId: 'duplicate', payload: { instances: clones } });
+      B.layers.recordStroke(layerId, op);
+      _foldLightingLayer(B.layers._stack.find(layerId));
+    }
+    if(B.layers._bump) B.layers._bump();
+    _scheduleLightingRecompute();
+    if(B.onChange) B.onChange();
+    return newItems;
+  };
+
+  B._lightItemsInSelection = function(desc){
+    if(!desc) return [];
+    var SM = ALand.runtime.tools.SelectionMask;
+    var plan = _buildLightingPlan(), out = [];
+    for(var p = 0; p < plan.length; p++){
+      var insts = plan[p].instances || [];
+      for(var i = 0; i < insts.length; i++){
+        if(SM.weightAt(desc, insts[i].x, insts[i].z) > 0.001) out.push({ layerId: plan[p].layerId, id: insts[i].id });
+      }
+    }
+    return out;
+  };
+
+  //Live drag preview (nothing recorded): gizmos AND the live lights track the drag, so
+  //the terrain's pool of light slides with the marker. End = committed recompute.
+  B._previewLightTransform = function(items, patchOrXform){
+    if(!B.director || !B.director._ready) return;
+    var plan = _buildLightingPlan(), byLayer = {};
+    for(var i = 0; i < (items || []).length; i++){
+      var k = String(items[i].layerId);
+      (byLayer[k] = byLayer[k] || {})[items[i].id] = 1;
+    }
+    for(var p = 0; p < plan.length; p++){
+      var set = byLayer[String(plan[p].layerId)];
+      if(!set) continue;
+      var src = plan[p].instances, out = new Array(src.length);
+      for(var j = 0; j < src.length; j++){
+        if(!set[src[j].id]){ out[j] = src[j]; continue; }
+        if(patchOrXform.xform){
+          out[j] = L.ObjectCompositor.applyXform(src[j], patchOrXform.xform);
+        } else {
+          var c = {}; for(var kk in src[j]) if(src[j].hasOwnProperty(kk)) c[kk] = src[j][kk];
+          patchOrXform.patch(c);
+          out[j] = c;
+        }
+      }
+      plan[p] = { layerId: plan[p].layerId, instances: out };
+    }
+    if(ALand.runtime.LightGizmos) ALand.runtime.LightGizmos.recompute(B.director, plan, _lightGizmoOpts());
+    if(ALand.runtime.LightInstancer) ALand.runtime.LightInstancer.sync(B.director, plan, _lightInstancerOpts());
+  };
+  B._endLightTransformPreview = function(){ _runLightingRecompute(); };
+
+  //Scale a light's NATURAL size in place — the Scale tool's per-type meaning: spot → cone
+  //angle, point → range, area & GI rect/disc → panel W/H, GI sphere → radius, GI mesh → no-op
+  //(its tagged object instances scale in Objects mode). `f` is the drag's size multiplier
+  //applied to the COMMITTED size, so the preview never compounds. Mutates the clone `c`.
+  function _applyLightSize(c, f){
+    if(!(f > 0) || f === 1) return;
+    var clamp = function(v, lo, hi){ return Math.max(lo, Math.min(hi, v)); };
+    if(c.lightKind === 'gi'){
+      var g = c.gi = Object.assign({}, c.gi);
+      if(g.shape === 'rect' || g.shape === 'disc'){
+        c.area = Object.assign({}, c.area);
+        c.area.width = Math.max(0.01, (c.area.width || 1) * f);
+        c.area.height = Math.max(0.01, (c.area.height || 1) * f);
+      } else if(g.shape === 'sphere'){
+        g.radius = Math.max(0.01, (g.radius || 1) * f);
+      } //mesh: the tagged asset's instances carry their own scale — nothing to do here
+      return;
+    }
+    if(c.kind === 'spot'){
+      c.spot = Object.assign({}, c.spot);
+      c.spot.angleDeg = clamp((c.spot.angleDeg || 45) * f, 1, 90);
+    } else if(c.kind === 'area'){
+      c.area = Object.assign({}, c.area);
+      c.area.width = Math.max(0.01, (c.area.width || 1) * f);
+      c.area.height = Math.max(0.01, (c.area.height || 1) * f);
+    } else { //point
+      c.range = Math.max(0.01, (c.range || 40) * f);
+    }
+  }
+  B._applyLightSize = _applyLightSize;
+  B._previewLightScale = function(items, f){
+    B._previewLightTransform(items, { patch: function(c){ _applyLightSize(c, f); } });
+  };
+  B._commitLightScale = function(items, f){
+    if(!(f > 0) || Math.abs(f - 1) < 1e-3){ B._endLightTransformPreview(); return 0; }
+    var byLayer = {}, order = [], i;
+    for(i = 0; i < (items || []).length; i++){
+      var k = String(items[i].layerId);
+      if(!byLayer[k]){ byLayer[k] = { layerId: items[i].layerId, ids: [] }; order.push(byLayer[k]); }
+      byLayer[k].ids.push(items[i].id);
+    }
+    for(i = 0; i < order.length; i++){
+      B._patchLightInstances(order[i].layerId, order[i].ids, function(c){ _applyLightSize(c, f); });
+    }
+    return order.length;
+  };
+
   //--- acoustic probe bake (Sound ▸ derived, echo-engine contract) -------------
   //Bake the world's acoustics into echo-engine's frozen probe field (SoundProbeBake):
   //terrain heights via the same uniform LOD-0 assembly the erosion bake uses, placed
@@ -2465,6 +2788,251 @@
     });
   };
 
+  //--- lighting bake (round 2) -------------------------------------------------
+  //Bake static lights + GI sources into an SH-L2 probe grid (objects) and a terrain
+  //surface field (irradiance lightmap + AO + bent normal + sky visibility). Same rails as
+  //the acoustic bake: uniform LOD-0 heights, placed objects as solid boxes, a painted-
+  //surface sampler pre-flattened for the worker. Derived artifact — stashed on
+  //B._lightingBake, written next to the tiles at Bake & Export, always rebuildable.
+
+  //Diffuse albedo of the painted ground at (wx,wz): the blend of every material's colour
+  //under the splat mask. This is what decides the COLOUR of the bounce — red rock throws
+  //red light — so it reads the same material list the terrain shader renders from.
+  function _surfaceAlbedoAt(wx, wz){
+    var d = B.director, LB = ALand.runtime.terrain && ALand.runtime.terrain.LightBake;
+    if(!d || !d.getMaterialMaskAt || !LB) return null;
+    var mask = d.getMaterialMaskAt(wx, wz);
+    if(!mask) return null;
+    var mats = (d.mapJson && d.mapJson.materials) || [];
+    if(!B._matAlbedo || B._matAlbedo._src !== mats){
+      var byName = {_src: mats};
+      for(var i = 0; i < mats.length; i++){
+        var m = mats[i];
+        if(!m || !m.name) continue;
+        //An imported material's average colour if it has one, else the neutral ground.
+        byName[m.name] = _hex01(m.albedoColor || m.color) || LB.DEFAULT_ALBEDO;
+      }
+      B._matAlbedo = byName;
+    }
+    var r = 0, g = 0, b = 0, wSum = 0;
+    for(var name in mask){
+      var wgt = mask[name]; if(!(wgt > 0)) continue;
+      var c = B._matAlbedo[name] || LB.DEFAULT_ALBEDO;
+      r += c[0] * wgt; g += c[1] * wgt; b += c[2] * wgt;
+      wSum += wgt;
+    }
+    if(!(wSum > 0)) return null;
+    return [r / wSum, g / wSum, b / wSum];
+  }
+  function _hex01(hex){
+    if(typeof hex !== 'string' || !hex) return null;
+    var h = hex.replace('#', '');
+    if(h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    if(h.length !== 6 || /[^0-9a-fA-F]/.test(h)) return null;
+    return [parseInt(h.slice(0, 2), 16) / 255, parseInt(h.slice(2, 4), 16) / 255, parseInt(h.slice(4, 6), 16) / 255];
+  }
+
+  //Every placed light, world-Y resolved (the bake is pure — it cannot call getHeightAt).
+  //An attached light rides its parent object, exactly as LightInstancer places it.
+  function _gatherBakeLights(){
+    var d = B.director, plan = _buildLightingPlan(), out = [];
+    for(var p = 0; p < plan.length; p++){
+      var insts = plan[p].instances || [];
+      for(var i = 0; i < insts.length; i++){
+        var inst = insts[i];
+        var pos = null;
+        if(inst.attach) pos = _resolveLightAttach(inst.attach.layerId, inst.attach.instanceId);
+        var rec = {};
+        for(var k in inst) rec[k] = inst[k];
+        if(pos){ rec.x = pos.x; rec.z = pos.z; rec.y = pos.y + (inst.yOffset || 0); }
+        else if(inst.yMode === 'absolute') rec.y = inst.yAbs || 0;
+        else rec.y = ((d && d.getHeightAt) ? d.getHeightAt(inst.x, inst.z) : 0) + (inst.yOffset || 0);
+        out.push(rec);
+      }
+    }
+    return out;
+  }
+
+  //Placed objects as solid boxes + their albedo (they occlude light AND bounce it).
+  function _gatherLightBoxes(){
+    var d = B.director, out = [], byAsset = {};
+    var plan = _buildObjectPlan();
+    for(var p = 0; p < plan.length; p++){
+      var insts = plan[p].instances || [];
+      for(var i = 0; i < insts.length; i++){
+        var inst = insts[i];
+        var a = (B.objects && B.objects.getAsset) ? B.objects.getAsset(inst.assetId) : null;
+        if(!a || !a.size) continue;
+        var s = inst.scale != null ? inst.scale : 1;
+        var box = {
+          x: inst.x, z: inst.z,
+          y: (d && d.getHeightAt) ? d.getHeightAt(inst.x, inst.z) + (inst.yOffset || 0) : null,
+          yaw: inst.rotationY || 0,
+          sx: a.size.x * s, sy: a.size.y * s, sz: a.size.z * s,
+          albedo: _hex01((a.config && a.config.albedoColor) || null)
+        };
+        out.push(box);
+        //A GI 'mesh' source names an ASSET; the bake needs every instance of it.
+        (byAsset[inst.assetId] = byAsset[inst.assetId] || []).push(box);
+      }
+    }
+    return {boxes: out, byAsset: byAsset};
+  }
+
+  //How many lights would actually enter a bake right now (drives the panel's copy before
+  //you press the button). Mirrors LightBake's own emitter rules — see core/lights.js.
+  B.lightingBakeCounts = function(){
+    var lights = _gatherBakeLights(), statics = 0, gi = 0;
+    for(var i = 0; i < lights.length; i++){
+      var l = lights[i];
+      if(l.condition) continue;
+      if(l.lightKind === 'gi'){ gi++; continue; }
+      if(!l.static) continue;
+      if(l.kind === 'area'){ if(!l.keepLive) gi++; }
+      else statics++;
+    }
+    var LB = ALand.runtime.terrain && ALand.runtime.terrain.LightBake;
+    var size = B.getWorldSize && B.getWorldSize();
+    var probes = 0;
+    if(LB && size){
+      var sp = LB.DEFAULTS.probeSpacing;
+      var nx = Math.min(LB.DEFAULTS.maxProbesPerAxis, Math.round(size[0] / sp) + 1);
+      var nz = Math.min(LB.DEFAULTS.maxProbesPerAxis, Math.round(size[1] / sp) + 1);
+      probes = nx * nz * LB.DEFAULTS.maxProbeLayers;
+    }
+    return {statics: statics, gi: gi, probes: probes};
+  };
+
+  //Fingerprint of every LIGHTING-relevant input: geometry (terrain/objects reshape the
+  //voxel world), materials (albedo tints the bounce), AND the lighting layers themselves —
+  //unlike sound, moving a light DOES invalidate the bake.
+  function _lightingFingerprint(){
+    var parts = [], stack = B.layers && B.layers._stack;
+    if(stack) for(var i = 0; i < stack.layers.length; i++){
+      var l = stack.layers[i];
+      if(l.kind === 'sound' || l.kind === 'water' || l.kind === 'paths') continue;
+      parts.push(l.id + ':' + ((l.opLog && l.opLog.ops) ? l.opLog.ops.length : 0) + ':' + (l.visible ? 1 : 0));
+    }
+    var mats = (B.director && B.director.mapJson && B.director.mapJson.materials) || [];
+    for(var m = 0; m < mats.length; m++){
+      var mt = mats[m] || {};
+      parts.push(mt.name + '|' + (mt.albedoColor || mt.color || ''));
+    }
+    var size = B.getWorldSize && B.getWorldSize();
+    if(size) parts.push('w' + size[0] + 'x' + size[1]);
+    return parts.join(';');
+  }
+  B._lightingBakeStale = function(){
+    return !!(B._lightingBake && B._lightingBake.fingerprint !== _lightingFingerprint());
+  };
+
+  //Run the lighting bake against the LIVE world. params → LightBake params + optional
+  //{ resolution } (height-grid input size; default 512). Promise<result|null>, stashed on
+  //B._lightingBake. THIS is the function rightpanel's "Bake Lighting" button waits for —
+  //its presence is what flips the panel out of its round-2 "not wired yet" copy.
+  B.generateLightingBake = function(params, onProgress){
+    if(B._lightingBakePromise) return B._lightingBakePromise;
+    var d = B.director;
+    if(!d || !B._heightReady || !B._heightReady()) return Promise.resolve(null);
+    var size = B.getWorldSize(); if(!size) return Promise.resolve(null);
+    var Bake = ALand.runtime.terrain && ALand.runtime.terrain.LightBake;
+    if(!Bake){ console.warn('[a-land editor] LightBake not loaded'); return Promise.resolve(null); }
+    var bakeFp = _lightingFingerprint();
+    params = params || {};
+    var n = (params.resolution | 0) || 512;
+    var vr = (d.mapJson && d.mapJson.bounds && d.mapJson.bounds.verticalRange) || [0, 1];
+
+    var simProgress = onProgress ? function(frac, phase){ onProgress(0.15 + 0.85 * frac, phase); } : null;
+    var p = B.sampleHeightGridUniform(n, onProgress ? function(frac){ onProgress(frac * 0.15, 'sampling'); } : null)
+      .then(function(grid){
+        if(!grid){ console.warn('[a-land editor] lighting bake: no height sampled (terrain not streamed?)'); return null; }
+        var albedoGrid = Bake.sampleAlbedoGrid(_surfaceAlbedoAt, 256, size[0], size[1]);
+        var g = _gatherLightBoxes();
+        var lights = _gatherBakeLights();
+        return _runLightBake(grid, albedoGrid, g.boxes, g.byAsset, lights);
+      })
+      .then(function(res){
+        if(res){
+          //Field census, always logged: a bake that darkens the world is either bad FIELDS
+          //(ao/skyVis collapsed) or a bad SHADER read, and these two lines say which — no
+          //guessing from a screenshot.
+          var S = res.surface, N = S.n * S.n, i;
+          var aoMin = 1, aoSum = 0, svMin = 1, svSum = 0, irrMax = 0;
+          for(i = 0; i < N; i++){
+            if(S.ao[i] < aoMin) aoMin = S.ao[i];
+            if(S.skyVis[i] < svMin) svMin = S.skyVis[i];
+            aoSum += S.ao[i]; svSum += S.skyVis[i];
+            if(S.irrR[i] > irrMax) irrMax = S.irrR[i];
+          }
+          console.log('[a-land lighting bake] surface ' + S.n + '² — ao mean ' + (aoSum / N).toFixed(3) +
+                      ' (min ' + aoMin.toFixed(3) + ') · skyVis mean ' + (svSum / N).toFixed(3) +
+                      ' (min ' + svMin.toFixed(3) + ') · peak irradiance ' + irrMax.toFixed(2) + ' lx');
+          console.log('[a-land lighting bake] emitters:', res.stats.statics, 'bounce-only,', res.stats.gi,
+                      'fully-baked · voxel ' + res.stats.voxelSize.toFixed(2) + 'm · probes ' + res.stats.probes);
+          B._lightingBake = {result: res, bakedAt: Date.now(), fingerprint: bakeFp, stats: res.stats};
+          //The viewport adopts it immediately: terrain lightmap + the area lights the bake
+          //has now taken over (they must leave the live scene, or we double-count them).
+          B._applyLightingBake(res);
+          if(B.onChange) B.onChange();
+        }
+        return res;
+      });
+    p = p.then(function(r){ B._lightingBakePromise = null; return r; },
+               function(e){ B._lightingBakePromise = null; throw e; });
+    B._lightingBakePromise = p;
+    return p;
+
+    function _runLightBake(grid, albedoGrid, boxes, byAsset, lights){
+      if(typeof Worker === 'undefined') return _inline(grid, albedoGrid, boxes, byAsset, lights);
+      return new Promise(function(resolve){
+        var worker;
+        try { worker = new Worker('/editor/src/light-bake-worker.js'); }
+        catch(err){ console.warn('[a-land editor] light-bake worker spawn failed, running inline:', err); resolve(_inline(grid, albedoGrid, boxes, byAsset, lights)); return; }
+        worker.onmessage = function(ev){
+          var m = ev.data || {};
+          if(m.type === 'progress'){ if(simProgress) simProgress(m.frac, m.phase); return; }
+          if(m.type === 'error'){ console.error('[a-land editor] lighting bake failed:', m.message); worker.terminate(); resolve(null); return; }
+          if(m.type === 'done'){ worker.terminate(); resolve(m.result || null); }
+        };
+        worker.onerror = function(err){ console.error('[a-land editor] light-bake worker error:', err.message); worker.terminate(); resolve(null); };
+        worker.postMessage(
+          {cmd: 'bake', grid: grid, w: n, h: n, worldX: size[0], worldZ: size[1],
+           verticalRange: vr, objects: boxes, meshBoxes: byAsset, lights: lights,
+           albedoGrid: albedoGrid, params: params},
+          [grid.buffer, albedoGrid.r.buffer, albedoGrid.g.buffer, albedoGrid.b.buffer]);
+      });
+    }
+    function _inline(grid, albedoGrid, boxes, byAsset, lights){
+      return Bake.run({grid: grid, w: n, h: n, worldX: size[0], worldZ: size[1],
+                       verticalRange: vr, objects: boxes, lights: lights,
+                       meshInstances: function(id){ return byAsset[id] || []; },
+                       albedoGrid: albedoGrid, params: params, onProgress: simProgress});
+    }
+  };
+
+  //Adopt a bake into the live viewport. Two halves, and the second is the one that keeps
+  //the maths honest: the static AREA lights the bake just absorbed must LEAVE the live
+  //scene (LightInstancer re-syncs, and its emitter rule drops them), or their unshadowed
+  //LTC direct would sit on top of the shadowed direct we just baked.
+  B._applyLightingBake = function(res){
+    B.ui = B.ui || {};
+    //A fresh bake shows itself: it IS the scene's lighting now, not an optional overlay.
+    //(The checkbox then turns it back off for an A/B look.)
+    if(res && B.ui.lightingBakePreview === undefined) B.ui.lightingBakePreview = true;
+    if(B.director && B.director.setLightingBake) B.director.setLightingBake(res || null);
+    if(B.director && B.director.setLightingBakePreview) B.director.setLightingBakePreview(B.ui.lightingBakePreview !== false);
+    _scheduleLightingRecompute();
+  };
+
+  //Preview toggle (the panel's checkbox): show/hide the baked contribution in the viewport.
+  B.setLightingBakePreview = function(on){
+    B.ui = B.ui || {};
+    B.ui.lightingBakePreview = !!on;
+    if(B.director && B.director.setLightingBakePreview) B.director.setLightingBakePreview(!!on);
+    _scheduleLightingRecompute();
+    if(B.onChange) B.onChange();
+  };
+
   //--- object selection + transform -------------------------------------------
   //Ids of the target objects layer's instances whose centre falls inside a SELECTION
   //descriptor (marquee/lasso) — the object analogue of _objectIdsInRegion, using the
@@ -2490,6 +3058,22 @@
       if(insts[i].pathId) continue;
       var dx = insts[i].x - wx, dz = insts[i].z - wz, d = dx * dx + dz * dz;
       if(d < bestD){ bestD = d; best = insts[i].id; }
+    }
+    return best;
+  };
+
+  //Nearest instance to a world point across ALL objects layers → {layerId, id}|null. The
+  //light attach pick uses this (the anchor object may live on any layer, not just the target).
+  B._objectItemAt = function(wx, wz, maxDist){
+    var ls = B.layers._stack.layers, best = null, md = (maxDist || 4), bestD = md * md;
+    for(var li = 0; li < ls.length; li++){
+      if(ls[li].kind !== 'objects') continue;
+      var insts = L.ObjectCompositor.fold(ls[li]);
+      for(var i = 0; i < insts.length; i++){
+        if(insts[i].pathId) continue;
+        var dx = insts[i].x - wx, dz = insts[i].z - wz, d = dx * dx + dz * dz;
+        if(d < bestD){ bestD = d; best = { layerId: ls[li].id, id: insts[i].id }; }
+      }
     }
     return best;
   };
@@ -2732,6 +3316,7 @@
     var chunk = layer ? B.layers._stack.chunkOf(layer) : null;
     if(chunk === 'objects'){ _scheduleObjectRecompute(); return; }
     if(chunk === 'sound'){ _scheduleSoundRecompute(); return; }
+    if(chunk === 'lighting'){ _scheduleLightingRecompute(); return; }
     if(chunk === 'water'){ _scheduleWaterRecompute(); return; }
     if(chunk === 'texture'){
       //Undo/redo/delete of one stroke → author just that op's footprint (the Ctrl-Z lag on
@@ -2755,11 +3340,12 @@
       //hide and never rose again on show.
       _scheduleObjectRedrop();
       _scheduleSoundRedrop();                   //emitters drop onto the same moved ground
+      _scheduleLightingRedrop();                //…and ground-relative lights re-seat too
     }
-    else { _scheduleRecompute(); _scheduleTextureRecompute(); _scheduleObjectRecompute(); _scheduleSoundRecompute(); }
+    else { _scheduleRecompute(); _scheduleTextureRecompute(); _scheduleObjectRecompute(); _scheduleSoundRecompute(); _scheduleLightingRecompute(); }
   }
   B.layers.onRecompose = function(layer, op){ _recomputeFor(layer || null, op || null); };
-  B.layers.onDeleteOp  = function(){ _scheduleRecompute(); _scheduleTextureRecompute(); _scheduleObjectRecompute(); _scheduleSoundRecompute(); };
+  B.layers.onDeleteOp  = function(){ _scheduleRecompute(); _scheduleTextureRecompute(); _scheduleObjectRecompute(); _scheduleSoundRecompute(); _scheduleLightingRecompute(); };
 
   //File a selection TRANSFORM as one replayable Operation (height or coverage). The live
   //tiles were already deformed by the gizmo's preview (height) or will be folded on the
@@ -2783,6 +3369,7 @@
       if(_textureDependsOnHeight()) _scheduleTextureRecompute();   //masks track the moved surface
       _scheduleObjectRedrop();                  //ground moved under any placed objects
       _scheduleSoundRedrop();                   //…and under any placed emitters
+      _scheduleLightingRedrop();                //…and under any placed lights
     } else {
       _scheduleRecompute(); _scheduleTextureRecompute();
     }
@@ -2911,6 +3498,7 @@
         if(_textureDependsOnHeight()) _scheduleTextureTiles([id]);
         _scheduleObjectRedrop();   //new ground under placed objects → re-drop onto it
         _scheduleSoundRedrop();    //…and under placed emitters
+        _scheduleLightingRedrop(); //…and under placed lights
       };
     }
     //PBR maps load asynchronously; the first recompute can run before they're ready and
@@ -2926,10 +3514,11 @@
       .then(function(doc){ if(doc) B.layers.load(doc); })
       ['catch'](function(){ /* no saved project yet — keep the default stack */ })
       .then(function(){
-        //Re-import any persisted object + sound assets (so placed instances/emitters
-        //resolve), then fold everything.
-        var done = function(){ _scheduleRecompute(); _scheduleTextureRecompute(); _scheduleObjectRecompute(); _scheduleSoundRecompute(); };
-        var afterObjects = function(){ if(B.loadSounds) B.loadSounds().then(done, done); else done(); };
+        //Re-import any persisted object + sound + cookie assets (so placed instances/
+        //emitters/spot projections resolve), then fold everything.
+        var done = function(){ _scheduleRecompute(); _scheduleTextureRecompute(); _scheduleObjectRecompute(); _scheduleSoundRecompute(); _scheduleLightingRecompute(); };
+        var afterSounds = function(){ if(B.loadCookies) B.loadCookies().then(done, done); else done(); };
+        var afterObjects = function(){ if(B.loadSounds) B.loadSounds().then(afterSounds, afterSounds); else afterSounds(); };
         if(B.loadObjects) B.loadObjects().then(afterObjects, afterObjects); else afterObjects();
       });
   };

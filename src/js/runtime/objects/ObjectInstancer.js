@@ -146,8 +146,21 @@ ALand.runtime.ObjectInstancer = function(director){
     if(!n || !entry.protos.length) return;
     for(var pi = 0; pi < entry.protos.length; pi++){
       var p = entry.protos[pi];
+      //Adopt the imported material into a-land's object pipeline: baked probe irradiance
+      //now, and whatever a-water/a-starry-sky register later (caustics, underwater
+      //absorption, aerial perspective) — all of which MUST live in the material, because
+      //A-Frame has no post-processing pass to put them in. Idempotent, so re-syncing is
+      //free; the material stays a real MeshStandardMaterial, keeping shadows + instancing.
+      if(ALand.runtime.ObjectMaterial){
+        ALand.runtime.ObjectMaterial.adopt(p.material, this.director && this.director.materialExtensions);
+      }
       var im = new THREE.InstancedMesh(p.geometry, p.material, n);
       im.frustumCulled = false;
+      //Placed objects are the shadow CASTERS for placed lights (terrain can't cast:
+      //its heights are vertex-shader displacement the depth pass doesn't run).
+      //Free while no light casts — the shadow pass only renders for shadow lights.
+      im.castShadow = true;
+      im.receiveShadow = true;
       im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       for(var k = 0; k < n; k++){
         this._writeMatrix(im, k, insts[k], entry, p);

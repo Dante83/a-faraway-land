@@ -310,6 +310,15 @@ void main() {
   // above). Only mvPosition/gl_Position use the true dropped wall geometry.
   vec3 transformed = v_worldPos;
   vec4 worldPosition = vec4(v_worldPos, 1.0);
+  // shadowmap_vertex additionally wants `transformedNormal` (VIEW-space) for
+  // its shadowNormalBias offset — required the moment any shadow-casting
+  // point/spot/dir light or spot cookie exists. The terrain's real normal is
+  // derived per-FRAGMENT from the height texture, so give the vertex side a
+  // world-up proxy: the bias only nudges the shadow lookup off the surface,
+  // and terrain is up-facing wherever acne is visible (cliffs mis-bias by a
+  // texel and rarely receive placed-light shadows). modelMatrix is identity,
+  // so normalMatrix maps this world-up straight into view space.
+  vec3 transformedNormal = normalMatrix * vec3(0.0, 1.0, 0.0);
   vec4 mvPosition = modelViewMatrix * vec4(worldXZ.x, worldY, worldXZ.y, 1.0);
   gl_Position = projectionMatrix * mvPosition;
 

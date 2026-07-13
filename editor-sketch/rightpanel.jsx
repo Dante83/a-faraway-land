@@ -305,6 +305,64 @@ function WaterSolveRow() {
   );
 }
 
+// Bake Lighting — the (round-2) GI/probe bake, the lighting analogue of Solve Water. Static
+// lights + GI sources feed a path-traced probe grid (SH-L2) and per-tile terrain AO/sky-vis
+// tiles (contract reserved in core/schema.js map.json.lighting). Shown whenever the active
+// chunk is Lighting. STUB for now: the panel + preview toggle are wired, but the solver
+// (B.generateLightingBake) lands in round 2 — until then the button reports "coming soon"
+// rather than doing nothing silently, and Preview only lights up once a bake exists.
+function LightingBakeRow() {
+  const B = window.ALandEditor;
+  const [busy, setBusy] = useState(false);
+  const [prog, setProg] = useState(0);
+  const [, bump] = useState(0);
+  const ready = !!(B && B.generateLightingBake);           // round-2 solver present?
+  const baked = (B && B._lightingBake) || null;
+  const counts = (B && B.lightingBakeCounts) ? B.lightingBakeCounts() : null;   // {statics, gi, probes}
+  const bake = () => {
+    if (!B || !B.generateLightingBake || busy) return;
+    setBusy(true); setProg(0);
+    B.generateLightingBake({}, (f) => setProg(f || 0))
+      .then(() => { setBusy(false); bump((x) => x + 1); })
+      .catch((e) => { setBusy(false); console.error("[a-land editor] lighting bake:", e); });
+  };
+  const togglePreview = () => {
+    if (!B || !B.setLightingBakePreview) return;
+    B.setLightingBakePreview(!(B.ui && B.ui.lightingBakePreview));
+    bump((x) => x + 1);
+  };
+  let info;
+  if (baked && baked.stats) {
+    info = `💡 ${baked.stats.probes} probes · ${baked.stats.statics} static lights · ${baked.stats.gi} GI sources baked`;
+  } else if (counts) {
+    info = `${counts.statics} static light${counts.statics === 1 ? "" : "s"} + ${counts.gi} GI source${counts.gi === 1 ? "" : "s"} ready to bake into ${counts.probes} probes.`;
+  } else {
+    info = "Bakes static lights + GI sources into a probe grid and terrain AO/sky-vis tiles. Dynamic lights stay real-time.";
+  }
+  return (
+    <div style={{ margin: "6px 8px", display: "flex", flexDirection: "column", gap: 4 }}>
+      <div style={{ fontSize: 11, color: "var(--text-faint)", lineHeight: 1.4 }}>{info}</div>
+      <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+        <button className="btn" style={{ fontSize: 12, flex: 1 }} onClick={bake} disabled={busy || !ready}
+                title={ready ? "Fill every probe in the scene and bake AO/sky-visibility tiles" : "Round-2 feature — the probe/AO bake isn't built yet"}>
+          {busy ? `Baking… ${Math.round(prog * 100)}%` : (baked ? "Re-bake Lighting" : "Bake Lighting")}
+        </button>
+        <label style={{ fontSize: 11, display: "flex", alignItems: "center", gap: 4, cursor: ready ? "pointer" : "not-allowed", opacity: ready ? 1 : 0.5 }}
+               title="Show the baked indirect lighting in the viewport">
+          <input type="checkbox" disabled={!ready} checked={!!(B && B.ui && B.ui.lightingBakePreview)} onChange={togglePreview} />
+          Preview
+        </label>
+      </div>
+      {!ready && (
+        <div style={{ fontSize: 10, color: "var(--text-faint)" }}>
+          Round-2: the path-traced probe + AO bake isn't wired yet. Authoring (place lights / GI
+          sources, mark them Static) is ready now; baking fills the probes once the solver lands.
+        </div>
+      )}
+    </div>
+  );
+}
+
 // Procedural mask editor for a terrain layer: limit where the layer applies by the
 // surface below — height, slope, the direction a slope faces (aspect), or concave/convex
 // shape (curvature). Switching type away from "None" picks sensible defaults (store-side),
@@ -621,6 +679,8 @@ function RightPanel({ state, setState, onAction }) {
       </div>
 
       {activeChunk === "water" && <WaterSolveRow />}
+
+      {activeChunk === "lighting" && <LightingBakeRow />}
 
       {showMask && <MaskEditor layer={active} onChange={(patch) => {
         // Call as a METHOD on A so `this` stays the store (a detached `fn(...)` loses it →

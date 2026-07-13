@@ -123,6 +123,18 @@ const MODES = [
         { id: "rtLight",  icon: "Lighting", label: "Real-time Light" },
         { id: "giSource", icon: "GiSource", label: "GI Source" },
       ]},
+      // Same gesture engine as Objects/Sound ▸ Selection (shared SEL providers in the
+      // bridge). Scale resizes each light's natural size (spot cone / area panel / GI shape);
+      // Attach anchors the selected light(s) to the next object clicked (lantern-on-a-post).
+      { id: "xf", label: "Selection", tools: [
+        { id: "select",    icon: "Select",    label: "Pick Light" },
+        { id: "marquee",   icon: "Marquee",   label: "Marquee" },
+        { id: "move",      icon: "Move",      label: "Move" },
+        { id: "rotate",    icon: "Rotate",    label: "Rotate" },
+        { id: "scale",     icon: "Scale",     label: "Scale" },
+        { id: "duplicate", icon: "Duplicate", label: "Duplicate" },
+        { id: "attach",    icon: "Link",      label: "Attach to Object" },
+      ]},
     ],
   },
   // ── Navmesh ── its own painted field (like Paint, but a normally-invisible walkability
@@ -180,6 +192,9 @@ const TOOL_OPTS = {
   // ── Link (Objects → Selection) — compound objects, no options ─────────
   link:       { title: "Link / Unlink", sub: "SEL·06", fields: [], note: "Trigger — no options. Several objects (incl. lights/sounds) selected → Link them into one compound object. A single linked object selected → Unlink it back into its base objects." },
 
+  // ── Attach (Light → Selection) — anchor lights to an object ───────────
+  attach:     { title: "Attach to Object", sub: "SEL·08", fields: [], note: "Select the light(s), then click an object in the viewport — the light rides that object (a lantern on a post). Click empty ground to cancel. Detach from the Light inspector." },
+
   // ── Sound — emitters (echo-engine). Click places; click an existing marker to select +
   // drag it. Loudness/range are the CLIP's config (Sound Library ▸ Configure); Volume is a
   // per-emitter trim on top. The ground ring previews how far the sound carries.
@@ -214,8 +229,17 @@ const TOOL_OPTS = {
   autoBridge:{ title: "Bridge",              sub: "PTH·03", fields: ["mWidth","deck","pierSpacing","spanTrigger"] },
 
   // ── Lighting — real-time lights + (deferred) baked GI ─────────────────
-  rtLight:   { title: "Real-time Light", sub: "LGT·01", fields: ["lightType","intensity","range","lcolor","temperature","condition"] },
-  giSource:  { title: "GI Source",       sub: "LGT·02", fields: ["intensity","lcolor","shape","bounce","condition"] },
+  // Physical units throughout: candela (what THREE point/spot intensity IS at decay 2),
+  // kelvin × tint for colour. Presets seed intensity+temperature; spot/area sub-fields
+  // show only for their type. Click places; click a placed gizmo to grab it instead.
+  rtLight:   { title: "Real-time Light", sub: "LGT·01",
+               fields: ["lightType","lightPreset","intensityCd","temperature","tint","range",
+                        "spotAngle","penumbra","cookie","areaShape","areaW","areaH",
+                        "castShadow","shadowQ","staticLight","condition"],
+               note: "Click to place. Click a placed marker to select it; drag to move; drag a spot's tip handle to aim it. Static lights also feed the (future) GI bake." },
+  giSource:  { title: "GI Source",       sub: "LGT·02",
+               fields: ["shape","giAsset","lcolor","giIntensity","bounce","condition"],
+               note: "Recorded for the GI bake — marker only for now (nothing lights until the bake lands). Custom mesh TAGS the picked asset: every placed copy becomes an emissive surface." },
 };
 
 // `onChange` fires continuously (during a drag + each click). Pass the optional `onCommit`
@@ -627,6 +651,51 @@ function SoundClipPicker({ v, set }) {
   );
 }
 
+// Spot-cookie picker — projection textures for spot lights (B.cookies, the image sibling of
+// B.sounds). Renders nothing until the cookie store exists (it lands with the cookie library);
+// "None" clears the projection. Tiles show the image itself.
+function CookiePicker({ v, set }) {
+  const B = window.ALandEditor;
+  const [, force] = React.useReducer((x) => x + 1, 0);
+  React.useEffect(() => {
+    if (!B || !B.cookies || !B.cookies.subscribe) return;
+    return B.cookies.subscribe(force);
+  }, []);
+  if (!B || !B.cookies) return null;
+  const assets = (B.cookies.getAssets && B.cookies.getAssets()) || [];
+  const openBrowser = () => window.dispatchEvent(new CustomEvent("aland:open-cookies"));
+  return (
+    <div className="field">
+      <div className="lbl">
+        <span>Cookie</span>
+        <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{assets.length}</span>
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6 }}>
+        <div title="No cookie" onClick={() => set("cookie", null)}
+             style={{ position: "relative", aspectRatio: "1", borderRadius: 5, cursor: "pointer",
+                      background: "#0e1014", display: "flex", alignItems: "center", justifyContent: "center",
+                      fontSize: 10, color: "var(--text-faint)",
+                      border: `1px solid ${!v.cookie ? "var(--accent, #6b8aff)" : "var(--border)"}` }}>None</div>
+        {assets.map(a => (
+          <div key={a.id} title={a.name} onClick={() => set("cookie", a.id)}
+               style={{ position: "relative", aspectRatio: "1", borderRadius: 5, cursor: "pointer",
+                        background: "#0e1014", overflow: "hidden",
+                        border: `1px solid ${a.id === v.cookie ? "var(--accent, #6b8aff)" : "var(--border)"}` }}>
+            {a.thumbnail
+              ? <img src={a.thumbnail} alt={a.name} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+              : <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-faint)", fontSize: 9 }}>…</div>}
+          </div>
+        ))}
+      </div>
+      <button type="button" className="btn sm" onClick={openBrowser}
+              title="Open the cookie library to import projection textures (gobo/window/leaf masks)"
+              style={{ marginTop: 8, width: "100%", display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
+        <I.Lighting /> Cookie Library
+      </button>
+    </div>
+  );
+}
+
 // Composite thumbnail for an object group: up to 3 member thumbnails side by side, so the tile
 // reads as "a set" at a glance. Empty group → a faint placeholder.
 function GroupThumb({ group, assets }) {
@@ -868,16 +937,23 @@ function ObjectAxisField({ value, onChange }) {
   return <Seg label="Axis" options={opts} value={val} onChange={onChange} />;
 }
 
-// Objects-mode selection tools get their OWN option sets (the shared TOOL_OPTS entries are tuned
-// for pixel selection). Objects are discrete, so: no feather, snap is Off/Grid only, scale is
-// In-place/Group (not per-axis), and the dead pivot Seg / lasso are gone.
-const OBJ_SEL_OPTS = {
+// INSTANCE-mode selection tools (objects / sound / lighting) get their OWN option sets — the
+// shared TOOL_OPTS entries are tuned for PIXEL selection (geom/paint). Instances are discrete,
+// so: no feather, snap is Off/Grid only, scale is In-place/Group (not per-axis), and the dead
+// pivot Seg / lasso are gone.
+const INST_SEL_MODES = { objects: 1, sound: 1, lighting: 1 };
+const INST_SEL_OPTS = {
   select:    { title: "Pick",    fields: ["mode"] },
   marquee:   { title: "Marquee", fields: ["mode"] },
   move:      { title: "Move",    fields: ["axis", "snap", "gridSize", "gridOffset"] },
-  rotate:    { title: "Rotate",  fields: ["angleSnap", "angle", "angleStart"] },
+  rotate:    { title: "Rotate",  fields: ["rotAxis", "angleSnap", "angle", "angleStart"] },
   scale:     { title: "Scale",   fields: ["scaleMode"] },
 };
+// Lighting's Scale has no In-place/Group choice — it resizes each light's own natural size
+// (cone angle / panel / GI radius / point range), it doesn't spread positions about a pivot.
+const LGT_SEL_OPTS = Object.assign({}, INST_SEL_OPTS, {
+  scale: { title: "Scale", fields: [], note: "Drag out from the light to resize it: spot → cone angle, area & GI panel → width/height, GI sphere → radius, point → range." },
+});
 
 // Selection combine mode (New/Add/Sub/Intersect). The button reflects a held modifier LIVE —
 // Shift shows Add, Ctrl shows Sub — matching what the next action will do; clicking sets the
@@ -897,7 +973,9 @@ function ModeField({ value, onChange, noIntersect }) {
 }
 
 function ToolOptions({ toolId, state, setState }) {
-  const def = (state.mode === "objects" && OBJ_SEL_OPTS[toolId]) || TOOL_OPTS[toolId];
+  const instMode = !!INST_SEL_MODES[state.mode];
+  const selOpts = state.mode === "lighting" ? LGT_SEL_OPTS : INST_SEL_OPTS;
+  const def = (instMode && selOpts[toolId]) || TOOL_OPTS[toolId];
   if (!def) return <div className="tool-opts"><div className="title"><span>—</span></div></div>;
   const v = state.toolValues[toolId] || {};
   // Brush tips are scoped per type: Paint mode paints textures, everything else terrain.
@@ -972,16 +1050,23 @@ function ToolOptions({ toolId, state, setState }) {
       case "angleSnap": return <Seg key={f} label="Snap to Angle" options={["Off", "On"]} value={v.angleSnap ?? "Off"} onChange={(x) => set("angleSnap", x)} />;
       case "angleStart":return v.angleSnap === "On" ? <Slider key={f} label="Angle Start" value={v.angleStart ?? 0} min={0} max={359} onChange={(x) => set("angleStart", x)} unit="°" /> : null;
       case "scaleMode": return <Seg key={f} label="Scale" options={["In place", "Group"]} value={v.scaleMode ?? "In place"} onChange={(x) => set("scaleMode", x)} />;
-      case "angle":     return (state.mode === "objects" && v.angleSnap !== "On") ? null : <Slider key={f} label="Angle Step" value={v.angle ?? 15} min={1} max={90} onChange={(x) => set("angle", x)} unit="°" />;
+      case "angle":     return (instMode && v.angleSnap !== "On") ? null : <Slider key={f} label="Angle Step" value={v.angle ?? 15} min={1} max={90} onChange={(x) => set("angle", x)} unit="°" />;
+      // Which axis the Rotate drag spins about. Objects/emitters have a yaw + an off-vertical
+      // Euler tilt; a LIGHT instead has an aim (yaw + pitch) and a panel roll about that aim —
+      // so lighting names them Yaw/Pitch/Roll, and the bridge maps those onto the right fields.
+      case "rotAxis":   return state.mode === "lighting"
+                          ? <Seg key={f} label="Axis" options={["Yaw", "Pitch", "Roll"]} value={v.rotAxis ?? "Yaw"} onChange={(x) => set("rotAxis", x)} />
+                          : <Seg key={f} label="Axis" options={["Y", "X", "Z"]} value={v.rotAxis ?? "Y"} onChange={(x) => set("rotAxis", x)} />;
       case "uniform":   return <Seg key={f} label="Mode" options={["Uniform", "Per-axis"]} value={v.uniform ?? "Uniform"} onChange={(x) => set("uniform", x)} />;
       case "mask":      return <Select key={f} label="Slope Mask" value={v.mask ?? "None"} />;
       case "mode":      return <ModeField key={f} value={v.mode ?? "New"} onChange={(x) => set("mode", x)} noIntersect={toolId === "select"} />;
       case "axis":      return state.mode === "objects"
                           ? <ObjectAxisField key={f} value={v.axis ?? "Free"} onChange={(x) => set("axis", x)} />
                           : <Seg key={f} label="Axis" options={["Free", "X", "Y", "Z"]} value={v.axis ?? "Free"} onChange={(x) => set("axis", x)} />;
-      // Objects own their pivot via the Transform inspector (Pivot X/Z + Move hotspot), so the
-      // Center/3D-Cursor/Origin preset Seg only applies to geom/paint selection (where it's a stub).
-      case "pivot":     return state.mode === "objects" ? null : <Seg key={f} label="Pivot" options={["Center", "3D Cursor", "Origin"]} value={v.pivot ?? "Center"} onChange={(x) => set("pivot", x)} />;
+      // Instance modes own their pivot via the selection hotspot (Move hotspot / Transform
+      // inspector), so the Center/3D-Cursor/Origin preset Seg only applies to geom/paint
+      // selection (where it's a stub).
+      case "pivot":     return instMode ? null : <Seg key={f} label="Pivot" options={["Center", "3D Cursor", "Origin"]} value={v.pivot ?? "Center"} onChange={(x) => set("pivot", x)} />;
       case "feather":   return <Slider key={f} label="Feather" value={v.feather ?? 12} min={0} max={128} onChange={(x) => set("feather", x)} unit="px" />;
       case "smooth":    return <Slider key={f} label="Smoothing" value={v.smooth ?? 30} onChange={(x) => set("smooth", x)} unit="%" />;
       case "offsetX":   return <Slider key={f} label="Offset X" value={v.offsetX ?? 64} min={-512} max={512} onChange={(x) => set("offsetX", x)} unit="px" />;
@@ -1047,14 +1132,37 @@ function ToolOptions({ toolId, state, setState }) {
       case "pierSpacing":return <Slider key={f} label="Pier Spacing" value={v.pierSpacing ?? 10} min={2} max={40} onChange={(x) => set("pierSpacing", x)} unit="m" />;
       case "spanTrigger":return <Slider key={f} label="Span when grade >" value={v.spanTrigger ?? 35} min={10} max={60} onChange={(x) => set("spanTrigger", x)} unit="°" />;
 
-      // ── Lighting ─────────────────────────────────────────────────────
-      case "lightType": return <Seg key={f} label="Type" options={["Point", "Spot", "Area"]} value={v.lightType ?? "Spot"} onChange={(x) => set("lightType", x)} />;
-      case "intensity": return <Slider key={f} label="Intensity" value={v.intensity ?? 100} min={0} max={400} onChange={(x) => set("intensity", x)} unit="%" />;
-      case "range":     return <Slider key={f} label="Range" value={v.range ?? 40} min={1} max={200} onChange={(x) => set("range", x)} unit="m" />;
-      case "lcolor":    return <ColorPicker key={f} label="Colour" value={v.lcolor ?? "#fff1d6"} onChange={(x) => set("lcolor", x)} />;
+      // ── Lighting — physical units (cd / K); spot & area sub-fields are type-gated ──
+      case "lightType": return <Seg key={f} label="Type" options={["Point", "Spot", "Area"]} value={v.lightType ?? "Point"} onChange={(x) => set("lightType", x)} />;
+      case "lightPreset": {
+        const presets = (window.ALand && ALand.core.lights && ALand.core.lights.PRESETS) || [];
+        if (!presets.length) return null;
+        // Picking a preset SEEDS intensity + temperature (then either can be trimmed freely).
+        return <SelectOpts key={f} label="Preset" options={["Custom", ...presets.map((p) => p.label)]}
+                           value={v.lightPreset ?? "Custom"}
+                           onChange={(x) => { set("lightPreset", x);
+                                              const p = presets.find((q) => q.label === x);
+                                              if (p) { set("intensityCd", p.cd); set("temperature", p.K); } }} />;
+      }
+      case "intensityCd": return <Slider key={f} label="Intensity" value={v.intensityCd ?? 100} min={0} max={5000}
+                                         onChange={(x) => set("intensityCd", x)} unit={v.lightType === "Area" ? " nt" : " cd"} />;
       case "temperature":return <Slider key={f} label="Temp" value={v.temperature ?? 5200} min={2000} max={10000} onChange={(x) => set("temperature", x)} unit=" K" />;
-      case "bounce":    return <Slider key={f} label="GI Bounce" value={v.bounce ?? 80} min={0} max={200} onChange={(x) => set("bounce", x)} unit="%" />;
+      case "tint":      return <ColorPicker key={f} label="Tint" value={v.tint ?? "#ffffff"} onChange={(x) => set("tint", x)} />;
+      case "range":     return <Slider key={f} label="Range" value={v.range ?? 40} min={1} max={200} onChange={(x) => set("range", x)} unit="m" />;
+      case "spotAngle": return v.lightType === "Spot" ? <Slider key={f} label="Cone Angle" value={v.spotAngle ?? 45} min={1} max={90} onChange={(x) => set("spotAngle", x)} unit="°" /> : null;
+      case "penumbra":  return v.lightType === "Spot" ? <Slider key={f} label="Penumbra" value={v.penumbra ?? 30} min={0} max={100} onChange={(x) => set("penumbra", x)} unit="%" /> : null;
+      case "cookie":    return v.lightType === "Spot" ? <CookiePicker key={f} v={v} set={set} /> : null;
+      case "areaShape": return v.lightType === "Area" ? <Seg key={f} label="Shape" options={["Rect", "Disc"]} value={v.areaShape ?? "Rect"} onChange={(x) => set("areaShape", x)} /> : null;
+      case "areaW":     return v.lightType === "Area" ? <Slider key={f} label="Width" value={v.areaW ?? 1} min={1} max={50} onChange={(x) => set("areaW", x)} unit="m" /> : null;
+      case "areaH":     return v.lightType === "Area" ? <Slider key={f} label="Height" value={v.areaH ?? 1} min={1} max={50} onChange={(x) => set("areaH", x)} unit="m" /> : null;
+      case "castShadow":return <Seg key={f} label="Shadows" options={["Off", "On"]} value={v.castShadow ?? "Off"} onChange={(x) => set("castShadow", x)} />;
+      case "shadowQ":   return v.castShadow === "On" ? <Seg key={f} label="Shadow Quality" options={["Low", "Medium", "High"]} value={v.shadowQ ?? "Medium"} onChange={(x) => set("shadowQ", x)} /> : null;
+      case "staticLight":return <Seg key={f} label="GI" options={["Static", "Dynamic"]} value={v.staticLight ?? "Static"} onChange={(x) => set("staticLight", x)} />;
+      case "lcolor":    return <ColorPicker key={f} label="Colour" value={v.lcolor ?? "#fff1d6"} onChange={(x) => set("lcolor", x)} />;
+      case "giIntensity":return <Slider key={f} label="Emissive" value={v.giIntensity ?? 100} min={0} max={1000} onChange={(x) => set("giIntensity", x)} unit=" nt" />;
+      case "bounce":    return <Slider key={f} label="GI Bounce" value={v.bounce ?? 100} min={0} max={200} onChange={(x) => set("bounce", x)} unit="%" />;
       case "shape":     return <SelectOpts key={f} label="Shape" options={["Sphere", "Rect", "Disc", "Custom mesh"]} value={v.shape ?? "Sphere"} onChange={(x) => set("shape", x)} />;
+      case "giAsset":   return v.shape === "Custom mesh" ? <ObjectPicker key={f} v={v} set={set} /> : null;
       default: return null;
     }
   };
@@ -1314,6 +1422,216 @@ function SoundInspector({ tool }) {
   );
 }
 
+const LGT_XF_TOOLS = { select: 1, marquee: 1, move: 1, rotate: 1, scale: 1, duplicate: 1, attach: 1 };
+
+// Light selection inspector — the light sibling of SoundInspector. Transform block files
+// xform deltas (shared with the viewport gizmo); every light property edits per-instance via
+// _patchLightInstances = one undo step each. Mixed selections show only the fields every
+// selected light has (spot fields need a spot, GI fields a GI source, …).
+function LightInspector({ tool }) {
+  const B = window.ALandEditor;
+  const [, force] = React.useReducer((x) => x + 1, 0);
+  React.useEffect(() => { const id = setInterval(force, 250); return () => clearInterval(id); }, []);
+  const sel = B && B.lightSelection;
+  if (!B || !sel || !sel.items || !sel.items.length) return null;
+  const items = sel.items;
+  const groups = [];
+  {
+    const seen = {};
+    for (const it of items) {
+      const k = String(it.layerId);
+      if (!seen[k]) { seen[k] = { layerId: it.layerId, ids: [] }; groups.push(seen[k]); }
+      seen[k].ids.push(it.id);
+    }
+  }
+  const insts = [];
+  for (const g of groups) {
+    const got = (B._lightInstancesByIds && B._lightInstancesByIds(g.layerId, g.ids)) || [];
+    for (const it of got) insts.push(it);
+  }
+  if (!insts.length) return null;
+
+  let sx = 0, sz = 0, syo = 0, sr = 0, si = 0, st = 0, srg = 0;
+  let nRt = 0, nGi = 0, nSpot = 0, nArea = 0, nShadow = 0, nStatic = 0;
+  for (const it of insts) {
+    sx += it.x; sz += it.z; sr += (it.rotationY || 0);
+    syo += (it.yMode === "absolute" ? (it.yAbs || 0) : (it.yOffset || 0));
+    si += (it.intensity != null ? it.intensity : 100);
+    st += (it.temperature || 5200); srg += (it.range != null ? it.range : 40);
+    if (it.lightKind === "gi") nGi++; else nRt++;
+    if (it.kind === "spot") nSpot++;
+    if (it.kind === "area") nArea++;
+    if (it.castShadow) nShadow++;
+    if (it.static) nStatic++;
+  }
+  const n = insts.length, mx = sx / n, mz = sz / n, myo = syo / n;
+  const mrot = (sr / n) * 180 / Math.PI;
+  const mcd = si / n, mK = st / n, mrange = srg / n;
+  const piv = sel.pivot || { x: mx, z: mz };
+  const pivY = (piv.y != null) ? piv.y : 0;
+  const size = (B.getWorldSize && B.getWorldSize()) || [1024, 1024];
+  const deg = (a) => ((a % 360) + 360) % 360;
+  const degDelta = (target, cur) => { let d = deg(target - cur); if (d > 180) d -= 360; return d * Math.PI / 180; };
+  const multi = n > 1;
+  const allRt = nGi === 0, allGi = nRt === 0, allSpot = nSpot === n;
+
+  const full = (patch) => Object.assign(
+    { ids: items.map((i) => i.id), dx: 0, dz: 0, dy: 0, dAngle: 0, dScale: 1, pivotX: piv.x, pivotZ: piv.z, pivotY: pivY }, patch);
+  const preview = (patch) => { if (B._previewLightTransform) B._previewLightTransform(items, { xform: full(patch) }); };
+  const file = (patch) => { if (B._fileLightTransformItems) B._fileLightTransformItems(items, full(patch)); };
+  const patchAll = (fn) => { for (const g of groups) if (B._patchLightInstances) B._patchLightInstances(g.layerId, g.ids, fn); };
+  const setPivot = (px, py, pz) => { sel.pivot = { x: px, y: py, z: pz }; if (B._updateObjGizmo) B._updateObjGizmo(); force(); };
+  const armed = !!B._objPivotArmed;
+
+  const fPos = (
+    <React.Fragment>
+      <Slider label="Position X" value={Math.round(mx)} min={0} max={Math.round(size[0])} unit="m"
+              onChange={(x) => preview({ dx: x - mx })} onCommit={(x) => file({ dx: x - mx })} />
+      <Slider label="Position Z" value={Math.round(mz)} min={0} max={Math.round(size[1])} unit="m"
+              onChange={(x) => preview({ dz: x - mz })} onCommit={(x) => file({ dz: x - mz })} />
+      <Slider label="Height offset" value={Math.round(myo)} min={-10} max={120} unit="m"
+              onChange={(x) => preview({ dy: x - myo })} onCommit={(x) => file({ dy: x - myo })} />
+    </React.Fragment>
+  );
+  const fRot = (
+    <Slider label={multi ? "Rotate (orbit)" : "Yaw"} value={Math.round(deg(mrot))} min={0} max={360} unit="°"
+            onChange={(x) => preview({ dAngle: degDelta(x, mrot) })}
+            onCommit={(x) => file({ dAngle: degDelta(x, mrot) })} />
+  );
+  const fPivot = (
+    <React.Fragment>
+      <Slider label="Pivot X" value={Math.round(piv.x)} min={0} max={Math.round(size[0])} unit="m" onChange={(x) => setPivot(x, pivY, piv.z)} />
+      <Slider label="Pivot Z" value={Math.round(piv.z)} min={0} max={Math.round(size[1])} unit="m" onChange={(z) => setPivot(piv.x, pivY, z)} />
+      <button type="button" className={`btn sm ${armed ? "active" : ""}`} style={{ marginTop: 6, width: "100%", justifyContent: "center" }}
+              title="Click here, then click in the viewport to drop the rotation hotspot — selection is kept"
+              onClick={() => { if (B._armObjPivotMove) B._armObjPivotMove(); force(); }}>
+        {armed ? "Click in viewport…" : "Move hotspot"}
+      </button>
+    </React.Fragment>
+  );
+
+  // Real-time light properties (candela/kelvin/tint/range + spot aim/cone + shadows + static).
+  const first = insts[0];
+  const mpitch = ((first.aimPitch != null ? first.aimPitch : -1.0) * 180 / Math.PI);
+  const commonCookie = allSpot && insts.every((i) => (i.spot && i.spot.cookieId) === (first.spot && first.spot.cookieId))
+    ? (first.spot && first.spot.cookieId) : null;
+  const fRtLight = allRt && (
+    <React.Fragment>
+      <Slider label="Intensity" value={Math.round(mcd)} min={0} max={5000} unit={nArea === n ? " nt" : " cd"}
+              onCommit={(x) => patchAll((c) => { c.intensity = x; })} />
+      <Slider label="Temp" value={Math.round(mK)} min={2000} max={10000} unit=" K"
+              onCommit={(x) => patchAll((c) => { c.temperature = x; })} />
+      <ColorPicker label="Tint" value={first.tint || "#ffffff"} onChange={(x) => patchAll((c) => { c.tint = x; })} />
+      <Slider label="Range" value={Math.round(mrange)} min={1} max={200} unit="m"
+              onCommit={(x) => patchAll((c) => { c.range = x; })} />
+      {allSpot && (
+        <React.Fragment>
+          <Slider label="Aim pitch" value={Math.round(mpitch)} min={-89} max={89} unit="°"
+                  onCommit={(x) => patchAll((c) => { c.aimPitch = x * Math.PI / 180; })} />
+          <Slider label="Cone Angle" value={Math.round((first.spot && first.spot.angleDeg) || 45)} min={1} max={90} unit="°"
+                  onCommit={(x) => patchAll((c) => { c.spot = Object.assign({}, c.spot, { angleDeg: x }); })} />
+          <Slider label="Penumbra" value={Math.round(((first.spot && first.spot.penumbra) ?? 0.3) * 100)} min={0} max={100} unit="%"
+                  onCommit={(x) => patchAll((c) => { c.spot = Object.assign({}, c.spot, { penumbra: x / 100 }); })} />
+          <CookiePicker v={{ cookie: commonCookie }} set={(k, id) => patchAll((c) => { c.spot = Object.assign({}, c.spot, { cookieId: id }); })} />
+        </React.Fragment>
+      )}
+      {nArea === n && (
+        // A panel light aims along its normal (Yaw above via Rotate + Pitch here) and can spin
+        // about that normal (Roll) — three axes, so it sits at any angle. See #6.
+        <React.Fragment>
+          <Slider label="Aim pitch" value={Math.round((first.aimPitch != null ? first.aimPitch : -1.0) * 180 / Math.PI)} min={-89} max={89} unit="°"
+                  onCommit={(x) => patchAll((c) => { c.aimPitch = x * Math.PI / 180; })} />
+          <Slider label="Roll" value={Math.round(((first.roll || 0) * 180 / Math.PI))} min={-180} max={180} unit="°"
+                  onCommit={(x) => patchAll((c) => { c.roll = x * Math.PI / 180; })} />
+          <Slider label="Width" value={Math.round((first.area && first.area.width) || 1)} min={1} max={50} unit="m"
+                  onCommit={(x) => patchAll((c) => { c.area = Object.assign({}, c.area, { width: x }); })} />
+          <Slider label="Height" value={Math.round((first.area && first.area.height) || 1)} min={1} max={50} unit="m"
+                  onCommit={(x) => patchAll((c) => { c.area = Object.assign({}, c.area, { height: x }); })} />
+        </React.Fragment>
+      )}
+      <Seg label="Shadows" options={["Off", "On"]} value={nShadow === n ? "On" : "Off"}
+           onChange={(m) => patchAll((c) => { c.castShadow = (m === "On"); })} />
+      {nShadow > 0 && (
+        <Seg label="Shadow Quality" options={["Low", "Medium", "High"]}
+             value={({ low: "Low", med: "Medium", high: "High" })[first.shadowPreset] || "Medium"}
+             onChange={(m) => patchAll((c) => { c.shadowPreset = ({ Low: "low", Medium: "med", High: "high" })[m] || "med"; })} />
+      )}
+      <Seg label="GI" options={["Static", "Dynamic"]} value={nStatic === n ? "Static" : "Dynamic"}
+           onChange={(m) => patchAll((c) => { c.static = (m === "Static"); })} />
+    </React.Fragment>
+  );
+
+  // GI-source properties (emissive colour/intensity + bounce — bake-time data, marker only).
+  const giShape = first.gi && first.gi.shape;
+  const fGiLight = allGi && (
+    <React.Fragment>
+      <ColorPicker label="Emissive" value={(first.gi && first.gi.emissive) || "#ffffff"}
+                   onChange={(x) => patchAll((c) => { c.gi = Object.assign({}, c.gi, { emissive: x }); })} />
+      <Slider label="Emissive int." value={Math.round((first.gi && first.gi.emissiveIntensity != null) ? first.gi.emissiveIntensity : 100)} min={0} max={1000} unit=" nt"
+              onCommit={(x) => patchAll((c) => { c.gi = Object.assign({}, c.gi, { emissiveIntensity: x }); })} />
+      {(giShape === "rect" || giShape === "disc") && (
+        // GI panels orient + size just like area lights (all three axes; #6).
+        <React.Fragment>
+          <Slider label="Aim pitch" value={Math.round((first.aimPitch != null ? first.aimPitch : -1.0) * 180 / Math.PI)} min={-89} max={89} unit="°"
+                  onCommit={(x) => patchAll((c) => { c.aimPitch = x * Math.PI / 180; })} />
+          <Slider label="Roll" value={Math.round(((first.roll || 0) * 180 / Math.PI))} min={-180} max={180} unit="°"
+                  onCommit={(x) => patchAll((c) => { c.roll = x * Math.PI / 180; })} />
+          <Slider label="Width" value={Math.round((first.area && first.area.width) || 1)} min={1} max={50} unit="m"
+                  onCommit={(x) => patchAll((c) => { c.area = Object.assign({}, c.area, { width: x }); })} />
+          <Slider label="Height" value={Math.round((first.area && first.area.height) || 1)} min={1} max={50} unit="m"
+                  onCommit={(x) => patchAll((c) => { c.area = Object.assign({}, c.area, { height: x }); })} />
+        </React.Fragment>
+      )}
+      {giShape === "sphere" && (
+        <Slider label="Radius" value={Math.round((first.gi && first.gi.radius) || 1)} min={1} max={50} unit="m"
+                onCommit={(x) => patchAll((c) => { c.gi = Object.assign({}, c.gi, { radius: x }); })} />
+      )}
+      <Slider label="GI Bounce" value={Math.round((first.bounce != null ? first.bounce : 1) * 100)} min={0} max={200} unit="%"
+              onCommit={(x) => patchAll((c) => { c.bounce = x / 100; })} />
+    </React.Fragment>
+  );
+
+  // Anything with a direction (spot / area / GI panel) can be re-aimed; point lights are
+  // isotropic so "align" is meaningless for them.
+  const orientable = nSpot > 0 || nArea > 0 || nGi > 0;
+  const attach = first.attach;
+  const fCommon = (
+    <React.Fragment>
+      <ConditionEditor value={first.condition} onChange={(cond) => patchAll((c) => { c.condition = cond; })} />
+      {orientable && B._terrainNormal && B._aimFromDir && (
+        <button type="button" className="btn sm" style={{ marginTop: 6, width: "100%", justifyContent: "center" }}
+                title="Point each selected light along the terrain surface normal under it (emit away from the ground)"
+                onClick={() => patchAll((c) => { const aim = B._aimFromDir(B._terrainNormal(c.x, c.z)); c.rotationY = aim.rotationY; c.aimPitch = aim.aimPitch; })}>
+          Align aim to surface
+        </button>
+      )}
+      {/* Attach now lives in Selection ▸ Attach to Object. Detach stays here (it's the inverse,
+          and has no tool) — shown only when the selection is actually attached. */}
+      {attach && (
+        <button type="button" className="btn sm" style={{ marginTop: 6, width: "100%", justifyContent: "center" }}
+                title="Detach — the light keeps its own position again"
+                onClick={() => patchAll((c) => { c.attach = null; })}>
+          Detach from object
+        </button>
+      )}
+    </React.Fragment>
+  );
+
+  const body = (tool === "rotate")
+    ? <React.Fragment>{fRot}{fPivot}{fRtLight}{fGiLight}{fCommon}</React.Fragment>
+    : <React.Fragment>{fPos}{(nSpot > 0 || nArea > 0) ? fRot : null}{fRtLight}{fGiLight}{fCommon}</React.Fragment>;
+
+  return (
+    <div className="tool-opts" style={{ marginTop: 8 }}>
+      <div className="title">
+        <span>Light{multi ? "s" : ""}</span>
+        <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{n} selected</span>
+      </div>
+      {body}
+    </div>
+  );
+}
+
 // Listen-here audition (Sound mode) — the REAL echo-engine runtime with the listener bound
 // to the editor camera (B.audition, editor/src/audition.js). The button click is the user
 // gesture that unlocks the AudioContext. Shows live voice count + whether baked acoustics
@@ -1434,6 +1752,7 @@ function LeftRail({ state, setState }) {
         <ToolOptions toolId={state.tool} state={state} setState={setState} />
         {state.mode === "objects" && OBJ_XF_TOOLS[state.tool] && <TransformInspector tool={state.tool} />}
         {state.mode === "sound" && SND_XF_TOOLS[state.tool] && <SoundInspector tool={state.tool} />}
+        {state.mode === "lighting" && LGT_XF_TOOLS[state.tool] && <LightInspector tool={state.tool} />}
       </div>
     </div>
   );

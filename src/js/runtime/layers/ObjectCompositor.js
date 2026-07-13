@@ -81,7 +81,8 @@ ALand.runtime.layers = ALand.runtime.layers || {};
 
     //Apply one xform DELTA (about a pivot) to an instance, returning a fresh clone — the
     //single source of truth shared by fold (committed ops) and the editor's live drag preview.
-    //  xp = { dx, dz, dy, dAngle, dScale, pivotX, pivotY, pivotZ, dTiltX, dTiltZ, keepFacing, scaleInPlace }
+    //  xp = { dx, dz, dy, dAngle, dScale, pivotX, pivotY, pivotZ, dTiltX, dTiltZ, dPitch, dRoll,
+    //         keepFacing, scaleInPlace }
     //`dAngle` orbits the instance about the pivot (the group "turntable"). By default it ALSO
     //turns the instance's own facing (rotationY += dAngle) so a single object spins in place;
     //`keepFacing` (set for multi-select orbit) skips that, so objects swing around the hotspot
@@ -101,6 +102,17 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       nu.rotationY = (inst.rotationY || 0) + (xp.keepFacing ? 0 : (xp.dAngle || 0));
       nu.tiltX = (inst.tiltX || 0) + (xp.dTiltX || 0);
       nu.tiltZ = (inst.tiltZ || 0) + (xp.dTiltZ || 0);
+      //`dPitch`/`dRoll` are the LIGHT chunk's other two rotation axes (see core/lights): a light
+      //has no Euler tilt — it has an aim (yaw = rotationY, pitch = aimPitch) and, for panels, a
+      //roll about that aim. Only ever present when a light is the thing being transformed, so
+      //objects/emitters pass straight through. aimPitch is clamped shy of ±90°, where the yaw
+      //would become degenerate and aimDir would lose its heading.
+      if(xp.dPitch){
+        var MAX_PITCH = Math.PI / 2 - 0.01;
+        var np = (inst.aimPitch || 0) + xp.dPitch;
+        nu.aimPitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, np));
+      }
+      if(xp.dRoll) nu.roll = (inst.roll || 0) + xp.dRoll;
       nu.scale = (inst.scale != null ? inst.scale : 1) * sc;
       if(inst.yMode === 'absolute') nu.yAbs = (inst.yAbs || 0) + (xp.dy || 0);
       else nu.yOffset = (inst.yOffset || 0) + (xp.dy || 0);

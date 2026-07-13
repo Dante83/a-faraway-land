@@ -75,6 +75,22 @@ ALand.runtime.TerrainMaterial = function(opts){
       u_grandSize:          {value: 256},
       u_grandDisplacementScale: {value: 0.0},
 
+      //--- baked lighting (LightBake round 2; null until a bake exists) ---------
+      //u_lightTex   R=AO, G/B=bent normal XZ, A=sky visibility → these OCCLUDE the
+      //             real-time sky/ambient term, so they stay correct at every hour of
+      //             the day and a time-of-day change never needs a re-bake.
+      //u_lightGI    RGB=baked irradiance (sqrt-encoded over u_lightRange lux): the
+      //             shadowed direct from static area/GI sources plus everyone's bounce —
+      //             the light three.js cannot produce at runtime. ADDED, not multiplied.
+      //Both are world-space: uv = (worldXZ - u_lightOrigin) / u_lightExtent.
+      u_lightTex:           {value: null},
+      u_lightGI:            {value: null},
+      u_lightOrigin:        {value: new THREE.Vector2(0, 0)},
+      u_lightExtent:        {value: new THREE.Vector2(1, 1)},
+      u_lightRange:         {value: 64.0},
+      //0 = no bake (shader takes the unlit path, zero cost), 1 = bake live.
+      u_lightBake:          {value: 0.0},
+
       //Splatmap + per-material DataArrayTextures (set by director once loaded).
       //Parent splat rides along so material weights morph with heights and
       //normals across the morph zone (shares u_parentOrigin/u_parentSize).

@@ -230,6 +230,7 @@ ALand.runtime.director.TerrainDirector.prototype._acquirePatch = function(){
     if(this.materialLibrary && this.materialLibrary.ready){
       p.setMaterials(this.materialLibrary, this._channelLayers, this._channelTiling);
     }
+    this._applyLightingUniforms(p.material);
     return p;
   }
   var self = this;
@@ -242,7 +243,91 @@ ALand.runtime.director.TerrainDirector.prototype._acquirePatch = function(){
   if(this.materialLibrary && this.materialLibrary.ready){
     patch.setMaterials(this.materialLibrary, this._channelLayers, this._channelTiling);
   }
+  this._applyLightingUniforms(patch.material);
   return patch;
+};
+
+//--- baked lighting (LightBake round 2) --------------------------------------
+//The bake's terrain surface field, uploaded as two world-space textures and pushed at
+//every patch material (each patch owns its own material instance, and a patch acquired
+//later must not come back unlit — hence the call in _acquirePatch too).
+//
+//  lightTex  R=AO, G/B=bent normal XZ, A=sky visibility  → occludes the LIVE sky/ambient
+//  lightGI   RGB=baked irradiance (sqrt-encoded)         → adds what the runtime can't make
+//
+//Pass null to clear. The textures are LINEAR-filtered and clamped: the bake's texel grid
+//is coarser than the terrain's, and we want its shadows soft rather than blocky.
+ALand.runtime.director.TerrainDirector.prototype.setLightingBake = function(bake){
+  if(this._lightTex){ this._lightTex.dispose(); this._lightTex = null; }
+  if(this._lightGITex){ this._lightGITex.dispose(); this._lightGITex = null; }
+  this._lightingBake = bake || null;
+
+  var S = bake && bake.surface;
+  if(S && S.n >= 2){
+    var n = S.n | 0;
+    var E = ALand.runtime.terrain.LightTileExport;
+    var range = S.irradianceRange || 64;
+    var texA = new Uint8Array(n * n * 4), texB = new Uint8Array(n * n * 4);
+    for(var i = 0; i < n * n; i++){
+      var o = i * 4;
+      texA[o]     = Math.max(0, Math.min(255, Math.round(S.ao[i] * 255)));
+      texA[o + 1] = E ? E.encode.sn8(S.bentX[i]) : 128;
+      texA[o + 2] = E ? E.encode.sn8(S.bentZ[i]) : 128;
+      texA[o + 3] = Math.max(0, Math.min(255, Math.round(S.skyVis[i] * 255)));
+      texB[o]     = E ? E.encode.irrByte(S.irrR[i], range) : 0;
+      texB[o + 1] = E ? E.encode.irrByte(S.irrG[i], range) : 0;
+      texB[o + 2] = E ? E.encode.irrByte(S.irrB[i], range) : 0;
+      texB[o + 3] = 255;
+    }
+    this._lightTex = this._makeLightTexture(texA, n);
+    this._lightGITex = this._makeLightTexture(texB, n);
+    this._lightRange = range;
+    this._lightExtent = [S.worldX, S.worldZ];
+  }
+  this._applyLightingUniformsAll();
+
+  //The bake's OTHER half: objects sample the probe grid per fragment (ObjectMaterial's
+  //SH-L1 slice atlas). Terrain reads the surface tiles above; objects read the volume —
+  //same bake, two consumers, so a house lit by a baked area light gets the light on the
+  //side that faces it, and the shadow it casts on the ground agrees with the shadow on
+  //its own wall.
+  if(ALand.runtime.ObjectMaterial) ALand.runtime.ObjectMaterial.setProbeVolume(bake || null);
+};
+
+ALand.runtime.director.TerrainDirector.prototype._makeLightTexture = function(data, n){
+  var t = new THREE.DataTexture(data, n, n, THREE.RGBAFormat, THREE.UnsignedByteType);
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearFilter;
+  t.wrapS = THREE.ClampToEdgeWrapping;
+  t.wrapT = THREE.ClampToEdgeWrapping;
+  t.generateMipmaps = false;
+  t.needsUpdate = true;
+  return t;
+};
+
+//Show/hide the baked contribution without discarding it (the panel's Preview checkbox).
+ALand.runtime.director.TerrainDirector.prototype.setLightingBakePreview = function(on){
+  this._lightingPreview = !!on;
+  this._applyLightingUniformsAll();
+};
+
+ALand.runtime.director.TerrainDirector.prototype._applyLightingUniforms = function(material){
+  var u = material && material.uniforms;
+  if(!u || !u.u_lightBake) return;             //pre-regen shader: no bake uniforms yet
+  var live = !!(this._lightTex && this._lightingPreview !== false);
+  u.u_lightTex.value = this._lightTex || null;
+  u.u_lightGI.value = this._lightGITex || null;
+  u.u_lightRange.value = this._lightRange || 64;
+  if(this._lightExtent) u.u_lightExtent.value.set(this._lightExtent[0], this._lightExtent[1]);
+  u.u_lightOrigin.value.set(0, 0);             //the bake frame IS the world frame
+  u.u_lightBake.value = live ? 1 : 0;
+};
+
+ALand.runtime.director.TerrainDirector.prototype._applyLightingUniformsAll = function(){
+  var i;
+  for(i = 0; i < this.patches.length; i++) this._applyLightingUniforms(this.patches[i].material);
+  //Pooled patches too, or a recycled one snaps back unlit the moment it is reused.
+  for(i = 0; i < this.patchPool.length; i++) this._applyLightingUniforms(this.patchPool[i].material);
 };
 
 ALand.runtime.director.TerrainDirector.prototype._releasePatch = function(patch){

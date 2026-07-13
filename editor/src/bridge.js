@@ -279,7 +279,7 @@ window.ALandEditor = window.ALandEditor || {};
   //Scale-marker reference gizmos persist across mode/layer changes (they're a global size
   //reference) — only the explicit "Clear markers" button removes them. The in-progress Path and
   //hover preview ARE mode-transient, so those still clear here.
-  B.setMode = function(mode){ B.ui.mode = mode; if(B._cancelObjectPath) B._cancelObjectPath(); if(B._cancelSoundLine) B._cancelSoundLine(); if(B._clearObjectPreview) B._clearObjectPreview(); if(B._updateSelectionOverlay) B._updateSelectionOverlay(); if(B._updateObjSelOverlay) B._updateObjSelOverlay(); if(B._updateObjGizmo) B._updateObjGizmo(); if(mode !== 'sound' && B._clearSoundSelection) B._clearSoundSelection(); if(mode !== 'sound' && B.audition && B.audition.active) B.audition.stop(); _syncCameraControls(); };
+  B.setMode = function(mode){ B.ui.mode = mode; if(B._cancelObjectPath) B._cancelObjectPath(); if(B._cancelSoundLine) B._cancelSoundLine(); if(B._clearObjectPreview) B._clearObjectPreview(); if(B._updateSelectionOverlay) B._updateSelectionOverlay(); if(B._updateObjSelOverlay) B._updateObjSelOverlay(); if(B._updateObjGizmo) B._updateObjGizmo(); if(mode !== 'sound' && B._clearSoundSelection) B._clearSoundSelection(); if(mode !== 'lighting' && B._clearLightSelection) B._clearLightSelection(); if(mode !== 'sound' && B.audition && B.audition.active) B.audition.stop(); _syncCameraControls(); };
   B.setTool = function(toolId){
     B.ui.toolId = toolId;
     //Switching tools clears the clone source (the next Clone session starts fresh), any
@@ -558,8 +558,12 @@ window.ALandEditor = window.ALandEditor || {};
     //diagnostics, not editor chrome. The camera is parked high and pitched well
     //down so it looks AT the terrain — with look-controls stripped for brush
     //tools a horizon-facing camera would make every raycast miss the ground.
+    //shadow="type: pcfsoft" enables the renderer's shadow maps at mount (before the
+    //terrain materials compile — no needsUpdate sweep later). Costs ~nothing until a
+    //placed light actually casts (LightInstancer flips castShadow per its budget).
     stageEl.insertAdjacentHTML('beforeend',
       '<a-scene embedded vr-mode-ui="enabled: false" background="color: #87ceeb" ' +
+        'shadow="type: pcfsoft" ' +
         'fog="type: exponential; color: #87ceeb; density: 0.0005">' +
         '<a-land-terrain src="/examples/test-world/map.json"></a-land-terrain>' +
         //near: 0.3 (A-Frame's default is 0.005 m!) — depth precision goes with the
@@ -1230,6 +1234,89 @@ window.ALandEditor = window.ALandEditor || {};
       assets.forEach(function(a){ if(a.folder === id) B.sounds.setFolder(a.id, null); });
       this.list = this.list.filter(function(x){ return x.id !== id; });
       this._emit();
+    }
+  };
+
+  //--- Spot-cookie library (projection textures for spot lights) ---------------
+  //The image sibling of B.sounds — small enough to live inline (no runtime library class):
+  //an asset is one decoded image; the thumbnail IS the image. Spot lights reference cookies
+  //by id (spot.cookieId); LightInstancer resolves them to THREE textures via getTexture.
+  //Exposed on ASSET_KINDS.cookie so the shared browse-first modal serves imports.
+  B.cookies = {
+    _assets: [],
+    _seq: 1,
+    _subs: [],
+    _tex: {},
+    _emit: function(){ this._subs.slice().forEach(function(fn){ try { fn(); } catch(e){} }); },
+    subscribe: function(fn){
+      this._subs.push(fn);
+      var self = this;
+      return function(){ var i = self._subs.indexOf(fn); if(i >= 0) self._subs.splice(i, 1); };
+    },
+    getAssets: function(){ return this._assets.slice(); },
+    getAsset: function(id){ for(var i = 0; i < this._assets.length; i++) if(this._assets[i].id === id) return this._assets[i]; return null; },
+    //Add one image blob under a FIXED id (reload path) or a fresh one (import path). The
+    //object URL doubles as the thumbnail; decode fills width/height and re-syncs lights so
+    //an already-placed spot picks its cookie up the moment the image lands.
+    _add: function(id, name, blob, extra){
+      var self = this;
+      var a = { id: id, name: name, file: blob, thumbnail: null, width: 0, height: 0 };
+      if(extra) for(var k in extra) if(extra.hasOwnProperty(k) && a[k] == null) a[k] = extra[k];
+      this._assets.push(a);
+      this._emit();
+      var url = URL.createObjectURL(blob);
+      var img = new Image();
+      img.onload = function(){
+        a.width = img.naturalWidth; a.height = img.naturalHeight;
+        a.thumbnail = url; a._img = img;
+        self._emit();
+        if(B._refreshLights) B._refreshLights();
+      };
+      img.onerror = function(){ a._failed = true; URL.revokeObjectURL(url); self._emit(); };
+      img.src = url;
+      return a;
+    },
+    importFiles: function(fileList){
+      var files = Array.prototype.slice.call(fileList || []);
+      for(var i = 0; i < files.length; i++){
+        var f = files[i];
+        if(!/^image\//.test(f.type || '') && !/\.(png|jpe?g|webp|gif)$/i.test(f.name || '')) continue;
+        var id = 'cookie-' + (this._seq++) + '-' + ((Math.random() * 1e6) | 0);
+        this._add(id, (f.name || 'cookie').replace(/\.[^.]+$/, ''), f);
+      }
+      return Promise.resolve(files.length);
+    },
+    //THREE texture for a cookie id, cached. Null until the image decodes (the decode's
+    //_refreshLights re-sync picks it up) or when THREE isn't up yet.
+    getTexture: function(id){
+      if(!id || !window.THREE) return null;
+      if(this._tex[id]) return this._tex[id];
+      var a = this.getAsset(id);
+      if(!a || !a._img) return null;
+      var t = new THREE.Texture(a._img);
+      if(THREE.SRGBColorSpace) t.colorSpace = THREE.SRGBColorSpace;
+      t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+      t.needsUpdate = true;
+      this._tex[id] = t;
+      return t;
+    },
+    //Remove a cookie AND clear it from any spot that projects it, then re-sync.
+    remove: function(id){
+      for(var i = this._assets.length - 1; i >= 0; i--) if(this._assets[i].id === id) this._assets.splice(i, 1);
+      if(this._tex[id]){ try { this._tex[id].dispose(); } catch(e){} delete this._tex[id]; }
+      if(B.layers && B.layers._stack && B.layers._stack.layers){
+        var touched = false;
+        B.layers._stack.layers.forEach(function(l){
+          var inst = l && l.lighting && l.lighting.instances; if(!inst) return;
+          for(var j = 0; j < inst.length; j++){
+            if(inst[j].spot && inst[j].spot.cookieId === id){ inst[j].spot.cookieId = null; touched = true; }
+          }
+        });
+        if(touched && B.layers._bump) B.layers._bump();
+      }
+      this._emit();
+      if(B._refreshLights) B._refreshLights();
+      return true;
     }
   };
 
@@ -2233,6 +2320,67 @@ window.ALandEditor = window.ALandEditor || {};
     return o.y + d.y * t;
   }
 
+  //Where the pointer ray crosses the HORIZONTAL plane through the pivot. This — not a
+  //terrain raycast — is the drag reference for move/rotate/scale.
+  //
+  //WHY: re-raycasting the terrain every frame means the drag anchor is whatever hill the
+  //cursor happens to be over, so crossing a ridge (or grazing one at a shallow angle)
+  //teleports the anchor and the selection ZIPS. Worse for lights, which float above the
+  //ground and so are usually looked at across a slope. A flat plane at the pivot's height
+  //tracks the pointer 1:1 and can't jump. Instances that are ground-relative still re-seat
+  //onto the terrain when the move lands — the plane is only how we measure the delta.
+  //
+  //Returns null when the ray is near-parallel to the plane (looking at the horizon) or the
+  //crossing is behind the camera; callers hold the last good payload rather than snapping.
+  var SEL_PLANE_MIN_DY = 1e-4;
+  function _selPlaneAt(n, pivot){
+    var rc = _objRay(n); if(!rc) return null;
+    var py = (pivot && pivot.y != null) ? pivot.y : 0;
+    var o = rc.ray.origin, d = rc.ray.direction;
+    if(Math.abs(d.y) < SEL_PLANE_MIN_DY) return null;
+    var t = (py - o.y) / d.y;
+    if(t < 0) return null;
+    return { worldX: o.x + d.x * t, worldZ: o.z + d.z * t };
+  }
+
+  //Rotate/scale go unstable as the cursor approaches the pivot (atan2 spins; distance ratios
+  //blow up). Below this radius we simply stop updating rather than emit a wild delta.
+  var SEL_XF_MIN_R = 1.5;
+
+  //Which rotation axis the Rotate tool drives. Y = yaw (the default, and the only one the
+  //old tool had). Lights carry their aim in aimPitch/roll rather than an object's Euler
+  //tilt, so each provider names the two off-axis delta fields it understands
+  //(prov.rotKeys) — one gesture, the right field per world.
+  function _rotAxisOf(tv){
+    var a = (tv && tv.rotAxis) || 'Y';
+    if(a === 'X' || a === 'Pitch') return 'X';
+    if(a === 'Z' || a === 'Roll') return 'Z';
+    return 'Y';
+  }
+
+  //Is everything the pointer just picked ALREADY selected? Decides whether a transform-tool
+  //click re-selects (grab a new thing) or drags what's there. Objects' pick items are plain
+  //ids; sound/lighting items are {layerId, id} — normalise to the id either way.
+  function _selHasItems(prov, items){
+    if(!items || !items.length || !prov.active()) return false;
+    var have = prov.selIds() || {}, map = {}, i;
+    for(i = 0; i < have.length; i++) map[have[i]] = 1;
+    for(i = 0; i < items.length; i++){
+      var it = items[i], id = (it && typeof it === 'object') ? it.id : it;
+      if(!map[id]) return false;
+    }
+    return true;
+  }
+
+  //Keep the gizmo glued to the selection DURING a drag (it used to sit at the stale pivot
+  //until commit, so the vertical arrow visibly lagged behind the thing it was moving).
+  function _gizmoFollow(session){
+    var g = B._objGizmo; if(!g || !g.visible || !session.payload) return;
+    var p = session.payload, pv = session.pivot;
+    var gy = (pv.y != null) ? pv.y : B.director.getHeightAt(pv.x, pv.z);
+    g.position.set(pv.x + (p.dx || 0), gy + (p.dy || 0), pv.z + (p.dz || 0));
+  }
+
   //Compute the in-progress transform payload for the current pointer + drive the live preview.
   //Provider-agnostic: session.prov supplies preview/commit/pivot plumbing (objects or sound).
   function _selXfMove(session, n){
@@ -2245,7 +2393,8 @@ window.ALandEditor = window.ALandEditor || {};
       if(ph){ session.pivot = { x: ph.worldX, z: ph.worldZ, y: B.director.getHeightAt(ph.worldX, ph.worldZ) }; session.prov.setPivot(session.pivot); _updateSelGizmo(); }
       return;   //moving the pivot doesn't transform instances → no preview
     } else {
-      var hit = n.inside ? B.director.raycastTerrain(n.x, n.y) : null; if(!hit) return;
+      //Ground drag on the pivot plane (see _selPlaneAt) — NOT a terrain raycast.
+      var hit = n.inside ? _selPlaneAt(n, session.pivot) : null; if(!hit) return;
       var tv = B.ui.toolValues || {};
       //Snap from the per-tool Grid option OR the global center-strip Snap (step > 0).
       var gSnap = !!(B.snap && B.snap.step > 0), snapOn = (tv.snap === 'Grid') || gSnap;
@@ -2270,40 +2419,66 @@ window.ALandEditor = window.ALandEditor || {};
         }
       }
       else if(session.kind === 'rotate'){
-        p.dAngle = Math.atan2(hit.worldZ - session.pivot.z, hit.worldX - session.pivot.x) - session.startAng;
+        //Dead zone: atan2 is meaningless at the pivot, so a cursor that wanders over the
+        //hotspot used to make the selection spin. Hold the last angle instead.
+        var rdx = hit.worldX - session.pivot.x, rdz = hit.worldZ - session.pivot.z;
+        if(Math.sqrt(rdx * rdx + rdz * rdz) < SEL_XF_MIN_R) return;
+        var da = Math.atan2(rdz, rdx) - session.startAng;
         //Snap to Angle quantizes rotation to the Angle Step, anchored at the Angle Start offset.
         if(tv.angleSnap === 'On'){
           var step = (typeof tv.angle === 'number' && tv.angle > 0) ? tv.angle : 15;
           var sr = step * Math.PI / 180, st = ((typeof tv.angleStart === 'number') ? tv.angleStart : 0) * Math.PI / 180;
-          p.dAngle = st + Math.round((p.dAngle - st) / sr) * sr;
+          da = st + Math.round((da - st) / sr) * sr;
         }
-        //Multi-select = orbit the group around the hotspot without self-spinning each object
-        //(turntable); a single object spins in place (its pivot defaults to its own centre).
-        if(session.ids.length > 1) p.keepFacing = true;
+        //Axis: Y spins the yaw (the historical behaviour). X/Z drive whichever delta fields
+        //this world uses for its other two axes — an object's Euler tilt, a light's aim pitch
+        //and panel roll — so one drag can put a panel at any angle.
+        var rax = _rotAxisOf(tv);
+        var rkeys = session.prov.rotKeys || { X: 'dTiltX', Z: 'dTiltZ' };
+        if(rax === 'Y'){
+          p.dAngle = da;
+          //Multi-select = orbit the group around the hotspot without self-spinning each object
+          //(turntable); a single object spins in place (its pivot defaults to its own centre).
+          if(session.ids.length > 1) p.keepFacing = true;
+        } else {
+          p[rkeys[rax]] = da;
+        }
       }
       else if(session.kind === 'scale'){
-        p.dScale = Math.max(0.05, Math.sqrt((hit.worldX - session.pivot.x) * (hit.worldX - session.pivot.x) + (hit.worldZ - session.pivot.z) * (hit.worldZ - session.pivot.z)) / session.startDist);
+        var sdx = hit.worldX - session.pivot.x, sdz = hit.worldZ - session.pivot.z;
+        var sdist = Math.sqrt(sdx * sdx + sdz * sdz);
+        if(sdist < SEL_XF_MIN_R * 0.25) return;   //no meaningful ratio this close in
+        //startDist has a real floor (see selDown), so a click near the pivot can no longer
+        //turn the first pixel of drag into a 10x scale.
+        p.dScale = Math.max(0.05, Math.min(20, sdist / session.startDist));
         //In place (default) = each object scales about its own centre; Group spreads about pivot.
         if(tv.scaleMode !== 'Group') p.scaleInPlace = true;
       }
       session.payload = p;
     }
-    if(session.payload) session.prov.preview(session);
+    if(session.payload){ session.prov.preview(session); _gizmoFollow(session); }
   }
   //Commit (or discard) the drag: revert the live preview, then file one undoable op.
   function _selXfCommit(session){
     var prov = session.prov;
     prov.endPreview();
     if(session.kind === 'pivot'){ _updateSelGizmo(); return; }   //pivot already moved on the selection
-    var pl = session.payload; if(!pl) return;
-    var changed = Math.abs(pl.dx) + Math.abs(pl.dz) + Math.abs(pl.dy) > 0.02 || Math.abs(pl.dAngle) > 1e-3 || Math.abs(pl.dScale - 1) > 1e-3;
-    if(!changed) return;
+    var pl = session.payload; if(!pl){ _updateSelGizmo(); return; }
+    //Every delta the gesture can produce has to be listed here — an off-axis rotate carries
+    //NO dAngle (it's a tilt/pitch/roll), and would be thrown away as "nothing happened".
+    var spin = Math.abs(pl.dAngle || 0) + Math.abs(pl.dTiltX || 0) + Math.abs(pl.dTiltZ || 0)
+             + Math.abs(pl.dPitch || 0) + Math.abs(pl.dRoll || 0);
+    var changed = (Math.abs(pl.dx || 0) + Math.abs(pl.dz || 0) + Math.abs(pl.dy || 0) > 0.02)
+               || spin > 1e-3
+               || Math.abs((pl.dScale != null ? pl.dScale : 1) - 1) > 1e-3;
+    if(!changed){ _updateSelGizmo(); return; }   //snap the gizmo back off the abandoned drag
     if(session.isDup){
       prov.duplicate(session);
     } else {
       prov.commit(session);
       prov.recenter(); prov.refresh();
     }
+    _updateSelGizmo();
   }
 
   //--- objects: tools + scale-marker gizmo ------------------------------------
@@ -2322,10 +2497,16 @@ window.ALandEditor = window.ALandEditor || {};
   //size; a line "scales" better by dragging its nodes). Routed through the shared SEL gesture
   //engine (selDown/_selXfMove/_selXfCommit) with the sound provider.
   var SND_SELECT_TOOLS = { select: 1, marquee: 1, move: 1, rotate: 1, duplicate: 1 };
+  //Lighting-mode placement tools: rtLight drops a real THREE light, giSource a bake-only
+  //emitter tag. Same selection set as sound (a light has no scale; spots re-aim by handle).
+  var LIGHT_TOOLS = { rtLight: 1, giSource: 1 };
+  var LGT_SELECT_TOOLS = { select: 1, marquee: 1, move: 1, rotate: 1, scale: 1, duplicate: 1, attach: 1 };
   function _isSoundSelectTool(){ return B.ui.mode === 'sound' && !!SND_SELECT_TOOLS[B.ui.toolId]; }
   function _isObjectTool(){ return B.ui.mode === 'objects' && !!OBJECT_TOOLS[B.ui.toolId]; }
   function _isSoundTool(){ return B.ui.mode === 'sound' && !!SOUND_TOOLS[B.ui.toolId]; }
   function _isWaterTool(){ return B.ui.mode === 'water' && !!WATER_TOOLS[B.ui.toolId]; }
+  function _isLightTool(){ return B.ui.mode === 'lighting' && !!LIGHT_TOOLS[B.ui.toolId]; }
+  function _isLightSelectTool(){ return B.ui.mode === 'lighting' && !!LGT_SELECT_TOOLS[B.ui.toolId]; }
 
   //The asset id to place: the tool's picked asset, else the first in the library (so a click
   //always does something). Null only when nothing is imported.
@@ -2403,6 +2584,80 @@ window.ALandEditor = window.ALandEditor || {};
     if(B._placeEmitter) B._placeEmitter(_newEmitter(assetId, kind, hit.worldX, hit.worldZ));
   }
 
+  //--- lights (light = object with a position; rides the placement/fold/save path) ------------
+  //Build one light instance from the active tool's options. All physical fields are stored in
+  //their THREE-native units (candela / kelvin / metres — see core/lights.js); normalizeLight
+  //fills every default so downstream consumers never null-check.
+  //Terrain surface normal at (x,z) by central differences on the height field. Returns a
+  //unit [x,y,z] pointing UP out of the ground. Used to seat area lights facing away from
+  //the surface (their default aim) and for the Move tool's "orient to surface" option.
+  function _terrainNormal(x, z){
+    var d = B.director; if(!d || !d.getHeightAt) return [0, 1, 0];
+    var e = 1.0;
+    var hL = d.getHeightAt(x - e, z), hR = d.getHeightAt(x + e, z);
+    var hD = d.getHeightAt(x, z - e), hU = d.getHeightAt(x, z + e);
+    var nx = (hL - hR), nz = (hD - hU), ny = 2 * e;
+    var l = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+    return [nx / l, ny / l, nz / l];
+  }
+  B._terrainNormal = _terrainNormal;
+  //Yaw + clamped pitch that aim a light ALONG a world direction (e.g. a surface normal).
+  function _aimFromDir(nrm){
+    var ny = Math.max(-1, Math.min(1, nrm[1]));
+    var maxP = Math.PI / 2 - 0.01;
+    return { rotationY: Math.atan2(nrm[0], nrm[2]),
+             aimPitch: Math.max(-maxP, Math.min(maxP, Math.asin(ny))) };
+  }
+  B._aimFromDir = _aimFromDir;
+
+  function _newLight(x, z){
+    var tv = B.ui.toolValues || {}, L = ALand.core.lights;
+    var inst = {
+      id: 'light-' + (B._lightSeq = (B._lightSeq || 0) + 1) + '-' + ((Math.random() * 1e6) | 0),
+      x: x, z: z
+    };
+    if(B.ui.toolId === 'giSource'){
+      inst.lightKind = 'gi';
+      inst.gi = {
+        shape: ({ 'Sphere': 'sphere', 'Rect': 'rect', 'Disc': 'disc', 'Custom mesh': 'mesh' })[tv.shape] || 'sphere',
+        assetId: (tv.shape === 'Custom mesh' && tv.asset) ? tv.asset : null,
+        emissive: tv.lcolor || '#ffffff'
+      };
+      if(typeof tv.giIntensity === 'number') inst.gi.emissiveIntensity = tv.giIntensity;
+      if(typeof tv.bounce === 'number') inst.bounce = tv.bounce / 100;
+    } else {
+      inst.lightKind = 'rt';
+      inst.kind = ({ 'Point': 'point', 'Spot': 'spot', 'Area': 'area' })[tv.lightType] || 'point';
+      if(typeof tv.intensityCd === 'number') inst.intensity = tv.intensityCd;
+      if(typeof tv.temperature === 'number') inst.temperature = tv.temperature;
+      if(tv.tint) inst.tint = tv.tint;
+      if(typeof tv.range === 'number') inst.range = tv.range;
+      if(inst.kind === 'spot'){
+        inst.spot = {
+          angleDeg: (typeof tv.spotAngle === 'number') ? tv.spotAngle : 45,
+          penumbra: (typeof tv.penumbra === 'number') ? tv.penumbra / 100 : 0.3,
+          cookieId: tv.cookie || null
+        };
+      }
+      if(inst.kind === 'area'){
+        inst.area = {
+          shape: (tv.areaShape === 'Disc') ? 'disc' : 'rect',
+          width: (typeof tv.areaW === 'number') ? tv.areaW : 1,
+          height: (typeof tv.areaH === 'number') ? tv.areaH : 1
+        };
+        //An area light emits along its normal — seat a fresh one facing away from the
+        //terrain (the intuitive default: paint a glowing panel on the ground, it shines up).
+        var aim = _aimFromDir(_terrainNormal(x, z));
+        inst.rotationY = aim.rotationY; inst.aimPitch = aim.aimPitch;
+      }
+      inst.castShadow = tv.castShadow === 'On';
+      inst.shadowPreset = ({ 'Low': 'low', 'Medium': 'med', 'High': 'high' })[tv.shadowQ] || 'med';
+      inst.static = tv.staticLight !== 'Dynamic';
+    }
+    if(tv.condition) inst.condition = tv.condition;
+    return L ? L.normalizeLight(inst) : inst;
+  }
+
   //--- sound selection (a SET of emitters, possibly spanning sound layers) ----
   //{ items:[{layerId,id}], ids:{id:1}, layerId/id/nodeIndex (first item — single-pick node
   //drags read these), pivot:{x,z,y} } or null. Editor-session state, like B.objSelection.
@@ -2478,6 +2733,76 @@ window.ALandEditor = window.ALandEditor || {};
     if(B._fileSoundTransformItems) B._fileSoundTransformItems(_soundItems(), payload);
   }
 
+  //--- light selection (a SET of lights, possibly spanning lighting layers) ----
+  //Same shape + folds as B.soundSelection; light ids are globally unique ('light-N-rand').
+  B.lightSelection = B.lightSelection || null;
+  function _lightItems(){ return (B.lightSelection && B.lightSelection.items) || []; }
+  function _lightSelectionIds(){ var it = _lightItems(), out = [], i; for(i = 0; i < it.length; i++) out.push(it[i].id); return out; }
+  function _lightItemsByLayer(items){
+    var out = [], map = {}, i;
+    for(i = 0; i < (items || []).length; i++){
+      var k = String(items[i].layerId);
+      if(!map[k]){ map[k] = { layerId: items[i].layerId, ids: [] }; out.push(map[k]); }
+      map[k].ids.push(items[i].id);
+    }
+    return out;
+  }
+  //Pivot = centroid at each light's resolved height (yAbs when absolute, else ground + yOffset).
+  function _recenterLightPivot(){
+    var it = _lightItems();
+    if(!B.lightSelection) return;
+    if(!it.length){ B.lightSelection.pivot = null; return; }
+    var groups = _lightItemsByLayer(it), sx = 0, sz = 0, sy = 0, n = 0;
+    for(var g = 0; g < groups.length; g++){
+      var insts = B._lightInstancesByIds ? B._lightInstancesByIds(groups[g].layerId, groups[g].ids) : [];
+      for(var i = 0; i < insts.length; i++){
+        sx += insts[i].x; sz += insts[i].z;
+        sy += (insts[i].yMode === 'absolute') ? (insts[i].yAbs || 0)
+            : B.director.getHeightAt(insts[i].x, insts[i].z) + (insts[i].yOffset || 0);
+        n++;
+      }
+    }
+    if(n) B.lightSelection.pivot = { x: sx / n, z: sz / n, y: sy / n };
+  }
+  //Fold freshly-picked items into B.lightSelection per op ('add'/'sub'/'int', else replace).
+  function _setLightSelection(items, op){
+    var cur = _lightItems(), map = {}, order = [], i, k;
+    function put(it){ if(!map[it.id]){ map[it.id] = it; order.push(it.id); } else map[it.id] = it; }
+    items = items || [];
+    if(op === 'add'){ for(i = 0; i < cur.length; i++) put(cur[i]); for(i = 0; i < items.length; i++) put(items[i]); }
+    else if(op === 'sub'){
+      for(i = 0; i < cur.length; i++) put(cur[i]);
+      for(i = 0; i < items.length; i++){ if(map[items[i].id]){ delete map[items[i].id]; order.splice(order.indexOf(items[i].id), 1); } }
+    }
+    else if(op === 'int'){
+      var nw = {}; for(i = 0; i < items.length; i++) nw[items[i].id] = 1;
+      for(i = 0; i < cur.length; i++) if(nw[cur[i].id]) put(cur[i]);
+    }
+    else { for(i = 0; i < items.length; i++) put(items[i]); }
+    var out = [], ids = {};
+    for(i = 0; i < order.length; i++){ k = order[i]; if(map[k]){ out.push(map[k]); ids[k] = 1; } }
+    B.lightSelection = out.length ? {
+      items: out, ids: ids,
+      layerId: out[0].layerId, id: out[0].id,
+      pivot: null
+    } : null;
+    if(B.lightSelection) _recenterLightPivot();
+    if(ALand.runtime.LightGizmos && B.director){
+      ALand.runtime.LightGizmos.setSelection(B.director, B.lightSelection && B.lightSelection.ids);
+    }
+    _updateSelGizmo();
+    if(B.onChange) B.onChange();
+  }
+  B._setLightSelection = _setLightSelection;
+  B._clearLightSelection = function(){ if(B.lightSelection) _setLightSelection([], null); };
+  //Arm a one-shot attach pick (LightInspector button): the NEXT viewport click in Light mode
+  //anchors the selected lights to the object under the cursor (see selDown).
+  B._armLightAttach = function(){ B._lightAttachArmed = true; if(B.onChange) B.onChange(); };
+  //One 'xform' op per layer touched (B._fileLightTransformItems) — same trade as sound.
+  function _commitLightTransform(payload){
+    if(B._fileLightTransformItems) B._fileLightTransformItems(_lightItems(), payload);
+  }
+
   //--- selection providers: ONE gesture engine (selDown/_selXfMove/_selXfCommit + the shared
   //gizmo/marquee), TWO selection worlds. A provider supplies the state + filing plumbing; the
   //gesture code stays payload-shaped (ObjectCompositor.applyXform deltas) for both.
@@ -2535,6 +2860,56 @@ window.ALandEditor = window.ALandEditor || {};
         if(!B._duplicateSounds) return;
         var nit = B._duplicateSounds(_soundItems(), session.payload.dx, session.payload.dz);
         if(nit && nit.length) _setSoundSelection(nit, null);
+      },
+      refresh: function(){ _updateSelGizmo(); }
+    },
+    lighting: {
+      kind: 'lighting',
+      tools: LGT_SELECT_TOOLS,
+      hasScale: true,   //Scale resizes each light's natural size (cone / panel / radius / range)
+      //A light has no Euler tilt — its orientation IS aim (yaw+pitch) plus panel roll. So the
+      //Rotate tool's X/Z axes drive those fields instead of an object's tiltX/tiltZ, and a
+      //panel light can be turned to any angle with the same gesture that spins an object.
+      rotKeys: { X: 'dPitch', Z: 'dRoll' },
+      active: function(){ return _lightItems().length > 0; },
+      selIds: _lightSelectionIds,
+      setSel: function(items, op){ _setLightSelection(items, op); },       //items = {layerId,id}
+      clear: function(){ B._clearLightSelection(); },
+      pivot: function(){ return B.lightSelection && B.lightSelection.pivot; },
+      setPivot: function(p){ if(B.lightSelection) B.lightSelection.pivot = p; },
+      recenter: _recenterLightPivot,
+      verticalOK: function(){ return true; },        //dy → yOffset/yAbs lift on any light
+      pick: function(n, hit){
+        var LG = ALand.runtime.LightGizmos;
+        var p = (LG && LG.pick) ? LG.pick(B.director, _objRay(n)) : null;
+        if(!p && hit && B._lightIdAt){
+          var near = B._lightIdAt(hit.worldX, hit.worldZ, 2.5);
+          if(near) p = { lightId: near.id, layerId: near.layerId };
+        }
+        return p ? { items: [{ layerId: p.layerId, id: p.lightId }], handle: p.handle || null } : null;
+      },
+      marquee: function(desc){ return B._lightItemsInSelection ? B._lightItemsInSelection(desc) : []; },
+      preview: function(session){
+        //Scale means "resize the light's natural size", not move positions — route it to the
+        //per-type size preview instead of a generic affine xform.
+        if(session.kind === 'scale'){
+          if(B._previewLightScale) B._previewLightScale(_lightItems(), (session.payload && session.payload.dScale) || 1);
+          return;
+        }
+        if(B._previewLightTransform) B._previewLightTransform(_lightItems(), { xform: session.payload });
+      },
+      endPreview: function(){ if(B._endLightTransformPreview) B._endLightTransformPreview(); },
+      commit: function(session){
+        if(session.kind === 'scale'){
+          if(B._commitLightScale) B._commitLightScale(_lightItems(), (session.payload && session.payload.dScale) || 1);
+          return;
+        }
+        _commitLightTransform(session.payload);
+      },
+      duplicate: function(session){
+        if(!B._duplicateLights) return;
+        var nit = B._duplicateLights(_lightItems(), session.payload.dx, session.payload.dz);
+        if(nit && nit.length) _setLightSelection(nit, null);
       },
       refresh: function(){ _updateSelGizmo(); }
     }
@@ -2898,6 +3273,7 @@ window.ALandEditor = window.ALandEditor || {};
     var lineSession = null;//{start, end} during a Line click-drag
     var soundLineSession = null;//{points:[[x,y,z]…]} during a multi-click Line/Spline emitter draw
     var soundDragSession = null;//{layerId, id, nodeIndex, orig, origPoints, startX/Z, dx/dz, moved} — emitter drag-move
+    var lightDragSession = null;//{mode:'move'|'aim', layerId, id, orig, startX/Z, dx/dz, moved} — light drag-move / aim-handle drag
     var waterDragSession = null;//{layerId, inst, retune, startX/Z, dx/dz, moved} — water intent drag-move
     var dryZoneSession = null;  //{dabs:[], radius, erase} — Dry Zone (ocean mask) paint drag
     var pathSession = null;//{points:[]} during a multi-click Path (persists across clicks)
@@ -3117,6 +3493,55 @@ window.ALandEditor = window.ALandEditor || {};
       }
     }
 
+    //Start a direct drag-move of ONE just-picked light — or, when the pick landed on a spot's
+    //aim handle, an aim drag (yaw + pitch follow the cursor's terrain hit). Shared by the
+    //Select tool path (via SEL.lighting) and the placement tools' grab-beats-place path.
+    function _startLightDrag(pick, hit, e){
+      var it = pick.items[0];
+      var inst = B._lightInstancesByIds ? B._lightInstancesByIds(it.layerId, [it.id])[0] : null;
+      if(!inst) return;
+      var mode = (pick.handle === 'aim') ? 'aim' : 'move';
+      var ly = (inst.yMode === 'absolute') ? (inst.yAbs || 0)
+             : B.director.getHeightAt(inst.x, inst.z) + (inst.yOffset || 0);
+      lightDragSession = {
+        mode: mode, layerId: it.layerId, id: it.id, orig: inst,
+        lx: inst.x, ly: ly, lz: inst.z,
+        startX: hit ? hit.worldX : null, startZ: hit ? hit.worldZ : null,
+        dx: 0, dz: 0, rotationY: inst.rotationY || 0, aimPitch: inst.aimPitch, moved: false
+      };
+      var c = canvas();
+      try{ c && c.setPointerCapture(e.pointerId); }catch(_){}
+    }
+
+    //Light mode: lights are placed objects. rtLight/giSource drop on click; clicking an
+    //existing gizmo grabs it instead (grab-beats-place, mirrors soundDown); grabbing a spot's
+    //aim handle starts an aim drag. Selection/transform tools route through selDown.
+    function lightDown(e){
+      var c = canvas(); if(!c) return;
+      var n = _ndc(c, e); if(!n.inside) return;
+      var hit = B.director.raycastTerrain(n.x, n.y);
+      var pick = SEL.lighting.pick(n, hit);
+      if(pick){
+        _setLightSelection(pick.items, null);
+        _startLightDrag(pick, hit, e);
+        return;
+      }
+      if(!hit) return;
+      _updateCursor(hit.worldX, hit.worldZ);
+      if(B._placeLight) B._placeLight(_newLight(B.snapWorld(hit.worldX), B.snapWorld(hit.worldZ)));
+    }
+
+    //Apply the in-flight light drag to a clone of the ORIGINAL instance (deltas measure from
+    //the grab point — the preview can't accumulate). Aim drags rewrite yaw/pitch instead.
+    function _applyLightDrag(c, s){
+      if(s.mode === 'aim'){
+        c.rotationY = s.rotationY;
+        c.aimPitch = s.aimPitch;
+      } else {
+        c.x = s.orig.x + s.dx; c.z = s.orig.z + s.dz;
+      }
+    }
+
     //Water mode: intent placements for the Solve Water bake. Each click drops one marker
     //carrying its tool's authored values (level in world-Y meters, discharge as the Flow
     //Volume %, absorb %) — the solve converts to engine units at gather time, so editing
@@ -3214,6 +3639,31 @@ window.ALandEditor = window.ALandEditor || {};
       var c = canvas(); if(!c) return;
       var n = _ndc(c, e); if(!n.inside) return;
       var hit = B.director.raycastTerrain(n.x, n.y);
+      //"Attach to object" armed (LightInspector): this click picks the nearest object and
+      //anchors every selected light to it (one undoable patch per layer). A miss cancels.
+      //Attach tool (or the legacy armed one-shot): anchor the selected light(s) to an object.
+      //Workflow — pick the light (a click with no object under it selects it), then click its
+      //host object to attach. Clicking empty ground clears. Detach lives in the Light inspector.
+      if(prov.kind === 'lighting' && (B._lightAttachArmed || B.ui.toolId === 'attach')){
+        var att = (hit && B._objectItemAt) ? B._objectItemAt(hit.worldX, hit.worldZ, 4) : null;
+        if(_lightItems().length && att && B._patchLightInstances){
+          B._lightAttachArmed = false;
+          var lgroups = _lightItemsByLayer(_lightItems());
+          for(var lg = 0; lg < lgroups.length; lg++){
+            (function(a){ B._patchLightInstances(lgroups[lg].layerId, lgroups[lg].ids,
+              function(c){ c.attach = { layerId: a.layerId, instanceId: a.id }; }); })(att);
+          }
+          if(B.onChange) B.onChange();
+          return;
+        }
+        //No object to attach to yet: treat the click as a light pick so the user can grab the
+        //light first, then click its host object. Empty click (no light, no object) clears.
+        var lpk = prov.pick(n, hit);
+        if(lpk) prov.setSel(lpk.items, null);
+        else if(!att) prov.clear();
+        if(B.onChange) B.onChange();
+        return;
+      }
       //"Move hotspot" armed: this click only relocates the pivot (keeps the selection + tool).
       if(B._objPivotArmed){
         B._objPivotArmed = false;
@@ -3233,6 +3683,12 @@ window.ALandEditor = window.ALandEditor || {};
           _startSoundDrag(picked, hit, e);
           return;
         }
+        //Lights too (incl. the spot aim-handle grab, which starts an aim drag instead).
+        if(picked && prov.kind === 'lighting' && !combine){
+          _setLightSelection(picked.items, null);
+          _startLightDrag(picked, hit, e);
+          return;
+        }
         if(picked) prov.setSel(picked.items, combine);
         else if(!combine) prov.clear();
         return;
@@ -3245,31 +3701,60 @@ window.ALandEditor = window.ALandEditor || {};
         try{ canvas().setPointerCapture(e.pointerId); }catch(_){}
         return;
       }
-      //Transform tools: need a live selection. With none, treat the down as a pick so the
-      //user can grab an instance first; the next drag transforms it.
-      if(!prov.active()){
-        var pk = prov.pick(n, hit); if(pk) prov.setSel(pk.items, null);
-        return;
+      //Transform tools. The GIZMO HANDLES win the click outright — they're drawn on top of the
+      //scene, so picking first would let whatever instance sits behind the pivot knob steal the
+      //grab and re-select itself.
+      var handle = _objGizmoPick(n);
+      if(!handle){
+        //DIRECT MANIPULATION: clicking an instance that isn't in the current selection selects
+        //it AND starts the drag in the same gesture — no round trip through the Pick tool just
+        //to grab a different object. Clicking something already selected (or empty ground, which
+        //is how you grab a lever arm for rotate/scale) drags what's selected. A modifier click
+        //still means "combine the selection", so it never starts a drag.
+        var pk = prov.pick(n, hit);
+        if(pk && combine){
+          prov.setSel(pk.items, combine);
+          if(B.onChange) B.onChange();
+          return;
+        }
+        //A light's AIM sphere is a handle, not a body: grabbing it under Move/Rotate re-aims the
+        //light (the same drag the Pick tool gives) instead of dragging the light itself. Without
+        //this, the handle would translate the very light it's supposed to point.
+        if(pk && pk.handle === 'aim' && prov.kind === 'lighting' && (tool === 'move' || tool === 'rotate')){
+          _setLightSelection(pk.items, null);
+          _startLightDrag(pk, hit, e);
+          return;
+        }
+        if(pk && !_selHasItems(prov, pk.items)){
+          prov.setSel(pk.items, null);
+          prov.recenter();            //pivot follows the newly grabbed instance
+          if(B.onChange) B.onChange();
+        }
       }
+      if(!prov.active()) return;      //empty ground, nothing selected: nothing to transform
       if(!prov.pivot()) prov.recenter();
       var pivot = prov.pivot(); if(!pivot) return;
       var ids = prov.selIds();
-      //Gizmo handle grab first (vertical axis / pivot knob), else a ground drag for the affine.
       //Move tool with Axis=Y IS a vertical drag when the selection can move vertically (no
       //arrow needed — the arrow only earns its place in Free, where the ground-drag is X/Z).
       var axisY = (tool === 'move' && (B.ui.toolValues && B.ui.toolValues.axis) === 'Y' && prov.verticalOK());
-      var handle = _objGizmoPick(n);
       if(handle === 'vertical' || axisY){
         objXfSession = { prov: prov, kind: 'vertical', ids: ids, pivot: pivot, startY: _objVerticalAt(n, pivot) };
       } else if(handle === 'pivot'){
         objXfSession = { prov: prov, kind: 'pivot', ids: ids, pivot: pivot };
       } else {
-        if(!hit) return;
+        //Anchor the drag on the PIVOT PLANE, the same surface _selXfMove measures against —
+        //mixing a terrain-hit anchor with plane-tracked motion would offset every drag by the
+        //slope under the cursor.
+        var anchor = _selPlaneAt(n, pivot) || hit; if(!anchor) return;
+        var adx = anchor.worldX - pivot.x, adz = anchor.worldZ - pivot.z;
         objXfSession = {
           prov: prov, kind: (tool === 'duplicate') ? 'move' : tool, isDup: (tool === 'duplicate'),
-          ids: ids, pivot: pivot, start: { x: hit.worldX, z: hit.worldZ },
-          startAng: Math.atan2(hit.worldZ - pivot.z, hit.worldX - pivot.x),
-          startDist: Math.max(0.5, Math.sqrt((hit.worldX - pivot.x) * (hit.worldX - pivot.x) + (hit.worldZ - pivot.z) * (hit.worldZ - pivot.z))),
+          ids: ids, pivot: pivot, start: { x: anchor.worldX, z: anchor.worldZ },
+          startAng: Math.atan2(adz, adx),
+          //A real floor, not 0.5: grabbing near the pivot used to make the very first pixel of
+          //a Scale drag a huge factor (dist/0.5), which is most of what "it zips around" was.
+          startDist: Math.max(SEL_XF_MIN_R, Math.sqrt(adx * adx + adz * adz)),
           payload: null
         };
       }
@@ -3395,9 +3880,13 @@ window.ALandEditor = window.ALandEditor || {};
       if(e.button === 0 && B.director && _isObjectTool()){ e.preventDefault(); objectDown(e); return; }
       //Sound-mode emitter placement (emitter = object with a position).
       if(e.button === 0 && B.director && _isSoundTool()){ e.preventDefault(); soundDown(e); return; }
+      //Light-mode placement (light = object with a position; grab-beats-place).
+      if(e.button === 0 && B.director && _isLightTool()){ e.preventDefault(); lightDown(e); return; }
       if(e.button === 0 && B.director && _isWaterTool()){ e.preventDefault(); waterDown(e); return; }
       //Sound-mode selection + transform tools: shared gesture engine, sound provider.
       if(e.button === 0 && B.director && _isSoundSelectTool()){ e.preventDefault(); selDown(SEL.sound, e); return; }
+      //Light-mode selection + transform tools: shared gesture engine, lighting provider.
+      if(e.button === 0 && B.director && _isLightSelectTool()){ e.preventDefault(); selDown(SEL.lighting, e); return; }
       //Objects-mode selection + transform tools: pick / marquee / gizmo-drag.
       if(e.button === 0 && B.director && _isObjSelectTool()){ e.preventDefault(); selDown(SEL.objects, e); return; }
       //Geom/Paint selection tools: marquee/lasso draw, transforms gizmo (no brush kernel).
@@ -3474,6 +3963,34 @@ window.ALandEditor = window.ALandEditor || {};
           if(sds.dx || sds.dz) sds.moved = true;
           _updateCursor(sdh.worldX, sdh.worldZ);
           if(B._previewSoundTransform) B._previewSoundTransform([{ layerId: sds.layerId, id: sds.id }], { patch: function(c){ _applySoundDrag(c, sds); } });
+        }
+        return;
+      }
+      //Light drag-move / aim drag: live-preview the grabbed light under the cursor; the op
+      //files on release. Aim drags point the spot at the cursor's terrain hit (yaw 0 → +Z,
+      //pitch measured from horizontal, clamped shy of straight up/down so aimDir never
+      //degenerates). Deltas measure from the grab point (see _startLightDrag).
+      if(lightDragSession){
+        var ldh = n.inside ? B.director.raycastTerrain(n.x, n.y) : null;
+        if(ldh){
+          var lds = lightDragSession;
+          if(lds.mode === 'aim'){
+            var ax = ldh.worldX - lds.lx, az = ldh.worldZ - lds.lz;
+            var ah = Math.sqrt(ax * ax + az * az);
+            if(ah > 0.25){
+              var ay = B.director.getHeightAt(ldh.worldX, ldh.worldZ) - lds.ly;
+              lds.rotationY = Math.atan2(ax, az);
+              var maxP = Math.PI / 2 - 0.01;
+              lds.aimPitch = Math.max(-maxP, Math.min(maxP, Math.atan2(ay, ah)));
+              lds.moved = true;
+            }
+          } else {
+            if(lds.startX == null){ lds.startX = ldh.worldX; lds.startZ = ldh.worldZ; }   //grabbed via sky ray
+            lds.dx = ldh.worldX - lds.startX; lds.dz = ldh.worldZ - lds.startZ;
+            if(lds.dx || lds.dz) lds.moved = true;
+          }
+          _updateCursor(ldh.worldX, ldh.worldZ);
+          if(lds.moved && B._previewLightTransform) B._previewLightTransform([{ layerId: lds.layerId, id: lds.id }], { patch: function(c){ _applyLightDrag(c, lds); } });
         }
         return;
       }
@@ -3718,6 +4235,23 @@ window.ALandEditor = window.ALandEditor || {};
         if(B.onChange) B.onChange();
         return;
       }
+      //Finish a light drag: moves file an 'xform' (the objects idiom); aim drags re-place a
+      //patched clone (same id — yaw/pitch aren't affine deltas). A no-move click was just
+      //the select — nothing files.
+      if(lightDragSession){
+        var lds2 = lightDragSession; lightDragSession = null;
+        if(lds2.moved){
+          if(lds2.mode === 'aim'){
+            if(B._patchLightInstances) B._patchLightInstances(lds2.layerId, [lds2.id], function(c){ _applyLightDrag(c, lds2); });
+          } else {
+            if(B._fileLightTransform) B._fileLightTransform(lds2.layerId, { ids: [lds2.id], dx: lds2.dx, dz: lds2.dz });
+          }
+        } else if(B._endLightTransformPreview){
+          B._endLightTransformPreview();   //restore the committed view (clears any stray preview)
+        }
+        if(B.onChange) B.onChange();
+        return;
+      }
       //Finish a Dry Zone paint stroke: file the dabs as ONE undoable op on the water layer.
       if(dryZoneSession){
         var dz2 = dryZoneSession; dryZoneSession = null;
@@ -3791,6 +4325,16 @@ window.ALandEditor = window.ALandEditor || {};
         e.preventDefault();
         if(B._deleteSoundItems) B._deleteSoundItems(B.soundSelection.items);
         B._clearSoundSelection();
+        return;
+      }
+      //…and the selected lights (Escape clears; Delete files one 'erase' op per layer).
+      if(e.key === 'Escape' && B.lightSelection){
+        e.preventDefault(); B._clearLightSelection(); return;
+      }
+      if((e.key === 'Delete' || e.key === 'Backspace') && B.lightSelection){
+        e.preventDefault();
+        if(B._deleteLightItems) B._deleteLightItems(B.lightSelection.items);
+        B._clearLightSelection();
         return;
       }
       if(soundLineSession){

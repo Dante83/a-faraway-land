@@ -693,6 +693,14 @@ const ASSET_KINDS = {
     sub: (a) => (a.format || "audio").toUpperCase(),
     thumb: (a) => a.thumbnail,
   },
+  cookie: {
+    title: "Cookies", icon: "Lighting", noun: "cookie", primary: "Use Cookie",
+    accept: ".png,.jpg,.jpeg,.webp,.gif,image/*",
+    lib: () => window.ALandEditor && window.ALandEditor.cookies,
+    meta: (a) => a.width ? `${a.width}×${a.height}` : (a._failed ? "failed" : "loading…"),
+    sub: () => "spot projection",
+    thumb: (a) => a.thumbnail,
+  },
   heightmap: {
     title: "Heightmaps", icon: "Mountain", noun: "heightmap", primary: "Add Heightmap",
     accept: ".png,.tif,.tiff,.raw,.exr,image/*",

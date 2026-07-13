@@ -21,6 +21,30 @@ ALand.core.MaterialExtensions = function(){
 ALand.core.MaterialExtensions.prototype.register = function(injectionPoint, glslChunk, source){
   if(!this.chunks[injectionPoint]) this.chunks[injectionPoint] = [];
   this.chunks[injectionPoint].push({glsl: glslChunk, source: source || 'unknown'});
+  //LOAD ORDER IS NOT GUARANTEED. A sibling (a-starry-sky, a-water) can finish loading long
+  //AFTER the objects in the scene have already compiled — their chunks were simply not in
+  //existence at onBeforeCompile time, and nothing would ever ask again. So registration
+  //itself announces: every listener (ObjectMaterial) marks its materials for recompile and
+  //they pick the new chunk up on the next frame. Registering late must cost a recompile,
+  //never a silent no-op.
+  this._notify();
+};
+
+//Subscribe to registrations. cb() fires whenever a chunk is registered — after page load,
+//mid-session, whenever.
+ALand.core.MaterialExtensions.prototype.onChange = function(cb){
+  if(typeof cb !== 'function') return;
+  if(!this._listeners) this._listeners = [];
+  this._listeners.push(cb);
+};
+
+ALand.core.MaterialExtensions.prototype._notify = function(){
+  var l = this._listeners;
+  if(!l) return;
+  for(var i = 0; i < l.length; i++){
+    try { l[i](); }
+    catch(e){ console.warn('[MaterialExtensions] listener failed:', e); }
+  }
 };
 
 ALand.core.MaterialExtensions.prototype.getChunksFor = function(injectionPoint){

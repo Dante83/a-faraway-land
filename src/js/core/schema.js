@@ -14,6 +14,30 @@ ALand.core.KNOWN_MAP_FIELDS = [
   //(water depth/flow params for a-water), `physics` (walkable mask + overrides).
   //Sound ships as a sibling `soundscape.json` artifact (echo-engine's frozen shape),
   //not embedded here, mirroring how bakes live alongside the map.
+  //
+  //`lighting` — the round-2 bake contract, produced by runtime/terrain/LightBake.js and
+  //sliced by LightTileExport.js. All THREE products are SUN-INDEPENDENT: the sky's own
+  //irradiance stays real-time (a-starry-sky drives ambientLightColor), and the bake only
+  //hands the shader the fields that OCCLUDE it. So changing the time of day never needs a
+  //re-bake — only moving geometry or a static light does.
+  //  probes: { file: 'lighting-probes.bin', bounds: {minX,minY,minZ,maxX,maxY,maxZ},
+  //            dims: [nx,ny,nz], stride: 27, fields: 'sh-l2-rgb', order: 'x-fastest,y,z' }
+  //    — packed little-endian Float32 SH-L2 RADIANCE probes (9 coeffs × RGB = 27 floats
+  //    per probe), the SoundProbeBake packing: index = x + nx*(y + ny*z). Objects sample it
+  //    through core/lights.sampleProbes (trilerp + the cosine-lobe convolution).
+  //  tiles:  { url: 'tiles/light', channels: {r:'ao', g:'bentNormalX', b:'bentNormalZ',
+  //            a:'skyVisibility'} }
+  //    — terrain occlusion pyramid (WaterTileExport layout). MULTIPLIES the live ambient.
+  //    Missing tile = fully open (ao=1, bent normal = up, skyVis=1), the dry-tile rule.
+  //  giTiles: { url: 'tiles/light-gi', channels: {rgb:'irradiance'},
+  //             irradianceRange: <lux> }
+  //    — terrain irradiance pyramid, sqrt-encoded over irradianceRange (decode: v²·range).
+  //    ADDS the light the runtime cannot make: the shadowed direct of every static AREA
+  //    and GI source (three.js has no visibility term in its LTC area-light integral, so
+  //    it can never shadow one) plus the indirect bounce of every static light. Missing
+  //    tile = unlit. A light is in EXACTLY ONE world — baked or real-time, never both:
+  //    static point/spot bake bounce-only (their direct stays a live shadow-mapped light),
+  //    static area/GI bake fully and leave the live scene (unless the light sets keepLive).
   'lighting', 'simulation', 'physics'
 ];
 

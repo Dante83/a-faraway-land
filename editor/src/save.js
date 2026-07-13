@@ -70,6 +70,7 @@ window.ALandEditor = window.ALandEditor || {};
     return postTile(LAYERS_PATH, jsonToBase64(B.layers.serialize()))
       .then(function(){ return B.saveObjects ? B.saveObjects() : 0; })
       .then(function(){ return B.saveSounds ? B.saveSounds() : 0; })
+      .then(function(){ return B.saveCookies ? B.saveCookies() : 0; })
       .then(function(){ return window.ALandEditor.saveGridAssets ? window.ALandEditor.saveGridAssets() : 0; })
       .then(function(){ return 1; });
   };
@@ -288,6 +289,67 @@ window.ALandEditor = window.ALandEditor || {};
                 if(!buf) return;
                 return new Promise(function(resolve){ lib.importBuffer(buf, entry, function(ok){ if(ok) n++; resolve(); }); });
               })['catch'](function(){ /* skip a bad clip */ });
+          });
+        });
+        return chain.then(function(){ return n; });
+      })['catch'](function(){ return 0; });
+  };
+
+  //--- spot-cookie persistence -------------------------------------------------
+  //Spot lights reference projection textures by cookie id (spot.cookieId in the lighting
+  //op log); the images must live on disk to resolve on reload (mirrors sound clips).
+  var COOKIES_DIR = 'examples/test-world/cookies';
+  var COOKIES_MANIFEST = 'examples/test-world/cookies.json';
+
+  function _cookieFileName(a){
+    if(a._persistFile) return a._persistFile;
+    if(!a.file) return null;
+    var m = /\.(png|jpe?g|webp|gif)$/i.exec(a.file.name || '');
+    return a.id + (m ? m[0].toLowerCase() : '.png');
+  }
+
+  window.ALandEditor.saveCookies = function(){
+    var B = window.ALandEditor;
+    if(!B.cookies || !B.cookies.getAssets) return Promise.resolve(0);
+    var assets = B.cookies.getAssets(), manifest = [], chain = Promise.resolve();
+    assets.forEach(function(a){
+      var fileName = _cookieFileName(a);
+      if(!fileName) return;
+      manifest.push({ id: a.id, name: a.name, file: fileName, width: a.width || 0, height: a.height || 0 });
+      a._persistFile = fileName;
+      if(a._persisted || !a.file) return;   //already on disk this session (or reloaded asset)
+      chain = chain.then(function(){
+        return blobToBase64(a.file)
+          .then(function(b64){ return postTile(COOKIES_DIR + '/' + fileName, b64); })
+          .then(function(){ a._persisted = true; });
+      });
+    });
+    return chain
+      .then(function(){ return postTile(COOKIES_MANIFEST, jsonToBase64({ version: '1', assets: manifest })); })
+      .then(function(){ return manifest.length; });
+  };
+
+  //Reload persisted cookies into B.cookies (keeping ids) so spot projections resolve on reopen.
+  window.ALandEditor.loadCookies = function(){
+    var B = window.ALandEditor;
+    if(!B.cookies || !B.cookies._add) return Promise.resolve(0);
+    return fetch('/' + COOKIES_MANIFEST)
+      .then(function(r){ return r.ok ? r.json() : null; })
+      .then(function(doc){
+        if(!doc || !doc.assets || !doc.assets.length) return 0;
+        var existing = {}; B.cookies.getAssets().forEach(function(a){ existing[a.id] = 1; });
+        var chain = Promise.resolve(), n = 0;
+        doc.assets.forEach(function(entry){
+          if(existing[entry.id]) return;
+          chain = chain.then(function(){
+            return fetch('/' + COOKIES_DIR + '/' + entry.file)
+              .then(function(r){ return r.ok ? r.blob() : null; })
+              .then(function(blob){
+                if(!blob) return;
+                var a = B.cookies._add(entry.id, entry.name || entry.id, blob);
+                a._persisted = true; a._persistFile = entry.file;
+                n++;
+              })['catch'](function(){ /* skip a bad cookie */ });
           });
         });
         return chain.then(function(){ return n; });

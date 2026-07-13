@@ -156,17 +156,20 @@ function App() {
     const openImp = (e) => { setMaterialTarget((e.detail && e.detail.layerId) || null); setModal("import"); };
     const openObj = () => setModal("object");
     const openSnd = () => setModal("sound");
+    const openCke = () => setModal("cookie");
     const openHm = () => setModal("heightmap");
     const openInsol = () => setModal("insolation");
     window.addEventListener("aland:open-import", openImp);
     window.addEventListener("aland:open-objects", openObj);
     window.addEventListener("aland:open-sounds", openSnd);
+    window.addEventListener("aland:open-cookies", openCke);
     window.addEventListener("aland:open-heightmap", openHm);
     window.addEventListener("aland:open-insolation", openInsol);
     return () => {
       window.removeEventListener("aland:open-import", openImp);
       window.removeEventListener("aland:open-objects", openObj);
       window.removeEventListener("aland:open-sounds", openSnd);
+      window.removeEventListener("aland:open-cookies", openCke);
       window.removeEventListener("aland:open-heightmap", openHm);
       window.removeEventListener("aland:open-insolation", openInsol);
     };
@@ -180,6 +183,10 @@ function App() {
   // Same idea for sounds: picking a clip in the Sound Library sets the active tool's clip.
   const useSoundClip = (id) => setState(s => ({
     ...s, toolValues: { ...s.toolValues, [s.tool]: { ...(s.toolValues[s.tool] || {}), clip: id } }
+  }));
+  // …and for cookies: picking one in the Cookie Library sets the active tool's projection.
+  const useCookie = (id) => setState(s => ({
+    ...s, toolValues: { ...s.toolValues, [s.tool]: { ...(s.toolValues[s.tool] || {}), cookie: id } }
   }));
 
   const onAction = (id, payload) => {
@@ -265,6 +272,7 @@ function App() {
       {modal === "import"    && <ImportModal    layerId={materialTarget} onClose={() => { setModal(null); setMaterialTarget(null); }} />}
       {modal === "object"    && <AssetBrowseModal kind="object"    onClose={() => setModal(null)} onSelect={useObjectAsset} />}
       {modal === "sound"     && <AssetBrowseModal kind="sound"     onClose={() => setModal(null)} onSelect={useSoundClip} />}
+      {modal === "cookie"    && <AssetBrowseModal kind="cookie"    onClose={() => setModal(null)} onSelect={useCookie} />}
       {modal === "heightmap" && <AssetBrowseModal kind="heightmap" onClose={() => setModal(null)} onSelect={() => {}} />}
       {modal === "bake"      && <BakePopover    onClose={() => setModal(null)} />}
       {modal === "erosion"   && <ErosionModal   onClose={() => setModal(null)} />}

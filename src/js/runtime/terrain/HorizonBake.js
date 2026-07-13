@@ -16,12 +16,33 @@
 //increasing clockwise through East — so a step toward azimuth A advances (sin A) East
 //and (cos A) North, i.e. (dx, dy) = (sin A, cos A) in grid space.
 //
-//COST. Naive per-texel marching is O(w·h·K·steps). To stay affordable on big maps we
-//march with a GROWING step (stepBase texels, ×stepGrowth each hop): near terrain is
-//sampled densely where it matters, far ridges coarsely (the skyline they subtend is
-//small and the sun is a soft disk anyway). With the defaults a 512² bake is ~1e8 height
-//taps — a few seconds in a worker. Bake at reduced resolution: the horizon field is far
-//smoother spatially than the heightfield, so 512–1024² is plenty.
+//COST / METHOD. Marching a ray out from every texel is O(w·h·K·steps), so it is only
+//affordable if the step GROWS as it goes — and a growing step eventually steps clean OVER a
+//ridge crest and records a skyline that isn't there. Neighbouring texels skip DIFFERENT
+//crests, so the misses don't agree, and in a sun shadow that reads as thin LINES OF LIGHT
+//lancing through solid shade. (Measured on sharp ridged terrain: the old ×1.3 march left
+//0.6% of every shadow lit at 2–10° below the true skyline — too deep for any softness to
+//hide. That was the artifact.) Shrinking the step just buys a slower version of the same bug.
+//
+//So don't march per texel. SWEEP. For one azimuth, resample the heightfield along parallel
+//lines running that way. The skyline of EVERY sample on a line then falls out of one
+//backward pass with a monotone stack: the point subtending the largest angle from a
+//viewpoint is always a vertex of the UPPER CONVEX HULL of the points ahead of it, and that
+//hull belongs to the terrain, not the viewer — so it is built once and shared by every
+//viewpoint on the line. Each new sample either extends the hull or pops the samples it
+//hides (amortized O(1)); the horizon is the tangent from the sample to the hull top.
+//
+//That removes the `steps` factor entirely — the cost is O(w·h·K·subSteps·subLines) with the
+//sub-factors small constants — and, crucially, it cannot skip a crest between two samples
+//on a ray, because the hull sees every sample.
+//
+//It is NOT exact, and the two ways it still errs are the two knobs below. A line is sampled
+//at finite intervals (subSteps) and lands beside the texel centres it answers for
+//(subLines); both were MEASURED against a brute-force reference before being set, and both
+//matter more than they look — see their comments. At the defaults the leak that survives is
+//0.01% of shadow and sits within 2° of the shadow's own edge, i.e. under the penumbra.
+//Bake at reduced resolution regardless: the horizon field is far smoother spatially than the
+//heightfield, so 512–1024² is plenty.
 
 ALand.runtime = ALand.runtime || {};
 ALand.runtime.terrain = ALand.runtime.terrain || {};
@@ -30,10 +51,12 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   var T = ALand.runtime.terrain;
 
   var DEFAULTS = {
-    azimuths:   24,     //K horizon bins around the compass. 24 → 15° resolution (smoother shadows).
-    stepBase:   1.0,    //first march hop, in texels.
-    stepGrowth: 1.3,    //each hop is this much longer than the last (1.0 = linear/exact-but-slow).
-    maxRadius:  0       //0 → auto = full grid reach (min(w,h)); else cap in texels (cheaper).
+    azimuths:   24,     //K horizon bins around the compass. 24 → 15° resolution. The sweep is
+                        //linear in K, so raising this is cheap if the bins ever band visibly.
+    subLines:   2,      //lines per texel row (see the sweep): kills the half-texel sideways
+                        //offset that would otherwise leak light through shadows. Cost is linear.
+    subSteps:   4       //samples per texel ALONG a line: refines the near field, where the
+                        //skyline angle is most sensitive. Cost is linear.
   };
 
   function _merge(p){
@@ -67,6 +90,42 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     return horizon[base + b0] * (1 - t) + horizon[base + b1] * t;
   };
 
+  var NO_HORIZON = -Math.PI;           //nothing ahead at all → never occluded.
+
+  //One azimuth, one line of samples. `hs` holds the line's heights (world units) and `n`
+  //its length; sample j sits at distance j*ds ahead of sample 0. Fills `out[j]` with the
+  //skyline angle looking ALONG the line (toward increasing j).
+  //
+  //The stack holds the upper convex hull of the samples AHEAD of j, nearest on top. Adding
+  //sample j at the near end, we pop every hull point it hides — point `a` (nearer) is hidden
+  //when the line j→a passes below j→b (the next hull point out), because then `a` sits under
+  //the segment jb and can never be anybody's skyline again. What survives on top is exactly
+  //the tangent point from j, so its slope IS the horizon. Slopes, not angles, in the loop:
+  //atan is monotone, so the max is the same and we pay for one atan per sample instead of
+  //one per comparison.
+  function _sweepLine(hs, n, ds, out){
+    var stack = _stackBuf(n), top = -1;
+    for(var j = n - 1; j >= 0; j--){
+      while(top >= 1){
+        var a = stack[top], b = stack[top - 1];
+        //slope from j to a  vs  slope from j to b   (denominators are +ve, cross-multiply)
+        if((hs[a] - hs[j]) * ((b - j) * ds) <= (hs[b] - hs[j]) * ((a - j) * ds)) top--;
+        else break;
+      }
+      out[j] = (top >= 0)
+        ? Math.atan2(hs[stack[top]] - hs[j], (stack[top] - j) * ds)
+        : NO_HORIZON;
+      stack[++top] = j;
+    }
+  }
+
+  //Scratch stack, grown on demand (a bake calls _sweepLine hundreds of thousands of times).
+  var _sb = null;
+  function _stackBuf(n){
+    if(!_sb || _sb.length < n) _sb = new Int32Array(Math.max(n, 1024));
+    return _sb;
+  }
+
   //run({ grid, w, h, geom:{spacingWorld,vScale}, params, onProgress })
   //  → { horizon: Float32Array(w*h*K), K, w, h }   (horizon[idx*K + k] = max skyline angle, radians)
   T.HorizonBake = {
@@ -78,45 +137,87 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var sp = geom.spacingWorld || 1, vs = geom.vScale || 1;
       var P = _merge(opts.params);
       var K = Math.max(4, P.azimuths | 0);
-      var maxR = P.maxRadius > 0 ? P.maxRadius : Math.min(w, h);
       var onProgress = opts.onProgress || null;
 
-      //Precompute per-bin march directions in grid space (East = +x, North = +y).
+      //A line runs at an angle, so its samples land BESIDE the texel centres they answer for,
+      //by up to half a texel sideways. That offset is not free: the skyline angle is measured
+      //from the viewpoint's own height, and half a texel across a steep slope is metres of
+      //height — enough to put a texel on the wrong side of a shadow edge. (Measured: it leaks
+      //MORE than the ridge-skipping march it replaces.) So run several lines per texel row,
+      //offset by a fraction of a texel, and let each texel keep the answer from the line that
+      //passed CLOSEST to it. `subLines` is that oversampling; the residual offset is
+      //1/(2*subLines) of a texel, and the cost is linear in it.
+      var S = Math.max(1, P.subLines | 0);
+      //And the samples ALONG a line are a whole texel apart, which is coarse where it matters
+      //most: the skyline angle is atan(dh/d), so a near occluder swings it hardest, and the
+      //nearest sample the sweep can see is one step out. Stepping the line in 1/subSteps of a
+      //texel refines exactly that near field. (This is the bigger of the two errors — the
+      //old marcher, for all its ridge-skipping, at least started its first hop close in.)
+      var M = Math.max(1, P.subSteps | 0);
+
       var TWO_PI = Math.PI * 2;
-      var dirX = new Float64Array(K), dirY = new Float64Array(K);
+      var horizon = new Float32Array(w * h * K);
+      var maxLine = (w + h + 2) * M + 2;
+      var hs = new Float64Array(maxLine), out = new Float64Array(maxLine);
+      var xs = new Int32Array(maxLine), ys = new Int32Array(maxLine);
+      var err = new Float64Array(maxLine);
+      var best = new Float64Array(w * h);        //per-azimuth: how close the winning line came
+
       for(var k = 0; k < K; k++){
         var A = k * (TWO_PI / K);
-        dirX[k] = Math.sin(A);   //East  → +x
-        dirY[k] = Math.cos(A);   //North → +y
-      }
+        var dx = Math.sin(A);          //East  → +x
+        var dy = Math.cos(A);          //North → +y
+        best.fill(Infinity);
 
-      var horizon = new Float32Array(w * h * K);
-      var progStep = Math.max(1, h >> 5);
+        //Walk the DOMINANT axis one texel at a time and let the other drift. Stepping the
+        //dominant axis by exactly one keeps the samples one-per-column (or row), so a line
+        //never skips a column of the grid — which is what makes the sweep exact along the ray.
+        var alongX = Math.abs(dx) >= Math.abs(dy);
+        var uMax   = alongX ? w : h;                       //steps along the dominant axis
+        var vMax   = alongX ? h : w;
+        var slope  = alongX ? dy / Math.abs(dx) : dx / Math.abs(dy);   //drift per step
+        var uDir   = (alongX ? dx : dy) >= 0 ? 1 : -1;     //which way we look
+        var du     = 1 / M;                                //dominant-axis step, in texels
+        var ds     = Math.sqrt(1 + slope * slope) * sp * du;   //world metres between samples
+        var drift  = Math.abs(slope) * (uMax - 1);
+        var nSteps = Math.ceil(uMax * M);
 
-      for(var y = 0; y < h; y++){
-        for(var x = 0; x < w; x++){
-          var idx = y * w + x, base = idx * K;
-          var h0 = grid[idx] * vs;
-          for(var kk = 0; kk < K; kk++){
-            var dx = dirX[kk], dy = dirY[kk];
-            var maxAng = -Math.PI;     //unobstructed below-horizon floor; ground can only raise it.
-            var r = P.stepBase, step = P.stepBase;
-            while(r <= maxR){
-              var sx = x + dx * r, sy = y + dy * r;
-              if(sx < 0 || sx > w - 1 || sy < 0 || sy > h - 1) break;
-              var hs = _sampleH(grid, w, h, sx, sy) * vs;
-              var horizDist = r * sp;
-              var ang = Math.atan2(hs - h0, horizDist);
-              if(ang > maxAng) maxAng = ang;
-              step *= P.stepGrowth;
-              r += step;
-            }
-            horizon[base + kk] = maxAng;
+        //Seed lines every 1/S of a texel, extended past both edges by the total drift so
+        //every line that clips the grid at all gets swept.
+        var v0Lo = Math.floor(-drift) - 1, v0Hi = Math.ceil(vMax + drift) + 1;
+        var steps = Math.ceil((v0Hi - v0Lo) * S);
+        for(var li = 0; li <= steps; li++){
+          var v0 = v0Lo + li / S;
+          var n = 0;
+          for(var s = 0; s < nSteps; s++){
+            //s counts steps in the LOOK direction; uf is the actual grid coordinate.
+            var uf = (uDir > 0) ? s * du : (uMax - 1 - s * du);
+            var vf = v0 + s * du * slope;
+            if(uf < 0 || uf > uMax - 1 || vf < 0 || vf > vMax - 1){ if(n > 0) break; else continue; }
+            var gx = alongX ? uf : vf, gy = alongX ? vf : uf;
+            hs[n] = _sampleH(grid, w, h, gx, gy) * vs;
+            //Claim the nearest texel, and record how far off it we landed — in BOTH axes now
+            //that the along-step is fractional too. Closest sample wins the texel.
+            var ur = Math.round(uf), vr = Math.round(vf);
+            xs[n] = alongX ? ur : vr;
+            ys[n] = alongX ? vr : ur;
+            var eu = uf - ur, ev = vf - vr;
+            err[n] = eu * eu + ev * ev;
+            n++;
+          }
+          if(n === 0) continue;
+          _sweepLine(hs, n, ds, out);
+          for(var j = 0; j < n; j++){
+            var tx2 = xs[j], ty2 = ys[j];
+            if(tx2 < 0 || tx2 >= w || ty2 < 0 || ty2 >= h) continue;
+            var ti = ty2 * w + tx2;
+            if(err[j] >= best[ti]) continue;     //a closer sample already answered for this texel
+            best[ti] = err[j];
+            horizon[ti * K + k] = out[j];
           }
         }
-        if(onProgress && (y % progStep === 0)) onProgress(y / h, 'horizon');
+        if(onProgress) onProgress((k + 1) / K, 'horizon');
       }
-      if(onProgress) onProgress(1, 'horizon');
       return { horizon: horizon, K: K, w: w, h: h };
     }
   };

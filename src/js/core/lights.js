@@ -108,6 +108,14 @@ ALand.core.lights = {
     if(n.area.height == null) n.area.height = 1;
     n.area.width = Math.max(0.01, +n.area.width || 0.01);
     n.area.height = Math.max(0.01, +n.area.height || 0.01);
+    //castShadow means DIFFERENT things either side of the bake, and the light's kind is
+    //what decides which. For point/spot it buys a real-time shadow map — costly, so it is
+    //off unless asked for. A PANEL (area / GI) can never have one: three's LTC integral has
+    //no visibility term, so the live RectAreaLight ignores this flag entirely. The only
+    //place a panel's shadow can exist is the bake's traced penumbra — which is the whole
+    //reason to bake a panel — so there it defaults ON, and turning it off is the author
+    //saying "a soft unshadowed pool is what I want, and I want it cheap".
+    if(n.castShadow == null) n.castShadow = (n.kind === 'area' || n.lightKind === 'gi');
     n.castShadow = !!n.castShadow;
     n.shadowPreset = this.SHADOW_PRESETS[n.shadowPreset] ? n.shadowPreset : 'med';
     //Bake hint: static lights enter the round-2 probe bake; dynamic stay direct-only.
@@ -185,9 +193,8 @@ ALand.core.lights = {
   //case (fwd near vertical) picks a different up-reference to keep the cross product
   //well-conditioned.
   //
-  //Maps to THREE: RectAreaLight is single-sided along its LOCAL -Z, and its panel
-  //spans local +X (width) and +Y (height) — so the light's rotation matrix takes
-  //columns [right, up, -fwd]. See LightInstancer._applyLight.
+  //Note the handedness: right × up === fwd, so [right, up, fwd] is a PROPER (det +1)
+  //triple. That matters — see panelQuat, where getting it wrong lit the wrong wall.
   panelBasis: function(inst){
     var fwd = this.aimDir(inst), roll = (inst && inst.roll) || 0;
     var upRef = Math.abs(fwd[1]) > 0.94 ? [1, 0, 0] : [0, 1, 0];
@@ -205,6 +212,49 @@ ALand.core.lights = {
       right = r2; up = u2;
     }
     return { right: right, up: up, fwd: fwd };
+  },
+
+  //The THREE rotation for a panel light, as [x, y, z, w]. THE bridge from panelBasis to
+  //the live RectAreaLight — and the one place this contract is easy to get subtly, badly
+  //wrong, so it lives here in pure JS where a test can hold it to account.
+  //
+  //RectAreaLight is single-sided along its LOCAL -Z: three's LTC_Evaluate derives
+  //lightNormal = cross(corner1-corner0, corner3-corner0) = -Z_local and returns 0 for
+  //anything on the far side. So the rotation must put local -Z on `fwd`.
+  //
+  //THE TRAP: a rotation with Z = -fwd forces X × Y = Z = -fwd. But panelBasis hands back
+  //right × up = +fwd, so the columns [right, up, -fwd] have det = -1 — a REFLECTION, not a
+  //rotation. Feed that to setFromRotationMatrix (which is documented to assume a pure
+  //rotation) and it silently returns a garbage quaternion: at yaw 0 the panel emitted at
+  //exactly -fwd, lighting the wall opposite the one the gizmo pointed at.
+  //
+  //Exactly one of right/up must therefore flip. A rect (and an ellipse) is symmetric in
+  //both axes, so the four emitting corners are the same set either way — we flip `right`
+  //and keep `up` pointing up, so a rolled panel still reads the way it's drawn.
+  panelQuat: function(inst){
+    var b = this.panelBasis(inst);
+    var r = b.right, u = b.up, f = b.fwd;
+    //Columns of a proper rotation: X = -right, Y = up, Z = -fwd  →  (-right) × up = -fwd. ✓
+    var m00 = -r[0], m01 = u[0], m02 = -f[0],
+        m10 = -r[1], m11 = u[1], m12 = -f[1],
+        m20 = -r[2], m21 = u[2], m22 = -f[2];
+    //Shepperd's method: take the square root off the largest diagonal term, so the divisor
+    //is never near zero (the naive trace-only form blows up at 180° rotations).
+    var tr = m00 + m11 + m22, s, q = [0, 0, 0, 1];
+    if(tr > 0){
+      s = 0.5 / Math.sqrt(tr + 1);
+      q[3] = 0.25 / s; q[0] = (m21 - m12) * s; q[1] = (m02 - m20) * s; q[2] = (m10 - m01) * s;
+    } else if(m00 > m11 && m00 > m22){
+      s = 2 * Math.sqrt(1 + m00 - m11 - m22);
+      q[3] = (m21 - m12) / s; q[0] = 0.25 * s; q[1] = (m01 + m10) / s; q[2] = (m02 + m20) / s;
+    } else if(m11 > m22){
+      s = 2 * Math.sqrt(1 + m11 - m00 - m22);
+      q[3] = (m02 - m20) / s; q[0] = (m01 + m10) / s; q[1] = 0.25 * s; q[2] = (m12 + m21) / s;
+    } else {
+      s = 2 * Math.sqrt(1 + m22 - m00 - m11);
+      q[3] = (m10 - m01) / s; q[0] = (m02 + m20) / s; q[1] = (m12 + m21) / s; q[2] = 0.25 * s;
+    }
+    return q;
   },
 
   //--- photometry conversions (UI display + presets only; THREE takes cd/nits raw) ---

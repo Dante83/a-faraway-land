@@ -566,6 +566,14 @@ window.ALandEditor = window.ALandEditor || {};
         'shadow="type: pcfsoft" ' +
         'fog="type: exponential; color: #87ceeb; density: 0.0005">' +
         '<a-land-terrain src="/examples/test-world/map.json"></a-land-terrain>' +
+        //The sun is OURS now. A-Frame injects a default directional+ambient pair into any
+        //scene that declares no light, and drops them the instant one IS declared — so
+        //these two take the sun off autopilot and put it on the Lighting panel's slider
+        //(core/sun-cycle.js: arc, colour, airmass). castShadow stays off: the terrain
+        //shadows itself analytically from the horizon map, and object casters get their
+        //own cascades later. Positioned by B.setSun, which the scene's `loaded` fires.
+        '<a-entity id="aland-sun" light="type: directional; castShadow: false"></a-entity>' +
+        '<a-entity id="aland-sky" light="type: ambient"></a-entity>' +
         //near: 0.3 (A-Frame's default is 0.005 m!) — depth precision goes with the
         //near plane, and at 5 mm the far field quantizes into metres-thick bands: the
         //sea sheet z-striped against the seabed from any high viewpoint. 30 cm is
@@ -575,10 +583,15 @@ window.ALandEditor = window.ALandEditor || {};
           'aland-cam-clamp="margin: 8" aland-projection></a-camera>' +
       '</a-scene>');
     B._scene = stageEl.querySelector('a-scene');
+    B._sunEl = B._scene.querySelector('#aland-sun');
+    B._skyEl = B._scene.querySelector('#aland-sky');
     //A-Frame sizes its canvas to the container at mount; if the pane wasn't laid
     //out yet the canvas comes up 0×0 (blank, and NDC math divides by zero → every
     //click misses). Nudge a resize once the scene has rendered.
     B._scene.addEventListener('loaded', _forceResize);
+    //The light object3Ds don't exist until the entities initialize, so the sun can't be
+    //placed at mount — place it the moment it can be.
+    B._scene.addEventListener('loaded', function(){ B.setSun(); });
     _waitForDirector();
     _attachPointer(stageEl);
   };
@@ -591,6 +604,55 @@ window.ALandEditor = window.ALandEditor || {};
     requestAnimationFrame(fire);
     setTimeout(fire, 250);
   }
+
+  //--- the sun ----------------------------------------------------------------
+  //One slider drags the sun from horizon to horizon; core/sun-cycle.js turns that into a
+  //direction, a colour and a brightness (airmass → Rayleigh extinction — sunsets are
+  //derived, not painted). Everything downstream follows for free: the terrain's horizon
+  //shadow reads `directionalLights[0].direction`, so the shadows swing with it, and no
+  //re-bake is needed at any hour — that is the whole point of the horizon map.
+  //
+  //Colours go to three as LINEAR rgb (setRGB), never as the hex — the hex is sRGB, for the
+  //panel's swatch. Confusing the two is a two-stop brightness error you can't see coming.
+
+  B.getSun = function(){
+    if(!B._sun){
+      var d = ALand.core.SunCycle.DEFAULTS;
+      B._sun = {};
+      for(var k in d) if(d.hasOwnProperty(k)) B._sun[k] = d[k];
+    }
+    return B._sun;
+  };
+
+  //Partial patch ({time}, {arc}, …). Returns the evaluated state (the panel reads it back).
+  B.setSun = function(patch){
+    var s = B.getSun(), k;
+    if(patch) for(k in patch) if(patch.hasOwnProperty(k)) s[k] = patch[k];
+    var e = ALand.core.SunCycle.evaluate(s);
+    B.sunState = e;
+
+    if(B._sunEl){
+      //A directional light's direction is (position − target) and its target sits at the
+      //world origin, so position = direction × 10 km IS the direction — independent of
+      //where the terrain happens to live in world space.
+      B._sunEl.object3D.position.set(e.direction.x * 1e4, e.direction.y * 1e4, e.direction.z * 1e4);
+      var sun = B._sunEl.getObject3D('light');
+      if(sun){ sun.color.setRGB(e.color.r, e.color.g, e.color.b); sun.intensity = e.intensity; }
+    }
+    if(B._skyEl){
+      var sky = B._skyEl.getObject3D('light');
+      if(sky){ sky.color.setRGB(e.ambient.r, e.ambient.g, e.ambient.b); sky.intensity = e.ambientIntensity; }
+    }
+    //Sky + fog: poke the three objects directly rather than setAttribute — this runs on
+    //every frame of a slider drag, and re-initing the fog component 60×/s would rebuild
+    //every material in the scene.
+    var so = B._scene && B._scene.object3D;
+    if(so){
+      if(so.background && so.background.isColor) so.background.setRGB(e.bg.r, e.bg.g, e.bg.b);
+      if(so.fog && so.fog.color) so.fog.color.setRGB(e.bg.r, e.bg.g, e.bg.b);
+    }
+    return e;
+  };
 
   //Live viewport stats for the HUD: triangle count over currently-visible patches
   //and the world footprint. Cheap enough to poll on an interval. Returns null

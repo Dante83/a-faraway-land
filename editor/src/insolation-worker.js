@@ -28,6 +28,7 @@ importScripts('/src/js/runtime/terrain/astro/state-engine.js');
 importScripts('/src/js/runtime/terrain/astro/SunPosition.js');
 importScripts('/src/js/runtime/terrain/HorizonBake.js');
 importScripts('/src/js/runtime/terrain/InsolationBake.js');
+importScripts('/src/js/runtime/terrain/HorizonShadow.js');
 
 var astro = self.ALand.runtime.terrain.astro;
 var terrain = self.ALand.runtime.terrain;
@@ -148,10 +149,33 @@ function bakeInsolation(d){
   );
 }
 
+//Sun-shadow bake: the SAME horizon march the insolation bake already runs, but kept
+//instead of consumed. Insolation collapses the skyline into "minutes of sun per year";
+//here we hand the raw skyline to the GPU, so the terrain can answer "am I in shadow"
+//for any sun position at all — every hour of every day, with no further baking. No
+//astronomy is involved and no sun is sampled: the map is a property of the LAND.
+function bakeHorizon(d){
+  var hz = terrain.HorizonBake.run({
+    grid: d.grid, w: d.w, h: d.h, geom: d.geom, params: d.horizonParams || null,
+    onProgress: function(frac){ self.postMessage({ type: 'progress', frac: frac * 0.95, phase: 'horizon' }); }
+  });
+  var atlas = terrain.HorizonShadow.buildAtlas(hz);
+  self.postMessage({ type: 'progress', frac: 1, phase: 'horizon' });
+  self.postMessage(
+    { type: 'done', cmd: 'horizon', data: atlas.data, texW: atlas.texW, texH: atlas.texH,
+      cols: atlas.cols, rows: atlas.rows, K: atlas.K, w: atlas.w, h: atlas.h },
+    [atlas.data.buffer]
+  );
+}
+
 self.onmessage = function(e){
   var d = e.data || {};
   _ready.then(function(){
     try {
+      if(d.cmd === 'horizon'){
+        bakeHorizon(d);
+        return;
+      }
       if(d.cmd === 'sun-track'){
         var r = sampleSunTrack(d);
         self.postMessage(

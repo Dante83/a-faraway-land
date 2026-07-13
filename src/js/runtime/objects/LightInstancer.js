@@ -91,19 +91,12 @@ ALand.runtime = ALand.runtime || {};
     return { x: inst.x, y: y, z: inst.z };
   }
 
-  //Point a panel light so its emitting face matches the authored aim. RectAreaLight
-  //is single-sided along its LOCAL -Z and spans local +X (width) / +Y (height), so
-  //the rotation columns are [right, up, -fwd] straight off lights.panelBasis — the
-  //one function the gizmo outline is also drawn from.
-  var _pbM = null, _pbX = null, _pbY = null, _pbZ = null;
+  //Point a panel light so its emitting face matches the authored aim. lights.panelQuat is
+  //THE contract (and the only place the -Z / handedness subtlety is allowed to live) — the
+  //same panelBasis the gizmo outline and the bake's emitter are built from, so the quad you
+  //see, the quad that bakes, and the quad that lights are one quad.
   function _orientPanel(lt, inst){
-    if(!_pbM){ _pbM = new THREE.Matrix4(); _pbX = new THREE.Vector3(); _pbY = new THREE.Vector3(); _pbZ = new THREE.Vector3(); }
-    var b = _L().panelBasis(inst);
-    _pbX.set(b.right[0], b.right[1], b.right[2]);
-    _pbY.set(b.up[0], b.up[1], b.up[2]);
-    _pbZ.set(-b.fwd[0], -b.fwd[1], -b.fwd[2]);
-    _pbM.makeBasis(_pbX, _pbY, _pbZ);
-    lt.quaternion.setFromRotationMatrix(_pbM);
+    lt.quaternion.fromArray(_L().panelQuat(inst));
   }
 
   //Create or update the THREE light for one instance, in place.

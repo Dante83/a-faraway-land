@@ -91,6 +91,23 @@ ALand.runtime.TerrainMaterial = function(opts){
       //0 = no bake (shader takes the unlit path, zero cost), 1 = bake live.
       u_lightBake:          {value: 0.0},
 
+      //--- sun shadows: the horizon map (HorizonShadow; null until baked) -------
+      //Per-texel skyline angles (K azimuth bins, packed as slices of one atlas).
+      //The terrain shadows ITSELF from these analytically — the sun is occluded
+      //iff its altitude sits below the skyline toward its azimuth — so there is
+      //no cascade, no caster pass, and a time-of-day change costs nothing. Object
+      //casters are the shadow map's job; these two multiply together.
+      u_horizonTex:         {value: null},
+      u_horizonAtlas:       {value: new THREE.Vector4(1, 1, 1, 1)},   //(cols, rows, sliceW, sliceH)
+      u_horizonOrigin:      {value: new THREE.Vector2(0, 0)},
+      u_horizonExtent:      {value: new THREE.Vector2(1, 1)},
+      u_horizonK:           {value: 24.0},
+      //Penumbra half-width in radians (~1.7deg): the sun's own angular radius is
+      //only 0.25deg, but the bin quantization and the 4m bake texels are coarser
+      //than that, and a hard step across them reads as a jagged edge.
+      u_horizonSoft:        {value: 0.03},
+      u_horizonOn:          {value: 0.0},
+
       //Splatmap + per-material DataArrayTextures (set by director once loaded).
       //Parent splat rides along so material weights morph with heights and
       //normals across the morph zone (shares u_parentOrigin/u_parentSize).

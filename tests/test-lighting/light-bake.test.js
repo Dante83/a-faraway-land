@@ -306,5 +306,221 @@ function surfAt(res, x, z){
      'L1 packing keeps channels independent (a red source stays red: ' + e.map(v => v.toFixed(2)).join(', ') + ')');
 }
 
+//--- 10: the TERRAIN is traced as a heightfield, not a voxel staircase -----------
+//The bake used to voxelize the terrain into per-column solid blocks and DDA through them.
+//On a real world the voxel budget forced ~4 m cells, and every shadow ray then had to clear
+//a 4 m staircase — so the lightmap came out in hard binary splotches, and each texel had to
+//be lifted a whole voxel off the ground to stop it shadowing itself.
+//
+//These tests hold that fixed. D comes FIRST and on purpose: a marcher that simply never hit
+//anything would sail through every other test here with flying colours.
+
+//A terrain whose height at (x,z) is f(x,z) metres, over verticalRange [0,100].
+function terrainWorld(worldM, gridN, f){
+  const g = new Float32Array(gridN * gridN);
+  for(let j = 0; j < gridN; j++) for(let i = 0; i < gridN; i++){
+    const x = i / (gridN - 1) * worldM, z = j / (gridN - 1) * worldM;
+    g[j * gridN + i] = Math.max(0, Math.min(1, f(x, z) / 100));   //normalized into the range
+  }
+  return { grid: g, w: gridN, h: gridN, worldX: worldM, worldZ: worldM, verticalRange: [0, 100] };
+}
+
+//--- D: terrain still OCCLUDES ---------------------------------------------------
+{
+  //A 20 m ridge wall down the middle of the map (x = 32), no objects at all. An area light
+  //on the left, aimed down. The valley on the far side must be in its shadow — cast by the
+  //TERRAIN, which is the only geometry in the scene.
+  const W = terrainWorld(64, 65, (x) => (Math.abs(x - 32) < 3 ? 20 : 0));
+  const res = BAKE.run(Object.assign({}, W, {
+    lights: [light({kind: 'area', x: 16, z: 32, yMode: 'absolute', yAbs: 10, y: 10, intensity: 400,
+                    aimPitch: -Math.PI / 2, area: {shape: 'rect', width: 6, height: 6}, static: true})],
+    params: {probeSpacing: 32, probeSpacingY: 16, surfaceTexelM: 1, surfaceRays: 8, probeRays: 8, bounces: 1}
+  }));
+  const S = res.surface;
+  const lit = S.irrR[surfAt(res, 16, 32)];
+  const dark = S.irrR[surfAt(res, 48, 32)];
+  ok(lit > 1, 'D: ground under the light is lit (' + lit.toFixed(2) + ' lx)');
+  ok(dark < lit * 0.2, 'D: a TERRAIN ridge casts a real shadow — ' + dark.toFixed(2) + ' vs ' + lit.toFixed(2) + ' lx');
+  ok(res.stats.objectVoxels === 0, 'D: a world with no objects allocates no voxel grid at all');
+}
+
+//--- A: a smooth slope does not self-occlude -------------------------------------
+{
+  //A plane cannot shadow its own hemisphere — every ray off a tilted plane leaves it. No
+  //lights, no objects: pure geometry, immune to sampling noise. An invariant guard rather
+  //than a proof of the fix (the old bake bought this the expensive way, by floating every
+  //texel a whole voxel off the ground — see B2); what it protects is the new marcher's
+  //below-latch, which is what lets the lift drop to 2 cm without acne coming back.
+  const W = terrainWorld(64, 65, (x) => x * Math.tan(15 * Math.PI / 180));   //a 15° ramp
+  const res = BAKE.run(Object.assign({}, W, {
+    params: {probeSpacing: 32, probeSpacingY: 16, surfaceTexelM: 2, surfaceRays: 64, probeRays: 8, bounces: 0,
+             voxelSize: 4}
+  }));
+  const i = surfAt(res, 32, 32);
+  near(res.surface.skyVis[i], 1, 0.02, 'A: a smooth 15° slope sees the whole sky (no staircase above it)');
+  near(res.surface.ao[i], 1, 0.02, 'A: a smooth 15° slope has no self-occlusion');
+}
+
+//--- B: the terrain's lighting has NO voxel resolution any more -------------------
+{
+  //THE regression guard for the splotches, and the sharpest statement of what was wrong.
+  //
+  //The old bake traced a voxelized copy of the terrain, so its answer depended on a tuning
+  //knob: `voxelSize`. And that knob was not the author's to set — it auto-GREW to fit a
+  //voxel budget, landing at ~4 m on a 4 km world. Measured on this scene, the old bake's
+  //irradiance moved by 84% OF PEAK between voxelSize 1 and 8 — the light was a function of
+  //the allocator, which is exactly why it came out splotchy and resolution-dependent.
+  //
+  //There is nothing to converge now: the terrain IS the heightfield. So bake this rough,
+  //steep canyon wall twice with wildly different voxel sizes, and demand the terrain's
+  //lighting come out bit-for-bit identical. (voxelSize still means something — but only to
+  //placed objects, of which this scene has none.)
+  const W = terrainWorld(96, 97, (x, z) => {
+    const wall = Math.max(0, Math.min(60, (x - 40) * 3));               //a ~72° canyon wall
+    const rough = 2.5 * Math.sin(x * 0.7) * Math.cos(z * 0.55) + 1.5 * Math.sin(z * 1.1 + 2);
+    return Math.max(0, Math.min(99, wall + (wall > 1 ? rough : 0)));    //…eroded, like a real one
+  });
+  const mk = (voxelSize) => BAKE.run(Object.assign({}, W, {
+    lights: [light({kind: 'area', x: 34, z: 48, yMode: 'absolute', yAbs: 24, y: 24, intensity: 400,
+                    range: 40, aimPitch: 0.05, rotationY: Math.PI / 2,   //raking across the wall
+                    area: {shape: 'rect', width: 16, height: 13}, static: true, castShadow: true})],
+    params: {probeSpacing: 32, probeSpacingY: 16, surfaceTexelM: 1, surfaceRays: 8, probeRays: 8,
+             bounces: 0, voxelSize: voxelSize}
+  }));
+  const fine = mk(1), coarse = mk(8);
+  let peak = 0, maxDiff = 0;
+  for(let i = 0; i < fine.surface.irrR.length; i++){
+    peak = Math.max(peak, fine.surface.irrR[i]);
+    maxDiff = Math.max(maxDiff, Math.abs(fine.surface.irrR[i] - coarse.surface.irrR[i]));
+  }
+  ok(peak > 10, 'B: the raking light reaches the canyon wall (' + peak.toFixed(0) + ' lx)');
+  ok(maxDiff === 0, 'B: the terrain lightmap is IDENTICAL at voxelSize 1 and 8 — the ground the ' +
+     'rays hit has no voxel resolution left to depend on (max diff ' + maxDiff.toFixed(3) + ' lx)');
+}
+
+//--- B2: the lightmap shades the GROUND, not a point floating above it ------------
+{
+  //The old texel origin was lifted `eps + voxelSize/2` — metres — off the true surface,
+  //because the staircase would otherwise self-shadow. So the bake measured the light
+  //arriving somewhere the ground is not, and the error grows as the light gets close: it
+  //shortens d, and irradiance goes as 1/d².
+  //
+  //Flat ground, a small panel 20 m straight up, nothing to occlude anything — so the answer
+  //is analytic. E = L·A·cosθ_surface·cosθ_emitter / d². A 2 m lift alone reads (20/18)² =
+  //+23% here, so the tolerance below is well inside what the old bake got wrong.
+  const W = flatWorld(64, 65);
+  const L = 300, A = 1 * 1, d = 20;
+  const res = BAKE.run(Object.assign({}, W, {
+    lights: [light({kind: 'area', x: 32, z: 32, yMode: 'absolute', yAbs: d, y: d, intensity: L,
+                    aimPitch: -Math.PI / 2, area: {shape: 'rect', width: 1, height: 1},
+                    static: true, temperature: null, tint: '#ffffff'})],
+    params: {probeSpacing: 32, probeSpacingY: 16, surfaceTexelM: 1, surfaceRays: 4, probeRays: 8,
+             bounces: 0, areaSamples: 64}
+  }));
+  const got = res.surface.irrR[surfAt(res, 32.5, 32.5)];
+  const analytic = L * A / (d * d);              //both cosines are 1 straight underneath
+  near(got, analytic, analytic * 0.03, 'B2: irradiance under a panel matches the analytic 1/d² ' +
+       'value — the lightmap is shaded ON the ground, not metres above it');
+}
+
+//--- C: a convex hill under an overhead light has no black texels ----------------
+{
+  //Every point on a dome can see a light above it. The staircase blacked out the slopes.
+  const W = terrainWorld(64, 65, (x, z) => {
+    const dx = x - 32, dz = z - 32;
+    return 18 * Math.exp(-(dx * dx + dz * dz) / (2 * 12 * 12));
+  });
+  const res = BAKE.run(Object.assign({}, W, {
+    lights: [light({kind: 'area', x: 32, z: 32, yMode: 'absolute', yAbs: 40, y: 40, intensity: 500,
+                    aimPitch: -Math.PI / 2, area: {shape: 'rect', width: 8, height: 8}, static: true})],
+    params: {probeSpacing: 32, probeSpacingY: 16, surfaceTexelM: 1, surfaceRays: 8, probeRays: 8, bounces: 0,
+             voxelSize: 4}
+  }));
+  const S = res.surface;
+  let minOnHill = Infinity;
+  for(let x = 22; x <= 42; x += 1) for(let z = 22; z <= 42; z += 1)
+    minOnHill = Math.min(minOnHill, S.irrR[surfAt(res, x, z)]);
+  ok(minOnHill > 0, 'C: no black texels on a hill lit from directly above (min ' + minOnHill.toFixed(2) + ' lx)');
+}
+
+//--- E: nearest-hit ordering across BOTH worlds ----------------------------------
+{
+  //A box standing on a SLOPE, lit from above. The box's shadow must land on the terrain —
+  //i.e. _march has to return the nearer of (terrain hit, object hit), and the terrain hit
+  //must bound the object march rather than the two shadowing each other away.
+  const W = terrainWorld(64, 65, (x) => 4 + x * 0.1);
+  const res = BAKE.run(Object.assign({}, W, {
+    objects: [{x: 32, z: 26, y: 4 + 32 * 0.1, sx: 6, sy: 10, sz: 6}],
+    lights: [light({kind: 'area', x: 32, z: 20, yMode: 'absolute', yAbs: 30, y: 30, intensity: 500,
+                    aimPitch: -1.1, area: {shape: 'rect', width: 6, height: 6}, static: true})],
+    params: {probeSpacing: 32, probeSpacingY: 16, surfaceTexelM: 1, surfaceRays: 8, probeRays: 8, bounces: 0,
+             voxelSize: 0.5}
+  }));
+  const S = res.surface;
+  const behind = S.irrR[surfAt(res, 32, 33)];    //on the slope, directly behind the box
+  const beside = S.irrR[surfAt(res, 48, 33)];    //same slope, clear of the box
+  ok(beside > 0.5, 'E: the open slope beside the box is lit (' + beside.toFixed(2) + ' lx)');
+  ok(behind < beside * 0.5, 'E: the box still shadows the terrain behind it — objects and ' +
+     'heightfield share one nearest-hit march (' + behind.toFixed(2) + ' vs ' + beside.toFixed(2) + ' lx)');
+  ok(res.stats.objectVoxels > 0 && res.stats.terrainCellM > 0,
+     'E: stats report both worlds (object voxels + terrain cell size)');
+}
+
+//--- 11: castShadow is a real control on a panel ---------------------------------
+{
+  //three cannot shadow a RectAreaLight, so on a panel this flag means exactly one thing:
+  //trace shadow rays in the bake. Same scene as D, shadows off → the ridge stops shadowing.
+  const W = terrainWorld(64, 65, (x) => (Math.abs(x - 32) < 3 ? 20 : 0));
+  const mk = (castShadow) => BAKE.run(Object.assign({}, W, {
+    lights: [light({kind: 'area', x: 16, z: 32, yMode: 'absolute', yAbs: 10, y: 10, intensity: 400,
+                    aimPitch: -Math.PI / 2, area: {shape: 'rect', width: 6, height: 6}, static: true,
+                    castShadow: castShadow})],
+    params: {probeSpacing: 32, probeSpacingY: 16, surfaceTexelM: 1, surfaceRays: 8, probeRays: 8, bounces: 0}
+  }));
+  const on = mk(true), off = mk(false);
+  const i = surfAt(on, 48, 32);            //behind the ridge
+  ok(on.surface.irrR[i] < 0.2 * off.surface.irrR[i],
+     'castShadow ON traces the ridge shadow; OFF lets the pool through unoccluded (' +
+     on.surface.irrR[i].toFixed(2) + ' vs ' + off.surface.irrR[i].toFixed(2) + ' lx)');
+  //…and a panel defaults to shadows ON, because a traced penumbra is the whole point of
+  //baking one. (A point light defaults OFF: there the flag buys a real-time shadow map.)
+  ok(LIGHTS.normalizeLight({kind: 'area'}).castShadow === true, 'an area light defaults to castShadow');
+  ok(LIGHTS.normalizeLight({kind: 'point'}).castShadow === false, 'a point light does not');
+}
+
+//--- 12: the quality dial ---------------------------------------------------------
+{
+  //A preset only names the knobs it TRADES, so resolveQuality has to fill the rest from
+  //DEFAULTS — a caller reading params.probeSpacing off a preset must not get undefined
+  //(layer-bridge's probe-count estimate does exactly that).
+  const med = BAKE.resolveQuality({quality: 'medium'});
+  for(const k of Object.keys(BAKE.DEFAULTS))
+    ok(med[k] != null, 'resolveQuality fills every DEFAULTS key (' + k + ')');
+  ok(med.resolution > 0, 'resolveQuality carries `resolution` (the INPUT grid — not a DEFAULTS key)');
+
+  //Explicit params beat the preset; an unknown name falls back to medium rather than
+  //handing back a hole.
+  const pinned = BAKE.resolveQuality({quality: 'draft', surfaceRays: 999});
+  ok(pinned.surfaceRays === 999, 'an explicit param overrides the preset');
+  ok(pinned.probeRays === BAKE.QUALITY.draft.probeRays, '…without disturbing the rest of the preset');
+  ok(BAKE.resolveQuality({quality: 'nonsense'}).quality === 'medium', 'an unknown quality name → medium');
+  ok(BAKE.resolveQuality().quality === 'medium', 'no quality at all → medium');
+
+  //The dial has to be monotonic, or "higher" is a lie.
+  const order = ['draft', 'medium', 'high', 'ultra'].map(q => BAKE.QUALITY[q]);
+  for(let i = 1; i < order.length; i++){
+    ok(order[i].surfaceRays >= order[i - 1].surfaceRays &&
+       order[i].areaSamples >= order[i - 1].areaSamples &&
+       order[i].probeRays >= order[i - 1].probeRays &&
+       order[i].resolution >= order[i - 1].resolution,
+       'quality is monotonic: every knob rises from ' + ['draft', 'medium', 'high', 'ultra'][i - 1] +
+       ' to ' + ['draft', 'medium', 'high', 'ultra'][i]);
+  }
+  //Lightmap resolution is deliberately NOT the dial's lever — see the QUALITY header. If a
+  //future edit starts spending the budget there, this is the tripwire that says so out loud.
+  ok(BAKE.QUALITY.ultra.maxSurfaceN === BAKE.QUALITY.medium.maxSurfaceN,
+     'the dial does not chase lightmap resolution (the XZ projection, not the texel count, is the ceiling)');
+}
+
 console.log((fail ? '✗' : '✓') + ' LightBake: ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

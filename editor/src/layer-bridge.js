@@ -619,6 +619,90 @@
     }
   };
 
+  //--- sun shadows: the horizon map ---------------------------------------------
+  //Bakes the terrain's own sun shadow. NOT a shadow map: it stores, per texel, the
+  //skyline angle in K directions around the compass, and the shader shadows a texel
+  //whenever the sun's altitude drops below the skyline toward the sun's azimuth. So
+  //ONE bake covers every sun position there will ever be — dawn, noon, midwinter — and
+  //moving the sun costs nothing. It also needs no light in the scene and no astronomy;
+  //it is a property of the terrain alone, which is why it lives on the terrain's own
+  //worker rather than the lighting bake's.
+  //Returns Promise<{texW,texH,K,ms}|null>. Object casters are NOT in here (a heightfield
+  //can't represent them) — that's the shadow map's job, and the two multiply.
+  B._horizonParams = B._horizonParams || { azimuths: 24, soft: 0.03 };
+
+  B.generateHorizonShadow = function(params, onProgress){
+    var d = B.director;
+    if(!d || !B._heightReady || !B._heightReady()) return Promise.resolve(null);
+    var size = B.getWorldSize(); if(!size) return Promise.resolve(null);
+    if(typeof Worker === 'undefined'){ console.warn('[a-land editor] sun shadow: Web Workers unavailable'); return Promise.resolve(null); }
+    params = Object.assign({}, B._horizonParams, params || {});
+    B._horizonParams = { azimuths: params.azimuths, soft: params.soft };
+
+    //A skyline angle is a smooth field, so the bake resolution is about how sharp a
+    //CONTACT shadow reads, not about whether a distant ridge lands in the right place.
+    //~4 m texels (1024 over a 4 km world) is the plan's call: a far ridge's penumbra is
+    //metres wide anyway, so only shadows cast right at the foot of a cliff soften.
+    var n = (params.resolution | 0) || Math.min(1024, B.nativeBakeResolution());
+    var vr = (d.mapJson && d.mapJson.bounds && d.mapJson.bounds.verticalRange) || [0, 1];
+    var geom = { spacingWorld: size[0] / n, vScale: (vr[1] - vr[0]) || 1 };
+    var t0 = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+
+    //Uniform LOD-0 input, same as insolation: sampling the mixed-LOD render LRU would
+    //march horizons over stair-stepped plateaus wherever the camera happened to be.
+    return B.sampleHeightGridUniform(n, onProgress ? function(f){ onProgress(f * 0.1, 'sampling'); } : null)
+      .then(function(grid){
+        if(!grid){ console.warn('[a-land editor] sun shadow: no height sampled (terrain not streamed?)'); return null; }
+        return new Promise(function(resolve){
+          if(B._horizonWorker){ try { B._horizonWorker.terminate(); } catch(e){} B._horizonWorker = null; }
+          var worker;
+          try { worker = new Worker('/editor/src/insolation-worker.js'); }
+          catch(err){ console.warn('[a-land editor] sun shadow worker spawn failed:', err); resolve(null); return; }
+          B._horizonWorker = worker;
+          worker.onmessage = function(ev){
+            var m = ev.data || {};
+            if(m.type === 'progress'){ if(onProgress) onProgress(0.1 + 0.9 * m.frac, m.phase); return; }
+            if(m.type === 'error'){ console.error('[a-land editor] sun shadow:', m.message); worker.terminate(); B._horizonWorker = null; resolve(null); return; }
+            if(m.type === 'done' && m.cmd === 'horizon'){
+              worker.terminate(); B._horizonWorker = null;
+              var ms = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;
+              //Stamp the world extent onto the atlas: the shader maps worldXZ -> uv with it,
+              //and the atlas itself only knows about texels.
+              var atlas = { data: m.data, texW: m.texW, texH: m.texH, cols: m.cols, rows: m.rows,
+                            K: m.K, w: m.w, h: m.h, worldX: size[0], worldZ: size[1], ms: ms };
+              B._horizonShadow = atlas;
+              B.ui = B.ui || {};
+              if(B.ui.horizonPreview == null) B.ui.horizonPreview = true;
+              if(d.setHorizonShadow) d.setHorizonShadow(atlas, { soft: params.soft });
+              if(d.setHorizonShadowPreview) d.setHorizonShadowPreview(B.ui.horizonPreview);
+              console.log('[a-land editor] sun shadow ' + m.w + '×' + m.h + ' × ' + m.K + ' azimuths → ' +
+                          m.texW + '×' + m.texH + ' atlas in ' + (ms / 1000).toFixed(1) + 's');
+              if(B.onChange) B.onChange();
+              resolve({ texW: m.texW, texH: m.texH, K: m.K, ms: ms });
+            }
+          };
+          worker.onerror = function(err){ console.error('[a-land editor] sun shadow worker error:', err.message); worker.terminate(); B._horizonWorker = null; resolve(null); };
+          worker.postMessage({ cmd: 'horizon', grid: grid, w: n, h: n, geom: geom,
+                               horizonParams: { azimuths: params.azimuths } }, [grid.buffer]);
+        });
+      });
+  };
+
+  B.setHorizonShadowPreview = function(on){
+    B.ui = B.ui || {};
+    B.ui.horizonPreview = !!on;
+    if(B.director && B.director.setHorizonShadowPreview) B.director.setHorizonShadowPreview(!!on);
+    if(B.onChange) B.onChange();
+  };
+
+  //Penumbra width, live — no re-bake (the softness is a shader constant, not baked data).
+  B.setHorizonShadowSoft = function(rad){
+    B._horizonParams.soft = rad;
+    if(B.director && B.director.setHorizonShadow && B._horizonShadow)
+      B.director.setHorizonShadow(B._horizonShadow, { soft: rad });
+    if(B.onChange) B.onChange();
+  };
+
   //True when any visible texture layer gates on an insolation mask — i.e. the baked field
   //actually affects the output and so must be kept fresh.
   B._insolationInUse = function(){
@@ -2895,13 +2979,23 @@
     var size = B.getWorldSize && B.getWorldSize();
     var probes = 0;
     if(LB && size){
-      var sp = LB.DEFAULTS.probeSpacing;
-      var nx = Math.min(LB.DEFAULTS.maxProbesPerAxis, Math.round(size[0] / sp) + 1);
-      var nz = Math.min(LB.DEFAULTS.maxProbesPerAxis, Math.round(size[1] / sp) + 1);
-      probes = nx * nz * LB.DEFAULTS.maxProbeLayers;
+      //Mirror LightBake's own clamps, including the VERTICAL one. This used to multiply by
+      //maxProbeLayers flat, which quietly reported the ceiling (a fixed 92160 on a big map)
+      //instead of the grid the bake would really build — a number that never moved, and so
+      //told you nothing. ny needs the world's relief, so fall back to the cap without it.
+      var P = LB.resolveQuality({quality: (B.ui && B.ui.lightingBakeQuality) || 'medium'});
+      var nx = _clampI(Math.round(size[0] / P.probeSpacing) + 1, 2, P.maxProbesPerAxis);
+      var nz = _clampI(Math.round(size[1] / P.probeSpacing) + 1, 2, P.maxProbesPerAxis);
+      var vr = B.director && B.director.mapJson && B.director.mapJson.bounds &&
+               B.director.mapJson.bounds.verticalRange;
+      var relief = vr ? Math.max(0, (+vr[1] - +vr[0])) : 0;
+      var ny = relief ? _clampI(Math.round((relief + P.headroom) / P.probeSpacingY) + 1, 2, P.maxProbeLayers)
+                      : P.maxProbeLayers;
+      probes = nx * nz * ny;
     }
     return {statics: statics, gi: gi, probes: probes};
   };
+  function _clampI(v, lo, hi){ return v < lo ? lo : (v > hi ? hi : v); }
 
   //Fingerprint of every LIGHTING-relevant input: geometry (terrain/objects reshape the
   //voxel world), materials (albedo tints the bounce), AND the lighting layers themselves —
@@ -2938,8 +3032,14 @@
     var Bake = ALand.runtime.terrain && ALand.runtime.terrain.LightBake;
     if(!Bake){ console.warn('[a-land editor] LightBake not loaded'); return Promise.resolve(null); }
     var bakeFp = _lightingFingerprint();
-    params = params || {};
-    var n = (params.resolution | 0) || 512;
+    //One dial (draft/medium/high/ultra) expands into the whole param set; anything the caller
+    //pins explicitly still wins. See LightBake.QUALITY.
+    params = Bake.resolveQuality(params);
+    //The height grid IS the geometry the bake's rays hit (LightBake traces the heightfield
+    //directly now — there is no voxel staircase in between), so this number is the resolution
+    //of every shadow edge it draws. 512 over a 4 km world means an 8 m terrain.
+    var n = (params.resolution | 0) || 1024;
+    var bakeT0 = Date.now();
     var vr = (d.mapJson && d.mapJson.bounds && d.mapJson.bounds.verticalRange) || [0, 1];
 
     var simProgress = onProgress ? function(frac, phase){ onProgress(0.15 + 0.85 * frac, phase); } : null;
@@ -2967,8 +3067,14 @@
           console.log('[a-land lighting bake] surface ' + S.n + '² — ao mean ' + (aoSum / N).toFixed(3) +
                       ' (min ' + aoMin.toFixed(3) + ') · skyVis mean ' + (svSum / N).toFixed(3) +
                       ' (min ' + svMin.toFixed(3) + ') · peak irradiance ' + irrMax.toFixed(2) + ' lx');
+          //Quality + wall time, so the dial can be turned on evidence instead of vibes.
+          res.stats.quality = params.quality || 'medium';
+          res.stats.ms = Date.now() - bakeT0;
           console.log('[a-land lighting bake] emitters:', res.stats.statics, 'bounce-only,', res.stats.gi,
-                      'fully-baked · voxel ' + res.stats.voxelSize.toFixed(2) + 'm · probes ' + res.stats.probes);
+                      'fully-baked · terrain ' + res.stats.heightGrid + ' (' + res.stats.terrainCellM.toFixed(2) + 'm/cell)' +
+                      (res.stats.objectVoxels ? ' · object voxels ' + res.stats.objectVoxelSize.toFixed(2) + 'm' : '') +
+                      ' · probes ' + res.stats.probes +
+                      ' · ' + res.stats.quality + ' in ' + (res.stats.ms / 1000).toFixed(1) + 's');
           B._lightingBake = {result: res, bakedAt: Date.now(), fingerprint: bakeFp, stats: res.stats};
           //The viewport adopts it immediately: terrain lightmap + the area lights the bake
           //has now taken over (they must leave the live scene, or we double-count them).

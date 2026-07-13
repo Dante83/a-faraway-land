@@ -311,6 +311,17 @@ function WaterSolveRow() {
 // chunk is Lighting. STUB for now: the panel + preview toggle are wired, but the solver
 // (B.generateLightingBake) lands in round 2 — until then the button reports "coming soon"
 // rather than doing nothing silently, and Preview only lights up once a bake exists.
+// Quality dial. The bake runs in a worker, so these cost WALL time, not jank — and the row
+// reports what the last one actually took, so the choice is made on evidence, not on the
+// blurb. Times below are measured on a 4096 m world with one bright area light; they scale
+// with how much of the map your lights actually reach.
+const LIGHT_QUALITY = [
+  ["draft",  "Draft",  "Seconds. Coarse terrain (8 m), few rays — for placing and aiming lights."],
+  ["medium", "Medium", "~40s. 4 m terrain, balanced rays. The default."],
+  ["high",   "High",   "~2–3 min. 2 m terrain, 2× rays — cleaner bounce, softer penumbrae."],
+  ["ultra",  "Ultra",  "~5 min. Full ray budget: 3 bounces, 96 hemisphere rays, 128 shadow samples."],
+];
+
 function LightingBakeRow() {
   const B = window.ALandEditor;
   const [busy, setBusy] = useState(false);
@@ -319,10 +330,17 @@ function LightingBakeRow() {
   const ready = !!(B && B.generateLightingBake);           // round-2 solver present?
   const baked = (B && B._lightingBake) || null;
   const counts = (B && B.lightingBakeCounts) ? B.lightingBakeCounts() : null;   // {statics, gi, probes}
+  const quality = (B && B.ui && B.ui.lightingBakeQuality) || "medium";
+  const setQuality = (q) => {
+    if (!B) return;
+    B.ui = B.ui || {};
+    B.ui.lightingBakeQuality = q;
+    bump((x) => x + 1);
+  };
   const bake = () => {
     if (!B || !B.generateLightingBake || busy) return;
     setBusy(true); setProg(0);
-    B.generateLightingBake({}, (f) => setProg(f || 0))
+    B.generateLightingBake({ quality }, (f) => setProg(f || 0))
       .then(() => { setBusy(false); bump((x) => x + 1); })
       .catch((e) => { setBusy(false); console.error("[a-land editor] lighting bake:", e); });
   };
@@ -333,7 +351,10 @@ function LightingBakeRow() {
   };
   let info;
   if (baked && baked.stats) {
-    info = `💡 ${baked.stats.probes} probes · ${baked.stats.statics} static lights · ${baked.stats.gi} GI sources baked`;
+    const s = baked.stats;
+    const took = s.ms ? ` in ${(s.ms / 1000).toFixed(1)}s` : "";
+    info = `💡 ${s.probes} probes · ${s.statics} static lights · ${s.gi} GI sources baked` +
+           `${s.quality ? ` · ${s.quality}${took}` : took}`;
   } else if (counts) {
     info = `${counts.statics} static light${counts.statics === 1 ? "" : "s"} + ${counts.gi} GI source${counts.gi === 1 ? "" : "s"} ready to bake into ${counts.probes} probes.`;
   } else {
@@ -342,6 +363,16 @@ function LightingBakeRow() {
   return (
     <div style={{ margin: "6px 8px", display: "flex", flexDirection: "column", gap: 4 }}>
       <div style={{ fontSize: 11, color: "var(--text-faint)", lineHeight: 1.4 }}>{info}</div>
+      <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+        <span style={{ fontSize: 11, color: "var(--text-faint)" }}>Quality</span>
+        <select className="input" style={{ fontSize: 11, flex: 1 }} value={quality} disabled={busy || !ready}
+                onChange={(e) => setQuality(e.target.value)}
+                title={(LIGHT_QUALITY.find((q) => q[0] === quality) || [])[2]}>
+          {LIGHT_QUALITY.map(([id, label, hint]) => (
+            <option key={id} value={id} title={hint}>{label}</option>
+          ))}
+        </select>
+      </div>
       <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
         <button className="btn" style={{ fontSize: 12, flex: 1 }} onClick={bake} disabled={busy || !ready}
                 title={ready ? "Fill every probe in the scene and bake AO/sky-visibility tiles" : "Round-2 feature — the probe/AO bake isn't built yet"}>
@@ -357,6 +388,134 @@ function LightingBakeRow() {
         <div style={{ fontSize: 10, color: "var(--text-faint)" }}>
           Round-2: the path-traced probe + AO bake isn't wired yet. Authoring (place lights / GI
           sources, mark them Static) is ready now; baking fills the probes once the solver lands.
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Sun shadows — the horizon map. Deliberately a SEPARATE bake from the lighting one
+// above: it has no lights in it. It measures the skyline the terrain casts against
+// itself, so one bake shadows every sun position that will ever exist and the time of
+// day is then free. That also means it never needs re-baking when lights change — only
+// when the LAND does.
+// The fictional sun: drag it from one horizon to the other. NOT an ephemeris (the insolation
+// bake has one of those, because "how much sun does this hillside get in a year" is a question
+// about a real place) — this is a lighting knob, so it's a clean great-circle arc and the
+// colour is derived from airmass extinction (core/sun-cycle.js). Moving it re-aims the scene's
+// directional light, which is the same vector terrain.frag reads for the horizon shadow — so
+// the shadows swing with it live, at zero cost and with no re-bake. That is the payoff of the
+// horizon map, and this slider is the thing that makes it visible.
+// Defined OUT here, not inside SunRow: a component declared inside a render is a brand-new
+// component type every render, so React unmounts and rebuilds the <input> — which drops the
+// mouse capture halfway through a drag. The sun slider is dragged, so this matters.
+function SunSlider({ label, min, max, step, value, fmt, title, onChange }) {
+  return (
+    <div style={{ display: "flex", gap: 6, alignItems: "center" }} title={title}>
+      <span style={{ fontSize: 11, color: "var(--text-faint)", width: 52 }}>{label}</span>
+      <input type="range" style={{ flex: 1 }} min={min} max={max} step={step} value={value}
+             onChange={(e) => onChange(parseFloat(e.target.value))} />
+      <span style={{ fontSize: 11, color: "var(--text-faint)", width: 40, textAlign: "right" }}>
+        {fmt(value)}
+      </span>
+    </div>
+  );
+}
+
+function SunRow() {
+  const B = window.ALandEditor;
+  const [, bump] = useState(0);
+  const sun = (B && B.getSun) ? B.getSun() : null;
+  const st = (B && B.sunState) || null;
+  if (!sun) return null;
+
+  const SC = window.ALand && window.ALand.core && window.ALand.core.SunCycle;
+  const set = (k, v) => { B.setSun({ [k]: v }); bump((x) => x + 1); };
+
+  return (
+    <div style={{ margin: "6px 8px", display: "flex", flexDirection: "column", gap: 4 }}>
+      <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+        <div style={{ width: 18, height: 18, borderRadius: "50%", flex: "0 0 auto",
+                      background: st ? st.hex : "#fff", border: "1px solid var(--border)" }}
+             title="The sun's colour at this altitude — reddened by the air it's shining through" />
+        <div style={{ fontSize: 11, color: "var(--text-faint)", lineHeight: 1.4 }}>
+          {st ? `${st.clock} · ${(st.altitude * 57.2958).toFixed(0)}° up · ${(((st.azimuth * 57.2958) % 360 + 360) % 360).toFixed(0)}° · ${st.airmass.toFixed(1)} airmasses`
+              : "The scene's sun."}
+        </div>
+      </div>
+      <SunSlider label="Time" min={0} max={1} step={0.002} value={sun.time} onChange={(v) => set("time", v)}
+                 fmt={(v) => (SC ? SC.clock(v) : v.toFixed(2))}
+                 title="Sunrise → culmination → sunset. Shadows follow live; one horizon bake covers every hour of it." />
+      <SunSlider label="Arc" min={2} max={90} step={1} value={sun.arc} onChange={(v) => set("arc", v)}
+                 fmt={(v) => `${v}°`}
+                 title="How high the sun climbs at midday — the season, in one number." />
+      <SunSlider label="Compass" min={0} max={359} step={1} value={sun.heading} onChange={(v) => set("heading", v)}
+                 fmt={(v) => `${v}°`}
+                 title="The compass bearing it culminates at. 180° = due south (northern hemisphere)." />
+      <SunSlider label="Bright" min={0} max={8} step={0.1} value={sun.intensity} onChange={(v) => set("intensity", v)}
+                 fmt={(v) => v.toFixed(1)}
+                 title="Intensity of a ZENITH sun. The curve dims from there as the sun drops — this doesn't move midday." />
+      <SunSlider label="Haze" min={1} max={8} step={0.1} value={sun.turbidity} onChange={(v) => set("turbidity", v)}
+                 fmt={(v) => v.toFixed(1)}
+                 title="Turbidity: 1 = mountain air, 2 = ordinary, 6+ = dust. Steepens the sunset; doesn't touch noon." />
+    </div>
+  );
+}
+
+function SunShadowRow() {
+  const B = window.ALandEditor;
+  const [busy, setBusy] = useState(false);
+  const [prog, setProg] = useState(0);
+  const [, bump] = useState(0);
+  const ready = !!(B && B.generateHorizonShadow);
+  const baked = (B && B._horizonShadow) || null;
+  const soft = ((B && B._horizonParams && B._horizonParams.soft) != null) ? B._horizonParams.soft : 0.03;
+
+  const bake = () => {
+    if (!B || !B.generateHorizonShadow || busy) return;
+    setBusy(true); setProg(0);
+    B.generateHorizonShadow({}, (f) => setProg(f || 0))
+      .then(() => { setBusy(false); bump((x) => x + 1); })
+      .catch((e) => { setBusy(false); console.error("[a-land editor] sun shadow:", e); });
+  };
+  const togglePreview = () => {
+    if (!B || !B.setHorizonShadowPreview) return;
+    B.setHorizonShadowPreview(!(B.ui && B.ui.horizonPreview));
+    bump((x) => x + 1);
+  };
+  const setSoft = (v) => {
+    if (!B || !B.setHorizonShadowSoft) return;
+    B.setHorizonShadowSoft(v);
+    bump((x) => x + 1);
+  };
+
+  const info = baked
+    ? `☀️ ${baked.w}×${baked.h} × ${baked.K} azimuths · baked in ${(baked.ms / 1000).toFixed(1)}s — every time of day, no re-bake`
+    : "Bakes the terrain's skyline so hills shadow each other in the sun. One bake covers every time of day; only re-bake when the land changes.";
+
+  return (
+    <div style={{ margin: "6px 8px", display: "flex", flexDirection: "column", gap: 4 }}>
+      <div style={{ fontSize: 11, color: "var(--text-faint)", lineHeight: 1.4 }}>{info}</div>
+      <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+        <button className="btn" style={{ fontSize: 12, flex: 1 }} onClick={bake} disabled={busy || !ready}
+                title="Ray-march the terrain's horizon in every compass direction">
+          {busy ? `Baking… ${Math.round(prog * 100)}%` : (baked ? "Re-bake Sun Shadows" : "Bake Sun Shadows")}
+        </button>
+        <label style={{ fontSize: 11, display: "flex", alignItems: "center", gap: 4, cursor: baked ? "pointer" : "not-allowed", opacity: baked ? 1 : 0.5 }}
+               title="Show the terrain's sun shadows in the viewport">
+          <input type="checkbox" disabled={!baked} checked={!!(B && B.ui && B.ui.horizonPreview)} onChange={togglePreview} />
+          Preview
+        </label>
+      </div>
+      {baked && (
+        <div style={{ display: "flex", gap: 6, alignItems: "center" }}
+             title="Penumbra width. Live — softness is a shader constant, not baked data, so this needs no re-bake.">
+          <span style={{ fontSize: 11, color: "var(--text-faint)" }}>Softness</span>
+          <input type="range" style={{ flex: 1 }} min={0} max={0.12} step={0.005}
+                 value={soft} onChange={(e) => setSoft(parseFloat(e.target.value))} />
+          <span style={{ fontSize: 11, color: "var(--text-faint)", width: 34, textAlign: "right" }}>
+            {(soft * 57.2958).toFixed(1)}°
+          </span>
         </div>
       )}
     </div>
@@ -681,6 +840,8 @@ function RightPanel({ state, setState, onAction }) {
       {activeChunk === "water" && <WaterSolveRow />}
 
       {activeChunk === "lighting" && <LightingBakeRow />}
+      {activeChunk === "lighting" && <SunRow />}
+      {activeChunk === "lighting" && <SunShadowRow />}
 
       {showMask && <MaskEditor layer={active} onChange={(patch) => {
         // Call as a METHOD on A so `this` stays the store (a detached `fn(...)` loses it →

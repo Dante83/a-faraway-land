@@ -246,6 +246,45 @@ function near(a, b, tol, msg){ ok(Math.abs(a - b) <= tol, msg + ' (got ' + a + '
   //Yaw 0 faces +Z (same convention aimDir documents).
   const flat = LIGHTS.panelBasis({ rotationY: 0, aimPitch: 0, roll: 0 });
   near(flat.fwd[2], 1, 1e-9, 'yaw 0 / pitch 0 faces +Z');
+
+  //panelQuat — the basis as THREE actually consumes it. This is the test that was missing:
+  //§6 proved panelBasis was a proper rotation and stopped there, while LightInstancer built
+  //the light from columns [right, up, -fwd] (det = -1, a reflection) and lit the wrong wall.
+  //Everything below is what a RectAreaLight really does with the quaternion.
+  const qrot = (q, v) => {                        //v' = q · v · q⁻¹ (Rodrigues form)
+    const [x, y, z, w] = q;
+    const ix =  w*v[0] + y*v[2] - z*v[1];
+    const iy =  w*v[1] + z*v[0] - x*v[2];
+    const iz =  w*v[2] + x*v[1] - y*v[0];
+    const iw = -x*v[0] - y*v[1] - z*v[2];
+    return [ix*w + iw*-x + iy*-z - iz*-y,
+            iy*w + iw*-y + iz*-x - ix*-z,
+            iz*w + iw*-z + ix*-y - iy*-x];
+  };
+
+  //THE contract: RectAreaLight emits along its LOCAL -Z, so local -Z must land on aimDir.
+  //Swept over yaw/pitch/roll — the old code happened to be plausible at some angles and
+  //exactly backwards at others, so one sample would not have caught it.
+  for(const inst of [
+    { rotationY: 0,    aimPitch: 0,    roll: 0    },   //the crispest case: emitted at -fwd
+    { rotationY: Math.PI / 2, aimPitch: 0, roll: 0 },  //…and at an unrelated axis here
+    { rotationY: 0,    aimPitch: -1.0, roll: 0    },   //a freshly placed light's default
+    { rotationY: 2.0,  aimPitch: -0.3, roll: 0.6  },
+    { rotationY: -1.3, aimPitch:  0.8, roll: -2.1 },
+    { rotationY: 3.0,  aimPitch: -1.56, roll: 0.4 }    //near-vertical: the up-ref flips
+  ]){
+    const q = LIGHTS.panelQuat(inst);
+    const b = LIGHTS.panelBasis(inst);
+    near(Math.sqrt(q[0]*q[0] + q[1]*q[1] + q[2]*q[2] + q[3]*q[3]), 1, 1e-9,
+         'panelQuat is a unit quaternion');
+    const emit = qrot(q, [0, 0, -1]);
+    near(dot(emit, b.fwd), 1, 1e-9, 'panelQuat: the panel EMITS along aimDir (local -Z = fwd)');
+    //And the panel spans the basis it's drawn with: local X/Y stay in the quad's plane, so
+    //the width/height the gizmo outlines are the width/height that light.
+    const lx = qrot(q, [1, 0, 0]), ly = qrot(q, [0, 1, 0]);
+    near(dot(lx, b.fwd), 0, 1e-9, 'panelQuat: local X lies in the panel plane');
+    near(dot(ly, b.up), 1, 1e-9, 'panelQuat: local Y is the panel up (roll reads as drawn)');
+  }
 }
 
 //--- 7: applyXform dPitch/dRoll — the Rotate tool's other two axes ---------------

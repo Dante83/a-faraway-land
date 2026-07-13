@@ -1,7 +1,21 @@
 //LightBake — the round-2 lighting solver: static lights + GI sources → an SH-L2 probe
 //grid (for objects) and a terrain surface field (irradiance lightmap + AO + bent normal
-//+ sky visibility). The lighting analogue of SoundProbeBake, and deliberately built on
-//the same bones: voxelize the world once, then march Amanatides–Woo DDA rays through it.
+//+ sky visibility). The lighting analogue of SoundProbeBake.
+//
+//WHAT THE RAYS MARCH — and why it is NOT SoundProbeBake's voxel field. This bake used to
+//voxelize the terrain into a per-column solid staircase and DDA through it, the way the
+//sound bake does. That is wrong here, and visibly so. Sound is diffuse and low-frequency;
+//LIGHT draws a shadow edge, and the eye reads that edge. On a 4 km world the voxel budget
+//forced ~4 m cells, so whether a texel's shadow rays cleared the neighbouring staircase
+//column was a per-cell coin flip — the lightmap came out in hard binary splotches, and
+//each texel had to be lifted a whole voxel off the ground to stop it self-shadowing.
+//
+//So: the terrain is a HEIGHTFIELD, and we trace it as one (_marchHeight — a 2D DDA over
+//the input grid's bilinear cells, comparing the ray's Y against the surface's). The
+//surface a ray intersects is now the same surface the shader draws, at the grid's own
+//resolution, with no staircase and a 2 cm bias. Voxels survive only for placed OBJECTS,
+//which really are boxes — and only inside their own bounding box, so an empty map
+//allocates none at all.
 //
 //WHY A BAKE AT ALL, when the lights are already real-time. Two reasons, and they decide
 //what each light contributes here (`mode` on every emitter):
@@ -84,13 +98,66 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     aoRadius:         16,     //m — hits farther than this darken skyVis but not AO (contact, not global gloom)
     //--- shared ---
     bounces:          2,      //light bounces along a probe ray (surface texels always take 1)
-    areaSamples:      8,      //shadow/area samples per panel or sphere emitter
-    voxelSize:        2,      //m — solid/air resolution the rays march
-    maxVoxels:        64e6,   //voxel budget; voxelSize grows to fit
+    //Shadow samples per panel/sphere emitter, split by what the eye actually reads.
+    //The DIRECT term is a shadow EDGE: 8 samples quantise a penumbra into 8 visible steps,
+    //so it gets 32. An INDIRECT gather is already an average over `surfaceRays` (24) cosine
+    //hemisphere directions, each with its own Cranley–Patterson rotation, so its shadow
+    //noise dies by √24 ≈ 5× before anyone can see it — 2 samples is plenty. That split is
+    //not a compromise, it is a strict win: the bounce gather was 85% of the whole surface
+    //pass (24 rays × 8 samples), so this both sharpens the shadows AND halves the rays.
+    areaSamples:      32,     //…for the primary direct term
+    bounceAreaSamples: 2,     //…for an indirect gather (see above)
+    //Objects only — the terrain is a heightfield now (see the header). The budget buys
+    //sub-metre voxels for a handful of buildings instead of 4 m across an empty world.
+    voxelSize:        1,      //m — solid/air resolution inside the objects' bounding box
+    maxVoxels:        32e6,   //voxel budget; voxelSize grows to fit
     albedoGridN:      256,    //surface-albedo sample resolution per axis
     irradianceRange:  64,     //lx — the encode ceiling for tiles (sqrt-encoded); also the clamp
     emitterCutoff:    0.02    //lx — an emitter stops mattering below this; sets its cull radius
   };
+
+  //Bake quality, as one named dial instead of nine. Every preset is a full override of the
+  //knobs that trade time for noise/resolution; anything a caller passes explicitly still
+  //wins over the preset. `resolution` is not a LightBake param — it is the INPUT height grid
+  //the caller samples (editor/src/layer-bridge.js), and it rides here because it is the same
+  //trade: it is the resolution of the terrain the rays actually hit.
+  //
+  //Measured on a 4096 m world with one bright area light (draft 2.5s / medium 38s / high
+  //154s / ultra ~5min). The bake runs in a worker, so that is WALL time, not jank.
+  //
+  //NOTE WHAT THE DIAL DELIBERATELY DOES *NOT* TURN: `maxSurfaceN`, the lightmap resolution.
+  //It is pinned at 1024 from medium up, and that is not thrift. The lightmap is sampled by a
+  //TOP-DOWN XZ projection (terrain.frag: lightUV = v_worldXZ / u_lightExtent), so on a wall
+  //at slope θ one texel covers texel/cos θ of actual surface — on an 80° canyon wall a 4 m
+  //texel spans ~23 m of rock. Doubling to 2048² buys 11 m for 4× the surface pass: it is the
+  //wrong axis, and it is the single most expensive thing you can do here. The fix for that
+  //axis is the frequency split (keep the DIRECT term live and analytic in the shader, bake
+  //only visibility + the low-frequency bounce), not more texels. So the dial spends its
+  //budget where it actually buys quality: rays, samples, and the terrain the rays hit.
+  var QUALITY = {
+    draft: {
+      resolution: 512,  maxSurfaceN: 512,  surfaceRays: 12, areaSamples: 12, bounceAreaSamples: 1,
+      probeRays: 24,  bounces: 1, giRadius: 96,  maxProbesPerAxis: 64,  maxProbeLayers: 8
+    },
+    medium: {
+      resolution: 1024, maxSurfaceN: 1024, surfaceRays: 24, areaSamples: 32, bounceAreaSamples: 2,
+      probeRays: 48,  bounces: 2, giRadius: 128, maxProbesPerAxis: 96,  maxProbeLayers: 10
+    },
+    high: {
+      resolution: 2048, maxSurfaceN: 1024, surfaceRays: 48, areaSamples: 64, bounceAreaSamples: 3,
+      probeRays: 96,  bounces: 2, giRadius: 192, maxProbesPerAxis: 128, maxProbeLayers: 14
+    },
+    ultra: {
+      resolution: 2048, maxSurfaceN: 1024, surfaceRays: 96, areaSamples: 128, bounceAreaSamples: 3,
+      probeRays: 128, bounces: 3, giRadius: 256, maxProbesPerAxis: 128, maxProbeLayers: 14
+    }
+  };
+  //And note where ultra does NOT spend either: the PROBE GRID stays at high's 128×128×14.
+  //Probes are cubic — a first pass at ultra pushed them to 160×160×18 (461k probes × 160 rays
+  //× 3 bounces) and the bake ran past ten minutes, with the probe pass, not the lightmap,
+  //eating all of it. Probes only light OBJECTS; on a world of open terrain they are the most
+  //expensive thing you can buy and the least of what you see. Raise probeSpacing/probeRays
+  //explicitly if a scene is dense with objects and needs it.
 
   //--- small pure helpers -------------------------------------------------------------
 
@@ -128,16 +195,168 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
            grid[y1 * w + x0] * (1 - u) * v       + grid[y1 * w + x1] * u * v;
   }
 
-  //Terrain normal by central differences on the world-space heightfield.
-  function _normalAt(grid, w, h, worldX, worldZ, yScale, wx, wz){
-    var ex = worldX / (w - 1), ez = worldZ / (h - 1);
-    var hL = _heightAt(grid, w, h, worldX, worldZ, wx - ex, wz) * yScale;
-    var hR = _heightAt(grid, w, h, worldX, worldZ, wx + ex, wz) * yScale;
-    var hD = _heightAt(grid, w, h, worldX, worldZ, wx, wz - ez) * yScale;
-    var hU = _heightAt(grid, w, h, worldX, worldZ, wx, wz + ez) * yScale;
+  //--- the terrain, as a heightfield ---------------------------------------------------
+  //The bias a ray's origin is lifted off the TERRAIN by. It used to be half a voxel (~2 m
+  //at the sizes the old staircase actually ran at) — a bias big enough to float the ground
+  //out from under its own contact shadows. The surface we trace is now the surface we
+  //shade, so this only has to clear float noise on a bilinear read.
+  var EPS_T = 0.02;
+
+  function _heightField(grid, w, h, worldX, worldZ, yLo, yScale){
+    var lo = Infinity, hi = -Infinity, i;
+    for(i = 0; i < w * h; i++){ var v = grid[i]; if(v < lo) lo = v; if(v > hi) hi = v; }
+    //Per-cell ceiling: the highest of the cell's four corners, in world Y. A bilinear patch
+    //never rises above its corners, so a ray segment that stays above this CANNOT cross the
+    //surface inside this cell — and _marchHeight can then skip the cell without sampling the
+    //height at all. That one test is what pays for tracing a heightfield instead of a byte
+    //array: most of a hemisphere fan flies high over the ground, and now it costs only the
+    //DDA's own arithmetic to prove it.
+    var cw = w - 1, cellMax = new Float32Array(cw * (h - 1));
+    for(var cz = 0; cz < h - 1; cz++) for(var cx = 0; cx < cw; cx++){
+      var a = grid[cz * w + cx], b = grid[cz * w + cx + 1];
+      var c = grid[(cz + 1) * w + cx], d = grid[(cz + 1) * w + cx + 1];
+      var m = a > b ? a : b; if(c > m) m = c; if(d > m) m = d;
+      cellMax[cz * cw + cx] = yLo + m * yScale;
+    }
+    return {
+      grid: grid, w: w, h: h, worldX: worldX, worldZ: worldZ, yLo: yLo, yScale: yScale,
+      cw: worldX / (w - 1), ch: worldZ / (h - 1),      //bilinear cell size, in metres
+      cellMax: cellMax, cellW: cw,
+      loY: yLo + lo * yScale, hiY: yLo + hi * yScale,  //the field's ceiling — a free early-out
+      tx: 0, ty: 0, tz: 0                              //scratch hit point (see _marchHeight)
+    };
+  }
+
+  function _terrainY(H, x, z){
+    return H.yLo + _heightAt(H.grid, H.w, H.h, H.worldX, H.worldZ, x, z) * H.yScale;
+  }
+
+  //Terrain normal by central differences. Writes into `out` — this now runs once per terrain
+  //HIT (order 1e8 per bake, not once per texel), and returning a fresh [x,y,z] would hand the
+  //GC a hundred million corpses.
+  function _normalInto(H, wx, wz, out){
+    var ex = H.cw, ez = H.ch, g = H.grid, w = H.w, h = H.h, wX = H.worldX, wZ = H.worldZ, s = H.yScale;
+    var hL = _heightAt(g, w, h, wX, wZ, wx - ex, wz) * s;
+    var hR = _heightAt(g, w, h, wX, wZ, wx + ex, wz) * s;
+    var hD = _heightAt(g, w, h, wX, wZ, wx, wz - ez) * s;
+    var hU = _heightAt(g, w, h, wX, wZ, wx, wz + ez) * s;
     var nx = (hL - hR) / (2 * ex), nz = (hD - hU) / (2 * ez);
     var l = Math.sqrt(nx * nx + 1 + nz * nz) || 1;
-    return [nx / l, 1 / l, nz / l];
+    out[0] = nx / l; out[1] = 1 / l; out[2] = nz / l;
+    return out;
+  }
+
+  //Nearest terrain hit along the ray, or -1. The hit point lands on H.tx/ty/tz — scratch on
+  //the FIELD, not on V, because the caller only promotes it once it knows the terrain beat
+  //the objects.
+  //
+  //A 2D Amanatides–Woo over the grid's bilinear cells, tracking f(t) = rayY − terrainY and
+  //hunting its first + → − crossing.
+  var HF_BISECT = 12;   //halves the bracket 4096× — sub-millimetre even on an 8 m cell
+  function _marchHeight(H, ox, oy, oz, dx, dy, dz, maxDist){
+    var wX = H.worldX, wZ = H.worldZ, ta, tb, sw;
+
+    //The payoff for not voxelizing: a ray already above every peak and still climbing can
+    //never come back down to the ground. That is MOST of a hemisphere fan, and it now dies
+    //in six flops — the voxel field had to march every one of them to the field's ceiling.
+    if(oy > H.hiY && dy >= 0) return -1;
+
+    var t0 = 0, t1 = maxDist;
+    if(dy > 0){ var tc = (H.hiY - oy) / dy; if(tc < t1) t1 = tc; }   //…and clamp the rest at it
+
+    //Clip to the world rect. Outside it _heightAt edge-clamps, but the old voxel field simply
+    //ENDED at the border — a ray that leaves the map escapes. Keep that rule exactly.
+    if(dx !== 0){
+      ta = (0 - ox) / dx; tb = (wX - ox) / dx;
+      if(ta > tb){ sw = ta; ta = tb; tb = sw; }
+      if(ta > t0) t0 = ta; if(tb < t1) t1 = tb;
+    } else if(ox < 0 || ox > wX) return -1;
+    if(dz !== 0){
+      ta = (0 - oz) / dz; tb = (wZ - oz) / dz;
+      if(ta > tb){ sw = ta; ta = tb; tb = sw; }
+      if(ta > t0) t0 = ta; if(tb < t1) t1 = tb;
+    } else if(oz < 0 || oz > wZ) return -1;
+    if(!(t1 > t0)) return -1;
+
+    //A straight-down/up ray crosses no XZ cell at all — the DDA below would spin forever.
+    //Solve its column directly.
+    if(dx === 0 && dz === 0){
+      if(dy >= 0) return -1;
+      var cy = _terrainY(H, ox, oz), tv = (oy - cy) / -dy;
+      if(!(tv >= t0 && tv <= t1)) return -1;
+      H.tx = ox; H.ty = cy; H.tz = oz;
+      return tv;
+    }
+
+    var px = ox + dx * t0, pz = oz + dz * t0;
+    var cx = _clamp(Math.floor(px / H.cw), 0, H.w - 2);
+    var cz = _clamp(Math.floor(pz / H.ch), 0, H.h - 2);
+    var stepX = dx > 0 ? 1 : -1, stepZ = dz > 0 ? 1 : -1;
+    //Same 0·∞ discipline as the voxel DDA below: never form next·(1/|d|) when d is 0.
+    var tMaxX = dx !== 0 ? t0 + (dx > 0 ? (cx + 1) * H.cw - px : px - cx * H.cw) / Math.abs(dx) : Infinity;
+    var tMaxZ = dz !== 0 ? t0 + (dz > 0 ? (cz + 1) * H.ch - pz : pz - cz * H.ch) / Math.abs(dz) : Infinity;
+    var tDX = dx !== 0 ? H.cw / Math.abs(dx) : Infinity;
+    var tDZ = dz !== 0 ? H.ch / Math.abs(dz) : Infinity;
+
+    //STARTING BELOW THE SURFACE (f ≤ 0) is not an instant hit. A shading point nudged a hair
+    //into a concave slope, a bounce origin under an overhang — those must not shadow
+    //themselves. This latch is precisely what the old half-a-voxel lift was papering over:
+    //stay "below" until the ray climbs out into the air, and only then arm the hit test.
+    var ft = t0, yA = oy + dy * ft;
+    var below = yA <= _terrainY(H, ox + dx * ft, oz + dz * ft);
+    var cellMax = H.cellMax, cellW = H.cellW;
+
+    for(;;){
+      var tn = tMaxX < tMaxZ ? tMaxX : tMaxZ, last = false;
+      if(tn >= t1){ tn = t1; last = true; }
+      var yB = oy + dy * tn;
+
+      //The cheap out: if the whole segment rides above this cell's highest corner, the
+      //bilinear surface inside it is out of reach and no height sample is needed at all.
+      //(Most of a hemisphere fan is exactly this, every cell of the way.)
+      var yMin = yA < yB ? yA : yB;
+      if(yMin > cellMax[cz * cellW + cx]){
+        below = false;                           //definitively in the air, and can't have crossed
+        if(last) return -1;
+        ft = tn; yA = yB;
+        if(tMaxX < tMaxZ){ cx += stepX; tMaxX += tDX; } else { cz += stepZ; tMaxZ += tDZ; }
+        if(cx < 0 || cz < 0 || cx > H.w - 2 || cz > H.h - 2) return -1;
+        continue;
+      }
+
+      var fb = yB - _terrainY(H, ox + dx * tn, oz + dz * tn);
+
+      if(below){
+        if(fb > 0) below = false;                //climbed out into the air: arm from here on
+      } else {
+        var lo = -1, hi = -1;
+        if(fb <= 0){ lo = ft; hi = tn; }
+        else {
+          //TANGENCY. Along a straight XZ line a bilinear height is a QUADRATIC in t, so the
+          //ray can dip under a ridge inside one cell and come back out with BOTH endpoints
+          //above it. An endpoint-only test sails straight through — and on a ridge crest that
+          //is the difference between a shadow and no shadow. One midpoint probe catches it.
+          var tm = (ft + tn) * 0.5;
+          var fm = (oy + dy * tm) - _terrainY(H, ox + dx * tm, oz + dz * tm);
+          if(fm <= 0){ lo = ft; hi = tm; }
+        }
+        if(lo >= 0){
+          //Bracket is [lo: above, hi: below] — bisection cannot fail to converge on it.
+          for(var k = 0; k < HF_BISECT; k++){
+            var tmid = (lo + hi) * 0.5;
+            if((oy + dy * tmid) - _terrainY(H, ox + dx * tmid, oz + dz * tmid) > 0) lo = tmid; else hi = tmid;
+          }
+          var th = (lo + hi) * 0.5;
+          H.tx = ox + dx * th; H.ty = oy + dy * th; H.tz = oz + dz * th;
+          return th;
+        }
+      }
+
+      if(last) return -1;
+      ft = tn; yA = yB;
+      if(tMaxX < tMaxZ){ cx += stepX; tMaxX += tDX; } else { cz += stepZ; tMaxZ += tDZ; }
+      if(cx < 0 || cz < 0 || cx > H.w - 2 || cz > H.h - 2) return -1;    //left the grid
+    }
   }
 
   //Real-valued SH basis, L2 (Ramamoorthi & Hanrahan ordering: 1, y, z, x, xy, yz, 3z²−1, xz, x²−y²).
@@ -173,82 +392,121 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     return t * t * (3 - 2 * t);
   }
 
-  //--- voxel field --------------------------------------------------------------------
-  //Solid/air over [0,worldX]×[minY,maxY]×[0,worldZ]. Value 0 = air, 1 = terrain,
-  //2+k = objects[k] (so a hit can look up whose albedo it just bounced off).
+  //--- object voxels ---------------------------------------------------------------------
+  //Solid/air for the placed OBJECTS only (the terrain is a heightfield — see the header).
+  //Value 0 = air, 2+k = objects[k], so a hit can look up whose albedo it just bounced off;
+  //1 stays reserved for terrain, which _march assigns without ever touching this grid.
   //Layout matches SoundProbeBake: idx = (cz * vy + cy) * vx + cx.
-  function _buildVoxels(V, grid, w, h, worldX, worldZ, yLo, yScale, objects, minY, maxY, P, progress){
-    var vs = P.voxelSize;
-    var vx, vy, vz;
+  //
+  //Sized to the objects' own union AABB, not the world — so the voxel budget buys sub-metre
+  //cells for a few buildings instead of being spread 4 m thin across kilometres of empty
+  //ground. Returns null when there is nothing to put in it: no allocation, and every march
+  //below skips the object test entirely.
+  function _buildObjectVoxels(objects, P, progress){
+    if(!objects.length) return null;
+    var x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity, i;
+    for(i = 0; i < objects.length; i++){
+      var o = objects[i];
+      //Yaw-rotated: the box's XZ footprint fits inside its bounding circle.
+      var r = Math.sqrt((o.sx / 2) * (o.sx / 2) + (o.sz / 2) * (o.sz / 2));
+      if(o.x - r < x0) x0 = o.x - r; if(o.x + r > x1) x1 = o.x + r;
+      if(o.z - r < z0) z0 = o.z - r; if(o.z + r > z1) z1 = o.z + r;
+      if(o.y < y0) y0 = o.y;         if(o.y + o.sy > y1) y1 = o.y + o.sy;
+    }
+    var vs = P.voxelSize, vx, vy, vz;
+    x0 -= vs; y0 -= vs; z0 -= vs; x1 += vs; y1 += vs; z1 += vs;      //a cell of pad all round
     for(;;){
-      vx = Math.max(2, Math.ceil(worldX / vs));
-      vy = Math.max(2, Math.ceil((maxY - minY) / vs));
-      vz = Math.max(2, Math.ceil(worldZ / vs));
+      vx = Math.max(2, Math.ceil((x1 - x0) / vs));
+      vy = Math.max(2, Math.ceil((y1 - y0) / vs));
+      vz = Math.max(2, Math.ceil((z1 - z0) / vs));
       if(vx * vy * vz <= P.maxVoxels) break;
       vs *= 1.26;
     }
-    var solid = new Uint8Array(vx * vy * vz);
-    var cx, cy, cz, i;
-    for(cz = 0; cz < vz; cz++){
-      for(cx = 0; cx < vx; cx++){
-        var wxc = (cx + 0.5) * vs, wzc = (cz + 0.5) * vs;
-        var ty = yLo + _heightAt(grid, w, h, worldX, worldZ, wxc, wzc) * yScale;
-        var top = Math.min(vy, Math.ceil((ty - minY) / vs));
-        var base = cz * vy * vx;
-        for(cy = 0; cy < top; cy++) solid[base + cy * vx + cx] = 1;
-      }
-      if((cz & 31) === 0) progress(0.02 + 0.10 * cz / vz, 'voxelize');
+    var O = {solid: new Uint8Array(vx * vy * vz), vx: vx, vy: vy, vz: vz, vs: vs,
+             x0: x0, y0: y0, z0: z0, x1: x0 + vx * vs, y1: y0 + vy * vs, z1: z0 + vz * vs};
+    for(i = 0; i < objects.length; i++){
+      _fillObject(O, objects[i], Math.min(255, 2 + i));
+      progress(0.02 + 0.10 * (i + 1) / objects.length, 'voxelize');
     }
-    for(i = 0; i < objects.length; i++) _fillObject(solid, vx, vy, vz, vs, minY, objects[i], Math.min(255, 2 + i));
-    V.solid = solid; V.vx = vx; V.vy = vy; V.vz = vz; V.vs = vs; V.minY = minY;
-    return V;
+    return O;
   }
 
   //Yaw-rotated OBB fill, tested at voxel centres inside the box's AABB.
-  function _fillObject(solid, vx, vy, vz, vs, minY, o, value){
-    var c = Math.cos(-o.yaw), s = Math.sin(-o.yaw);
+  function _fillObject(O, o, value){
+    var vs = O.vs, c = Math.cos(-o.yaw), s = Math.sin(-o.yaw);
     var hx = o.sx / 2, hy = o.sy / 2, hz = o.sz / 2;
     var cx0 = o.x, cy0 = o.y + hy, cz0 = o.z;
     var r = Math.sqrt(hx * hx + hz * hz);
-    var i0 = Math.max(0, Math.floor((cx0 - r) / vs)), i1 = Math.min(vx - 1, Math.ceil((cx0 + r) / vs));
-    var k0 = Math.max(0, Math.floor((cz0 - r) / vs)), k1 = Math.min(vz - 1, Math.ceil((cz0 + r) / vs));
-    var j0 = Math.max(0, Math.floor((o.y - minY) / vs)), j1 = Math.min(vy - 1, Math.ceil((o.y + o.sy - minY) / vs));
+    var i0 = Math.max(0, Math.floor((cx0 - r - O.x0) / vs)), i1 = Math.min(O.vx - 1, Math.ceil((cx0 + r - O.x0) / vs));
+    var k0 = Math.max(0, Math.floor((cz0 - r - O.z0) / vs)), k1 = Math.min(O.vz - 1, Math.ceil((cz0 + r - O.z0) / vs));
+    var j0 = Math.max(0, Math.floor((o.y - O.y0) / vs)),      j1 = Math.min(O.vy - 1, Math.ceil((o.y + o.sy - O.y0) / vs));
     for(var k = k0; k <= k1; k++) for(var j = j0; j <= j1; j++) for(var i = i0; i <= i1; i++){
-      var px = (i + 0.5) * vs - cx0, py = minY + (j + 0.5) * vs - cy0, pz = (k + 0.5) * vs - cz0;
+      var px = O.x0 + (i + 0.5) * vs - cx0, py = O.y0 + (j + 0.5) * vs - cy0, pz = O.z0 + (k + 0.5) * vs - cz0;
       var lx = px * c - pz * s, lz = px * s + pz * c;
-      if(Math.abs(lx) <= hx && Math.abs(py) <= hy && Math.abs(lz) <= hz) solid[(k * vy + j) * vx + i] = value;
+      if(Math.abs(lx) <= hx && Math.abs(py) <= hy && Math.abs(lz) <= hz) O.solid[(k * O.vy + j) * O.vx + i] = value;
     }
   }
 
-  //Amanatides–Woo DDA. Returns the distance to the first solid voxel, or -1 if the ray
-  //escapes (leaves the field or outruns maxDist). Hit details land on the field object
-  //(hitValue / hitAxis / hitSign / hitX / hitZ) — one scratch record, no allocation.
-  function _march(V, ox, oy, oz, dx, dy, dz, maxDist){
-    var vs = V.vs, vx = V.vx, vy = V.vy, vz = V.vz, solid = V.solid, minY = V.minY;
-    //Reject non-finite inputs up front. NaN indices defeat EVERY bounds test below
-    //(NaN < 0 and NaN >= vx are both false), so a single NaN would march forever.
-    if(!(ox === ox && oy === oy && oz === oz && dx === dx && dy === dy && dz === dz)) return -1;
-    var ix = Math.floor(ox / vs), iy = Math.floor((oy - minY) / vs), iz = Math.floor(oz / vs);
-    if(ix < 0 || iy < 0 || iz < 0 || ix >= vx || iy >= vy || iz >= vz) return -1;
+  //Amanatides–Woo DDA through the OBJECT grid. Returns the distance to the first solid
+  //voxel, or -1. Hit details land on V (hitValue / hitAxis / hitSign / hitX / hitY / hitZ) —
+  //one scratch record, no allocation.
+  function _marchVoxels(V, ox, oy, oz, dx, dy, dz, maxDist){
+    var O = V.obj, vs = O.vs, vx = O.vx, vy = O.vy, vz = O.vz, solid = O.solid;
+    //Slab-clip to the grid box FIRST. Under the old world-sized field the origin was always
+    //inside; now it is almost always outside (out on the terrain somewhere), and this test is
+    //the early-out that makes objects nearly free on a map that is mostly ground.
+    var t0 = 0, t1 = maxDist, ta, tb, sw;
+    if(dx !== 0){
+      ta = (O.x0 - ox) / dx; tb = (O.x1 - ox) / dx;
+      if(ta > tb){ sw = ta; ta = tb; tb = sw; }
+      if(ta > t0) t0 = ta; if(tb < t1) t1 = tb;
+    } else if(ox < O.x0 || ox > O.x1) return -1;
+    if(dy !== 0){
+      ta = (O.y0 - oy) / dy; tb = (O.y1 - oy) / dy;
+      if(ta > tb){ sw = ta; ta = tb; tb = sw; }
+      if(ta > t0) t0 = ta; if(tb < t1) t1 = tb;
+    } else if(oy < O.y0 || oy > O.y1) return -1;
+    if(dz !== 0){
+      ta = (O.z0 - oz) / dz; tb = (O.z1 - oz) / dz;
+      if(ta > tb){ sw = ta; ta = tb; tb = sw; }
+      if(ta > t0) t0 = ta; if(tb < t1) t1 = tb;
+    } else if(oz < O.z0 || oz > O.z1) return -1;
+    if(!(t1 >= t0)) return -1;
+
+    var ex = ox + dx * t0, ey = oy + dy * t0, ez = oz + dz * t0;
+    var ix = _clamp(Math.floor((ex - O.x0) / vs), 0, vx - 1);
+    var iy = _clamp(Math.floor((ey - O.y0) / vs), 0, vy - 1);
+    var iz = _clamp(Math.floor((ez - O.z0) / vs), 0, vz - 1);
+    //The entry cell can already be solid now that we clip into the box — but only test it
+    //when we actually entered from outside (t0 > 0). A bounce origin sitting ON an object's
+    //own face starts at t0 = 0 inside its own voxel, and must not self-hit.
+    if(t0 > 0){
+      var v0 = solid[(iz * vy + iy) * vx + ix];
+      if(v0){
+        V.hitValue = v0; V.hitAxis = 1; V.hitSign = dy > 0 ? -1 : 1;
+        V.hitX = ex; V.hitY = ey; V.hitZ = ez;
+        return t0;
+      }
+    }
     var stepX = dx > 0 ? 1 : -1, stepY = dy > 0 ? 1 : -1, stepZ = dz > 0 ? 1 : -1;
-    var nextX = (dx > 0 ? (ix + 1) * vs - ox : ox - ix * vs);
-    var nextY = (dy > 0 ? minY + (iy + 1) * vs - oy : oy - (minY + iy * vs));
-    var nextZ = (dz > 0 ? (iz + 1) * vs - oz : oz - iz * vs);
+    var nextX = (dx > 0 ? O.x0 + (ix + 1) * vs - ex : ex - (O.x0 + ix * vs));
+    var nextY = (dy > 0 ? O.y0 + (iy + 1) * vs - ey : ey - (O.y0 + iy * vs));
+    var nextZ = (dz > 0 ? O.z0 + (iz + 1) * vs - ez : ez - (O.z0 + iz * vs));
     //A ray parallel to an axis never crosses that axis's planes: tMax/tDelta are +∞.
-    //Computing them as nextX·(1/|dx|) instead would hand back 0·∞ = NaN whenever the
-    //origin sits EXACTLY on a voxel plane — which probes do constantly, since they land on
-    //round world coordinates. That NaN then loses every `<` comparison, so the else-branch
-    //fires, a hit gets recorded at t = NaN, and the bounce origin turns to NaN. Hence the
-    //explicit zero test: no 0·∞ anywhere on this path.
-    var tMaxX = dx !== 0 ? nextX / Math.abs(dx) : Infinity;
-    var tMaxY = dy !== 0 ? nextY / Math.abs(dy) : Infinity;
-    var tMaxZ = dz !== 0 ? nextZ / Math.abs(dz) : Infinity;
+    //Computing them as nextX·(1/|dx|) instead would hand back 0·∞ = NaN whenever the origin
+    //sits EXACTLY on a voxel plane — which probes do constantly, since they land on round
+    //world coordinates. That NaN then loses every `<` comparison, so the else-branch fires, a
+    //hit gets recorded at t = NaN, and the bounce origin turns to NaN. Hence the explicit
+    //zero test: no 0·∞ anywhere on this path.
+    var tMaxX = dx !== 0 ? t0 + nextX / Math.abs(dx) : Infinity;
+    var tMaxY = dy !== 0 ? t0 + nextY / Math.abs(dy) : Infinity;
+    var tMaxZ = dz !== 0 ? t0 + nextZ / Math.abs(dz) : Infinity;
     var tDeltaX = dx !== 0 ? vs / Math.abs(dx) : Infinity;
     var tDeltaY = dy !== 0 ? vs / Math.abs(dy) : Infinity;
     var tDeltaZ = dz !== 0 ? vs / Math.abs(dz) : Infinity;
     //A zero direction vector (degenerate relaunch) crosses nothing: it can only escape.
     if(tMaxX === Infinity && tMaxY === Infinity && tMaxZ === Infinity) return -1;
-    var t = 0, axis = 0, sign = 0;
+    var t = t0, axis = 0, sign = 0;
     for(;;){
       if(tMaxX < tMaxY && tMaxX < tMaxZ){ ix += stepX; t = tMaxX; tMaxX += tDeltaX; axis = 0; sign = -stepX; }
       else if(tMaxY < tMaxZ){            iy += stepY; t = tMaxY; tMaxY += tDeltaY; axis = 1; sign = -stepY; }
@@ -264,10 +522,44 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     }
   }
 
+  //Nearest hit across BOTH worlds. Terrain goes first: it is the cheap one, AND its distance
+  //BOUNDS the object march, so the voxels are never walked past the ground.
+  function _march(V, ox, oy, oz, dx, dy, dz, maxDist){
+    //Reject non-finite inputs up front. NaN indices defeat EVERY bounds test in both marchers
+    //(NaN < 0 and NaN >= vx are both false), so a single NaN would march forever.
+    if(!(ox === ox && oy === oy && oz === oz && dx === dx && dy === dy && dz === dz)) return -1;
+    if(dx === 0 && dy === 0 && dz === 0) return -1;
+    var H = V.H;
+    var tH = _marchHeight(H, ox, oy, oz, dx, dy, dz, maxDist);
+    var tO = V.obj ? _marchVoxels(V, ox, oy, oz, dx, dy, dz, tH >= 0 ? tH : maxDist) : -1;
+    if(tO >= 0) return tO;                    //_marchVoxels already wrote V.hit* for us
+    if(tH < 0) return -1;
+    //A terrain hit gets the TRUE surface normal, not an axis-aligned voxel face — so a bounce
+    //off a hillside leaves along the hillside. hitAxis = -1 is the discriminator (_hitNormal).
+    V.hitValue = 1; V.hitAxis = -1; V.hitSign = 0;
+    V.hitX = H.tx; V.hitY = H.ty; V.hitZ = H.tz;
+    _normalInto(H, H.tx, H.tz, V.hitN);
+    return tH;
+  }
+
   //Shadow ray: is anything solid between p and a point `dist` away along (dx,dy,dz)?
-  //Both endpoints are nudged off their surfaces by the caller; we only need occluded/not.
+  //Both endpoints are nudged off their surfaces by the caller; we only need occluded/not —
+  //so this deliberately does NOT go through _march. It is the hottest path in the bake
+  //(areaSamples × emitters × texels) and must not pay for nearest-hit ordering or a normal.
   function _occluded(V, ox, oy, oz, dx, dy, dz, dist){
-    return _march(V, ox, oy, oz, dx, dy, dz, dist) >= 0;
+    if(!(ox === ox && oy === oy && oz === oz && dx === dx && dy === dy && dz === dz)) return false;
+    if(_marchHeight(V.H, ox, oy, oz, dx, dy, dz, dist) >= 0) return true;
+    return !!V.obj && _marchVoxels(V, ox, oy, oz, dx, dy, dz, dist) >= 0;
+  }
+
+  //Is this point inside solid matter? (Probe burial test.)
+  function _insideSolid(V, px, py, pz){
+    if(py < _terrainY(V.H, px, pz)) return true;
+    var O = V.obj;
+    if(!O) return false;
+    var i = Math.floor((px - O.x0) / O.vs), j = Math.floor((py - O.y0) / O.vs), k = Math.floor((pz - O.z0) / O.vs);
+    if(i < 0 || j < 0 || k < 0 || i >= O.vx || j >= O.vy || k >= O.vz) return false;
+    return !!O.solid[(k * O.vy + j) * O.vx + i];
   }
 
   //--- emitters ------------------------------------------------------------------------
@@ -299,7 +591,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           for(var m = 0; m < insts.length; m++){
             var b = insts[m];
             var rr = 0.5 * ((b.sx + b.sy + b.sz) / 3);
-            out.push(_emitter('sphere', b.x, b.y + b.sy / 2, b.z, gcol, bounce, L.id + ':' + m, {radius: Math.max(0.05, rr)}, P));
+            var me = _emitter('sphere', b.x, b.y + b.sy / 2, b.z, gcol, bounce, L.id + ':' + m, {radius: Math.max(0.05, rr)}, P);
+            me.shadow = L.castShadow !== false;
+            out.push(me);
           }
           continue;
         }
@@ -307,6 +601,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           e = _panel(L, g.shape === 'disc' ? 'disc' : 'quad', gcol, bounce, P);
         } else {
           e = _emitter('sphere', L.x, L.y, L.z, gcol, bounce, L.id, {radius: Math.max(0.05, g.radius || 1)}, P);
+          e.shadow = L.castShadow !== false;      //a GI source is bake-only too — same rule as _panel
         }
         out.push(e);
         continue;
@@ -352,12 +647,18 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       area: type === 'disc' ? Math.PI * (w / 2) * (h / 2) : w * h
     }, P);
     e.mode = 'full';
+    //A panel's shadow exists NOWHERE ELSE but here — three cannot shadow a RectAreaLight — so
+    //castShadow is a bake control on a panel, and this is the one place it is read. Default on
+    //(normalizeLight agrees); off means the author wants a soft unshadowed pool, cheaply.
+    //Point/spot deliberately do NOT get this: their flag buys a real-time shadow map, and a
+    //light without one must still not bounce straight through a mountain.
+    e.shadow = L.castShadow !== false;
     return e;
   }
 
   function _emitter(type, x, y, z, col, bounce, id, extra, P){
     var e = {id: id, type: type, mode: 'full', x: x, y: y, z: z,
-             r: col[0], g: col[1], b: col[2], bounce: bounce};
+             r: col[0], g: col[1], b: col[2], bounce: bounce, shadow: true};
     for(var k in extra) e[k] = extra[k];
     //Cull radius: past this the emitter's peak irradiance is under emitterCutoff, so the
     //surface pass can skip whole regions instead of shadow-raying a world of dark texels.
@@ -391,11 +692,21 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //emitter (what a BOUNCE point sees — the wall doesn't care which light hit it).
   //`scaleBounce` applies the light's GI multiplier (indirect gathers only).
   //
+  //`eps` is the bias the shadow ray's origin is already lifted by — it belongs to the SURFACE
+  //the point sits on (2 cm on terrain, half a voxel on an object), so the caller passes it.
+  //
   //Accumulates into `acc` [r,g,b]; returns nothing.
-  function _directFrom(V, e, px, py, pz, nx, ny, nz, rng, P, acc, scaleBounce){
-    var eps = V.vs * 0.5 + 1e-3;
+  function _directFrom(V, e, px, py, pz, nx, ny, nz, rng, P, acc, scaleBounce, eps){
     var k = scaleBounce ? e.bounce : 1;
     if(k <= 0) return;
+    //An emitter with shadows off contributes its light unoccluded — that is the author's
+    //"soft cheap pool, no shadow" escape hatch (see normalizeLight.castShadow), and it also
+    //skips the single most expensive thing in the bake.
+    var shadow = e.shadow !== false;
+    //A shadow EDGE is read by the eye; a bounce gather is already averaged over 24 hemisphere
+    //directions and is not. So they sample the panel at very different rates — see DEFAULTS.
+    var nSamp = scaleBounce ? (P.bounceAreaSamples | 0) : (P.areaSamples | 0);
+    if(nSamp < 1) nSamp = 1;
     var dx, dy, dz, d2, d, ndl, atten, i, samples, contrib;
 
     if(e.type === 'point' || e.type === 'spot'){
@@ -412,7 +723,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         atten *= _spotAtten(ca, e.cosOuter, e.cosInner);
         if(atten <= 0) return;
       }
-      if(_occluded(V, px + nx * eps, py + ny * eps, pz + nz * eps, dx, dy, dz, d - eps * 2)) return;
+      if(shadow && _occluded(V, px + nx * eps, py + ny * eps, pz + nz * eps, dx, dy, dz, d - eps * 2)) return;
       contrib = ndl * atten * k;
       acc[0] += e.r * contrib; acc[1] += e.g * contrib; acc[2] += e.b * contrib;
       return;
@@ -429,7 +740,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       //sinα = r/d. Exact in the far field, and it saturates (never blows up) as d → r.
       var sin2 = Math.min(1, (e.radius * e.radius) / d2);
       var omega = Math.PI * sin2;
-      if(_occluded(V, px + nx * eps, py + ny * eps, pz + nz * eps, dx, dy, dz, Math.max(0, d - e.radius - eps))) return;
+      if(shadow && _occluded(V, px + nx * eps, py + ny * eps, pz + nz * eps, dx, dy, dz, Math.max(0, d - e.radius - eps))) return;
       contrib = ndl * omega * k;
       acc[0] += e.r * contrib; acc[1] += e.g * contrib; acc[2] += e.b * contrib;
       return;
@@ -438,8 +749,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //Panel (quad / disc): stratified Monte-Carlo over the emitting surface. THIS is the
     //shadow the runtime can never draw — every sample carries its own shadow ray, so the
     //penumbra width comes out of the panel's real size, for free.
-    samples = P.areaSamples | 0;
-    if(samples < 1) samples = 1;
+    samples = nSamp;
     var rr = e.right, uu = e.up, nn = e.dir;
     var hw = e.width / 2, hh = e.height / 2;
     var perSample = (e.area / samples) * k;
@@ -469,7 +779,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       //Single-sided, like THREE's RectAreaLight: it emits along its own forward only.
       var cosE = -(nn[0] * dx + nn[1] * dy + nn[2] * dz);
       if(cosE <= 0) continue;
-      if(_occluded(V, px + nx * eps, py + ny * eps, pz + nz * eps, dx, dy, dz, d - eps * 2)) continue;
+      if(shadow && _occluded(V, px + nx * eps, py + ny * eps, pz + nz * eps, dx, dy, dz, d - eps * 2)) continue;
       s = ndl * cosE / d2;
       sr += s; sg += s; sb += s;
     }
@@ -480,12 +790,12 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
 
   //Total direct irradiance at (p, n). mode 'full' = only the emitters the runtime does not
   //light (area + GI); mode null = every emitter (a bounce surface sees them all).
-  function _direct(V, emitters, px, py, pz, nx, ny, nz, rng, P, acc, wantFullOnly, scaleBounce){
+  function _direct(V, emitters, px, py, pz, nx, ny, nz, rng, P, acc, wantFullOnly, scaleBounce, eps){
     acc[0] = 0; acc[1] = 0; acc[2] = 0;
     for(var i = 0; i < emitters.length; i++){
       var e = emitters[i];
       if(wantFullOnly && e.mode !== 'full') continue;
-      _directFrom(V, e, px, py, pz, nx, ny, nz, rng, P, acc, scaleBounce);
+      _directFrom(V, e, px, py, pz, nx, ny, nz, rng, P, acc, scaleBounce, eps);
     }
   }
 
@@ -504,8 +814,11 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     out[0] = A.r[gi]; out[1] = A.g[gi]; out[2] = A.b[gi];
   }
 
-  //Voxel face normal of the last hit (axis-aligned — coarse, but a bounce is diffuse).
+  //Normal of the last hit: the true heightfield normal for terrain, an axis-aligned voxel
+  //face for an object (coarse, but an object IS a box here, and a bounce is diffuse).
+  //hitAxis < 0 is the terrain flag — see _march.
   function _hitNormal(V, out){
+    if(V.hitAxis < 0){ out[0] = V.hitN[0]; out[1] = V.hitN[1]; out[2] = V.hitN[2]; return; }
     out[0] = 0; out[1] = 0; out[2] = 0;
     out[V.hitAxis] = V.hitSign;
   }
@@ -547,6 +860,23 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     VERSION: VERSION,
     PROBE_STRIDE: PROBE_STRIDE,
     SURFACE_FIELDS: SURFACE_FIELDS,
+    QUALITY: QUALITY,
+
+    //Resolve a quality name into a COMPLETE param set: DEFAULTS ← preset ← explicit params.
+    //Basing it on DEFAULTS matters — a preset only names the knobs it trades, so anything it
+    //stays silent about (probeSpacing, headroom, emitterCutoff…) must still come back with a
+    //real value, or a caller reading it gets undefined. Unknown quality name → medium.
+    resolveQuality: function(params){
+      params = params || {};
+      var q = QUALITY[params.quality] || QUALITY.medium;
+      var out = {}, k;
+      for(k in DEFAULTS) out[k] = DEFAULTS[k];
+      for(k in q) out[k] = q[k];
+      for(k in params) if(params[k] != null && k !== 'quality') out[k] = params[k];
+      out.quality = QUALITY[params.quality] ? params.quality : 'medium';
+      return out;
+    },
+
     DEFAULTS: DEFAULTS,
     DEFAULT_ALBEDO: DEFAULT_ALBEDO,
     buildEmitters: _buildEmitters,
@@ -599,22 +929,33 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       for(i = 0; i < lights.length; i++){ if(lights[i] && lights[i].y > maxY) maxY = lights[i].y; }
       maxY += P.headroom;
 
-      var V = _buildVoxels({}, grid, w, h, worldX, worldZ, yLo, yScale, objects, minY, maxY, P, progress);
+      //The two things a ray can hit: the terrain (a heightfield, traced as one) and the
+      //objects (boxes, so still voxels — but only inside their own bounding box, and `null`
+      //when there are none).
+      var V = {
+        H: _heightField(grid, w, h, worldX, worldZ, yLo, yScale),
+        obj: _buildObjectVoxels(objects, P, progress),
+        hitN: [0, 0, 0]
+      };
+      //Bias off the surface a shadow ray leaves: centimetres on the smooth heightfield, half a
+      //voxel on an object (whose faces really are a staircase, and must not self-hit).
+      var epsO = V.obj ? V.obj.vs * 0.5 + 1e-3 : EPS_T;
 
       var objAlbedo = [DEFAULT_ALBEDO, DEFAULT_ALBEDO];
       for(i = 0; i < objects.length; i++) objAlbedo.push(objects[i].albedo || DEFAULT_ALBEDO);
 
       //--- painted albedo -------------------------------------------------------------
       var A = opts.albedoGrid && opts.albedoGrid.n >= 2 ? opts.albedoGrid
-            : this.sampleAlbedoGrid(opts.albedoAt, Math.min(P.albedoGridN, V.vx, V.vz), worldX, worldZ);
+            : this.sampleAlbedoGrid(opts.albedoAt, Math.min(P.albedoGridN, w, h), worldX, worldZ);
 
       //--- emitters -------------------------------------------------------------------
       var CL = ALand.core.lights;
       var emitters = _buildEmitters(lights, function(L){ return CL.resolveColor(L); }, opts.meshInstances, P);
       progress(0.14, 'emitters');
 
-      var acc = [0, 0, 0], acc2 = [0, 0, 0], alb = [0, 0, 0], hitN = [0, 0, 0], dir = [0, 0, 0], sh = new Float32Array(SH_COEFFS);
-      var eps = V.vs * 0.5 + 1e-3;
+      var acc = [0, 0, 0], acc2 = [0, 0, 0], alb = [0, 0, 0], hitN = [0, 0, 0], dir = [0, 0, 0], sn = [0, 0, 0], sh = new Float32Array(SH_COEFFS);
+      //Bias for a point sitting in open air (a probe): it is on no surface at all.
+      var eps = EPS_T;
 
       //--- PROBE PASS ------------------------------------------------------------------
       var nx = _clamp(Math.round(worldX / P.probeSpacing) + 1, 2, P.maxProbesPerAxis) | 0;
@@ -633,10 +974,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           for(ix = 0; ix < nx; ix++){
             var px = ix * psx, py = minY + iy * psy, pz = iz * psz;
             var pIdx = ix + nx * (iy + ny * iz);
-            var pvx = _clamp((px / V.vs) | 0, 0, V.vx - 1),
-                pvy = _clamp(((py - minY) / V.vs) | 0, 0, V.vy - 1),
-                pvz = _clamp((pz / V.vs) | 0, 0, V.vz - 1);
-            if(V.solid[(pvz * V.vy + pvy) * V.vx + pvx]){ solidProbe[pIdx] = 1; continue; }
+            if(_insideSolid(V, px, py, pz)){ solidProbe[pIdx] = 1; continue; }
 
             var rng = _mulberry32((pIdx * 2654435761) ^ 0x9e3779b9);
             var o = pIdx * PROBE_STRIDE;
@@ -653,7 +991,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
               ex /= ed; ey /= ed; ez /= ed;
               //A probe has no normal: gather the emitter's irradiance on a surface FACING
               //it, then deposit that radiance as a lobe along its direction.
-              _direct(V, [e], px, py, pz, ex, ey, ez, rng, P, acc, true, false);
+              _direct(V, [e], px, py, pz, ex, ey, ez, rng, P, acc, true, false, eps);
               if(acc[0] + acc[1] + acc[2] <= 0) continue;
               _shBasis(ex, ey, ez, sh);
               for(var c = 0; c < SH_COEFFS; c++){
@@ -675,10 +1013,12 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
                 if(dist < 0) break;                        //escaped: the sky is the runtime's job
                 _hitNormal(V, hitN);
                 _albedoAtHit(V, A, worldX, worldZ, objAlbedo, alb);
-                var hx = V.hitX + hitN[0] * eps, hy = V.hitY + hitN[1] * eps, hz = V.hitZ + hitN[2] * eps;
+                //The bias belongs to the surface we LANDED on, not the one we left.
+                var he = V.hitAxis < 0 ? EPS_T : epsO;
+                var hx = V.hitX + hitN[0] * he, hy = V.hitY + hitN[1] * he, hz = V.hitZ + hitN[2] * he;
                 //What this patch of ground is lit by (all emitters, GI-scaled) → what it
                 //re-radiates (Lambert: E·albedo/π).
-                _direct(V, emitters, hx, hy, hz, hitN[0], hitN[1], hitN[2], rng, P, acc2, false, true);
+                _direct(V, emitters, hx, hy, hz, hitN[0], hitN[1], hitN[2], rng, P, acc2, false, true, he);
                 rr2 = acc2[0] * alb[0] / Math.PI;
                 rg2 = acc2[1] * alb[1] / Math.PI;
                 rb2 = acc2[2] * alb[2] / Math.PI;
@@ -738,14 +1078,20 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           var si = iz * sw + ix;
           var wx = (ix + 0.5) / sw * worldX, wz = (iz + 0.5) / shN * worldZ;
           var wy = yLo + _heightAt(grid, w, h, worldX, worldZ, wx, wz) * yScale;
-          var n = _normalAt(grid, w, h, worldX, worldZ, yScale, wx, wz);
+          var n = _normalInto(V.H, wx, wz, sn);
           var sRng = _mulberry32((si * 2246822519) ^ 0x85ebca6b);
-          //Lift off the surface by a voxel: the voxelized ground is a staircase and the
-          //true heightfield point can sit just inside it — self-shadowing acne, otherwise.
-          var ppx = wx + n[0] * eps, ppy = wy + n[1] * eps + V.vs * 0.5, ppz = wz + n[2] * eps;
+          //Lift 2 cm off the surface — the whole lift, now that the ground we trace IS the
+          //ground we shade. It used to be a whole voxel (metres), which floated the terrain
+          //out from under its own contact shadows.
+          var ppx = wx + n[0] * EPS_T, ppz = wz + n[2] * EPS_T;
+          //Stepping along the normal moves us in XZ too, and on a CONCAVE slope that lands
+          //the origin inside the hill. Re-clamp against the surface we actually arrived over.
+          //(_marchHeight's below-latch is the belt to this brace: with both, self-shadow acne
+          //is structurally impossible rather than tuned away.)
+          var ppy = Math.max(wy + n[1] * EPS_T, _terrainY(V.H, ppx, ppz) + EPS_T);
 
           //(a) direct — bake-only emitters (area + GI). Real shadow rays, real penumbrae.
-          _direct(V, emitters, ppx, ppy, ppz, n[0], n[1], n[2], sRng, P, acc, true, false);
+          _direct(V, emitters, ppx, ppy, ppz, n[0], n[1], n[2], sRng, P, acc, true, false, EPS_T);
           var dR = acc[0], dG = acc[1], dB = acc[2];
 
           //(b) hemisphere fan — AO / skyVis / bent normal / bounce, from ONE set of rays.
@@ -767,8 +1113,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
             if(hd > aoR) aoOpen++;
             _hitNormal(V, hitN);
             _albedoAtHit(V, A, worldX, worldZ, objAlbedo, alb);
-            var qx = V.hitX + hitN[0] * eps, qy = V.hitY + hitN[1] * eps, qz = V.hitZ + hitN[2] * eps;
-            _direct(V, emitters, qx, qy, qz, hitN[0], hitN[1], hitN[2], sRng, P, acc2, false, true);
+            var qe = V.hitAxis < 0 ? EPS_T : epsO;
+            var qx = V.hitX + hitN[0] * qe, qy = V.hitY + hitN[1] * qe, qz = V.hitZ + hitN[2] * qe;
+            _direct(V, emitters, qx, qy, qz, hitN[0], hitN[1], hitN[2], sRng, P, acc2, false, true, qe);
             giR2 += acc2[0] * alb[0] / Math.PI;
             giG2 += acc2[1] * alb[1] / Math.PI;
             giB2 += acc2[2] * alb[2] / Math.PI;
@@ -823,8 +1170,12 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           surfaceTexels: sN * sN,
           peakIrradiance: peakIrr,
           irradianceRange: range,
-          voxelSize: V.vs,
-          voxels: V.vx * V.vy * V.vz
+          //The real resolution of the traced terrain — the number that used to be voxelSize,
+          //and the one to look at when a shadow edge is coarser than you wanted.
+          terrainCellM: Math.max(V.H.cw, V.H.ch),
+          heightGrid: w + '×' + h,
+          objectVoxelSize: V.obj ? V.obj.vs : 0,
+          objectVoxels: V.obj ? V.obj.vx * V.obj.vy * V.obj.vz : 0
         }
       };
     }

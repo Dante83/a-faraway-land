@@ -294,6 +294,64 @@ ALand.runtime.director.TerrainDirector.prototype.setLightingBake = function(bake
   if(ALand.runtime.ObjectMaterial) ALand.runtime.ObjectMaterial.setProbeVolume(bake || null);
 };
 
+//The horizon map: the terrain's sun shadow, uploaded once and then good for every
+//hour of every day. `atlas` is a HorizonShadow.buildAtlas result, stamped by the
+//caller with the world extent it was baked over (worldX/worldZ metres).
+//
+//Half-float, not full float: WebGL2 filters R16F in core, while linear filtering of
+//R32F needs OES_texture_float_linear — and we NEED the filtering (a nearest-sampled
+//horizon map shows its bake texels as blocky shadow edges). Half-float's ~0.0005 rad
+//of precision near 1 rad is an order of magnitude finer than u_horizonSoft, so the
+//smoothstep can't see the quantization.
+ALand.runtime.director.TerrainDirector.prototype.setHorizonShadow = function(atlas, opts){
+  if(this._horizonTex){ this._horizonTex.dispose(); this._horizonTex = null; }
+  this._horizonAtlas = null;
+  opts = opts || {};
+  if(opts.soft != null) this._horizonSoft = opts.soft;
+
+  if(atlas && atlas.data && atlas.texW > 0 && atlas.texH > 0){
+    var half = THREE.DataUtils && THREE.DataUtils.toHalfFloat;
+    if(!half){
+      console.warn('[TerrainDirector] THREE.DataUtils.toHalfFloat missing — sun shadows disabled');
+    } else {
+      var src = atlas.data, dst = new Uint16Array(src.length);
+      for(var i = 0; i < src.length; i++) dst[i] = half(src[i]);
+      var t = new THREE.DataTexture(dst, atlas.texW, atlas.texH, THREE.RedFormat, THREE.HalfFloatType);
+      t.minFilter = THREE.LinearFilter;
+      t.magFilter = THREE.LinearFilter;
+      t.wrapS = THREE.ClampToEdgeWrapping;
+      t.wrapT = THREE.ClampToEdgeWrapping;
+      t.generateMipmaps = false;
+      t.colorSpace = THREE.NoColorSpace;      //these are radians, not colour
+      t.needsUpdate = true;
+      this._horizonTex = t;
+      this._horizonAtlas = atlas;
+    }
+  }
+  this._applyLightingUniformsAll();
+};
+
+//Show/hide the sun shadow without discarding the bake (the panel's Preview checkbox).
+ALand.runtime.director.TerrainDirector.prototype.setHorizonShadowPreview = function(on){
+  this._horizonPreview = !!on;
+  this._applyLightingUniformsAll();
+};
+
+ALand.runtime.director.TerrainDirector.prototype._applyHorizonUniforms = function(material){
+  var u = material && material.uniforms;
+  if(!u || !u.u_horizonOn) return;             //pre-regen shader: no horizon uniforms yet
+  var a = this._horizonAtlas;
+  var live = !!(this._horizonTex && a && this._horizonPreview !== false);
+  u.u_horizonTex.value = this._horizonTex || null;
+  u.u_horizonOn.value = live ? 1 : 0;
+  u.u_horizonSoft.value = (this._horizonSoft != null) ? this._horizonSoft : 0.03;
+  if(!a) return;
+  u.u_horizonAtlas.value.set(a.cols, a.rows, a.w, a.h);
+  u.u_horizonK.value = a.K;
+  u.u_horizonOrigin.value.set(0, 0);           //the bake frame IS the world frame
+  u.u_horizonExtent.value.set(a.worldX || 1, a.worldZ || 1);
+};
+
 ALand.runtime.director.TerrainDirector.prototype._makeLightTexture = function(data, n){
   var t = new THREE.DataTexture(data, n, n, THREE.RGBAFormat, THREE.UnsignedByteType);
   t.magFilter = THREE.LinearFilter;
@@ -311,8 +369,11 @@ ALand.runtime.director.TerrainDirector.prototype.setLightingBakePreview = functi
   this._applyLightingUniformsAll();
 };
 
+//The single choke point for every baked-lighting uniform — new patches AND pooled
+//ones come through here (see _acquirePatch), so the sun shadow rides along for free.
 ALand.runtime.director.TerrainDirector.prototype._applyLightingUniforms = function(material){
   var u = material && material.uniforms;
+  this._applyHorizonUniforms(material);        //independent of the LightBake below
   if(!u || !u.u_lightBake) return;             //pre-regen shader: no bake uniforms yet
   var live = !!(this._lightTex && this._lightingPreview !== false);
   u.u_lightTex.value = this._lightTex || null;

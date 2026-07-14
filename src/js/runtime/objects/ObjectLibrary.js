@@ -25,6 +25,20 @@ ALand.runtime.ObjectLibrary.prototype._changed = function(){
 
 ALand.runtime.ObjectLibrary.prototype.getAssets = function(){ return this.assets; };
 
+//What an asset is made of, as far as LIGHT is concerned: 'solid' (masonry — stops a ray),
+//'foliage' (a medium — a ray passes through it, dimmed), or 'none' (invisible to light).
+//The default reads `wind`, which foliage already sets: if it sways, it's leaves.
+//
+//ONE definition, because two consumers must agree or a tree lies about itself: the light
+//BAKE traces foliage as a medium (LightBake._collect), and the real-time SHADOW MAP has to
+//punch the same holes in the same canopy (ObjectInstancer's cutout). Split these and the
+//baked forest floor is dappled while the live one sits under a solid black slab.
+ALand.runtime.ObjectLibrary.occlusionOf = function(cfg){
+  var c = cfg || {};
+  if(c.occlusion === 'foliage' || c.occlusion === 'none' || c.occlusion === 'solid') return c.occlusion;
+  return c.wind ? 'foliage' : 'solid';
+};
+
 //Merge one-time import config (collider/pivot/upAxis/useLOD) onto an asset.
 ALand.runtime.ObjectLibrary.prototype.setConfig = function(id, patch){
   for(var i = 0; i < this.assets.length; i++){

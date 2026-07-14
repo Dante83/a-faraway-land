@@ -50,6 +50,38 @@ ALand.runtime.ObjectInstancer = function(director){
     return isFinite(lo) ? lo : 0;
   }
 
+  //Make a foliage material cast the shadow of its LEAVES rather than of its quads.
+  //
+  //Three's shadow pass swaps in a depth material and copies `map`/`alphaMap`/`alphaTest`
+  //across — but glTF foliage almost always arrives as `transparent: true, alphaTest: 0`,
+  //and with an alphaTest of zero the depth shader discards nothing. Every leaf card is a
+  //solid rectangle in the shadow map, so a tree casts a crate. (The BAKE already gets this
+  //right — it traces foliage as a medium — which is why the two disagreed so visibly.)
+  //
+  //The cure is a cutout: alphaTest punches the alpha map's holes into the depth pass, and
+  //dropping `transparent` also buys back correct sorting (blended foliage self-sorts badly
+  //at any angle). Leaves are cards seen from both faces, so the shadow is DoubleSide too —
+  //otherwise three's default (BackSide for a FrontSide material) drops half the canopy.
+  //
+  //Only assets that DECLARE themselves foliage are touched, and only if they carry an alpha
+  //source: a genuinely translucent thing (glass, a water decal) must keep its blending.
+  //Idempotent — the instancer re-adopts on every rebuild.
+  function _foliageCutout(material, cfg){
+    if(Array.isArray(material)){
+      for(var i = 0; i < material.length; i++) _foliageCutout(material[i], cfg);
+      return;
+    }
+    var m = material;
+    if(!m || m.userData._alandCutout) return;
+    if(ALand.runtime.ObjectLibrary.occlusionOf(cfg) !== 'foliage') return;
+    if(!m.alphaMap && !(m.map && m.transparent) && !(m.alphaTest > 0)) return;
+    m.userData._alandCutout = true;
+    if(!(m.alphaTest > 0)) m.alphaTest = (cfg && +cfg.alphaTest) || 0.5;
+    m.transparent = false;
+    m.shadowSide = THREE.DoubleSide;
+    m.needsUpdate = true;   //alphaTest/transparent are program keys, not just uniforms
+  }
+
   //Terrain surface normal at (x,z) via central differences on getHeightAt.
   function _surfaceNormal(d, x, z, out){
     var e = 1.0;
@@ -154,6 +186,7 @@ ALand.runtime.ObjectInstancer = function(director){
       if(ALand.runtime.ObjectMaterial){
         ALand.runtime.ObjectMaterial.adopt(p.material, this.director && this.director.materialExtensions);
       }
+      _foliageCutout(p.material, entry.assetRef && entry.assetRef.config);
       var im = new THREE.InstancedMesh(p.geometry, p.material, n);
       im.frustumCulled = false;
       //Placed objects are the shadow CASTERS for placed lights (terrain can't cast:

@@ -2986,9 +2986,9 @@
         //An asset's bounding box is what the bake gets to trace, and a tree's box is mostly
         //air — bake it as an opaque brick and a scattered wood turns the ground under it into
         //a bunker (ao/skyVis → 0, and those two occlude the AMBIENT, so the forest floor goes
-        //black while the canopy stays lit). `occlusion` lets the asset say what it is. The
-        //default reads `wind`, which foliage already sets: if it sways, it's leaves.
-        var occ = cfg.occlusion || (cfg.wind ? 'foliage' : 'solid');
+        //black while the canopy stays lit). `occlusion` lets the asset say what it is —
+        //ONE definition, shared with the real-time shadow cutout (ObjectLibrary.occlusionOf).
+        var occ = ALand.runtime.ObjectLibrary.occlusionOf(cfg);
         var box = {
           x: inst.x, z: inst.z,
           y: (d && d.getHeightAt) ? d.getHeightAt(inst.x, inst.z) + (inst.yOffset || 0) : null,

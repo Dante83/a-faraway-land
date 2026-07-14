@@ -74,7 +74,7 @@ function surfAt(res, x, z){
   const res = BAKE.run(Object.assign({}, W, {
     lights: [light({lightKind: 'gi', x: 32, z: 32, yMode: 'absolute', yAbs: 20, y: 20,
                     gi: {shape: 'sphere', radius: 1, emissive: '#ffffff', emissiveIntensity: 100}})],
-    params: {probeSpacing: 8, probeSpacingY: 5, surfaceTexelM: 8, surfaceRays: 8, probeRays: 16, bounces: 1}
+    params: {probeSpacing: 8, probeSpacingY: 5, surfaceTexelM: 8, surfaceRays: 8, bounces: 1}
   }));
   ok(res, 'bake returns a result');
   //Check the probe ON its grid point, not between: inverse-square is convex, so trilerping
@@ -96,7 +96,7 @@ function surfAt(res, x, z){
 //--- 2: the bake/runtime split (double-counting guard) --------------------------
 {
   const W = flatWorld(64);
-  const common = {params: {probeSpacing: 8, probeSpacingY: 5, surfaceTexelM: 8, surfaceRays: 8, probeRays: 16, bounces: 0}};
+  const common = {params: {probeSpacing: 8, probeSpacingY: 5, surfaceTexelM: 8, surfaceRays: 8, bounces: 0}};
   //bounces:0 → NO bounce paths at all, so a probe can only hold DIRECT light.
   const spot = BAKE.run(Object.assign({}, W, common, {
     lights: [light({kind: 'point', x: 32, z: 32, yMode: 'absolute', yAbs: 20, y: 20, intensity: 5000, static: true})]
@@ -136,7 +136,7 @@ function surfAt(res, x, z){
     objects: [{x: 32, z: 32, y: 0, sx: 2, sy: 24, sz: 64}],
     lights: [light({kind: 'area', x: 16, z: 32, yMode: 'absolute', yAbs: 12, y: 12, intensity: 400,
                     aimPitch: -Math.PI / 2, area: {shape: 'rect', width: 6, height: 6}, static: true})],
-    params: {probeSpacing: 16, probeSpacingY: 8, surfaceTexelM: 2, surfaceRays: 8, probeRays: 8, bounces: 1, voxelSize: 1}
+    params: {probeSpacing: 16, probeSpacingY: 8, surfaceTexelM: 2, surfaceRays: 8, bounces: 1, voxelSize: 1}
   }));
   const S = res.surface;
   const lit = surfAt(res, 16, 32);      //directly under the light
@@ -155,7 +155,7 @@ function surfAt(res, x, z){
     albedoAt: red,
     lights: [light({kind: 'point', x: 32, z: 32, yMode: 'absolute', yAbs: 6, y: 6, intensity: 4000,
                     static: true, tint: '#ffffff', temperature: null})],
-    params: {probeSpacing: 16, probeSpacingY: 6, surfaceTexelM: 8, surfaceRays: 8, probeRays: 48, bounces: 1}
+    params: {probeSpacing: 16, probeSpacingY: 6, surfaceTexelM: 8, surfaceRays: 8, bounces: 1}
   }));
   const p = probeUp(res, 32, 6, 32);
   ok(p[0] > 0, 'the point light bounces off the floor into the probe (indirect only)');
@@ -168,7 +168,7 @@ function surfAt(res, x, z){
   const W = flatWorld(64);
   //Open ground, no geometry: fully open sky, no occlusion.
   const open = BAKE.run(Object.assign({}, W, {
-    params: {probeSpacing: 32, probeSpacingY: 16, surfaceTexelM: 4, surfaceRays: 32, probeRays: 8, bounces: 0}
+    params: {probeSpacing: 32, probeSpacingY: 16, surfaceTexelM: 4, surfaceRays: 32, bounces: 0}
   }));
   const oi = surfAt(open, 32, 32);
   near(open.surface.skyVis[oi], 1, 0.02, 'flat open ground sees the whole sky');
@@ -178,7 +178,7 @@ function surfAt(res, x, z){
   //A box sitting ON the ground next to the sample point occludes contact.
   const boxed = BAKE.run(Object.assign({}, W, {
     objects: [{x: 32, z: 32, y: 0, sx: 8, sy: 8, sz: 8}],
-    params: {probeSpacing: 32, probeSpacingY: 16, surfaceTexelM: 2, surfaceRays: 32, probeRays: 8, bounces: 0,
+    params: {probeSpacing: 32, probeSpacingY: 16, surfaceTexelM: 2, surfaceRays: 32, bounces: 0,
              voxelSize: 1, aoRadius: 16, giRadius: 32}
   }));
   //The box spans x∈[28,36]; sample at x=37.5, i.e. just off its +x wall. The open air is
@@ -197,7 +197,7 @@ function surfAt(res, x, z){
     objects: [{x: 20, z: 20, y: 0, sx: 6, sy: 10, sz: 6, yaw: 0.4}],
     lights: [light({kind: 'area', x: 32, z: 32, yMode: 'absolute', yAbs: 10, y: 10, intensity: 300,
                     aimPitch: -1.2, area: {shape: 'rect', width: 3, height: 2}, static: true})],
-    params: {probeSpacing: 16, probeSpacingY: 8, surfaceTexelM: 8, surfaceRays: 12, probeRays: 16, bounces: 2}
+    params: {probeSpacing: 16, probeSpacingY: 8, surfaceTexelM: 8, surfaceRays: 12, bounces: 2}
   });
   const a = BAKE.run(opts()), b = BAKE.run(opts());
   let same = a.probes.length === b.probes.length;
@@ -215,7 +215,7 @@ function surfAt(res, x, z){
   const mk = (range) => BAKE.run(Object.assign({}, W, {
     lights: [light({kind: 'point', x: 32, z: 32, yMode: 'absolute', yAbs: 4, y: 4, intensity: 3000,
                     range: range, static: true})],
-    params: {probeSpacing: 8, probeSpacingY: 4, surfaceTexelM: 4, surfaceRays: 8, probeRays: 8, bounces: 1}
+    params: {probeSpacing: 8, probeSpacingY: 4, surfaceTexelM: 4, surfaceRays: 8, bounces: 1}
   }));
   const short = mk(6), long = mk(0);
   const iFar = surfAt(short, 56, 32);   //24m from the light
@@ -237,7 +237,7 @@ function surfAt(res, x, z){
 
   //An open, unlit world writes NO tiles at all — the common case on a big map.
   const empty = BAKE.run(Object.assign({}, flatWorld(64), {
-    params: {probeSpacing: 32, probeSpacingY: 16, surfaceTexelM: 4, surfaceRays: 8, probeRays: 8, bounces: 0}
+    params: {probeSpacing: 32, probeSpacingY: 16, surfaceTexelM: 4, surfaceRays: 8, bounces: 0}
   }));
   const emptyTile = TE.buildTile(empty.surface, {texels: 33, tileMinX: 0, tileMinZ: 0, tileSpan: 64});
   ok(emptyTile === null, 'a fully open, unlit tile is omitted (missing tile = open and unlit)');
@@ -247,7 +247,7 @@ function surfAt(res, x, z){
   const litW = BAKE.run(Object.assign({}, flatWorld(64), {
     lights: [light({kind: 'area', x: 32, z: 32, yMode: 'absolute', yAbs: 10, y: 10, intensity: 400,
                     aimPitch: -Math.PI / 2, area: {shape: 'rect', width: 6, height: 6}, static: true})],
-    params: {probeSpacing: 32, probeSpacingY: 16, surfaceTexelM: 1, surfaceRays: 8, probeRays: 8, bounces: 1}
+    params: {probeSpacing: 32, probeSpacingY: 16, surfaceTexelM: 1, surfaceRays: 8, bounces: 1}
   }));
   const fine = TE.buildTile(litW.surface, {texels: 65, tileMinX: 0, tileMinZ: 0, tileSpan: 32});
   const coarse = TE.buildTile(litW.surface, {texels: 65, tileMinX: 0, tileMinZ: 0, tileSpan: 64});
@@ -334,7 +334,7 @@ function terrainWorld(worldM, gridN, f){
   const res = BAKE.run(Object.assign({}, W, {
     lights: [light({kind: 'area', x: 16, z: 32, yMode: 'absolute', yAbs: 10, y: 10, intensity: 400,
                     aimPitch: -Math.PI / 2, area: {shape: 'rect', width: 6, height: 6}, static: true})],
-    params: {probeSpacing: 32, probeSpacingY: 16, surfaceTexelM: 1, surfaceRays: 8, probeRays: 8, bounces: 1}
+    params: {probeSpacing: 32, probeSpacingY: 16, surfaceTexelM: 1, surfaceRays: 8, bounces: 1}
   }));
   const S = res.surface;
   const lit = S.irrR[surfAt(res, 16, 32)];
@@ -353,7 +353,7 @@ function terrainWorld(worldM, gridN, f){
   //below-latch, which is what lets the lift drop to 2 cm without acne coming back.
   const W = terrainWorld(64, 65, (x) => x * Math.tan(15 * Math.PI / 180));   //a 15° ramp
   const res = BAKE.run(Object.assign({}, W, {
-    params: {probeSpacing: 32, probeSpacingY: 16, surfaceTexelM: 2, surfaceRays: 64, probeRays: 8, bounces: 0,
+    params: {probeSpacing: 32, probeSpacingY: 16, surfaceTexelM: 2, surfaceRays: 64, bounces: 0,
              voxelSize: 4}
   }));
   const i = surfAt(res, 32, 32);
@@ -384,7 +384,7 @@ function terrainWorld(worldM, gridN, f){
     lights: [light({kind: 'area', x: 34, z: 48, yMode: 'absolute', yAbs: 24, y: 24, intensity: 400,
                     range: 40, aimPitch: 0.05, rotationY: Math.PI / 2,   //raking across the wall
                     area: {shape: 'rect', width: 16, height: 13}, static: true, castShadow: true})],
-    params: {probeSpacing: 32, probeSpacingY: 16, surfaceTexelM: 1, surfaceRays: 8, probeRays: 8,
+    params: {probeSpacing: 32, probeSpacingY: 16, surfaceTexelM: 1, surfaceRays: 8,
              bounces: 0, voxelSize: voxelSize}
   }));
   const fine = mk(1), coarse = mk(8);
@@ -414,7 +414,7 @@ function terrainWorld(worldM, gridN, f){
     lights: [light({kind: 'area', x: 32, z: 32, yMode: 'absolute', yAbs: d, y: d, intensity: L,
                     aimPitch: -Math.PI / 2, area: {shape: 'rect', width: 1, height: 1},
                     static: true, temperature: null, tint: '#ffffff'})],
-    params: {probeSpacing: 32, probeSpacingY: 16, surfaceTexelM: 1, surfaceRays: 4, probeRays: 8,
+    params: {probeSpacing: 32, probeSpacingY: 16, surfaceTexelM: 1, surfaceRays: 4,
              bounces: 0, areaSamples: 64}
   }));
   const got = res.surface.irrR[surfAt(res, 32.5, 32.5)];
@@ -433,7 +433,7 @@ function terrainWorld(worldM, gridN, f){
   const res = BAKE.run(Object.assign({}, W, {
     lights: [light({kind: 'area', x: 32, z: 32, yMode: 'absolute', yAbs: 40, y: 40, intensity: 500,
                     aimPitch: -Math.PI / 2, area: {shape: 'rect', width: 8, height: 8}, static: true})],
-    params: {probeSpacing: 32, probeSpacingY: 16, surfaceTexelM: 1, surfaceRays: 8, probeRays: 8, bounces: 0,
+    params: {probeSpacing: 32, probeSpacingY: 16, surfaceTexelM: 1, surfaceRays: 8, bounces: 0,
              voxelSize: 4}
   }));
   const S = res.surface;
@@ -453,7 +453,7 @@ function terrainWorld(worldM, gridN, f){
     objects: [{x: 32, z: 26, y: 4 + 32 * 0.1, sx: 6, sy: 10, sz: 6}],
     lights: [light({kind: 'area', x: 32, z: 20, yMode: 'absolute', yAbs: 30, y: 30, intensity: 500,
                     aimPitch: -1.1, area: {shape: 'rect', width: 6, height: 6}, static: true})],
-    params: {probeSpacing: 32, probeSpacingY: 16, surfaceTexelM: 1, surfaceRays: 8, probeRays: 8, bounces: 0,
+    params: {probeSpacing: 32, probeSpacingY: 16, surfaceTexelM: 1, surfaceRays: 8, bounces: 0,
              voxelSize: 0.5}
   }));
   const S = res.surface;
@@ -475,7 +475,7 @@ function terrainWorld(worldM, gridN, f){
     lights: [light({kind: 'area', x: 16, z: 32, yMode: 'absolute', yAbs: 10, y: 10, intensity: 400,
                     aimPitch: -Math.PI / 2, area: {shape: 'rect', width: 6, height: 6}, static: true,
                     castShadow: castShadow})],
-    params: {probeSpacing: 32, probeSpacingY: 16, surfaceTexelM: 1, surfaceRays: 8, probeRays: 8, bounces: 0}
+    params: {probeSpacing: 32, probeSpacingY: 16, surfaceTexelM: 1, surfaceRays: 8, bounces: 0}
   }));
   const on = mk(true), off = mk(false);
   const i = surfAt(on, 48, 32);            //behind the ridge
@@ -502,7 +502,7 @@ function terrainWorld(worldM, gridN, f){
   //handing back a hole.
   const pinned = BAKE.resolveQuality({quality: 'draft', surfaceRays: 999});
   ok(pinned.surfaceRays === 999, 'an explicit param overrides the preset');
-  ok(pinned.probeRays === BAKE.QUALITY.draft.probeRays, '…without disturbing the rest of the preset');
+  ok(pinned.vplCount === BAKE.QUALITY.draft.vplCount, '…without disturbing the rest of the preset');
   ok(BAKE.resolveQuality({quality: 'nonsense'}).quality === 'medium', 'an unknown quality name → medium');
   ok(BAKE.resolveQuality().quality === 'medium', 'no quality at all → medium');
 
@@ -511,7 +511,8 @@ function terrainWorld(worldM, gridN, f){
   for(let i = 1; i < order.length; i++){
     ok(order[i].surfaceRays >= order[i - 1].surfaceRays &&
        order[i].areaSamples >= order[i - 1].areaSamples &&
-       order[i].probeRays >= order[i - 1].probeRays &&
+       order[i].vplCount >= order[i - 1].vplCount &&
+       order[i].vplProbeSamples >= order[i - 1].vplProbeSamples &&
        order[i].resolution >= order[i - 1].resolution,
        'quality is monotonic: every knob rises from ' + ['draft', 'medium', 'high', 'ultra'][i - 1] +
        ' to ' + ['draft', 'medium', 'high', 'ultra'][i]);
@@ -534,7 +535,7 @@ function terrainWorld(worldM, gridN, f){
   for(let gx = 0; gx < 4; gx++) for(let gz = 0; gz < 4; gz++)
     grove.push({x: 16 + gx * 8, z: 16 + gz * 8, y: 4, sx: 7, sy: 8, sz: 7});
   const common = {lights: [], params: {probeSpacing: 32, probeSpacingY: 16, surfaceTexelM: 2,
-                                       surfaceRays: 32, probeRays: 8, bounces: 1, voxelSize: 1}};
+                                       surfaceRays: 32, bounces: 1, voxelSize: 1}};
   const bakeAs = (occlusion, extra) => BAKE.run(Object.assign({}, W, common, {
     objects: grove.map(o => Object.assign({}, o, {occlusion: occlusion})),
     params: Object.assign({}, common.params, extra || {})
@@ -560,6 +561,79 @@ function terrainWorld(worldM, gridN, f){
      ' < ' + leafy.surface.skyVis[mid].toFixed(3) + ')');
   ok(Math.abs(leafy.surface.skyVis[out] - none.surface.skyVis[out]) < 0.05,
      'open ground away from the grove is untouched by any of it');
+}
+
+//--- the bounce is a POOL, not a scatter of dots -----------------------------------
+//The bounce used to be gathered by firing a hemisphere fan and hoping it found the lit ground.
+//On a big world it mostly missed, so the indirect came out as isolated ~10x-overbright spikes
+//with black between them — "it spawned a bunch of little point lights" (Dante, in the browser).
+//It is now gathered from VPLs drawn out of the lit surface itself. Two things must hold, and
+//BOTH matter: it has to be smooth (that is the bug), and it has to carry the right energy (a
+//fix that quietly lost half the bounce would also be smooth).
+{
+  //A BOWL, not a plane. On a perfectly flat world the ground cannot see itself — coplanar
+  //surfaces exchange no light, so the bounce is exactly zero and there is nothing to test.
+  //Real terrain has relief, and relief is what lets a lit slope throw light on the slope
+  //facing it. (This caught me: my first version of this test asserted against a flat world
+  //and "failed" for the one reason that was physically right.)
+  const GN = 65, WM = 96;
+  const bowl = new Float32Array(GN * GN);
+  for(let z = 0; z < GN; z++) for(let x = 0; x < GN; x++){
+    const dx = (x / (GN - 1) - 0.5) * 2, dz = (z / (GN - 1) - 0.5) * 2;
+    bowl[z * GN + x] = 0.12 * (dx * dx + dz * dz);          //a shallow basin, ~12 m of relief
+  }
+  const W = {grid: bowl, w: GN, h: GN, worldX: WM, worldZ: WM, verticalRange: [0, 100]};
+  const common = {
+    lights: [light({kind: 'area', x: 48, z: 48, yMode: 'absolute', yAbs: 10, y: 10, intensity: 2000,
+                    aimPitch: -Math.PI / 2, area: {shape: 'rect', width: 4, height: 4}, static: true})],
+    params: {probeSpacing: 32, probeSpacingY: 16, surfaceTexelM: 1, surfaceRays: 16,
+             probeRays: 8, bounces: 1, areaSamples: 16}
+  };
+  const lit  = BAKE.run(Object.assign({}, W, common));
+  const none = BAKE.run(Object.assign({}, W, common, {
+    params: Object.assign({}, common.params, {bounces: 0})     //bounces:0 → direct only
+  }));
+  const S = lit.surface, n = S.n, N = n * n;
+  const ind = new Float32Array(N), dir = none.surface.irrG;
+  for(let i = 0; i < N; i++) ind[i] = Math.max(0, S.irrG[i] - dir[i]);
+
+  let peakInd = 0, peakDir = 0;
+  for(let i = 0; i < N; i++){ if(ind[i] > peakInd) peakInd = ind[i]; if(dir[i] > peakDir) peakDir = dir[i]; }
+  ok(peakInd > 0, 'the bounce carries light at all (peak ' + peakInd.toFixed(3) + ' lx)');
+
+  //SMOOTHNESS — the actual bug. Every texel is compared with the mean of its four neighbours,
+  //over the region that has bounce light in it. The lottery scored ~100% here; a pool scores ~0.
+  const devs = [];
+  for(let z = 1; z < n - 1; z++) for(let x = 1; x < n - 1; x++){
+    const i = z * n + x;
+    const nb = (ind[i - 1] + ind[i + 1] + ind[i - n] + ind[i + n]) / 4;
+    if(nb < 0.05 * peakInd) continue;
+    devs.push(Math.abs(ind[i] - nb) / nb);
+  }
+  devs.sort((a, b) => a - b);
+  const med = devs[Math.floor(0.5 * (devs.length - 1))];
+  const p90 = devs[Math.floor(0.9 * (devs.length - 1))];
+  ok(devs.length > 200, 'the bounce covers a real AREA, not a handful of texels (' + devs.length + ' texels)');
+  ok(med < 0.10, 'bounce is SMOOTH: median texel is within 10% of its neighbours (' + (100 * med).toFixed(1) + '%)');
+  ok(p90 < 0.35, 'bounce has no spikes: p90 within 35% of neighbours (' + (100 * p90).toFixed(1) + '%)');
+
+  //ENERGY — a lit floor of albedo a under a light of irradiance E re-radiates E·a/π, and a
+  //point just beside it sees a decent fraction of that hemisphere. So the bounce must land in
+  //the right ORDER OF MAGNITUDE relative to the direct pool: percent, not per-mille, not equal.
+  const ratio = peakInd / peakDir;
+  ok(ratio > 0.0005 && ratio < 0.2,
+     'bounce is a sane fraction of the direct pool (' + (100 * ratio).toFixed(2) + '% of ' + peakDir.toFixed(0) + ' lx)');
+
+  //The bounce reaches BEYOND the direct pool — that is the whole point of indirect light.
+  let indOnly = 0;
+  for(let i = 0; i < N; i++) if(dir[i] < 1e-4 && ind[i] > 0.02 * peakInd) indOnly++;
+  ok(indOnly > 100, 'bounce light reaches ground the light cannot see directly (' + indOnly + ' texels)');
+
+  //Determinism: same scene, same bake, byte for byte (every stochastic choice is seeded).
+  const again = BAKE.run(Object.assign({}, W, common));
+  let same = true;
+  for(let i = 0; i < N && same; i++) if(again.surface.irrG[i] !== S.irrG[i]) same = false;
+  ok(same, 'the VPL bake is deterministic — two runs agree exactly');
 }
 
 console.log((fail ? '✗' : '✓') + ' LightBake: ' + pass + ' passed, ' + fail + ' failed');

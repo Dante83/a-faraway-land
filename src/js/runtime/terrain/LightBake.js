@@ -82,8 +82,6 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     maxProbesPerAxis: 96,     //hard cap on nx/nz
     maxProbeLayers:   10,     //hard cap on ny
     headroom:         24,     //m of probed air above the highest solid
-    probeRays:        48,     //Fibonacci-sphere directions per probe
-    probeRayDist:     128,    //m — beyond this a probe ray has left the scene
     //--- surface field (terrain) ---
     surfaceTexelM:    2,      //m per surface texel (the lightmap's real resolution)
     maxSurfaceN:      1024,   //hard cap per axis (1024² = 1M texels)
@@ -98,6 +96,15 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     aoRadius:         16,     //m — hits farther than this darken skyVis but not AO (contact, not global gloom)
     //--- shared ---
     bounces:          2,      //light bounces along a probe ray (surface texels always take 1)
+    //--- the bounce, as VPLs (see _buildVPLs) ---
+    vplCount:         384,    //virtual point lights drawn from the lit surface. The terrain's
+                              //indirect walks ALL of them (deterministic — no sampling noise).
+    vplProbeSamples:  64,     //…but a probe grid is 200k+ points, so probes walk a stratified
+                              //subset this size. Still aimed at the light, so still quiet.
+    giGridDiv:        4,      //indirect is computed at 1/N of the lightmap resolution and
+                              //upsampled. Indirect light is LOW FREQUENCY — that is the whole
+                              //premise of irradiance caching — while the direct term stays
+                              //full-res and sharp. Cuts the indirect cost by N².
     //Shadow samples per panel/sphere emitter, split by what the eye actually reads.
     //The DIRECT term is a shadow EDGE: 8 samples quantise a penumbra into 8 visible steps,
     //so it gets 32. An INDIRECT gather is already an average over `surfaceRays` (24) cosine
@@ -106,7 +113,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //not a compromise, it is a strict win: the bounce gather was 85% of the whole surface
     //pass (24 rays × 8 samples), so this both sharpens the shadows AND halves the rays.
     areaSamples:      32,     //…for the primary direct term
-    bounceAreaSamples: 2,     //…for an indirect gather (see above)
+    bounceAreaSamples: 8,     //…for the exitance field the VPLs are drawn from (see above)
     //Objects only — the terrain is a heightfield now (see the header). The budget buys
     //sub-metre voxels for a handful of buildings instead of 4 m across an empty world.
     voxelSize:        1,      //m — solid/air resolution inside the objects' bounding box
@@ -142,20 +149,20 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //budget where it actually buys quality: rays, samples, and the terrain the rays hit.
   var QUALITY = {
     draft: {
-      resolution: 512,  maxSurfaceN: 512,  surfaceRays: 12, areaSamples: 12, bounceAreaSamples: 1,
-      probeRays: 24,  bounces: 1, giRadius: 96,  maxProbesPerAxis: 64,  maxProbeLayers: 8
+      resolution: 512,  maxSurfaceN: 512,  surfaceRays: 12, areaSamples: 12, bounceAreaSamples: 4,
+      vplCount: 128,  vplProbeSamples: 32,  giGridDiv: 6
     },
     medium: {
-      resolution: 1024, maxSurfaceN: 1024, surfaceRays: 24, areaSamples: 32, bounceAreaSamples: 2,
-      probeRays: 48,  bounces: 2, giRadius: 128, maxProbesPerAxis: 96,  maxProbeLayers: 10
+      resolution: 1024, maxSurfaceN: 1024, surfaceRays: 24, areaSamples: 32, bounceAreaSamples: 8,
+      vplCount: 384,  vplProbeSamples: 64,  giGridDiv: 4
     },
     high: {
-      resolution: 2048, maxSurfaceN: 1024, surfaceRays: 48, areaSamples: 64, bounceAreaSamples: 3,
-      probeRays: 96,  bounces: 2, giRadius: 192, maxProbesPerAxis: 128, maxProbeLayers: 14
+      resolution: 2048, maxSurfaceN: 1024, surfaceRays: 48, areaSamples: 64, bounceAreaSamples: 16,
+      vplCount: 640,  vplProbeSamples: 96,  giGridDiv: 4
     },
     ultra: {
-      resolution: 2048, maxSurfaceN: 1024, surfaceRays: 96, areaSamples: 128, bounceAreaSamples: 3,
-      probeRays: 128, bounces: 3, giRadius: 256, maxProbesPerAxis: 128, maxProbeLayers: 14
+      resolution: 2048, maxSurfaceN: 1024, surfaceRays: 96, areaSamples: 128, bounceAreaSamples: 24,
+      vplCount: 1024, vplProbeSamples: 128, giGridDiv: 3
     }
   };
   //And note where ultra does NOT spend either: the PROBE GRID stays at high's 128×128×14.
@@ -169,15 +176,6 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
 
   function _clamp(v, lo, hi){ return v < lo ? lo : (v > hi ? hi : v); }
 
-  function _fibonacciSphere(n){
-    var dirs = new Float32Array(n * 3), golden = Math.PI * (3 - Math.sqrt(5));
-    for(var i = 0; i < n; i++){
-      var y = 1 - (i + 0.5) * 2 / n;
-      var r = Math.sqrt(1 - y * y), th = golden * i;
-      dirs[i * 3] = Math.cos(th) * r; dirs[i * 3 + 1] = y; dirs[i * 3 + 2] = Math.sin(th) * r;
-    }
-    return dirs;
-  }
 
   function _mulberry32(seed){
     var a = (seed >>> 0) || 1;
@@ -207,6 +205,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //out from under its own contact shadows. The surface we trace is now the surface we
   //shade, so this only has to clear float noise on a bilinear read.
   var EPS_T = 0.02;
+  //A VPL stands for a PATCH of ground, so its 1/d² must not run away at close range. 4 m² is
+  //about a surface texel: closer than that, the patch model has nothing left to say anyway.
+  var VPL_MIN_D2 = 4.0;
 
   function _heightField(grid, w, h, worldX, worldZ, yLo, yScale){
     var lo = Infinity, hi = -Infinity, i;
@@ -744,8 +745,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //"soft cheap pool, no shadow" escape hatch (see normalizeLight.castShadow), and it also
     //skips the single most expensive thing in the bake.
     var shadow = e.shadow !== false;
-    //A shadow EDGE is read by the eye; a bounce gather is already averaged over 24 hemisphere
-    //directions and is not. So they sample the panel at very different rates — see DEFAULTS.
+    //A shadow EDGE is read by the eye, so the primary term samples the panel hard. The other
+    //call is the EXITANCE field (what a texel re-radiates), which feeds the VPL draw — once per
+    //texel, not once per gather ray, so it is cheap enough to sample properly now. See DEFAULTS.
     var nSamp = scaleBounce ? (P.bounceAreaSamples | 0) : (P.areaSamples | 0);
     if(nSamp < 1) nSamp = 1;
     var dx, dy, dz, d2, d, ndl, atten, i, samples, contrib, vis;
@@ -841,6 +843,110 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       if(wantFullOnly && e.mode !== 'full') continue;
       _directFrom(V, e, px, py, pz, nx, ny, nz, rng, P, acc, scaleBounce, eps);
     }
+  }
+
+  //Painted albedo at a world column (no ray involved) — the surface pass's own lookup.
+  function _albedoAtXZ(A, worldX, worldZ, wx, wz, out){
+    var gx = _clamp((wx / worldX * A.n) | 0, 0, A.n - 1);
+    var gz = _clamp((wz / worldZ * A.n) | 0, 0, A.n - 1);
+    var gi = gz * A.n + gx;
+    out[0] = A.r[gi]; out[1] = A.g[gi]; out[2] = A.b[gi];
+    return out;
+  }
+
+  //--- VIRTUAL POINT LIGHTS (the bounce, done by aiming instead of hoping) ---------------
+  //
+  //The bounce USED to be gathered: every shading point fired a cosine-hemisphere fan and
+  //hoped a ray would land somewhere lit. On a 4 km world a lamp's lit pool covers a fraction
+  //of a percent of the ground, so mostly every ray missed (black) and occasionally one hit
+  //(a spike ~10x the true value). That is a lottery, and it renders as a scatter of little
+  //point lights with nothing in between — which is exactly what it looked like. Throwing rays
+  //at it barely helps: 24 -> 1536 rays only took the speckle from 100% to 6%.
+  //
+  //So: stop hunting. After the surface DIRECT pass we know precisely which texels are bright,
+  //and those lit texels ARE the secondary light sources. Draw a few hundred VPLs from them,
+  //importance-sampled by the light they actually re-radiate, and gather from THOSE — one
+  //shadow ray each, aimed at a known source. The variance collapses because the estimator
+  //points at the light instead of playing roulette.
+  //
+  //The estimator. A texel re-radiates L_i (its exitance) over its area dA. The irradiance it
+  //throws at a receiver is L_i·dA·cosθs·cosθr/d². Sampling texel i with probability
+  //p_i = lum_i / Σlum makes the Monte-Carlo estimate
+  //      E = (1/V) Σ [L_i·dA·cosθs·cosθr/d²] / p_i
+  //        = (Σlum·dA / V) · Σ [chroma_i · cosθs·cosθr/d²]        where chroma_i = L_i/lum_i
+  //so the whole scene's bounce energy collapses into ONE constant K, and each VPL carries only
+  //its hue. That is the trick that makes this cheap.
+  function _buildVPLs(exR, exG, exB, sw, shN, worldX, worldZ, H, count, rng){
+    var N = sw * shN, i;
+    var lum = new Float64Array(N), total = 0;
+    for(i = 0; i < N; i++){
+      var l = 0.2126 * exR[i] + 0.7152 * exG[i] + 0.0722 * exB[i];
+      if(!(l > 0)) l = 0;
+      lum[i] = l; total += l;
+    }
+    if(!(total > 0) || count < 1) return null;
+
+    //Stratified inverse-CDF sampling: one draw per stratum, so the VPLs spread across the lit
+    //area instead of clumping in the hottest texel (which is what plain rejection would do).
+    var cdf = new Float64Array(N);
+    var run = 0;
+    for(i = 0; i < N; i++){ run += lum[i]; cdf[i] = run; }
+    var dA = (worldX / sw) * (worldZ / shN);
+    var V = {n: 0, x: new Float64Array(count), y: new Float64Array(count), z: new Float64Array(count),
+             nx: new Float64Array(count), ny: new Float64Array(count), nz: new Float64Array(count),
+             r: new Float64Array(count), g: new Float64Array(count), b: new Float64Array(count),
+             K: (total * dA) / count};
+    var sn = [0, 0, 0];
+    for(var s = 0; s < count; s++){
+      var u = ((s + rng()) / count) * total;
+      //binary search the CDF
+      var lo = 0, hi = N - 1;
+      while(lo < hi){ var mid = (lo + hi) >> 1; if(cdf[mid] < u) lo = mid + 1; else hi = mid; }
+      var si = lo;
+      if(!(lum[si] > 0)) continue;
+      var ix = si % sw, iz = (si / sw) | 0;
+      var wx = (ix + 0.5) / sw * worldX, wz = (iz + 0.5) / shN * worldZ;
+      var n = _normalInto(H, wx, wz, sn);
+      var k = V.n++;
+      V.x[k] = wx; V.y[k] = _terrainY(H, wx, wz); V.z[k] = wz;
+      V.nx[k] = n[0]; V.ny[k] = n[1]; V.nz[k] = n[2];
+      var inv = 1 / lum[si];                       //chroma: colour at unit luminance
+      V.r[k] = exR[si] * inv; V.g[k] = exG[si] * inv; V.b[k] = exB[si] * inv;
+    }
+    return V.n ? V : null;
+  }
+
+  //Irradiance from the VPL set at (p, n). `stride`/`offset` walk a stratified SUBSET (probes
+  //cannot afford all of them); pass stride 1 for the whole set, which is DETERMINISTIC — no
+  //sampling noise at all, only the VPL placement itself.
+  function _vplIrradiance(Vw, VP, px, py, pz, nx, ny, nz, stride, offset, eps, acc){
+    acc[0] = 0; acc[1] = 0; acc[2] = 0;
+    if(!VP) return;
+    var used = 0;
+    for(var i = offset; i < VP.n; i += stride){
+      var dx = VP.x[i] - px, dy = VP.y[i] - py, dz = VP.z[i] - pz;
+      var d2 = dx * dx + dy * dy + dz * dz;
+      if(d2 < 1e-6) continue;
+      var d = Math.sqrt(d2);
+      dx /= d; dy /= d; dz /= d;
+      var cosR = nx * dx + ny * dy + nz * dz;                //receiver faces the VPL?
+      if(cosR <= 0){ used++; continue; }
+      var cosS = -(VP.nx[i] * dx + VP.ny[i] * dy + VP.nz[i] * dz);   //VPL faces the receiver?
+      if(cosS <= 0){ used++; continue; }
+      used++;
+      //Clamp the 1/d² singularity: a VPL is a PATCH, not a point, and a receiver a hair away
+      //from one would otherwise take an unbounded spike — the classic VPL artifact.
+      var g = (cosR * cosS) / Math.max(d2, VPL_MIN_D2);
+      var vis = _transmit(Vw, px + nx * eps, py + ny * eps, pz + nz * eps, dx, dy, dz, d - eps * 2);
+      if(vis <= 0) continue;
+      var c = g * vis;
+      acc[0] += VP.r[i] * c; acc[1] += VP.g[i] * c; acc[2] += VP.b[i] * c;
+    }
+    if(!used) return;
+    //K is defined over the WHOLE set, so a subset must be scaled back up by how much of it
+    //we actually walked.
+    var k = VP.K * (VP.n / used);
+    acc[0] *= k; acc[1] *= k; acc[2] *= k;
   }
 
   //Albedo of whatever a ray just hit: an object carries its own, terrain reads the painted
@@ -981,12 +1087,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         obj: _buildObjectVoxels(objects, P, progress),
         hitN: [0, 0, 0]
       };
-      //Bias off the surface a shadow ray leaves: centimetres on the smooth heightfield, half a
-      //voxel on an object (whose faces really are a staircase, and must not self-hit).
-      var epsO = V.obj ? V.obj.vs * 0.5 + 1e-3 : EPS_T;
 
-      var objAlbedo = [DEFAULT_ALBEDO, DEFAULT_ALBEDO];
-      for(i = 0; i < objects.length; i++) objAlbedo.push(objects[i].albedo || DEFAULT_ALBEDO);
 
       //--- painted albedo -------------------------------------------------------------
       var A = opts.albedoGrid && opts.albedoGrid.n >= 2 ? opts.albedoGrid
@@ -997,9 +1098,146 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var emitters = _buildEmitters(lights, function(L){ return CL.resolveColor(L); }, opts.meshInstances, P);
       progress(0.14, 'emitters');
 
-      var acc = [0, 0, 0], acc2 = [0, 0, 0], alb = [0, 0, 0], hitN = [0, 0, 0], dir = [0, 0, 0], sn = [0, 0, 0], sh = new Float32Array(SH_COEFFS);
+      var acc = [0, 0, 0], acc2 = [0, 0, 0], alb = [0, 0, 0], dir = [0, 0, 0], sn = [0, 0, 0], sh = new Float32Array(SH_COEFFS);
       //Bias for a point sitting in open air (a probe): it is on no surface at all.
       var eps = EPS_T;
+      var maxBounce = Math.max(0, P.bounces | 0);
+
+      //--- SURFACE PASS 1: DIRECT + VISIBILITY -----------------------------------------
+      //The sharp half of the lightmap: the shadow an area light throws, and the hemisphere
+      //fan that answers AO / sky visibility / bent normal (one set of rays, three answers —
+      //they are the same integral). The BOUNCE is not here: it comes from the VPLs below,
+      //which cannot be built until we know which texels this pass lit.
+      var sN = _clamp(Math.round(Math.max(worldX, worldZ) / P.surfaceTexelM), 16, P.maxSurfaceN) | 0;
+      var sw = sN, shN = sN;
+      var irrR = new Float32Array(sw * shN), irrG = new Float32Array(sw * shN), irrB = new Float32Array(sw * shN);
+      var aoF = new Float32Array(sw * shN), bentX = new Float32Array(sw * shN), bentZ = new Float32Array(sw * shN);
+      var skyV = new Float32Array(sw * shN);
+      //Exitance: what each texel RE-RADIATES (Lambert: E·albedo/π), from EVERY emitter with
+      //its bounce knob applied — point and spot included, because their direct is live but
+      //their bounce is ours. This field is the light source for the whole indirect pass.
+      var exR = new Float32Array(sw * shN), exG = new Float32Array(sw * shN), exB = new Float32Array(sw * shN);
+      var M = P.surfaceRays | 0;
+      var giR = P.giRadius, aoR = P.aoRadius;
+
+      for(iz = 0; iz < shN; iz++){
+        for(ix = 0; ix < sw; ix++){
+          var si = iz * sw + ix;
+          var wx = (ix + 0.5) / sw * worldX, wz = (iz + 0.5) / shN * worldZ;
+          var n = _normalInto(V.H, wx, wz, sn);
+          var wy = _terrainY(V.H, wx, wz);
+          var sRng = _mulberry32((si * 2246822519) ^ 0x85ebca6b);
+          //Lift 2 cm off the surface. Stepping along the normal moves us in XZ too, and on a
+          //CONCAVE slope that lands the origin inside the hill — so re-clamp against the
+          //surface we actually arrived over.
+          var ppx = wx + n[0] * EPS_T, ppz = wz + n[2] * EPS_T;
+          var ppy = Math.max(wy + n[1] * EPS_T, _terrainY(V.H, ppx, ppz) + EPS_T);
+
+          //(a) DIRECT — bake-only emitters (area + GI). Real shadow rays, real penumbrae.
+          _direct(V, emitters, ppx, ppy, ppz, n[0], n[1], n[2], sRng, P, acc, true, false, EPS_T);
+          irrR[si] = acc[0]; irrG[si] = acc[1]; irrB[si] = acc[2];
+
+          //(b) EXITANCE — every emitter, bounce-scaled, times this texel's albedo.
+          _direct(V, emitters, ppx, ppy, ppz, n[0], n[1], n[2], sRng, P, acc2, false, true, EPS_T);
+          _albedoAtXZ(A, worldX, worldZ, wx, wz, alb);
+          exR[si] = acc2[0] * alb[0] / Math.PI;
+          exG[si] = acc2[1] * alb[1] / Math.PI;
+          exB[si] = acc2[2] * alb[2] / Math.PI;
+
+          //(c) the hemisphere fan: AO, sky visibility, bent normal.
+          var open = 0, aoOpen = 0, bx = 0, by = 0, bz = 0;
+          var hjx = sRng(), hjy = sRng(), huv = _uvScratch;
+          for(var m = 0; m < M; m++){
+            _r2(m, hjx, hjy, huv);
+            _cosineHemi(n[0], n[1], n[2], huv[0], huv[1], dir);
+            var hd = _march(V, ppx, ppy, ppz, dir[0], dir[1], dir[2], giR);
+            var tr = V.trans;              //what survived the canopy (foliage is a medium)
+            if(hd < 0){
+              open += tr; aoOpen += tr;
+              bx += dir[0] * tr; by += dir[1] * tr; bz += dir[2] * tr;
+              continue;
+            }
+            //AO counts CONTACT occlusion only — a distant ridge should darken the sky term,
+            //not smear a dirt shadow across the whole valley.
+            if(hd > aoR) aoOpen += tr;
+          }
+          var invM = 1 / M;
+          skyV[si] = open * invM;
+          aoF[si]  = aoOpen * invM;
+          var bl = Math.sqrt(bx * bx + by * by + bz * bz);
+          if(bl > 1e-5){ bentX[si] = bx / bl; bentZ[si] = bz / bl; }
+          else { bentX[si] = n[0]; bentZ[si] = n[2]; }   //fully enclosed: the geometric normal
+        }
+        progress(0.14 + 0.26 * (iz + 1) / shN, 'surface');
+      }
+
+      //--- SURFACE PASS 2: INDIRECT, VIA VIRTUAL POINT LIGHTS ---------------------------
+      //Computed on a COARSE grid and bilinearly upsampled. Indirect light is low-frequency —
+      //that is the premise irradiance caching is built on — so evaluating it at 1/giGridDiv of
+      //the lightmap costs N² less and loses nothing the eye can find, while the DIRECT term
+      //above stays full-res and sharp. Every coarse point walks the WHOLE VPL set, which makes
+      //this estimator DETERMINISTIC: neighbouring points see the same lights and cannot
+      //disagree. That, not the ray count, is what kills the speckle.
+      //
+      //`bounces` is the bounce count, as it always was: each iteration folds the light we just
+      //computed back into the surface's exitance and re-draws VPLs from it, so bounce 2 is the
+      //light that already bounced once. bounces: 0 means no indirect at all.
+      var cDiv = Math.max(1, P.giGridDiv | 0);
+      var cw = Math.max(2, Math.ceil(sw / cDiv)), ch = Math.max(2, Math.ceil(shN / cDiv));
+      var giCR = new Float32Array(cw * ch), giCG = new Float32Array(cw * ch), giCB = new Float32Array(cw * ch);
+      var vplRng = _mulberry32(0x5bd1e995);
+      var VPLS = [];                      //one set per bounce; the probes walk all of them
+      var giFine = new Float32Array(3);   //scratch for the upsample
+      for(var bnc = 0; bnc < maxBounce; bnc++){
+        var VPL = _buildVPLs(exR, exG, exB, sw, shN, worldX, worldZ, V.H, P.vplCount | 0, vplRng);
+        if(!VPL) break;                   //nothing is lit: there is nothing to bounce
+        VPLS.push(VPL);
+        for(iz = 0; iz < ch; iz++){
+          for(ix = 0; ix < cw; ix++){
+            var cx = (ix + 0.5) / cw * worldX, cz = (iz + 0.5) / ch * worldZ;
+            var cn = _normalInto(V.H, cx, cz, sn);
+            var cy = _terrainY(V.H, cx, cz);
+            _vplIrradiance(V, VPL, cx + cn[0] * EPS_T, cy + cn[1] * EPS_T, cz + cn[2] * EPS_T,
+                           cn[0], cn[1], cn[2], 1, 0, EPS_T, acc);
+            var ci = iz * cw + ix;
+            giCR[ci] = acc[0]; giCG[ci] = acc[1]; giCB[ci] = acc[2];
+          }
+          progress(0.42 + 0.18 * ((bnc + (iz + 1) / ch) / maxBounce), 'gi');
+        }
+        //Upsample into the lightmap (bilinear — the same filter the GPU would apply, done once
+        //here). If another bounce follows, the light that just landed becomes light this
+        //surface RE-radiates, so fold it into the exitance the next VPL draw samples.
+        var more = (bnc + 1) < maxBounce;
+        for(iz = 0; iz < shN; iz++){
+          for(ix = 0; ix < sw; ix++){
+            var fu = ((ix + 0.5) / sw) * cw - 0.5, fv = ((iz + 0.5) / shN) * ch - 0.5;
+            var x0 = Math.floor(fu), y0 = Math.floor(fv);
+            var tx = fu - x0, ty = fv - y0;
+            var xa = _clamp(x0, 0, cw - 1), xb = _clamp(x0 + 1, 0, cw - 1);
+            var ya = _clamp(y0, 0, ch - 1), yb = _clamp(y0 + 1, 0, ch - 1);
+            var i00 = ya * cw + xa, i10 = ya * cw + xb, i01 = yb * cw + xa, i11 = yb * cw + xb;
+            giFine[0] = (giCR[i00] * (1 - tx) + giCR[i10] * tx) * (1 - ty) + (giCR[i01] * (1 - tx) + giCR[i11] * tx) * ty;
+            giFine[1] = (giCG[i00] * (1 - tx) + giCG[i10] * tx) * (1 - ty) + (giCG[i01] * (1 - tx) + giCG[i11] * tx) * ty;
+            giFine[2] = (giCB[i00] * (1 - tx) + giCB[i10] * tx) * (1 - ty) + (giCB[i01] * (1 - tx) + giCB[i11] * tx) * ty;
+            var si2 = iz * sw + ix;
+            irrR[si2] += giFine[0]; irrG[si2] += giFine[1]; irrB[si2] += giFine[2];
+            if(more){
+              _albedoAtXZ(A, worldX, worldZ, (ix + 0.5) / sw * worldX, (iz + 0.5) / shN * worldZ, alb);
+              exR[si2] = giFine[0] * alb[0] / Math.PI;
+              exG[si2] = giFine[1] * alb[1] / Math.PI;
+              exB[si2] = giFine[2] * alb[2] / Math.PI;
+            }
+          }
+        }
+      }
+      //Peak irradiance we actually saw — reported so the editor can auto-expose the encode
+      //range instead of the author guessing at it.
+      var peakIrr = 0;
+      for(i = 0; i < sw * shN; i++){
+        var pk = Math.max(irrR[i], Math.max(irrG[i], irrB[i]));
+        if(pk > peakIrr) peakIrr = pk;
+      }
+      progress(0.6, 'gi');
 
       //--- PROBE PASS ------------------------------------------------------------------
       var nx = _clamp(Math.round(worldX / P.probeSpacing) + 1, 2, P.maxProbesPerAxis) | 0;
@@ -1009,9 +1247,6 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var probes = new Float32Array(nx * ny * nz * PROBE_STRIDE);
       var solidProbe = new Uint8Array(nx * ny * nz);
       var psx = nx > 1 ? worldX / (nx - 1) : 0, psy = ny > 1 ? (maxY - minY) / (ny - 1) : 0, psz = nz > 1 ? worldZ / (nz - 1) : 0;
-      var dirs = _fibonacciSphere(P.probeRays | 0), N = P.probeRays | 0;
-      var wSH = 4 * Math.PI / N;                  //Monte-Carlo weight for a uniform sphere fan
-      var maxBounce = Math.max(0, P.bounces | 0);
 
       for(iz = 0; iz < nz; iz++){
         for(iy = 0; iy < ny; iy++){
@@ -1045,48 +1280,43 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
               }
             }
 
-            //(b) BOUNCE: fan the sphere, and every surface a ray lands on re-radiates what
-            //IT sees (from every emitter, point/spot included — that is the whole bounce).
-            for(var r = 0; r < N; r++){
-              var ox = px, oy = py, oz = pz;
-              var dx = dirs[r * 3], dy = dirs[r * 3 + 1], dz = dirs[r * 3 + 2];
-              var tr = 1, rr2, rg2, rb2;
-              var radR = 0, radG = 0, radB = 0;
-              for(var b = 0; b < maxBounce; b++){
-                var dist = _march(V, ox, oy, oz, dx, dy, dz, P.probeRayDist);
-                if(dist < 0) break;                        //escaped: the sky is the runtime's job
-                tr *= V.trans;                             //dimmed by whatever canopy it crossed
-                if(tr < 0.02) break;
-                _hitNormal(V, hitN);
-                _albedoAtHit(V, A, worldX, worldZ, objAlbedo, alb);
-                //The bias belongs to the surface we LANDED on, not the one we left.
-                var he = V.hitAxis < 0 ? EPS_T : epsO;
-                var hx = V.hitX + hitN[0] * he, hy = V.hitY + hitN[1] * he, hz = V.hitZ + hitN[2] * he;
-                //What this patch of ground is lit by (all emitters, GI-scaled) → what it
-                //re-radiates (Lambert: E·albedo/π).
-                _direct(V, emitters, hx, hy, hz, hitN[0], hitN[1], hitN[2], rng, P, acc2, false, true, he);
-                rr2 = acc2[0] * alb[0] / Math.PI;
-                rg2 = acc2[1] * alb[1] / Math.PI;
-                rb2 = acc2[2] * alb[2] / Math.PI;
-                radR += tr * rr2; radG += tr * rg2; radB += tr * rb2;
-                tr *= (alb[0] + alb[1] + alb[2]) / 3;
-                if(tr < 0.02) break;
-                //Relaunch, cosine-weighted about the face we hit.
-                _cosineHemi(hitN[0], hitN[1], hitN[2], rng(), rng(), dir);
-                ox = hx; oy = hy; oz = hz;
-                dx = dir[0]; dy = dir[1]; dz = dir[2];
-              }
-              if(radR + radG + radB <= 0) continue;
-              _shBasis(dirs[r * 3], dirs[r * 3 + 1], dirs[r * 3 + 2], sh);
-              for(var c2 = 0; c2 < SH_COEFFS; c2++){
-                probes[o + c2 * 3]     += radR * sh[c2] * wSH;
-                probes[o + c2 * 3 + 1] += radG * sh[c2] * wSH;
-                probes[o + c2 * 3 + 2] += radB * sh[c2] * wSH;
+            //(b) BOUNCE — the SAME VPLs the terrain's indirect uses, so a wall and the ground
+            //it stands on agree about where the bounce came from. Each VPL is deposited as a
+            //lobe along its own direction, which is what gives an object bounce light on the
+            //side that faces the lit ground (an ambient scalar cannot do that).
+            //
+            //A probe grid is 200k+ points, so probes walk a stratified SUBSET (vplProbeSamples)
+            //rather than the whole set. Offsetting the stride per probe decorrelates the
+            //subsets, and the estimator is aimed at real sources either way — this is a far
+            //quieter thing than the sphere fan it replaces, which had to FIND the lit ground.
+            for(var vs = 0; vs < VPLS.length; vs++){
+              var VP = VPLS[vs];
+              var vStride = Math.max(1, Math.ceil(VP.n / Math.max(1, P.vplProbeSamples | 0)));
+              var vOff = (pIdx * 7919 + vs) % vStride;
+              for(var vi = vOff; vi < VP.n; vi += vStride){
+                var vx = VP.x[vi] - px, vy = VP.y[vi] - py, vz = VP.z[vi] - pz;
+                var vd2 = vx * vx + vy * vy + vz * vz;
+                if(vd2 < 1e-6) continue;
+                var vd = Math.sqrt(vd2);
+                vx /= vd; vy /= vd; vz /= vd;
+                //Does the patch face this probe? (A probe has no normal of its own — the
+                //receiver cosine is 1, and the lobe direction carries the geometry instead.)
+                var vCosS = -(VP.nx[vi] * vx + VP.ny[vi] * vy + VP.nz[vi] * vz);
+                if(vCosS <= 0) continue;
+                var vVis = _transmit(V, px, py, pz, vx, vy, vz, vd - eps);
+                if(vVis <= 0) continue;
+                var vg = VP.K * vStride * vCosS * vVis / Math.max(vd2, VPL_MIN_D2);
+                _shBasis(vx, vy, vz, sh);
+                for(var c2 = 0; c2 < SH_COEFFS; c2++){
+                  probes[o + c2 * 3]     += VP.r[vi] * vg * sh[c2];
+                  probes[o + c2 * 3 + 1] += VP.g[vi] * vg * sh[c2];
+                  probes[o + c2 * 3 + 2] += VP.b[vi] * vg * sh[c2];
+                }
               }
             }
           }
         }
-        progress(0.15 + 0.45 * (iz + 1) / nz, 'probes');
+        progress(0.6 + 0.4 * (iz + 1) / nz, 'probes');
       }
 
       //Probes buried in solid copy the nearest air probe in their column (above, then
@@ -1104,89 +1334,6 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         }
       }
 
-      //--- SURFACE PASS ----------------------------------------------------------------
-      //The terrain's own lightmap. Direct here is the sharp shadow an area light throws;
-      //the hemisphere fan doubles as AO, bent normal, sky visibility AND the bounce gather
-      //(one set of rays, four answers — they are all the same integral).
-      var sN = _clamp(Math.round(Math.max(worldX, worldZ) / P.surfaceTexelM), 16, P.maxSurfaceN) | 0;
-      var sw = sN, shN = sN;
-      var irrR = new Float32Array(sw * shN), irrG = new Float32Array(sw * shN), irrB = new Float32Array(sw * shN);
-      var aoF = new Float32Array(sw * shN), bentX = new Float32Array(sw * shN), bentZ = new Float32Array(sw * shN);
-      var skyV = new Float32Array(sw * shN);
-      var M = P.surfaceRays | 0;
-      var giR = P.giRadius, aoR = P.aoRadius;
-      //Peak irradiance we actually saw — reported so the editor can suggest a sane
-      //irradianceRange instead of the author guessing at an exposure.
-      var peakIrr = 0;
-
-      for(iz = 0; iz < shN; iz++){
-        for(ix = 0; ix < sw; ix++){
-          var si = iz * sw + ix;
-          var wx = (ix + 0.5) / sw * worldX, wz = (iz + 0.5) / shN * worldZ;
-          var wy = yLo + _heightAt(grid, w, h, worldX, worldZ, wx, wz) * yScale;
-          var n = _normalInto(V.H, wx, wz, sn);
-          var sRng = _mulberry32((si * 2246822519) ^ 0x85ebca6b);
-          //Lift 2 cm off the surface — the whole lift, now that the ground we trace IS the
-          //ground we shade. It used to be a whole voxel (metres), which floated the terrain
-          //out from under its own contact shadows.
-          var ppx = wx + n[0] * EPS_T, ppz = wz + n[2] * EPS_T;
-          //Stepping along the normal moves us in XZ too, and on a CONCAVE slope that lands
-          //the origin inside the hill. Re-clamp against the surface we actually arrived over.
-          //(_marchHeight's below-latch is the belt to this brace: with both, self-shadow acne
-          //is structurally impossible rather than tuned away.)
-          var ppy = Math.max(wy + n[1] * EPS_T, _terrainY(V.H, ppx, ppz) + EPS_T);
-
-          //(a) direct — bake-only emitters (area + GI). Real shadow rays, real penumbrae.
-          _direct(V, emitters, ppx, ppy, ppz, n[0], n[1], n[2], sRng, P, acc, true, false, EPS_T);
-          var dR = acc[0], dG = acc[1], dB = acc[2];
-
-          //(b) hemisphere fan — AO / skyVis / bent normal / bounce, from ONE set of rays.
-          var open = 0, aoOpen = 0, bx = 0, bz = 0, by = 0;
-          var giR2 = 0, giG2 = 0, giB2 = 0;
-          var hjx = sRng(), hjy = sRng(), huv = _uvScratch;
-          for(var m = 0; m < M; m++){
-            _r2(m, hjx, hjy, huv);
-            _cosineHemi(n[0], n[1], n[2], huv[0], huv[1], dir);
-            var hd = _march(V, ppx, ppy, ppz, dir[0], dir[1], dir[2], giR);
-            //How much of this ray survived the canopy on the way out. Grab it NOW: the
-            //_direct call below fires its own rays and overwrites V.trans.
-            var tr = V.trans;
-            if(hd < 0){
-              //Nothing solid within the GI radius: this ray sees sky — through however much
-              //foliage stood in the way. A leaf roof therefore DIMS the sky rather than
-              //deleting it, which is the whole point of the medium.
-              open += tr; aoOpen += tr;
-              bx += dir[0] * tr; by += dir[1] * tr; bz += dir[2] * tr;
-              continue;
-            }
-            //Occluded. AO only counts CONTACT occlusion (inside aoRadius) — a distant ridge
-            //should darken the sky term, not smear a dirt shadow across the whole valley.
-            if(hd > aoR) aoOpen += tr;
-            _hitNormal(V, hitN);
-            _albedoAtHit(V, A, worldX, worldZ, objAlbedo, alb);
-            var qe = V.hitAxis < 0 ? EPS_T : epsO;
-            var qx = V.hitX + hitN[0] * qe, qy = V.hitY + hitN[1] * qe, qz = V.hitZ + hitN[2] * qe;
-            _direct(V, emitters, qx, qy, qz, hitN[0], hitN[1], hitN[2], sRng, P, acc2, false, true, qe);
-            giR2 += acc2[0] * alb[0] * tr / Math.PI;
-            giG2 += acc2[1] * alb[1] * tr / Math.PI;
-            giB2 += acc2[2] * alb[2] * tr / Math.PI;
-          }
-          //Cosine-weighted estimator: E = π · mean(radiance). skyVis/AO are plain fractions
-          //(the cosine weighting is exactly what a diffuse surface wants).
-          var invM = 1 / M;
-          irrR[si] = dR + Math.PI * giR2 * invM;
-          irrG[si] = dG + Math.PI * giG2 * invM;
-          irrB[si] = dB + Math.PI * giB2 * invM;
-          skyV[si] = open * invM;
-          aoF[si]  = aoOpen * invM;
-          var bl = Math.sqrt(bx * bx + by * by + bz * bz);
-          if(bl > 1e-5){ bentX[si] = bx / bl; bentZ[si] = bz / bl; }
-          else { bentX[si] = n[0]; bentZ[si] = n[2]; }     //fully enclosed: fall back to the geometric normal
-          var pk = Math.max(irrR[si], irrG[si], irrB[si]);
-          if(pk > peakIrr) peakIrr = pk;
-        }
-        progress(0.6 + 0.4 * (iz + 1) / shN, 'surface');
-      }
       progress(1, 'done');
 
       //AUTO-EXPOSE the encode range. The tiles (and the editor's live lightmap texture)

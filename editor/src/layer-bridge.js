@@ -3174,6 +3174,8 @@
     if(res && B.ui.lightingBakePreview === undefined) B.ui.lightingBakePreview = true;
     if(B.director && B.director.setLightingBake) B.director.setLightingBake(res || null);
     if(B.director && B.director.setLightingBakePreview) B.director.setLightingBakePreview(B.ui.lightingBakePreview !== false);
+    if(ALand.runtime.ObjectMaterial && ALand.runtime.ObjectMaterial.setProbePreview)
+      ALand.runtime.ObjectMaterial.setProbePreview(B.ui.lightingBakePreview !== false);
     _scheduleLightingRecompute();
   };
 
@@ -3182,6 +3184,12 @@
     B.ui = B.ui || {};
     B.ui.lightingBakePreview = !!on;
     if(B.director && B.director.setLightingBakePreview) B.director.setLightingBakePreview(!!on);
+    //Objects don't read the terrain's lightmap — they read the SH probe volume, which is a
+    //different uniform on a different material. Gating only the terrain left the bake half
+    //on: objects stayed baked with the preview off, so the A/B this checkbox exists to make
+    //was lying in one direction.
+    if(ALand.runtime.ObjectMaterial && ALand.runtime.ObjectMaterial.setProbePreview)
+      ALand.runtime.ObjectMaterial.setProbePreview(!!on);
     _scheduleLightingRecompute();
     if(B.onChange) B.onChange();
   };

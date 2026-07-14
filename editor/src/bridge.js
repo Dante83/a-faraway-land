@@ -591,10 +591,41 @@ window.ALandEditor = window.ALandEditor || {};
     B._scene.addEventListener('loaded', _forceResize);
     //The light object3Ds don't exist until the entities initialize, so the sun can't be
     //placed at mount — place it the moment it can be.
-    B._scene.addEventListener('loaded', function(){ B.setSun(); });
+    B._scene.addEventListener('loaded', function(){ B.setSun(); _enableShadowMaps(); });
+    B._scene.addEventListener('renderstart', _enableShadowMaps);
     _waitForDirector();
     _attachPointer(stageEl);
   };
+
+  //TURN THE SHADOW MAP ON. Nothing else does.
+  //
+  //A-Frame's shadow SYSTEM only calls setShadowMapEnabled(true) when one of ITS light or
+  //shadow COMPONENTS registers a caster. Every caster in a-land is a raw three.js object —
+  //LightInstancer builds THREE.PointLight/SpotLight directly, ObjectInstancer builds
+  //InstancedMeshes directly — so A-Frame never learns a caster exists and
+  //renderer.shadowMap.enabled stays false. The `shadow="type: pcfsoft"` on the scene only
+  //configures the type; it does not switch the map on.
+  //
+  //The symptom was maddeningly specific: LightInstancer sets castShadow, sets the map size,
+  //sets the bias, sizes shadow.camera.far to the light's range, terrain.frag calls
+  //getPointShadow — every part of the chain correct, rendering into a shadow map that was
+  //never allocated. Placed lights simply cast nothing, and no error is raised anywhere.
+  function _enableShadowMaps(){
+    var r = B._scene && B._scene.renderer;
+    if(!r || B._shadowsOn) return;
+    B._shadowsOn = true;
+    r.shadowMap.enabled = true;
+    r.shadowMap.type = THREE.PCFSoftShadowMap;
+    r.shadowMap.autoUpdate = true;
+    //Materials compiled before the map existed carry a program built without USE_SHADOWMAP.
+    //Three rebuilds on a lights-state change but not on this one, so ask explicitly — a
+    //one-off recompile of everything currently in the scene.
+    B._scene.object3D.traverse(function(o){
+      if(!o.material) return;
+      var m = Array.isArray(o.material) ? o.material : [o.material];
+      for(var i = 0; i < m.length; i++) if(m[i]) m[i].needsUpdate = true;
+    });
+  }
 
   function _forceResize(){
     var fire = function(){

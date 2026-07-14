@@ -74,6 +74,7 @@ ALand.runtime = ALand.runtime || {};
   //them. WeakSet would be tidier but we need to iterate; materials are disposed by the
   //instancer, which calls release().
   var _adopted = [];
+  var _probesLoaded = false;   //a bake's SH atlas is uploaded (so the Preview toggle has something to show)
 
   //Bumped whenever the injected GLSL changes (a sibling registers a new chunk). Rides in
   //the program cache key so three recompiles instead of reusing a stale program.
@@ -318,9 +319,9 @@ ALand.runtime = ALand.runtime || {};
       if(u.u_alandShB.value){ u.u_alandShB.value.dispose(); u.u_alandShB.value = null; }
 
       var probes = bake && bake.probes, dims = bake && bake.dims;
-      if(!probes || !dims || typeof THREE === 'undefined'){ u.u_alandShOn.value = 0; return; }
+      if(!probes || !dims || typeof THREE === 'undefined'){ u.u_alandShOn.value = 0; _probesLoaded = false; return; }
       var half = THREE.DataUtils && THREE.DataUtils.toHalfFloat;
-      if(!half){ u.u_alandShOn.value = 0; console.warn('[ObjectMaterial] THREE.DataUtils.toHalfFloat missing — probe volume disabled'); return; }
+      if(!half){ u.u_alandShOn.value = 0; _probesLoaded = false; console.warn('[ObjectMaterial] THREE.DataUtils.toHalfFloat missing — probe volume disabled'); return; }
 
       var nx = dims.nx | 0, ny = dims.ny | 0, nz = dims.nz | 0;
       var L = ALand.core.lights;
@@ -355,6 +356,16 @@ ALand.runtime = ALand.runtime || {};
                                        1 / Math.max(1e-6, mx.z - mn.z));
       u.u_alandShDims.value = _vec3(nx, ny, nz);
       u.u_alandShOn.value = 1;
+      _probesLoaded = true;
+    },
+
+    //Show/hide the baked probes WITHOUT discarding them — the editor's Preview checkbox.
+    //It has to reach objects too: the terrain's preview flag is a shader uniform on the
+    //terrain material, and objects sample an entirely different thing (this SH atlas), so
+    //gating only the terrain left the bake half-on — objects stayed baked with the preview
+    //off, which is exactly the A/B comparison the checkbox exists to make honest.
+    setProbePreview: function(on){
+      _bus.u_alandShOn.value = (on && _probesLoaded) ? 1 : 0;
     },
 
     //Frame tick: the one animated uniform every chunk can rely on.

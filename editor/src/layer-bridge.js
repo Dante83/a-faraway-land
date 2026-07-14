@@ -2938,6 +2938,40 @@
   }
 
   //Placed objects as solid boxes + their albedo (they occlude light AND bounce it).
+  //WHAT THE BAKE ACTUALLY SAW. A light that ends up contributing nothing is almost never a
+  //tracing bug — it is a light the bake either never received (dynamic, keepLive, conditional)
+  //or received with a shape and a radiance nobody expected (a GI source silently defaulting to
+  //a 1 m sphere at 100 nits, say, when the inspector's own Intensity slider edits a DIFFERENT
+  //field). Neither is visible from a screenshot, and neither shows up in the peak-irradiance
+  //number except as "dark". So the bake says it out loud, every time.
+  function _logEmitterCensus(emitters, lights){
+    var i, e, took = {};
+    for(i = 0; i < (emitters || []).length; i++){
+      e = emitters[i];
+      var L = Math.max(e.r, e.g, e.b);
+      var shape = (e.type === 'quad' || e.type === 'disc') ? e.area.toFixed(1) + ' m² panel'
+                : e.type === 'sphere' ? 'r=' + e.radius.toFixed(2) + ' m sphere'
+                : e.type;
+      console.log('[a-land lighting bake]   ✓ "' + e.id + '" ' + e.type + '/' + e.mode +
+                  ' · ' + shape + ' · radiance ' + L.toFixed(1) +
+                  ' · at (' + e.x.toFixed(0) + ', ' + e.y.toFixed(0) + ', ' + e.z.toFixed(0) + ')' +
+                  ' · cull ' + (e.cull || 0).toFixed(0) + ' m' +
+                  ' · shadow ' + (e.shadow !== false ? 'on' : 'OFF'));
+      took[String(e.id).split(':')[0]] = 1;
+    }
+    //And the ones it declined — the silent hole. Mirrors LightBake._buildEmitters' own rules.
+    for(i = 0; i < (lights || []).length; i++){
+      var l = lights[i];
+      if(!l || took[l.id]) continue;
+      var why = l.condition ? 'conditional (v1 skips these)'
+              : (l.lightKind !== 'gi' && !l.static) ? 'DYNAMIC — real-time only, never baked'
+              : (l.kind === 'area' && l.keepLive) ? 'keepLive — stays a live RectAreaLight, excluded from the bake'
+              : 'not baked (no emitter built — check its shape/intensity)';
+      console.warn('[a-land lighting bake]   ✗ "' + l.id + '" ' + (l.lightKind === 'gi' ? 'GI/' + ((l.gi && l.gi.shape) || '?') : l.kind) +
+                   ' → ' + why);
+    }
+  }
+
   function _gatherLightBoxes(){
     var d = B.director, out = [], byAsset = {};
     var plan = _buildObjectPlan();
@@ -3051,12 +3085,13 @@
     var vr = (d.mapJson && d.mapJson.bounds && d.mapJson.bounds.verticalRange) || [0, 1];
 
     var simProgress = onProgress ? function(frac, phase){ onProgress(0.15 + 0.85 * frac, phase); } : null;
+    var bakeLights = null;                 //kept for the census below (what the bake was HANDED)
     var p = B.sampleHeightGridUniform(n, onProgress ? function(frac){ onProgress(frac * 0.15, 'sampling'); } : null)
       .then(function(grid){
         if(!grid){ console.warn('[a-land editor] lighting bake: no height sampled (terrain not streamed?)'); return null; }
         var albedoGrid = Bake.sampleAlbedoGrid(_surfaceAlbedoAt, 256, size[0], size[1]);
         var g = _gatherLightBoxes();
-        var lights = _gatherBakeLights();
+        var lights = bakeLights = _gatherBakeLights();
         return _runLightBake(grid, albedoGrid, g.boxes, g.byAsset, lights);
       })
       .then(function(res){
@@ -3070,7 +3105,10 @@
             if(S.ao[i] < aoMin) aoMin = S.ao[i];
             if(S.skyVis[i] < svMin) svMin = S.skyVis[i];
             aoSum += S.ao[i]; svSum += S.skyVis[i];
+            //All three channels: a blue light peaks in B, and scanning only R reported it dark.
             if(S.irrR[i] > irrMax) irrMax = S.irrR[i];
+            if(S.irrG[i] > irrMax) irrMax = S.irrG[i];
+            if(S.irrB[i] > irrMax) irrMax = S.irrB[i];
           }
           console.log('[a-land lighting bake] surface ' + S.n + '² — ao mean ' + (aoSum / N).toFixed(3) +
                       ' (min ' + aoMin.toFixed(3) + ') · skyVis mean ' + (svSum / N).toFixed(3) +
@@ -3083,6 +3121,7 @@
                       (res.stats.objectVoxels ? ' · object voxels ' + res.stats.objectVoxelSize.toFixed(2) + 'm' : '') +
                       ' · probes ' + res.stats.probes +
                       ' · ' + res.stats.quality + ' in ' + (res.stats.ms / 1000).toFixed(1) + 's');
+          _logEmitterCensus(res.emitters, bakeLights);
           B._lightingBake = {result: res, bakedAt: Date.now(), fingerprint: bakeFp, stats: res.stats};
           //The viewport adopts it immediately: terrain lightmap + the area lights the bake
           //has now taken over (they must leave the live scene, or we double-count them).

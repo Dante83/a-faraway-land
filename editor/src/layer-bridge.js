@@ -695,6 +695,21 @@
     if(B.onChange) B.onChange();
   };
 
+  //The OBJECTS' sun shadow (TerrainSunCSM's cascades). Nothing to bake — it is rasterized
+  //live and re-rendered only when something changes — so this is just an on/off, for A/B'ing
+  //it against the terrain's horizon shadow when one of them looks wrong.
+  B.setSunObjectShadows = function(on){
+    B.ui = B.ui || {};
+    B.ui.sunObjectShadows = !!on;
+    if(B.director) B.director._sunCsmEnabled = !!on;   //may be toggled before the CSM exists
+    if(B.director && B.director.sunCSM) B.director.sunCSM.setEnabled(!!on);
+    if(B.onChange) B.onChange();
+  };
+
+  B.sunObjectShadowsOn = function(){
+    return !(B.ui && B.ui.sunObjectShadows === false);   //default ON
+  };
+
   //Penumbra width, live — no re-bake (the softness is a shader constant, not baked data).
   B.setHorizonShadowSoft = function(rad){
     B._horizonParams.soft = rad;
@@ -3118,7 +3133,7 @@
           res.stats.ms = Date.now() - bakeT0;
           console.log('[a-land lighting bake] emitters:', res.stats.statics, 'bounce-only,', res.stats.gi,
                       'fully-baked · terrain ' + res.stats.heightGrid + ' (' + res.stats.terrainCellM.toFixed(2) + 'm/cell)' +
-                      (res.stats.objectVoxels ? ' · object voxels ' + res.stats.objectVoxelSize.toFixed(2) + 'm' : '') +
+                      (res.stats.objectCount ? ' · ' + res.stats.objectCount + ' objects (exact boxes)' : '') +
                       ' · probes ' + res.stats.probes +
                       ' · ' + res.stats.quality + ' in ' + (res.stats.ms / 1000).toFixed(1) + 's');
           _logEmitterCensus(res.emitters, bakeLights);

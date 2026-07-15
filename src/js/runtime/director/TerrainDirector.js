@@ -329,12 +329,151 @@ ALand.runtime.director.TerrainDirector.prototype.setHorizonShadow = function(atl
     }
   }
   this._applyLightingUniformsAll();
+  //Objects stand on this terrain and are shadowed by its ridges exactly as the ground is —
+  //so they read the same atlas. Without this an object in a valley shadow stays in full sun
+  //and floats visually out of the scene. The Preview toggle has to reach them too, or turning
+  //it off leaves the objects shadowed and the ground under them lit — which is a worse lie
+  //than either state on its own.
+  this._pushHorizonToObjects();
+};
+
+ALand.runtime.director.TerrainDirector.prototype._pushHorizonToObjects = function(){
+  if(!ALand.runtime.ObjectMaterial) return;
+  var live = (this._horizonPreview !== false) ? this._horizonTex : null;
+  ALand.runtime.ObjectMaterial.setHorizonShadow(live, this._horizonAtlas, this._horizonSoft);
 };
 
 //Show/hide the sun shadow without discarding the bake (the panel's Preview checkbox).
 ALand.runtime.director.TerrainDirector.prototype.setHorizonShadowPreview = function(on){
   this._horizonPreview = !!on;
   this._applyLightingUniformsAll();
+  this._pushHorizonToObjects();
+};
+
+//--- the objects' sun shadow: cascaded EVSM (runtime/terrain/TerrainSunCSM.js) ----------
+//
+//Created on the first tick that has a renderer, because it allocates render targets. The
+//director owns it for the same reason it owns the horizon map: it is the only thing that
+//sees the camera, the scene and every terrain material at once.
+
+//The sun is whatever DIRECTIONAL light is in the scene — a-land never authors one (the
+//editor declares #aland-sun, a runtime scene might get one from a-starry-sky), and
+//LightInstancer only ever builds point/spot/rect, so a directional light can only BE the
+//sun. Index 0 matters: the cascades are fitted to one direction, and terrain.frag applies
+//them to directionalLights[0] only. Three collects lights in traversal order, so the FIRST
+//one found here is the one the shader will call index 0.
+ALand.runtime.director.TerrainDirector.prototype._findSun = function(){
+  var found = null;
+  var root = this.sceneEl && this.sceneEl.object3D;
+  if(!root) return null;
+  root.traverse(function(o){
+    if(!found && o.isDirectionalLight && o.visible) found = o;
+  });
+  return found;
+};
+
+ALand.runtime.director.TerrainDirector.prototype._tickSunShadows = function(){
+  var renderer = this.sceneEl && this.sceneEl.renderer;
+  var CSM = ALand.runtime.terrain && ALand.runtime.terrain.TerrainSunCSM;
+  if(!renderer || !CSM || !ALand.core.csm) return;
+
+  if(!this.sunCSM){
+    var self = this;
+    var vr = (this.mapJson && this.mapJson.bounds && this.mapJson.bounds.verticalRange) || [0, 0];
+    this.sunCSM = new CSM({
+      scene: this.sceneEl.object3D,
+      //The editor's toggle can be flipped before the first tick ever runs, i.e. before this
+      //object exists — so the preference lives on the director and is read at birth.
+      enabled: this._sunCsmEnabled !== false,
+      //Fallback relief (used only if the provider below ever returns nothing): the whole
+      //world's range, so a cascade always over-covers rather than clips.
+      relief: Math.abs(vr[1] - vr[0]),
+      //LOCAL relief per cascade (③e): the slab only has to reach the terrain THIS cascade
+      //covers, not the whole world's. A near cascade sees 48 m of gentle ground and gets a
+      //shallow, high-precision slab (the fix for blocky noon contact shadows); the far one
+      //sees the whole hillside and still gets the deep slab that reaches a ridge-top tree.
+      //Returns the one-sided max deviation from the ground under the sample point — which is
+      //exactly the half-range fit() wants (the old code passed the FULL range, 2x too deep).
+      reliefProvider: function(cx, cz, extent){
+        var pivot = self.getHeightAt(cx, cz);
+        if(!isFinite(pivot)) return Math.abs(vr[1] - vr[0]);
+        var n = extent > 300 ? 9 : 5, i, j, lo = pivot, hi = pivot;
+        for(i = 0; i < n; i++){
+          for(j = 0; j < n; j++){
+            var h = self.getHeightAt(cx + (i / (n - 1) - 0.5) * extent,
+                                     cz + (j / (n - 1) - 0.5) * extent);
+            if(!isFinite(h)) continue;
+            if(h < lo) lo = h; else if(h > hi) hi = h;
+          }
+        }
+        //a metre of margin, and never claim more than the world actually has.
+        return Math.min(Math.abs(vr[1] - vr[0]), Math.max(hi - pivot, pivot - lo) + 1.0);
+      },
+      casterProvider: function(){
+        var out = [], inst = self._objectInstancer;
+        if(!inst || !inst._byAsset) return out;
+        for(var id in inst._byAsset){
+          if(!inst._byAsset.hasOwnProperty(id)) continue;
+          var meshes = inst._byAsset[id].meshes || [];
+          for(var i = 0; i < meshes.length; i++) out.push(meshes[i]);
+        }
+        return out;
+      }
+    });
+  }
+
+  //Re-find the sun periodically rather than every frame: the traversal is cheap but not
+  //free, and a light entity can appear at any time (A-Frame builds them asynchronously).
+  this._sunScan = (this._sunScan || 0) + 1;
+  if(!this._sunLight || !this._sunLight.parent || (this._sunScan % 30) === 0) this._sunLight = this._findSun();
+
+  var dir = null;
+  if(this._sunLight && this._sunLight.visible){
+    //A three DirectionalLight shines from its position TOWARD its target; the shader's
+    //`direction` is the reverse (toward the light), and so is ours.
+    this._sunL = this._sunL || new THREE.Vector3();
+    this._sunT = this._sunT || new THREE.Vector3();
+    this._sunLight.getWorldPosition(this._sunL);
+    this._sunLight.target.getWorldPosition(this._sunT);
+    dir = this._sunL.sub(this._sunT).normalize();
+  }
+
+  var camX = this._tmpCamPos.x, camZ = this._tmpCamPos.z;
+  var groundY = this.getHeightAt(camX, camZ);
+  if(!isFinite(groundY)) groundY = this._tmpCamPos.y;
+
+  //Only when a cascade actually re-rendered (or the map switched on/off) does anything the
+  //receivers read change — so both pushes are rare, not per-frame.
+  if(this.sunCSM.render(renderer, this.camera, dir, groundY)){
+    this._applyLightingUniformsAll();                       //terrain: one uniform block per patch
+    if(ALand.runtime.ObjectMaterial){                       //objects: one shared bus, one write
+      ALand.runtime.ObjectMaterial.setSunShadow(this.sunCSM.uniforms());
+    }
+  }
+};
+
+//The object world changed: every cascade's caster set is stale. Called by ObjectInstancer
+//after a rebuild — placing one tree re-renders three cascades over the next three frames.
+ALand.runtime.director.TerrainDirector.prototype.invalidateSunShadows = function(){
+  if(this.sunCSM) this.sunCSM.invalidateCasters();
+};
+
+ALand.runtime.director.TerrainDirector.prototype._applyCsmUniforms = function(material){
+  var u = material && material.uniforms;
+  if(!u || !u.u_csmOn) return;                 //pre-regen shader: no cascade uniforms yet
+  if(!this.sunCSM){ u.u_csmOn.value = 0; return; }
+  var s = this.sunCSM.uniforms();
+  u.u_csmOn.value = s.on;
+  if(!s.on) return;
+  u.u_csmMap0.value = s.maps[0];
+  u.u_csmMap1.value = s.maps[1];
+  u.u_csmMap2.value = s.maps[2];
+  u.u_csmMat0.value.copy(s.matrices[0]);
+  u.u_csmMat1.value.copy(s.matrices[1]);
+  u.u_csmMat2.value.copy(s.matrices[2]);
+  u.u_csmSize.value.set(s.sizes[0], s.sizes[1], s.sizes[2]);
+  u.u_csmParams.value.set(s.params[0], s.params[1], s.params[2], s.params[3]);
+  u.u_csmBlur.value = s.blurTexels;
 };
 
 ALand.runtime.director.TerrainDirector.prototype._applyHorizonUniforms = function(material){
@@ -374,6 +513,7 @@ ALand.runtime.director.TerrainDirector.prototype.setLightingBakePreview = functi
 ALand.runtime.director.TerrainDirector.prototype._applyLightingUniforms = function(material){
   var u = material && material.uniforms;
   this._applyHorizonUniforms(material);        //independent of the LightBake below
+  this._applyCsmUniforms(material);            //...and so are the object sun cascades
   if(!u || !u.u_lightBake) return;             //pre-regen shader: no bake uniforms yet
   var live = !!(this._lightTex && this._lightingPreview !== false);
   u.u_lightTex.value = this._lightTex || null;
@@ -866,6 +1006,10 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
     this.patches[k].setCameraPos(this._tmpCamPos);
     this.patches[k].updateMorphFloor(time, this.morphCatchupMs);
   }
+
+  //The objects' sun shadow. Cheap by construction: it re-renders a cascade only when the
+  //sun turned, the camera crossed a snapped texel, or an object changed — see TerrainSunCSM.
+  this._tickSunShadows();
 };
 
 ALand.runtime.director.TerrainDirector.prototype.isReady = function(){

@@ -518,6 +518,17 @@ function SunShadowRow() {
           </span>
         </div>
       )}
+
+      {/* The other half of the sun shadow: the OBJECTS, cast into live EVSM cascades. Nothing
+          to bake — they re-render only when the sun, the camera or the objects move — so this
+          is only here to A/B them against the terrain's horizon shadow. */}
+      <label style={{ fontSize: 11, display: "flex", alignItems: "center", gap: 4, cursor: "pointer" }}
+             title="Objects (trees, buildings) cast sun shadows onto the terrain and each other. Live, cascaded, no bake.">
+        <input type="checkbox"
+               checked={!!(B && B.sunObjectShadowsOn && B.sunObjectShadowsOn())}
+               onChange={(e) => { if (B && B.setSunObjectShadows) B.setSunObjectShadows(e.target.checked); bump((x) => x + 1); }} />
+        Object shadows (cascaded)
+      </label>
     </div>
   );
 }

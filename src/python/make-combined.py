@@ -35,6 +35,7 @@ def main():
         'core/material-extensions.js',
         'core/acoustics.js',
         'core/lights.js',
+        'core/csm.js',
         #Phase C runtime: shaders → material → patch → streaming → director → A-Frame glue.
         #Phase D adds: MaterialLibrary, SplatmapDecoder.
         'runtime/shading/shaders.js',
@@ -46,6 +47,7 @@ def main():
         'runtime/streaming/SplatmapDecoder.js',
         'runtime/streaming/TileCache.js',
         'runtime/streaming/TileStreamer.js',
+        'runtime/terrain/TerrainSunCSM.js',
         'runtime/director/TerrainDirector.js',
         #Editor brush layer. registry → engine → field adapters MUST precede the
         #per-tool kernels (kernels self-register at load). The individual tool

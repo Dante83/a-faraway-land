@@ -341,7 +341,7 @@ function terrainWorld(worldM, gridN, f){
   const dark = S.irrR[surfAt(res, 48, 32)];
   ok(lit > 1, 'D: ground under the light is lit (' + lit.toFixed(2) + ' lx)');
   ok(dark < lit * 0.2, 'D: a TERRAIN ridge casts a real shadow — ' + dark.toFixed(2) + ' vs ' + lit.toFixed(2) + ' lx');
-  ok(res.stats.objectVoxels === 0, 'D: a world with no objects allocates no voxel grid at all');
+  ok(res.stats.objectCount === 0, 'D: a world with no objects builds no object structure at all');
 }
 
 //--- A: a smooth slope does not self-occlude -------------------------------------
@@ -462,8 +462,8 @@ function terrainWorld(worldM, gridN, f){
   ok(beside > 0.5, 'E: the open slope beside the box is lit (' + beside.toFixed(2) + ' lx)');
   ok(behind < beside * 0.5, 'E: the box still shadows the terrain behind it — objects and ' +
      'heightfield share one nearest-hit march (' + behind.toFixed(2) + ' vs ' + beside.toFixed(2) + ' lx)');
-  ok(res.stats.objectVoxels > 0 && res.stats.terrainCellM > 0,
-     'E: stats report both worlds (object voxels + terrain cell size)');
+  ok(res.stats.objectCount === 1 && res.stats.terrainCellM > 0,
+     'E: stats report both worlds (object count + terrain cell size)');
 }
 
 //--- 11: castShadow is a real control on a panel ---------------------------------

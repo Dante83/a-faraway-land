@@ -54,6 +54,9 @@ ALand.runtime = ALand.runtime || {};
   //vec3s therefore start as real zero vectors, not null — u_alandShOn is what says
   //"no bake yet", and the shader early-outs on it.
   var _v3 = function(){ return (typeof THREE !== 'undefined' && THREE.Vector3) ? new THREE.Vector3() : {x: 0, y: 0, z: 0}; };
+  var _v2 = function(x, y){ return (typeof THREE !== 'undefined' && THREE.Vector2) ? new THREE.Vector2(x || 0, y || 0) : {x: x || 0, y: y || 0}; };
+  var _v4 = function(x, y, z, w){ return (typeof THREE !== 'undefined' && THREE.Vector4) ? new THREE.Vector4(x || 0, y || 0, z || 0, w || 0) : {x: x || 0, y: y || 0, z: z || 0, w: w || 0}; };
+  var _m4 = function(){ return (typeof THREE !== 'undefined' && THREE.Matrix4) ? new THREE.Matrix4() : {}; };
   var _bus = {
     u_alandTime:      {value: 0},
     //Baked probe volume (u_alandShOn = 0 until a bake lands → the fetch early-outs).
@@ -63,7 +66,30 @@ ALand.runtime = ALand.runtime || {};
     u_alandShMin:     {value: _v3()},   //vec3, world min of the probe bounds
     u_alandShInvSize: {value: _v3()},   //vec3, 1/(max-min)
     u_alandShDims:    {value: _v3()},   //vec3, probe counts per axis
-    u_alandShOn:      {value: 0}        //0 = no probe volume
+    u_alandShOn:      {value: 0},       //0 = no probe volume
+
+    //The sun's shadow, in the two halves an a-land scene splits it into. Both are OFF
+    //(and free) until the director hands them over.
+    //  the objects' half: EVSM cascades rasterized from the placed objects (TerrainSunCSM)
+    u_alandCsmMap0:   {value: null},
+    u_alandCsmMap1:   {value: null},
+    u_alandCsmMap2:   {value: null},
+    u_alandCsmMat0:   {value: _m4()},
+    u_alandCsmMat1:   {value: _m4()},
+    u_alandCsmMat2:   {value: _m4()},
+    u_alandCsmSize:   {value: _v3()},
+    u_alandCsmParams: {value: _v4(5.0, 1e-4, 0.2, 0.2)},
+    u_alandCsmBlur:   {value: 9.0},
+    u_alandCsmOn:     {value: 0},
+    //  the land's half: the baked horizon map, so a house standing in a mountain's shadow
+    //  is actually in shadow. The terrain reads the same atlas (terrain.frag).
+    u_alandHzTex:     {value: null},
+    u_alandHzAtlas:   {value: _v4(1, 1, 1, 1)},
+    u_alandHzOrigin:  {value: _v2()},
+    u_alandHzExtent:  {value: _v2(1, 1)},
+    u_alandHzK:       {value: 24},
+    u_alandHzSoft:    {value: 0.03},
+    u_alandHzOn:      {value: 0}
   };
 
   //Extension-registered uniforms (a-water's caustic texture, a-starry-sky's aerial-
@@ -137,6 +163,166 @@ ALand.runtime = ALand.runtime || {};
     '  return max(e, vec3(0.0));   // L1 ringing can dip negative',
     '}'
   ].join('\n');
+
+  //THE SUN'S SHADOW ON AN OBJECT. Two independent occluders, multiplied:
+  //
+  //  1. the OBJECTS, via TerrainSunCSM's EVSM cascades — a house shadows the shed next to
+  //     it, a tree shadows the path under it;
+  //  2. the LAND, via the baked horizon map — the same lookup the terrain does for itself
+  //     (terrain.frag), because a heightfield's sun visibility is closed-form. Without this
+  //     an object in a valley shadow blazes away in full sun while the ground it stands on
+  //     is dark, and it reads as pasted-on.
+  //
+  //Both are transcriptions of core/csm.js and runtime/terrain/HorizonShadow.js — the same
+  //math terrain.frag runs, in GLSL1 instead of GLSL3 (MeshStandardMaterial compiles as
+  //GLSL ES 1.00, so: texture2D, not texture).
+  var SUN_GLSL = [
+    'uniform sampler2D u_alandCsmMap0;',
+    'uniform sampler2D u_alandCsmMap1;',
+    'uniform sampler2D u_alandCsmMap2;',
+    'uniform mat4 u_alandCsmMat0;',
+    'uniform mat4 u_alandCsmMat1;',
+    'uniform mat4 u_alandCsmMat2;',
+    'uniform vec3 u_alandCsmSize;',
+    'uniform vec4 u_alandCsmParams;',   // expC, minVariance, lightBleed, fadeFraction
+    'uniform float u_alandCsmBlur;',
+    'uniform float u_alandCsmOn;',
+    '',
+    'uniform sampler2D u_alandHzTex;',
+    'uniform vec4 u_alandHzAtlas;',     // cols, rows, sliceW, sliceH (texels)
+    'uniform vec2 u_alandHzOrigin;',
+    'uniform vec2 u_alandHzExtent;',
+    'uniform float u_alandHzK;',
+    'uniform float u_alandHzSoft;',
+    'uniform float u_alandHzOn;',
+    '',
+    'float alandCsmCheb(vec2 m, float d) {',
+    '  if (d <= m.x) return 1.0;',
+    '  float variance = max(m.y - m.x * m.x, u_alandCsmParams.y);',
+    '  float diff = d - m.x;',
+    '  return variance / (variance + diff * diff);',
+    '}',
+    '',
+    'float alandCsmSample(sampler2D map, vec3 sc) {',
+    '  vec4 m = texture2D(map, sc.xy);',
+    //A real occluder always has M1 = E[exp(c*z)] >= 1 (z in [0,1], and the blur is a convex
+    //average, which preserves the floor). M1 < 1 can therefore ONLY be the empty-target
+    //clear baseline — read it as lit. See core/csm.evsmShadow for the long version.
+    '  if (m.x < 0.999) return 1.0;',
+    '  float c = u_alandCsmParams.x;',
+    '  float pPos = alandCsmCheb(m.xy,  exp( c * sc.z));',
+    '  float pNeg = alandCsmCheb(m.zw, -exp(-c * sc.z));',
+    '  float k = u_alandCsmParams.z;',
+    '  return clamp((min(pPos, pNeg) - k) / (1.0 - k), 0.0, 1.0);',
+    '}',
+    '',
+    'bool alandCsmIn(vec3 sc, float margin) {',
+    '  return sc.x >= margin && sc.x <= 1.0 - margin',
+    '      && sc.y >= margin && sc.y <= 1.0 - margin',
+    '      && sc.z >= 0.0 && sc.z <= 1.0;',
+    '}',
+    '',
+    'float alandCsmFade(vec3 sc, float margin) {',
+    '  float d = min(min(sc.x - margin, (1.0 - margin) - sc.x),',
+    '                min(sc.y - margin, (1.0 - margin) - sc.y));',
+    '  return clamp(d / (u_alandCsmParams.w * (0.5 - margin)), 0.0, 1.0);',
+    '}',
+    '',
+    'float alandObjectSunShadow(vec3 wpos) {',
+    '  if (u_alandCsmOn < 0.5) return 1.0;',
+    '  vec3 sc0 = (u_alandCsmMat0 * vec4(wpos, 1.0)).xyz;',
+    '  vec3 sc1 = (u_alandCsmMat1 * vec4(wpos, 1.0)).xyz;',
+    '  vec3 sc2 = (u_alandCsmMat2 * vec4(wpos, 1.0)).xyz;',
+    '  float m0 = u_alandCsmBlur / u_alandCsmSize.x;',
+    '  float m1 = u_alandCsmBlur / u_alandCsmSize.y;',
+    '  float m2 = u_alandCsmBlur / u_alandCsmSize.z;',
+    '  if (alandCsmIn(sc0, m0)) {',
+    '    float s0 = alandCsmSample(u_alandCsmMap0, sc0);',
+    '    float w = alandCsmFade(sc0, m0);',
+    '    if (w >= 1.0) return s0;',
+    '    if (alandCsmIn(sc1, m1)) return mix(alandCsmSample(u_alandCsmMap1, sc1), s0, w);',
+    '    return s0;',
+    '  }',
+    '  if (alandCsmIn(sc1, m1)) {',
+    '    float s1 = alandCsmSample(u_alandCsmMap1, sc1);',
+    '    float w = alandCsmFade(sc1, m1);',
+    '    if (w >= 1.0) return s1;',
+    '    if (alandCsmIn(sc2, m2)) return mix(alandCsmSample(u_alandCsmMap2, sc2), s1, w);',
+    '    return s1;',
+    '  }',
+    '  if (alandCsmIn(sc2, m2)) {',
+    '    float s2 = alandCsmSample(u_alandCsmMap2, sc2);',
+    '    return mix(1.0, s2, alandCsmFade(sc2, m2));',   //past the last cascade, dissolve to lit
+    '  }',
+    '  return 1.0;',
+    '}',
+    '',
+    'float alandHzSlice(float k, vec2 uv) {',
+    '  vec2 sz = u_alandHzAtlas.zw;',
+    '  vec2 f = clamp(uv * sz - 0.5, vec2(0.0), sz - 1.0);',   //half-texel interior clamp:
+    '  vec2 org = vec2(mod(k, u_alandHzAtlas.x), floor(k / u_alandHzAtlas.x)) * sz;',
+    '  return texture2D(u_alandHzTex, (org + f + 0.5) / (u_alandHzAtlas.xy * sz)).r;',
+    '}',                                                       //without it, bilinear bleeds
+    '',                                                        //into the next azimuth bin
+    'float alandHzAngle(vec2 uv, float az) {',
+    '  float fb = mod(az, 6.283185307179586) * (u_alandHzK / 6.283185307179586);',
+    '  float b0 = min(floor(fb), u_alandHzK - 1.0);',
+    '  float b1 = b0 + 1.0 >= u_alandHzK ? 0.0 : b0 + 1.0;',
+    '  return mix(alandHzSlice(b0, uv), alandHzSlice(b1, uv), fb - b0);',
+    '}',
+    '',
+    '// `L` points TOWARD the light, in world space.',
+    'float alandHorizonShadow(vec2 worldXZ, vec3 L) {',
+    '  if (u_alandHzOn < 0.5) return 1.0;',
+    '  vec2 uv = (worldXZ - u_alandHzOrigin) / u_alandHzExtent;',
+    '  float az = atan(L.x, L.z);',
+    '  float alt = atan(L.y, length(L.xz));',
+    '  float s = max(u_alandHzSoft, 1e-4);',
+    '  return smoothstep(-s, s, alt - alandHzAngle(uv, az));',
+    '}'
+  ].join('\n');
+
+  //The injection itself. three's <lights_fragment_begin> evaluates each directional light
+  //and accumulates it into reflectedLight immediately, so there is no "after" in which to
+  //scale the sun down — the shadow has to go IN, on directLight.color, before RE_Direct
+  //consumes it. We therefore expand the stock chunk ourselves and splice one block into its
+  //directional loop, right after getDirectionalLightInfo (the one anchor that appears
+  //exactly once, and only in that loop).
+  //
+  //The CSM is applied to light 0 ONLY: the cascades were fitted to a single direction, so
+  //feeding a second directional light (a moon) the sun's cascades would paint it with the
+  //sun's shadows. The horizon term has no such limit — it is evaluated from whatever
+  //direction the light is actually in — so it applies to all of them, exactly as terrain.frag
+  //does it.
+  function _sunLitChunk(){
+    var chunk = THREE.ShaderChunk && THREE.ShaderChunk.lights_fragment_begin;
+    var ANCHOR = 'getDirectionalLightInfo( directionalLight, directLight );';
+    if(typeof chunk !== 'string' || chunk.indexOf(ANCHOR) === -1){
+      //A three version whose chunk we don't recognise: objects keep their real-time lighting
+      //and simply don't receive the sun's shadow. Say so — silently losing shadows on every
+      //object in the scene is exactly the kind of thing that gets debugged for an afternoon.
+      console.warn('[ObjectMaterial] lights_fragment_begin does not look like the r173 chunk — ' +
+                   'objects will not receive the sun shadow. Update the anchor in _sunLitChunk().');
+      return null;
+    }
+    return chunk.replace(ANCHOR, [
+      ANCHOR,
+      '{',
+      //directLight.direction is VIEW space (toward the light). viewMatrix's rotation is
+      //orthonormal, so its inverse is its transpose — three dots, no matrix inverse. (GLSL
+      //ES 1.00 has no transpose(), which is why this is written out.)
+      '  mat3 alandVm = mat3(viewMatrix);',
+      '  vec3 alandL = normalize(vec3(dot(alandVm[0], directLight.direction),',
+      '                               dot(alandVm[1], directLight.direction),',
+      '                               dot(alandVm[2], directLight.direction)));',
+      '  float alandVis = alandHorizonShadow(vAlandWorldPos.xz, alandL);',
+      '  #if UNROLLED_LOOP_INDEX == 0',
+      '    alandVis *= alandObjectSunShadow(vAlandWorldPos);',
+      '  #endif',
+      '  directLight.color *= alandVis;',
+      '}'
+    ].join('\n'));
+  }
 
   function _chunks(ext, point){
     if(!ext || !ext.getChunksFor) return '';
@@ -249,6 +435,7 @@ ALand.runtime = ALand.runtime || {};
             'varying vec3 vAlandWorldNormal;',
             'uniform float u_alandTime;',
             PROBE_GLSL,
+            SUN_GLSL,
             _chunks(ext, 'objectPrelude')
           ].join('\n'));
 
@@ -276,6 +463,16 @@ ALand.runtime = ALand.runtime || {};
             _chunks(ext, 'objectIndirect'),
             '}'
           ].join('\n'));
+
+        //The sun's shadow has to go INSIDE that same chunk, not after it (see _sunLitChunk:
+        //three consumes each directional light the moment it evaluates it). So expand the
+        //stock chunk in place — AFTER the indirect hook above, which needs the #include line
+        //to still be there to append to. The two are order-dependent, not independent.
+        var sunLit = _sunLitChunk();
+        if(sunLit){
+          shader.fragmentShader = shader.fragmentShader
+            .replace('#include <lights_fragment_begin>', sunLit);
+        }
 
         //Post-light hook: opaque_fragment writes gl_FragColor from outgoingLight. We land
         //AFTER it and BEFORE <fog_fragment>/<tonemapping_fragment>, which is the same slot
@@ -366,6 +563,40 @@ ALand.runtime = ALand.runtime || {};
     //off, which is exactly the A/B comparison the checkbox exists to make honest.
     setProbePreview: function(on){
       _bus.u_alandShOn.value = (on && _probesLoaded) ? 1 : 0;
+    },
+
+    //The objects' half of the sun shadow: TerrainSunCSM's EVSM cascades. `s` is that
+    //object's uniforms() snapshot (pass null to switch the cascades off). Cheap to call —
+    //the bus is shared BY REFERENCE with every adopted material, so this is one write for
+    //the whole world, not a loop over the scene.
+    setSunShadow: function(s){
+      var u = _bus;
+      if(!s || !s.on){ u.u_alandCsmOn.value = 0; return; }
+      u.u_alandCsmMap0.value = s.maps[0];
+      u.u_alandCsmMap1.value = s.maps[1];
+      u.u_alandCsmMap2.value = s.maps[2];
+      u.u_alandCsmMat0.value.copy(s.matrices[0]);
+      u.u_alandCsmMat1.value.copy(s.matrices[1]);
+      u.u_alandCsmMat2.value.copy(s.matrices[2]);
+      u.u_alandCsmSize.value.set(s.sizes[0], s.sizes[1], s.sizes[2]);
+      u.u_alandCsmParams.value.set(s.params[0], s.params[1], s.params[2], s.params[3]);
+      u.u_alandCsmBlur.value = s.blurTexels;
+      u.u_alandCsmOn.value = 1;
+    },
+
+    //The land's half: the baked horizon map, the SAME texture and the same atlas layout the
+    //terrain samples (TerrainDirector.setHorizonShadow uploads it once and hands it to both).
+    //An object standing in a mountain's shadow needs this or it stands there in full sunlight.
+    setHorizonShadow: function(tex, atlas, soft){
+      var u = _bus;
+      u.u_alandHzTex.value = tex || null;
+      u.u_alandHzSoft.value = (soft != null) ? soft : 0.03;
+      if(!tex || !atlas){ u.u_alandHzOn.value = 0; return; }
+      u.u_alandHzAtlas.value.set(atlas.cols, atlas.rows, atlas.w, atlas.h);
+      u.u_alandHzK.value = atlas.K;
+      u.u_alandHzOrigin.value.set(0, 0);            //the bake frame IS the world frame
+      u.u_alandHzExtent.value.set(atlas.worldX || 1, atlas.worldZ || 1);
+      u.u_alandHzOn.value = 1;
     },
 
     //Frame tick: the one animated uniform every chunk can rely on.

@@ -108,6 +108,24 @@ ALand.runtime.TerrainMaterial = function(opts){
       u_horizonSoft:        {value: 0.03},
       u_horizonOn:          {value: 0.0},
 
+      //--- sun shadows: the object cascades (TerrainSunCSM; null until it runs) -------
+      //The horizon map above carries the LAND's sun shadow; these carry the OBJECTS'.
+      //Disjoint casters, so the terrain multiplies both into the same directional term.
+      //EVSM moments, three cascades, sampled by core/csm.js's math (which terrain.frag
+      //transcribes). Written per frame by the director, but only when a cascade actually
+      //re-rendered — standing still, nothing here changes.
+      u_csmMap0:            {value: null},
+      u_csmMap1:            {value: null},
+      u_csmMap2:            {value: null},
+      u_csmMat0:            {value: new THREE.Matrix4()},
+      u_csmMat1:            {value: new THREE.Matrix4()},
+      u_csmMat2:            {value: new THREE.Matrix4()},
+      u_csmSize:            {value: new THREE.Vector3(2048, 2048, 2048)},
+      //(expC, minVariance, lightBleedReduction, fadeFraction) — see core/csm.DEFAULTS.
+      u_csmParams:          {value: new THREE.Vector4(5.0, 1e-4, 0.2, 0.2)},
+      u_csmBlur:            {value: 9.0},
+      u_csmOn:              {value: 0.0},
+
       //Splatmap + per-material DataArrayTextures (set by director once loaded).
       //Parent splat rides along so material weights morph with heights and
       //normals across the morph zone (shares u_parentOrigin/u_parentSize).

@@ -167,6 +167,9 @@ ALand.runtime.ObjectInstancer = function(director){
       if(im.dispose) im.dispose();   //frees the per-instance buffers only
     }
     entry.meshes.length = 0;
+    //Deleting objects invalidates the sun cascades exactly as placing them does — otherwise
+    //the shadow of a deleted tree stays on the ground until something else re-renders it.
+    if(this.director && this.director.invalidateSunShadows) this.director.invalidateSunShadows();
   };
 
   //(Re)build the InstancedMeshes for an entry from its instance list and write their matrices.
@@ -202,6 +205,10 @@ ALand.runtime.ObjectInstancer = function(director){
       this.group.add(im);
       entry.meshes.push(im);
     }
+    //These meshes ARE the sun's shadow casters (TerrainSunCSM rasterizes them into its
+    //cascades). New meshes = a stale caster list and stale cascades; say so, or a tree you
+    //just planted casts nothing until the camera happens to move a cascade's worth.
+    if(this.director && this.director.invalidateSunShadows) this.director.invalidateSunShadows();
   };
 
   //Write one instance's matrix into an InstancedMesh, honoring the transient hidden-set

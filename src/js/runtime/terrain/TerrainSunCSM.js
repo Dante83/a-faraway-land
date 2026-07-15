@@ -1,0 +1,556 @@
+//TerrainSunCSM — the sun's shadow map for OBJECTS. Cascaded, EVSM, and almost always idle.
+//
+//The land split, stated once (it explains every design choice below):
+//
+//   terrain shadowing itself  ->  HorizonShadow. A heightfield's sun visibility is a
+//                                 closed-form function of (texel, azimuth, altitude), so it
+//                                 is a texture lookup with no caster pass at all.
+//   objects shadowing anything ->  THIS. Objects are not a heightfield and they move when
+//                                 the author moves them, so they have to be rasterized.
+//
+//The two cover disjoint casters, so the receivers MULTIPLY them (terrain.frag's dir-light
+//loop, and the chunk ObjectMaterial injects). The terrain NEVER rasterizes into a cascade:
+//it would cost the whole per-frame budget to re-derive something we already know exactly,
+//and its vertex-displaced heights don't survive a depth-only pass anyway.
+//
+//WHY IT IS ALMOST ALWAYS IDLE — the part that differs from a-water, and the reason three
+//cascades at 2048² is affordable. a-water re-renders every cascade every frame because its
+//casters are waves and waves never stop moving. NOTHING in an a-land scene moves: the
+//objects are placed, the terrain is static, and the only thing that changes is the sun (a
+//slider) and the camera. So a cascade is re-rendered only when
+//
+//   * the sun has turned more than csm.sunEpsDeg (0.1°), or
+//   * the camera has crossed one of THAT cascade's snapped texels (core/csm.fit's `key` —
+//     the same snapping that stops shadow edges crawling is what tells us nothing moved), or
+//   * an object was placed, moved or deleted (invalidateCasters()).
+//
+//WHICH of the stale cascades get re-rendered this frame is core/csm.schedule's call, and it
+//is not "one, round-robin" — that was ③d, the shimmer Dante saw while dragging the sun. A
+//SUN move invalidates every cascade at once, and they must all catch up in the SAME frame:
+//the receiver cross-fades neighbouring cascades, so one cascade holding the old sun next to
+//one holding the new tears visibly in the fade band. A CAMERA move (the snapped key) is
+//sub-texel and invisible, so those still amortize one per frame, round-robin. Standing
+//still, the cost is zero. Flying, it is one cascade. Dragging the sun slider, it is all
+//three — three caster passes over a static object set, which is what the 4070 is for.
+//
+//Memory: cascades 0 and 1 are 4096² and cascade 2 is 8192², all RGBA32F (268 + 268 + 1074 MB),
+//plus a blur scratch per distinct size (268 + 1074 MB) — about 2.95 GB. That is a deliberate,
+//large number, and the reason is in core/csm.DEFAULTS.cascades: a-land's casters are POTS AND
+//TREES, not wave crests, and a caster thinner than the blur reach loses its shadow entirely —
+//so the far cascade is 8192² (12.5 cm texel) to keep a 1 m rock's shadow attached out to 1 km
+//(③f). The target is a 4070-class card, 12 GB ([[a-land project]]); `cascades` is a constructor
+//option if it ever needs to come down (the far cascade at 4096² saves ~1.6 GB).
+//
+//The math — cascade fitting, texel snapping, the EVSM moments and the Chebyshev bound —
+//is NOT in this file. It is in core/csm.js, which is pure and Node-testable, and which the
+//two GLSL receivers transcribe. This file is the THREE plumbing around it.
+
+ALand.runtime = ALand.runtime || {};
+ALand.runtime.terrain = ALand.runtime.terrain || {};
+
+(function(){
+
+  //The layer the caster meshes live on. The light camera renders ONLY this layer, which is
+  //what excludes the terrain, the sky, the gizmos and the editor's preview ghosts from the
+  //caster pass without a single explicit test.
+  var CASTER_LAYER = 7;
+
+  var BLUR_VERT = [
+    'varying vec2 vUv;',
+    'void main(){',
+    '  vUv = position.xy * 0.5 + 0.5;',
+    '  gl_Position = vec4(position.xy, 0.0, 1.0);',
+    '}'
+  ].join('\n');
+
+  //Separable Gaussian, stride 1, reach = weights.length - 1 texels (4 at the defaults).
+  //
+  //The blur is not cosmetic: it is what gives a texel's moments a VARIANCE, and without one
+  //Chebyshev collapses back into the hard depth comparison EVSM exists to avoid. But its
+  //reach is ALSO the smallest caster that can still cast a shadow (core/csm.DEFAULTS
+  //.blurWeights says why), so the kernel and the cascade texel size are one tuning decision,
+  //not two. Generated from core/csm's weights — a hand-unrolled shader would go on quietly
+  //using the old kernel after someone retuned them.
+  function blurFrag(W){
+    var body = ['  vec4 r = texture2D(sourceTexture, vUv) * ' + W[0].toFixed(6) + ';'];
+    for(var i = 1; i < W.length; i++){
+      var off = 'blurDirection * ' + i.toFixed(1);
+      body.push('  r += (texture2D(sourceTexture, vUv + ' + off + ') +',
+                '        texture2D(sourceTexture, vUv - ' + off + ')) * ' + W[i].toFixed(6) + ';');
+    }
+    return ['precision highp float;',
+            'uniform sampler2D sourceTexture;',
+            'uniform vec2 blurDirection;',
+            'varying vec2 vUv;',
+            'void main(){'].concat(body, ['  gl_FragColor = r;', '}']).join('\n');
+  }
+
+  //The "nothing is here" baseline: the moments of the far plane, painted over the target
+  //before the casters draw.
+  //
+  //WHY A QUAD AND NOT A CLEAR COLOUR. renderer.clear() puts the moments through the
+  //renderer's premultiplied-alpha path, which multiplies the clear RGB by the clear ALPHA —
+  //and our alpha IS a moment (exp(-2c) ~ 4.5e-5), so the baseline collapses from
+  //(148, 22026, -0.0067, 4.5e-5) to very nearly ZERO. Pure-baseline texels survive that
+  //(the M1 < 1 guard reads them as lit), but the BLUR then mixes that bogus near-zero into
+  //every texel near a silhouette, dragging their M1 BELOW the true occluder depth — which
+  //reads as a shadow far darker than the real one, ringed around a core that leaks light.
+  //That is exactly the hollow, rimmed pot shadow Dante photographed. A quad writes the
+  //moments we actually mean, with no blending and no alpha in the path.
+  var FILL_FRAG = [
+    'precision highp float;',
+    'uniform vec4 u_moments;',
+    'void main(){ gl_FragColor = u_moments; }'
+  ].join('\n');
+
+  //The caster. Writes the four warped moments instead of a depth (see core/csm.js).
+  //
+  //INSTANCING: three defines USE_INSTANCING from the OBJECT (renderer.js reads
+  //object.isInstancedMesh), not from the material, and its prefix declares
+  //`attribute mat4 instanceMatrix` for us — so a plain ShaderMaterial casts correctly for
+  //an InstancedMesh as long as it applies that matrix itself. Every a-land caster is an
+  //InstancedMesh; forget this line and every object casts its shadow from the origin.
+  //
+  //CUTOUT: a tree is a few hundred alpha-cut quads. Rasterized opaquely it casts the
+  //shadow of a box, which is exactly the bug the light bake had ([[light-bake-foliage-
+  //occlusion]]) — so the caster carries the source material's map and alphaTest and
+  //discards, and leaf shadows come out leaf-shaped.
+  var CASTER_VERT = [
+    'void main(){',
+    '  #ifdef ALAND_CUTOUT',
+    '    vAlandUv = uv;',
+    '  #endif',
+    '  #ifdef USE_INSTANCING',
+    '    gl_Position = projectionMatrix * viewMatrix * modelMatrix * instanceMatrix * vec4(position, 1.0);',
+    '  #else',
+    '    gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.0);',
+    '  #endif',
+    '}'
+  ].join('\n');
+
+  var CASTER_FRAG = [
+    'precision highp float;',
+    'uniform float u_expC;',
+    'void main(){',
+    '  #ifdef ALAND_CUTOUT',
+    //ALAND_ALPHA_CH is `a` (the diffuse map's alpha) or `g` (an alphaMap — three reads
+    //alphaMap's GREEN channel, and a caster that reads .a there discards everything).
+    '    if (texture2D(u_alphaMap, vAlandUv).ALAND_ALPHA_CH < u_alphaCutoff) discard;',
+    '  #endif',
+    '  float z = gl_FragCoord.z;',            //ortho camera: gl_FragCoord.z is linear in depth
+    '  float pos = exp(u_expC * z);',
+    '  float neg = -exp(-u_expC * z);',
+    '  gl_FragColor = vec4(pos, pos * pos, neg, neg * neg);',
+    '}'
+  ].join('\n');
+
+  var CUTOUT_VERT_DECL = ['varying vec2 vAlandUv;'].join('\n');
+  var CUTOUT_FRAG_DECL = ['varying vec2 vAlandUv;',
+                          'uniform sampler2D u_alphaMap;',
+                          'uniform float u_alphaCutoff;'].join('\n');
+
+  var SunCSM = function(opts){
+    opts = opts || {};
+    var C = ALand.core.csm;
+
+    this.scene = opts.scene || null;
+    //Returns the current caster meshes. Called only when the caster set is invalidated.
+    this.casterProvider = opts.casterProvider || function(){ return []; };
+
+    this.cfg = {};
+    var d = C.DEFAULTS, k;
+    for(k in d) if(d.hasOwnProperty(k)) this.cfg[k] = d[k];
+    for(k in opts) if(opts.hasOwnProperty(k) && this.cfg.hasOwnProperty(k)) this.cfg[k] = opts[k];
+
+    this.enabled = opts.enabled !== false;
+    this.relief = opts.relief || 0;          //half-range of terrain height in the world, metres
+    //fn(centreX, centreZ, extent) -> LOCAL half-relief (m) of the terrain a cascade of this
+    //extent covers around that point. The near cascade covers 48 m of ground and wants a
+    //shallow, high-precision slab; the far one covers the whole hillside and wants the deep
+    //one. Without a provider we fall back to the world relief for every cascade (the ③e bug).
+    this.reliefProvider = opts.reliefProvider || null;
+    //The depth pad, sized to the tallest ACTUAL caster on the next rebuild (see
+    //_rebuildCasters). Starts at the worst-case fallback so the first render before any
+    //rebuild still over-covers rather than clips.
+    this._casterPad = this.cfg.slabPad;
+
+    //THREE cascades, not N: both receivers declare three samplers (a sampler array must be
+    //indexed by a constant in GLSL ES, so the fetch is an unrolled if-chain either way).
+    //Change the count here and you are changing the shaders too.
+    if(this.cfg.cascades.length !== 3){
+      console.warn('[TerrainSunCSM] the receivers expect exactly 3 cascades; got ' +
+                   this.cfg.cascades.length + ' — falling back to the defaults.');
+      this.cfg.cascades = C.DEFAULTS.cascades;
+    }
+
+    this.cascades = [];
+    for(var i = 0; i < this.cfg.cascades.length; i++){
+      var cc = this.cfg.cascades[i];
+      var rt = new THREE.WebGLRenderTarget(cc.mapSize, cc.mapSize, {
+        format: THREE.RGBAFormat,
+        type: THREE.FloatType,
+        minFilter: THREE.LinearFilter,   //EVSM WANTS to be filtered: the warp is monotonic,
+        magFilter: THREE.LinearFilter,   //so a bilinear blend of moments is a valid moment
+        depthBuffer: true,               //casters still z-test against each other
+        stencilBuffer: false,
+        generateMipmaps: false
+      });
+      var cam = new THREE.OrthographicCamera(-cc.extent * 0.5, cc.extent * 0.5,
+                                              cc.extent * 0.5, -cc.extent * 0.5, 1, 1000);
+      cam.matrixAutoUpdate = false;
+      cam.layers.set(CASTER_LAYER);
+      this.cascades.push({
+        cfg: cc, target: rt, camera: cam,
+        matrix: new THREE.Matrix4(),
+        key: null,                       //snapped-lattice key of the last render
+        sun: null,                       //sun direction of the last render
+        rendered: false
+      });
+    }
+
+    //The blur ping-pong: ONE PER DISTINCT CASCADE SIZE, not one sized to the largest.
+    //
+    //Both blur passes address the target in UV, so a mismatched intermediate does not draw
+    //garbage — it silently RESAMPLES. Blurring a 2048² cascade through a 4096² scratch runs
+    //it 2048 → (bilinear up) 4096 → (bilinear down) 2048, and those two extra bilinear taps
+    //widen the effective kernel by about half a texel. The blur reach is the smallest caster
+    //that can cast a shadow (core/csm.DEFAULTS.blurWeights), so "the kernel is quietly wider
+    //than the one we tuned" is not cosmetic here — it is the ③d bug, one cascade over.
+    //Cascades sharing a size share a scratch target; they are never blurred simultaneously.
+    this._blurs = {};
+    for(var m = 0; m < this.cascades.length; m++){
+      var sz = this.cascades[m].cfg.mapSize;
+      if(this._blurs[sz]) continue;
+      this._blurs[sz] = new THREE.WebGLRenderTarget(sz, sz, {
+        format: THREE.RGBAFormat, type: THREE.FloatType,
+        minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
+        depthBuffer: false, stencilBuffer: false, generateMipmaps: false
+      });
+    }
+
+    this._blurMat = new THREE.ShaderMaterial({
+      uniforms: {sourceTexture: {value: null}, blurDirection: {value: new THREE.Vector2()}},
+      vertexShader: BLUR_VERT, fragmentShader: blurFrag(this.cfg.blurWeights),
+      depthTest: false, depthWrite: false
+    });
+    this._blurScene = new THREE.Scene();
+    this._blurCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    this._blurScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this._blurMat));
+
+    //The far-plane prefill (see FILL_FRAG): the honest "no occluder here" baseline.
+    this._fillMat = new THREE.ShaderMaterial({
+      uniforms: {u_moments: {value: new THREE.Vector4()}},
+      vertexShader: BLUR_VERT, fragmentShader: FILL_FRAG,
+      depthTest: false, depthWrite: false
+    });
+    this._fillScene = new THREE.Scene();
+    this._fillScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this._fillMat));
+
+    //light clip [-1,1] -> texture UV [0,1] + depth [0,1]
+    this._texSpace = new THREE.Matrix4().set(0.5, 0.0, 0.0, 0.5,
+                                             0.0, 0.5, 0.0, 0.5,
+                                             0.0, 0.0, 0.5, 0.5,
+                                             0.0, 0.0, 0.0, 1.0);
+
+    this._recomputeClear();
+
+    this._casters = [];        //{mesh, mat}
+    this._castersDirty = true;
+    this._next = 0;            //round-robin cursor
+    this._sunDir = new THREE.Vector3(0, 1, 0);
+    this._on = false;
+
+    this._tmpPivot = new THREE.Vector3();
+    this._tmpCam = new THREE.Vector3();
+  };
+
+  SunCSM.CASTER_LAYER = CASTER_LAYER;
+
+  //The far-plane moments (z = 1), pushed to the prefill quad.
+  SunCSM.prototype._recomputeClear = function(){
+    var m = ALand.core.csm.moments(1.0, this.cfg.expC);
+    this._fillMat.uniforms.u_moments.value.set(m[0], m[1], m[2], m[3]);
+  };
+
+  //The object world changed (placed / moved / deleted / asset reloaded). Cheap: the caster
+  //list is rebuilt lazily on the next render, and every cascade is marked for re-render.
+  SunCSM.prototype.invalidateCasters = function(){
+    this._castersDirty = true;
+    for(var i = 0; i < this.cascades.length; i++) this.cascades[i].rendered = false;
+  };
+
+  SunCSM.prototype.setEnabled = function(on){
+    this.enabled = !!on;
+    if(this.enabled) this.invalidateCasters();
+  };
+
+  SunCSM.prototype._rebuildCasters = function(){
+    var i;
+    //Drop the old caster materials (the meshes themselves belong to the instancer).
+    for(i = 0; i < this._casters.length; i++){
+      this._casters[i].mesh.layers.disable(CASTER_LAYER);
+      this._casters[i].mat.dispose();
+    }
+    this._casters.length = 0;
+
+    var meshes = this.casterProvider() || [];
+    for(i = 0; i < meshes.length; i++){
+      var mesh = meshes[i];
+      if(!mesh || !mesh.isMesh) continue;
+      mesh.layers.enable(CASTER_LAYER);
+      this._casters.push({mesh: mesh, mat: this._casterMaterial(mesh.material)});
+    }
+
+    //SIZE THE DEPTH PAD TO THE TALLEST CASTER THAT ACTUALLY EXISTS, not the 64 m worst case
+    //(③e). The pad is how far the slab reaches above the terrain to hold a caster, and a slab
+    //that reaches 64 m up for a sequoia the scene doesn't have crushes EVSM depth precision
+    //for the 2 m rock it does — near noon that shows as a blocky contact shadow. setFromObject
+    //gives the world-space box (instances and transforms included), so this can't under-reach
+    //a real caster; +2 m of slack, and the fallback if we somehow measured nothing.
+    var pad = 0, box = this._tmpBox || (this._tmpBox = new THREE.Box3());
+    for(i = 0; i < this._casters.length; i++){
+      box.setFromObject(this._casters[i].mesh);
+      if(box.isEmpty()) continue;
+      var h = box.max.y - box.min.y;
+      if(isFinite(h) && h > pad) pad = h;
+    }
+    this._casterPad = pad > 0 ? pad + 2.0 : this.cfg.slabPad;
+
+    this._castersDirty = false;
+  };
+
+  //One EVSM caster material per caster mesh, carrying that mesh's cutout so foliage casts
+  //foliage-shaped shadows. Built once per mesh (a rebuild disposes them).
+  SunCSM.prototype._casterMaterial = function(src){
+    //Where the alpha lives, in three's order of precedence: an alphaMap (read from its GREEN
+    //channel — three's convention, and reading .a there discards the whole leaf) beats the
+    //diffuse map's alpha. ObjectInstancer's _foliageCutout sets up either, depending on what
+    //the imported asset shipped, so a caster that only knows about `map` casts BOXES for half
+    //the trees in the library.
+    var tex = null, channel = 'a';
+    if(src && src.alphaMap){ tex = src.alphaMap; channel = 'g'; }
+    else if(src && src.map){ tex = src.map; channel = 'a'; }
+    var cutout = !!(tex && (src.alphaTest > 0 || src.transparent));
+
+    var uniforms = {u_expC: {value: this.cfg.expC}};
+    var vert = CASTER_VERT, frag = CASTER_FRAG, defines = {};
+    if(cutout){
+      uniforms.u_alphaMap = {value: tex};
+      //A transparent-but-untested material (a glass pane) has alphaTest 0; treat it as a
+      //half-cut so it doesn't cast a solid slab. Real cutout foliage sets its own.
+      uniforms.u_alphaCutoff = {value: src.alphaTest > 0 ? src.alphaTest : 0.5};
+      defines.ALAND_CUTOUT = '';
+      defines.ALAND_ALPHA_CH = channel;
+      //NOTE: the asset's UV transform (map.offset/repeat, via three's alphaMapTransform) is
+      //NOT applied here — an imported GLTF's cutout maps are effectively always identity. If
+      //a leaf's shadow ever comes out sliced, this is the line to suspect.
+      vert = CUTOUT_VERT_DECL + '\n' + vert;
+      frag = CUTOUT_FRAG_DECL + '\n' + frag;
+    }
+    return new THREE.ShaderMaterial({
+      uniforms: uniforms, defines: defines,
+      vertexShader: vert, fragmentShader: frag,
+      //Cutout leaves are single-sided cards: a back-facing leaf still stops light.
+      side: THREE.DoubleSide
+    });
+  };
+
+  //Per-frame. Returns TRUE when the published uniforms changed, so the caller knows to push
+  //them to the terrain patches (objects share the uniform bus by reference and need nothing).
+  //
+  //`sunDir` points TOWARD the sun (three's directionalLights[i].direction convention).
+  //`pivotY` is the ground height under the camera — anchoring the cascade to the GROUND
+  //rather than to the camera's altitude is what keeps a flying camera's cascades from
+  //sliding off the terrain they are supposed to be shadowing.
+  SunCSM.prototype.render = function(renderer, camera, sunDir, pivotY){
+    var C = ALand.core.csm;
+    var wasOn = this._on;
+
+    //EVSM is built on FILTERED float textures — bilinear + a Gaussian blur of the moments is
+    //what turns four numbers into a variance. WebGL2 can sample float targets but only
+    //filters them with OES_texture_float_linear; without it every fetch is nearest, the
+    //variance collapses, and the Chebyshev bound degenerates into the hard depth compare we
+    //came here to avoid (with no error, just ugly shadows). Check once, loudly.
+    if(renderer && this._floatLinear == null){
+      this._floatLinear = !!(renderer.extensions && renderer.extensions.get('OES_texture_float_linear'));
+      if(!this._floatLinear){
+        console.warn('[TerrainSunCSM] OES_texture_float_linear is missing — the EVSM moments ' +
+                     'cannot be filtered, so sun shadows on objects will look hard-edged and noisy.');
+      }
+    }
+
+    //Sun below the horizon (or grazing it): nothing to cast. The terrain's horizon map already
+    //says "shadowed everywhere" at that altitude, and a cascade fitted to a sun on the horizon
+    //has a depth slab the length of the world.
+    var live = this.enabled && !!renderer && !!camera && !!this.scene && sunDir && sunDir.y > 0.02;
+    if(live && this._castersDirty) this._rebuildCasters();
+    if(live && !this._casters.length) live = false;   //nothing to cast: the map is a no-op
+
+    if(!live){
+      this._on = false;
+      return wasOn;   //changed only if we were on a moment ago
+    }
+
+    this._sunDir.set(sunDir.x, sunDir.y, sunDir.z).normalize();
+    camera.getWorldPosition(this._tmpCam);
+    this._tmpPivot.set(this._tmpCam.x, (pivotY == null) ? this._tmpCam.y : pivotY, this._tmpCam.z);
+
+    //Which cascades are stale, and WHY — the two reasons get different scheduling (core/csm
+    //.schedule says why). Sun-stale cascades must move together or the receiver's cross-fade
+    //band tears; key-stale ones (the camera crossed that cascade's snapped texel) differ by
+    //less than a texel and amortize round-robin.
+    var fits = [], stale = [], sunStale = false, i;
+    for(i = 0; i < this.cascades.length; i++){
+      var c = this.cascades[i];
+      //Per-cascade slab depth (③e): LOCAL relief for this cascade's footprint (not the whole
+      //world's) plus the tallest caster that exists (not a 64 m worst case). Both are the
+      //honest minimum, so the near cascade gets a shallow high-precision slab without ever
+      //clipping a real caster.
+      var relief = this.reliefProvider
+        ? this.reliefProvider(this._tmpPivot.x, this._tmpPivot.z, c.cfg.extent)
+        : this.relief;
+      var fit = C.fit(c.cfg, this._sunDir, this._tmpPivot, {relief: relief, slabPad: this._casterPad});
+      fits.push(fit);
+      var sunOld = !c.rendered || C.sunMoved(c.sun, this._sunDir, this.cfg.sunEpsDeg);
+      var keyOld = !c.rendered || !c.key || c.key.r !== fit.key.r || c.key.u !== fit.key.u;
+      if(sunOld) sunStale = true;
+      if(sunOld || keyOld) stale.push(i);
+    }
+
+    var first = !this._on;   //first frame the map goes live: render everything at once, or
+                             //shadows would fade in one cascade per frame
+    if(!stale.length){ this._on = true; return !wasOn; }
+
+    var sched = C.schedule(stale, sunStale, first, this._next);
+    this._next = sched.cursor;
+
+    this._renderCascades(renderer, sched.todo, fits);
+    this._on = true;
+    return true;
+  };
+
+  SunCSM.prototype._renderCascades = function(renderer, indices, fits){
+    var i, j;
+
+    //Swap in the caster materials for the whole pass, restore once at the end.
+    var prevMats = [];
+    for(i = 0; i < this._casters.length; i++){
+      prevMats.push(this._casters[i].mesh.material);
+      this._casters[i].mesh.material = this._casters[i].mat;
+    }
+
+    var prevTarget = renderer.getRenderTarget();
+    //Rendering a scene while three is mid-shadow-pass would recurse into its own shadow map.
+    var prevAuto = renderer.shadowMap.autoUpdate;
+    renderer.shadowMap.autoUpdate = false;
+
+    //DROP THE SCENE BACKGROUND FOR THE PASS. renderer.render() asks WebGLBackground to paint
+    //scene.background into whatever target is bound — and a Color background FORCE-clears,
+    //ignoring autoClear. The editor sets one (bridge.js paints the sky colour from the sun
+    //cycle), so without this the cascade's clear is the SKY COLOUR reinterpreted as EVSM
+    //moments. Mostly that reads as M1 < 1 and the no-occluder guard quietly saves us — but a
+    //bright sky lands on M1 >= 1, which is a phantom occluder at the near plane, and the
+    //whole world falls into shadow. (Three's own shadow map sidesteps this by never calling
+    //renderer.render at all.)
+    var prevBg = this.scene.background;
+    this.scene.background = null;
+
+    //autoClear OFF for the whole pass: every renderer.render() below would otherwise clear the
+    //target it is about to draw into, and the first thing we draw into each cascade is the
+    //far-plane baseline the casters need to sit on top of. We clear explicitly instead.
+    var prevAutoClear = renderer.autoClear;
+    renderer.autoClear = false;
+
+    for(j = 0; j < indices.length; j++){
+      var ci = indices[j];
+      var c = this.cascades[ci];
+      var fit = fits[ci];
+      var cam = c.camera;
+
+      cam.position.set(fit.position.x, fit.position.y, fit.position.z);
+      cam.lookAt(fit.centre.x, fit.centre.y, fit.centre.z);
+      cam.near = fit.near;
+      cam.far = fit.far;
+      cam.updateMatrix();
+      cam.updateMatrixWorld(true);
+      cam.updateProjectionMatrix();
+      cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
+
+      c.matrix.identity()
+        .multiply(this._texSpace)
+        .multiply(cam.projectionMatrix)
+        .multiply(cam.matrixWorldInverse);
+
+      renderer.setRenderTarget(c.target);
+      //Depth only. The COLOUR baseline is painted by the quad below, not by the clear — the
+      //clear cannot carry these values honestly (see FILL_FRAG).
+      renderer.clear(false, true, false);
+      renderer.render(this._fillScene, this._blurCam);
+      renderer.render(this.scene, cam);
+
+      //Same-size scratch: no resampling in the ping-pong (see _blurs).
+      var scratch = this._blurs[c.cfg.mapSize];
+      var texel = this.cfg.blurStride / c.cfg.mapSize;
+      this._blurMat.uniforms.sourceTexture.value = c.target.texture;
+      this._blurMat.uniforms.blurDirection.value.set(texel, 0);
+      renderer.setRenderTarget(scratch);
+      renderer.render(this._blurScene, this._blurCam);
+
+      this._blurMat.uniforms.sourceTexture.value = scratch.texture;
+      this._blurMat.uniforms.blurDirection.value.set(0, texel);
+      renderer.setRenderTarget(c.target);
+      renderer.render(this._blurScene, this._blurCam);
+
+      c.key = fit.key;
+      c.sun = {x: this._sunDir.x, y: this._sunDir.y, z: this._sunDir.z};
+      c.rendered = true;
+    }
+
+    this.scene.background = prevBg;
+    renderer.autoClear = prevAutoClear;
+    renderer.shadowMap.autoUpdate = prevAuto;
+    renderer.setRenderTarget(prevTarget);
+    for(i = 0; i < this._casters.length; i++) this._casters[i].mesh.material = prevMats[i];
+  };
+
+  //Everything a receiver needs, in the order the shader expects. Both receivers (terrain
+  //patches, which each own a cloned uniform block, and ObjectMaterial, which shares one bus)
+  //read this.
+  SunCSM.prototype.uniforms = function(){
+    var n = this.cascades.length;
+    return {
+      on: this._on ? 1 : 0,
+      count: n,
+      maps: [this.cascades[0] && this.cascades[0].target.texture,
+             this.cascades[1] && this.cascades[1].target.texture,
+             this.cascades[2] && this.cascades[2].target.texture],
+      matrices: [this.cascades[0] && this.cascades[0].matrix,
+                 this.cascades[1] && this.cascades[1].matrix,
+                 this.cascades[2] && this.cascades[2].matrix],
+      //(mapSize0, mapSize1, mapSize2) — the receiver derives its own blur-safe margin.
+      sizes: [this.cascades[0] ? this.cascades[0].cfg.mapSize : 1,
+              this.cascades[1] ? this.cascades[1].cfg.mapSize : 1,
+              this.cascades[2] ? this.cascades[2].cfg.mapSize : 1],
+      //(expC, minVariance, lightBleed, fadeFraction) — one vec4, one contract.
+      params: [this.cfg.expC, this.cfg.minVariance, this.cfg.lightBleed, this.cfg.fadeFraction],
+      blurTexels: this.cfg.blurTexels
+    };
+  };
+
+  SunCSM.prototype.dispose = function(){
+    var i;
+    for(i = 0; i < this.cascades.length; i++) this.cascades[i].target.dispose();
+    for(i = 0; i < this._casters.length; i++){
+      this._casters[i].mesh.layers.disable(CASTER_LAYER);
+      this._casters[i].mat.dispose();
+    }
+    this._casters.length = 0;
+    for(var k in this._blurs) if(this._blurs.hasOwnProperty(k)) this._blurs[k].dispose();
+    this._blurs = {};
+    this._blurMat.dispose();
+    this._fillMat.dispose();
+    this._on = false;
+  };
+
+  ALand.runtime.terrain.TerrainSunCSM = SunCSM;
+})();

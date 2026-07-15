@@ -114,10 +114,12 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //pass (24 rays × 8 samples), so this both sharpens the shadows AND halves the rays.
     areaSamples:      32,     //…for the primary direct term
     bounceAreaSamples: 8,     //…for the exitance field the VPLs are drawn from (see above)
-    //Objects only — the terrain is a heightfield now (see the header). The budget buys
-    //sub-metre voxels for a handful of buildings instead of 4 m across an empty world.
-    voxelSize:        1,      //m — solid/air resolution inside the objects' bounding box
-    maxVoxels:        32e6,   //voxel budget; voxelSize grows to fit
+    //LEGACY, IGNORED (③h): objects are exact oriented boxes now — no voxel grid, so nothing
+    //to size. Kept only so an old caller passing them doesn't get an undefined param back.
+    //(They were the "dark areas under rocks" bug: a scatter's union AABB forced ~4 m cells, so
+    //each rock became a fat, displaced block. See _buildObjectVoxels.)
+    voxelSize:        1,      //ignored
+    maxVoxels:        32e6,   //ignored
     //Extinction of a 'foliage' object, per metre of path through its box (Beer–Lambert). A
     //ray crossing 6 m of crown keeps exp(−0.25·6) ≈ 22% of its light — dappled shade, which
     //is what a wood does. Raise it for a dense conifer stand, drop it toward 0 for a sparse
@@ -399,163 +401,159 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     return t * t * (3 - 2 * t);
   }
 
-  //--- object voxels ---------------------------------------------------------------------
-  //Solid/air for the placed OBJECTS only (the terrain is a heightfield — see the header).
-  //Value 0 = air, 2+k = objects[k], so a hit can look up whose albedo it just bounced off;
-  //1 stays reserved for terrain, which _march assigns without ever touching this grid.
-  //Layout matches SoundProbeBake: idx = (cz * vy + cy) * vx + cx.
-  //
-  //Sized to the objects' own union AABB, not the world — so the voxel budget buys sub-metre
-  //cells for a few buildings instead of being spread 4 m thin across kilometres of empty
-  //ground. Returns null when there is nothing to put in it: no allocation, and every march
-  //below skips the object test entirely.
+  //--- object occlusion: EXACT ORIENTED BOXES, no voxel grid (③h, 2026-07-14) ---------------
+  //A scattered scene's union AABB is nearly the whole world, so a single voxel grid over it
+  //had to coarsen its cell (a memory budget spread across kilometres) until each rock became a
+  //FAT, DISPLACED block — an AO halo wider than the rock and offset from its foot (Dante's
+  //"dark areas under rocks"). So we stop voxelizing objects: keep them as oriented boxes and
+  //intersect rays with the boxes directly. A 2 m rock is then a 2 m occluder whether the scatter
+  //spans 20 m or 4 km. A coarse XZ bin keeps the per-ray cost to the handful of boxes actually
+  //near the ray. (The terrain is STILL the analytic heightfield — see the header; only objects
+  //changed.) id = 2+k names which object a ray hit; foliage boxes attenuate instead of stopping.
+  //Name kept (`_buildObjectVoxels`) so the one call site and V.obj truthiness are unchanged.
   function _buildObjectVoxels(objects, P, progress){
     if(!objects.length) return null;
-    var x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity, i;
+    var list = [], x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+    var maxR = 0, i;
     for(i = 0; i < objects.length; i++){
       var o = objects[i];
-      //Yaw-rotated: the box's XZ footprint fits inside its bounding circle.
-      var r = Math.sqrt((o.sx / 2) * (o.sx / 2) + (o.sz / 2) * (o.sz / 2));
+      var hx = o.sx / 2, hy = o.sy / 2, hz = o.sz / 2;
+      var r = Math.sqrt(hx * hx + hz * hz);          //XZ bounding circle of the yawed box
+      if(r > maxR) maxR = r;
+      list.push({cx: o.x, cy: o.y + hy, cz: o.z, hx: hx, hy: hy, hz: hz,
+                 c: Math.cos(-o.yaw), s: Math.sin(-o.yaw),   //world->local XZ rotation
+                 id: Math.min(255, 2 + i), foliage: o.occlusion === 'foliage', albedo: o.albedo || null});
       if(o.x - r < x0) x0 = o.x - r; if(o.x + r > x1) x1 = o.x + r;
       if(o.z - r < z0) z0 = o.z - r; if(o.z + r > z1) z1 = o.z + r;
       if(o.y < y0) y0 = o.y;         if(o.y + o.sy > y1) y1 = o.y + o.sy;
     }
-    var vs = P.voxelSize, vx, vy, vz;
-    x0 -= vs; y0 -= vs; z0 -= vs; x1 += vs; y1 += vs; z1 += vs;      //a cell of pad all round
-    for(;;){
-      vx = Math.max(2, Math.ceil((x1 - x0) / vs));
-      vy = Math.max(2, Math.ceil((y1 - y0) / vs));
-      vz = Math.max(2, Math.ceil((z1 - z0) / vs));
-      if(vx * vy * vz <= P.maxVoxels) break;
-      vs *= 1.26;
-    }
-    //TWO grids, not one. `solid` is what stops a ray (and carries the object id, for the
-    //bounce's albedo); `medium` is what merely dims one — the canopies. They are separate
-    //arrays rather than one id-with-a-flag because the id is clamped to a byte (255 objects),
-    //and a forest is thousands: a foliage marker packed into that id would start lying at
-    //the 254th tree. A plain bit per voxel cannot.
-    var O = {solid: new Uint8Array(vx * vy * vz), medium: null, dens: P.foliageDensity,
-             vx: vx, vy: vy, vz: vz, vs: vs,
-             x0: x0, y0: y0, z0: z0, x1: x0 + vx * vs, y1: y0 + vy * vs, z1: z0 + vz * vs};
-    for(i = 0; i < objects.length; i++){
-      if(objects[i].occlusion === 'foliage'){
-        if(!O.medium) O.medium = new Uint8Array(vx * vy * vz);
-        _fillObject(O, objects[i], 1, O.medium);
-      } else {
-        _fillObject(O, objects[i], Math.min(255, 2 + i), O.solid);
+    var pad = Math.max(1, maxR);
+    x0 -= pad; z0 -= pad; x1 += pad; z1 += pad; y0 -= 1; y1 += 1;
+    //XZ bin: cell ~ the objects' own scale so a box lands in a handful of cells, axis count
+    //capped so a sparse 4 km scatter allocates a bounded grid, not a giant one.
+    var spreadX = x1 - x0, spreadZ = z1 - z0;
+    var cs = Math.max(2 * maxR, Math.sqrt(spreadX * spreadZ / list.length), 1);
+    var bnx = _clamp(Math.ceil(spreadX / cs), 1, 1024) | 0;
+    var bnz = _clamp(Math.ceil(spreadZ / cs), 1, 1024) | 0;
+    var bins = new Array(bnx * bnz), csx = spreadX / bnx, csz = spreadZ / bnz;
+    for(i = 0; i < list.length; i++){
+      var L = list[i], rr = Math.sqrt(L.hx * L.hx + L.hz * L.hz);
+      var ci0 = _clamp(Math.floor((L.cx - rr - x0) / csx), 0, bnx - 1), ci1 = _clamp(Math.floor((L.cx + rr - x0) / csx), 0, bnx - 1);
+      var ck0 = _clamp(Math.floor((L.cz - rr - z0) / csz), 0, bnz - 1), ck1 = _clamp(Math.floor((L.cz + rr - z0) / csz), 0, bnz - 1);
+      for(var ck = ck0; ck <= ck1; ck++) for(var ci = ci0; ci <= ci1; ci++){
+        var bi = ck * bnx + ci;
+        (bins[bi] || (bins[bi] = [])).push(i);
       }
-      progress(0.02 + 0.10 * (i + 1) / objects.length, 'voxelize');
+      progress(0.02 + 0.10 * (i + 1) / objects.length, 'objects');
     }
-    return O;
+    return {list: list, bins: bins, bnx: bnx, bnz: bnz, csx: csx, csz: csz, dens: P.foliageDensity,
+            x0: x0, y0: y0, z0: z0, x1: x1, y1: y1, z1: z1,
+            stamp: new Int32Array(list.length), stampCur: 0, cand: []};
   }
 
-  //Yaw-rotated OBB fill, tested at voxel centres inside the box's AABB.
-  function _fillObject(O, o, value, grid){
-    var vs = O.vs, c = Math.cos(-o.yaw), s = Math.sin(-o.yaw);
-    var hx = o.sx / 2, hy = o.sy / 2, hz = o.sz / 2;
-    var cx0 = o.x, cy0 = o.y + hy, cz0 = o.z;
-    var r = Math.sqrt(hx * hx + hz * hz);
-    var i0 = Math.max(0, Math.floor((cx0 - r - O.x0) / vs)), i1 = Math.min(O.vx - 1, Math.ceil((cx0 + r - O.x0) / vs));
-    var k0 = Math.max(0, Math.floor((cz0 - r - O.z0) / vs)), k1 = Math.min(O.vz - 1, Math.ceil((cz0 + r - O.z0) / vs));
-    var j0 = Math.max(0, Math.floor((o.y - O.y0) / vs)),      j1 = Math.min(O.vy - 1, Math.ceil((o.y + o.sy - O.y0) / vs));
-    for(var k = k0; k <= k1; k++) for(var j = j0; j <= j1; j++) for(var i = i0; i <= i1; i++){
-      var px = O.x0 + (i + 0.5) * vs - cx0, py = O.y0 + (j + 0.5) * vs - cy0, pz = O.z0 + (k + 0.5) * vs - cz0;
-      var lx = px * c - pz * s, lz = px * s + pz * c;
-      if(Math.abs(lx) <= hx && Math.abs(py) <= hy && Math.abs(lz) <= hz) grid[(k * O.vy + j) * O.vx + i] = value;
+  //Ray vs one oriented box (slab test in the box's local frame). Fills R.t0/t1 (enter/exit
+  //distance along the UNIT direction) and R.nx/ny/nz (world outward normal of the ENTRY face).
+  //Returns true when it intersects with t1 >= max(t0, 0).
+  var _obbRes = {t0: 0, t1: 0, nx: 0, ny: 0, nz: 0};
+  function _rayOBB(L, ox, oy, oz, dx, dy, dz, R){
+    var rx = ox - L.cx, rz = oz - L.cz, c = L.c, s = L.s;
+    var olx = rx * c - rz * s, olz = rx * s + rz * c, oly = oy - L.cy;
+    var dlx = dx * c - dz * s, dlz = dx * s + dz * c, dly = dy;
+    var tmin = -Infinity, tmax = Infinity, nAxis = 0, nSign = 0, o, d, h, inv, ta, tb, sw;
+    for(var a = 0; a < 3; a++){
+      if(a === 0){ o = olx; d = dlx; h = L.hx; } else if(a === 1){ o = oly; d = dly; h = L.hy; } else { o = olz; d = dlz; h = L.hz; }
+      if(d > -1e-12 && d < 1e-12){
+        if(o < -h || o > h) return false;                 //parallel and outside this slab
+      } else {
+        inv = 1 / d; ta = (-h - o) * inv; tb = (h - o) * inv;
+        if(ta > tb){ sw = ta; ta = tb; tb = sw; }
+        if(ta > tmin){ tmin = ta; nAxis = a; nSign = d < 0 ? 1 : -1; }   //entry-face outward normal
+        if(tb < tmax) tmax = tb;
+        if(tmin > tmax) return false;
+      }
+    }
+    if(!(tmax >= tmin) || tmax < 0) return false;
+    R.t0 = tmin; R.t1 = tmax;
+    var nlx = 0, nly = 0, nlz = 0;
+    if(nAxis === 0) nlx = nSign; else if(nAxis === 1) nly = nSign; else nlz = nSign;
+    R.nx = c * nlx + s * nlz; R.ny = nly; R.nz = -s * nlx + c * nlz;   //local->world (inverse XZ rot)
+    return true;
+  }
+
+  //Candidate boxes for a ray: every object in an XZ bin the ray crosses over [t0,t1]. Deduped
+  //with a per-march stamp (no array to clear). Amanatides–Woo 2D DDA over the bin grid.
+  function _binCandidates(O, ox, oz, dx, dz, t0, t1, stamp, cur, out){
+    var ex = ox + dx * t0, ez = oz + dz * t0;
+    var ci = _clamp(Math.floor((ex - O.x0) / O.csx), 0, O.bnx - 1);
+    var ck = _clamp(Math.floor((ez - O.z0) / O.csz), 0, O.bnz - 1);
+    var stepI = dx > 0 ? 1 : -1, stepK = dz > 0 ? 1 : -1, arr, j, oi, bi;
+    var tMaxX = dx !== 0 ? t0 + (dx > 0 ? O.x0 + (ci + 1) * O.csx - ex : ex - (O.x0 + ci * O.csx)) / Math.abs(dx) : Infinity;
+    var tMaxZ = dz !== 0 ? t0 + (dz > 0 ? O.z0 + (ck + 1) * O.csz - ez : ez - (O.z0 + ck * O.csz)) / Math.abs(dz) : Infinity;
+    var tDeltaX = dx !== 0 ? O.csx / Math.abs(dx) : Infinity;
+    var tDeltaZ = dz !== 0 ? O.csz / Math.abs(dz) : Infinity;
+    for(;;){
+      bi = ck * O.bnx + ci; arr = O.bins[bi];
+      if(arr) for(j = 0; j < arr.length; j++){ oi = arr[j]; if(stamp[oi] !== cur){ stamp[oi] = cur; out.push(oi); } }
+      if(tMaxX < tMaxZ){ if(tMaxX > t1) break; ci += stepI; tMaxX += tDeltaX; }
+      else { if(tMaxZ > t1) break; ck += stepK; tMaxZ += tDeltaZ; }
+      if(ci < 0 || ck < 0 || ci >= O.bnx || ck >= O.bnz) break;
     }
   }
 
-  //Amanatides–Woo DDA through the OBJECT grid. Returns the distance to the first solid
-  //voxel, or -1. Hit details land on V (hitValue / hitAxis / hitSign / hitX / hitY / hitZ) —
-  //one scratch record, no allocation.
+  //Nearest SOLID object a ray hits, or -1. Hit details land on V (hitValue / hitAxis=-1 /
+  //hitN / hitX / hitY / hitZ) — one scratch record, no allocation. Name kept (`_marchVoxels`)
+  //so _march and _transmit are unchanged, but there are no voxels any more: it ray-tests the
+  //oriented boxes near the ray (③h).
   //Sets V.trans — the fraction of light that SURVIVES the foliage this ray crossed before it
-  //stopped (1 if it crossed none). Callers that only want a shadow answer read it; callers
-  //that want a bounce read it too, because light through a canopy arrives dimmed, not absent.
+  //stopped (1 if it crossed none). Foliage is a participating medium: Beer–Lambert over the
+  //EXACT segment length inside each canopy box (no voxel-size dependence at all now).
+  var EPS_HIT = 1e-4;   //ignore a box whose entry is at/behind the origin (a ray leaving its own face)
   function _marchVoxels(V, ox, oy, oz, dx, dy, dz, maxDist){
-    var O = V.obj, vs = O.vs, vx = O.vx, vy = O.vy, vz = O.vz, solid = O.solid;
-    var medium = O.medium, dens = O.dens;
+    var O = V.obj;
     V.trans = 1;
-    //Slab-clip to the grid box FIRST. Under the old world-sized field the origin was always
-    //inside; now it is almost always outside (out on the terrain somewhere), and this test is
-    //the early-out that makes objects nearly free on a map that is mostly ground.
+    //Slab-clip to the objects' union AABB first: the early-out that keeps objects nearly free
+    //on a map that is mostly open ground (the ray usually misses every box).
     var t0 = 0, t1 = maxDist, ta, tb, sw;
-    if(dx !== 0){
-      ta = (O.x0 - ox) / dx; tb = (O.x1 - ox) / dx;
-      if(ta > tb){ sw = ta; ta = tb; tb = sw; }
-      if(ta > t0) t0 = ta; if(tb < t1) t1 = tb;
-    } else if(ox < O.x0 || ox > O.x1) return -1;
-    if(dy !== 0){
-      ta = (O.y0 - oy) / dy; tb = (O.y1 - oy) / dy;
-      if(ta > tb){ sw = ta; ta = tb; tb = sw; }
-      if(ta > t0) t0 = ta; if(tb < t1) t1 = tb;
-    } else if(oy < O.y0 || oy > O.y1) return -1;
-    if(dz !== 0){
-      ta = (O.z0 - oz) / dz; tb = (O.z1 - oz) / dz;
-      if(ta > tb){ sw = ta; ta = tb; tb = sw; }
-      if(ta > t0) t0 = ta; if(tb < t1) t1 = tb;
-    } else if(oz < O.z0 || oz > O.z1) return -1;
+    if(dx !== 0){ ta = (O.x0 - ox) / dx; tb = (O.x1 - ox) / dx; if(ta > tb){ sw = ta; ta = tb; tb = sw; } if(ta > t0) t0 = ta; if(tb < t1) t1 = tb; }
+    else if(ox < O.x0 || ox > O.x1) return -1;
+    if(dy !== 0){ ta = (O.y0 - oy) / dy; tb = (O.y1 - oy) / dy; if(ta > tb){ sw = ta; ta = tb; tb = sw; } if(ta > t0) t0 = ta; if(tb < t1) t1 = tb; }
+    else if(oy < O.y0 || oy > O.y1) return -1;
+    if(dz !== 0){ ta = (O.z0 - oz) / dz; tb = (O.z1 - oz) / dz; if(ta > tb){ sw = ta; ta = tb; tb = sw; } if(ta > t0) t0 = ta; if(tb < t1) t1 = tb; }
+    else if(oz < O.z0 || oz > O.z1) return -1;
     if(!(t1 >= t0)) return -1;
 
-    var ex = ox + dx * t0, ey = oy + dy * t0, ez = oz + dz * t0;
-    var ix = _clamp(Math.floor((ex - O.x0) / vs), 0, vx - 1);
-    var iy = _clamp(Math.floor((ey - O.y0) / vs), 0, vy - 1);
-    var iz = _clamp(Math.floor((ez - O.z0) / vs), 0, vz - 1);
-    //The entry cell can already be solid now that we clip into the box — but only test it
-    //when we actually entered from outside (t0 > 0). A bounce origin sitting ON an object's
-    //own face starts at t0 = 0 inside its own voxel, and must not self-hit.
-    if(t0 > 0){
-      var v0 = solid[(iz * vy + iy) * vx + ix];
-      if(v0){
-        V.hitValue = v0; V.hitAxis = 1; V.hitSign = dy > 0 ? -1 : 1;
-        V.hitX = ex; V.hitY = ey; V.hitZ = ez;
-        return t0;
+    //Candidate boxes: those in the XZ bins the ray crosses.
+    var cand = O.cand; cand.length = 0;
+    var cur = ++O.stampCur;
+    _binCandidates(O, ox, oz, dx, dz, t0, t1, O.stamp, cur, cand);
+    if(!cand.length) return -1;
+
+    var R = _obbRes, list = O.list, dens = O.dens, n = cand.length, i, L;
+    //Pass 1: nearest solid entry in (EPS, maxDist).
+    var bestT = -1, bestId = 0, bnx = 0, bny = 0, bnz = 0;
+    for(i = 0; i < n; i++){
+      L = list[cand[i]];
+      if(L.foliage) continue;
+      if(_rayOBB(L, ox, oy, oz, dx, dy, dz, R) && R.t0 > EPS_HIT && R.t0 <= maxDist &&
+         (bestT < 0 || R.t0 < bestT)){
+        bestT = R.t0; bestId = L.id; bnx = R.nx; bny = R.ny; bnz = R.nz;
       }
     }
-    var stepX = dx > 0 ? 1 : -1, stepY = dy > 0 ? 1 : -1, stepZ = dz > 0 ? 1 : -1;
-    var nextX = (dx > 0 ? O.x0 + (ix + 1) * vs - ex : ex - (O.x0 + ix * vs));
-    var nextY = (dy > 0 ? O.y0 + (iy + 1) * vs - ey : ey - (O.y0 + iy * vs));
-    var nextZ = (dz > 0 ? O.z0 + (iz + 1) * vs - ez : ez - (O.z0 + iz * vs));
-    //A ray parallel to an axis never crosses that axis's planes: tMax/tDelta are +∞.
-    //Computing them as nextX·(1/|dx|) instead would hand back 0·∞ = NaN whenever the origin
-    //sits EXACTLY on a voxel plane — which probes do constantly, since they land on round
-    //world coordinates. That NaN then loses every `<` comparison, so the else-branch fires, a
-    //hit gets recorded at t = NaN, and the bounce origin turns to NaN. Hence the explicit
-    //zero test: no 0·∞ anywhere on this path.
-    var tMaxX = dx !== 0 ? t0 + nextX / Math.abs(dx) : Infinity;
-    var tMaxY = dy !== 0 ? t0 + nextY / Math.abs(dy) : Infinity;
-    var tMaxZ = dz !== 0 ? t0 + nextZ / Math.abs(dz) : Infinity;
-    var tDeltaX = dx !== 0 ? vs / Math.abs(dx) : Infinity;
-    var tDeltaY = dy !== 0 ? vs / Math.abs(dy) : Infinity;
-    var tDeltaZ = dz !== 0 ? vs / Math.abs(dz) : Infinity;
-    //A zero direction vector (degenerate relaunch) crosses nothing: it can only escape.
-    if(tMaxX === Infinity && tMaxY === Infinity && tMaxZ === Infinity) return -1;
-    var t = t0, tPrev = t0, axis = 0, sign = 0;
-    //Beer–Lambert through the canopy: the voxel we are LEAVING attenuates by exp(−k·path),
-    //where path is the distance actually travelled inside it. Attenuating per-voxel-crossed
-    //instead would make the answer depend on the voxel size, which the bake picks from a
-    //memory budget — i.e. the forest would get darker on a bigger map.
-    var inMed = medium ? medium[(iz * vy + iy) * vx + ix] : 0;
-    for(;;){
-      if(tMaxX < tMaxY && tMaxX < tMaxZ){ ix += stepX; t = tMaxX; tMaxX += tDeltaX; axis = 0; sign = -stepX; }
-      else if(tMaxY < tMaxZ){            iy += stepY; t = tMaxY; tMaxY += tDeltaY; axis = 1; sign = -stepY; }
-      else {                             iz += stepZ; t = tMaxZ; tMaxZ += tDeltaZ; axis = 2; sign = -stepZ; }
-      var seg = (t < maxDist ? t : maxDist) - tPrev;
-      if(inMed && seg > 0) V.trans *= Math.exp(-dens * seg);
-      tPrev = t;
-      if(t > maxDist) return -1;
-      if(ix < 0 || iy < 0 || iz < 0 || ix >= vx || iy >= vy || iz >= vz) return -1;
-      var vi = (iz * vy + iy) * vx + ix;
-      var val = solid[vi];
-      if(val){
-        V.hitValue = val; V.hitAxis = axis; V.hitSign = sign;
-        V.hitX = ox + dx * t; V.hitY = oy + dy * t; V.hitZ = oz + dz * t;
-        return t;
+    //Pass 2: fold in foliage transmission for canopy crossed BEFORE the solid hit (or maxDist).
+    var lim = bestT >= 0 ? bestT : maxDist;
+    for(i = 0; i < n; i++){
+      L = list[cand[i]];
+      if(!L.foliage) continue;
+      if(_rayOBB(L, ox, oy, oz, dx, dy, dz, R)){
+        var a = R.t0 > 0 ? R.t0 : 0, b = R.t1 < lim ? R.t1 : lim;
+        if(b > a) V.trans *= Math.exp(-dens * (b - a));
       }
-      //Deep enough inside a thicket that nothing meaningful gets through: stop walking. The
-      //surviving V.trans is what the caller multiplies by, so this is a cost cut, not a cliff.
-      if(V.trans < 0.004) return -1;
-      inMed = medium ? medium[vi] : 0;
     }
+    if(bestT < 0) return -1;
+    V.hitValue = bestId; V.hitAxis = -1;
+    V.hitN[0] = bnx; V.hitN[1] = bny; V.hitN[2] = bnz;
+    V.hitX = ox + dx * bestT; V.hitY = oy + dy * bestT; V.hitZ = oz + dz * bestT;
+    return bestT;
   }
 
   //Nearest hit across BOTH worlds. Terrain goes first: it is the cheap one, AND its distance
@@ -598,10 +596,19 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   function _insideSolid(V, px, py, pz){
     if(py < _terrainY(V.H, px, pz)) return true;
     var O = V.obj;
-    if(!O) return false;
-    var i = Math.floor((px - O.x0) / O.vs), j = Math.floor((py - O.y0) / O.vs), k = Math.floor((pz - O.z0) / O.vs);
-    if(i < 0 || j < 0 || k < 0 || i >= O.vx || j >= O.vy || k >= O.vz) return false;
-    return !!O.solid[(k * O.vy + j) * O.vx + i];
+    if(!O || px < O.x0 || px > O.x1 || py < O.y0 || py > O.y1 || pz < O.z0 || pz > O.z1) return false;
+    var ci = _clamp(Math.floor((px - O.x0) / O.csx), 0, O.bnx - 1);
+    var ck = _clamp(Math.floor((pz - O.z0) / O.csz), 0, O.bnz - 1);
+    var arr = O.bins[ck * O.bnx + ci];
+    if(!arr) return false;
+    for(var a = 0; a < arr.length; a++){
+      var L = O.list[arr[a]];
+      if(L.foliage) continue;                       //you can stand inside a canopy, not a wall
+      var rx = px - L.cx, rz = pz - L.cz;
+      var lx = rx * L.c - rz * L.s, lz = rx * L.s + rz * L.c, ly = py - L.cy;
+      if(lx >= -L.hx && lx <= L.hx && ly >= -L.hy && ly <= L.hy && lz >= -L.hz && lz <= L.hz) return true;
+    }
+    return false;
   }
 
   //--- emitters ------------------------------------------------------------------------
@@ -964,9 +971,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     out[0] = A.r[gi]; out[1] = A.g[gi]; out[2] = A.b[gi];
   }
 
-  //Normal of the last hit: the true heightfield normal for terrain, an axis-aligned voxel
-  //face for an object (coarse, but an object IS a box here, and a bounce is diffuse).
-  //hitAxis < 0 is the terrain flag — see _march.
+  //Normal of the last hit. Both a terrain hit and an object hit now write the true world
+  //normal into V.hitN (the heightfield normal, or the oriented box's entry-face normal — ③h)
+  //and set hitAxis = -1; the axis branch is kept for any legacy caller that sets hitAxis >= 0.
   function _hitNormal(V, out){
     if(V.hitAxis < 0){ out[0] = V.hitN[0]; out[1] = V.hitN[1]; out[2] = V.hitN[2]; return; }
     out[0] = 0; out[1] = 0; out[2] = 0;
@@ -1372,8 +1379,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           //and the one to look at when a shadow edge is coarser than you wanted.
           terrainCellM: Math.max(V.H.cw, V.H.ch),
           heightGrid: w + '×' + h,
-          objectVoxelSize: V.obj ? V.obj.vs : 0,
-          objectVoxels: V.obj ? V.obj.vx * V.obj.vy * V.obj.vz : 0
+          //Objects are exact oriented boxes now (③h) — no voxel grid, so no size to report.
+          objectCount: V.obj ? V.obj.list.length : 0
         }
       };
     }

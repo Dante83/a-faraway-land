@@ -4442,9 +4442,11 @@ window.ALandEditor = window.ALandEditor || {};
   }
 
   //One drag = one undo step. Patches replay forward on redo, reverse on undo, so
-  //overlapping dabs restore the true pre-drag state.
+  //overlapping dabs restore the true pre-drag state. The raw patch list is exposed for
+  //layer-bridge's fast tail-undo, which must check each patched tile is still resident.
   function _sessionCommand(patches){
     return {
+      patches: patches,
       undo: function(){ for(var i = patches.length - 1; i >= 0; i--) patches[i].undo(); },
       redo: function(){ for(var i = 0; i < patches.length; i++) patches[i].redo(); }
     };

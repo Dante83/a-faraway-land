@@ -28,6 +28,7 @@ ALand.runtime.tools.BrushTip = function(spec){
 
   return {
     width: W, height: H, rotation: rot,
+    data: data,   //raw weight grid, exposed so the replay worker can reconstruct this tip
     //Weight [0,1] at a point (dx,dz) world-offset from the brush centre, for a brush
     //of the given radius. 0 outside the tip square.
     weight: function(dx, dz, radius){

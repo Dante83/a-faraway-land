@@ -280,6 +280,34 @@ function App() {
       {modal === "smooth"    && <SmoothModal    onClose={() => setModal(null)} />}
       {modal === "history"   && <HistoryPanel   onClose={() => setModal(null)} />}
       {modal === "undoLimit" && <UndoLimitModal onClose={() => setModal(null)} />}
+      <FoldProgressOverlay />
+    </div>
+  );
+}
+
+// Shown while a terrain history rebuild runs in the worker (undo/visibility fallback —
+// see layer-bridge B.foldJob). Covers the app so mouse edits can't land mid-rebuild
+// (keyboard nav still flies); the bar is dab-weighted, so it moves honestly. Polls
+// rather than subscribes: progress ticks ~12/s and nothing else re-renders for them.
+function FoldProgressOverlay() {
+  const [job, setJob] = useState(null);
+  useEffect(() => {
+    const id = setInterval(() => {
+      const B = window.ALandEditor;
+      const j = B && B.foldJob;
+      setJob(j && j.active ? { done: j.done || 0, total: j.total || 1 } : null);
+    }, 120);
+    return () => clearInterval(id);
+  }, []);
+  if (!job) return null;
+  const pct = Math.min(100, Math.round((job.done / (job.total || 1)) * 100));
+  return (
+    <div className="fold-overlay">
+      <div className="fold-card">
+        <div className="fold-title">Rebuilding terrain history…</div>
+        <div className="fold-bar"><div className="fold-fill" style={{ width: pct + "%" }} /></div>
+        <div className="fold-sub">{pct}% — undo/redo will land when this finishes</div>
+      </div>
     </div>
   );
 }

@@ -28,6 +28,106 @@
   }
   B._targetLayer = _targetLayerId;   //bridge.js needs it to tag clipboard coverage sources
 
+  //--- live-command fast undo --------------------------------------------------------
+  //bridge.js hands _fileStroke the stroke's live command (before/after tile patches +
+  //the journal deltas). The op log stays the only durable truth — but as long as nothing
+  //has rewritten the live tiles since (no fold, no terrain op filed on top), that command
+  //byte-reverts the stroke EXACTLY. So we keep a stack of them mirroring the terrain op
+  //tail: Ctrl+Z of the freshest stroke = cmd.undo() and NO recompute. Without this, undo
+  //on a linear scene (cold layer cache — painting never folds) full-replayed the layer's
+  //entire op log through the BrushEngine: the multi-second freeze. Anything that breaks
+  //byte-liveness (a fold, a terrain op with no live command, a re-streamed tile) clears
+  //or bypasses the stack and undo falls back to the compositor as before.
+  var _sessCmds = { stack: [], redo: [] };
+  var _SESS_MAX = 50;                        //before/after patches aren't free — cap the tail
+  function _sessInvalidate(){ _sessCmds.stack.length = 0; _sessCmds.redo.length = 0; }
+  B._sessInvalidate = _sessInvalidate;
+
+  //Any terrain op landing WITHOUT a live command (transform/bake/smooth/clear/program)
+  //writes tiles the stack's byte patches know nothing about → the stack is no longer
+  //the byte tail; drop it. Non-terrain chunks never touch height tiles.
+  B.layers.onOpFiled = function(layer, op){
+    if(B.layers._stack.chunkOf(layer) !== 'terrain') return;
+    var top = _sessCmds.stack[_sessCmds.stack.length - 1];
+    if(!top || top.action !== op.action) _sessInvalidate();
+    else _sessCmds.redo.length = 0;          //a new stroke invalidates redo (mirrors op logs)
+  };
+
+  //Attempt the byte-exact fast path for undo/redo of `op`. Returns true when handled —
+  //live tiles + journal are already exact, so the caller skips the terrain recompute;
+  //only the moved-ground side effects (redrops + height-mask refold) still run.
+  B.layers.onFastRevert = function(dir, layer, op){
+    if(!B.director || !B.director._ready) return false;
+    if(B.layers._stack.chunkOf(layer) !== 'terrain') return false;
+    if(op.kind !== 'stroke' || (op.payload && op.payload.mode && op.payload.mode !== 'geom')) return false;
+    var from = dir === 'undo' ? _sessCmds.stack : _sessCmds.redo;
+    var to   = dir === 'undo' ? _sessCmds.redo  : _sessCmds.stack;
+    var top = from[from.length - 1];
+    if(!top || top.action !== op.action) return false;
+    //Every patched tile must still be the resident object it was recorded against; an
+    //evicted-then-re-streamed twin holds journal-composed bytes the patch can't revert.
+    //(Evicted-and-gone is fine: the corrected journal recomposes it at stream-in.)
+    var patches = top.cmd.patches || [], cache = B.director.heightCache;
+    for(var i = 0; i < patches.length; i++){
+      var p = patches[i];
+      if(!p.tile || p.id == null) continue;                //journal patch — always applies
+      var e = cache.map.get(p.id);
+      if(e && e.tile !== p.tile){ _sessInvalidate(); return false; }
+    }
+    from.pop();
+    if(dir === 'undo') top.cmd.undo(); else top.cmd.redo();
+    to.push(top);
+    _recomposeUnpatchedTiles(op, top.cmd);
+    //Same side effects _recomputeFor('terrain') runs, minus the fold itself.
+    _scheduleObjectRedrop(); _scheduleSoundRedrop(); _scheduleLightingRedrop();
+    if(_textureDependsOnHeight()){
+      var tids = _opFootprintTiles(op);
+      if(tids && tids.length) _scheduleTextureTiles(tids); else _scheduleTextureRecompute();
+    }
+    return true;
+  };
+
+  //A footprint tile that was NOT resident when the stroke painted carries no patch — it
+  //received the stroke via journal-apply when it streamed in, and the command's journal
+  //flip alone won't update its bytes. Rebuild any such resident tile from its pristine
+  //base + the (just-corrected) journal + the visible bake grids — the exact stream-in
+  //composition, scoped to the stroke's footprint. Tiles with no base snapshot were never
+  //edited by anything, so there is nothing stale to fix.
+  function _recomposeUnpatchedTiles(op, cmd){
+    var d = B.director, p = op.payload || {};
+    var dabs = p.dabs || [], r = p.radius || 0;
+    if(!dabs.length) return;
+    var minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for(var i = 0; i < dabs.length; i++){
+      var dx = dabs[i].worldX, dz = dabs[i].worldZ;
+      if(dx == null || dz == null) continue;
+      if(dx - r < minX) minX = dx - r; if(dx + r > maxX) maxX = dx + r;
+      if(dz - r < minZ) minZ = dz - r; if(dz + r > maxZ) maxZ = dz + r;
+    }
+    if(minX === Infinity) return;
+    var patched = {}, ps = cmd.patches || [];
+    for(var j = 0; j < ps.length; j++){ if(ps[j].tile && ps[j].id != null) patched[ps[j].id] = true; }
+    var tileSize = d.heightSource.tileSize, base = d._compBase || {};
+    var bakes = _visibleBakeEntries();
+    d.heightCache.map.forEach(function(e, id){
+      if(patched[id] || !e.tile || !e.tile.data) return;
+      var t = e.tile, lws = tileSize * Math.pow(2, t.lod || 0);
+      //Half-a-coarse-texel pad, mirroring the journal apply's box-filter kernel reach.
+      var pad = (t.lod > 0 ? (1 << (t.lod - 1)) : 0) * (tileSize / (tileSize - 1));
+      var x0 = t.x * lws, z0 = t.y * lws;
+      if(x0 + lws < minX - pad || x0 > maxX + pad || z0 + lws < minZ - pad || z0 > maxZ + pad) return;
+      var b = base[id];
+      if(!b || b.length !== t.data.length) return;
+      t.data.set(b);
+      d._applyHeightJournalToTile(t);
+      for(var k = 0; k < bakes.length; k++){
+        ALand.runtime.layers.LayerReplay.applyBakeAssetToTile(d, t, id, bakes[k].asset, bakes[k].opacity);
+      }
+      if(t.texture) t.texture.needsUpdate = true;
+      d.worldAuthority.invalidateTile(t.lod, t.x, t.y, 'paint');
+    });
+  }
+
   //Override the stroke-filing hook: build the replayable Operation from the brush
   //meta + dab list bridge.js captured, tag it with the active layer, and record both
   //the op (authoring truth) and the command (render cache) into that layer's history.
@@ -47,11 +147,21 @@
         dabs: dabs || []
       } : { dabs: dabs || [] }
     });
+    var layer = B.layers._stack.find(layerId);
+    //Terrain height strokes keep their live command for the byte-exact fast tail-undo
+    //(pushed BEFORE recordStroke so onOpFiled sees this op as the stack top and doesn't
+    //invalidate). Texture/other modes revert through their own compositors.
+    if(command && command.patches && command.patches.length &&
+       layer && B.layers._stack.chunkOf(layer) === 'terrain' &&
+       (!meta || !meta.mode || meta.mode === 'geom')){
+      _sessCmds.stack.push({ action: op.action, cmd: command });
+      if(_sessCmds.stack.length > _SESS_MAX) _sessCmds.stack.shift();
+      _sessCmds.redo.length = 0;
+    }
     B.layers.recordStroke(layerId, op);
     //Texture strokes only become visible once their coverage is folded into the splat,
     //so they always recompute. Terrain keeps its fast path: a plain single add layer is
     //already correct (the live tiles were painted linearly) — only blends/multi-layer fold.
-    var layer = B.layers._stack.find(layerId);
     if(layer && B.layers._stack.chunkOf(layer) === 'texture'){
       //Promote the live-preview coverage (pre-stroke + this stroke's dabs, already painted)
       //into the layer cache so the recompute below is a CACHE HIT — no re-replay of the
@@ -189,14 +299,92 @@
     return nonAdditive;
   }
 
-  var _pending = false;
+  //Ship one layer's full replay to the worker (see layer-replay-worker.js). Base tiles
+  //are COPIES (compBase where edited, live bytes where pristine — the _onTilePreEdit
+  //invariant), transferred zero-copy; tips/bake grids ride structured clone (small next
+  //to the tiles). Fresh worker per job, erosion-style — no state to leak, and
+  //terminate() is the whole cleanup story.
+  function _replayAsync(job){
+    var d = B.director;
+    return new Promise(function(resolve, reject){
+      var worker;
+      try { worker = new Worker('/editor/src/layer-replay-worker.js'); }
+      catch(err){ reject(err); return; }
+      var tiles = [], xfer = [], loaded = {};
+      d.heightCache.map.forEach(function(e, id){
+        var t = e.tile; if(!t || !t.data) return;
+        loaded[id] = true;
+        var src = (d._compBase && d._compBase[id]) || t.data;
+        var copy = src.slice();
+        tiles.push({ id: id, lod: t.lod, x: t.x, y: t.y, width: t.width, height: t.height, data: copy });
+        xfer.push(copy.buffer);
+      });
+      var tips = {}, bakes = {};
+      for(var i = 0; i < job.ops.length; i++){
+        var op = job.ops[i], p = op.payload || {};
+        if(p.tipId && !tips[p.tipId]){
+          var tip = B._resolveTip ? B._resolveTip(p.tipId) : null;
+          if(tip && tip.data) tips[p.tipId] = { data: tip.data, width: tip.width, height: tip.height };
+        }
+        var gid = (op.kind === 'bake' || op.kind === 'smooth') ? p.bakeId
+                : (op.kind === 'transform' && (!p.field || p.field === 'height')) ? p.deltaId : null;
+        var a = (gid && B._bakeAssets) ? B._bakeAssets[gid] : null;
+        if(a && a.delta && !bakes[gid]){
+          //Only the fields applyBakeAssetToTile reads — never the whole asset (analysis
+          //maps etc. would structured-clone hundreds of MB for nothing).
+          bakes[gid] = { delta: a.delta, w: a.w, h: a.h, worldX: a.worldX, worldZ: a.worldZ,
+                         originX: a.originX, originZ: a.originZ, spanX: a.spanX, spanZ: a.spanZ };
+        }
+      }
+      var vr = (d.mapJson && d.mapJson.bounds && d.mapJson.bounds.verticalRange) || [0, 1];
+      if(!B.foldJob) B.foldJob = { active: true, done: 0, total: 1 };
+      worker.onmessage = function(e){
+        var m = e.data || {};
+        if(m.type === 'progress'){ if(job.onProgress) job.onProgress(m.done, m.total); return; }
+        if(m.type === 'done'){ worker.terminate(); resolve({ final: m.final, boundary: m.boundary, loaded: loaded }); return; }
+        if(m.type === 'error'){ worker.terminate(); reject(new Error(m.message)); }
+      };
+      worker.onerror = function(err){ worker.terminate(); reject(err); };
+      worker.postMessage({
+        cmd: 'replay', tileSize: d.heightSource.tileSize, maxLod: d.heightSource.maxLod,
+        verticalRange: vr, tiles: tiles, ops: job.ops, tips: tips, bakes: bakes, boundary: !!job.boundary
+      }, xfer);
+    });
+  }
+
+  var _pending = false, _foldRunning = false, _foldDirty = false;
   function _runRecompute(){
     _pending = false;
     if(!B.director || !B.director._ready) return;
+    if(_foldRunning){ _foldDirty = true; return; }   //join the in-flight job; rerun after
+    //The fold rewrites live tiles + rebuilds the journal — the live stroke commands'
+    //byte patches no longer describe the tail. Undo falls back to the compositor.
+    _sessInvalidate();
+    var TC = ALand.runtime.layers.TerrainCompositor;
+    var ctx = _replayCtx();
+    //Heavy full replays go off-thread (recomputeAsync classifies; cache/ckpt hits,
+    //appends and small replays complete synchronously inside this call, same as ever).
+    if(typeof Worker !== 'undefined') ctx.replayAsync = _replayAsync;
     var _t0 = (B._debug && window.performance) ? performance.now() : 0;
-    ALand.runtime.layers.TerrainCompositor.recompute(B.director, _buildFoldPlan(), _replayCtx());
-    if(_t0) console.info('[a-land terrain] recompute ' + (performance.now() - _t0).toFixed(1) + 'ms');
-    if(B.onChange) B.onChange();
+    _foldRunning = true; _foldDirty = false;
+    TC.recomputeAsync(B.director, _buildFoldPlan(), ctx, {
+      getPlan: _buildFoldPlan,
+      onProgress: function(done, total){
+        B.foldJob = { active: true, done: done, total: total };
+      }
+    }).then(function(usedWorker){
+      if(_t0) console.info('[a-land terrain] recompute ' + (performance.now() - _t0).toFixed(1) + 'ms' + (usedWorker ? ' (worker replay)' : ''));
+    }, function(err){
+      //Worker path failed (spawn/serialize/engine error) → sync fallback: correct, just slow.
+      console.warn('[a-land terrain] worker replay failed — sync fallback:', err);
+      try { TC.recompute(B.director, _buildFoldPlan(), _replayCtx()); }
+      catch(e2){ console.error('[a-land terrain] sync recompute failed:', e2); }
+    }).then(function(){
+      _foldRunning = false;
+      B.foldJob = null;
+      if(B.onChange) B.onChange();
+      if(_foldDirty){ _foldDirty = false; _scheduleRecompute(); }
+    });
   }
   //Coalesce bursts (e.g. an opacity-slider drag) into one recompute per frame.
   function _scheduleRecompute(){

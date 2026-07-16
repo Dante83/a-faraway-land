@@ -188,8 +188,125 @@ ALand.runtime.layers = ALand.runtime.layers || {};
           (_tEnd - _tResolve).toFixed(1) + 'ms; layers=[' + director._compProf.paths.join(', ') + ']');
         director._compProf = null;
       }
+    },
+
+    //Any layer whose resolve would be a FULL replay costing more than this many
+    //dab-units goes to the worker instead of freezing the main thread (see recomputeAsync).
+    ASYNC_REPLAY_THRESHOLD: 96,
+
+    //Async recompute: classify the plan; layers whose resolve would be an expensive FULL
+    //replay are replayed off-thread first (ctx.replayAsync — the editor wires a Web
+    //Worker around LayerReplayJob), their results installed as cache + ckpt entries, and
+    //then the ordinary sync recompute() runs as pure cache hits. Cache/ckpt hits, appends,
+    //and small replays never touch the worker, so the common path completes synchronously
+    //inside this call exactly like recompute() (the returned promise is just bookkeeping).
+    //
+    //The op log can change WHILE a job is in flight (another Ctrl+Z, a delete): each pass
+    //re-fetches a fresh plan via opts.getPlan and re-classifies, so a stale job result is
+    //simply ignored by the sig check and the changed layer gets a new job — bounded to a
+    //few passes, then it falls back to the sync path (correct, just slow) rather than loop.
+    //Resolves true when a worker was used.
+    recomputeAsync: function(director, plan, ctx, opts){
+      opts = opts || {};
+      var self = this;
+      if(!director || !director._ready) return Promise.resolve(false);
+      if(!ctx || !ctx.replayAsync){ this.recompute(director, plan, ctx); return Promise.resolve(false); }
+      var tileSize = director.heightSource ? director.heightSource.tileSize : 256;
+      var threshold = (opts.threshold != null ? opts.threshold : this.ASYNC_REPLAY_THRESHOLD);
+      var usedWorker = false;
+
+      function classify(p){
+        var lc = director._layerCache || (director._layerCache = {});
+        var jobs = [];
+        for(var k = 0; k < p.length; k++){
+          var layer = p[k], ops = layer.ops || [];
+          if(!ops.length) continue;
+          var sig = _layerSig(layer);
+          var entry = lc[layer.layerId];
+          if(_cacheValid(director, entry, sig, tileSize)) continue;
+          if(_findCkpt(director, layer.layerId, sig, tileSize)) continue;
+          var append = !!entry && entry.sig && sig.length > entry.sig.length
+                    && sig.lastIndexOf(entry.sig, 0) === 0
+                    && _spatiallyCovered(director, entry, tileSize);
+          if(append) continue;                   //appends replay only the tail — cheap, stays sync
+          var cost = 0, JC = L.LayerReplayJob;
+          for(var i = 0; i < ops.length; i++) cost += (JC ? JC.opCost(ops[i].op) : 1);
+          if(cost > threshold) jobs.push({ layer: layer, ops: ops, cost: cost });
+        }
+        return jobs;
+      }
+
+      function attempt(p, triesLeft){
+        var jobs = classify(p);
+        if(!jobs.length || triesLeft <= 0){
+          self.recompute(director, p, ctx);      //no heavy replays left (or gave up) → sync
+          return Promise.resolve(usedWorker);
+        }
+        usedWorker = true;
+        var totalCost = 0, doneBase = 0, j;
+        for(j = 0; j < jobs.length; j++) totalCost += jobs[j].cost;
+        //Sequential jobs → one honest progress bar (multi-job plans are rare anyway).
+        var chain = Promise.resolve();
+        jobs.forEach(function(job){
+          chain = chain.then(function(){
+            var plainOps = job.ops.map(function(e){ return e.op; });
+            return ctx.replayAsync({
+              layerId: job.layer.layerId,
+              ops: plainOps,
+              boundary: plainOps.length > 1,
+              onProgress: function(done, total){
+                if(opts.onProgress) opts.onProgress(doneBase + (total ? done / total : 1) * job.cost, totalCost);
+              }
+            }).then(function(res){
+              doneBase += job.cost;
+              _installEntry(director, job.layer.layerId, plainOps, res);
+            });
+          });
+        });
+        return chain.then(function(){
+          //Fresh plan: the log may have moved while we replayed (sig checks make any
+          //stale install harmless — it just sits in the ring until LRU'd out).
+          var next = opts.getPlan ? opts.getPlan() : p;
+          return attempt(next, triesLeft - 1);
+        });
+      }
+      return attempt(plan, 4);
     }
   };
+
+  //Install a worker replay result as this layer's cache entry + ckpt ring entries.
+  //`res` = { final, boundary|null, loaded? } from LayerReplayJob.run (journal flattened).
+  function _installEntry(director, layerId, plainOps, res){
+    if(!res || !res.final) return;
+    var loaded = res.loaded;
+    if(!loaded){        //resident-set snapshot for the spatial-coverage validity checks
+      loaded = {};
+      director.heightCache.map.forEach(function(e, id){ loaded[id] = true; });
+    }
+    function toEntry(snap, count){
+      var head = { ops: [] };
+      for(var i = 0; i < count; i++) head.ops.push({ op: plainOps[i] });
+      return { sig: _layerSig(head), tiles: snap.tiles, cov: snap.cov, foot: _layerFootprint(head),
+               loadedAtReplay: loaded, opCount: count, journal: _unflattenJournal(snap.journal) };
+    }
+    if(res.boundary) _pushCkpt(director, layerId, toEntry(res.boundary, plainOps.length - 1));
+    var fin = toEntry(res.final, plainOps.length);
+    var lc = director._layerCache || (director._layerCache = {});
+    lc[layerId] = fin;
+    _pushCkpt(director, layerId, fin);
+  }
+
+  //Rebuild the Map-form journal from LayerReplayJob's flattened wire format.
+  function _unflattenJournal(flat){
+    var out = new Map();
+    if(!flat) return out;
+    for(var i = 0; i < flat.length; i++){
+      var e = flat[i], vals = new Map();
+      for(var j = 0; j < e.texels.length; j++) vals.set(e.texels[j], e.deltas[j]);
+      out.set(e.id, { x: e.x, y: e.y, w: e.w, h: e.h, vals: vals });
+    }
+    return out;
+  }
 
   //Build a stable signature of a layer's replay inputs. The replay (base + ops) is a pure
   //function of the ordered op-action list — blend/opacity/mask/visibility/order don't enter
@@ -367,6 +484,15 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       for(var cid in entry.cov){ if(entry.cov.hasOwnProperty(cid)) director._coverageAccum[cid] = entry.cov[cid].slice(); }
       _seedJournal(director, entry.journal);
       L.LayerReplay.replay(director, ops.slice(entry.opCount || 0), ctx);
+    } else if(ops.length > 1){
+      //Full replay — but pause one op short of the tail and checkpoint that boundary.
+      //Undo pops exactly one op, so after ANY fallback full replay the next undo of
+      //this layer finds sig(N−1) in the ring and restores it with zero replay. Without
+      //this, a chain of undos re-replayed the whole (shrinking) log on every press —
+      //each Ctrl+Z as slow as the first.
+      L.LayerReplay.replay(director, ops.slice(0, ops.length - 1), ctx);
+      _pushCkpt(director, layer.layerId, _snapshotEntry(director, layer, ops, ops.length - 1));
+      L.LayerReplay.replay(director, ops.slice(ops.length - 1), ctx);
     } else {
       L.LayerReplay.replay(director, ops, ctx);        //live tiles = base + this layer (full)
     }
@@ -385,6 +511,18 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     lc[layer.layerId] = entry;
     _pushCkpt(director, layer.layerId, entry);
     return entry;
+  }
+
+  //Snapshot the in-progress isolated replay as a ckpt entry for the first `count` ops.
+  //Coverage is CLONED (the continuing replay keeps mutating the live accumulator arrays
+  //in place); tiles/journal snapshots already copy.
+  function _snapshotEntry(director, layer, ops, count){
+    var head = { ops: ops.slice(0, count) };
+    var covLive = director._coverageAccum || {}, cov = {};
+    for(var c in covLive){ if(covLive.hasOwnProperty(c)) cov[c] = covLive[c].slice(); }
+    var snap = _snapshotTouched(director, cov);
+    return { sig: _layerSig(head), tiles: snap.tiles, cov: cov, foot: _layerFootprint(head),
+             loadedAtReplay: snap.loaded, opCount: count, journal: _snapshotJournal(director) };
   }
 
   //Deep-clone the director's LOD-0 height journal (Map<tileId, {x,y,w,h, vals:Map}>) —

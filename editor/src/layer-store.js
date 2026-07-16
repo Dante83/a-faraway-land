@@ -222,7 +222,7 @@ window.ALandEditor = window.ALandEditor || {};
       var l = NS.Layer({ kind: 'terrain', name: name || 'Layer', parentId: parentId, blend: 'add' });
       this._stack.add(l);
       var op = makeOp(l.id);
-      if(op) l.opLog.append(op);
+      if(op){ l.opLog.append(op); if(this.onOpFiled) this.onOpFiled(l, op); }
       this._activeId = l.id;
       this._bump();
       return l.id;
@@ -236,6 +236,7 @@ window.ALandEditor = window.ALandEditor || {};
       var l = this._stack.find(layerId); if(!l || !l.opLog || !op) return;
       l.opLog.append(op);
       if(this._redo[layerId]) this._redo[layerId].length = 0;
+      if(this.onOpFiled) this.onOpFiled(l, op);
       this._recompose(l, op); this._bump();
     },
 
@@ -257,6 +258,7 @@ window.ALandEditor = window.ALandEditor || {};
       var l = this._stack.find(layerId);
       if(l) l.opLog.append(op);
       if(this._redo[layerId]) this._redo[layerId].length = 0;
+      if(l && this.onOpFiled) this.onOpFiled(l, op);   //bridge keeps its fast-undo stack honest
       this._bump();
     },
     //Remove every op sharing `group` from all OTHER layers' logs (into their redo stacks
@@ -284,7 +286,12 @@ window.ALandEditor = window.ALandEditor || {};
       var op = l.opLog.pop(); if(!op) return false;
       (this._redo[l.id] = this._redo[l.id] || []).push(op);
       if(op.group != null) this._popGroup(op.group, l.id, true);
-      this._recompose(l, op); this._bump();   //op → bridge scopes the recompute to its footprint
+      //Fast byte-revert (layer-bridge hook): when the popped op is the freshest live
+      //stroke, its recorded patches revert tiles + journal exactly and the recompute is
+      //skipped entirely (the Ctrl+Z full-replay freeze). Groups always recompose.
+      var fast = (op.group == null && this.onFastRevert) ? this.onFastRevert('undo', l, op) : false;
+      if(!fast) this._recompose(l, op);       //op → bridge scopes the recompute to its footprint
+      this._bump();
       return true;
     },
     redoActive: function(){
@@ -308,7 +315,9 @@ window.ALandEditor = window.ALandEditor || {};
           }
         }
       }
-      this._recompose(l, op); this._bump();
+      var fast = (op.group == null && this.onFastRevert) ? this.onFastRevert('redo', l, op) : false;
+      if(!fast) this._recompose(l, op);
+      this._bump();
       return true;
     },
 

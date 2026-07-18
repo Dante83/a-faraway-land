@@ -39,6 +39,16 @@ ALand.runtime.ObjectLibrary.occlusionOf = function(cfg){
   return c.wind ? 'foliage' : 'solid';
 };
 
+//What the NAVMESH bake lets an avatar stand on — the same one-definition rule as
+//occlusionOf. 'none' = obstacle only; 'top' = the bounding box's flat top (platforms,
+//flat roofs); 'collider' = the uploaded collision hull's upward faces (pitched roofs).
+//'collider' without an actual collision mesh degrades to 'top' at gather time.
+ALand.runtime.ObjectLibrary.walkableOf = function(cfg){
+  var c = cfg || {};
+  if(c.walkable === 'top' || c.walkable === 'collider') return c.walkable;
+  return 'none';
+};
+
 //Merge one-time import config (collider/pivot/upAxis/useLOD) onto an asset.
 ALand.runtime.ObjectLibrary.prototype.setConfig = function(id, patch){
   for(var i = 0; i < this.assets.length; i++){

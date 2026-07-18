@@ -24,6 +24,7 @@
     <script src="/src/js/core/world-authority.js"></script>
     <script src="/src/js/core/material-extensions.js"></script>
     <script src="/src/js/core/acoustics.js"></script>
+    <script src="/src/js/core/movement.js"></script>
     <script src="/src/js/core/curve.js"></script>
     <script src="/src/js/core/lights.js"></script>
     <script src="/src/js/core/sun-cycle.js"></script>
@@ -42,6 +43,12 @@
     <script src="/src/js/runtime/streaming/SplatmapDecoder.js"></script>
     <script src="/src/js/runtime/streaming/TileCache.js"></script>
     <script src="/src/js/runtime/streaming/TileStreamer.js"></script>
+    <script src="/src/js/runtime/streaming/WaterReader.js"></script>
+    <script src="/src/js/runtime/terrain/NavmeshBake.js"></script>
+    <script src="/src/js/runtime/terrain/NavmeshTileExport.js"></script>
+    <script src="/src/js/runtime/terrain/NavmeshQueryCore.js"></script>
+    <script src="/src/js/runtime/terrain/ImpressionField.js"></script>
+    <script src="/src/js/runtime/director/NavmeshRuntime.js"></script>
     <script src="/src/js/runtime/director/TerrainDirector.js"></script>
     <!-- Brush layer: registry + engine + fields, then one file per tool kernel.
          The swarm-authored kernels (ridge…eraser) may 404 here until their file
@@ -150,6 +157,9 @@
          manifest + probe bake, listener bound to the editor camera. After layer-bridge (it
          reads _buildSoundPlan outputs via the same exported seams). -->
     <script src="/editor/src/audition.js"></script>
+    <!-- Navmesh debug capsule: a body driven ONLY through the public avatar contract
+         (B.api ground queries + contacts bus) — the walking proof of the contract. -->
+    <script src="/editor/src/nav-debug.js"></script>
 
     <!-- React + in-browser Babel for the sketch (zero build). -->
     <script src="https://unpkg.com/react@18.3.1/umd/react.development.js" crossorigin="anonymous"></script>

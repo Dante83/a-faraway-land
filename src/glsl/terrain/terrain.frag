@@ -122,6 +122,13 @@ uniform int u_debugView;
 // LTC area-light integral) plus the indirect bounce of every static light.
 // u_lightBake is 0 when no bake exists and the whole path compiles out to a
 // couple of dead multiplies.
+// Runtime body impressions (ImpressionField, shared with terrain.vert): fragment-side
+// shade of the dents — see the block ahead of the baked-lighting fetch.
+uniform sampler2D u_impressionTex;
+uniform vec2 u_impressionOrigin;
+uniform vec2 u_impressionExtent;
+uniform float u_impressionOn;
+
 uniform sampler2D u_lightTex;
 uniform sampler2D u_lightGI;
 uniform vec2 u_lightOrigin;
@@ -1117,6 +1124,18 @@ void main() {
   // inverse for direction vectors. One mat3 build per fragment, reused
   // across every light loop.
   mat3 invViewRot = transpose(mat3(viewMatrix));
+
+  // Body impressions darken the dented ground (damp compressed earth): the vertex dent
+  // is only a few centimetres and coarse near-camera vertex spacing can soften it away —
+  // this fragment-side shade carries the print's SHAPE at full texel resolution. Depth
+  // 10 cm ≈ full effect; gated with the vertex path on u_impressionOn.
+  if (u_impressionOn > 0.5) {
+    vec2 impUV = (v_worldXZ - u_impressionOrigin) / u_impressionExtent;
+    if (all(greaterThan(impUV, vec2(0.0))) && all(lessThan(impUV, vec2(1.0)))) {
+      float impDepth = texture(u_impressionTex, impUV).r;
+      albedo *= 1.0 - 0.35 * clamp(impDepth / 0.1, 0.0, 1.0);
+    }
+  }
 
   // Baked lighting. One texture fetch pair, gated on u_lightBake so an unbaked
   // world pays nothing. skyOcc is the ONE occlusion the sky terms take (dome

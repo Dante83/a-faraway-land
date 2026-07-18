@@ -91,6 +91,16 @@ ALand.runtime.TerrainMaterial = function(opts){
       //0 = no bake (shader takes the unlit path, zero cost), 1 = bake live.
       u_lightBake:          {value: 0.0},
 
+      //--- body impressions (ImpressionField; null until an avatar walks) -------
+      //A small world-space R32F depth window following the avatar: footprints/seat
+      //prints SUBTRACT from the displaced surface (vertex) and shade the dent (frag).
+      //u_impressionOn stays 0 until the field is live AND the shader regen that carries
+      //the sampling code has landed — the uniforms are harmless to older shaders.
+      u_impressionTex:      {value: null},
+      u_impressionOrigin:   {value: new THREE.Vector2(0, 0)},
+      u_impressionExtent:   {value: new THREE.Vector2(1, 1)},
+      u_impressionOn:       {value: 0.0},
+
       //--- sun shadows: the horizon map (HorizonShadow; null until baked) -------
       //Per-texel skyline angles (K azimuth bins, packed as slices of one atlas).
       //The terrain shadows ITSELF from these analytically — the sun is occluded

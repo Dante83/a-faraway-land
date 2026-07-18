@@ -67,6 +67,19 @@ function ImportModal({ onClose, layerId }) {
     return (AC && AC.TABLE && (AC.TABLE[type] || AC.TABLE["default"])) ||
            { scattering: 0.4, transmission: { low: 0.1, mid: 0.05, high: 0.02 } };
   };
+  // Movement profile — the same painted surface's response to a BODY (the navmesh/avatar
+  // side): friction (walk/slide), sink + print deformation, drag/suction (mud squelch),
+  // avatar wet/dirt accrual. The shared surfaceType above picks the preset row; the
+  // custom toggle overrides the whole block (seeded from the preset for editing).
+  const [matMoveOn, setMatMoveOn] = useState(false);
+  const [matMove, setMatMove] = useState(null);   // full struct in native units | null
+  const movementPreset = (type) => {
+    const MV = (typeof ALand !== "undefined") && ALand.core && ALand.core.movement;
+    return (MV && MV.TABLE && (MV.TABLE[type] || MV.TABLE["default"])) ||
+           { staticFriction: 0.75, kineticFriction: 0.55, sinkDepthM: 0.01, maxSinkM: 0.05,
+             drag: 0.2, suction: 0.1, restitution: 0.15, squish: 0.3, reboundTimeS: 30,
+             wetnessRate: 0.02, soilingRate: 0.02, animTag: "default" };
+  };
   const [preview, setPreview] = useState(null);
   const [busy, setBusy] = useState(false);
   const [attempted, setAttempted] = useState(false);       // show validation marks after a submit try
@@ -147,6 +160,7 @@ function ImportModal({ onClose, layerId }) {
     setOrmRouting({ ao: "r", rough: "g", metal: "b" }); setMatFolder(null);
     setMatSurface(""); setMatAcousticOn(false); setMatAbs({ low: 30, mid: 30, high: 30 });
     setMatScatterAuto(true); setMatScatter(null); setMatTransOn(false); setMatTrans({ low: 10, mid: 5, high: 2 });
+    setMatMoveOn(false); setMatMove(null);
     setEditingIndex(null); setAttempted(false); setPreview(null);
   };
 
@@ -185,6 +199,10 @@ function ImportModal({ onClose, layerId }) {
     setMatTrans(ac.transmission
       ? { low: Math.round((ac.transmission.low || 0) * 100), mid: Math.round((ac.transmission.mid || 0) * 100), high: Math.round((ac.transmission.high || 0) * 100) }
       : { low: 10, mid: 5, high: 2 });
+    //Movement: seed the full struct preset-first so partial stored overrides display complete.
+    const mv = m.movement || null;
+    setMatMoveOn(!!mv);
+    setMatMove(mv ? { ...movementPreset(m.surfaceType || "default"), ...mv } : null);
     setEditingIndex(m.index);
     setAttempted(false); setPreview(null);
     setStep("configure");
@@ -235,12 +253,15 @@ function ImportModal({ onClose, layerId }) {
           displacementScale, tiling
         })
       : Promise.resolve(null);
+    // Movement: the custom toggle serializes the whole block (preset-seeded); off = null
+    // clears back to the surface-type row (update path).
+    const movement = (matMoveOn && matMove) ? { ...matMove } : null;
     deriveP.then((derivedS) => {
       const acoustic = buildAcoustic(derivedS);
       if (isEdit && B && B.updateMaterial) {
-        B.updateMaterial({ index: editingIndex, tiling, displacementScale, folder: matFolder, normalFlipY, ormRouting, surfaceType, acoustic, files }).then(done).catch(fail);
+        B.updateMaterial({ index: editingIndex, tiling, displacementScale, folder: matFolder, normalFlipY, ormRouting, surfaceType, acoustic, movement, files }).then(done).catch(fail);
       } else if (B && B.importMaterial) {
-        B.importMaterial({ name: matName.trim() || "Imported Material", tiling, displacementScale, folder: matFolder, normalFlipY, ormRouting, surfaceType, acoustic, files }).then(done).catch(fail);
+        B.importMaterial({ name: matName.trim() || "Imported Material", tiling, displacementScale, folder: matFolder, normalFlipY, ormRouting, surfaceType, acoustic, movement, files }).then(done).catch(fail);
       } else done(null);
     }).catch(fail);
   };
@@ -537,7 +558,10 @@ function ImportModal({ onClose, layerId }) {
                       style={{ background: "var(--bg2)", color: "var(--text)", border: "1px solid var(--border)",
                                borderRadius: 4, padding: "6px 9px", fontSize: 12 }}>
                 <option value="">Default (neutral)</option>
-                {(((typeof ALand !== "undefined") && ALand.core && ALand.core.acoustics && ALand.core.acoustics.SURFACE_TYPES) ||
+                {/* Movement's list is the superset (adds mud/ice/gravel); acoustics falls
+                    back to 'default' for rows it doesn't know, so one shared tag is safe. */}
+                {(((typeof ALand !== "undefined") && ALand.core && ALand.core.movement && ALand.core.movement.SURFACE_TYPES) ||
+                  ((typeof ALand !== "undefined") && ALand.core && ALand.core.acoustics && ALand.core.acoustics.SURFACE_TYPES) ||
                   ["rock", "stone", "sand", "soil", "grass", "moss", "snow", "wood", "foliage", "water"])
                   .filter(t => t !== "default")
                   .map(t => <option key={t} value={t}>{t[0].toUpperCase() + t.slice(1)}</option>)}
@@ -616,6 +640,71 @@ function ImportModal({ onClose, layerId }) {
               flat stone as a distinct slap, broken rock as a diffuse wash. Transmission lets
               muffled sound leak through thin walls (a wooden hut passes bass). Where you paint
               this material, the acoustic bake hears it — no separate painting pass.
+            </div>
+          </div>
+
+          {/* Movement — the surface's response to a BODY (navmesh/avatar side). Same shared
+              surface type; the navmesh bake + avatar queries resolve it wherever this
+              material is painted. See core/movement.js for the laws. */}
+          <div style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".08em", marginTop: 10 }}>
+            Movement — underfoot
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: 10, border: "1px solid var(--border)", borderRadius: 6 }}>
+            <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: "var(--text-dim)", cursor: "pointer" }}>
+              <input type="checkbox" checked={matMoveOn}
+                     onChange={(e) => {
+                       const on = e.target.checked;
+                       setMatMoveOn(on);
+                       if (on && !matMove) setMatMove({ ...movementPreset(matSurface || "default") });
+                     }} />
+              <span>Custom movement (overrides the type)</span>
+            </label>
+            {matMoveOn && matMove && (() => {
+              const upd = (k, v) => setMatMove(p => ({ ...p, [k]: v }));
+              const slider = (k, label, min, max, step, fmt) => (
+                <label key={k} style={{ fontSize: 10, color: "var(--text-dim)", display: "flex", flexDirection: "column", gap: 3 }}>
+                  <span>{label} · {fmt(matMove[k])}</span>
+                  <input type="range" min={min} max={max} step={step} value={matMove[k]}
+                         onChange={(e) => upd(k, +e.target.value)} />
+                </label>
+              );
+              const pct = (v) => Math.round(v * 100) + "%";
+              const cm = (v) => Math.round(v * 100) + " cm";
+              const slopeDeg = Math.round(Math.atan(matMove.staticFriction) * 180 / Math.PI);
+              return (
+                <>
+                  {slider("staticFriction", `Grip — walkable up to ≈${slopeDeg}°`, 0, 1.5, 0.01, (v) => "μ " + v.toFixed(2))}
+                  {slider("kineticFriction", "Slide friction (braking while sliding)", 0, 1.5, 0.01, (v) => "μ " + v.toFixed(2))}
+                  {slider("sinkDepthM", "Foot sink (75 kg reference)", 0, 0.6, 0.005, cm)}
+                  {slider("maxSinkM", "Sink bottoms out at", 0, 1.0, 0.01, cm)}
+                  {slider("drag", "Drag — speed lost to the sink", 0, 1, 0.01, pct)}
+                  {slider("suction", "Suction — squelch / shoe-theft", 0, 1, 0.01, pct)}
+                  {slider("restitution", "Impact bounce on landing", 0, 1, 0.01, pct)}
+                  {slider("squish", "Print depth (plastic fraction of the sink)", 0, 1, 0.01, pct)}
+                  <label style={{ fontSize: 10, color: "var(--text-dim)", display: "flex", alignItems: "center", gap: 6 }}>
+                    <span style={{ flex: 1 }}>Print recovery (s) — 0 rigid, snow ≈ 3600</span>
+                    <input type="number" min={0} step={1} value={matMove.reboundTimeS}
+                           onChange={(e) => upd("reboundTimeS", Math.max(0, +e.target.value || 0))}
+                           style={{ width: 70, background: "var(--bg2)", color: "var(--text)", border: "1px solid var(--border)",
+                                    borderRadius: 4, padding: "4px 6px", fontSize: 11 }} />
+                  </label>
+                  {slider("wetnessRate", "Wets the avatar (per s of contact)", 0, 1, 0.01, pct)}
+                  {slider("soilingRate", "Dirties the avatar (negative cleans)", -1, 1, 0.01, pct)}
+                  <label style={{ fontSize: 10, color: "var(--text-dim)", display: "flex", alignItems: "center", gap: 6 }}>
+                    <span style={{ flex: 1 }}>Animation / foley tag</span>
+                    <input type="text" value={matMove.animTag || ""} placeholder={matSurface || "default"}
+                           onChange={(e) => upd("animTag", e.target.value)}
+                           style={{ width: 110, background: "var(--bg2)", color: "var(--text)", border: "1px solid var(--border)",
+                                    borderRadius: 4, padding: "4px 6px", fontSize: 11 }} />
+                  </label>
+                </>
+              );
+            })()}
+            <div style={{ fontSize: 10.5, color: "var(--text-faint)", lineHeight: 1.45 }}>
+              How a body moves over this surface: grip sets the steepest restful slope, sliding
+              starts beyond it; sink + drag slow you in mud and snow; squish × sink is the
+              footprint that stays. Ice = low grip, mud = deep sink + suction. Where you paint
+              this material, the navmesh bake and the avatar feel it — no separate painting pass.
             </div>
           </div>
         </div>
@@ -1229,6 +1318,19 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                   <option value="solid">Solid — an opaque box</option>
                   <option value="foliage">Foliage — dapples the light</option>
                   <option value="none">None — invisible to light</option>
+                </select>
+              ))}
+              {/* Whether an avatar can stand ON this asset (the navmesh bake extracts a
+                  walkable surface). Collision-mesh walking uses the uploaded hull's
+                  upward faces — real roof pitches, not just the box top. */}
+              {aField("Walk on it", (
+                <select style={selStyle}
+                        value={draftCfg.walkable || "none"}
+                        onChange={(e) => setCfg("walkable", e.target.value)}
+                        title="What the navmesh bake lets an avatar stand on. None = a wall/prop (blocks, never carries). Box top = the flat top of the bounding box (platforms, flat roofs). Collision mesh = the uploaded hull's upward faces (pitched roofs, stairs) — needs a collision mesh.">
+                  <option value="none">No — just an obstacle</option>
+                  <option value="top">Box top — stand on the flat top</option>
+                  <option value="collider">Collision mesh — walk its surfaces</option>
                 </select>
               ))}
             </div>

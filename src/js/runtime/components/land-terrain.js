@@ -79,13 +79,40 @@ AFRAME.registerComponent('land-terrain', {
       //Public api surface for sibling a-* components (and the editor, which is
       //a sibling that happens to be the same project). All lookups are optional
       //and null-safe; a-land works standalone if no siblings are present.
+      //Contact bus — the avatar→world event seam (a-land-avatar-contract §5). The
+      //avatar EMITS body/ground contacts (step/land/slide/sit/…); a-land systems
+      //listen (footprint impressions) and so can siblings (echo-engine foley).
+      //Dumb synchronous fan-out; a throwing listener never breaks the others.
+      var _contactFns = [];
+      var contacts = {
+        on: function(fn){ if(_contactFns.indexOf(fn) === -1) _contactFns.push(fn); },
+        off: function(fn){ var i = _contactFns.indexOf(fn); if(i !== -1) _contactFns.splice(i, 1); },
+        emit: function(evt){
+          for(var i = 0; i < _contactFns.length; i++){
+            try { _contactFns[i](evt); } catch(e){ console.error('[a-land] contact listener failed:', e); }
+          }
+        }
+      };
+
       self.api = {
         isReady: function(){ return self.director.isReady(); },
         getHeightAt: function(x, z){ return self.director.getHeightAt(x, z); },
-        getNormalAt: function(x, z){ return {x: 0, y: 1, z: 0}; }, //Phase C.2: real Sobel sample
+        getNormalAt: function(x, z){ return self.director.getNormalAt(x, z); },
         //Sound (echo-engine) read: painted material coverage at a world point,
         //{ materialName: weight } or null. Drives surface absorption + biome selection.
         getMaterialMaskAt: function(x, z){ return self.director.getMaterialMaskAt(x, z); },
+        //Navmesh/avatar reads (a-land-avatar-contract) — all null-safe: without the
+        //relevant bake/export each answers null (or derives live) and the consumer
+        //degrades. getGroundAt is THE query: multi-level (terrain + object surfaces),
+        //profile-scaled (opts = { profile, fromY }).
+        getWaterAt: function(x, z){ return self.director.getWaterAt(x, z); },
+        getMovementAt: function(x, z){ return self.director.getMovementAt(x, z); },
+        getNavmeshAt: function(x, z, profile){ return self.director.getNavmeshAt(x, z, profile); },
+        getGroundAt: function(x, z, opts){ return self.director.getGroundAt(x, z, opts); },
+        nearestSafePoint: function(x, z, opts){ return self.director.nearestSafePoint(x, z, opts); },
+        getSpawnPoints: function(){ var nr = self.director.getNavmesh(); return nr ? nr.getSpawnPoints() : []; },
+        getSpawnPoint: function(id){ var nr = self.director.getNavmesh(); return nr ? nr.getSpawnPoint(id) : null; },
+        contacts: contacts,
         worldAuthority: self.director.worldAuthority,
         materialExtensions: self.director.materialExtensions,
         //Editor hook (Phase E). Returns the director so the editor can raycast,

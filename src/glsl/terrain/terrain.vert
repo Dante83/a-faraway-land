@@ -90,6 +90,15 @@ uniform vec4 u_layerDispScale2;
 uniform float u_displacementScale;
 uniform float u_parentDisplacementScale;
 
+// Runtime body impressions (ImpressionField): footprints/seat prints pressed into the
+// surface by contact events. A small world-space R32F window that follows the avatar;
+// .r = depth in metres, SUBTRACTED from the displaced surface. u_impressionOn gates the
+// whole path (0 = costs nothing, and the safe default until the next shader regen).
+uniform sampler2D u_impressionTex;
+uniform vec2 u_impressionOrigin;
+uniform vec2 u_impressionExtent;
+uniform float u_impressionOn;
+
 out vec3 v_worldPos;
 out vec2 v_worldXZ;
 out float v_morphT;
@@ -270,6 +279,20 @@ void main() {
       hDisp += dispChannel(u_layerB2, sw2.b, u_layerTiling2.b, worldXZ, vertexSpacing, heightTexSize) * u_layerDispScale2.b;
       hDisp += dispChannel(u_layerA2, sw2.a, u_layerTiling2.a, worldXZ, vertexSpacing, heightTexSize) * u_layerDispScale2.a;
       worldY += hDisp * dispScale;
+    }
+  }
+
+  // Body impressions dent the surface AFTER material displacement (a footprint in mud
+  // presses the mud's own relief down with it). Feathered over the window's outer 5%
+  // so the moving window's edge never pops a seam.
+  if (u_impressionOn > 0.5) {
+    vec2 impUV = (worldXZ - u_impressionOrigin) / u_impressionExtent;
+    if (all(greaterThan(impUV, vec2(0.0))) && all(lessThan(impUV, vec2(1.0)))) {
+      float impDepth = texture(u_impressionTex, impUV).r;
+      if (impDepth > 0.0) {
+        vec2 fe = min(impUV, vec2(1.0) - impUV);
+        worldY -= impDepth * smoothstep(0.0, 0.05, min(fe.x, fe.y));
+      }
     }
   }
 

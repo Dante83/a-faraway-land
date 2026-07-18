@@ -279,7 +279,7 @@ window.ALandEditor = window.ALandEditor || {};
   //Scale-marker reference gizmos persist across mode/layer changes (they're a global size
   //reference) — only the explicit "Clear markers" button removes them. The in-progress Path and
   //hover preview ARE mode-transient, so those still clear here.
-  B.setMode = function(mode){ B.ui.mode = mode; if(B._cancelObjectPath) B._cancelObjectPath(); if(B._cancelSoundLine) B._cancelSoundLine(); if(B._cancelRoute) B._cancelRoute(); if(B._clearObjectPreview) B._clearObjectPreview(); if(B._updateSelectionOverlay) B._updateSelectionOverlay(); if(B._updateObjSelOverlay) B._updateObjSelOverlay(); if(B._updateObjGizmo) B._updateObjGizmo(); if(mode !== 'sound' && B._clearSoundSelection) B._clearSoundSelection(); if(mode !== 'lighting' && B._clearLightSelection) B._clearLightSelection(); if(mode !== 'paths' && B._clearRouteSelection) B._clearRouteSelection(); if(mode !== 'sound' && B.audition && B.audition.active) B.audition.stop(); _syncCameraControls(); };
+  B.setMode = function(mode){ B.ui.mode = mode; if(B._cancelObjectPath) B._cancelObjectPath(); if(B._cancelSoundLine) B._cancelSoundLine(); if(B._cancelRoute) B._cancelRoute(); if(B._clearObjectPreview) B._clearObjectPreview(); if(B._updateSelectionOverlay) B._updateSelectionOverlay(); if(B._updateObjSelOverlay) B._updateObjSelOverlay(); if(B._updateObjGizmo) B._updateObjGizmo(); if(mode !== 'sound' && B._clearSoundSelection) B._clearSoundSelection(); if(mode !== 'lighting' && B._clearLightSelection) B._clearLightSelection(); if(mode !== 'paths' && B._clearRouteSelection) B._clearRouteSelection(); if(mode !== 'sound' && B.audition && B.audition.active) B.audition.stop(); if(B._updateNavPaintOverlay) B._updateNavPaintOverlay(); _syncCameraControls(); };
   B.setTool = function(toolId){
     B.ui.toolId = toolId;
     //Switching tools clears the clone source (the next Clone session starts fresh), any
@@ -478,6 +478,7 @@ window.ALandEditor = window.ALandEditor || {};
     o.quaternion.setFromRotationMatrix(m);
     _commitCamXform();
   }
+  B.aimCameraAt = _aimCamAt;   //public: the nav-debug follow camera aims with this
 
   //Where is the camera currently looking, and how far away? This is the pivot the framing
   //+ axis views rotate around. It must ALWAYS be a point ON the terrain — if we pivoted
@@ -1012,7 +1013,7 @@ window.ALandEditor = window.ALandEditor || {};
       var index = lib.addMaterial(
         { name: spec.name, tiling: spec.tiling, heightBlend: spec.heightBlend,
           displacementScale: spec.displacementScale, folder: spec.folder != null ? spec.folder : null,
-          surfaceType: spec.surfaceType, acoustic: spec.acoustic },
+          surfaceType: spec.surfaceType, acoustic: spec.acoustic, movement: spec.movement },
         { albedo: albedo, normal: normal, orm: orm, height: height, emissive: emissive },
         { normalFlipY: !!spec.normalFlipY, ormRouting: orm ? spec.ormRouting : null }
       );
@@ -1024,9 +1025,10 @@ window.ALandEditor = window.ALandEditor || {};
     });
   };
 
-  //Mirror a material's acoustic profile onto mapJson.materials (matched by name, created if
-  //missing) — that's the list the sound probe bake (_surfaceAbsorptionAt) and soundscape
-  //export read, so painted surfaces sound right without re-plumbing those consumers.
+  //Mirror a material's acoustic + movement profile onto mapJson.materials (matched by
+  //name, created if missing) — that's the list the sound probe bake (_surfaceAbsorptionAt),
+  //soundscape export, and the navmesh bake / avatar movement queries read, so painted
+  //surfaces sound AND feel right without re-plumbing those consumers.
   function _syncMaterialAcoustics(mat){
     var d = B.director, mj = d && d.mapJson;
     if(!mj || !mat || !mat.name) return;
@@ -1035,6 +1037,7 @@ window.ALandEditor = window.ALandEditor || {};
     if(!entry){ entry = { name: mat.name }; list.push(entry); }
     if(mat.surfaceType) entry.surfaceType = mat.surfaceType; else delete entry.surfaceType;
     if(mat.acoustic) entry.acoustic = mat.acoustic; else delete entry.acoustic;
+    if(mat.movement) entry.movement = mat.movement; else delete entry.movement;
   }
 
   //Derive a material's acoustic SCATTERING from its displacement map (the ABRDF roughness:
@@ -1098,7 +1101,7 @@ window.ALandEditor = window.ALandEditor || {};
         spec.index,
         { tiling: spec.tiling, heightBlend: spec.heightBlend,
           displacementScale: spec.displacementScale, folder: spec.folder,
-          surfaceType: spec.surfaceType, acoustic: spec.acoustic },
+          surfaceType: spec.surfaceType, acoustic: spec.acoustic, movement: spec.movement },
         { albedo: albedo, normal: normal, orm: orm, height: height, emissive: emissive },
         { normalFlipY: !!spec.normalFlipY, ormRouting: orm ? spec.ormRouting : undefined }
       );
@@ -1646,6 +1649,8 @@ window.ALandEditor = window.ALandEditor || {};
     var comp = land && land.components && land.components['land-terrain'];
     if(!comp || !comp.api){ setTimeout(_waitForDirector, 50); return; }
     B.director = comp.api.getDirector();
+    B.api = comp.api;   //the sibling contract surface (contacts bus, ground queries) —
+                        //the nav debug capsule drives THROUGH it, proving the contract
     B.cameraEl = cam;
     B.history = new ALand.core.History(200);
     _syncCameraControls();
@@ -1858,10 +1863,14 @@ window.ALandEditor = window.ALandEditor || {};
     //Object tools (place/erase) want the ring to show the placement point / erase radius. Line,
     //Path and the Scale Marker have no radius, so the big ring is meaningless → show a precise
     //crosshair at the exact point instead.
-    var isPointTool = B.ui.mode === 'objects' && (B.ui.toolId === 'line' || B.ui.toolId === 'path' || B.ui.toolId === 'scaleref');
+    var isPointTool = (B.ui.mode === 'objects' && (B.ui.toolId === 'line' || B.ui.toolId === 'path' || B.ui.toolId === 'scaleref'))
+                   || (B.ui.mode === 'navmesh' && B.ui.toolId === 'spawn');
     //Dry Zone is a brush too — its footprint guide is the same truth-telling ring.
     var isWaterBrush = B.ui.mode === 'water' && (B.ui.toolId === 'dryZone' || B.ui.toolId === 'lakePaint');
-    B._cursor.visible = (_strokeActive() || _isObjectTool() || isWaterBrush) && !isPointTool;
+    //…and so are the navmesh paints (spawn is a point drop — crosshair, no ring).
+    var isNavBrush = B.ui.mode === 'navmesh' &&
+      (B.ui.toolId === 'walkPaint' || B.ui.toolId === 'blockPaint' || B.ui.toolId === 'sinkPaint');
+    B._cursor.visible = (_strokeActive() || _isObjectTool() || isWaterBrush || isNavBrush) && !isPointTool;
     _updateCursorFill(worldX, worldZ, r);
     _updatePointMarker(worldX, worldZ, isPointTool);
     _updatePathOverlay();   //show stored vector paths while the Line/Path tool is active
@@ -2816,6 +2825,8 @@ window.ALandEditor = window.ALandEditor || {};
   function _isSoundTool(){ return B.ui.mode === 'sound' && !!SOUND_TOOLS[B.ui.toolId]; }
   function _isPathsTool(){ return B.ui.mode === 'paths' && !!PATHS_TOOLS[B.ui.toolId]; }
   function _isWaterTool(){ return B.ui.mode === 'water' && !!WATER_TOOLS[B.ui.toolId]; }
+  var NAV_TOOLS = { walkPaint: 1, blockPaint: 1, sinkPaint: 1, spawn: 1 };
+  function _isNavTool(){ return B.ui.mode === 'navmesh' && !!NAV_TOOLS[B.ui.toolId]; }
   function _isLightTool(){ return B.ui.mode === 'lighting' && !!LIGHT_TOOLS[B.ui.toolId]; }
   function _isLightSelectTool(){ return B.ui.mode === 'lighting' && !!LGT_SELECT_TOOLS[B.ui.toolId]; }
 
@@ -3875,6 +3886,7 @@ window.ALandEditor = window.ALandEditor || {};
     var lightDragSession = null;//{mode:'move'|'aim', layerId, id, orig, startX/Z, dx/dz, moved} — light drag-move / aim-handle drag
     var waterDragSession = null;//{layerId, inst, retune, startX/Z, dx/dz, moved} — water intent drag-move
     var dryZoneSession = null;  //{dabs:[], radius, erase} — Dry Zone (ocean mask) paint drag
+    var navPaintSession = null; //{baseId, dabs:[], radius, erase, sinkDepthM} — navmesh paint drag
     var pathSession = null;//{points:[]} during a multi-click Path (persists across clicks)
     var routeSession = null;//{points:[]} during a multi-click Paths-mode route draw
     var routeDragSession = null;//{pathId, nodeIndex, points, moved} during a route node drag
@@ -4193,6 +4205,39 @@ window.ALandEditor = window.ALandEditor || {};
     //carrying its tool's authored values (level in world-Y meters, discharge as the Flow
     //Volume %, absorb %) — the solve converts to engine units at gather time, so editing
     //a marker later (future SEL pass) needs no re-baking of stored payloads.
+    //Navmesh mode: walk/block/sink paint = brush drags filing ONE 'paint' op on release
+    //(the water-mask idiom — dabs on the navmesh layer's op log, undo/save free);
+    //spawn = click-to-drop a marker instance. Alt/Ctrl flips paint to erase.
+    function navDown(e){
+      var c = canvas(); if(!c) return;
+      var n = _ndc(c, e); if(!n.inside) return;
+      var hit = B.director.raycastTerrain(n.x, n.y);
+      if(!hit) return;
+      _updateCursor(hit.worldX, hit.worldZ);
+      var tv = B.ui.toolValues || {};
+      var t = B.ui.toolId;
+      if(t === 'walkPaint' || t === 'blockPaint' || t === 'sinkPaint'){
+        navPaintSession = { baseId: t,
+                            dabs: [{ worldX: hit.worldX, worldZ: hit.worldZ }],
+                            radius: B.paramMap.radius(tv),
+                            erase: !!(e.altKey || e.ctrlKey),
+                            sinkDepthM: (t === 'sinkPaint') ? ((tv.sinkDepth != null ? tv.sinkDepth : 20) / 100) : null };
+        if(B._navPaintDab) B._navPaintDab(t, hit.worldX, hit.worldZ, navPaintSession.radius, navPaintSession.erase);
+        try{ c.setPointerCapture(e.pointerId); }catch(_){}
+        return;
+      }
+      if(t === 'spawn'){
+        var id = 'nav-' + Date.now().toString(36) + '-' + ((Math.random() * 1e6) | 0);
+        if(B._placeNavMarker) B._placeNavMarker({
+          id: id, navKind: 'spawn',
+          label: (tv.mlabel !== 'Off') ? ('spawn ' + ((B._navSpawns ? B._navSpawns().length : 0) + 1)) : '',
+          x: B.snapWorld ? B.snapWorld(hit.worldX) : hit.worldX,
+          z: B.snapWorld ? B.snapWorld(hit.worldZ) : hit.worldZ
+        });
+        return;
+      }
+    }
+
     function waterDown(e){
       var c = canvas(); if(!c) return;
       var n = _ndc(c, e); if(!n.inside) return;
@@ -4545,6 +4590,8 @@ window.ALandEditor = window.ALandEditor || {};
       //Light-mode placement (light = object with a position; grab-beats-place).
       if(e.button === 0 && B.director && _isLightTool()){ e.preventDefault(); lightDown(e); return; }
       if(e.button === 0 && B.director && _isWaterTool()){ e.preventDefault(); waterDown(e); return; }
+      //Navmesh-mode paint + spawn markers (paint = the water-mask dab idiom).
+      if(e.button === 0 && B.director && _isNavTool()){ e.preventDefault(); navDown(e); return; }
       //Paths-mode route drawing / node grab (grab-beats-draw; Alt-click a node deletes the route).
       if(e.button === 0 && B.director && _isPathsTool()){ e.preventDefault(); pathsDown(e); return; }
       //Paths-mode selection + transform tools: shared gesture engine, paths provider.
@@ -4684,6 +4731,21 @@ window.ALandEditor = window.ALandEditor || {};
           }
           _updateCursor(ldh.worldX, ldh.worldZ);
           if(lds.moved && B._previewLightTransform) B._previewLightTransform([{ layerId: lds.layerId, id: lds.id }], { patch: function(c){ _applyLightDrag(c, lds); } });
+        }
+        return;
+      }
+      //Navmesh paint drag: same dab accumulation as Dry Zone below, plus a live stamp
+      //on the paint-preview canvas so the stroke is visible as it happens.
+      if(navPaintSession){
+        var nph = n.inside ? B.director.raycastTerrain(n.x, n.y) : null;
+        if(nph){
+          var npd = navPaintSession.dabs, npl = npd[npd.length - 1];
+          if(Math.abs(nph.worldX - npl.worldX) + Math.abs(nph.worldZ - npl.worldZ) > Math.max(1, navPaintSession.radius * 0.35)){
+            npd.push({ worldX: nph.worldX, worldZ: nph.worldZ });
+            if(B._navPaintDab) B._navPaintDab(navPaintSession.baseId, nph.worldX, nph.worldZ,
+                                              navPaintSession.radius, navPaintSession.erase);
+          }
+          _updateCursor(nph.worldX, nph.worldZ);
         }
         return;
       }
@@ -4959,6 +5021,13 @@ window.ALandEditor = window.ALandEditor || {};
       if(dryZoneSession){
         var dz2 = dryZoneSession; dryZoneSession = null;
         if(B._fileWaterPaintStroke) B._fileWaterPaintStroke(dz2.baseId, dz2.dabs, dz2.radius, dz2.erase);
+        return;
+      }
+      //Finish a navmesh paint stroke: ONE undoable op on the navmesh layer.
+      if(navPaintSession){
+        var np2 = navPaintSession; navPaintSession = null;
+        if(B._fileNavPaintStroke) B._fileNavPaintStroke(np2.baseId, np2.dabs, np2.radius, np2.erase,
+          np2.sinkDepthM != null ? { sinkDepthM: np2.sinkDepthM } : null);
         return;
       }
       //Finish a water intent drag-move (one undoable retune op at the new spot) — or,

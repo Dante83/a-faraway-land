@@ -330,6 +330,10 @@ ALand.runtime.MaterialLibrary.prototype.addMaterial = function(spec, images, opt
   //soundscape export (acoustics.resolve falls back to 'default' when both are unset).
   if(spec.surfaceType) mat.surfaceType = spec.surfaceType;
   if(spec.acoustic) mat.acoustic = spec.acoustic;
+  //Movement profile (optional; see core/movement.js): same surfaceType tag names the
+  //preset row, movement {…} partially overrides it. Consumed by the navmesh bake +
+  //runtime avatar queries (resolveMovement falls back to 'default' when unset).
+  if(spec.movement) mat.movement = spec.movement;
   //Folder is an editor-side organizational tag (null = unfiled). Retain the decoded source
   //images + the flip/routing opts so the New Material editor can Edit this material later
   //(re-rasterize a layer) and so ensureThumb() can render its preview ball on demand.
@@ -400,6 +404,7 @@ ALand.runtime.MaterialLibrary.prototype.updateMaterial = function(index, spec, i
   //Acoustic profile: undefined = leave alone; null = clear back to the type default.
   if(spec.surfaceType !== undefined){ if(spec.surfaceType) mat.surfaceType = spec.surfaceType; else delete mat.surfaceType; }
   if(spec.acoustic !== undefined){ if(spec.acoustic) mat.acoustic = spec.acoustic; else delete mat.acoustic; }
+  if(spec.movement !== undefined){ if(spec.movement) mat.movement = spec.movement; else delete mat.movement; }
   mat.height = lay.hasHeight ? true : undefined;
   mat.displacement = lay.hasHeight ? true : undefined;
   if(merged.emissive){ mat.emissive = true; mat._emissiveImage = merged.emissive; }

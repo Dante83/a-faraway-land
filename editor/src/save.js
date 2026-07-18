@@ -417,6 +417,9 @@ window.ALandEditor = window.ALandEditor || {};
     flow:  'examples/test-world/tiles/water-flow',
     cls:   'examples/test-world/tiles/water-class'
   };
+  var NAVMESH_TILE_PATH = 'examples/test-world/tiles/navmesh';
+  var NAVMESH_JSON_PATH = 'examples/test-world/navmesh.json';
+  var NAVMESH_SURFACES_PATH = 'examples/test-world/navmesh-surfaces.bin';
   var MAP_PATH = 'examples/test-world/map.json';
 
   var _crcTable = (function(){
@@ -582,6 +585,117 @@ window.ALandEditor = window.ALandEditor || {};
     });
   };
 
+  //--- navmesh tile stack + navmesh.json sidecar (a-land-avatar-contract) -----
+  //Export the parked NavmeshBake as one RGBA pyramid (traction/slide/sink/zone|flags —
+  //the A channel CARRIES DATA, so the byte-exact PNG writer is mandatory here too) plus
+  //the navmesh.json sidecar map.json's `physics` block points at: the frozen contract
+  //manifest (derivation law + reference profile, the movement table snapshot, spawns,
+  //tile channel map, reserved weather block). Default tiles are omitted; a `wrote`
+  //index marks which exist so the runtime never 404-hunts.
+  window.ALandEditor.exportNavmeshTiles = function(director){
+    var B = window.ALandEditor, bake = B._navmeshBake, R = bake && bake.result;
+    var X = window.ALand && ALand.runtime.terrain && ALand.runtime.terrain.NavmeshTileExport;
+    var MV = window.ALand && ALand.core && ALand.core.movement;
+    if(!R || !X || !MV || !director || !director.heightSource) return Promise.resolve(0);
+    var tileSize = director.heightSource.tileSize;
+    var maxLod = director.heightSource.maxLod;
+    var texels = tileSize;
+
+    //maxSinkM: friendly ceiling over the field's actual max (re-bakes rarely re-scale).
+    var maxSink = 0;
+    for(var i = 0; i < R.sinkM.length; i++) if(R.sinkM[i] > maxSink) maxSink = R.sinkM[i];
+    maxSink = Math.max(0.5, Math.ceil(maxSink * 2) / 2);
+
+    var jobs = X.tileJobs(R.worldX, R.worldZ, tileSize, maxLod);
+    var wrote = {};
+    var chain = Promise.resolve(), count = 0;
+    jobs.forEach(function(j){
+      chain = chain.then(function(){
+        var tile = X.buildTile(R, {
+          texels: texels, tileMinX: j.minX, tileMinZ: j.minZ, tileSpan: j.span,
+          maxSinkM: maxSink
+        });
+        if(!tile) return;                              //default open ground → omitted
+        (wrote[j.lod] = wrote[j.lod] || []).push([j.x, j.y]);
+        var suffix = '/' + j.lod + '/' + j.x + '_' + j.y + '.png';
+        return _encodePngRGBA(tile.navmesh, texels, texels)
+          .then(function(png){ return postTile(NAVMESH_TILE_PATH + suffix, _bytesToBase64(png)); })
+          .then(function(){ count++; });
+      });
+    });
+
+    return chain.then(function(){
+      //Walkable surfaces: metadata rides the manifest, the height grids land in one
+      //little-endian Float32 sidecar bin (byteOffset/byteLength per entry).
+      var surfMeta = [], surfBufs = [], surfOff = 0;
+      var surfs = R.surfaces || [];
+      for(var si = 0; si < surfs.length; si++){
+        var sp = surfs[si];
+        surfMeta.push({
+          id: sp.id, kind: sp.kind, tag: sp.tag, traction: sp.traction,
+          originX: sp.originX, originZ: sp.originZ, spanX: sp.spanX, spanZ: sp.spanZ,
+          w: sp.w, h: sp.h, edges: sp.edges,
+          byteOffset: surfOff, byteLength: sp.y.byteLength
+        });
+        surfBufs.push(sp.y);
+        surfOff += sp.y.byteLength;
+      }
+      var writeSurfaces = surfBufs.length
+        ? blobToBase64(new Blob(surfBufs)).then(function(b64){ return postTile(NAVMESH_SURFACES_PATH, b64); })
+        : Promise.resolve();
+
+      //The sidecar: everything an avatar system needs to interpret the data, frozen.
+      var mats = (director.mapJson && director.mapJson.materials) || [];
+      var perMat = {};
+      for(var m = 0; m < mats.length; m++){
+        if(mats[m] && mats[m].name) perMat[mats[m].name] = MV.resolveMovement(mats[m]);
+      }
+      var manifest = {
+        version: 1,
+        contract: 'a-land-avatar-contract/1',
+        bounds: { size: [R.worldX, R.worldZ], verticalRange: R.verticalRange },
+        tiles: {
+          url: 'tiles/navmesh', tileSize: tileSize, maxLod: maxLod,
+          channels: { r: 'traction', g: 'slideMagG', b: 'sinkDepth', a: 'zoneFlags' },
+          maxSinkM: maxSink,
+          zones: ['walk', 'wade', 'swim', 'blocked', 'deepsink'],
+          flags: { '8': 'painted', '16': 'path', '32': 'stairs', '64': 'deckAbove' },
+          wrote: wrote
+        },
+        law: {
+          referenceProfile: R.refProfile,
+          referencePressurePa: MV.REFERENCE_PRESSURE_PA,
+          traction: 'clamp01(1 - tan(slope)/muS)',
+          slide: 'g*(sin(slope) - muK*cos(slope)) along -grad(h), when positive',
+          sink: 'min(sinkDepthM * (massKg*9.81/footAreaM2)/referencePressurePa, maxSinkM)',
+          wade: 'waterDepth < 0.55*profile.heightM (past 0.02 m)',
+          swim: 'waterDepth >= 0.55*profile.heightM',
+          buoyancy: 'mu *= 1 - 0.5*clamp01(depth/(0.55*heightM))',
+          drag: 'vEff = v / (1 + drag*sink/0.1)',
+          stepUp: 'a surface is reachable when surfaceY <= fromY + profile.stepUpM',
+          deepsink: 'sink > 0.12*profile.heightM on standable ground',
+          regime: 'slideKind = none | slide | tumble when tan(slope) > tan(50deg) | fall when tan(slope) > tan(75deg); engineered footing (painted/path/stairs) never tumbles'
+        },
+        movement: { version: MV.VERSION, surfaceTypes: MV.TABLE, materials: perMat },
+        surfaces: surfMeta,
+        surfacesBin: surfMeta.length ? 'navmesh-surfaces.bin' : null,
+        spawns: R.spawns || [],
+        stats: R.stats,
+        weather: { reserved: true, fields: ['wetness', 'snowCoverM', 'iceFactor'],
+                   note: 'contract-only this version — see a-land-avatar-contract §7' }
+      };
+      return writeSurfaces.then(function(){ return postTile(NAVMESH_JSON_PATH, jsonToBase64(manifest)); });
+    }).then(function(){
+      return fetch('/' + MAP_PATH).then(function(r){ return r.ok ? r.json() : null; });
+    }).then(function(mapJson){
+      if(!mapJson) return count;
+      mapJson.sources = mapJson.sources || {};
+      mapJson.sources.navmesh = { type: 'navmesh-png', url: 'tiles/navmesh/{lod}/{x}_{y}.png', tileSize: tileSize, maxLod: maxLod };
+      mapJson.physics = { url: 'navmesh.json', version: 1 };
+      return postTile(MAP_PATH, jsonToBase64(mapJson)).then(function(){ return count; });
+    });
+  };
+
   //--- BAKE = flatten the composite to tiles (for the runtime) ----------------
   //Export every modified tile across both fields. tile.data is the live composite, so
   //this writes the flattened result the runtime loads. Explicit (⌘B / Bake & Export),
@@ -615,6 +729,16 @@ window.ALandEditor = window.ALandEditor || {};
         var wr = B.refreshWaterForBake ? B.refreshWaterForBake() : Promise.resolve(false);
         return Promise.resolve(wr)
           .then(function(ran){ return (ran && B.exportWaterTiles) ? B.exportWaterTiles(director) : 0; })
+          .then(function(){ return count; }, function(){ return count; });
+      })
+      .then(function(count){
+        //Navmesh LAST: its zones read the water solve that just refreshed, and its
+        //field reads the just-baked terrain — so the avatar contract never ships stale.
+        //Bare worlds (no navmesh authoring, no movement overrides, no prior bake) skip.
+        var B = window.ALandEditor;
+        var nr = B.refreshNavmeshForBake ? B.refreshNavmeshForBake() : Promise.resolve(false);
+        return Promise.resolve(nr)
+          .then(function(ran){ return (ran && B.exportNavmeshTiles) ? B.exportNavmeshTiles(director) : 0; })
           .then(function(){ return count; }, function(){ return count; });
       });
   };

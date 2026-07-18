@@ -147,17 +147,17 @@ const MODES = [
       ]},
     ],
   },
-  // ── Navmesh ── its own painted field (like Paint, but a normally-invisible walkability
-  // overlay — green walkable / red blocked). Binary for now; a future scalar could carry
-  // friction (mud/ice). Objects bring their own collision; this is the terrain surface +
-  // hand-painted overrides + spawn/trigger markers → the walkable (physics) bake.
+  // ── Navmesh ── its own painted field (visible live as a draped overlay while in this
+  // mode — green walkable rescue / red blocked / violet sink). Objects bring their own
+  // collision; this is the terrain surface + hand-painted overrides + spawn markers →
+  // the walkable (physics) bake.
   { id: "navmesh", label: "Navmesh", icon: "Navmesh",
     sections: [
       { id: "paint", label: "Navmesh", tools: [
         { id: "walkPaint",  icon: "Walk",    label: "Walkable Paint" },
         { id: "blockPaint", icon: "Block",   label: "Block Paint" },
         { id: "sinkPaint",  icon: "Droplet", label: "Sink Paint" },
-        { id: "spawn",      icon: "Pin",     label: "Spawn / Trigger" },
+        { id: "spawn",      icon: "Pin",     label: "Spawn" },
       ]},
     ],
   },
@@ -197,7 +197,7 @@ const TOOL_OPTS = {
   walkPaint:  { title: "Walkable Paint",sub: "NAV·01", fields: ["size","strength","brush"] },
   blockPaint: { title: "Block Paint",   sub: "NAV·02", fields: ["size","strength","brush"] },
   sinkPaint:  { title: "Sink Paint",    sub: "NAV·03", fields: ["size","sinkDepth","brush"] },
-  spawn:      { title: "Spawn / Trigger",sub: "NAV·04", fields: ["markerType","mlabel"] },
+  spawn:      { title: "Spawn",         sub: "NAV·04", fields: ["mlabel"] },
 
   // ── Link (Objects → Selection) — compound objects, no options ─────────
   link:       { title: "Link / Unlink", sub: "SEL·06", fields: [], note: "Trigger — no options. Several objects (incl. lights/sounds) selected → Link them into one compound object. A single linked object selected → Unlink it back into its base objects." },
@@ -1245,7 +1245,6 @@ function ToolOptions({ toolId, state, setState }) {
       case "mesh":      return <SelectOpts key={f} label="Mesh" options={["Auto", "Dirt deck", "Plank deck", "Stone slab", "Gravel"]} value={v.mesh ?? "Auto"} onChange={(x) => set("mesh", x)} />;
 
       // ── Navmesh ──────────────────────────────────────────────────────
-      case "markerType":return <Seg key={f} label="Marker" options={["Spawn", "Trigger"]} value={v.markerType ?? "Spawn"} onChange={(x) => set("markerType", x)} />;
       case "mlabel":    return <Seg key={f} label="Label" options={["Off", "On"]} value={v.mlabel ?? "On"} onChange={(x) => set("mlabel", x)} />;
       case "sinkDepth": return <Slider key={f} label="Sink Depth" value={v.sinkDepth ?? 20} min={0} max={200} onChange={(x) => set("sinkDepth", x)} unit="cm" />;
 

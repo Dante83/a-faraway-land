@@ -660,6 +660,14 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
   }
   this._lastCamPos.copy(this._tmpCamPos);
 
+  //Impression window uniforms track the avatar every frame while a field is live
+  //(cheap value writes; the texture upload only happens on real stamps/relaxation).
+  if(this._impressionField){
+    for(var ipi = 0; ipi < this.patches.length; ipi++){
+      this._applyImpressionUniforms(this.patches[ipi].material);
+    }
+  }
+
   var camX = this._tmpCamPos.x;
   var camZ = this._tmpCamPos.z;
 
@@ -1102,6 +1110,111 @@ ALand.runtime.director.TerrainDirector.prototype.getHeightAt = function(worldX, 
     }
   }
   return 0;
+};
+
+//CPU surface normal: central differences over getHeightAt at fixed 1 m spacing —
+//the navmesh/avatar ground query (slope, slide direction) and the object-drop align.
+//Inherits getHeightAt's finest-resident-LOD semantics: the answer sharpens as tiles
+//stream in, never diverges (coarser lods are box-filtered derivations of the same
+//surface). The 1 m probe matches a footstep's support polygon; sub-metre roughness
+//belongs to materials (displacement), not the walk surface.
+ALand.runtime.director.TerrainDirector.prototype.getNormalAt = function(worldX, worldZ){
+  if(!this._ready) return { x: 0, y: 1, z: 0 };
+  var e = 1.0;
+  var hL = this.getHeightAt(worldX - e, worldZ), hR = this.getHeightAt(worldX + e, worldZ);
+  var hD = this.getHeightAt(worldX, worldZ - e), hU = this.getHeightAt(worldX, worldZ + e);
+  var nx = hL - hR, ny = 2 * e, nz = hD - hU;
+  var len = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+  return { x: nx / len, y: ny / len, z: nz / len };
+};
+
+//Movement properties of the painted surface at a world point (the navmesh/avatar
+//read): the material mask blended through core/movement's per-material resolve —
+//{ staticFriction, kineticFriction, sinkDepthM, …, animTag } or null (no splat
+//resident / no movement module). Same null-safe degrade contract as
+//getMaterialMaskAt; callers fall back to movement.TABLE['default'] if they need an
+//answer regardless.
+ALand.runtime.director.TerrainDirector.prototype.getMovementAt = function(worldX, worldZ){
+  var MV = ALand.core && ALand.core.movement;
+  if(!MV) return null;
+  var mask = this.getMaterialMaskAt(worldX, worldZ);
+  if(!mask) return null;
+  var mats = (this.mapJson && this.mapJson.materials) || [];
+  var byName = this._matByName;
+  if(!byName || this._matByNameSrc !== mats){
+    byName = this._matByName = {};
+    this._matByNameSrc = mats;
+    for(var i = 0; i < mats.length; i++){
+      if(mats[i] && typeof mats[i].name === 'string') byName[mats[i].name] = mats[i];
+    }
+  }
+  var movs = [], weights = [];
+  for(var name in mask){
+    if(!mask.hasOwnProperty(name)) continue;
+    movs.push(MV.resolveMovement(byName[name] || {}));
+    weights.push(mask[name]);
+  }
+  if(!movs.length) return null;
+  return MV.blend(movs, weights);
+};
+
+//Water at a world point: {depth, level (world Y), vx, vz, energy, type} or null
+//(dry / no water export / tile not yet decoded — WaterReader warms its cache in the
+//background, so per-frame callers get real answers within a frame or two). The first
+//runtime read of the exported water tile stack; wade/swim classification lives on
+//top of this in the navmesh queries.
+ALand.runtime.director.TerrainDirector.prototype.getWaterAt = function(worldX, worldZ){
+  if(!this._waterReader){
+    if(!this._ready || !ALand.runtime.streaming || !ALand.runtime.streaming.WaterReader) return null;
+    this._waterReader = new ALand.runtime.streaming.WaterReader(this);
+  }
+  return this._waterReader.getWaterAt(worldX, worldZ);
+};
+
+//Body impressions (ImpressionField): whoever owns the avatar hands the field in; the
+//director pushes its window uniforms to every patch each tick while it lives. Null-safe
+//against pre-regen shaders (no u_impressionOn uniform → nothing to write).
+ALand.runtime.director.TerrainDirector.prototype.setImpressionField = function(field){
+  this._impressionField = field || null;
+  if(!field){
+    for(var i = 0; i < this.patches.length; i++){
+      var u = this.patches[i].material && this.patches[i].material.uniforms;
+      if(u && u.u_impressionOn) u.u_impressionOn.value = 0;
+    }
+  }
+};
+ALand.runtime.director.TerrainDirector.prototype._applyImpressionUniforms = function(material){
+  var u = material && material.uniforms;
+  if(!u || !u.u_impressionOn) return;            //pre-regen shader: no impression uniforms yet
+  var f = this._impressionField;
+  var tex = f ? f.ensureTexture() : null;
+  if(!tex){ u.u_impressionOn.value = 0; return; }
+  u.u_impressionTex.value = tex;
+  u.u_impressionOrigin.value.set(f.originX, f.originZ);
+  u.u_impressionExtent.value.set(f.extentM, f.extentM);
+  u.u_impressionOn.value = 1;
+};
+
+//The navmesh consumer (live bake field → exported tiles → live derivation). Built
+//lazily so worlds without any navmesh data pay nothing; every query on it is null-safe.
+ALand.runtime.director.TerrainDirector.prototype.getNavmesh = function(){
+  if(!this._navmeshRuntime){
+    if(!this._ready || !ALand.runtime.director.NavmeshRuntime) return null;
+    this._navmeshRuntime = new ALand.runtime.director.NavmeshRuntime(this);
+  }
+  return this._navmeshRuntime;
+};
+ALand.runtime.director.TerrainDirector.prototype.getNavmeshAt = function(x, z, profile){
+  var nr = this.getNavmesh();
+  return nr ? nr.getNavmeshAt(x, z, profile) : null;
+};
+ALand.runtime.director.TerrainDirector.prototype.getGroundAt = function(x, z, opts){
+  var nr = this.getNavmesh();
+  return nr ? nr.getGroundAt(x, z, opts) : null;
+};
+ALand.runtime.director.TerrainDirector.prototype.nearestSafePoint = function(x, z, opts){
+  var nr = this.getNavmesh();
+  return nr ? nr.nearestSafePoint(x, z, opts) : null;
 };
 
 //Sound (echo-engine) hook. Return the painted material COVERAGE at a world point as

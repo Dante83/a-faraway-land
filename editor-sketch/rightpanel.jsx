@@ -394,6 +394,116 @@ function LightingBakeRow() {
   );
 }
 
+// Bake Navmesh — the avatar-world traction field (slope × material movement × water ×
+// painted walk/block/sink × routes × solid objects → NavmeshBake). Shown for the Navmesh
+// chunk: bake + stale chip, overlay toggles (traction heatmap / slide arrows), and the
+// DEBUG CAPSULE — a massy body driven only through the public contract (WASD, Shift run,
+// T sit; sitting on a slope sleds). Recovery in the demo is the emergent slide itself —
+// no safe-spot/respawn buttons; those stay queries in the API for avatars to choose.
+// The body is editable: presets, or type a mass/height and the rest of the shape derives.
+function NavmeshBakeRow() {
+  const B = window.ALandEditor;
+  const [busy, setBusy] = useState(false);
+  const [prog, setProg] = useState(0);
+  const [, bump] = useState(0);
+  const rerender = () => bump((x) => x + 1);
+  const baked = (B && B._navmeshBake) || null;
+  const stale = !!(B && B._navmeshBakeStale && B._navmeshBakeStale());
+  const nd = B && B.navDebug;
+  const bake = () => {
+    if (!B || !B.generateNavmeshBake || busy) return;
+    setBusy(true); setProg(0);
+    B.generateNavmeshBake({}, (f) => setProg(f || 0))
+      .then(() => { setBusy(false); rerender(); })
+      .catch((e) => { setBusy(false); console.error("[a-land editor] navmesh bake:", e); });
+  };
+  const toggle = (which, cur) => { if (B && B.setNavOverlay) B.setNavOverlay(which, !cur); rerender(); };
+  let info;
+  if (baked && baked.result && baked.result.stats) {
+    const s = baked.result.stats;
+    info = `🥾 ${Math.round(s.walkableFrac * 100)}% walkable` +
+           (s.noGripFrac > 0.005 ? ` (${Math.round(s.noGripFrac * 100)}% no-grip)` : "") +
+           ` · ${Math.round(s.swimFrac * 100)}% swim · ` +
+           `${Math.round(s.blockedFrac * 100)}% blocked · ${baked.result.spawns.length} spawn${baked.result.spawns.length === 1 ? "" : "s"}` +
+           (stale ? " · ⚠ stale (world changed)" : "");
+  } else {
+    info = "Bakes where a body can walk, wade, swim, slide and sink — the terrain side of the avatar contract. Steep isn't blocked; it slides.";
+  }
+  return (
+    <div style={{ margin: "6px 8px", display: "flex", flexDirection: "column", gap: 4 }}>
+      <div style={{ fontSize: 11, color: stale ? "var(--warn, #d9a441)" : "var(--text-faint)", lineHeight: 1.4 }}>{info}</div>
+      <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+        <button className="btn" style={{ fontSize: 12, flex: 1 }} onClick={bake} disabled={busy}
+                title="Derive the traction field from the live terrain, materials, water, paint and routes">
+          {busy ? `Baking… ${Math.round(prog * 100)}%` : (baked ? "Re-bake Navmesh" : "Bake Navmesh")}
+        </button>
+      </div>
+      <div style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 11 }}>
+        <label style={{ display: "flex", alignItems: "center", gap: 4, cursor: "pointer" }}
+               title="Drape the traction field over the terrain (green walk → red slide, blue water, black blocked, violet bog)">
+          <input type="checkbox" checked={!!(B && B.ui && B.ui.navHeatmap)} disabled={!baked}
+                 onChange={() => toggle("heatmap", B.ui.navHeatmap)} />
+          Heatmap
+        </label>
+        <label style={{ display: "flex", alignItems: "center", gap: 4, cursor: "pointer" }}
+               title="Arrows where a body slides, pointing downhill, longer = faster">
+          <input type="checkbox" checked={!!(B && B.ui && B.ui.navArrows)} disabled={!baked}
+                 onChange={() => toggle("arrows", B.ui.navArrows)} />
+          Slide arrows
+        </label>
+        <label style={{ display: "flex", alignItems: "center", gap: 4, cursor: "pointer" }}
+               title="Walkable object surfaces (roofs, decks) + their edges: green lip = climbable drop, red = a real fall">
+          <input type="checkbox" checked={!!(B && B.ui && B.ui.navSurfaces)} disabled={!baked}
+                 onChange={() => toggle("surfaces", B.ui.navSurfaces)} />
+          Surfaces
+        </label>
+      </div>
+      <div style={{ borderTop: "1px solid var(--border)", paddingTop: 6, display: "flex", flexDirection: "column", gap: 4 }}>
+        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+          <span style={{ fontSize: 11, color: "var(--text-faint)" }}>Body</span>
+          <select className="input" style={{ fontSize: 11, flex: 1 }}
+                  value={nd ? nd.profileName : "reference"}
+                  onChange={(e) => { if (nd) nd.setProfile(e.target.value); rerender(); }}>
+            {nd && Object.keys(nd.profiles).map((k) => (
+              <option key={k} value={k}>{nd.profiles[k].label}</option>
+            ))}
+          </select>
+        </div>
+        <div style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 11 }}>
+          <span style={{ color: "var(--text-faint)" }}>Mass</span>
+          <input className="input" type="number" min={5} max={400} step={1}
+                 style={{ width: 54, fontSize: 11 }}
+                 value={nd ? Math.round(nd.profiles[nd.profileName].massKg) : 75}
+                 onChange={(e) => { if (nd) { nd.setBody(+e.target.value, nd.profiles[nd.profileName].heightM); rerender(); } }} />
+          <span style={{ color: "var(--text-faint)" }}>kg</span>
+          <span style={{ color: "var(--text-faint)", marginLeft: 6 }}>Height</span>
+          <input className="input" type="number" min={0.6} max={2.6} step={0.05}
+                 style={{ width: 54, fontSize: 11 }}
+                 value={nd ? +nd.profiles[nd.profileName].heightM.toFixed(2) : 1.75}
+                 onChange={(e) => { if (nd) { nd.setBody(nd.profiles[nd.profileName].massKg, +e.target.value); rerender(); } }} />
+          <span style={{ color: "var(--text-faint)" }}>m</span>
+        </div>
+        <button className="btn" style={{ fontSize: 12 }}
+                onClick={() => { if (nd) { nd.running ? nd.stop() : nd.start(); rerender(); } }}
+                title="Drop a test body at the spawn and drive it: WASD move (camera-relative), Shift run, T sit (sit on a hill to sled)">
+          {nd && nd.running ? "Stop capsule" : "Start capsule"}
+        </button>
+        {nd && nd.running && nd.state && (
+          <div style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 10, color: "var(--text-faint)" }}>
+            <span>{nd.state.mode} · WASD · Shift run · T sit</span>
+            <label style={{ display: "flex", alignItems: "center", gap: 3, cursor: "pointer", marginLeft: "auto" }}
+                   title="Trail the body over-the-shoulder; picking any tool drops back to free camera">
+              <input type="checkbox" checked={!!nd.followCam}
+                     onChange={() => { nd.followCam = !nd.followCam; rerender(); }} />
+              Follow cam
+            </label>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // Sun shadows — the horizon map. Deliberately a SEPARATE bake from the lighting one
 // above: it has no lights in it. It measures the skyline the terrain casts against
 // itself, so one bake shadows every sun position that will ever exist and the time of
@@ -853,6 +963,8 @@ function RightPanel({ state, setState, onAction }) {
       {activeChunk === "lighting" && <LightingBakeRow />}
       {activeChunk === "lighting" && <SunRow />}
       {activeChunk === "lighting" && <SunShadowRow />}
+
+      {activeChunk === "navmesh" && <NavmeshBakeRow />}
 
       {showMask && <MaskEditor layer={active} onChange={(patch) => {
         // Call as a METHOD on A so `this` stays the store (a detached `fn(...)` loses it →

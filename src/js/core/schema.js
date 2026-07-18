@@ -11,7 +11,10 @@ ALand.core = ALand.core || {};
 ALand.core.KNOWN_MAP_FIELDS = [
   'version', 'bounds', 'sources', 'materials', 'layers',
   //Next-wave chunks. `lighting` (baked AO/GI + real-time lights), `simulation`
-  //(water depth/flow params for a-water), `physics` (walkable mask + overrides).
+  //(water depth/flow params for a-water), `physics` (the navmesh/avatar-contract bake:
+  //a pointer sidecar — physics: { url: 'navmesh.json', version: 1 } — whose shape is
+  //frozen by NavmeshTileExport + the a-land-avatar-contract doc; tiles ride
+  //sources.navmesh like water/light pyramids).
   //Sound ships as a sibling `soundscape.json` artifact (echo-engine's frozen shape),
   //not embedded here, mirroring how bakes live alongside the map.
   //
@@ -95,8 +98,10 @@ ALand.core.validateMap = function(mapJson){
   //mapping. Missing → MaterialLibrary substitutes a flat 128 layer (no POM).
   //`surfaceType` (e.g. 'grass'|'rock'|'water') + optional `acoustic` {low,mid,high}
   //override tag the surface for the sound bake (echo-engine's materialAbsorption); both
-  //are ignored by the renderer. See core/acoustics.js. Names get cross-referenced from
-  //layer channelMaps below.
+  //are ignored by the renderer. See core/acoustics.js. Optional `movement` overrides the
+  //surface's navmesh/avatar movement properties (friction/sink/deformation — see
+  //core/movement.js); also renderer-ignored. Names get cross-referenced from layer
+  //channelMaps below.
   var materialNames = {};
   if(!Array.isArray(mapJson.materials)){
     errors.push('map.materials must be an array');
@@ -126,6 +131,28 @@ ALand.core.validateMap = function(mapJson){
             if(v !== undefined && (typeof v !== 'number' || v < 0 || v > 1))
               errors.push(label + '.acoustic.' + band + ' must be a number in [0,1]');
           });
+        }
+      }
+      //Movement (navmesh/avatar) override — optional, partial, renderer-agnostic.
+      //Ranges mirror core/movement.js resolveMovement clamps. See that file for semantics.
+      if(m.movement !== undefined){
+        if(typeof m.movement !== 'object' || m.movement === null){
+          errors.push(label + '.movement must be an object (see core/movement.js)');
+        } else {
+          var mvRanges = {
+            staticFriction: [0, 3], kineticFriction: [0, 3],
+            sinkDepthM: [0, 5], maxSinkM: [0, 5],
+            drag: [0, 1], suction: [0, 1], restitution: [0, 1], squish: [0, 1],
+            reboundTimeS: [0, Infinity], wetnessRate: [0, 1], soilingRate: [-1, 1]
+          };
+          Object.keys(mvRanges).forEach(function(f){
+            var v = m.movement[f];
+            if(v !== undefined && (typeof v !== 'number' || v < mvRanges[f][0] || v > mvRanges[f][1]))
+              errors.push(label + '.movement.' + f + ' must be a number in [' +
+                mvRanges[f][0] + ',' + (mvRanges[f][1] === Infinity ? '∞' : mvRanges[f][1]) + ']');
+          });
+          if(m.movement.animTag !== undefined && typeof m.movement.animTag !== 'string')
+            errors.push(label + '.movement.animTag must be a string');
         }
       }
     });

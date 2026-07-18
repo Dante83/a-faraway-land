@@ -97,6 +97,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       for(var k = 0; k < nLayers; k++){
         if(effPlan[k].isBase || effPlan[k].fill){ layerCov.push(null); }
         else if(previewLayerId != null && effPlan[k].layerId === previewLayerId){ layerCov.push(previewCoverage || {}); }
+        else if(effPlan[k].routes){ layerCov.push(_routesCoverage(director, effPlan[k], tileSize)); }
         else { layerCov.push(_layerCoverage(director, effPlan[k], ctx, tileSize)); }
       }
 
@@ -503,6 +504,71 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     return entry.tiles;
   }
 
+  //--- generated route-ribbon coverage (the Paths chunk's texture) ----------------
+  //A fromRoutes texture layer paints no strokes: its coverage is GENERATED from the
+  //route splines (plan entry carries `routes` — an array of PathSolve.ribbonSampler fns,
+  //each with an .aabb — and `routesSig`, a fingerprint of the route geometry/params).
+  //Evaluated per splat texel over tiles the routes touch; cached per layer keyed by
+  //routesSig + the loaded-tile set (a new tile inside a route's AABB rebuilds, same
+  //spatial rule as the painted cache). Editing a route changes the sig → clean rebuild;
+  //there is no op-log tail-append subtlety because there are no ops.
+  function _routesCoverage(director, layer, tileSize){
+    var rc = director._texRoutesCache || (director._texRoutesCache = {});
+    var routes = layer.routes || [];
+    var entry = rc[layer.layerId];
+    var sig = layer.routesSig || '';
+    if(entry && entry.sig === sig && _routesCovered(director, entry, routes, tileSize)) return entry.tiles;
+    var tiles = {};
+    director.splatCache.map.forEach(function(e, id){
+      var splat = e.tile; if(!splat) return;
+      var lws = tileSize * Math.pow(2, splat.lod || 0);
+      var ox = splat.x * lws, oz = splat.y * lws;
+      var w = splat.width, h = splat.height;
+      var spacing = lws / (w > 1 ? (w - 1) : 1);      //edge-aligned texels, like the height tiles
+      //Cheap reject: tile outside every route's AABB → no coverage buffer at all.
+      var any = false;
+      for(var r = 0; r < routes.length; r++){
+        var bb = routes[r].aabb;
+        if(bb && !(ox > bb.maxX || ox + lws < bb.minX || oz > bb.maxZ || oz + lws < bb.minZ)){ any = true; break; }
+      }
+      if(!any) return;
+      var data = new Float32Array(w * h), touched = false;
+      for(var py = 0; py < h; py++){
+        var wz = oz + py * spacing, rowBase = py * w;
+        for(var px = 0; px < w; px++){
+          var wx = ox + px * spacing, best = 0;
+          for(var q = 0; q < routes.length; q++){
+            var v = routes[q](wx, wz);
+            if(v > best){ best = v; if(best >= 1) break; }
+          }
+          if(best > 0){ data[rowBase + px] = best; touched = true; }
+        }
+      }
+      if(touched){
+        tiles[id] = { data: data, width: w, height: h, x: splat.x, y: splat.y, lod: splat.lod,
+                      texture: { needsUpdate: false } };
+      }
+    });
+    rc[layer.layerId] = { sig: sig, tiles: tiles, loadedAtBuild: _loadedSplatSet(director) };
+    return tiles;
+  }
+
+  //Spatial validity for the generated coverage: any splat tile NEW since the build that
+  //overlaps a route AABB means the cache no longer covers the loaded terrain.
+  function _routesCovered(director, entry, routes, tileSize){
+    var loaded = entry.loadedAtBuild || {}, covered = true;
+    director.splatCache.map.forEach(function(e, id){
+      if(!covered || loaded[id] || !e.tile) return;
+      var t = e.tile, lws = tileSize * Math.pow(2, t.lod || 0);
+      var x0 = t.x * lws, x1 = x0 + lws, z0 = t.y * lws, z1 = z0 + lws;
+      for(var r = 0; r < routes.length; r++){
+        var bb = routes[r].aabb;
+        if(bb && !(x0 > bb.maxX || x1 < bb.minX || z0 > bb.maxZ || z1 < bb.minZ)){ covered = false; return; }
+      }
+    });
+    return covered;
+  }
+
   //Drop cache + checkpoint entries for layers no longer painted in the plan.
   function _pruneTexCache(director, plan){
     var live = {};
@@ -511,6 +577,8 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     if(lc){ for(var a in lc){ if(lc.hasOwnProperty(a) && !live[a]) delete lc[a]; } }
     var ck = director._texLayerCkpt;
     if(ck){ for(var b in ck){ if(ck.hasOwnProperty(b) && !live[b]) delete ck[b]; } }
+    var rc = director._texRoutesCache;
+    if(rc){ for(var c in rc){ if(rc.hasOwnProperty(c) && !live[c]) delete rc[c]; } }
   }
 
   //LOD of a resident splat tile (0 if missing) — used to author bottom-up.
@@ -700,18 +768,20 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     if(tex && tex.dispose) tex.dispose();
   }
 
-  //Map each fold-order channel to its layer's material index + tiling, leaving unused
-  //channels at -1 / the default scale, then push to the director (and its live patches).
+  //Map each fold-order channel to its layer's material index + tiling + height-blend flag
+  //(blend:'height' → the shader fades that channel's transitions by material height),
+  //leaving unused channels at -1 / defaults, then push to the director (and its patches).
   function _applyChannelMaps(director, plan, nLayers, lib){
-    var channelLayers = {}, channelTiling = {};
-    for(var c = 0; c < CHANS.length; c++){ channelLayers[CHANS[c]] = -1; channelTiling[CHANS[c]] = 1 / 16; }
+    var channelLayers = {}, channelTiling = {}, channelHB = {};
+    for(var c = 0; c < CHANS.length; c++){ channelLayers[CHANS[c]] = -1; channelTiling[CHANS[c]] = 1 / 16; channelHB[CHANS[c]] = 0; }
     for(var k = 0; k < nLayers; k++){
       var idx = plan[k].materialId != null ? lib.getIndex(plan[k].materialId) : undefined;
       if(idx !== undefined){
         channelLayers[CHANS[k]] = idx;
         if(plan[k].tiling > 0) channelTiling[CHANS[k]] = 1 / plan[k].tiling;
+        if(plan[k].blend === 'height') channelHB[CHANS[k]] = 1;
       }
     }
-    director.setChannelMaps(channelLayers, channelTiling);
+    director.setChannelMaps(channelLayers, channelTiling, channelHB);
   }
 })();

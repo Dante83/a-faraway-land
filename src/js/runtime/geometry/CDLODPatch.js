@@ -230,7 +230,7 @@ ALand.runtime.CDLODPatch.prototype.setTile = function(opts){
 //Per-director material assignment. Called once when the MaterialLibrary
 //finishes loading; thereafter on each LOD reassignment in case a new patch
 //is acquired from the pool.
-ALand.runtime.CDLODPatch.prototype.setMaterials = function(library, channelLayers, channelTiling){
+ALand.runtime.CDLODPatch.prototype.setMaterials = function(library, channelLayers, channelTiling, channelHB){
   if(!library || !library.ready) return;
   var u = this.material.uniforms;
   u.u_albedoArray.value = library.albedoArray;
@@ -248,6 +248,14 @@ ALand.runtime.CDLODPatch.prototype.setMaterials = function(library, channelLayer
     function til(k){ return (ct[k] !== undefined) ? ct[k] : dfl; }
     u.u_layerTiling.value.set(til('r'), til('g'), til('b'), til('a'));
     u.u_layerTiling2.value.set(til('r2'), til('g2'), til('b2'), til('a2'));
+  }
+  //Per-channel height-blend flag (layer folds with blend:'height' → its splat
+  //transitions fade by material height in the shader). Missing map = all off.
+  if(u.u_layerHeightBlend){
+    var hb = channelHB || {};
+    function hbf(k){ return hb[k] ? 1 : 0; }
+    u.u_layerHeightBlend.value.set(hbf('r'), hbf('g'), hbf('b'), hbf('a'));
+    u.u_layerHeightBlend2.value.set(hbf('r2'), hbf('g2'), hbf('b2'), hbf('a2'));
   }
   //Per-channel displacement amplitude (meters), from the material's
   //displacementScale. Derived here from the layer index so the compositor

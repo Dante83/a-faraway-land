@@ -113,6 +113,16 @@ const MODES = [
         { id: "stairs",     icon: "Stairs", label: "Stairs / Switchback" },
         { id: "autoBridge", icon: "Bridge", label: "Bridge" },
       ]},
+      // Same gesture engine as Objects/Sound/Light ▸ Selection (SEL.paths provider in the
+      // bridge). Pick a node sphere to grab it; pick the centerline to select the route;
+      // the inspector retargets material/kit/width on whatever is selected.
+      { id: "xf", label: "Selection", tools: [
+        { id: "select",    icon: "Select",    label: "Pick Route" },
+        { id: "marquee",   icon: "Marquee",   label: "Marquee" },
+        { id: "move",      icon: "Move",      label: "Move" },
+        { id: "rotate",    icon: "Rotate",    label: "Rotate" },
+        { id: "duplicate", icon: "Duplicate", label: "Duplicate" },
+      ]},
     ],
   },
   // ── Light ── real-time three.js lights (placed now) + GI sources / emissive tags recorded
@@ -224,9 +234,12 @@ const TOOL_OPTS = {
   flowPaint: { title: "Flow Paint",       sub: "WTR·07", fields: ["direction","flowSpeed","size","brush"] },
 
   // ── Paths — each route type shapes terrain itself; grade/blend are per-route settings ──
-  road:      { title: "Road / Trail",       sub: "PTH·01", fields: ["mWidth","mesh","grade","blend"] },
-  stairs:    { title: "Stairs / Switchback", sub: "PTH·02", fields: ["mWidth","mesh","stepRise","grade"] },
-  autoBridge:{ title: "Bridge",              sub: "PTH·03", fields: ["mWidth","deck","pierSpacing","spanTrigger"] },
+  road:      { title: "Road / Trail",       sub: "PTH·01", fields: ["pathWidth","surfaceMode","pathMaterial","texRot","kit","pathGrade","cutBias","carveDepth","pathSink","stepRise","maxDeck","pathBlend"],
+               note: "Click to drop route points; double-click or Enter to finish, Esc to cancel. The route levels the terrain under itself (Max Grade), indents it (Indent), paints its material along the ribbon, and lays the kit's pieces end-to-end. Too-steep spans terrace into STAIRS (Step Rise); drops/water spans chord as BRIDGES (no carve — the kit's Stairs/Bridge bits lay there). Drag a control point to reshape; Alt-click a point to delete the route." },
+  stairs:    { title: "Stairs / Switchback", sub: "PTH·02", fields: ["mWidth","mesh","stepRise","grade"],
+               note: "Stairs are LIVE as an auto-detected state: draw with Road / Trail and steep spans terrace into steps (one stretched Stairs bit per tread). This dedicated tool (forcing a stairs span by hand) is a later pass." },
+  autoBridge:{ title: "Bridge",              sub: "PTH·03", fields: ["mWidth","deck","pierSpacing","spanTrigger"],
+               note: "Bridges are LIVE as an auto-detected state: draw with Road / Trail and drops chord as decks (stretched Bridge bits, abutment caps, no carve below). Piers + forcing a span by hand are a later pass." },
 
   // ── Lighting — real-time lights + (deferred) baked GI ─────────────────
   // Physical units throughout: candela (what THREE point/spot intensity IS at decay 2),
@@ -528,6 +541,159 @@ function MaterialPicker({ active = 0, onChange }) {
         ))}
         <div className="m more" title="Browse materials" onClick={openImporter}><I.More /></div>
       </div>
+    </div>
+  );
+}
+
+// Route surface material — swatch strip over the real project materials with their REAL
+// preview balls (lazily rendered via getMaterialThumb; gradient fallback until then).
+// Carries the material NAME (what the route def stores). "None" = no ribbon texture.
+// value/onChange so both the road tool (tool value) and the RouteInspector (retarget
+// selected routes) drive the same strip. The Library button opens the material modal.
+function PathMaterialField({ value, onChange }) {
+  const B = window.ALandEditor;
+  const [thumbs, setThumbs] = React.useState({});
+  const real = (B && B.getMaterials) ? B.getMaterials() : [];
+  React.useEffect(() => {
+    if (!B || !B.getMaterialThumb) return;
+    const next = {};
+    real.forEach((m) => { const t = m.thumb || B.getMaterialThumb(m.index); if (t) next[m.name] = t; });
+    setThumbs(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [real.length]);
+  const cur = value || null;
+  const sw = (m) => thumbs[m.name]
+    ? { backgroundImage: `url(${thumbs[m.name]})`, backgroundSize: "cover", backgroundPosition: "center" }
+    : { background: matPickGrad(m.name) };
+  return (
+    <div className="field">
+      <div className="lbl"><span>Surface Material</span>
+        <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{cur || "none"}</span></div>
+      <div className="mat-strip">
+        <div className={`m ${!cur ? "active" : ""}`} title="No ribbon texture"
+             style={{ background: "#20242c", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-faint)", fontSize: 9 }}
+             onClick={() => onChange && onChange(null)}>—</div>
+        {real.slice(0, 10).map((m) => (
+          <div key={m.name} className={`m ${cur === m.name ? "active" : ""}`} title={m.name}
+               style={sw(m)}
+               onClick={() => onChange && onChange(m.name)} />
+        ))}
+        <div className="m more" title="Open the material library" onClick={openImporter}><I.More /></div>
+      </div>
+    </div>
+  );
+}
+
+// Path KIT picker + inline editor. A kit is the Paths chunk's mesh set — pieces that CHAIN
+// end-to-end along the route (authored length along +Z). This compact editor covers v1:
+// pick a kit (or None), create one, add pieces from the object library strip (click = add
+// as a repeating piece), click a piece's badge to cycle its role (repeat → start → end),
+// Alt-click a piece to remove it.
+function PathKitField({ v, set }) {
+  const B = window.ALandEditor;
+  const [, force] = React.useReducer((x) => x + 1, 0);
+  // Which STATE's bits are being edited: road pieces lay today; stair/bridge bits are
+  // stored now and consumed when those states land (they'll stretch/step to fit spans).
+  const [kitState, setKitState] = React.useState("surface");
+  const STATE_LABELS = { surface: "Road", stairs: "Stairs", bridge: "Bridge" };
+  const STATE_IDS = { Road: "surface", Stairs: "stairs", Bridge: "bridge" };
+  React.useEffect(() => {
+    if (!B || !B.pathKits || !B.pathKits.subscribe) return;
+    return B.pathKits.subscribe(force);
+  }, []);
+  React.useEffect(() => {
+    if (!B || !B.objects || !B.objects.subscribe) return;
+    return B.objects.subscribe(force);
+  }, []);
+  const kits = (B && B.pathKits) ? B.pathKits.getKits() : [];
+  const kit = (B && B.pathKits && v.kit) ? B.pathKits.getKit(v.kit) : null;
+  const assets = (B && B.objects && B.objects.getAssets) ? B.objects.getAssets() : [];
+  const assetOf = (id) => assets.find((a) => a.id === id);
+  const ROLES = ["repeat", "start", "end"];
+  // Pieces of the ACTIVE state, carrying their index in the full list so edits land right.
+  const statePieces = kit
+    ? kit.pieces.map((p, i) => ({ p, i })).filter((e) => (e.p.state || "surface") === kitState)
+    : [];
+  const cycleRole = (i) => {
+    const pieces = kit.pieces.slice();
+    const r = ROLES[(ROLES.indexOf(pieces[i].role || "repeat") + 1) % ROLES.length];
+    pieces[i] = { ...pieces[i], role: r };
+    B.pathKits.setPieces(kit.id, pieces);
+  };
+  const removePiece = (i) => {
+    const pieces = kit.pieces.slice(); pieces.splice(i, 1);
+    B.pathKits.setPieces(kit.id, pieces);
+  };
+  const addPiece = (assetId) => {
+    if (!kit) return;
+    B.pathKits.setPieces(kit.id, kit.pieces.concat([{ assetId, role: "repeat", weight: 1, state: kitState }]));
+  };
+  const newKit = () => { const id = B.pathKits.createKit("Kit " + (kits.length + 1), []); set("kit", id); };
+  const openBrowser = () => window.dispatchEvent(new CustomEvent("aland:open-objects"));
+  const tile = (on) => ({
+    position: "relative", aspectRatio: "1 / 1", borderRadius: 5, cursor: "pointer",
+    border: `1px solid ${on ? "var(--accent, #6b8aff)" : "var(--border)"}`,
+    background: "#0e1014", overflow: "hidden",
+  });
+  return (
+    <div className="field">
+      <div className="lbl"><span>Mesh Kit</span>
+        <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{kit ? kit.name : "none"}</span></div>
+      <div style={{ display: "flex", gap: 6, marginBottom: 6, alignItems: "flex-end" }}>
+        <div style={{ flex: 1 }}>
+          <SelectOpts label="Kit" options={["None (texture only)", ...kits.map((k) => k.name)]}
+                      value={kit ? kit.name : "None (texture only)"}
+                      onChange={(x) => { const k = kits.find((q) => q.name === x); set("kit", k ? k.id : null); }} />
+        </div>
+        <button type="button" className="btn sm" onClick={newKit} title="Create an empty kit" style={{ marginBottom: 10 }}>＋</button>
+      </div>
+      {kit && (
+        <>
+          <Seg label="Bits" options={["Road", "Stairs", "Bridge"]} value={STATE_LABELS[kitState]}
+               onChange={(x) => setKitState(STATE_IDS[x] || "surface")} />
+          {statePieces.length > 0 && (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 5, marginBottom: 6 }}>
+              {statePieces.map(({ p, i }) => {
+                const a = assetOf(p.assetId);
+                return (
+                  <div key={i} style={tile(false)} title={`${a ? a.name : "missing"} — click badge to cycle role, Alt-click to remove`}
+                       onClick={(e) => { if (e.altKey) removePiece(i); else cycleRole(i); }}>
+                    {a && a.thumbnail
+                      ? <img src={a.thumbnail} alt="" style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }} />
+                      : <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-faint)", fontSize: 9 }}>✕</div>}
+                    <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, padding: "1px 3px", fontSize: 8,
+                                  background: "rgba(0,0,0,.6)", color: (p.role || "repeat") === "repeat" ? "var(--text)" : "var(--accent, #6b8aff)",
+                                  textTransform: "uppercase", letterSpacing: ".05em" }}>{p.role || "repeat"}</div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          {kitState !== "surface" && (
+            <div className="opt-note" style={{ margin: "0 0 4px" }}>
+              {STATE_LABELS[kitState]} bits are stored now; the {STATE_LABELS[kitState].toLowerCase()} state lays them next round.</div>
+          )}
+          <div className="opt-note" style={{ margin: "0 0 4px" }}>Add pieces (length runs along the model's Z):</div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 5, maxHeight: 130, overflowY: "auto" }}>
+            {assets.map((a) => (
+              <div key={a.id} style={tile(false)} title={`Add ${a.name} to ${kit.name} (${STATE_LABELS[kitState]})`} onClick={() => addPiece(a.id)}>
+                {a.thumbnail
+                  ? <img src={a.thumbnail} alt="" style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }} />
+                  : <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-faint)", fontSize: 9 }}>…</div>}
+              </div>
+            ))}
+          </div>
+          <button type="button" className="btn sm" onClick={openBrowser}
+                  title="Open the object library to browse, import, configure and split pieces"
+                  style={{ marginTop: 6, width: "100%", display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
+            <I.Objects /> Object Library
+          </button>
+          {assets.length === 0 && (
+            <div style={{ marginTop: 6, padding: "10px 8px", fontSize: 11, color: "var(--text-faint)", textAlign: "center", border: "1px dashed var(--border)", borderRadius: 6 }}>
+              No objects imported yet — kits pull pieces from the Object Library.</div>
+          )}
+        </>
+      )}
     </div>
   );
 }
@@ -1126,6 +1292,29 @@ function ToolOptions({ toolId, state, setState }) {
       case "direction": return <Slider key={f} label="Direction" value={v.direction ?? 90} min={0} max={359} onChange={(x) => set("direction", x)} unit="°" />;
 
       // ── Paths ────────────────────────────────────────────────────────
+      // Route fields (road tool): width/grade/indent/blend feed PathSolve (the def snapshots
+      // them at commit); material drives the ribbon texture layer; kit picks the mesh set.
+      case "pathWidth": return <Slider key={f} label="Width" value={v.pathWidth ?? 3} min={0.5} max={30} onChange={(x) => set("pathWidth", x)} unit="m" />;
+      case "pathGrade": return <Slider key={f} label="Max Grade" value={v.pathGrade ?? 8} min={0} max={40} onChange={(x) => set("pathGrade", x)} unit="%" />;
+      // 100% = pure cut (the roadbed only ever digs into rises); 0% = pure fill (banks
+      // over every dip). Worn paths live high on this slider — dirt gets dug and worn
+      // away far more than it gets hauled in.
+      case "cutBias":   return <Slider key={f} label="Cut ▸ Fill" value={v.cutBias ?? 75} min={0} max={100} onChange={(x) => set("cutBias", x)} unit="% cut" />;
+      case "carveDepth":return <Slider key={f} label="Indent" value={v.carveDepth ?? 8} min={0} max={50} onChange={(x) => set("carveDepth", x)} unit="cm" />;
+      // How buried the surface reads: kit meshes settle bodily into the bed by this much;
+      // a texture strip keeps its surface on the ground and tucks its EDGES this much
+      // deeper instead (dirt rolled in from the sides).
+      case "pathSink":  return <Slider key={f} label="Sink" value={v.pathSink ?? 4} min={0} max={30} onChange={(x) => set("pathSink", x)} unit="cm" />;
+      case "pathBlend": return <Slider key={f} label="Blend" value={v.pathBlend ?? 2} min={0} max={10} onChange={(x) => set("pathBlend", x)} unit="m" />;
+      case "maxDeck":   return <Slider key={f} label="Max Deck" value={v.maxDeck ?? 120} min={10} max={300} onChange={(x) => set("maxDeck", x)} unit="m" />;
+      // What the route's SURFACE is: a texture ribbon, a mesh kit, or both layered
+      // (dirt blend under bricks). The pickers below show/hide to match.
+      case "surfaceMode": return <Seg key={f} label="Surface" options={["Texture", "Mesh", "Both"]} value={v.surfaceMode ?? "Texture"} onChange={(x) => set("surfaceMode", x)} />;
+      case "pathMaterial": return (v.surfaceMode ?? "Texture") === "Mesh" ? null : <PathMaterialField key={f} value={v.pathMaterial} onChange={(m) => set("pathMaterial", m)} />;
+      // Strip UV orientation: Along = texture V runs down the road (our authoring
+      // convention); 90° serves materials authored across. Roads don't come at 45°.
+      case "texRot":    return (v.surfaceMode ?? "Texture") === "Mesh" ? null : <Seg key={f} label="Tex Rotate" options={["0°", "90°"]} value={v.texRot ?? "0°"} onChange={(x) => set("texRot", x)} />;
+      case "kit":       return (v.surfaceMode ?? "Texture") === "Texture" ? null : <PathKitField key={f} v={v} set={set} />;
       case "grade":     return <Slider key={f} label="Max Grade" value={v.grade ?? 25} min={0} max={60} onChange={(x) => set("grade", x)} unit="°" />;
       case "stepRise":  return <Slider key={f} label="Step Rise" value={v.stepRise ?? 16} min={5} max={40} onChange={(x) => set("stepRise", x)} unit="cm" />;
       case "deck":      return <SelectOpts key={f} label="Deck" options={["Boardwalk", "Truss bridge", "Stone arch"]} value={v.deck ?? "Boardwalk"} onChange={(x) => set("deck", x)} />;
@@ -1418,6 +1607,98 @@ function SoundInspector({ tool }) {
         <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{n} selected</span>
       </div>
       {body}
+    </div>
+  );
+}
+
+// Route selection inspector — the Paths sibling of SoundInspector. Every edit RETARGETS
+// the selected routes ("make this path this texture / mesh set instead"): a change merges
+// into each route's stored params and re-files the whole spine (path op + grouped carve +
+// ribbon), so it's one undo step per route. Multi-select shows the common value (or the
+// first route's, when mixed) and applies to all.
+const PTH_XF_TOOLS = { select: 1, marquee: 1, move: 1, rotate: 1, duplicate: 1 };
+function RouteInspector() {
+  const B = window.ALandEditor;
+  const [, force] = React.useReducer((x) => x + 1, 0);
+  React.useEffect(() => { const id = setInterval(force, 250); return () => clearInterval(id); }, []);
+  const sel = B && B.routeSelection;
+  if (!B || !sel || !sel.list || !sel.list.length) return null;
+  const defs = (B._routeDefs && B._routeDefs()) || {};
+  const routes = sel.list.map((id) => defs[id]).filter(Boolean);
+  if (!routes.length) return null;
+  const ids = routes.map((r) => r.pathId);
+  const n = routes.length, multi = n > 1;
+  const p0 = routes[0].params || {};
+  const common = (key) => p0[key];   // mixed multi-select shows (and re-seeds from) the first route's value
+  const patch = (pt) => { if (B._patchRouteParams) B._patchRouteParams(ids, pt); force(); };
+  const kits = (B.pathKits && B.pathKits.getKits && B.pathKits.getKits()) || [];
+  const curKit = kits.find((k) => k.id === common("kitId")) || null;
+  // Surface mode: stored explicitly (params.surface) on newer routes, derived from what's
+  // assigned on older ones. Delete-route lives on the Delete key, not a button.
+  const surfMode = ({ texture: "Texture", mesh: "Mesh", both: "Both" })[common("surface")] ||
+    (curKit ? (common("materialId") ? "Both" : "Mesh") : "Texture");
+  // Single selection: length + per-state span summary straight off the def.
+  let info = null;
+  if (!multi && routes[0].spans && routes[0].spans.length) {
+    const sp = routes[0].spans, per = {};
+    for (const s of sp) per[s.state] = (per[s.state] || 0) + (s.s1 - s.s0);
+    info = `${Math.round(sp[sp.length - 1].s1)} m — ` +
+      Object.keys(per).map((k) => `${k} ${Math.round(per[k])} m`).join(" · ");
+  }
+  return (
+    <div className="tool-opts" style={{ marginTop: 8 }}>
+      <div className="title">
+        <span>Route{multi ? "s" : ""}</span>
+        <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{n} selected</span>
+      </div>
+      {info && <div className="opt-note">{info}</div>}
+      {!multi && sel.nodeIndex != null && routes[0].points && routes[0].points[sel.nodeIndex] && (() => {
+        // A picked node (white sphere) edits its own control point: Height = authored
+        // rise/sink vs the solved roadbed, applied AFTER grade/budgets (survives them).
+        const idx = sel.nodeIndex, pts = routes[0].points, pt = pts[idx];
+        return (
+          <>
+            <div className="opt-note" style={{ marginTop: 4 }}>
+              Node {idx + 1} of {pts.length} — at {Math.round(pt.x)}, {Math.round(pt.z)}
+            </div>
+            <Slider label="Node Height" value={Math.round((pt.y || 0) * 100)} min={-1000} max={1000} unit="cm"
+                    onCommit={(x) => { if (B._patchRouteNode) B._patchRouteNode(routes[0].pathId, idx, { y: x / 100 }); force(); }} />
+          </>
+        );
+      })()}
+      <Slider label="Width" value={common("widthM") ?? 3} min={1} max={30} unit="m" onCommit={(x) => patch({ widthM: x })} />
+      <Slider label="Max Grade" value={common("maxGradePct") ?? 8} min={0} max={40} unit="%" onCommit={(x) => patch({ maxGradePct: x })} />
+      <Slider label="Cut ▸ Fill" value={Math.round((common("cutBias") ?? 0.75) * 100)} min={0} max={100} unit="% cut" onCommit={(x) => patch({ cutBias: x / 100 })} />
+      <Slider label="Indent" value={Math.round((common("carveDepthM") ?? 0.08) * 100)} min={0} max={50} unit="cm" onCommit={(x) => patch({ carveDepthM: x / 100 })} />
+      <Slider label="Sink" value={Math.round((common("sinkM") ?? 0.04) * 100)} min={0} max={30} unit="cm" onCommit={(x) => patch({ sinkM: x / 100 })} />
+      <Slider label="Step Rise" value={Math.round((common("stepRiseM") ?? 0.17) * 100)} min={10} max={40} unit="cm" onCommit={(x) => patch({ stepRiseM: x / 100 })} />
+      <Slider label="Max Deck" value={common("maxDeckM") ?? 120} min={10} max={300} unit="m" onCommit={(x) => patch({ maxDeckM: x })} />
+      <Slider label="Blend" value={common("blendM") ?? 2} min={0} max={10} unit="m" onCommit={(x) => patch({ blendM: x, featherM: x })} />
+      <Seg label="Surface" options={["Texture", "Mesh", "Both"]} value={surfMode}
+           onChange={(x) => {
+             if (x === "Texture") patch({ surface: "texture", kitId: null });
+             else if (x === "Mesh") patch({ surface: "mesh", materialId: null });
+             else patch({ surface: "both" });
+           }} />
+      {surfMode !== "Mesh" && <PathMaterialField value={common("materialId")} onChange={(m) => patch({ materialId: m })} />}
+      {surfMode !== "Mesh" && (
+        <Seg label="Tex Rotate" options={["0°", "90°"]} value={common("uvRot") === 90 ? "90°" : "0°"}
+             onChange={(x) => patch({ uvRot: x === "90°" ? 90 : 0 })} />
+      )}
+      {surfMode !== "Mesh" && (() => {
+        // High Relief on the surface material makes the ground under the strip undulate
+        // (GPU displacement), forcing the strip to float that much higher to clear it.
+        const mat = common("materialId") && B.getMaterials ? B.getMaterials().find((m) => m.name === common("materialId")) : null;
+        return (mat && mat.displacementScale > 0.05)
+          ? <div className="opt-note" style={{ color: "var(--warn, #d8a657)" }}>
+              This material's Relief is {Math.round(mat.displacementScale * 100)} cm — the strip floats half that to clear the displaced ground. Set Relief near 0 (Assets ▸ material) for a tight-hugging road.</div>
+          : null;
+      })()}
+      {surfMode !== "Texture" && (
+        <SelectOpts label="Mesh Kit" options={["None", ...kits.map((k) => k.name)]}
+                    value={curKit ? curKit.name : "None"}
+                    onChange={(x) => { const k = kits.find((q) => q.name === x); patch({ kitId: k ? k.id : null }); }} />
+      )}
     </div>
   );
 }
@@ -1753,6 +2034,7 @@ function LeftRail({ state, setState }) {
         {state.mode === "objects" && OBJ_XF_TOOLS[state.tool] && <TransformInspector tool={state.tool} />}
         {state.mode === "sound" && SND_XF_TOOLS[state.tool] && <SoundInspector tool={state.tool} />}
         {state.mode === "lighting" && LGT_XF_TOOLS[state.tool] && <LightInspector tool={state.tool} />}
+        {state.mode === "paths" && PTH_XF_TOOLS[state.tool] && <RouteInspector />}
       </div>
     </div>
   );

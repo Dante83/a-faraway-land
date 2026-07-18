@@ -182,7 +182,7 @@
     }
     else {
       //A terrain height edit moves the ground under any placed objects/emitters → re-drop them.
-      if(B.layers._stack.chunkOf(layer) === 'terrain'){ _scheduleObjectRedrop(); _scheduleSoundRedrop(); _scheduleLightingRedrop(); }
+      if(B.layers._stack.chunkOf(layer) === 'terrain'){ _scheduleObjectRedrop(); _scheduleSoundRedrop(); _scheduleLightingRedrop(); if(B._invalidateRouteSolves) B._invalidateRouteSolves(); }
       if(B._needsFold && B._needsFold()) B._scheduleRecompute();
       //Terrain height just changed → re-fold textures so height/slope masks track it, but
       //ONLY over the sculpt stroke's footprint (height — and therefore the masks — changed
@@ -241,13 +241,31 @@
 
   //Bottom-to-top fold plan: each visible terrain layer with its (non-baked) ops, its
   //blend mode, and its effective opacity. The compositor folds these over the base.
+  //
+  //Route-carve superseding: a Paths route re-carve files a NEW 'bake' op tagged with the
+  //same payload.routeId (the ObjectCompositor path-op idiom applied to terrain deltas), so
+  //only the LAST bake per routeId may fold — replaying both would stack the carves. The
+  //filter lives HERE because everything downstream derives from this plan (sync fold,
+  //worker replay, _visibleBakeEntries → stream-in coherence + uniform bake sampling), so
+  //one exclusion covers every path. Undoing the newest carve op un-supersedes the previous
+  //one automatically (it re-enters the filtered plan).
   function _buildFoldPlan(){
     var stack = B.layers._stack, layers = stack.layers, plan = [];
     for(var i = 0; i < layers.length; i++){
       var l = layers[i];
       if(l.kind !== 'terrain' || !l.visible || !_ancestorsVisible(stack, l)) continue;
+      var lastByRoute = {}, j, op;
+      for(j = 0; j < l.opLog.ops.length; j++){
+        op = l.opLog.ops[j];
+        if(!op.baked && op.kind === 'bake' && op.payload && op.payload.routeId) lastByRoute[op.payload.routeId] = j;
+      }
       var ops = [];
-      for(var j = 0; j < l.opLog.ops.length; j++){ if(!l.opLog.ops[j].baked) ops.push({ op: l.opLog.ops[j] }); }
+      for(j = 0; j < l.opLog.ops.length; j++){
+        op = l.opLog.ops[j];
+        if(op.baked) continue;
+        if(op.kind === 'bake' && op.payload && op.payload.routeId && lastByRoute[op.payload.routeId] !== j) continue;
+        ops.push({ op: op });
+      }
       plan.push({ layerId: l.id, blend: L.normalizeBlend(l.blend), opacity: _effectiveOpacity(stack, l), mask: L.normalizeMask(l.mask), ops: ops });
     }
     plan.reverse();                          //display is top-to-bottom; fold bottom-to-top
@@ -382,6 +400,11 @@
     }).then(function(){
       _foldRunning = false;
       B.foldJob = null;
+      //The fold just rewrote the ground — route surfaces conform to the REAL terrain, so
+      //they must re-bend now (a fresh carve commits, the mesh sync runs immediately, and
+      //without this hook it conformed to the PRE-fold ground and sat wrong until the next
+      //unrelated rebuild — the floating/buried strips in Dante's screenshots).
+      if(B._scheduleRouteMeshes) B._scheduleRouteMeshes();
       if(B.onChange) B.onChange();
       if(_foldDirty){ _foldDirty = false; _scheduleRecompute(); }
     });
@@ -555,6 +578,7 @@
     _scheduleSoundRedrop();
     _scheduleLightingRedrop();
     if(_textureDependsOnHeight()) _scheduleTextureRecompute();
+    if(B._invalidateRouteSolves) B._invalidateRouteSolves();   //ground moved → routes re-solve on next use
     if(B.onChange) B.onChange();
   }
 
@@ -1030,11 +1054,28 @@
       var ops = [];
       for(var j = 0; j < l.opLog.ops.length; j++){ if(!l.opLog.ops[j].baked) ops.push({ op: l.opLog.ops[j] }); }
       var tx = l.texture || {};
-      plan.push({
+      var entry = {
         layerId: l.id, materialId: tx.materialId || null, tiling: tx.tiling || 8,
         isBase: !!l.isBase, fill: !!tx.fill, blend: L.normalizeTexBlend(l.blend),
         opacity: _effectiveOpacity(stack, l), mask: L.normalizeMask(tx.mask), ops: ops
-      });
+      };
+      //fromRoutes layer: generated coverage — attach the ribbon samplers of every visible
+      //route painting with this material, plus a geometry fingerprint (the compositor's
+      //cache key). No routes → an empty sig, and the layer folds as transparent.
+      if(tx.fromRoutes){
+        var routes = [], rsig = '', all = B._allRouteDefs ? B._allRouteDefs() : [];
+        for(var r = 0; r < all.length; r++){
+          var rd = all[r].def, rp = rd.params || {};
+          if(rp.materialId !== tx.materialId) continue;
+          var se = B._ensureRouteSolve(rd);
+          if(!se) continue;
+          routes.push(se.sampler);
+          rsig += rd.pathId + '@' + se.sig + ';';
+        }
+        entry.routes = routes;
+        entry.routesSig = rsig;
+      }
+      plan.push(entry);
     }
     plan.reverse();
     return plan;
@@ -1060,10 +1101,34 @@
   //(a region crossing only needs the NEW tiles authored, not the whole screen — folding
   //every loaded tile per crossing was the ~100ms stall). A full request supersedes scope.
   var _texPending = false, _texFull = false, _texDirty = null;
+  //Keep the auto-managed fromRoutes texture layers in LOCKSTEP with the live routes: one
+  //layer per material any route paints with, orphans dropped. Runs at the head of every
+  //texture recompute (not at commit time), so retargeting a route's material never leaves
+  //a dead "Route — X" layer behind, and undo/redo of a route op always finds its layer
+  //recreated. Returns true when the layer set changed (forces a full re-fold).
+  function _syncRouteTextureLayers(){
+    if(!B._allRouteDefs || !B._ensureRouteTextureLayer) return false;
+    var defs = B._allRouteDefs(), used = {}, changed = false, i;
+    for(i = 0; i < defs.length; i++){
+      var mid = defs[i].def.params && defs[i].def.params.materialId;
+      if(mid) used[mid] = 1;
+    }
+    var stack = B.layers._stack, doomed = [], have = {};
+    for(i = 0; i < stack.layers.length; i++){
+      var l = stack.layers[i];
+      if(l.kind !== 'texture' || !l.texture || !l.texture.fromRoutes) continue;
+      if(used[l.texture.materialId]) have[l.texture.materialId] = 1;
+      else doomed.push(l.id);
+    }
+    for(i = 0; i < doomed.length; i++){ B.layers.deleteLayer(doomed[i]); changed = true; }
+    for(var m in used){ if(used.hasOwnProperty(m) && !have[m]){ B._ensureRouteTextureLayer(m); changed = true; } }
+    return changed;
+  }
   function _runTextureRecompute(){
     var full = _texFull, dirty = _texDirty;
     _texPending = false; _texFull = false; _texDirty = null;
     if(!B.director || !B.director._ready) return;
+    if(_syncRouteTextureLayers()) full = true;   //layer set changed → author everything
     //tileIds are numeric (tileMath.tileId) and the cache Map is keyed by number, so the
     //dirty set MUST stay numeric — a plain-object/Object.keys round-trip would stringify
     //the ids and match nothing.
@@ -1213,6 +1278,9 @@
     return { resolveAsset: function(id){ return (B.objects && B.objects.getAsset) ? B.objects.getAsset(id) : null; } };
   }
   //Visible objects layers (ancestor groups visible too) with their folded instance lists.
+  //Paths layers are NOT in this plan: route surfaces render via RouteMeshBuilder (bent
+  //along the roadbed), never as rigid instances — including any instances baked into old
+  //saves' path ops, which fold but deliberately don't reach a renderer.
   function _buildObjectPlan(){
     var stack = B.layers._stack, layers = stack.layers, plan = [];
     for(var i = 0; i < layers.length; i++){
@@ -1222,11 +1290,42 @@
     }
     return plan;
   }
+  //Rebuild every route's bent surface meshes (kit pieces + texture strips) from the live
+  //defs + solves. Coalesced like the other recomputes; triggered by route changes, ground
+  //changes (the solve/profile moved), and the object recompute (kits reference assets).
+  var _routeMeshPending = false;
+  function _runRouteMeshSync(){
+    _routeMeshPending = false;
+    var RMB = ALand.runtime.RouteMeshBuilder;
+    if(!RMB || !B.director || !B.director._ready) return;
+    var defs = B._allRouteDefs ? B._allRouteDefs() : [];
+    var routes = [];
+    for(var i = 0; i < defs.length; i++){
+      var def = defs[i].def, p = def.params || {};
+      var e = B._ensureRouteSolve ? B._ensureRouteSolve(def) : null;
+      if(!e || !e.solve) continue;
+      routes.push({
+        pathId: def.pathId, solve: e.solve, params: p,
+        placements: (p.kitId && B._routePlacements) ? B._routePlacements(def, e) : null,
+        surface: (p.materialId && B._routeSurfaceMaterial) ? B._routeSurfaceMaterial(p.materialId) : null
+      });
+    }
+    var ctx = _objectReplayCtx();
+    ctx.groundAt = function(x, z){ return B.director.getHeightAt(x, z); };
+    RMB.sync(B.director, routes, ctx);
+  }
+  function _scheduleRouteMeshes(){
+    if(_routeMeshPending) return; _routeMeshPending = true;
+    (window.requestAnimationFrame || window.setTimeout)(_runRouteMeshSync, 0);
+  }
+  B._scheduleRouteMeshes = _scheduleRouteMeshes;
+
   var _objPending = false;
   function _runObjectRecompute(){
     _objPending = false;
     if(!B.director || !B.director._ready) return;
     ALand.runtime.layers.ObjectCompositor.recompute(B.director, _buildObjectPlan(), _objectReplayCtx());
+    _scheduleRouteMeshes();   //kit assets may have (re)loaded with the objects
     if(B.onChange) B.onChange();
   }
   function _scheduleObjectRecompute(){
@@ -1242,6 +1341,7 @@
     (window.requestAnimationFrame || window.setTimeout)(function(){
       _objRedropPending = false;
       ALand.runtime.layers.ObjectCompositor.redrop(B.director);
+      _scheduleRouteMeshes();   //ground moved under the routes → re-solve + re-bend
     }, 0);
   }
   B._scheduleObjectRedrop = _scheduleObjectRedrop;
@@ -3583,6 +3683,342 @@
     if(!B._rebakePath) return false;                       //bridge supplies the deterministic baker
     next.instances = B._rebakePath(next);
     return B._placePath(next, 'path-edit');
+  };
+
+  //--- routes (the Paths chunk) ------------------------------------------------
+  //A ROUTE is the Paths chunk's editable vector: the same re-editable `path` op the objects
+  //chunk uses (ObjectCompositor supersedes by pathId), filed on a paths-kind layer — but a
+  //route also SHAPES the world under itself:
+  //  • terrain — PathSolve's grade-limited roadbed, rasterized as a region delta and filed
+  //    as a 'bake' op (payload.routeId) on the auto-managed "Route carves" terrain layer.
+  //    Re-editing supersedes by routeId (see _buildFoldPlan); path op + carve op share one
+  //    cross-layer op GROUP, so a single undo reverts both together.
+  //  • texture — a fromRoutes texture layer per material paints the ribbon (generated
+  //    coverage; see TextureCompositor._routesCoverage). No ops — it re-derives from the
+  //    live route defs, so undo/redo of the route op moves the ribbon automatically.
+  //  • meshes — kit instances baked into the path op (absolute-Y, seated on the roadbed
+  //    PROFILE so they stay flush with the carved ground), rendered by ObjectInstancer
+  //    because _buildObjectPlan folds paths layers too.
+
+  //The paths layer a route files under (mirrors _targetObjectLayerId).
+  function _targetPathsLayerId(){
+    var id = _targetLayerId();
+    var l = id ? B.layers._stack.find(id) : null;
+    if(l && l.kind === 'paths') return id;
+    var ls = B.layers._stack.layers;
+    for(var i = 0; i < ls.length; i++) if(ls[i].kind === 'paths') return ls[i].id;
+    return null;
+  }
+  B._targetPathsLayerId = _targetPathsLayerId;
+
+  //Every visible paths layer's route defs: [{ layerId, def }] (defs from the fold cache,
+  //which ObjectCompositor keeps on layer.paths.paths).
+  B._allRouteDefs = function(){
+    var stack = B.layers._stack, out = [];
+    for(var i = 0; i < stack.layers.length; i++){
+      var l = stack.layers[i];
+      if(l.kind !== 'paths' || !l.visible || !_ancestorsVisible(stack, l)) continue;
+      ALand.runtime.layers.ObjectCompositor.fold(l);
+      var defs = (l.paths && l.paths.paths) || {};
+      for(var k in defs){ if(defs.hasOwnProperty(k)) out.push({ layerId: l.id, def: defs[k] }); }
+    }
+    return out;
+  };
+  //The active paths layer's route defs ({pathId: def}), for the overlay + node editing.
+  B._routeDefs = function(){
+    var id = _targetPathsLayerId(), l = id ? B.layers._stack.find(id) : null;
+    if(!l) return {};
+    ALand.runtime.layers.ObjectCompositor.fold(l);
+    return (l.paths && l.paths.paths) || {};
+  };
+
+  //--- route solve cache -------------------------------------------------------
+  //PathSolve runs are cached per pathId keyed by a geometry+params signature, so plan
+  //building (texture fold), the overlay, and node drags don't re-solve unchanged routes.
+  B._routeSolves = B._routeSolves || {};
+  function _routeSig(def){
+    var s = (def.curve || 'curve') + ';';
+    var pts = def.points || [];
+    for(var i = 0; i < pts.length; i++) s += pts[i].x.toFixed(2) + ',' + (pts[i].y || 0).toFixed(2) + ',' + pts[i].z.toFixed(2) + '|';
+    //Every param is solve- or ribbon-relevant; fingerprint them all so a retarget always
+    //re-solves (params are a small flat object built by _routeParams — stable key order).
+    s += ';' + JSON.stringify(def.params || {});
+    return s;
+  }
+  //Ground sampler for a route's solve/carve: the live composite MINUS this route's own
+  //current carve delta. Solving against the already-carved ground would anchor the new
+  //roadbed to the old one and creep downward on every edit; subtracting the stored delta
+  //recovers the pre-carve surface exactly (the delta IS what the carve added).
+  function _routeGroundSampler(routeId){
+    var d = B.director;
+    var asset = _routeCarveAsset(routeId);
+    if(!asset || !asset.delta) return function(x, z){ return d.getHeightAt(x, z); };
+    var vr = (d.mapJson && d.mapJson.bounds && d.mapJson.bounds.verticalRange) || [0, 1];
+    var vScale = (vr[1] - vr[0]) || 1;
+    var g = asset.delta, gw = asset.w, gh = asset.h;
+    var ox = asset.originX || 0, oz = asset.originZ || 0;
+    var sx = asset.spanX || 1, sz = asset.spanZ || 1;
+    return function(x, z){
+      var hy = d.getHeightAt(x, z);
+      if(x < ox || x > ox + sx || z < oz || z > oz + sz) return hy;
+      var fx = (x - ox) / sx * gw - 0.5, fz = (z - oz) / sz * gh - 0.5;
+      if(fx < 0) fx = 0; else if(fx > gw - 1) fx = gw - 1;
+      if(fz < 0) fz = 0; else if(fz > gh - 1) fz = gh - 1;
+      var x0 = fx | 0, z0 = fz | 0;
+      var x1 = x0 < gw - 1 ? x0 + 1 : x0, z1 = z0 < gh - 1 ? z0 + 1 : z0;
+      var tx = fx - x0, tz = fz - z0;
+      var dv = g[z0 * gw + x0] * (1 - tx) * (1 - tz) + g[z0 * gw + x1] * tx * (1 - tz) +
+               g[z1 * gw + x0] * (1 - tx) * tz + g[z1 * gw + x1] * tx * tz;
+      return hy - dv * vScale;
+    };
+  }
+  //Solve (or reuse) a route def. Returns { solve, sampler } or null (terrain not ready /
+  //degenerate route). `sampler` is the texture ribbon weight fn (PathSolve.ribbonSampler).
+  B._ensureRouteSolve = function(def){
+    var PS = ALand.runtime.terrain && ALand.runtime.terrain.PathSolve;
+    var d = B.director;
+    if(!PS || !d || !d.getHeightAt || !def) return null;
+    var sig = _routeSig(def);
+    var e = B._routeSolves[def.pathId];
+    if(e && e.sig === sig && !e.stale) return e;
+    var p = def.params || {};
+    var solve = PS.solve({
+      points: def.points, curve: def.curve || 'curve',
+      sampleHeight: _routeGroundSampler(def.pathId),
+      params: { widthM: p.widthM, featherM: p.featherM, carveDepthM: p.carveDepthM,
+                maxGradePct: p.maxGradePct, cutBias: p.cutBias,
+                maxCutM: p.maxCutM, maxFillM: p.maxFillM, stepRiseM: p.stepRiseM,
+                maxDeckM: p.maxDeckM }
+    });
+    if(!solve) return null;
+    e = { sig: sig, solve: solve,
+          sampler: PS.ribbonSampler(solve, p.widthM, (p.blendM != null ? p.blendM : p.featherM)) };
+    B._routeSolves[def.pathId] = e;
+    return e;
+  };
+  //A terrain edit under a route changes its ground → cached solves must re-run. Cheap
+  //blanket invalidation (solves are fast); called from the terrain-edit hooks below.
+  B._invalidateRouteSolves = function(){
+    for(var k in B._routeSolves){ if(B._routeSolves.hasOwnProperty(k)) B._routeSolves[k].stale = true; }
+  };
+
+  //--- route carve (terrain shaping) -------------------------------------------
+  //The auto-managed terrain layer all route carves file into (one layer, ops superseded
+  //per routeId). Found by name+kind under the terrain root; created at the top of the
+  //terrain group on first use so carves fold over everything sculpted below.
+  var ROUTE_CARVE_LAYER = 'Route carves';
+  function _ensureRouteCarveLayer(){
+    var stack = B.layers._stack, ls = stack.layers, i;
+    for(i = 0; i < ls.length; i++){
+      if(ls[i].kind === 'terrain' && ls[i].name === ROUTE_CARVE_LAYER) return ls[i].id;
+    }
+    var rootId = null;
+    for(i = 0; i < ls.length; i++){
+      if(ls[i].kind === 'group' && ls[i].root && ls[i].chunk === 'terrain'){ rootId = ls[i].id; break; }
+    }
+    var l = L.Layer({ kind: 'terrain', name: ROUTE_CARVE_LAYER, parentId: rootId, blend: 'add' });
+    stack.add(l);
+    if(B.layers._bump) B.layers._bump();
+    return l.id;
+  }
+  //The newest carve asset for a route (the one the fold currently applies), or null.
+  function _routeCarveAsset(routeId){
+    var stack = B.layers._stack, ls = stack.layers;
+    for(var i = 0; i < ls.length; i++){
+      var l = ls[i];
+      if(l.kind !== 'terrain' || l.name !== ROUTE_CARVE_LAYER || !l.opLog) continue;
+      for(var j = l.opLog.ops.length - 1; j >= 0; j--){
+        var op = l.opLog.ops[j], p = op && op.payload;
+        if(op && op.kind === 'bake' && p && p.routeId === routeId){
+          return (p.bakeId && B._bakeAssets) ? B._bakeAssets[p.bakeId] : null;
+        }
+      }
+    }
+    return null;
+  }
+  //Rasterize + file one route's carve. `group` ties the op to the route's path op so a
+  //single undo reverts vector + terrain together. An entry with no solve (route deleted)
+  //files a null-bake supersede — the previous carve stops folding.
+  function _commitRouteCarve(def, solveEntry, group){
+    var PS = ALand.runtime.terrain && ALand.runtime.terrain.PathSolve;
+    var d = B.director, size = B.getWorldSize();
+    if(!PS || !d || !size) return;
+    var layerId = _ensureRouteCarveLayer();
+    var payload = { routeId: def.pathId, bakeId: null };
+    if(solveEntry && solveEntry.solve){
+      var vr = (d.mapJson && d.mapJson.bounds && d.mapJson.bounds.verticalRange) || [0, 1];
+      var vScale = (vr[1] - vr[0]) || 1;
+      var grid = PS.rasterizeCarve(solveEntry.solve, { sampleHeight: _routeGroundSampler(def.pathId), gridSpacing: 1 });
+      for(var i = 0; i < grid.delta.length; i++) grid.delta[i] /= vScale;   //world m → normalized height
+      payload.bakeId = B._storeGridAsset({
+        delta: grid.delta, w: grid.w, h: grid.h, worldX: size[0], worldZ: size[1],
+        originX: grid.originX, originZ: grid.originZ, spanX: grid.spanX, spanZ: grid.spanZ
+      }, 'route');
+      payload.region = { originX: grid.originX, originZ: grid.originZ, spanX: grid.spanX, spanZ: grid.spanZ };
+    }
+    var op = L.Operation({ layerId: layerId, kind: 'bake', toolId: 'route', group: (group != null ? group : null),
+                           params: def.params || {}, payload: payload });
+    B.layers.appendLayerOp(layerId, op);
+    _afterDeltaCommit();
+  }
+
+  //--- route texture layer (the ribbon) ----------------------------------------
+  //One auto-managed fromRoutes texture layer per material any route paints with, created
+  //at the top of the texture group (the ribbon composites over the painted ground).
+  B._ensureRouteTextureLayer = function(materialId){
+    if(!materialId) return null;
+    var stack = B.layers._stack, ls = stack.layers, i;
+    for(i = 0; i < ls.length; i++){
+      var l = ls[i];
+      if(l.kind === 'texture' && l.texture && l.texture.fromRoutes && l.texture.materialId === materialId) return l.id;
+    }
+    var rootId = null;
+    for(i = 0; i < ls.length; i++){
+      if(ls[i].kind === 'group' && ls[i].root && ls[i].chunk === 'texture'){ rootId = ls[i].id; break; }
+    }
+    var nl = L.Layer({ kind: 'texture', name: 'Route — ' + materialId, parentId: rootId,
+                       blend: 'height',   //road surfaces read best poking THROUGH the ground blend
+                       texture: { materialId: materialId, tiling: 8, fromRoutes: true } });
+    stack.add(nl);
+    if(B.layers._bump) B.layers._bump();
+    return nl.id;
+  };
+
+  //--- route filing --------------------------------------------------------------
+  //Everything a route change must refresh: its meshes (object plan), its ribbon (texture
+  //fold), and the panel. The carve path schedules the terrain side itself.
+  function _afterRouteChange(){
+    if(B.layers._bump) B.layers._bump();
+    _scheduleRouteMeshes();
+    _scheduleObjectRecompute();
+    _scheduleTextureRecompute();
+    if(B.onChange) B.onChange();
+  }
+  //File a route def as a `path` op on the paths layer. Returns the op (its .action seeds
+  //the undo group the carve op joins) or null.
+  B._placeRoute = function(def, toolId){
+    var layerId = _targetPathsLayerId();
+    if(layerId == null || !def || !def.pathId) return null;
+    var op = L.Operation({ layerId: layerId, kind: 'path', toolId: toolId || 'road', payload: def });
+    B.layers.recordStroke(layerId, op);
+    ALand.runtime.layers.ObjectCompositor.fold(B.layers._stack.find(layerId));
+    _afterRouteChange();
+    return op;
+  };
+  //Re-file one route from an already-updated def skeleton: solve, spans, superseding
+  //path op + grouped carve op, ribbon texture layer if the material asks. Surfaces
+  //(kit meshes + texture strip) render via RouteMeshBuilder from the def + solve, so
+  //ops carry NO baked instances. The single commit spine _editRoute / _patchRouteParams /
+  //_transformRoutes / _duplicateRoutes all funnel through. `toolId` labels the history.
+  function _refileRoute(next, toolId){
+    var e = B._ensureRouteSolve(next);
+    next.spans = e ? e.solve.spans : [];
+    next.instances = [];
+    var op = B._placeRoute(next, toolId);
+    if(!op) return false;
+    _commitRouteCarve(next, e, op.action);
+    if(next.params && next.params.materialId) B._ensureRouteTextureLayer(next.params.materialId);
+    return true;
+  }
+  //Re-edit a stored route's control points (node drag / draw-through edit). `joins` —
+  //optional endpoint-snap records ([{node, toPath, toNode}]) computed by the gesture.
+  B._editRoute = function(pathId, newPoints, joins){
+    var defs = B._routeDefs(), def = defs[pathId];
+    if(!def || !newPoints || newPoints.length < 2) return false;
+    var next = { pathId: pathId, curve: def.curve, seed: def.seed, params: def.params, palette: def.palette,
+                 joins: (joins !== undefined ? joins : def.joins) || null,
+                 points: newPoints.map(function(p){ return { x: p.x, y: p.y || 0, z: p.z }; }) };
+    return _refileRoute(next, 'route-edit');
+  };
+  //Retarget selected routes: merge a params PATCH ({materialId} / {kitId} / {widthM…})
+  //into each route's stored params and re-file — "make this path this texture / mesh set
+  //instead". One undoable group per route.
+  B._patchRouteParams = function(pathIds, patch){
+    var defs = B._routeDefs(), n = 0;
+    for(var i = 0; i < (pathIds || []).length; i++){
+      var def = defs[pathIds[i]];
+      if(!def) continue;
+      var params = {}, k;
+      for(k in def.params){ if(def.params.hasOwnProperty(k)) params[k] = def.params[k]; }
+      for(k in patch){ if(patch.hasOwnProperty(k)) params[k] = patch[k]; }
+      var next = { pathId: def.pathId, curve: def.curve, seed: def.seed, palette: def.palette,
+                   joins: def.joins || null, params: params,
+                   points: def.points.map(function(p){ return { x: p.x, y: p.y || 0, z: p.z }; }) };
+      if(_refileRoute(next, 'route-retarget')) n++;
+    }
+    return n;
+  };
+  //Transform selected routes: the shared SEL gesture payload (dx/dz/dAngle/dScale about a
+  //pivot) applied to every CONTROL POINT, then a full re-file per route (the roadbed and
+  //carve are functions of the points, so a moved route re-solves against its new ground).
+  B._transformRoutes = function(pathIds, xp){
+    var defs = B._routeDefs(), n = 0;
+    var ca = Math.cos(xp.dAngle || 0), sa = Math.sin(xp.dAngle || 0);
+    var sc = (xp.dScale != null ? xp.dScale : 1), pvx = xp.pivotX || 0, pvz = xp.pivotZ || 0;
+    for(var i = 0; i < (pathIds || []).length; i++){
+      var def = defs[pathIds[i]];
+      if(!def) continue;
+      var pts = def.points.map(function(p){
+        var ox = p.x - pvx, oz = p.z - pvz;
+        return { x: pvx + sc * (ca * ox - sa * oz) + (xp.dx || 0), y: p.y || 0,
+                 z: pvz + sc * (sa * ox + ca * oz) + (xp.dz || 0) };
+      });
+      var next = { pathId: def.pathId, curve: def.curve, seed: def.seed, params: def.params,
+                   palette: def.palette, joins: null, points: pts };   //a moved route drops its joins
+      if(_refileRoute(next, 'route-xform')) n++;
+    }
+    return n;
+  };
+  //Duplicate selected routes offset by (dx,dz): fresh pathId, same seed (identical look),
+  //fresh solve/carve/ribbon. Returns the new ids for reselection.
+  B._duplicateRoutes = function(pathIds, dx, dz){
+    var defs = B._routeDefs(), out = [];
+    for(var i = 0; i < (pathIds || []).length; i++){
+      var def = defs[pathIds[i]];
+      if(!def) continue;
+      var next = { pathId: 'route-' + (B._routeSeq = (B._routeSeq || 0) + 1) + '-' + ((Math.random() * 1e6) | 0),
+                   curve: def.curve, seed: def.seed, params: def.params, palette: def.palette, joins: null,
+                   points: def.points.map(function(p){ return { x: p.x + (dx || 0), y: p.y || 0, z: p.z + (dz || 0) }; }) };
+      if(_refileRoute(next, 'route-duplicate')) out.push(next.pathId);
+    }
+    return out;
+  };
+  //Route ids whose ANY control point falls inside a marquee/lasso selection descriptor.
+  B._routeIdsInSelection = function(desc){
+    var SM = ALand.runtime.tools.SelectionMask, defs = B._routeDefs(), out = [];
+    if(!SM) return out;
+    for(var k in defs){
+      if(!defs.hasOwnProperty(k)) continue;
+      var pts = defs[k].points || [];
+      for(var i = 0; i < pts.length; i++){
+        if(SM.weightAt(desc, pts[i].x, pts[i].z) > 0.001){ out.push(k); break; }
+      }
+    }
+    return out;
+  };
+  //Delete a route: a `removed` path op (vector + instances fold away) + a grouped
+  //null-carve supersede (terrain returns). One undo restores both.
+  B._deleteRoute = function(pathId){
+    var layerId = _targetPathsLayerId();
+    var defs = B._routeDefs(), def = defs[pathId];
+    if(layerId == null || !def) return false;
+    var op = L.Operation({ layerId: layerId, kind: 'path', toolId: 'route-delete',
+                           payload: { pathId: pathId, removed: true } });
+    B.layers.recordStroke(layerId, op);
+    ALand.runtime.layers.ObjectCompositor.fold(B.layers._stack.find(layerId));
+    _commitRouteCarve({ pathId: pathId, params: def.params }, null, op.action);
+    delete B._routeSolves[pathId];
+    _afterRouteChange();
+    return true;
+  };
+  //The full commit used by the drawing tool: file the def, carve, and make sure the
+  //ribbon's texture layer exists. `def` arrives solved (bridge attaches instances/spans).
+  B._commitRouteAll = function(def, solveEntry, toolId){
+    var op = B._placeRoute(def, toolId);
+    if(!op) return false;
+    _commitRouteCarve(def, solveEntry, op.action);
+    if(def.params && def.params.materialId) B._ensureRouteTextureLayer(def.params.materialId);
+    return true;
   };
 
   //Re-sync placed instances (e.g. after an asset's import scale changed in the inspector) so the

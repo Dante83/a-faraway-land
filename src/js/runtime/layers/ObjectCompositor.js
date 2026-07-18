@@ -46,14 +46,18 @@ ALand.runtime.layers = ALand.runtime.layers || {};
           for(j = 0; j < arr.length; j++) _add(arr[j]);
         } else if(op.kind === 'path'){
           //A path replaces its own prior run, then re-adds the new instances + records its vector.
+          //payload.removed tombstones the whole path (a route delete files one of these — the
+          //op-log stays append-only, and undoing the delete brings the path straight back).
           var p = op.payload || {}, pid = p.pathId;
           if(pid != null){
             if(pathIds[pid]){ for(j = 0; j < pathIds[pid].length; j++){ var oi = pathIds[pid][j]; if(out[oi]) out[oi] = null; } }
+            if(p.removed){ pathIds[pid] = []; delete paths[pid]; continue; }
             var pinsts = p.instances || [], owned = [];
             for(j = 0; j < pinsts.length; j++){ var oidx = _add(pinsts[j]); if(oidx >= 0) owned.push(oidx); }
             pathIds[pid] = owned;
             paths[pid] = { pathId: pid, points: p.points || [], curve: p.curve || 'curve',
-                           seed: p.seed || 0, params: p.params || {}, palette: p.palette || [] };
+                           seed: p.seed || 0, params: p.params || {}, palette: p.palette || [],
+                           spans: p.spans || null, joins: p.joins || null };
           }
         } else if(op.kind === 'erase'){
           var ids = (op.payload && op.payload.removedIds) || [];
@@ -75,7 +79,12 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       }
       var compact = [];
       for(i = 0; i < out.length; i++) if(out[i]) compact.push(out[i]);
-      if(layer.objects){ layer.objects.instances = compact; layer.objects.paths = paths; }
+      //Cache on the layer's placement payload: `objects` for object layers, the kind-named
+      //payload (sound/water/paths/lighting — see Layer.normalizePlacement) otherwise, so
+      //every placement chunk gets the same live instances + vector-paths cache for free.
+      var payload = layer.objects ||
+        (L.PLACEMENT_KINDS && L.PLACEMENT_KINDS.indexOf(layer.kind) >= 0 ? layer[layer.kind] : null);
+      if(payload){ payload.instances = compact; payload.paths = paths; }
       return compact;
     },
 

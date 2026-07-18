@@ -44,12 +44,16 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   //  fill       — coverage SOURCE: false = painted (brush coverage from the op log);
   //               true = procedural "fill" (covers everywhere, then gated by `mask`),
   //               i.e. auto-texture — rock on slopes, dirt in valleys, etc.
+  //  fromRoutes — coverage SOURCE: the layer paints no strokes; its coverage is generated
+  //               from the Paths chunk's route ribbons that use this layer's material
+  //               (see TextureCompositor._routesCoverage). Auto-managed by the editor.
   L.normalizeTexture = function(t){
     t = t || {};
     return {
       materialId: t.materialId || null,
       tiling:     (typeof t.tiling === 'number' && t.tiling > 0) ? t.tiling : 8,
       fill:       !!t.fill,
+      fromRoutes: !!t.fromRoutes,
       mask:       L.normalizeMask(t.mask)
     };
   };

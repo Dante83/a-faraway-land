@@ -187,10 +187,13 @@ window.ALandEditor = window.ALandEditor || {};
           .then(function(){ a._persisted = true; });
       });
     });
-    //Reusable asset GROUPS persist alongside the assets (lightweight — just id/name/assetIds).
+    //Reusable asset GROUPS persist alongside the assets (lightweight — just id/name/assetIds),
+    //and so do the Paths chunk's mesh KITS (id/name/pieces/gapM — piece assetIds resolve
+    //against the same reloaded assets).
     var groups = (B.objectGroups && B.objectGroups.getGroups) ? B.objectGroups.getGroups() : [];
+    var kits = (B.pathKits && B.pathKits.getKits) ? B.pathKits.getKits() : [];
     return chain
-      .then(function(){ return postTile(OBJECTS_MANIFEST, jsonToBase64({ version: '1', assets: manifest, groups: groups })); })
+      .then(function(){ return postTile(OBJECTS_MANIFEST, jsonToBase64({ version: '1', assets: manifest, groups: groups, pathKits: kits })); })
       .then(function(){ return manifest.length; });
   };
 
@@ -211,6 +214,15 @@ window.ALandEditor = window.ALandEditor || {};
           var mx = 0; B.objectGroups.list.forEach(function(g){ var m = /(\d+)$/.exec(g.id || ''); if(m) mx = Math.max(mx, +m[1]); });
           B.objectGroups._seq = mx + 1;
           B.objectGroups._emit();
+        }
+        //Restore path kits (mirrors groups: ids kept so route defs' kitId keeps resolving).
+        if(doc.pathKits && B.pathKits){
+          B.pathKits.list = doc.pathKits.map(function(k){
+            return { id: k.id, name: k.name, pieces: (k.pieces || []).slice(), gapM: k.gapM || 0 };
+          });
+          var kx = 0; B.pathKits.list.forEach(function(k){ var m = /(\d+)$/.exec(k.id || ''); if(m) kx = Math.max(kx, +m[1]); });
+          B.pathKits._seq = kx + 1;
+          B.pathKits._emit();
         }
         if(!doc.assets || !doc.assets.length) return 0;
         var existing = {}; lib.getAssets().forEach(function(a){ existing[a.id] = 1; });

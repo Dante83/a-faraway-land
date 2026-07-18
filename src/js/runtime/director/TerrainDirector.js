@@ -200,7 +200,7 @@ ALand.runtime.director.TerrainDirector.prototype._onMapLoaded = function(mapJson
       }
       //Push materials onto any patches already created (e.g., from earlier ticks).
       for(var i = 0; i < self.patches.length; i++){
-        self.patches[i].setMaterials(self.materialLibrary, self._channelLayers, self._channelTiling);
+        self.patches[i].setMaterials(self.materialLibrary, self._channelLayers, self._channelTiling, self._channelHB);
       }
       //Maps may load AFTER the editor's first texture recompute (image fetch is slow),
       //which would have early-returned on !ready and not re-fired — notify so the stack
@@ -228,7 +228,7 @@ ALand.runtime.director.TerrainDirector.prototype._acquirePatch = function(){
     this.patches.push(p);
     p.setVisible(true);
     if(this.materialLibrary && this.materialLibrary.ready){
-      p.setMaterials(this.materialLibrary, this._channelLayers, this._channelTiling);
+      p.setMaterials(this.materialLibrary, this._channelLayers, this._channelTiling, this._channelHB);
     }
     this._applyLightingUniforms(p.material);
     return p;
@@ -241,7 +241,7 @@ ALand.runtime.director.TerrainDirector.prototype._acquirePatch = function(){
   this.parentObject3D.add(patch.mesh);
   this.patches.push(patch);
   if(this.materialLibrary && this.materialLibrary.ready){
-    patch.setMaterials(this.materialLibrary, this._channelLayers, this._channelTiling);
+    patch.setMaterials(this.materialLibrary, this._channelLayers, this._channelTiling, this._channelHB);
   }
   this._applyLightingUniforms(patch.material);
   return patch;
@@ -1425,12 +1425,13 @@ ALand.runtime.director.TerrainDirector.prototype.refreshSplatBindings = function
   }
 };
 
-ALand.runtime.director.TerrainDirector.prototype.setChannelMaps = function(channelLayers, channelTiling){
+ALand.runtime.director.TerrainDirector.prototype.setChannelMaps = function(channelLayers, channelTiling, channelHB){
   this._channelLayers = channelLayers;
   this._channelTiling = channelTiling;
+  this._channelHB = channelHB || null;   //per-channel height-blend flags (blend:'height' layers)
   if(this.materialLibrary && this.materialLibrary.ready){
     for(var i = 0; i < this.patches.length; i++){
-      this.patches[i].setMaterials(this.materialLibrary, channelLayers, channelTiling);
+      this.patches[i].setMaterials(this.materialLibrary, channelLayers, channelTiling, channelHB);
     }
   }
 };
@@ -1442,7 +1443,7 @@ ALand.runtime.director.TerrainDirector.prototype.setChannelMaps = function(chann
 ALand.runtime.director.TerrainDirector.prototype.refreshMaterials = function(){
   if(!this.materialLibrary || !this.materialLibrary.ready) return;
   for(var i = 0; i < this.patches.length; i++){
-    this.patches[i].setMaterials(this.materialLibrary, this._channelLayers, this._channelTiling);
+    this.patches[i].setMaterials(this.materialLibrary, this._channelLayers, this._channelTiling, this._channelHB);
   }
   this._materialsReady = true;
   if(this.onMaterialsReady) this.onMaterialsReady();

@@ -279,7 +279,7 @@ window.ALandEditor = window.ALandEditor || {};
   //Scale-marker reference gizmos persist across mode/layer changes (they're a global size
   //reference) — only the explicit "Clear markers" button removes them. The in-progress Path and
   //hover preview ARE mode-transient, so those still clear here.
-  B.setMode = function(mode){ B.ui.mode = mode; if(B._cancelObjectPath) B._cancelObjectPath(); if(B._cancelSoundLine) B._cancelSoundLine(); if(B._clearObjectPreview) B._clearObjectPreview(); if(B._updateSelectionOverlay) B._updateSelectionOverlay(); if(B._updateObjSelOverlay) B._updateObjSelOverlay(); if(B._updateObjGizmo) B._updateObjGizmo(); if(mode !== 'sound' && B._clearSoundSelection) B._clearSoundSelection(); if(mode !== 'lighting' && B._clearLightSelection) B._clearLightSelection(); if(mode !== 'sound' && B.audition && B.audition.active) B.audition.stop(); _syncCameraControls(); };
+  B.setMode = function(mode){ B.ui.mode = mode; if(B._cancelObjectPath) B._cancelObjectPath(); if(B._cancelSoundLine) B._cancelSoundLine(); if(B._cancelRoute) B._cancelRoute(); if(B._clearObjectPreview) B._clearObjectPreview(); if(B._updateSelectionOverlay) B._updateSelectionOverlay(); if(B._updateObjSelOverlay) B._updateObjSelOverlay(); if(B._updateObjGizmo) B._updateObjGizmo(); if(mode !== 'sound' && B._clearSoundSelection) B._clearSoundSelection(); if(mode !== 'lighting' && B._clearLightSelection) B._clearLightSelection(); if(mode !== 'paths' && B._clearRouteSelection) B._clearRouteSelection(); if(mode !== 'sound' && B.audition && B.audition.active) B.audition.stop(); _syncCameraControls(); };
   B.setTool = function(toolId){
     B.ui.toolId = toolId;
     //Switching tools clears the clone source (the next Clone session starts fresh), any
@@ -288,6 +288,7 @@ window.ALandEditor = window.ALandEditor || {};
     B._cloneSource = null; B._cloneSnapshot = null;
     if(B._cancelObjectPath) B._cancelObjectPath();
     if(B._cancelSoundLine) B._cancelSoundLine();
+    if(B._cancelRoute) B._cancelRoute();
     if(B._clearObjectPreview) B._clearObjectPreview();
     if(B._updateSelectionOverlay) B._updateSelectionOverlay();
     if(B._updateObjSelOverlay) B._updateObjSelOverlay();
@@ -723,6 +724,49 @@ window.ALandEditor = window.ALandEditor || {};
         thumb: m.thumb || null
       };
     });
+  };
+
+  //Curve-following surface material for a route's texture STRIP (RouteMeshBuilder):
+  //a MeshStandardMaterial assembled from the library material's retained source images
+  //(albedo sRGB; ORM feeds roughnessMap+metalnessMap — three reads .g/.b, matching the
+  //ORM packing). Cached per material; rebuilt if the material is re-imported. Carries
+  //._tilingM (world metres per repeat) for the strip's (across, along) UVs.
+  B._routeSurfaceMats = B._routeSurfaceMats || {};
+  B._routeSurfaceMaterial = function(materialId){
+    var d = B.director, lib = d && d.materialLibrary;
+    if(!materialId || !lib || !lib.materials || !window.THREE) return null;
+    var idx = lib.getIndex(materialId);
+    if(idx === undefined) return null;
+    var m = lib.materials[idx];
+    var cached = B._routeSurfaceMats[materialId];
+    if(cached && cached._srcRef === m) return cached;
+    var s = m._sources || {};
+    function tex(img, srgb){
+      if(!img) return null;
+      var t = new THREE.Texture(img);
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      if(srgb) t.colorSpace = THREE.SRGBColorSpace;
+      t.anisotropy = 4;
+      t.needsUpdate = true;
+      return t;
+    }
+    var mat = new THREE.MeshStandardMaterial({
+      map: tex(s.albedo, true),
+      normalMap: tex(s.normal, false),
+      roughnessMap: tex(s.orm, false),
+      metalnessMap: tex(s.orm, false),
+      roughness: 1, metalness: 1,
+      //The strip hugs the carved bed; offset keeps it winning the depth fight there.
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
+    });
+    if(!mat.map) mat.color.setHex(0x8a8078);
+    mat._srcRef = m;
+    mat._tilingM = (m.tiling != null && m.tiling > 0) ? m.tiling : 8;
+    //The material's Relief (vertex-displacement amplitude): the strip lifts by half of it
+    //so the GPU-displaced terrain (zero-mean, invisible to getHeightAt) can't poke through.
+    mat._dispM = (m.displacementScale != null) ? m.displacementScale : 0.15;
+    B._routeSurfaceMats[materialId] = mat;
+    return mat;
   };
 
   //--- Minimap preview data --------------------------------------------------
@@ -1492,6 +1536,44 @@ window.ALandEditor = window.ALandEditor || {};
     }
   };
 
+  //PATH KITS — the Paths chunk's mesh sets. A kit differs from an object group in KIND, not
+  //just shape: its pieces CHAIN — they lay end-to-end along a route's arc length (repeat
+  //pieces tile the run; optional start/end pieces cap it), authored with their length along
+  //local +Z so yaw-to-tangent lines them up. Per-state slots (surface today; stairs/bridge
+  //pieces join in round 2 — `role` is already open-ended for it). Persisted in objects.json
+  //next to groups. list = [{ id, name, pieces:[{assetId, role:'repeat'|'start'|'end', weight}], gapM }].
+  B.pathKits = {
+    list: [],
+    _seq: 1,
+    _subs: [],
+    _emit: function(){ this._subs.slice().forEach(function(fn){ try { fn(); } catch(e){} }); },
+    subscribe: function(fn){ this._subs.push(fn); var self = this; return function(){ var i = self._subs.indexOf(fn); if(i >= 0) self._subs.splice(i, 1); }; },
+    getKits: function(){ return this.list.slice(); },
+    getKit:  function(id){ return this.list.find(function(x){ return x.id === id; }) || null; },
+    createKit: function(name, pieces, gapM){
+      var id = 'kit_' + (this._seq++);
+      this.list.push({ id: id, name: name || ('Kit ' + this._seq), pieces: (pieces || []).slice(), gapM: gapM || 0 });
+      this._emit();
+      return id;
+    },
+    renameKit: function(id, name){ var k = this.getKit(id); if(k){ k.name = name; this._emit(); } },
+    setPieces: function(id, pieces){ var k = this.getKit(id); if(k){ k.pieces = (pieces || []).slice(); this._emit(); } },
+    setGap: function(id, gapM){ var k = this.getKit(id); if(k){ k.gapM = gapM || 0; this._emit(); } },
+    pruneAsset: function(assetId){
+      var changed = false;
+      this.list.forEach(function(k){
+        var n = k.pieces.length;
+        k.pieces = k.pieces.filter(function(p){ return p.assetId !== assetId; });
+        if(k.pieces.length !== n) changed = true;
+      });
+      if(changed) this._emit();
+    },
+    deleteKit: function(id){
+      this.list = this.list.filter(function(x){ return x.id !== id; });
+      this._emit();
+    }
+  };
+
   //Live, INTERACTIVE object viewport (drag to orbit, scroll to zoom, play clips) for the
   //object browser's preview pane. Owns one persistent ObjectPreview instance; React mounts
   //it while the browser is open and points it at the selected asset via setObject(id).
@@ -1783,6 +1865,7 @@ window.ALandEditor = window.ALandEditor || {};
     _updateCursorFill(worldX, worldZ, r);
     _updatePointMarker(worldX, worldZ, isPointTool);
     _updatePathOverlay();   //show stored vector paths while the Line/Path tool is active
+    _updateRouteOverlay();  //…and the Paths chunk's routes while in paths mode
   }
   function _hideCursor(){ if(B._cursor) B._cursor.visible = false; if(B._cursorFill) B._cursorFill.visible = false; if(B._pointMarker) B._pointMarker.visible = false; }
 
@@ -1913,6 +1996,132 @@ window.ALandEditor = window.ALandEditor || {};
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(seg), 3));
     B._pathOverlay.geometry = geo;
   }
+
+  //Route overlay (Paths mode) — each committed route's ROADBED centerline (the solved
+  //grade-limited profile, so you see the surface the carve/meshes will actually follow)
+  //plus a cross at every control point (the grabbable nodes). While drawing, the clicked
+  //points ghost as straight ground-hugging connectors (B._routeGhostPoints[+cursor]); a
+  //node drag previews the dragged route as connectors too (solve lands on release).
+  function _ensureRouteOverlay(){
+    if(B._routeOverlay || !B.director || !B.director.parentObject3D || !window.THREE) return;
+    var mat = new THREE.LineBasicMaterial({ color: 0x66bbff, transparent: true, opacity: 0.9, depthTest: false });
+    B._routeOverlay = new THREE.LineSegments(new THREE.BufferGeometry(), mat);
+    B._routeOverlay.renderOrder = 1000; B._routeOverlay.frustumCulled = false; B._routeOverlay.visible = false;
+    B.director.parentObject3D.add(B._routeOverlay);
+    //Selected routes redraw their centerline through this second (amber) line set.
+    var smat = new THREE.LineBasicMaterial({ color: 0xffcc44, transparent: true, opacity: 0.95, depthTest: false });
+    B._routeSelLine = new THREE.LineSegments(new THREE.BufferGeometry(), smat);
+    B._routeSelLine.renderOrder = 1001; B._routeSelLine.frustumCulled = false; B._routeSelLine.visible = false;
+    B.director.parentObject3D.add(B._routeSelLine);
+    //Node handles: one small sphere per control point (pickable — _pickRouteAt raycasts
+    //this group). Shared geometry + two shared materials (normal / selected tint).
+    B._routeNodeGeo = new THREE.SphereGeometry(0.9, 12, 10);
+    B._routeNodeMatN = new THREE.MeshBasicMaterial({ color: 0x66bbff, transparent: true, opacity: 0.85, depthTest: false });
+    B._routeNodeMatS = new THREE.MeshBasicMaterial({ color: 0xffcc44, transparent: true, opacity: 0.95, depthTest: false });
+    //The ACTIVE node (single route selected + a node picked) pops white — it's the one
+    //the inspector's Node section edits.
+    B._routeNodeMatA = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 1, depthTest: false });
+    var grp = new THREE.Group(); grp.renderOrder = 1002; grp.frustumCulled = false; grp.visible = false;
+    B._routeNodeGroup = grp;
+    B.director.parentObject3D.add(grp);
+  }
+  function _routeOverlaySig(defs){
+    var s = _pathSig(defs);
+    var gp = B._routeGhostPoints;
+    if(gp){ for(var i = 0; i < gp.length; i++) s += 'g' + gp[i].x.toFixed(1) + ',' + gp[i].z.toFixed(1); }
+    var gc = B._routeGhostCursor;
+    if(gc) s += 'c' + gc.x.toFixed(1) + ',' + gc.z.toFixed(1);
+    var dp = B._routeDragPreview;
+    if(dp){ s += 'd' + dp.pathId; for(var j = 0; j < dp.points.length; j++) s += dp.points[j].x.toFixed(1) + ',' + dp.points[j].z.toFixed(1); }
+    var xfp = B._routeXfPreview;
+    if(xfp){ for(var k in xfp){ if(!xfp.hasOwnProperty(k)) continue; s += 'x' + k;
+      for(var q = 0; q < xfp[k].length; q++) s += xfp[k][q].x.toFixed(1) + ',' + xfp[k][q].z.toFixed(1); } }
+    s += ';sel:' + _routeSelIds().join(',');
+    s += ';nd:' + ((B.routeSelection && B.routeSelection.nodeIndex != null) ? B.routeSelection.nodeIndex : '');
+    return s;
+  }
+  function _updateRouteOverlay(){
+    _ensureRouteOverlay(); if(!B._routeOverlay) return;
+    var show = B.ui.mode === 'paths';
+    B._routeOverlay.visible = show;
+    if(B._routeNodeGroup) B._routeNodeGroup.visible = show;
+    if(B._routeSelLine) B._routeSelLine.visible = false;
+    if(!show){ B._routeSigCache = null; return; }
+    var defs = B._routeDefs ? B._routeDefs() : {};
+    var sig = _routeOverlaySig(defs);
+    if(sig === B._routeSigCache){ if(B._routeSelLine) B._routeSelLine.visible = B._routeSelHasSegs || false; return; }
+    B._routeSigCache = sig;
+    var d = B.director, seg = [], selSeg = [];
+    var selIds = (B.routeSelection && B.routeSelection.ids) || {};
+    //Node spheres: rebuild the pickable handle set alongside the lines.
+    var grp = B._routeNodeGroup;
+    if(grp){ for(var c = grp.children.length - 1; c >= 0; c--) grp.remove(grp.children[c]); }
+    var selNode = (B.routeSelection && B.routeSelection.nodeIndex != null && B.routeSelection.list.length === 1)
+      ? { id: B.routeSelection.list[0], idx: B.routeSelection.nodeIndex } : null;
+    function node(pathId, idx, x, z, selected, yOff){
+      if(!grp) return;
+      var act = selNode && selNode.id === pathId && selNode.idx === idx;
+      var m = new THREE.Mesh(B._routeNodeGeo, act ? B._routeNodeMatA : selected ? B._routeNodeMatS : B._routeNodeMatN);
+      //Offset nodes float their handle at the authored height so the rise/sink reads.
+      m.position.set(x, d.getHeightAt(x, z) + 0.6 + (yOff || 0), z);
+      m.renderOrder = 1002;
+      m.userData = { pathId: pathId, nodeIndex: idx };
+      grp.add(m);
+    }
+    function groundLine(out, a, b){
+      var SUB = 6, px, py, pz, first = true;
+      for(var i = 0; i < SUB; i++){ var t = i / (SUB - 1), x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t;
+        var y = d.getHeightAt(x, z) + 0.5;
+        if(!first){ out.push(px, py, pz, x, y, z); } px = x; py = y; pz = z; first = false; }
+    }
+    var dp = B._routeDragPreview, xfp = B._routeXfPreview;
+    for(var k in defs){
+      if(!defs.hasOwnProperty(k)) continue;
+      var def = defs[k], pts = def.points || [], i;
+      var selected = !!selIds[k];
+      var out = selected ? selSeg : seg;
+      //A route mid-gesture (node drag / selection transform) ghosts as straight ground
+      //connectors through its LIVE points — the real solve lands on release.
+      var live = (dp && dp.pathId === k) ? dp.points : (xfp && xfp[k]) ? xfp[k] : null;
+      if(live){
+        for(i = 0; i < live.length; i++){ node(k, i, live[i].x, live[i].z, selected, live[i].y); if(i < live.length - 1) groundLine(out, live[i], live[i + 1]); }
+        continue;
+      }
+      for(i = 0; i < pts.length; i++) node(k, i, pts[i].x, pts[i].z, selected, pts[i].y);
+      var e = B._ensureRouteSolve ? B._ensureRouteSolve(def) : null;
+      if(e && e.solve){
+        var sv = e.solve, step = Math.max(1, Math.ceil(sv.n / 400));
+        for(i = step; i < sv.n; i += step){
+          var i0 = i - step;
+          out.push(sv.x[i0], sv.y[i0] + 0.4, sv.z[i0], sv.x[i], sv.y[i] + 0.4, sv.z[i]);
+        }
+        out.push(sv.x[sv.n - (sv.n - 1) % step - 1], sv.y[sv.n - (sv.n - 1) % step - 1] + 0.4, sv.z[sv.n - (sv.n - 1) % step - 1],
+                 sv.x[sv.n - 1], sv.y[sv.n - 1] + 0.4, sv.z[sv.n - 1]);
+      } else {
+        for(i = 0; i < pts.length - 1; i++) groundLine(out, pts[i], pts[i + 1]);
+      }
+    }
+    //In-progress drawing ghost: clicked points (+ live cursor) as ground connectors.
+    var gp = B._routeGhostPoints;
+    if(gp && gp.length){
+      var run = gp.slice();
+      if(B._routeGhostCursor) run.push(B._routeGhostCursor);
+      for(var g = 0; g < run.length; g++){ node(null, g, run[g].x, run[g].z, false); if(g < run.length - 1) groundLine(seg, run[g], run[g + 1]); }
+    }
+    if(B._routeOverlay.geometry) B._routeOverlay.geometry.dispose();
+    var geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(seg), 3));
+    B._routeOverlay.geometry = geo;
+    if(B._routeSelLine){
+      if(B._routeSelLine.geometry) B._routeSelLine.geometry.dispose();
+      var sgeo = new THREE.BufferGeometry();
+      sgeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(selSeg), 3));
+      B._routeSelLine.geometry = sgeo;
+      B._routeSelHasSegs = selSeg.length > 0;
+      B._routeSelLine.visible = B._routeSelHasSegs;
+    }
+  }
+  B._updateRouteOverlay = _updateRouteOverlay;
 
   //--- selection (geom/paint pixel-region) ------------------------------------
   //Marquee/Lasso author a SELECTION: a stack of world-space shapes (SelectionMask)
@@ -2594,9 +2803,18 @@ window.ALandEditor = window.ALandEditor || {};
   //emitter tag. Same selection set as sound (a light has no scale; spots re-aim by handle).
   var LIGHT_TOOLS = { rtLight: 1, giSource: 1 };
   var LGT_SELECT_TOOLS = { select: 1, marquee: 1, move: 1, rotate: 1, scale: 1, duplicate: 1, attach: 1 };
+  //Paths-mode route tools. road draws a route (click points → Enter/double-click commits:
+  //solve + carve + ribbon + kit meshes, one undo group). stairs/autoBridge are round 2 —
+  //the classifier already spans the route; their shaping/kits aren't built yet.
+  var PATHS_TOOLS = { road: 1 };
+  //Paths-mode selection/transform tools — routes are ground vectors, so the set is the
+  //sound one (no scale; a route "scales" by dragging its nodes or the marquee+rotate).
+  var PATH_SELECT_TOOLS = { select: 1, marquee: 1, move: 1, rotate: 1, duplicate: 1 };
   function _isSoundSelectTool(){ return B.ui.mode === 'sound' && !!SND_SELECT_TOOLS[B.ui.toolId]; }
+  function _isPathSelectTool(){ return B.ui.mode === 'paths' && !!PATH_SELECT_TOOLS[B.ui.toolId]; }
   function _isObjectTool(){ return B.ui.mode === 'objects' && !!OBJECT_TOOLS[B.ui.toolId]; }
   function _isSoundTool(){ return B.ui.mode === 'sound' && !!SOUND_TOOLS[B.ui.toolId]; }
+  function _isPathsTool(){ return B.ui.mode === 'paths' && !!PATHS_TOOLS[B.ui.toolId]; }
   function _isWaterTool(){ return B.ui.mode === 'water' && !!WATER_TOOLS[B.ui.toolId]; }
   function _isLightTool(){ return B.ui.mode === 'lighting' && !!LIGHT_TOOLS[B.ui.toolId]; }
   function _isLightSelectTool(){ return B.ui.mode === 'lighting' && !!LGT_SELECT_TOOLS[B.ui.toolId]; }
@@ -2896,6 +3114,162 @@ window.ALandEditor = window.ALandEditor || {};
     if(B._fileLightTransformItems) B._fileLightTransformItems(_lightItems(), payload);
   }
 
+  //--- routes: selection state (the Paths chunk's SEL provider backing) -----------
+  //A route selection is a list of whole VECTORS (pathIds) — nodeIndex rides the pick for
+  //the direct node-grab. Pivot = centroid of the selected routes' control points at
+  //ground height (routes are ground-glued; no vertical drags).
+  B.routeSelection = B.routeSelection || null;
+  function _routeSelIds(){ return (B.routeSelection && B.routeSelection.list) || []; }
+  function _recenterRoutePivot(){
+    if(!B.routeSelection) return;
+    var defs = B._routeDefs ? B._routeDefs() : {}, list = B.routeSelection.list;
+    var sx = 0, sz = 0, n = 0;
+    for(var i = 0; i < list.length; i++){
+      var def = defs[list[i]]; if(!def) continue;
+      for(var j = 0; j < def.points.length; j++){ sx += def.points[j].x; sz += def.points[j].z; n++; }
+    }
+    if(n){
+      var x = sx / n, z = sz / n;
+      B.routeSelection.pivot = { x: x, z: z, y: B.director ? B.director.getHeightAt(x, z) : 0 };
+    } else B.routeSelection.pivot = null;
+  }
+  //Fold freshly-picked pathIds into B.routeSelection per op ('add'/'sub'/'int', else replace).
+  function _setRouteSelection(ids, op, nodeIndex){
+    var cur = _routeSelIds(), map = {}, order = [], i;
+    function put(id){ if(!map[id]){ map[id] = 1; order.push(id); } }
+    var norm = [];
+    for(i = 0; i < (ids || []).length; i++) norm.push((ids[i] && typeof ids[i] === 'object') ? ids[i].id : ids[i]);
+    if(op === 'add'){ for(i = 0; i < cur.length; i++) put(cur[i]); for(i = 0; i < norm.length; i++) put(norm[i]); }
+    else if(op === 'sub'){
+      for(i = 0; i < cur.length; i++) put(cur[i]);
+      for(i = 0; i < norm.length; i++){ if(map[norm[i]]){ delete map[norm[i]]; order.splice(order.indexOf(norm[i]), 1); } }
+    }
+    else if(op === 'int'){
+      var nw = {}; for(i = 0; i < norm.length; i++) nw[norm[i]] = 1;
+      for(i = 0; i < cur.length; i++) if(nw[cur[i]]) put(cur[i]);
+    }
+    else { for(i = 0; i < norm.length; i++) put(norm[i]); }
+    if(order.length){
+      var idMap = {}; for(i = 0; i < order.length; i++) idMap[order[i]] = 1;
+      B.routeSelection = { list: order, ids: idMap, nodeIndex: (nodeIndex != null ? nodeIndex : null), pivot: null };
+      _recenterRoutePivot();
+    } else B.routeSelection = null;
+    _updateRouteOverlay();
+    _updateSelGizmo();
+    if(B.onChange) B.onChange();
+  }
+  B._setRouteSelection = _setRouteSelection;
+  B._clearRouteSelection = function(){ if(B.routeSelection) _setRouteSelection([], null); };
+
+  //Endpoint snapping: a drawn/dragged node within range of ANOTHER route's control point
+  //snaps onto it, and the def records the join — the data seed the intersections pass
+  //will build junctions from. Interior nodes don't join (yet).
+  var ROUTE_SNAP_M = 3;
+  //Node snap first (exact junctions), else CENTERLINE snap — an endpoint dropped mid-span
+  //on another route lands exactly on its solved roadbed and records {toPath, atS}. That's
+  //a BRANCH: roads diverge, and the joins are what the junction/rut passes will read.
+  function _snapRouteNode(x, z, excludePathId){
+    var defs = B._routeDefs ? B._routeDefs() : {}, best = null, k;
+    for(k in defs){
+      if(!defs.hasOwnProperty(k) || k === excludePathId) continue;
+      var pts = defs[k].points || [];
+      for(var i = 0; i < pts.length; i++){
+        var dx = pts[i].x - x, dz = pts[i].z - z, d2 = dx * dx + dz * dz;
+        if(d2 < ROUTE_SNAP_M * ROUTE_SNAP_M && (!best || d2 < best.d2)){
+          best = { x: pts[i].x, z: pts[i].z, toPath: k, toNode: i, d2: d2 };
+        }
+      }
+    }
+    if(best) return best;
+    for(k in defs){
+      if(!defs.hasOwnProperty(k) || k === excludePathId) continue;
+      var e = B._ensureRouteSolve ? B._ensureRouteSolve(defs[k]) : null;
+      if(!e || !e.solve) continue;
+      var sv = e.solve;
+      for(var q = 0; q < sv.n; q++){
+        var qx = sv.x[q] - x, qz = sv.z[q] - z, qd2 = qx * qx + qz * qz;
+        if(qd2 < ROUTE_SNAP_M * ROUTE_SNAP_M && (!best || qd2 < best.d2)){
+          best = { x: sv.x[q], z: sv.z[q], toPath: k, atS: sv.s[q], d2: qd2 };
+        }
+      }
+    }
+    return best;
+  }
+  function _computeRouteJoins(points, excludePathId){
+    var joins = [], ends = points.length > 1 ? [0, points.length - 1] : [0];
+    for(var i = 0; i < ends.length; i++){
+      var p = points[ends[i]], s = _snapRouteNode(p.x, p.z, excludePathId);
+      if(!s) continue;
+      var j = { node: ends[i], toPath: s.toPath };
+      if(s.toNode != null) j.toNode = s.toNode;
+      if(s.atS != null) j.atS = s.atS;
+      joins.push(j);
+    }
+    return joins.length ? joins : null;
+  }
+
+  //Pick a route at the pointer: node SPHERES first (screen-precise grab, nodeIndex set),
+  //else the nearest solved centerline within grab range of the terrain hit (whole route).
+  function _pickRouteAt(n, hit){
+    if(B._routeNodeGroup && B._routeNodeGroup.visible && B._routeNodeGroup.children.length){
+      var rc = _objRay(n);
+      if(rc){
+        var hits = rc.intersectObjects(B._routeNodeGroup.children, false);
+        if(hits.length){
+          var ud = hits[0].object.userData;
+          return { pathId: ud.pathId, nodeIndex: ud.nodeIndex };
+        }
+      }
+    }
+    if(!hit) return null;
+    var defs = B._routeDefs ? B._routeDefs() : {}, best = null;
+    for(var k in defs){
+      if(!defs.hasOwnProperty(k)) continue;
+      var def = defs[k];
+      var reach = Math.max(3, ((def.params && def.params.widthM) || 3) * 0.75);
+      var e = B._ensureRouteSolve ? B._ensureRouteSolve(def) : null;
+      if(!e || !e.solve) continue;
+      var sv = e.solve;
+      for(var i = 0; i < sv.n; i++){
+        var dx = sv.x[i] - hit.worldX, dz = sv.z[i] - hit.worldZ, d2 = dx * dx + dz * dz;
+        if(d2 < reach * reach && (!best || d2 < best.d2)) best = { pathId: k, d2: d2 };
+      }
+    }
+    return best ? { pathId: best.pathId, nodeIndex: null } : null;
+  }
+
+  //Edit ONE control point of a committed route (the inspector's Node section). patch =
+  //{y} today (authored height offset, metres); x/z pass through for future nudges.
+  //Reuses the node-drag commit spine: new points → joins → _editRoute re-solve+re-carve.
+  B._patchRouteNode = function(pathId, nodeIndex, patch){
+    var defs = B._routeDefs ? B._routeDefs() : {};
+    var def = defs[pathId];
+    if(!def || !def.points || nodeIndex == null || !def.points[nodeIndex] || !B._editRoute) return;
+    var pts = def.points.map(function(p){ return { x: p.x, y: p.y || 0, z: p.z }; });
+    if(patch.x != null) pts[nodeIndex].x = patch.x;
+    if(patch.z != null) pts[nodeIndex].z = patch.z;
+    if(patch.y != null) pts[nodeIndex].y = patch.y;
+    B._editRoute(pathId, pts, _computeRouteJoins(pts, pathId));
+  };
+
+  //Live transform ghost: transformed control polylines per selected route (the overlay
+  //draws these as connectors; the real re-solve + re-carve land on commit).
+  function _previewRouteTransform(ids, xp){
+    var defs = B._routeDefs ? B._routeDefs() : {}, out = {};
+    var ca = Math.cos(xp.dAngle || 0), sa = Math.sin(xp.dAngle || 0);
+    var sc = (xp.dScale != null ? xp.dScale : 1), pvx = xp.pivotX || 0, pvz = xp.pivotZ || 0;
+    for(var i = 0; i < (ids || []).length; i++){
+      var def = defs[ids[i]]; if(!def) continue;
+      out[ids[i]] = def.points.map(function(p){
+        var ox = p.x - pvx, oz = p.z - pvz;
+        return { x: pvx + sc * (ca * ox - sa * oz) + (xp.dx || 0), y: p.y || 0,
+                 z: pvz + sc * (sa * ox + ca * oz) + (xp.dz || 0) };
+      });
+    }
+    B._routeXfPreview = out;
+    _updateRouteOverlay();
+  }
+
   //--- selection providers: ONE gesture engine (selDown/_selXfMove/_selXfCommit + the shared
   //gizmo/marquee), TWO selection worlds. A provider supplies the state + filing plumbing; the
   //gesture code stays payload-shaped (ObjectCompositor.applyXform deltas) for both.
@@ -3005,6 +3379,35 @@ window.ALandEditor = window.ALandEditor || {};
         if(nit && nit.length) _setLightSelection(nit, null);
       },
       refresh: function(){ _updateSelGizmo(); }
+    },
+    paths: {
+      kind: 'paths',
+      tools: PATH_SELECT_TOOLS,
+      hasScale: false,
+      active: function(){ return _routeSelIds().length > 0; },
+      selIds: function(){ return _routeSelIds(); },
+      setSel: function(items, op){ _setRouteSelection(items || [], op); },   //items = plain pathIds
+      clear: function(){ B._clearRouteSelection(); },
+      pivot: function(){ return B.routeSelection && B.routeSelection.pivot; },
+      setPivot: function(p){ if(B.routeSelection) B.routeSelection.pivot = p; },
+      recenter: _recenterRoutePivot,
+      verticalOK: function(){ return false; },        //routes are ground-glued vectors
+      pick: function(n, hit){
+        var p = _pickRouteAt(n, hit);
+        return p ? { items: [p.pathId], nodeIndex: p.nodeIndex } : null;
+      },
+      marquee: function(desc){ return B._routeIdsInSelection ? B._routeIdsInSelection(desc) : []; },
+      preview: function(session){ _previewRouteTransform(session.ids, session.payload); },
+      endPreview: function(){ B._routeXfPreview = null; _updateRouteOverlay(); },
+      //Commit re-solves + re-carves each moved route against its new ground (a route is a
+      //terrain FUNCTION, not just placed geometry — so the whole spine re-files per route).
+      commit: function(session){ if(B._transformRoutes) B._transformRoutes(session.ids, session.payload); },
+      duplicate: function(session){
+        if(!B._duplicateRoutes) return;
+        var nid = B._duplicateRoutes(session.ids, session.payload.dx, session.payload.dz);
+        if(nid && nid.length) _setRouteSelection(nid, null);
+      },
+      refresh: function(){ _updateRouteOverlay(); _updateSelGizmo(); }
     }
   };
 
@@ -3167,6 +3570,109 @@ window.ALandEditor = window.ALandEditor || {};
     };
     def.instances = _buildPathInstances(def);
     if(def.instances.length) B._placePath(def, toolId);
+  }
+
+  //--- routes (Paths chunk) -----------------------------------------------------
+  //The road tool's params, snapshotted onto the route def (re-solve/re-carve on a node
+  //edit reuses these, independent of live tool state). carveDepth slider is cm → metres.
+  function _routeParams(){
+    var tv = B.ui.toolValues || {};
+    //Surface mode gates WHICH pickers apply: a Texture route carries no kit, a Mesh route
+    //no ribbon material (the fromRoutes texture-layer sync prunes accordingly), Both keeps
+    //both — dirt blend under bricks.
+    var mode = tv.surfaceMode || 'Texture';
+    return {
+      widthM:      (typeof tv.pathWidth === 'number') ? tv.pathWidth : 3,
+      maxGradePct: (typeof tv.pathGrade === 'number') ? tv.pathGrade : 8,
+      carveDepthM: (typeof tv.carveDepth === 'number') ? tv.carveDepth / 100 : 0.08,
+      cutBias:     (typeof tv.cutBias === 'number') ? tv.cutBias / 100 : 0.75,
+      featherM:    (typeof tv.pathBlend === 'number') ? tv.pathBlend : 2,
+      blendM:      (typeof tv.pathBlend === 'number') ? tv.pathBlend : 2,
+      surface:     mode.toLowerCase(),
+      materialId:  mode === 'Mesh' ? null : (tv.pathMaterial || null),
+      kitId:       mode === 'Texture' ? null : (tv.kit || null),
+      uvRot:       tv.texRot === '90°' ? 90 : 0,
+      sinkM:       (typeof tv.pathSink === 'number') ? tv.pathSink / 100 : 0.04,
+      stepRiseM:   (typeof tv.stepRise === 'number') ? tv.stepRise / 100 : 0.17,
+      maxDeckM:    (typeof tv.maxDeck === 'number') ? tv.maxDeck : 120,
+      gapM:        (typeof tv.gap === 'number') ? tv.gap : 0
+    };
+  }
+  //Resolve a kit id into PathSolve.layoutKit's per-STATE shape ({surface, stairs, bridge},
+  //each {repeat, start?, end?}): concrete piece lengths from each asset's bounds (kit
+  //convention: length along local +Z — yaw-to-tangent lines pieces up). Stair bits lay
+  //one per tread (stretched); bridge bits stretch to their span, start/end = abutments.
+  function _kitForBake(kitId){
+    var kit = (kitId && B.pathKits) ? B.pathKits.getKit(kitId) : null;
+    if(!kit) return null;
+    var out = {}, any = false;
+    for(var i = 0; i < kit.pieces.length; i++){
+      var p = kit.pieces[i], asset = B.objects.getAsset(p.assetId);
+      if(!asset) continue;
+      var st = p.state || 'surface';
+      var lenM = (asset.size && asset.size.z > 0.05) ? asset.size.z
+               : (asset.size ? Math.max(0.5, asset.size.x || 0.5) : 1);
+      var entry = { key: p.assetId, lenM: lenM, weight: (p.weight != null ? p.weight : 1) };
+      var slot = out[st] || (out[st] = { repeat: [] });
+      if(p.role === 'start' && !slot.start) slot.start = entry;
+      else if(p.role === 'end' && !slot.end) slot.end = entry;
+      else slot.repeat.push(entry);
+      any = true;
+    }
+    if(any) out.gapM = kit.gapM || 0;
+    return any ? out : null;
+  }
+  //Deterministic kit walk for one route → [{assetId, s}] placements. RouteMeshBuilder
+  //BENDS each piece's geometry along the roadbed from these (rigid instances chorded
+  //every curve and gapped every joint — see the builder header), so routes no longer
+  //bake instance lists into their ops at all; the builder re-derives placements from
+  //the def + solve, deterministic via the stored seed.
+  B._routePlacements = function(def, solveEntry){
+    if(!solveEntry || !solveEntry.solve) return null;
+    var kit = _kitForBake(def.params && def.params.kitId);
+    if(!kit) return null;
+    var PS = ALand.runtime.terrain && ALand.runtime.terrain.PathSolve;
+    if(!PS) return null;
+    var gap = (def.params && typeof def.params.gapM === 'number') ? def.params.gapM : kit.gapM;
+    var places = PS.layoutKit(solveEntry.solve, kit, { gapM: gap, rand: _mulberry32(def.seed || 1) });
+    var out = [];
+    for(var i = 0; i < places.length; i++) out.push({ assetId: places[i].key, s: places[i].s, scaleZ: places[i].scaleZ });
+    return out.length ? out : null;
+  };
+  //Commit a freshly drawn route: def + solve + spans + kit instances, then layer-bridge
+  //files the whole thing (path op + grouped carve op + ribbon texture layer).
+  function _commitRoute(points){
+    if(!points || points.length < 2 || !B._commitRouteAll || !B._ensureRouteSolve) return;
+    var def = {
+      pathId: 'route-' + (B._routeSeq = (B._routeSeq || 0) + 1) + '-' + ((Math.random() * 1e6) | 0),
+      points: points.map(function(p){ return { x: p.x, y: p.y || 0, z: p.z }; }),
+      curve: 'curve', seed: (Math.random() * 2147483647) | 0,
+      params: _routeParams()
+    };
+    def.joins = _computeRouteJoins(def.points, null);
+    var e = B._ensureRouteSolve(def);
+    if(!e){ console.warn('[a-land editor] route: solve failed (terrain not ready / degenerate line?)'); return; }
+    def.spans = e.solve.spans;
+    def.instances = [];   //surfaces render via RouteMeshBuilder (bent), never as rigid instances
+    B._commitRouteAll(def, e, B.ui.toolId || 'road');
+  }
+  //Nearest route control point within grab range of a world hit (the node-drag pick).
+  function _pickRouteNode(wx, wz){
+    var defs = B._routeDefs ? B._routeDefs() : {}, best = null;
+    for(var k in defs){
+      if(!defs.hasOwnProperty(k)) continue;
+      var def = defs[k], pts = def.points || [];
+      var reach = Math.max(3, ((def.params && def.params.widthM) || 3) * 0.75);
+      for(var i = 0; i < pts.length; i++){
+        var dx = pts[i].x - wx, dz = pts[i].z - wz;
+        var d2 = dx * dx + dz * dz;
+        if(d2 < reach * reach && (!best || d2 < best.d2)){
+          best = { pathId: k, nodeIndex: i, d2: d2,
+                   points: pts.map(function(p){ return { x: p.x, y: p.y || 0, z: p.z }; }) };
+        }
+      }
+    }
+    return best;
   }
 
   //--- scatter brush ----------------------------------------------------------
@@ -3370,6 +3876,8 @@ window.ALandEditor = window.ALandEditor || {};
     var waterDragSession = null;//{layerId, inst, retune, startX/Z, dx/dz, moved} — water intent drag-move
     var dryZoneSession = null;  //{dabs:[], radius, erase} — Dry Zone (ocean mask) paint drag
     var pathSession = null;//{points:[]} during a multi-click Path (persists across clicks)
+    var routeSession = null;//{points:[]} during a multi-click Paths-mode route draw
+    var routeDragSession = null;//{pathId, nodeIndex, points, moved} during a route node drag
     var scatterSession = null;//{instances:[], grid:{}, radius, minSpacing} during a Scatter drag
     var selSession = null;//{kind:'rect'|'lasso', ...} during a Marquee/Lasso draw
     var xfSession = null; //{handle, field, source, ...} during a transform-gizmo drag
@@ -3389,6 +3897,52 @@ window.ALandEditor = window.ALandEditor || {};
     }
     function cancelPath(){ pathSession = null; if(B._clearObjectPreview) B._clearObjectPreview(); }
     B._cancelObjectPath = cancelPath;
+
+    //Finish the in-progress ROUTE draw: solve + file (carve, ribbon, kit meshes) as one
+    //undo group. Cancel just drops the clicked points. Both clear the ghost.
+    function finishRoute(){
+      var pts = routeSession ? routeSession.points : null; routeSession = null;
+      B._routeGhostPoints = null; B._routeGhostCursor = null;
+      if(pts && pts.length >= 2) _commitRoute(pts);
+      _updateRouteOverlay();
+      if(B.onChange) B.onChange();
+    }
+    function cancelRoute(){
+      routeSession = null; routeDragSession = null;
+      B._routeGhostPoints = null; B._routeGhostCursor = null; B._routeDragPreview = null;
+      _updateRouteOverlay();
+    }
+    B._cancelRoute = cancelRoute;
+
+    //Paths mode: click drops route points (double-click / Enter commits, Escape cancels);
+    //clicking an existing control point GRABS it instead (drag reshapes, release re-solves
+    //+ re-carves); Alt-clicking a control point deletes its whole route.
+    function pathsDown(e){
+      var c = canvas(); if(!c) return;
+      var n = _ndc(c, e); if(!n.inside) return;
+      var hit = B.director.raycastTerrain(n.x, n.y);
+      if(!hit) return;
+      _updateCursor(hit.worldX, hit.worldZ);
+      if(!routeSession){
+        var grab = _pickRouteNode(hit.worldX, hit.worldZ);
+        if(grab){
+          if(e.altKey){ if(B._deleteRoute) B._deleteRoute(grab.pathId); _updateRouteOverlay(); return; }
+          routeDragSession = { pathId: grab.pathId, nodeIndex: grab.nodeIndex, points: grab.points, moved: false };
+          try{ canvas().setPointerCapture(e.pointerId); }catch(_){}
+          return;
+        }
+      }
+      if(!routeSession) routeSession = { points: [] };
+      //Endpoint snapping: a click near another route's node lands EXACTLY on it (the
+      //commit records the join — the intersections pass builds junctions from these).
+      var snap = _snapRouteNode(hit.worldX, hit.worldZ, null);
+      var px2 = snap ? snap.x : hit.worldX, pz2 = snap ? snap.z : hit.worldZ;
+      var pts = routeSession.points, last = pts[pts.length - 1];
+      if(!last || Math.abs(px2 - last.x) + Math.abs(pz2 - last.z) > 2) pts.push({ x: px2, z: pz2 });
+      B._routeGhostPoints = pts;
+      B._routeGhostCursor = null;
+      _updateRouteOverlay();
+    }
 
     //Finish / cancel the in-progress Line/Spline emitter draw (click-to-drop, mirrors Path).
     //Finish needs ≥2 points: commits ONE line emitter whose anchor is the points' midpoint,
@@ -3782,6 +4336,21 @@ window.ALandEditor = window.ALandEditor || {};
           _startLightDrag(picked, hit, e);
           return;
         }
+        //Routes: an unmodified click on a node SPHERE selects the route AND grabs that
+        //node (same drag the road tool gives — release re-solves + re-carves). A body
+        //click just selects the route.
+        if(picked && prov.kind === 'paths' && !combine && picked.nodeIndex != null){
+          _setRouteSelection(picked.items, null, picked.nodeIndex);
+          var rdefs = B._routeDefs ? B._routeDefs() : {};
+          var rpid = (typeof picked.items[0] === 'object') ? picked.items[0].id : picked.items[0];
+          var rdef = rdefs[rpid];
+          if(rdef){
+            routeDragSession = { pathId: rpid, nodeIndex: picked.nodeIndex,
+              points: rdef.points.map(function(p){ return { x: p.x, y: p.y || 0, z: p.z }; }), moved: false };
+            try{ canvas().setPointerCapture(e.pointerId); }catch(_){}
+          }
+          return;
+        }
         if(picked) prov.setSel(picked.items, combine);
         else if(!combine) prov.clear();
         return;
@@ -3976,6 +4545,10 @@ window.ALandEditor = window.ALandEditor || {};
       //Light-mode placement (light = object with a position; grab-beats-place).
       if(e.button === 0 && B.director && _isLightTool()){ e.preventDefault(); lightDown(e); return; }
       if(e.button === 0 && B.director && _isWaterTool()){ e.preventDefault(); waterDown(e); return; }
+      //Paths-mode route drawing / node grab (grab-beats-draw; Alt-click a node deletes the route).
+      if(e.button === 0 && B.director && _isPathsTool()){ e.preventDefault(); pathsDown(e); return; }
+      //Paths-mode selection + transform tools: shared gesture engine, paths provider.
+      if(e.button === 0 && B.director && _isPathSelectTool()){ e.preventDefault(); selDown(SEL.paths, e); return; }
       //Sound-mode selection + transform tools: shared gesture engine, sound provider.
       if(e.button === 0 && B.director && _isSoundSelectTool()){ e.preventDefault(); selDown(SEL.sound, e); return; }
       //Light-mode selection + transform tools: shared gesture engine, lighting provider.
@@ -4043,6 +4616,33 @@ window.ALandEditor = window.ALandEditor || {};
       if(soundLineSession){
         var slh = n.inside ? B.director.raycastTerrain(n.x, n.y) : null;
         if(slh){ _updateCursor(slh.worldX, slh.worldZ); _soundLineGhost([slh.worldX, 0, slh.worldZ]); }
+        return;
+      }
+      //Route node drag: the grabbed control point rides the cursor; the overlay previews the
+      //reshaped polyline (the real re-solve + re-carve land on release).
+      if(routeDragSession){
+        var rdh = n.inside ? B.director.raycastTerrain(n.x, n.y) : null;
+        if(rdh){
+          var rds = routeDragSession, np = rds.points[rds.nodeIndex];
+          if(Math.abs(rdh.worldX - np.x) + Math.abs(rdh.worldZ - np.z) > 0.5) rds.moved = true;
+          //Snap the dragged node onto another route's node when in range (live, so the
+          //ghost shows exactly where it will land).
+          var dsn = _snapRouteNode(rdh.worldX, rdh.worldZ, rds.pathId);
+          np.x = dsn ? dsn.x : rdh.worldX; np.z = dsn ? dsn.z : rdh.worldZ;
+          _updateCursor(rdh.worldX, rdh.worldZ);
+          B._routeDragPreview = { pathId: rds.pathId, points: rds.points };
+          _updateRouteOverlay();
+        }
+        return;
+      }
+      //Route draw in progress: rubber-band the ghost from the last point to the cursor.
+      if(routeSession && _isPathsTool()){
+        var rgh = n.inside ? B.director.raycastTerrain(n.x, n.y) : null;
+        if(rgh){
+          _updateCursor(rgh.worldX, rgh.worldZ);
+          B._routeGhostCursor = { x: rgh.worldX, z: rgh.worldZ };
+          _updateRouteOverlay();
+        }
         return;
       }
       //Sound emitter drag-move: live-preview the grabbed emitter (or line node) under the
@@ -4287,6 +4887,16 @@ window.ALandEditor = window.ALandEditor || {};
         if(B.onChange) B.onChange();
         return;
       }
+      //Finish a route node drag: re-solve + re-file the reshaped route (path op + grouped
+      //carve op → one undo). A no-move click leaves everything as it was.
+      if(routeDragSession){
+        var rds2 = routeDragSession; routeDragSession = null;
+        B._routeDragPreview = null;
+        if(rds2.moved && B._editRoute) B._editRoute(rds2.pathId, rds2.points, _computeRouteJoins(rds2.points, rds2.pathId));
+        _updateRouteOverlay();
+        if(B.onChange) B.onChange();
+        return;
+      }
       //Finish an objects Erase drag: delete the brushed instances in one undoable op.
       if(objSession){
         var od = objSession.dabs, orad = objSession.radius, oshape = objSession.shape; objSession = null;
@@ -4387,6 +4997,7 @@ window.ALandEditor = window.ALandEditor || {};
     //on-top dedupe in objectDown). Enter commits, Escape cancels — handled in keydown below.
     stageEl.addEventListener('dblclick', function(e){
       if(pathSession){ e.preventDefault(); finishPath(); }
+      else if(routeSession){ e.preventDefault(); finishRoute(); }
       else if(soundLineSession){ e.preventDefault(); finishSoundLine(); }
     }, {capture: true});
     window.addEventListener('keydown', function(e){
@@ -4430,9 +5041,26 @@ window.ALandEditor = window.ALandEditor || {};
         B._clearLightSelection();
         return;
       }
+      //…and the selected routes (Delete removes vector + carve + ribbon per route,
+      //each its own grouped undo step).
+      if(e.key === 'Escape' && B.routeSelection && !routeSession){
+        e.preventDefault(); B._clearRouteSelection(); return;
+      }
+      if((e.key === 'Delete' || e.key === 'Backspace') && B.routeSelection){
+        e.preventDefault();
+        var rlist = (B.routeSelection.list || []).slice();
+        for(var rd = 0; rd < rlist.length; rd++){ if(B._deleteRoute) B._deleteRoute(rlist[rd]); }
+        B._clearRouteSelection();
+        return;
+      }
       if(soundLineSession){
         if(e.key === 'Enter'){ e.preventDefault(); finishSoundLine(); }
         else if(e.key === 'Escape'){ e.preventDefault(); cancelSoundLine(); }
+        return;
+      }
+      if(routeSession){
+        if(e.key === 'Enter'){ e.preventDefault(); finishRoute(); }
+        else if(e.key === 'Escape'){ e.preventDefault(); cancelRoute(); }
         return;
       }
       if(!pathSession) return;

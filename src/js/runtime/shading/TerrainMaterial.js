@@ -163,6 +163,10 @@ ALand.runtime.TerrainMaterial = function(opts){
       //(1/16) is the previous global value so unbound channels still look sane.
       u_layerTiling:        {value: new THREE.Vector4(1/16, 1/16, 1/16, 1/16)},
       u_layerTiling2:       {value: new THREE.Vector4(1/16, 1/16, 1/16, 1/16)},
+      //Per-channel height-blend flag (1 = the channel's layer folds with blend:'height';
+      //its splat transitions fade by material height in the shader). All-zero = legacy fade.
+      u_layerHeightBlend:   {value: new THREE.Vector4(0, 0, 0, 0)},
+      u_layerHeightBlend2:  {value: new THREE.Vector4(0, 0, 0, 0)},
 
       //Per-material vertex displacement scale (world units at h=1.0).
       //Director enables it only on nodes whose vertex spacing resolves

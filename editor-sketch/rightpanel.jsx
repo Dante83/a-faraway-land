@@ -854,6 +854,135 @@ function AssetBrowser() {
   );
 }
 
+// ---- Noise layer inspector -------------------------------------------------------
+// A live procedural terrain layer (bridge.addNoiseLayer) keeps its generator spec in
+// ONE kind:'noise' op; this panel edits that spec through B.setNoiseParams's gesture
+// phases: first slider movement files ONE superseding op ('begin'), the drag mutates
+// it live at preview resolution ('drag'), release regenerates at native res
+// ('commit'). Type switch / seed reroll are one-shot commits. "Flatten to bake"
+// freezes the field into an ordinary bake-grid op — this panel then disappears
+// (getNoiseSpec returns null once flattened) and the layer behaves like an erosion
+// bake. Blend / opacity / mask keep gating it via the normal layer controls.
+// Slider rows per archetype: value = param × mul (Slider is integer-only).
+const NOISE_TYPE_LABELS = [
+  ["dunes", "Sand dunes"], ["hills", "Rolling hills"], ["mountains", "Mountains"],
+  ["mesas", "Mesas"], ["canyons", "Canyons"], ["karst", "Karst"],
+  ["badlands", "Badlands"], ["glacial", "Glacial valleys"], ["volcanic", "Volcanic"],
+  ["terraces", "Terraces"]
+];
+const NOISE_UI = {
+  dunes: [
+    { key: "scale", label: "Wavelength", min: 10, max: 300, unit: "m" },
+    { key: "amplitude", label: "Dune height", min: 0, max: 40, unit: "m" },
+    { key: "orientation", label: "Direction", min: 0, max: 360, unit: "°" },
+    { key: "asymmetry", label: "Asymmetry", min: 0, max: 100, unit: "%", mul: 100 },
+    { key: "warp", label: "Waviness", min: 0, max: 200, unit: "%", mul: 100 },
+  ],
+  hills: [
+    { key: "scale", label: "Feature size", min: 20, max: 2000, unit: "m" },
+    { key: "amplitude", label: "Relief", min: 0, max: 150, unit: "m" },
+    { key: "octaves", label: "Detail octaves", min: 1, max: 8 },
+    { key: "persistence", label: "Roughness", min: 10, max: 90, unit: "%", mul: 100 },
+  ],
+  mountains: [
+    { key: "scale", label: "Range size", min: 100, max: 4000, unit: "m" },
+    { key: "amplitude", label: "Relief", min: 0, max: 500, unit: "m" },
+    { key: "sharpness", label: "Ridge sharpness", min: 5, max: 60, mul: 10 },
+    { key: "warp", label: "Contortion", min: 0, max: 200, unit: "%", mul: 100 },
+  ],
+  mesas: [
+    { key: "scale", label: "Mesa size", min: 50, max: 2000, unit: "m" },
+    { key: "amplitude", label: "Cliff height", min: 0, max: 300, unit: "m" },
+    { key: "plateau", label: "Plateau area", min: 2, max: 95, unit: "%", mul: 100 },
+    { key: "edge", label: "Cliff width", min: 1, max: 100, unit: "%", mul: 100 },
+    { key: "roughness", label: "Top roughness", min: 0, max: 100, unit: "%", mul: 100 },
+  ],
+  canyons: [
+    { key: "scale", label: "Network size", min: 100, max: 3000, unit: "m" },
+    { key: "amplitude", label: "Depth", min: 0, max: 300, unit: "m" },
+    { key: "width", label: "Channel width", min: 2, max: 95, unit: "%", mul: 100 },
+    { key: "steps", label: "Wall strata", min: 1, max: 16 },
+  ],
+  karst: [
+    { key: "scale", label: "Tower spacing", min: 20, max: 600, unit: "m" },
+    { key: "amplitude", label: "Tower height", min: 0, max: 200, unit: "m" },
+    { key: "density", label: "Tower density", min: 2, max: 100, unit: "%", mul: 100 },
+    { key: "sinkDepth", label: "Sinkhole depth", min: 0, max: 200, unit: "%", mul: 100 },
+  ],
+  badlands: [
+    { key: "scale", label: "Feature size", min: 30, max: 1000, unit: "m" },
+    { key: "amplitude", label: "Relief", min: 0, max: 200, unit: "m" },
+    { key: "step", label: "Strata height", min: 1, max: 50, unit: "m" },
+    { key: "fluting", label: "Fluting", min: 0, max: 200, unit: "%", mul: 100 },
+  ],
+  glacial: [
+    { key: "scale", label: "Valley size", min: 200, max: 6000, unit: "m" },
+    { key: "amplitude", label: "Valley depth", min: 0, max: 400, unit: "m" },
+    { key: "width", label: "Valley width", min: 2, max: 95, unit: "%", mul: 100 },
+    { key: "floor", label: "Floor flatness", min: 2, max: 95, unit: "%", mul: 100 },
+    { key: "relief", label: "Macro relief", min: 0, max: 200, unit: "%", mul: 100 },
+  ],
+  volcanic: [
+    { key: "scale", label: "Cone spacing", min: 100, max: 3000, unit: "m" },
+    { key: "amplitude", label: "Cone height", min: 0, max: 600, unit: "m" },
+    { key: "density", label: "Cone density", min: 2, max: 100, unit: "%", mul: 100 },
+    { key: "coneRadius", label: "Cone radius", min: 5, max: 120, unit: "%", mul: 100 },
+    { key: "calderaRadius", label: "Caldera radius", min: 1, max: 90, unit: "%", mul: 100 },
+    { key: "calderaDepth", label: "Caldera depth", min: 0, max: 200, unit: "%", mul: 100 },
+  ],
+  terraces: [
+    { key: "scale", label: "Feature size", min: 50, max: 2000, unit: "m" },
+    { key: "amplitude", label: "Relief", min: 0, max: 300, unit: "m" },
+    { key: "step", label: "Step height", min: 1, max: 50, unit: "m" },
+    { key: "edge", label: "Riser softness", min: 1, max: 100, unit: "%", mul: 100 },
+  ],
+};
+
+function NoiseEditor({ layerId }) {
+  const B = window.ALandEditor;
+  const spec = (B && B.getNoiseSpec) ? B.getNoiseSpec(layerId) : null;
+  const drag = useRef(false);
+  if (!spec) return null;
+  const set = (patch, phase) => B.setNoiseParams && B.setNoiseParams(layerId, patch, phase);
+  const rows = NOISE_UI[spec.type] || [];
+  return (
+    <div className="mask-editor on">
+      <div className="mask-head">
+        <span className="mask-label" title="Live procedural terrain — every change regenerates the whole field">Noise</span>
+        <select className="mask-type" value={spec.type}
+                onChange={(e) => set({ type: e.target.value }, "commit")}>
+          {NOISE_TYPE_LABELS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+        </select>
+        <button className="btn" style={{ fontSize: 10.5 }} title={`Seed ${spec.seed} — reroll for a different layout`}
+                onClick={() => set({ seed: (Math.random() * 0x7fffffff) | 0 }, "commit")}>Reroll</button>
+      </div>
+      {rows.map(r => {
+        const mul = r.mul || 1;
+        const cur = Math.round((spec.params[r.key] != null ? spec.params[r.key] : 0) * mul);
+        return (
+          <Slider key={`${spec.type}.${r.key}`} label={r.label} value={cur}
+                  min={r.min} max={r.max} unit={r.unit || ""}
+                  onChange={(v) => {
+                    if (!drag.current) { set(null, "begin"); drag.current = true; }
+                    set({ params: { [r.key]: v / mul } }, "drag");
+                  }}
+                  onCommit={(v) => {
+                    drag.current = false;
+                    set({ params: { [r.key]: v / mul } }, "commit");
+                  }} />
+        );
+      })}
+      <div className="mask-head" style={{ marginTop: 6, paddingBottom: 6 }}>
+        <button className="btn" style={{ flex: 1, fontSize: 11 }}
+                title="Freeze the current field into a stored grid (like an erosion bake). The sliders go away; undo brings them back."
+                onClick={() => B.flattenNoiseLayer && B.flattenNoiseLayer(layerId)}>
+          Flatten to bake
+        </button>
+      </div>
+    </div>
+  );
+}
+
 // The layer panel's "⋯" operations menu. Groups the per-layer terrain ops under one
 // dropdown: Smooth/Clear MODIFY the active layer (disabled unless a content layer is
 // selected); Erosion bake (below the divider) GENERATES a new layer. Terrain chunk only.
@@ -886,7 +1015,7 @@ function LayerOpsMenu({ isContent, onAction }) {
           <Row id="clearLayer" label="Clear" enabled={isContent} />
           <div className="sep" />
           <Row id="openErosion" label="Erosion bake…" />
-          <Row label="Noise…" enabled={false} soon />
+          <Row id="addNoise" label="Noise layer" />
         </div>
       )}
     </div>
@@ -965,6 +1094,11 @@ function RightPanel({ state, setState, onAction }) {
       {activeChunk === "lighting" && <SunShadowRow />}
 
       {activeChunk === "navmesh" && <NavmeshBakeRow />}
+
+      {/* Live noise-layer inspector: only renders while the active terrain layer holds a
+          live (unflattened) noise spec — the generator's controls sit right above the mask
+          that gates where it lands. */}
+      {activeChunk === "terrain" && isContent && <NoiseEditor layerId={activeId} />}
 
       {showMask && <MaskEditor layer={active} onChange={(patch) => {
         // Call as a METHOD on A so `this` stays the store (a detached `fn(...)` loses it →

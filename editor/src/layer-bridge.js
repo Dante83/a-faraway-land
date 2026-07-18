@@ -230,7 +230,11 @@
       //bakes AND selection-transform deltas. Referenced assets persist on save
       //(save.saveGridAssets) and reload before the eager replay (loadGridAssets in
       //onDirectorReady); an unresolvable id (old project) replays as a no-op.
-      resolveBake: function(bakeId){ return (B._bakeAssets && bakeId) ? B._bakeAssets[bakeId] : null; }
+      resolveBake: function(bakeId){ return (B._bakeAssets && bakeId) ? B._bakeAssets[bakeId] : null; },
+      //Resolve a live noise op's whole-world delta grid: generated on demand (GPU fast
+      //path, CPU reference fallback) and cached by content hash, so replay/undo/reload
+      //all reproduce the exact same grid from the params alone.
+      resolveNoise: function(op){ return B._resolveNoiseField ? B._resolveNoiseField(op) : null; }
     };
   }
 
@@ -250,30 +254,19 @@
   //Bottom-to-top fold plan: each visible terrain layer with its (non-baked) ops, its
   //blend mode, and its effective opacity. The compositor folds these over the base.
   //
-  //Route-carve superseding: a Paths route re-carve files a NEW 'bake' op tagged with the
-  //same payload.routeId (the ObjectCompositor path-op idiom applied to terrain deltas), so
-  //only the LAST bake per routeId may fold — replaying both would stack the carves. The
-  //filter lives HERE because everything downstream derives from this plan (sync fold,
-  //worker replay, _visibleBakeEntries → stream-in coherence + uniform bake sampling), so
-  //one exclusion covers every path. Undoing the newest carve op un-supersedes the previous
-  //one automatically (it re-enters the filtered plan).
+  //Superseding (route re-carves per payload.routeId, noise spec edits + flatten per
+  //payload.noiseUid) is L.effectiveOps — the ONE shared filter, applied here because
+  //everything downstream derives from this plan (sync fold, worker replay,
+  //_visibleBakeEntries → stream-in coherence + uniform bake sampling), so one
+  //exclusion covers every path. Undoing the newest superseding op un-supersedes the
+  //previous one automatically (it re-enters the filtered plan).
   function _buildFoldPlan(){
     var stack = B.layers._stack, layers = stack.layers, plan = [];
     for(var i = 0; i < layers.length; i++){
       var l = layers[i];
       if(l.kind !== 'terrain' || !l.visible || !_ancestorsVisible(stack, l)) continue;
-      var lastByRoute = {}, j, op;
-      for(j = 0; j < l.opLog.ops.length; j++){
-        op = l.opLog.ops[j];
-        if(!op.baked && op.kind === 'bake' && op.payload && op.payload.routeId) lastByRoute[op.payload.routeId] = j;
-      }
-      var ops = [];
-      for(j = 0; j < l.opLog.ops.length; j++){
-        op = l.opLog.ops[j];
-        if(op.baked) continue;
-        if(op.kind === 'bake' && op.payload && op.payload.routeId && lastByRoute[op.payload.routeId] !== j) continue;
-        ops.push({ op: op });
-      }
+      var eff = L.effectiveOps(l.opLog.ops), ops = [];
+      for(var j = 0; j < eff.length; j++) ops.push({ op: eff[j] });
       plan.push({ layerId: l.id, blend: L.normalizeBlend(l.blend), opacity: _effectiveOpacity(stack, l), mask: L.normalizeMask(l.mask), ops: ops });
     }
     plan.reverse();                          //display is top-to-bottom; fold bottom-to-top
@@ -295,6 +288,14 @@
       for(var j = 0; j < ops.length; j++){
         var op = ops[j].op, p = op && op.payload;
         if(!op || !p) continue;
+        //Live noise layers are grid ops too — the grid just comes from the generator
+        //cache instead of the asset store, so stream-in coherence + uniform sampling
+        //see exactly what the replay applied.
+        if(op.kind === 'noise'){
+          var na = B._resolveNoiseField ? B._resolveNoiseField(op) : null;
+          if(na && na.delta) out.push({ asset: na, opacity: plan[i].opacity });
+          continue;
+        }
         var gid = null;
         if(op.kind === 'bake' || op.kind === 'smooth') gid = p.bakeId;
         else if(op.kind === 'transform' && (!p.field || p.field === 'height')) gid = p.deltaId;
@@ -360,6 +361,12 @@
           //maps etc. would structured-clone hundreds of MB for nothing).
           bakes[gid] = { delta: a.delta, w: a.w, h: a.h, worldX: a.worldX, worldZ: a.worldZ,
                          originX: a.originX, originZ: a.originZ, spanX: a.spanX, spanZ: a.spanZ };
+        }
+        //Noise ops: pre-resolve on the MAIN thread (the worker has no GPU) and ship the
+        //grid keyed by the op's action number — LayerReplayJob's resolveNoise contract.
+        if(op.kind === 'noise'){
+          var na = B._resolveNoiseField ? B._resolveNoiseField(op) : null;
+          if(na && na.delta) bakes['noise:' + op.action] = { delta: na.delta, w: na.w, h: na.h, worldX: na.worldX, worldZ: na.worldZ };
         }
       }
       var vr = (d.mapJson && d.mapJson.bounds && d.mapJson.bounds.verticalRange) || [0, 1];
@@ -447,6 +454,21 @@
     var wpp0 = tileSize / (tileSize - 1);            //LOD-0 world units per texel (edge-aligned)
     var n = Math.round(size[0] / wpp0);
     n = Math.max(256, Math.min(4096, n));
+    return n;
+  };
+
+  //Noise-layer native resolution: same one-cell-per-LOD-0-texel formula, but the noise
+  //generator renders in ≤2048² GPU chunks so it is NOT bound by the erosion sim's 4096
+  //allocation cap — big worlds generate at true native res. Still capped (a 16384² grid
+  //is a 1 GB Float32) with a console warning past 8192².
+  B.nativeNoiseResolution = function(){
+    var d = B.director, size = B.getWorldSize();
+    if(!d || !d.heightSource || !size) return 1024;
+    var tileSize = d.heightSource.tileSize || 256;
+    var wpp0 = tileSize / (tileSize - 1);
+    var n = Math.round(size[0] / wpp0);
+    n = Math.max(256, Math.min(16384, n));
+    if(n > 8192) console.warn('[a-land editor] noise grid ' + n + '² is ' + Math.round(n * n * 4 / 1048576) + ' MB per field — expect slow regenerates');
     return n;
   };
 
@@ -1037,6 +1059,229 @@
         if(onProgress) onProgress(1, 'done');
         return layerId;
       });
+  };
+
+  //--- noise layers: live procedural terrain (the "Noise…" generator) ----------
+  //A noise layer is an ordinary terrain layer whose op log carries ONE live
+  //kind:'noise' op — payload is just the generator spec ({noiseUid, type, seed,
+  //params, resolution, worldX, worldZ}). Replay resolves it here to a whole-world
+  //delta grid (GPU fast path via NoiseGenGPU, CPU NoiseField fallback), cached by
+  //content hash; from there it is bake machinery verbatim (fold, LOD box-filter,
+  //stream-in via _visibleBakeEntries, worker shipment in _replayAsync). Param
+  //edits supersede the previous op per noiseUid (L.effectiveOps); Flatten swaps
+  //the live op for a kind:'bake' op over the frozen grid, which persists like any
+  //erosion bake. The LIVE op persists as params only — a reload regenerates the
+  //identical grid from the payload.
+
+  var _noiseCacheOrder = [];                 //fieldId LRU, newest last
+  var NOISE_CACHE_MAX = 3;                   //current + undo-neighbour + preview
+  B._noiseFieldCache = {};
+
+  function _ensureNoiseGPU(){
+    if(B._noiseGPU) return B._noiseGPU;
+    if(B._noiseGPUFailed) return null;
+    var d = B.director, renderer = d && d.sceneEl && d.sceneEl.renderer;
+    var NG = ALand.runtime.terrain && ALand.runtime.terrain.NoiseGenGPU;
+    if(!renderer || !NG) return null;
+    try { B._noiseGPU = new NG(renderer); }
+    catch(err){ B._noiseGPUFailed = true; console.warn('[a-land editor] NoiseGenGPU unavailable — CPU generation:', err); return null; }
+    return B._noiseGPU;
+  }
+
+  //fieldId → { delta, w, h, worldX, worldZ }, generating on miss. The cached grid is
+  //the SINGLE producer for every consumer of this spec (sync fold, worker shipment,
+  //stream-in, flatten), so GPU/CPU float drift can never split live vs re-streamed.
+  B._resolveNoiseField = function(op){
+    var p = op && op.payload;
+    var NF = ALand.runtime.terrain && ALand.runtime.terrain.NoiseField;
+    var d = B.director;
+    if(!p || !p.type || !NF || !d) return null;
+    var vr = (d.mapJson && d.mapJson.bounds && d.mapJson.bounds.verticalRange) || [0, 1];
+    var vScale = (vr[1] - vr[0]) || 1;
+    var fid = NF.fieldId(p, vScale);
+    var hit = B._noiseFieldCache[fid];
+    if(hit){
+      var oi = _noiseCacheOrder.indexOf(fid);
+      if(oi >= 0) _noiseCacheOrder.splice(oi, 1);
+      _noiseCacheOrder.push(fid);
+      return hit;
+    }
+    var size = B.getWorldSize();
+    var n = (p.resolution | 0) || B.nativeNoiseResolution();
+    var spec = {
+      type: p.type, seed: p.seed, params: p.params, n: n,
+      worldX: p.worldX || (size ? size[0] : 1), worldZ: p.worldZ || (size ? size[1] : 1),
+      vScale: vScale
+    };
+    var t0 = window.performance ? performance.now() : 0;
+    var gpu = _ensureNoiseGPU();
+    var delta = gpu ? gpu.generate(spec) : null;
+    var how = delta ? 'gpu' : 'cpu';
+    if(!delta){
+      try { delta = NF.generate(spec); }
+      catch(err){ console.warn('[a-land editor] noise generate failed:', err); return null; }
+    }
+    if(t0) console.info('[a-land editor] noise field ' + p.type + ' ' + n + '² (' + how + ') ' + (performance.now() - t0).toFixed(0) + 'ms');
+    var asset = { delta: delta, w: n, h: n, worldX: spec.worldX, worldZ: spec.worldZ, _uid: p.noiseUid || null };
+    B._noiseFieldCache[fid] = asset;
+    _noiseCacheOrder.push(fid);
+    while(_noiseCacheOrder.length > NOISE_CACHE_MAX){
+      delete B._noiseFieldCache[_noiseCacheOrder.shift()];
+    }
+    return asset;
+  };
+
+  //Drop every cached field belonging to one noise spec (flatten filed the frozen copy in
+  //the asset store — keeping the preview/native generator grids alive would double the
+  //memory for a layer that no longer generates).
+  function _evictNoiseFields(uid){
+    if(!uid) return;
+    for(var i = _noiseCacheOrder.length - 1; i >= 0; i--){
+      var fid = _noiseCacheOrder[i], a = B._noiseFieldCache[fid];
+      if(a && a._uid === uid){
+        _noiseCacheOrder.splice(i, 1);
+        delete B._noiseFieldCache[fid];
+      }
+    }
+  }
+
+  //Create a new noise terrain layer with defaults and fold it in. Returns the layer id.
+  B.addNoiseLayer = function(type){
+    var NF = ALand.runtime.terrain && ALand.runtime.terrain.NoiseField;
+    if(!NF || !B.director || !B.layers) return null;
+    var size = B.getWorldSize(); if(!size) return null;
+    if(NF.TYPES.indexOf(type) < 0) type = 'hills';
+    var uid = 'n' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36);
+    var layerId = B.layers.addContentLayerWithOp('Noise — ' + type, function(lid){
+      return L.Operation({
+        layerId: lid, kind: 'noise', toolId: 'noise-gen',
+        payload: {
+          noiseUid: uid, type: type,
+          seed: ((Math.random() * 0x7fffffff) | 0) || 1,   //rolled once, then deterministic forever
+          params: NF.defaults(type),
+          resolution: B.nativeNoiseResolution(),
+          worldX: size[0], worldZ: size[1]
+        }
+      });
+    });
+    _afterDeltaCommit();
+    return layerId;
+  };
+
+  //The ACTIVE (last effective) live noise spec on a layer, or null (not a noise layer /
+  //flattened). Returns plain data for the UI plus the op reference for the bridge.
+  B.getNoiseSpec = function(layerId){
+    if(!B.layers || !B.layers._stack) return null;
+    var l = B.layers._stack.find(layerId);
+    if(!l || l.kind !== 'terrain' || !l.opLog) return null;
+    var eff = L.effectiveOps(l.opLog.ops);
+    for(var i = eff.length - 1; i >= 0; i--){
+      var op = eff[i];
+      if(op.kind === 'noise' && op.payload) {
+        var p = op.payload, params = {};
+        for(var k in p.params){ if(p.params.hasOwnProperty(k)) params[k] = p.params[k]; }
+        return { op: op, noiseUid: p.noiseUid, type: p.type, seed: p.seed, params: params, resolution: p.resolution };
+      }
+      if(op.kind === 'bake' && op.payload && op.payload.noiseUid) return null;   //flattened
+    }
+    return null;
+  };
+
+  //Edit a live noise spec. patch = { type } | { seed } | { params: {k: v} } (a type
+  //switch resets params to the new type's defaults). Gesture phases:
+  //  'begin'  — pointer-down: file ONE superseding op (a clone of the current spec) so
+  //             the whole drag is a single undo step. No recompute yet.
+  //  'drag'   — mutate that op in place at PREVIEW resolution (≤2048 — one GPU pass,
+  //             bilinearly upsampled by the apply, so the silhouette is live) and bump
+  //             its action number (fresh compositor sig) + debounced recompute.
+  //  'commit' — final values at native resolution + the full after-delta fold (object
+  //             re-drop etc). Called alone (no begin) for one-shot edits like a type
+  //             switch or seed reroll — it files the superseding op itself then.
+  var _noiseGesture = null;   //{ layerId, action } while a slider drag is open
+  B.setNoiseParams = function(layerId, patch, phase){
+    var NF = ALand.runtime.terrain && ALand.runtime.terrain.NoiseField;
+    var spec = B.getNoiseSpec(layerId);
+    if(!NF || !spec) return;
+    phase = phase || 'commit';
+
+    function clonePayload(p){
+      var params = {};
+      for(var k in p.params){ if(p.params.hasOwnProperty(k)) params[k] = p.params[k]; }
+      return { noiseUid: p.noiseUid, type: p.type, seed: p.seed, params: params,
+               resolution: p.resolution, worldX: p.worldX, worldZ: p.worldZ };
+    }
+    function applyPatch(p){
+      if(!patch) return;
+      if(patch.type && NF.TYPES.indexOf(patch.type) >= 0 && patch.type !== p.type){
+        p.type = patch.type;
+        p.params = NF.defaults(patch.type);   //params are per-type — switching resets
+      }
+      if(patch.seed != null) p.seed = (patch.seed | 0) || 1;
+      if(patch.params){
+        for(var k in patch.params){ if(patch.params.hasOwnProperty(k)) p.params[k] = patch.params[k]; }
+      }
+    }
+
+    if(phase === 'begin'){
+      var gop = L.Operation({ layerId: layerId, kind: 'noise', toolId: 'noise-gen', payload: clonePayload(spec.op.payload) });
+      B.layers.recordStroke(layerId, gop);   //silent append — recompute comes with the first drag
+      _noiseGesture = { layerId: layerId, action: gop.action };
+      return;
+    }
+
+    //Target op: the open gesture's op, else a fresh superseding op (one-shot commit).
+    var l = B.layers._stack.find(layerId), op = null;
+    if(_noiseGesture && _noiseGesture.layerId === layerId && l){
+      var gi = l.opLog.indexOfAction(_noiseGesture.action);
+      if(gi >= 0) op = l.opLog.ops[gi];
+    }
+    if(!op){
+      op = L.Operation({ layerId: layerId, kind: 'noise', toolId: 'noise-gen', payload: clonePayload(spec.op.payload) });
+      B.layers.recordStroke(layerId, op);
+    }
+
+    applyPatch(op.payload);
+    if(phase === 'drag'){
+      op.payload.resolution = Math.min(2048, B.nativeNoiseResolution());
+      op.action = L.nextActionNumber();      //fresh _layerSig → the compositor regenerates
+      _scheduleRecompute();
+      B.layers._bump();
+      return;
+    }
+    //commit
+    op.payload.resolution = B.nativeNoiseResolution();
+    op.action = L.nextActionNumber();
+    _noiseGesture = null;
+    _afterDeltaCommit();
+    B.layers._bump();
+  };
+
+  //Freeze the live spec into an ordinary bake-grid layer: generate at native res, park
+  //the grid in the asset store (persists via saveGridAssets), and file a superseding
+  //'bake' op carrying the noiseUid. Undo (pop) restores the live spec. Returns the
+  //bake op's action number, or null.
+  B.flattenNoiseLayer = function(layerId){
+    var spec = B.getNoiseSpec(layerId);
+    if(!spec) return null;
+    var p = spec.op.payload;
+    //Resolve at NATIVE resolution regardless of any preview state on the live op.
+    var native = B.nativeNoiseResolution();
+    var full = { payload: {
+      noiseUid: p.noiseUid, type: p.type, seed: p.seed, params: p.params,
+      resolution: native, worldX: p.worldX, worldZ: p.worldZ
+    } };
+    var asset = B._resolveNoiseField(full);
+    if(!asset || !asset.delta) return null;
+    var bakeId = B._storeGridAsset({ delta: asset.delta, w: asset.w, h: asset.h, worldX: asset.worldX, worldZ: asset.worldZ }, 'bake');
+    var op = L.Operation({
+      layerId: layerId, kind: 'bake', toolId: 'noise-gen',
+      params: { type: p.type, seed: p.seed },
+      payload: { bakeId: bakeId, noiseUid: p.noiseUid, resolution: asset.w, worldX: p.worldX, worldZ: p.worldZ }
+    });
+    B.layers.appendLayerOp(layerId, op);     //recomposes; supersedes the live op via noiseUid
+    _evictNoiseFields(p.noiseUid);           //the frozen asset is the field now
+    if(B.onChange) B.onChange();
+    return op.action;
   };
 
   //--- compositor: recompute the SPLAT from the texture op logs ----------------

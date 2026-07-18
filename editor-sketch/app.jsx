@@ -204,6 +204,9 @@ function App() {
     else if (id === "openInsolation" || id === "insolate") setModal("insolation");
     // Per-layer terrain ops: Smooth opens its modal; Clear wipes the active layer outright.
     else if (id === "openSmooth" || id === "smooth") setModal("smooth");
+    // Noise layer: created immediately with defaults — no modal; the live inspector in
+    // the right panel (NoiseEditor) is the whole tuning UI.
+    else if (id === "addNoise") { if (B && B.addNoiseLayer) B.addNoiseLayer(); }
     else if (id === "clearLayer") { if (B && B.layers && B.layers.clearLayer) B.layers.clearLayer(B.layers.activeId()); }
     else if (id === "openHistory") setModal("history");
     // Edit-menu items and the toolbar buttons route here; drive the real bridge

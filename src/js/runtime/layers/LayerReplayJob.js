@@ -96,7 +96,13 @@ ALand.runtime.layers = ALand.runtime.layers || {};
           if(!tipId || !spec.tips || !spec.tips[tipId]) return null;
           return tipCache[tipId] || (tipCache[tipId] = ALand.runtime.tools.BrushTip(spec.tips[tipId]));
         },
-        resolveBake: function(gid){ return (spec.bakes && gid) ? (spec.bakes[gid] || null) : null; }
+        resolveBake: function(gid){ return (spec.bakes && gid) ? (spec.bakes[gid] || null) : null; },
+        //Noise ops resolve to grids the MAIN thread already generated (a worker has no
+        //GPU; regenerating on CPU here would also race the main thread's cache). The
+        //shipment keys them by the op's action number — stable within one job, and it
+        //spares the worker any NoiseField/fieldId dependency. Missing = no-op, matching
+        //an unresolvable bake.
+        resolveNoise: function(op){ return (spec.bakes && op) ? (spec.bakes['noise:' + op.action] || null) : null; }
       };
 
       //--- replay with dab-weighted progress -------------------------------------------

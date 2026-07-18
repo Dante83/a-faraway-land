@@ -19,3 +19,6 @@ node check-getheight.js
 echo
 echo "=== check-morph-seams ==="
 node check-morph-seams.js
+echo
+echo "=== check-noise ==="
+node check-noise.js

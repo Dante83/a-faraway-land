@@ -27,11 +27,17 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   //Build an Operation. `spec` supplies the authoring fields; `action` and `ts` are
   //assigned here unless explicitly provided (deserialization passes both through).
   //  layerId  — the LAYER this op belongs to (the undo/replay tag).
-  //  kind     — 'stroke' | 'program' | 'scatter' | 'clear' | 'transform' | 'bake' | 'smooth'.
+  //  kind     — 'stroke' | 'program' | 'scatter' | 'clear' | 'transform' | 'bake' | 'smooth' | 'noise'.
   //             'bake' is a whole-field height delta (erosion bake) referenced by id;
   //             see LayerReplay._applyBakeDelta + the editor's generateErosionBake.
   //             'smooth' is the same delta machinery (a multi-pass relaxation of the
   //             surface) — replayed through the identical _applyBakeDelta path.
+  //             'noise' is a LIVE procedural terrain layer: the payload carries only the
+  //             generator spec ({noiseUid, type, seed, params, resolution, worldX, worldZ});
+  //             replay resolves it to a whole-world delta grid (generated on demand,
+  //             cached by content hash) and applies it through the bake machinery.
+  //             Param edits file a superseding op with the same noiseUid; flattening
+  //             files a 'bake' op with that noiseUid (see effectiveOps below).
   //             'clear' wipes the layer: on isolated replay it resets the surface to base,
   //             so every op before it in this layer contributes nothing.
   //  toolId   — registry tool id for 'stroke' ops (null otherwise).
@@ -69,7 +75,12 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     }
     if(op.kind === 'bake'){
       var n = (op.payload && op.payload.resolution) || 0;
-      return 'Erosion bake' + (n ? ' · ' + n + '²' : '');
+      var what = (op.payload && op.payload.noiseUid) ? 'Noise (flattened)' : 'Erosion bake';
+      return what + (n ? ' · ' + n + '²' : '');
+    }
+    if(op.kind === 'noise'){
+      var nt = (op.payload && op.payload.type) || '';
+      return 'Noise' + (nt ? ' · ' + nt : '');
     }
     if(op.kind === 'smooth'){
       var ps = (op.payload && op.payload.passes) || 0;
@@ -85,5 +96,35 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       return 'Move';
     }
     return tool;
+  };
+
+  //Filter an op list down to the ops that may actually FOLD — the one superseding
+  //filter every consumer shares (sync fold, worker replay, stream-in coherence,
+  //uniform bake sampling), so no path can disagree about which ops are live:
+  //  · baked ops never re-fold (already in the disk tiles);
+  //  · route carves: a Paths re-carve files a NEW 'bake' op tagged with the same
+  //    payload.routeId — only the LAST bake per routeId folds (both would stack);
+  //  · noise specs: a param edit files a superseding op with the same
+  //    payload.noiseUid, and Flatten files a 'bake' op carrying that uid — only
+  //    the LAST op per noiseUid folds. Undoing the newest op un-supersedes the
+  //    previous one automatically (it re-enters this filter).
+  //Returns a new array of ops in original order.
+  L.effectiveOps = function(ops){
+    var lastByRoute = {}, lastByNoise = {}, i, op, p;
+    for(i = 0; i < ops.length; i++){
+      op = ops[i]; p = op.payload;
+      if(op.baked || !p) continue;
+      if(op.kind === 'bake' && p.routeId) lastByRoute[p.routeId] = i;
+      if((op.kind === 'noise' || op.kind === 'bake') && p.noiseUid) lastByNoise[p.noiseUid] = i;
+    }
+    var out = [];
+    for(i = 0; i < ops.length; i++){
+      op = ops[i]; p = op.payload;
+      if(op.baked) continue;
+      if(p && op.kind === 'bake' && p.routeId && lastByRoute[p.routeId] !== i) continue;
+      if(p && (op.kind === 'noise' || op.kind === 'bake') && p.noiseUid && lastByNoise[p.noiseUid] !== i) continue;
+      out.push(op);
+    }
+    return out;
   };
 })();

@@ -94,6 +94,18 @@ ALand.runtime.layers = ALand.runtime.layers || {};
           if(asset && asset.delta) _applyBakeDelta(director, asset);
           continue;
         }
+        //Live noise layer: the op carries only PARAMS ({type, seed, params, resolution…});
+        //ctx.resolveNoise turns them into a whole-world delta grid (generated on demand
+        //and cached by content hash — see the editor's _resolveNoiseField, or NoiseField
+        //directly in tests/workers). From here it is bake machinery verbatim: the grid is
+        //the single producer at every lod, so GPU/CPU generation differences can never
+        //split live vs re-streamed tiles. Flattening a noise layer just swaps this op for
+        //a kind:'bake' op referencing the frozen grid.
+        if(op.kind === 'noise'){
+          var nAsset = ctx.resolveNoise ? ctx.resolveNoise(op) : null;
+          if(nAsset && nAsset.delta) _applyBakeDelta(director, nAsset);
+          continue;
+        }
         //Clear: wipe everything this layer painted up to here. During an isolated layer
         //replay the live tiles hold ONLY this layer's edits, so restoring base = dropping
         //them; we also zero the coverage accumulator so the cleared region stops counting

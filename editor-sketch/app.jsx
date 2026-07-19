@@ -207,6 +207,8 @@ function App() {
     // Noise layer: created immediately with defaults — no modal; the live inspector in
     // the right panel (NoiseEditor) is the whole tuning UI.
     else if (id === "addNoise") { if (B && B.addNoiseLayer) B.addNoiseLayer(); }
+    // Shore bake: sculpt beaches along the current waterline (needs a sea level).
+    else if (id === "openShore") setModal("shore");
     else if (id === "clearLayer") { if (B && B.layers && B.layers.clearLayer) B.layers.clearLayer(B.layers.activeId()); }
     else if (id === "openHistory") setModal("history");
     // Edit-menu items and the toolbar buttons route here; drive the real bridge
@@ -281,6 +283,7 @@ function App() {
       {modal === "erosion"   && <ErosionModal   onClose={() => setModal(null)} />}
       {modal === "insolation"&& <InsolationModal onClose={() => setModal(null)} />}
       {modal === "smooth"    && <SmoothModal    onClose={() => setModal(null)} />}
+      {modal === "shore"     && <ShoreModal     onClose={() => setModal(null)} />}
       {modal === "history"   && <HistoryPanel   onClose={() => setModal(null)} />}
       {modal === "undoLimit" && <UndoLimitModal onClose={() => setModal(null)} />}
       <FoldProgressOverlay />

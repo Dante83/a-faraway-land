@@ -131,7 +131,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
             var em2 = cache.map.get(Number(tid2)), t = em2 && em2.tile;
             if(t){
               var spacing = tileSize * Math.pow(2, t.lod) / (t.width > 1 ? (t.width - 1) : 1);
-              msk = L.LayerMask.compute(mspec, a, { width: t.width, height: t.height, spacingWorld: spacing, vScale: vScale });
+              msk = L.LayerMask.compute(mspec, a, { width: t.width, height: t.height, spacingWorld: spacing, vScale: vScale, seaLevelN: director._seaLevelN });
             }
           }
           for(var i = 0; i < a.length; i++){
@@ -286,7 +286,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     function toEntry(snap, count){
       var head = { ops: [] };
       for(var i = 0; i < count; i++) head.ops.push({ op: plainOps[i] });
-      return { sig: _layerSig(head), tiles: snap.tiles, cov: snap.cov, foot: _layerFootprint(head),
+      return { sig: _layerSig(head), tiles: snap.tiles, cov: snap.cov, foot: _layerFootprint(head), grid: _hasGridOps(head),
                loadedAtReplay: loaded, opCount: count, journal: _unflattenJournal(snap.journal) };
     }
     if(res.boundary) _pushCkpt(director, layerId, toEntry(res.boundary, plainOps.length - 1));
@@ -371,10 +371,21 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   //footprint — i.e. the cached result still spatially covers the loaded terrain. Panning over
   //empty/already-loaded terrain stays true; a fresh tile inside the painted area makes it
   //false. (Re-streamed/evicted tiles were loaded at replay → not "new" → still covered; they
-  //recompose from the journal.) A layer with no dabs (no footprint) is trivially covered.
+  //recompose from the journal.) A layer with no dabs (no footprint) is trivially covered —
+  //UNLESS it carries whole-world GRID ops (entry.grid: bake/smooth/noise). Those touch every
+  //tile, so a cached result is stale the moment ANY new tile streams in: folding with it
+  //authors the fresh tile WITHOUT the grid delta while its neighbours keep it — the sharp
+  //tile-border cracks after "erosion bake, pan, shore bake" (they vanished on visibility
+  //toggle only because toggling prunes the cache → full replay). Same rule as the texture
+  //side's _texHasBucket. The forced replay is cheap: a grid layer's replay is one asset
+  //apply pass, no BrushEngine.
   function _spatiallyCovered(director, entry, tileSize){
-    var foot = entry.foot; if(!foot) return true;
     var loaded = entry.loadedAtReplay || {}, covered = true;
+    if(entry.grid){
+      director.heightCache.map.forEach(function(e, id){ if(!loaded[id]) covered = false; });
+      return covered;
+    }
+    var foot = entry.foot; if(!foot) return true;
     director.heightCache.map.forEach(function(e, id){
       if(!covered || loaded[id]) return;
       var t = e.tile, lws = tileSize * Math.pow(2, t.lod);
@@ -383,6 +394,17 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       covered = false;                                 //a new tile entered this layer's footprint
     });
     return covered;
+  }
+
+  //Does this layer carry whole-world grid ops (bake/smooth/noise deltas)? Their replay
+  //touches every resident tile, so cached results go stale on any stream-in (see above).
+  function _hasGridOps(layer){
+    var ops = layer.ops || [];
+    for(var i = 0; i < ops.length; i++){
+      var o = ops[i].op;
+      if(o && (o.kind === 'bake' || o.kind === 'smooth' || o.kind === 'noise')) return true;
+    }
+    return false;
   }
 
   //A cached entry is reusable as-is when its op signature is unchanged AND it still covers the
@@ -507,7 +529,8 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     var jsnap = _snapshotJournal(director);
 
     var snap = _snapshotTouched(director, cov);
-    entry = { sig: sig, tiles: snap.tiles, cov: cov, foot: _layerFootprint(layer), loadedAtReplay: snap.loaded, opCount: ops.length, journal: jsnap };
+    entry = { sig: sig, tiles: snap.tiles, cov: cov, foot: _layerFootprint(layer), grid: _hasGridOps(layer),
+              loadedAtReplay: snap.loaded, opCount: ops.length, journal: jsnap };
     lc[layer.layerId] = entry;
     _pushCkpt(director, layer.layerId, entry);
     return entry;
@@ -521,7 +544,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     var covLive = director._coverageAccum || {}, cov = {};
     for(var c in covLive){ if(covLive.hasOwnProperty(c)) cov[c] = covLive[c].slice(); }
     var snap = _snapshotTouched(director, cov);
-    return { sig: _layerSig(head), tiles: snap.tiles, cov: cov, foot: _layerFootprint(head),
+    return { sig: _layerSig(head), tiles: snap.tiles, cov: cov, foot: _layerFootprint(head), grid: _hasGridOps(head),
              loadedAtReplay: snap.loaded, opCount: count, journal: _snapshotJournal(director) };
   }
 

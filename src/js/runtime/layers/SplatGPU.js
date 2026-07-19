@@ -36,7 +36,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   var L = ALand.runtime.layers;
   var CHANS = 8;   //fold-order channels: 0..3 → splat R,G,B,A; 4..7 → splat2 R,G,B,A.
   //Mask-type string → shader int (matches LayerMask.MASK_TYPES order / the FRAG branches).
-  var _MASK_T = { none: 0, height: 1, slope: 2, aspect: 3, curvature: 4, insolation: 5, wind: 6 };
+  var _MASK_T = { none: 0, height: 1, slope: 2, aspect: 3, curvature: 4, insolation: 5, wind: 6, shoreline: 7, water: 8 };
 
   //Fullscreen-triangle vertex shader (GLSL3). RawShaderMaterial prepends only the
   //#version directive, so we declare position + precision ourselves. The triangle
@@ -86,6 +86,8 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     'uniform sampler2D u_insolation;',//baked single-state insolation field (whole map), R = 0..1 exposure
     'uniform vec4  u_insolUV;',       //field-UV: xy = origin at vUv 0, zw = span over vUv [0,1] (edge-aligned to u_height)
     'uniform int   u_hasInsol;',      //1 → an insolation bake is present; sample it instead of the analytic sun
+    'uniform float u_seaLevel;',      //waterline, NORMALIZED height (shoreline/water masks)
+    'uniform int   u_hasSea;',        //0 → no sea level set: shoreline/water masks read 0
     'const float DEG = 57.29577951308232;',
     'const float CURV_GAIN = 3.0;',
     //smoothstep across [e0,e1] (matches LayerMask._ramp, incl. the e1<=e0 step case).
@@ -164,6 +166,17 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     '        float fac = g > 1e-6 ? (-dzdx*wE - dzdy*wN) / g : 0.0;',
     '        float ex = clamp(0.5 + 0.5*(0.7*fac*sf + 0.3*curv), 0.0, 1.0);',
     '        msk = band(ex, mn, mx, f, fHi);',
+    '        if(maskInvert[k] == 1) msk = 1.0 - msk;',
+    '      } else if(t == 7){',                          //shoreline: (height−sea)/slope band (LayerMask mirror)
+    '        if(u_hasSea == 0){ msk = 0.0; }',
+    '        else {',
+    '          float sg = max(sqrt(dzdx*dzdx + dzdy*dzdy), 0.02);',
+    '          float dh = (h0 - u_seaLevel) * u_vScale / sg;',
+    '          msk = band(dh, -mx, mn, f, fHi);',
+    '        }',
+    '        if(maskInvert[k] == 1) msk = 1.0 - msk;',
+    '      } else if(t == 8){',                          //water: depth band in meters
+    '        msk = (u_hasSea == 0) ? 0.0 : band((u_seaLevel - h0) * u_vScale, mn, mx, f, fHi);',
     '        if(maskInvert[k] == 1) msk = 1.0 - msk;',
     '      } else {',
     '        float x = (t == 1) ? h0 : (t == 2 ? slopeDeg : curv);',
@@ -255,7 +268,8 @@ ALand.runtime.layers = ALand.runtime.layers || {};
         opacity:   { value: [1, 1, 1, 1, 1, 1, 1, 1] },
         nLayers:   { value: 0 },
         outOffset: { value: 0 },
-        u_insolation: { value: null }, u_insolUV: { value: [0, 0, 1, 1] }, u_hasInsol: { value: 0 }
+        u_insolation: { value: null }, u_insolUV: { value: [0, 0, 1, 1] }, u_hasInsol: { value: 0 },
+        u_seaLevel: { value: 0 }, u_hasSea: { value: 0 }
       },
       vertexShader: VERT,
       fragmentShader: FRAG,
@@ -397,6 +411,9 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       u.u_insolation.value = this._ensureDummyHeight();
       u.u_hasInsol.value = 0;
     }
+    //Waterline for the shoreline/water masks (normalized; absent → those masks read 0).
+    if(geom && geom.seaLevelN != null){ u.u_seaLevel.value = geom.seaLevelN; u.u_hasSea.value = 1; }
+    else { u.u_seaLevel.value = 0; u.u_hasSea.value = 0; }
 
     var renderer = this.renderer;
     var prevRT = renderer.getRenderTarget();

@@ -75,13 +75,15 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     }
     if(op.kind === 'bake'){
       var n = (op.payload && op.payload.resolution) || 0;
-      var what = (op.payload && op.payload.noiseUid) ? 'Noise (flattened)' : 'Erosion bake';
+      var what = (op.payload && op.payload.noiseUid) ? 'Noise (flattened)'
+               : (op.toolId === 'shore') ? 'Shore bake' : 'Erosion bake';
       return what + (n ? ' · ' + n + '²' : '');
     }
     if(op.kind === 'noise'){
       var nt = (op.payload && op.payload.type) || '';
       return 'Noise' + (nt ? ' · ' + nt : '');
     }
+    if(op.kind === 'covgrid') return 'Shore material';
     if(op.kind === 'smooth'){
       var ps = (op.payload && op.payload.passes) || 0;
       return 'Smooth' + (ps ? ' · ' + ps + 'p' : '');

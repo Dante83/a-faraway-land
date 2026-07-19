@@ -10,6 +10,12 @@ echo
 echo "=== check-archetypes ==="
 node check-archetypes.js
 echo
+echo "=== check-stream-crack ==="
+node check-stream-crack.js
+echo
+echo "=== check-continuity ==="
+node check-continuity.js
+echo
 echo "=== check-replay ==="
 node check-replay.js
 echo

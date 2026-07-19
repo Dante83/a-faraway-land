@@ -311,6 +311,45 @@ ALand.runtime.layers = ALand.runtime.layers || {};
         });
         continue;
       }
+      //Whole-world GRID coverage ('covgrid'): a generated 0..1 weight grid
+      //(payload.srcId → asset in the same store clipboard pastes use) deposited
+      //across every loaded splat tile — the shore bake's beach band rides this.
+      //Same tile walk as the routes coverage, same bilinear _gridSource sampler
+      //as pastes; MAX-folds so it layers over (never erases) painted coverage,
+      //and later eraser strokes still cut into it in op order.
+      if(op.kind === 'covgrid'){
+        var gp = op.payload || {};
+        var gAsset = (gp.srcId && ctx && ctx.resolveBake) ? ctx.resolveBake(gp.srcId) : null;
+        if(gAsset && gAsset.delta){
+          var gsrc = _gridSource(gAsset);
+          var gts = director.heightSource ? director.heightSource.tileSize : 256;
+          var rox = gAsset.originX || 0, roz = gAsset.originZ || 0;
+          var rsx = gAsset.spanX || 1, rsz = gAsset.spanZ || 1;
+          director.splatCache.map.forEach(function(e, id){
+            var splat = e.tile; if(!splat) return;
+            var lws = gts * Math.pow(2, splat.lod || 0);
+            var gox = splat.x * lws, goz = splat.y * lws;
+            if(gox > rox + rsx || gox + lws < rox || goz > roz + rsz || goz + lws < roz) return;
+            var gw = splat.width, gh = splat.height;
+            var spacing = lws / (gw > 1 ? (gw - 1) : 1);
+            var t = store.tiles[id];
+            if(!t){
+              t = { data: new Float32Array(gw * gh), width: gw, height: gh,
+                    x: splat.x, y: splat.y, lod: splat.lod, texture: { needsUpdate: false } };
+              store.tiles[id] = t;
+            }
+            var data = t.data;
+            for(var py = 0; py < gh; py++){
+              var wz = goz + py * spacing, rowBase = py * gw;
+              for(var px = 0; px < gw; px++){
+                var v = gsrc.sample(gox + px * spacing, wz);
+                if(v > data[rowBase + px]) data[rowBase + px] = v;
+              }
+            }
+          });
+        }
+        continue;
+      }
       if(op.kind !== 'stroke') continue;
       var toolId = op.toolId;
       if(toolId === 'bucket'){ _primeCoverage(director, store, 1); continue; }
@@ -382,7 +421,9 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     var ops = layer.ops || [];
     //A transform can re-deposit coverage onto ANY tile (not just its source footprint),
     //so — like a bucket — it must force a re-replay whenever a new tile streams in.
-    for(var i = 0; i < ops.length; i++){ var o = ops[i].op; if(o && (o.toolId === 'bucket' || o.kind === 'transform')) return true; }
+    //'covgrid' (whole-world generated coverage, e.g. the shore band) is the same shape:
+    //a fresh tile inside the grid's region needs its coverage authored on arrival.
+    for(var i = 0; i < ops.length; i++){ var o = ops[i].op; if(o && (o.toolId === 'bucket' || o.kind === 'transform' || o.kind === 'covgrid')) return true; }
     return false;
   }
 
@@ -679,7 +720,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
           maskSpec: L.maskActive(mspec) ? mspec : null
         });
       }
-      var geom = { heightTex: (heightTile && heightTile.texture) ? heightTile.texture : null, spacing: spacing, vScale: vScale };
+      var geom = { heightTex: (heightTile && heightTile.texture) ? heightTile.texture : null, spacing: spacing, vScale: vScale, seaLevelN: director._seaLevelN };
       //Baked insolation field present → hand the GPU fold the whole-map texture plus this
       //tile's field-UV rect. The rect maps the fold's vUv (fragment centres at (i+0.5)/w)
       //onto the field's world-normalized UV, edge-aligned to the height texels so cast
@@ -721,7 +762,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       var mask = null;
       var mspec2 = L.normalizeMask(plan[k2].mask);
       if(L.maskActive(mspec2) && heightTile && heightTile.data){
-        mask = L.LayerMask.compute(mspec2, heightTile.data, { width: w, height: h, spacingWorld: spacing, vScale: vScale });
+        mask = L.LayerMask.compute(mspec2, heightTile.data, { width: w, height: h, spacingWorld: spacing, vScale: vScale, seaLevelN: director._seaLevelN });
       }
       layers.push({
         isBase: !!plan[k2].isBase,

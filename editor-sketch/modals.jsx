@@ -1945,6 +1945,171 @@ function SmoothModal({ onClose }) {
   );
 }
 
+/* Shore bake — sculpt beaches + a shallow offshore shelf along the ACTUAL waterline
+ * (wherever the current terrain crosses the sea level). Erosion-pattern one-shot:
+ * B.generateShoreBake samples the composited terrain, computes the shoreline distance
+ * field, and commits a new "Shore" layer (undo removes it; re-run after resculpting).
+ * Needs a sea level — set via the Water ▸ Sea Level tool; the modal shows the level
+ * it will use and disables Apply when none exists. */
+const SHORE_PRESETS = {
+  // Ocean coast: wide sandy beach, long shallow surf shelf, broad seafloor silting.
+  ocean: { beachWidth: 40, beachSlope: 3, shelfWidth: 120, shelfDepth: 10, silt: 35, siltReach: 60 },
+  // Lake banks: narrower, steeper, quicker drop — lakes never read like the ocean.
+  // Lakebeds silt harder (still water drops everything) at a finer feature size.
+  lake:  { beachWidth: 12, beachSlope: 8, shelfWidth: 40,  shelfDepth: 6, silt: 45, siltReach: 40 },
+};
+
+function ShoreModal({ onClose }) {
+  const B = window.ALandEditor;
+  const ready = !!(B && B._heightReady && B._heightReady());
+  const native = (B && B.nativeBakeResolution) ? B.nativeBakeResolution() : 4096;
+  const tv = (B && B.ui && B.ui.toolValues) || {};
+  const seaM = (tv.seaLevelV != null) ? tv.seaLevelV
+             : (B && B.waterSettings) ? B.waterSettings().seaLevelM : null;
+  const lakes = (B && B.listLakeIntents) ? B.listLakeIntents() : [];
+  const mats = (B && B.getMaterials) ? (B.getMaterials() || []) : [];
+  const [beachMat, setBeachMat] = useState("");    // "" = terrain only, no texture layer
+  const [wl, setWl] = useState("ocean");           // "ocean" | a lake intent id
+  const lake = wl === "ocean" ? null : lakes.find(l => l.id === wl) || null;
+  const kind = lake ? "lake" : "ocean";
+  const levelM = lake ? lake.levelM : seaM;
+  const hasLevel = levelM != null;
+  const [res, setRes] = useState(Math.min(2048, native));
+  const [beachWidth, setBeachWidth] = useState(SHORE_PRESETS.ocean.beachWidth);
+  const [beachSlope, setBeachSlope] = useState(SHORE_PRESETS.ocean.beachSlope);
+  const [shelfWidth, setShelfWidth] = useState(SHORE_PRESETS.ocean.shelfWidth);
+  const [shelfDepth, setShelfDepth] = useState(SHORE_PRESETS.ocean.shelfDepth);
+  const [silt, setSilt] = useState(SHORE_PRESETS.ocean.silt);
+  const [siltReach, setSiltReach] = useState(SHORE_PRESETS.ocean.siltReach);
+  const [feather, setFeather] = useState(40);
+  const [busy, setBusy] = useState(false);
+  const [prog, setProg] = useState(0);
+
+  // Switching between ocean and a lake swaps in that kind's presets (still editable);
+  // switching lake→lake keeps whatever the user dialed in.
+  const pickWaterline = (v) => {
+    const nextKind = v === "ocean" ? "ocean" : "lake";
+    if (nextKind !== kind) {
+      const p = SHORE_PRESETS[nextKind];
+      setBeachWidth(p.beachWidth); setBeachSlope(p.beachSlope);
+      setShelfWidth(p.shelfWidth); setShelfDepth(p.shelfDepth);
+      setSilt(p.silt); setSiltReach(p.siltReach);
+    }
+    setWl(v);
+  };
+
+  const run = () => {
+    if (!ready || !hasLevel || !B.generateShoreBake || busy) return;
+    setBusy(true); setProg(0);
+    B.generateShoreBake(
+      { resolution: res, beachWidth, beachSlope, shelfWidth, shelfDepth, feather: feather / 100,
+        silt: silt / 100, siltReach,
+        materialId: beachMat || null,
+        waterline: lake ? { kind: "lake", x: lake.x, z: lake.z, levelM: lake.levelM } : { kind: "ocean" } },
+      (frac) => setProg(frac || 0)
+    ).then((id) => {
+      setBusy(false);
+      if (id) onClose();
+      else console.warn("[a-land editor] shore bake produced nothing (no shoreline at this waterline?)");
+    }).catch((err) => { setBusy(false); console.error("[a-land editor] shore bake error:", err); });
+  };
+
+  const pct = Math.round(prog * 100);
+  const showNative = native !== 512 && native !== 1024 && native !== 2048;
+
+  return (
+    <div className="scrim" onClick={() => !busy && onClose()}>
+      <div className="modal" style={{ width: 360 }} onClick={(e) => e.stopPropagation()}>
+        <div className="mtitle">
+          <span className="t">Shore bake</span>
+          <button className="x" onClick={() => !busy && onClose()}><I.Close /></button>
+        </div>
+        {/* Waterline picker + six sliders outgrow short viewports — the body scrolls
+            (title stays put) so the Bake button can't fall off the bottom. */}
+        <div className="mbody" style={{ padding: "16px 20px", display: "flex", flexDirection: "column", gap: 12,
+                                        maxHeight: "min(72vh, 620px)", overflowY: "auto" }}>
+          <p style={{ margin: 0, fontSize: 12, color: "var(--text-faint)", lineHeight: 1.5 }}>
+            Sculpts the coastline wherever the terrain crosses the water: a beach easing up from
+            the waterline, and a shallow shelf ramping down offshore before the drop. Lands as a
+            new Shore layer (undo removes it; re-run after resculpting).
+          </p>
+          {!ready && (
+            <p style={{ margin: 0, fontSize: 12, color: "var(--warn, #c98a3a)" }}>
+              Terrain isn't streamed yet — pan/zoom to load tiles first.
+            </p>
+          )}
+          <div className="field">
+              <div className="lbl"><span>Waterline</span></div>
+              <select value={wl} onChange={(e) => pickWaterline(e.target.value)} disabled={busy}
+                      style={{ background: "var(--bg2)", color: "var(--text)", border: "1px solid var(--border)",
+                               borderRadius: 4, padding: "5px 8px", fontSize: 13, width: "100%" }}>
+                <option value="ocean">{seaM != null ? `Ocean · ${(+seaM).toFixed(1)} m` : "Ocean · no sea level set"}</option>
+                {lakes.map((l, i) => (
+                  <option key={l.id} value={l.id}>
+                    {`Lake ${i + 1} · ${(+l.levelM).toFixed(1)} m · (${Math.round(l.x)}, ${Math.round(l.z)})`}
+                  </option>
+                ))}
+              </select>
+          </div>
+          {ready && !hasLevel && (
+            <p style={{ margin: 0, fontSize: 12, color: "var(--warn, #c98a3a)" }}>
+              No sea level set — use the Water ▸ Sea Level tool first (or pick a lake).
+            </p>
+          )}
+          <div className="field">
+            <div className="lbl"><span>Resolution</span></div>
+            <select value={res} onChange={(e) => setRes(Number(e.target.value))} disabled={busy}
+                    style={{ background: "var(--bg2)", color: "var(--text)", border: "1px solid var(--border)",
+                             borderRadius: 4, padding: "5px 8px", fontSize: 13, width: "100%" }}>
+              <option value={1024}>1024² · fast</option>
+              <option value={2048}>2048² · detailed</option>
+              {showNative && (
+                <option value={native}>{`Native (${native}²) · full LOD-0${native > 2048 ? " · slow" : ""}`}</option>
+              )}
+            </select>
+          </div>
+          {/* Beach material: paints the shore band (beach + wet shallows) with this
+              material as its own texture layer, so the dressing follows the reshape —
+              without it, whatever texture was there runs straight into the water. */}
+          <div className="field">
+            <div className="lbl"><span>Beach material</span></div>
+            <select value={beachMat} onChange={(e) => setBeachMat(e.target.value)} disabled={busy}
+                    style={{ background: "var(--bg2)", color: "var(--text)", border: "1px solid var(--border)",
+                             borderRadius: 4, padding: "5px 8px", fontSize: 13, width: "100%" }}>
+              <option value="">None · terrain only</option>
+              {mats.map((m) => <option key={m.name} value={m.name}>{m.name}</option>)}
+            </select>
+          </div>
+          <Slider label="Beach width"  value={beachWidth} min={3}  max={200} unit="m" onChange={setBeachWidth} />
+          <Slider label="Beach slope"  value={beachSlope} min={1}  max={25}  unit="°" onChange={setBeachSlope} />
+          <Slider label="Shelf width"  value={shelfWidth} min={5}  max={400} unit="m" onChange={setShelfWidth} />
+          <Slider label="Shelf depth"  value={shelfDepth} min={1}  max={40}  unit="m" onChange={setShelfDepth} />
+          {/* Seafloor silt: everything underwater eases toward a smoothed floor —
+              hollows fill harder than peaks shave, so drowned terrain reads worn
+              and sedimented instead of keeping its dry-land jaggedness. */}
+          <Slider label="Seafloor silt"   value={silt}      min={0}  max={100} unit="%" onChange={setSilt} />
+          <Slider label="Silt smoothing"  value={siltReach} min={10} max={300} unit="m" onChange={setSiltReach} />
+          <Slider label="Softness"     value={feather}    min={5}  max={90}  unit="%" onChange={setFeather} />
+          {busy && (
+            <div className="bb" style={{ padding: 0 }}>
+              <div className="row" style={{ display: "flex", justifyContent: "space-between", fontSize: 12, marginBottom: 4 }}>
+                <span>Shoring…</span><span className="v">{pct}%</span>
+              </div>
+              <div className="bar"><div className="fill" style={{ width: pct + "%" }} /></div>
+            </div>
+          )}
+          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 4 }}>
+            <button className="btn" onClick={onClose} disabled={busy}>Cancel</button>
+            <button className="btn primary" onClick={run} disabled={!ready || !hasLevel || busy}>
+              {busy ? "Shoring…" : "Bake shore"}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // Saved insolation defaults (the modal's "Save" button) → localStorage, so they survive an
 // editor reload. Read returns null when absent or unparseable.
 const INSOL_LS_KEY = "aland.insolation.settings";
@@ -2076,4 +2241,5 @@ window.ResizePopover = ResizePopover;
 window.UndoLimitModal = UndoLimitModal;
 window.ErosionModal = ErosionModal;
 window.SmoothModal = SmoothModal;
+window.ShoreModal = ShoreModal;
 window.InsolationModal = InsolationModal;

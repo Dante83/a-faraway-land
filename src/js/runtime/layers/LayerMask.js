@@ -24,6 +24,14 @@
 //            azimuth = sun compass dir 0..360 (0 = N), altitude = sun elevation 0..90.
 //  wind      min/max NORMALIZED 0..1 exposure (0.5 = flat/neutral, →1 windward+convex,
 //            →0 lee+concave); azimuth = wind SOURCE compass dir 0..360 (0 = from N).
+//  shoreline min = INLAND reach (m), max = OFFSHORE reach (m): weight 1 within that band
+//            around the waterline, feather (m) easing both edges. Distance is the local
+//            estimate (height−sea)/slope — flat ground near sea level reads as shoreline,
+//            a cliff top a metre inland does not. Needs a sea level (geom.seaLevelN /
+//            opts.seaLevelM); without one the mask is 0 everywhere.
+//  water     min/max DEPTH below the waterline in METERS (0..min..max band + feather m):
+//            e.g. 0..∞ = everything submerged; 5..∞ = only below the shallows. Needs a
+//            sea level like shoreline.
 //
 //Classic ES5.
 
@@ -33,7 +41,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
 (function(){
   var L = ALand.runtime.layers;
 
-  L.MASK_TYPES = ['none', 'height', 'slope', 'aspect', 'curvature', 'insolation', 'wind'];
+  L.MASK_TYPES = ['none', 'height', 'slope', 'aspect', 'curvature', 'insolation', 'wind', 'shoreline', 'water'];
 
   //Starting bounds when the user first picks a type, chosen so the mask visibly does
   //something immediately (and teaches the control): height = upper half; slope = steep;
@@ -46,6 +54,9 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     //insolation = sunny faces (south-ish, mid sun); wind = windward (westerly source).
     if(type === 'insolation') return { type: 'insolation', min: 0.55, max: 1.0, feather: 0.1, invert: false, azimuth: 180, altitude: 45 };
     if(type === 'wind')       return { type: 'wind',       min: 0.55, max: 1.0, feather: 0.1, invert: false, azimuth: 270, altitude: 45 };
+    //shoreline: a 25 m band each side of the waterline; water: everything submerged.
+    if(type === 'shoreline')  return { type: 'shoreline',  min: 25,   max: 25,   feather: 10,  invert: false };
+    if(type === 'water')      return { type: 'water',      min: 0,    max: 200,  feather: 2,   invert: false };
     return { type: 'none', min: 0, max: 1, feather: 0, invert: false, azimuth: 180, altitude: 45 };
   };
 
@@ -109,13 +120,27 @@ ALand.runtime.layers = ALand.runtime.layers || {};
         return out;
       }
 
+      //water: depth band (m) below the sea level. Purely per-texel like height. No sea
+      //level in geom → 0 everywhere (no water, nothing is below it).
+      if(spec.type === 'water'){
+        if(geom.seaLevelN == null){ return out; }          //already all zeros
+        var vsw = geom.vScale || 1;
+        for(var iw = 0; iw < n; iw++){
+          var mwd = _band((geom.seaLevelN - surf[iw]) * vsw, mn, mx, f, fHi);
+          out[iw] = inv ? 1 - mwd : mwd;
+        }
+        return out;
+      }
+
       //slope / aspect / curvature all read the local gradient (and, for curvature, the
       //Laplacian) of the underlying surface, so they share one neighbour-sampling loop.
       var w = geom.width, h = geom.height, sp = geom.spacingWorld || 1, vs = geom.vScale || 1;
       var DEG = 180 / Math.PI, RAD = Math.PI / 180;
       var isSlope = spec.type === 'slope', isAspect = spec.type === 'aspect', isCurv = spec.type === 'curvature';
       var isInsol = spec.type === 'insolation', isWind = spec.type === 'wind';
-      if(!isSlope && !isAspect && !isCurv && !isInsol && !isWind) return null;
+      var isShore = spec.type === 'shoreline';
+      if(isShore && geom.seaLevelN == null) return out;    //no waterline → all zeros
+      if(!isSlope && !isAspect && !isCurv && !isInsol && !isWind && !isShore) return null;
 
       //Sun unit vector in (east, north, up) — constant over the field, so build it once.
       var sunE = 0, sunN = 0, sunU = 1;
@@ -151,6 +176,16 @@ ALand.runtime.layers = ALand.runtime.layers || {};
             //Flat ground has no real aspect → fade the mask out over the first few degrees.
             var slopeDeg = Math.atan(Math.sqrt(dzdx * dzdx + dzdy * dzdy)) * DEG;
             m = dw * _ramp(slopeDeg, 0, 3);
+
+          } else if(isShore){
+            //Signed horizontal distance to the waterline, estimated locally:
+            //(height − sea) / slope. Slope floors at 2% so flat ground near sea level
+            //reads as shoreline (it is) without the estimate exploding. Band spans
+            //[−offshore reach (max) .. +inland reach (min)], feather in meters.
+            var sg = Math.sqrt(dzdx * dzdx + dzdy * dzdy);
+            var dh = (surf[idx] - geom.seaLevelN) * vs / (sg > 0.02 ? sg : 0.02);
+            m = _band(dh, -mx, mn, f, fHi);
+            if(inv) m = 1 - m;
 
           } else if(isCurv){ //curvature: Laplacian (concave −, convex +), normalised to −1..1.
             var lap = ((surf[xl] + surf[xr] + surf[yu] + surf[yd]) - 4 * surf[idx]) * vs / (sp * sp);
@@ -196,6 +231,21 @@ ALand.runtime.layers = ALand.runtime.layers || {};
 
       if(spec.type === 'height'){
         m = _band((getHeight(x, z) - vr0) / vRange, mn, mx, f);
+        return inv ? 1 - m : m;
+      }
+      if(spec.type === 'water'){ //depth band in meters; no sea level → 0 (nothing is submerged)
+        if(opts.seaLevelM == null) return 0;
+        m = _band(opts.seaLevelM - getHeight(x, z), mn, mx, f, fHi);
+        return inv ? 1 - m : m;
+      }
+      if(spec.type === 'shoreline'){ //mirror the grid: (height − sea) / slope, floored at 2%.
+        if(opts.seaLevelM == null) return 0;
+        var shC = getHeight(x, z);
+        var shg = Math.sqrt(
+          Math.pow((getHeight(x + e, z) - getHeight(x - e, z)) / (2 * e), 2) +
+          Math.pow((getHeight(x, z + e) - getHeight(x, z - e)) / (2 * e), 2));
+        var sdh = (shC - opts.seaLevelM) / (shg > 0.02 ? shg : 0.02);
+        m = _band(sdh, -mx, mn, f, fHi);
         return inv ? 1 - m : m;
       }
       //slope/aspect/curvature read the local gradient (and Laplacian) of the surface.

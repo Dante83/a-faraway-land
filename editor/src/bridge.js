@@ -875,7 +875,7 @@ window.ALandEditor = window.ALandEditor || {};
       if(heights && size){
         var vr = d.mapJson.bounds.verticalRange || [0, 1];
         mask = L.LayerMask.compute(mspec, heights,
-          { width: n, height: n, spacingWorld: size[0] / n, vScale: (vr[1] - vr[0]) || 1 });
+          { width: n, height: n, spacingWorld: size[0] / n, vScale: (vr[1] - vr[0]) || 1, seaLevelN: d._seaLevelN });
       }
     }
     var out = new Float32Array(n * n);
@@ -3745,7 +3745,8 @@ window.ALandEditor = window.ALandEditor || {};
     var LM = ALand.runtime.layers && ALand.runtime.layers.LayerMask;
     if(!spec || !LM || !LM.weightAtPoint || !B.director) return null;
     var d = B.director, vr = (d.mapJson && d.mapJson.bounds && d.mapJson.bounds.verticalRange) || [0, 1];
-    var opts = { vr0: vr[0], vRange: (vr[1] - vr[0]) || 1, epsilon: 2.0 };
+    var opts = { vr0: vr[0], vRange: (vr[1] - vr[0]) || 1, epsilon: 2.0,
+                 seaLevelM: (B._seaLevelM ? B._seaLevelM() : null) };   //shoreline/water masks
     var gh = function(px, pz){ return d.getHeightAt(px, pz); };
     return function(x, z){ return LM.weightAtPoint(spec, gh, x, z, opts); };
   }

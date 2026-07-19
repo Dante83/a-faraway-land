@@ -160,21 +160,30 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
 
   var SHAPERS = {
 
-    //Transverse dune field: crest lines perpendicular to the travel direction,
-    //smooth windward ramp up to the crest, shorter (steeper) slip face after
-    //it. Low-frequency fbm modulates dune height so the field breathes.
+    //Transverse dune field, Sahara-style cross-section: a long CONVEX windward
+    //ramp rising to a sharp crest, a short straight slip face (angle of repose),
+    //then an interdune FLAT — dunes are discrete bedforms on a floor, not a
+    //sine field. Crests run sinuous (along-crest fbm warps the across-dune
+    //coordinate), dune fields are patchy (low-freq mask opens sandy flats), and
+    //small secondary ripples ride the windward slopes.
     dunes: function(wx, wz, P, seed){
       var ca = Math.cos(P.orientation * Math.PI / 180);
       var sa = Math.sin(P.orientation * Math.PI / 180);
-      var rx = (wx * ca + wz * sa) / P.scale;
-      var u = rx + (fbm(wx / P.scale * 0.5, wz / P.scale * 0.5, seed + 7, 3, 0.5) * 2 - 1) * P.warp * 1.6;
+      var rx = (wx * ca + wz * sa) / P.scale;                    //across dunes
+      var ry = (wz * ca - wx * sa) / P.scale;                    //along crests
+      var u = rx + (fbm(rx * 0.35, ry * 0.35, seed + 7, 3, 0.5) * 2 - 1) * P.warp * 2.2;
       var t = u - Math.floor(u);
-      var a = 0.5 + 0.45 * P.asymmetry;            //crest position in the period
-      var p = (t < a)
-        ? 0.5 - 0.5 * Math.cos(Math.PI * t / a)                  //windward ramp
-        : 0.5 + 0.5 * Math.cos(Math.PI * (t - a) / (1 - a));     //slip face
-      var m = 0.35 + 0.65 * fbm(wx / (P.scale * 6), wz / (P.scale * 6), seed + 11, 3, 0.5);
-      return p * m * P.amplitude;
+      var a = 0.45 + 0.35 * P.asymmetry;           //windward fraction of the period
+      var s = 0.10;                                //slip-face fraction
+      var p;
+      if(t < a) p = Math.pow(t / a, 1.7);                        //convex ramp → sharp crest
+      else if(t < a + s) p = 1 - (t - a) / s;                    //straight slip face
+      else p = 0;                                                //interdune flat
+      var u2 = u * 5, t2 = u2 - Math.floor(u2);                  //secondary ripples
+      var rip = (t2 < 0.7 ? Math.pow(t2 / 0.7, 1.5) : 1 - (t2 - 0.7) / 0.3) * 0.08;
+      var fieldM = smoothstep01(0.32, 0.6, fbm(wx / (P.scale * 14), wz / (P.scale * 14), seed + 11, 3, 0.5));
+      var hVar = 0.45 + 0.55 * fbm(wx / (P.scale * 4), wz / (P.scale * 4), seed + 19, 3, 0.5);
+      return p * (1 + rip) * fieldM * hVar * P.amplitude;
     },
 
     //Rolling hills: plain fbm re-centred to signed relief.
@@ -203,71 +212,146 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       return m * P.amplitude * (1 + rough * P.roughness * 0.2);
     },
 
-    //Canyons: the thin loci where ridged noise approaches 1 become channel
-    //centrelines; the carve depth through the channel mask is terrace-
-    //quantized so the walls step like exposed strata. Pure negative carve.
+    //Canyons: channels are the ZERO LEVEL-SETS of smooth signed fields — the
+    //contours of a continuous function are closed curves, so a channel can
+    //meander and loop but can NEVER dead-end (the old ridged-threshold version
+    //carved isolated pockets — Dante's disconnected-indents bug). Two contour
+    //families at different scales union into a network; walls terrace-quantize
+    //into strata. Pure negative carve.
     canyons: function(wx, wz, P, seed){
       var x = wx / P.scale, z = wz / P.scale;
-      x += (fbm(x * 0.5, z * 0.5, seed + 1013, 3, 0.5) * 2 - 1) * 0.6;
-      z += (fbm(x * 0.5, z * 0.5, seed + 2027, 3, 0.5) * 2 - 1) * 0.6;
-      var r = ridged(x, z, seed, 5, 2.0);
-      var c = smoothstep01(1 - P.width, 1, r);
-      var q = terraceQ(c * P.steps, 0.45) / P.steps;
+      x += (fbm(x * 0.6, z * 0.6, seed + 1013, 3, 0.5) * 2 - 1) * 0.55;   //meander warp
+      z += (fbm(x * 0.6, z * 0.6, seed + 2027, 3, 0.5) * 2 - 1) * 0.55;
+      var w1 = Math.max(0.02, P.width) * 0.5;      //channel half-width in field units
+      var F1 = fbm(x, z, seed, 4, 0.5) * 2 - 1;
+      var F2 = fbm(x * 2.3 + 17.1, z * 2.3 - 8.7, seed + 901, 4, 0.5) * 2 - 1;
+      var c1 = 1 - Math.abs(F1) / w1;              //main canyons
+      var c2 = 1 - Math.abs(F2) / (w1 * 0.55);     //narrower tributary family
+      var c = Math.max(c1 > 0 ? c1 : 0, 0.55 * (c2 > 0 ? c2 : 0));
+      var q = terraceQ(clamp01(c) * P.steps, 0.45) / P.steps;
       return -clamp01(q) * P.amplitude;
     },
 
-    //Karst: tower cones rise from a fraction of worley cells (pepper-pot
-    //tower fields), a second offset worley layer punches sinkholes between.
-    //NOTE: worley() returns a SHARED scratch — the first result must be fully
-    //consumed (tower computed) before the second call overwrites it.
+    //Karst, Guilin-style fenglin: fat rounded tower domes (steep flanks,
+    //weathered summits) rising from a flat plain, in CLUSTERED fields, with
+    //doline sinkholes between. POINT-SCATTER accumulation, not nearest-cell
+    //worley: every selected lattice point contributes its own dome, folded by
+    //max — a dome ends at its own radius, so nothing can jump where the
+    //nearest cell switches (the straight Voronoi-edge cliff bug volcanic had;
+    //this shaper had it latently too). The sampling domain is warped up front
+    //so tower footprints go lumpy instead of circular.
     karst: function(wx, wz, P, seed){
-      var w1 = worley(wx / P.scale, wz / P.scale, seed);
-      var tower = 0;
-      if(w1.h1 < P.density){
-        tower = Math.pow(clamp01(1 - w1.f1 / 0.55), 1.7);
+      var px = wx / P.scale, pz = wz / P.scale;
+      px += (fbm(px * 1.7, pz * 1.7, seed + 1013, 3, 0.5) * 2 - 1) * 0.22;
+      pz += (fbm(px * 1.7, pz * 1.7, seed + 2027, 3, 0.5) * 2 - 1) * 0.22;
+      var cluster = smoothstep01(0.34, 0.62, fbm(px * 0.22, pz * 0.22, seed + 23, 3, 0.5));
+      var cx = Math.floor(px), cz = Math.floor(pz);
+      var tower = 0, dx, dz;
+      for(dz = -1; dz <= 1; dz++){
+        for(dx = -1; dx <= 1; dx++){
+          var ix = cx + dx, iz = cz + dz;
+          if(hash2(ix, iz, seed + 3) >= P.density) continue;   //selection hash ≠ position hash
+          var ha = hash2(ix, iz, seed), hb = hash2(ix, iz, seed ^ 0x9e3779b9);
+          var fx = ix + 0.5 + (ha - 0.5) * 0.85, fz = iz + 0.5 + (hb - 0.5) * 0.85;
+          var ddx = px - fx, ddz = pz - fz;
+          var r = 0.34 + 0.28 * hash2(ix, iz, seed + 7);       //per-tower footprint
+          var t = 1 - Math.sqrt(ddx * ddx + ddz * ddz) / r;
+          if(t <= 0) continue;
+          //Dome: near-cliff base (t^~0.9 slope blows up at the foot), rounded top.
+          var prof = Math.pow(fade(clamp01(t)), 0.45);
+          var h = prof * (0.55 + 0.45 * hash2(ix, iz, seed + 9));
+          if(h > tower) tower = h;
+        }
       }
-      var w2 = worley(wx / (P.scale * 0.8) + 37.7, wz / (P.scale * 0.8) - 11.3, seed + 5501);
-      var sink = (w2.h1 < 0.4) ? (1 - smoothstep01(0, 0.33, w2.f1)) : 0;
-      return (tower - sink * P.sinkDepth) * P.amplitude;
+      //Doline sinkholes: same scatter idiom, inverted, on an offset finer lattice.
+      var sx = px * 1.25 + 37.7, sz = pz * 1.25 - 11.3;
+      var scx = Math.floor(sx), scz = Math.floor(sz);
+      var sink = 0;
+      for(dz = -1; dz <= 1; dz++){
+        for(dx = -1; dx <= 1; dx++){
+          var jx = scx + dx, jz = scz + dz;
+          if(hash2(jx, jz, seed + 5503) >= 0.4) continue;
+          var sa = hash2(jx, jz, seed + 5501), sb = hash2(jx, jz, (seed + 5501) ^ 0x9e3779b9);
+          var gx = jx + 0.5 + (sa - 0.5) * 0.85, gz = jz + 0.5 + (sb - 0.5) * 0.85;
+          var ex = sx - gx, ez = sz - gz;
+          var st = 1 - Math.sqrt(ex * ex + ez * ez) / 0.38;
+          if(st <= 0) continue;
+          var sh = fade(clamp01(st));
+          if(sh > sink) sink = sh;
+        }
+      }
+      var plain = (fbm(px * 3.1, pz * 3.1, seed + 907, 3, 0.5) * 2 - 1) * 0.05;
+      return (tower * cluster - sink * P.sinkDepth * 0.5 + plain) * P.amplitude;
     },
 
     //Badlands: ridged relief hard-quantized into strata whose band heights
     //jitter per band, with high-frequency ridged fluting streaking the walls.
+    //The band jitter INTERPOLATES across the riser (same blend as the terrace
+    //itself) — keying it on floor(u) alone jumped at every stratum line, a
+    //miniature of the Voronoi-cliff bug (caught by check-continuity).
     badlands: function(wx, wz, P, seed){
       var r = ridged(wx / P.scale, wz / P.scale, seed, 5, 2.0);
       var h = r * P.amplitude;                       //meters before quantize
       var u = h / P.step;
       var band = Math.floor(u);
-      var q = terraceQ(u, 0.12) * P.step;
-      q += (hash2(band, 977, seed + 31) - 0.5) * P.step * 0.35;
+      var rp = smoothstep01(1 - 0.12, 1, u - band);  //riser progress (terraceQ's blend)
+      var q = (band + rp) * P.step;
+      var j0 = hash2(band, 977, seed + 31) - 0.5;
+      var j1 = hash2(band + 1, 977, seed + 31) - 0.5;
+      q += (j0 + (j1 - j0) * rp) * P.step * 0.35;
       var flute = ridged(wx / (P.scale * 0.06), wz / (P.scale * 0.06), seed + 613, 3, 1.5);
       return q + (flute - 0.5) * P.fluting * P.step;
     },
 
-    //Glacial: gentle macro relief cut by U-valleys — a ridged valley network
-    //whose carve profile saturates (min-clamps) into a flat trough floor.
+    //Glacial: HIGHLANDS with U-troughs cut through them — the old version carved
+    //dips into flatness, which read as nothing (Dante). Rounded upland mass
+    //(fbm interfluves) is pulled down toward a SHARED floor level (glacial base
+    //level) along a connected trough network (the same closed-contour trick as
+    //canyons, so troughs never dead-end). Cross-section is parabolic (true U),
+    //min-capped into a flat trough floor; where the upland was high the walls
+    //get tall — hanging-valley shoulders for free.
     glacial: function(wx, wz, P, seed){
-      var macro = (fbm(wx / P.scale, wz / P.scale, seed, 4, 0.5) * 2 - 1) * P.relief * P.amplitude;
-      var v = ridged(wx / P.scale, wz / P.scale, seed + 409, 4, 1.6);
-      var m = smoothstep01(1 - P.width, 1, v);
-      var floorAt = Math.max(0.05, 1 - P.floor);     //mask level where the floor flattens
-      var carve = Math.min(1, (m * m) / (floorAt * floorAt));
-      return macro - carve * P.amplitude;
+      var x = wx / P.scale, z = wz / P.scale;
+      var upland = fbm(x * 1.6, z * 1.6, seed, 4, 0.5);
+      var base = (upland - 0.35) * P.relief * 2.2 * P.amplitude;
+      var F = fbm(x + 31.7, z - 12.3, seed + 409, 3, 0.5) * 2 - 1;
+      var w = Math.max(0.02, P.width) * 0.45;
+      var q = Math.abs(F) / w; if(q > 1) q = 1;
+      var fQ = Math.min(0.9, P.floor);               //flat fraction of the half-width
+      var carve = Math.min(1, (1 - q * q) / Math.max(0.1, 1 - fQ * fQ));
+      return base + (-P.amplitude - base) * carve;   //mix toward the trough floor
     },
 
-    //Volcanic: worley cells seed cones (density-selected, per-cone height
-    //jitter), a caldera smoothstep bites the summit, low fbm basalt plains
-    //undulate between the edifices.
+    //Volcanic: POINT-SCATTER cones — every selected lattice point contributes its
+    //own radial edifice (concave flanks via pow, per-cone height jitter, caldera
+    //bite at the summit), folded by max so overlapping volcanoes merge like real
+    //shield fields. The old nearest-cell version cut cones off along straight
+    //Voronoi edges wherever a selected cell bordered an unselected one — the
+    //sharp diagonal cliff in Dante's screenshot. A cone now ends at its OWN
+    //radius (≤1.05 cells, within the 3×3 scan's safe reach), so no boundary of
+    //the scan can ever show.
     volcanic: function(wx, wz, P, seed){
-      var w1 = worley(wx / P.scale, wz / P.scale, seed);
+      var px = wx / P.scale, pz = wz / P.scale;
+      var cx = Math.floor(px), cz = Math.floor(pz);
+      var coneR = Math.min(1.05, P.coneRadius);
       var shape = 0;
-      if(w1.h1 < P.density){
-        var hm = 0.55 + 0.45 * hash2(Math.floor(w1.h1 * 65536), 331, seed + 17);
-        var cone = smoothstep01(0, 1, clamp01(1 - w1.f1 / P.coneRadius));
-        var caldera = (1 - smoothstep01(P.calderaRadius * 0.35, P.calderaRadius, w1.f1)) * P.calderaDepth;
-        shape = (cone - caldera * cone) * hm;
+      for(var dz = -1; dz <= 1; dz++){
+        for(var dx = -1; dx <= 1; dx++){
+          var ix = cx + dx, iz = cz + dz;
+          if(hash2(ix, iz, seed + 3) >= P.density) continue;
+          var ha = hash2(ix, iz, seed), hb = hash2(ix, iz, seed ^ 0x9e3779b9);
+          var fx = ix + 0.5 + (ha - 0.5) * 0.85, fz = iz + 0.5 + (hb - 0.5) * 0.85;
+          var ddx = px - fx, ddz = pz - fz;
+          var d = Math.sqrt(ddx * ddx + ddz * ddz);
+          if(d >= coneR) continue;
+          var hm = 0.55 + 0.45 * hash2(ix, iz, seed + 17);
+          var cone = Math.pow(clamp01(1 - d / coneR), 1.8);   //concave flanks
+          var caldera = (1 - smoothstep01(P.calderaRadius * 0.35, P.calderaRadius, d)) * P.calderaDepth;
+          var v = (cone - caldera * cone) * hm;
+          if(v > shape) shape = v;
+        }
       }
-      var plains = (fbm(wx / P.scale * 0.7, wz / P.scale * 0.7, seed + 907, 4, 0.5) * 2 - 1) * 0.06;
+      var plains = (fbm(px * 0.7, pz * 0.7, seed + 907, 4, 0.5) * 2 - 1) * 0.06;
       return (shape + plains) * P.amplitude;
     },
 
@@ -278,6 +362,65 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var h = f * P.amplitude;
       var q = terraceQ(h / P.step, P.edge) * P.step;
       return q - P.amplitude * 0.5;
+    },
+
+    //Stratovolcano: ONE great edifice (San Francisco Peaks style), PLACED by the
+    //centre sliders — each strato layer builds a single mountain, so several
+    //layers make a range. Unlike every other archetype this is a landmark, not
+    //a texture: concave flanks (steep summit cone easing into long aprons via
+    //pow 2.4), a crater bite with its own depth, radial ravine gullying that
+    //peaks mid-flank (angular noise is constant along each ray — the eroded-
+    //strato drainage look, with a slight spiral so ravines meander), a lumpy
+    //warped base outline, and an optional field of small straight-flanked
+    //satellite cinder cones hugging the edifice (≤2.2R). Needs the world span
+    //(W) to resolve the fractional centre — the only shaper that does.
+    strato: function(wx, wz, P, seed, W){
+      var cx = (W ? W.x : 4096) * P.centerX;
+      var cz = (W ? W.z : 4096) * P.centerZ;
+      var R = P.scale;
+      var ox = wx - cx, oz = wz - cz;
+      var nx = ox / R, nz = oz / R;                  //pre-warp offsets, both axes
+      ox += (fbm(nx * 1.9 + 5.1, nz * 1.9 - 2.7, seed + 1013, 3, 0.5) * 2 - 1) * R * 0.12;
+      oz += (fbm(nx * 1.9 - 3.3, nz * 1.9 + 4.9, seed + 2027, 3, 0.5) * 2 - 1) * R * 0.12;
+      var d = Math.sqrt(ox * ox + oz * oz);
+      var h = 0;
+      if(d < R){
+        var t = 1 - d / R;
+        var flank = Math.pow(t, 2.4);                //steep summit, gentle apron
+        //Radial ravines: periodic (unit-circle domain) so no seam at ±π; the
+        //t(1-t) envelope bites mid-flank and fades at summit and base.
+        var ang = Math.atan2(oz, ox) + 0.35 * (d / R);
+        var v = fbm(Math.cos(ang) * 2 + 11.3, Math.sin(ang) * 2 - 7.7, seed + 53, 3, 0.5) * 2 - 1;
+        var ravine = Math.pow(1 - Math.abs(v), 3);
+        flank -= ravine * t * (1 - t) * 4 * P.gullies * 0.22 * flank;
+        var crR = P.crater * R;
+        var crater = (1 - smoothstep01(crR * 0.35, crR, d)) * P.craterDepth;
+        h = flank * (1 - crater);
+        h *= 1 + (fbm(wx / (R * 0.12), wz / (R * 0.12), seed + 71, 3, 0.5) * 2 - 1) * 0.06;
+      }
+      //Satellite cinder cones: straight repose flanks (linear cone), scattered on
+      //an R·0.35 lattice, gated to the field around the peak. Gates are per-POINT
+      //(a cone exists or it doesn't), so the field stays continuous.
+      var ss = R * 0.35;
+      var px = wx / ss, pz = wz / ss;
+      var ccx = Math.floor(px), ccz = Math.floor(pz);
+      var cone = 0;
+      for(var dz = -1; dz <= 1; dz++){
+        for(var dx = -1; dx <= 1; dx++){
+          var ix = ccx + dx, iz = ccz + dz;
+          if(hash2(ix, iz, seed + 3) >= P.satellites) continue;
+          var ha = hash2(ix, iz, seed + 5), hb = hash2(ix, iz, (seed + 5) ^ 0x9e3779b9);
+          var fx = ix + 0.5 + (ha - 0.5) * 0.85, fz = iz + 0.5 + (hb - 0.5) * 0.85;
+          var gx = fx * ss - cx, gz = fz * ss - cz;
+          if(gx * gx + gz * gz > 4.84 * R * R) continue;   //outside the volcanic field
+          var cr = 0.16 + 0.14 * hash2(ix, iz, seed + 7);
+          var ct = 1 - Math.sqrt((px - fx) * (px - fx) + (pz - fz) * (pz - fz)) / cr;
+          if(ct <= 0) continue;
+          var ch = clamp01(ct) * (0.05 + 0.06 * hash2(ix, iz, seed + 9));
+          if(ch > cone) cone = ch;
+        }
+      }
+      return (h + cone) * P.amplitude;
     }
   };
 
@@ -287,16 +430,17 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //---------------------------------------------------------------------------
 
   var DEFAULTS = {
-    dunes:     { scale: 60,   amplitude: 8,   orientation: 0,  asymmetry: 0.7, warp: 0.35 },
+    dunes:     { scale: 120,  amplitude: 12,  orientation: 0,  asymmetry: 0.7, warp: 0.5 },
     hills:     { scale: 300,  amplitude: 25,  octaves: 5,      persistence: 0.5 },
     mountains: { scale: 900,  amplitude: 120, sharpness: 2.0,  warp: 0.5 },
     mesas:     { scale: 500,  amplitude: 60,  plateau: 0.35,   edge: 0.08, roughness: 0.3 },
     canyons:   { scale: 700,  amplitude: 80,  width: 0.25,     steps: 4 },
-    karst:     { scale: 120,  amplitude: 45,  density: 0.55,   sinkDepth: 0.4 },
+    karst:     { scale: 300,  amplitude: 110, density: 0.45,   sinkDepth: 0.5 },
     badlands:  { scale: 250,  amplitude: 40,  step: 6,         fluting: 0.3 },
-    glacial:   { scale: 1200, amplitude: 90,  width: 0.35,     floor: 0.35, relief: 0.3 },
+    glacial:   { scale: 1200, amplitude: 90,  width: 0.35,     floor: 0.35, relief: 0.5 },
     volcanic:  { scale: 600,  amplitude: 100, density: 0.5,    coneRadius: 0.45, calderaRadius: 0.12, calderaDepth: 0.35 },
-    terraces:  { scale: 400,  amplitude: 70,  step: 8,         edge: 0.15 }
+    terraces:  { scale: 400,  amplitude: 70,  step: 8,         edge: 0.15 },
+    strato:    { scale: 1000, amplitude: 160, centerX: 0.5,    centerZ: 0.5, crater: 0.12, craterDepth: 0.35, gullies: 0.8, satellites: 0.35 }
   };
 
   var TYPES = Object.keys(DEFAULTS);
@@ -309,7 +453,12 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     sharpness: [0.5, 6], plateau: [0.02, 0.95], edge: [0.01, 1], roughness: [0, 1],
     width: [0.02, 0.95], steps: [1, 16], density: [0.02, 1], sinkDepth: [0, 2],
     step: [0.25, 500], fluting: [0, 2], floor: [0.02, 0.95], relief: [0, 2],
-    coneRadius: [0.05, 1.2], calderaRadius: [0.01, 0.9], calderaDepth: [0, 2]
+    //coneRadius caps at 1.05 cells: the largest radial feature the 3×3 point scan
+    //provably covers (nearest out-of-scan point is ≥1.075 cells away) — larger
+    //would resurrect the Voronoi-edge cliff as a scan-window edge.
+    coneRadius: [0.05, 1.05], calderaRadius: [0.01, 0.9], calderaDepth: [0, 2],
+    centerX: [0, 1], centerZ: [0, 1],
+    crater: [0.01, 0.6], craterDepth: [0, 1], gullies: [0, 2], satellites: [0, 1]
   };
 
   function defaults(type){
@@ -348,12 +497,13 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     var w = (opts.w | 0) || n, h = (opts.h | 0) || n;
     var sx = opts.worldX / n, sz = opts.worldZ / n;   //world units per texel
     var inv = 1 / Math.max(1e-6, opts.vScale);
+    var W = { x: opts.worldX, z: opts.worldZ };   //world spans (strato's centre needs them)
     var out = opts.out || new Float32Array(w * h);
     for(var j = 0; j < h; j++){
       var wz = (y0 + j + 0.5) * sz;
       var row = j * w;
       for(var i = 0; i < w; i++){
-        out[row + i] = shaper((x0 + i + 0.5) * sx, wz, P, seed) * inv;
+        out[row + i] = shaper((x0 + i + 0.5) * sx, wz, P, seed, W) * inv;
       }
       if(opts.onProgress && (j & 63) === 63) opts.onProgress((j + 1) / h);
     }

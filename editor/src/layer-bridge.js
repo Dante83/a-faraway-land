@@ -385,10 +385,33 @@
     });
   }
 
+  //Current authoring sea level in world meters (live Sea Level tool value wins, else the
+  //sticky water settings), or null when none is set — the one precedence rule everything
+  //shares (ocean-plane preview, shore bake, shoreline/water masks).
+  B._seaLevelM = function(){
+    var tv = (B.ui && B.ui.toolValues) || {};
+    if(tv.seaLevelV != null) return +tv.seaLevelV;
+    var s = B.waterSettings ? B.waterSettings() : {};
+    return (s.seaLevelM != null) ? +s.seaLevelM : null;
+  };
+  //Publish it NORMALIZED on the director so fold-time mask computes (terrain fold,
+  //texture CPU fold, SplatGPU uniform) can read it without bridge coupling. Called at
+  //the head of every recompute — cheap, and it keeps the masks live when the sea
+  //level slider moves.
+  function _syncSeaLevelN(){
+    var d = B.director; if(!d) return;
+    var seaM = B._seaLevelM();
+    if(seaM == null){ d._seaLevelN = null; return; }
+    var vr = (d.mapJson && d.mapJson.bounds && d.mapJson.bounds.verticalRange) || [0, 1];
+    d._seaLevelN = (seaM - vr[0]) / ((vr[1] - vr[0]) || 1);
+  }
+  B._syncSeaLevelN = _syncSeaLevelN;
+
   var _pending = false, _foldRunning = false, _foldDirty = false;
   function _runRecompute(){
     _pending = false;
     if(!B.director || !B.director._ready) return;
+    _syncSeaLevelN();
     if(_foldRunning){ _foldDirty = true; return; }   //join the in-flight job; rerun after
     //The fold rewrites live tiles + rebuilds the journal — the live stroke commands'
     //byte patches no longer describe the tail. Undo falls back to the compositor.
@@ -1061,6 +1084,98 @@
       });
   };
 
+  //--- shore bake: sculpt beaches + offshore shelf from the ACTUAL waterline ---
+  //Erosion-pattern one-shot (shores depend on the current terrain, so this can't
+  //be a live noise op): uniform LOD-0 sample → ShoreBake (signed chamfer distance
+  //to the sea-level contour → beach plane onshore, shallow shelf offshore) → new
+  //'add' "Shore" layer carrying a frozen bake delta. Sea level comes from the
+  //live Sea Level tool value when the tool is active, else the sticky water
+  //settings — the same precedence the ocean-plane preview uses. Returns a
+  //Promise<layerId|null> (null = no sea level set, or no shoreline to sculpt).
+  //params.waterline picks WHICH water gets shored:
+  //  { kind:'ocean' } (default)               — global sea level, whole-world coast.
+  //  { kind:'lake', x, z, levelM }            — one placed lake intent: only its
+  //    connected basin is sculpted (ShoreBake floods from the marker), so a lake
+  //    above sea level shores its own banks and nothing else. Lakes typically get
+  //    steeper/narrower params than the ocean — the modal presets differ per kind.
+  B.generateShoreBake = function(params, onProgress){
+    var d = B.director;
+    if(!d || !B._heightReady || !B._heightReady()) return Promise.resolve(null);
+    var size = B.getWorldSize(); if(!size) return Promise.resolve(null);
+    var SB = ALand.runtime.terrain && ALand.runtime.terrain.ShoreBake;
+    if(!SB){ console.warn('[a-land editor] ShoreBake not loaded'); return Promise.resolve(null); }
+    params = params || {};
+    var wl = params.waterline || { kind: 'ocean' };
+    var seaM, layerName;
+    if(wl.kind === 'lake'){
+      if(wl.levelM == null){ console.warn('[a-land editor] shore bake: lake has no level'); return Promise.resolve(null); }
+      seaM = +wl.levelM;
+      layerName = 'Lake shore';
+    } else {
+      seaM = (params.seaLevelM != null) ? +params.seaLevelM : B._seaLevelM();
+      layerName = 'Shore';
+    }
+    if(seaM == null){ console.warn('[a-land editor] shore bake: no sea level set'); return Promise.resolve(null); }
+    var vr = (d.mapJson && d.mapJson.bounds && d.mapJson.bounds.verticalRange) || [0, 1];
+    var vScale = (vr[1] - vr[0]) || 1;
+    var n = (params.resolution | 0) || Math.min(2048, B.nativeBakeResolution());
+    return B.sampleHeightGridUniform(n, onProgress ? function(f){ onProgress(f * 0.4, 'sampling'); } : null)
+      .then(function(grid){
+        if(!grid){ console.warn('[a-land editor] shore bake: no height sampled'); return null; }
+        var seed = (wl.kind === 'lake')
+          ? { x: Math.floor(wl.x / size[0] * n), y: Math.floor(wl.z / size[1] * n) }
+          : null;
+        var res = SB.run({
+          heights: grid, n: n, worldX: size[0], worldZ: size[1],
+          vScale: vScale, seaN: (seaM - vr[0]) / vScale, seed: seed, params: params,
+          onProgress: onProgress ? function(f){ onProgress(0.4 + f * 0.55, 'shoring'); } : null
+        });
+        if(!res || !res.shoreline){
+          console.warn('[a-land editor] shore bake: no shoreline at ' + seaM + 'm' +
+            (seed ? ' (is the lake marker under its level?)' : ' (all land or all water)'));
+          return null;
+        }
+        var bakeId = _storeBakeAsset(res.delta, n, size);
+        var layerId = B.layers.addContentLayerWithOp(layerName, function(lid){
+          return L.Operation({
+            layerId: lid, kind: 'bake', toolId: 'shore', params: params,
+            payload: { bakeId: bakeId, resolution: n, worldX: size[0], worldZ: size[1] }
+          });
+        });
+        //Beach material: the terrain reshapes but the dressing must follow — grass
+        //running into the water reads wrong. When a material is chosen, the band's
+        //sand-weight grid (computed in the same pass, pinned to the same shoreline)
+        //becomes a texture layer with one whole-world 'covgrid' coverage op. The
+        //grid asset persists via save.js's payload.srcId scan, and the compositor
+        //re-authors fresh tiles on stream-in (covgrid rides the transform/bucket
+        //re-replay rule).
+        if(params.materialId && res.cov){
+          var covId = B._storeGridAsset({
+            delta: res.cov, w: n, h: n,
+            originX: 0, originZ: 0, spanX: size[0], spanZ: size[1]
+          }, 'shorecov');
+          var stack = B.layers._stack, ls = stack.layers, rootId = null;
+          for(var li = 0; li < ls.length; li++){
+            if(ls[li].kind === 'group' && ls[li].root && ls[li].chunk === 'texture'){ rootId = ls[li].id; break; }
+          }
+          var tl = L.Layer({
+            kind: 'texture', name: layerName + ' — ' + params.materialId, parentId: rootId,
+            texture: { materialId: params.materialId, tiling: 8 }
+          });
+          stack.add(tl);
+          tl.opLog.append(L.Operation({
+            layerId: tl.id, kind: 'covgrid', toolId: 'shore',
+            payload: { srcId: covId, resolution: n, worldX: size[0], worldZ: size[1] }
+          }));
+          B.layers._bump();
+          _scheduleTextureRecompute();
+        }
+        _afterDeltaCommit();
+        if(onProgress) onProgress(1, 'done');
+        return layerId;
+      });
+  };
+
   //--- noise layers: live procedural terrain (the "Noise…" generator) ----------
   //A noise layer is an ordinary terrain layer whose op log carries ONE live
   //kind:'noise' op — payload is just the generator spec ({noiseUid, type, seed,
@@ -1381,6 +1496,7 @@
     var full = _texFull, dirty = _texDirty;
     _texPending = false; _texFull = false; _texDirty = null;
     if(!B.director || !B.director._ready) return;
+    _syncSeaLevelN();                            //shoreline/water masks read the waterline
     if(_syncRouteTextureLayers()) full = true;   //layer set changed → author everything
     //tileIds are numeric (tileMath.tileId) and the cache Map is keyed by number, so the
     //dirty set MUST stay numeric — a plain-object/Object.keys round-trip would stringify
@@ -1839,6 +1955,23 @@
     }
     return best;
   };
+  //Every placed lake intent that has a COMMITTED level, across visible water layers —
+  //the Shore bake modal's waterline choices (a lake without a level yet only previews
+  //at ground+2 and isn't a bakeable waterline).
+  B.listLakeIntents = function(){
+    var plan = _buildWaterPlan(), out = [];
+    for(var p = 0; p < plan.length; p++){
+      var insts = plan[p].instances || [];
+      for(var i = 0; i < insts.length; i++){
+        var inst = insts[i];
+        if(inst && inst.waterKind === 'lake' && inst.levelM != null){
+          out.push({ id: inst.id, x: inst.x, z: inst.z, levelM: inst.levelM });
+        }
+      }
+    }
+    return out;
+  };
+
   //Retune an existing intent: a 'place' op with the SAME id replaces it in the fold
   //(the ObjectCompositor convention sound editing rides), so undo pops back cleanly.
   B._updateWaterIntent = function(layerId, inst){

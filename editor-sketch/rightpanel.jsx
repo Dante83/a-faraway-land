@@ -151,6 +151,13 @@ const MASK_UI = {
                flo: 0, fhi: 40, ftoUI: v => Math.round(v * 100), ffromUI: v => +v / 100, lab: ["Min sun", "Max sun"] },
   wind:      { unit: "%",  lo: 0,    hi: 100, step: 1, toUI: v => Math.round(v * 100), fromUI: v => +v / 100,
                flo: 0, fhi: 40, ftoUI: v => Math.round(v * 100), ffromUI: v => +v / 100, lab: ["Min exposure", "Max exposure"] },
+  // shoreline: min = inland reach, max = offshore reach (meters around the waterline);
+  // water: depth band below the waterline (meters). Both need a sea level (Water ▸ Sea
+  // Level tool or a saved setting) — without one they mask everything OUT.
+  shoreline: { unit: "m",  lo: 0,    hi: 400, step: 1, toUI: v => Math.round(v),       fromUI: v => +v,
+               flo: 0, fhi: 100, ftoUI: v => Math.round(v),      ffromUI: v => +v,      lab: ["Inland reach", "Offshore reach"] },
+  water:     { unit: "m",  lo: 0,    hi: 500, step: 1, toUI: v => Math.round(v),       fromUI: v => +v,
+               flo: 0, fhi: 50,  ftoUI: v => Math.round(v),      ffromUI: v => +v,      lab: ["Min depth", "Max depth"] },
 };
 
 // 8-point compass label for an azimuth (0 = N, clockwise).
@@ -685,6 +692,8 @@ function MaskEditor({ layer, onChange }) {
           <option value="curvature">Curvature</option>
           <option value="insolation">Insolation (sun)</option>
           <option value="wind">Wind exposure</option>
+          <option value="shoreline">Shoreline</option>
+          <option value="water">Below water</option>
         </select>
         {active && (
           <label className="mask-inv" title="Invert — apply OUTSIDE the range instead">
@@ -740,10 +749,12 @@ function MaskEditor({ layer, onChange }) {
 
       {active && !isAspect && m.type !== "insolation" && bandCfg && (
         <>
-          <Slider label={isExposure ? bandCfg.lab[0] : "Min"} value={bandCfg.toUI(m.min)} min={bandCfg.lo} max={bandCfg.hi} unit={bandCfg.unit}
-                  onChange={(v) => onChange({ min: Math.min(bandCfg.fromUI(v), m.max) })} />
-          <Slider label={isExposure ? bandCfg.lab[1] : "Max"} value={bandCfg.toUI(m.max)} min={bandCfg.lo} max={bandCfg.hi} unit={bandCfg.unit}
-                  onChange={(v) => onChange({ max: Math.max(bandCfg.fromUI(v), m.min) })} />
+          {/* shoreline's min/max are INDEPENDENT reaches (inland / offshore around the
+              waterline), not an ordered band — skip the min≤max clamp for it. */}
+          <Slider label={bandCfg.lab ? bandCfg.lab[0] : "Min"} value={bandCfg.toUI(m.min)} min={bandCfg.lo} max={bandCfg.hi} unit={bandCfg.unit}
+                  onChange={(v) => onChange({ min: m.type === "shoreline" ? bandCfg.fromUI(v) : Math.min(bandCfg.fromUI(v), m.max) })} />
+          <Slider label={bandCfg.lab ? bandCfg.lab[1] : "Max"} value={bandCfg.toUI(m.max)} min={bandCfg.lo} max={bandCfg.hi} unit={bandCfg.unit}
+                  onChange={(v) => onChange({ max: m.type === "shoreline" ? bandCfg.fromUI(v) : Math.max(bandCfg.fromUI(v), m.min) })} />
           <Slider label="Feather" value={bandCfg.ftoUI(m.feather)} min={bandCfg.flo} max={bandCfg.fhi} unit={bandCfg.unit}
                   onChange={(v) => onChange({ feather: bandCfg.ffromUI(v) })} />
         </>
@@ -867,13 +878,13 @@ function AssetBrowser() {
 const NOISE_TYPE_LABELS = [
   ["dunes", "Sand dunes"], ["hills", "Rolling hills"], ["mountains", "Mountains"],
   ["mesas", "Mesas"], ["canyons", "Canyons"], ["karst", "Karst"],
-  ["badlands", "Badlands"], ["glacial", "Glacial valleys"], ["volcanic", "Volcanic"],
-  ["terraces", "Terraces"]
+  ["badlands", "Badlands"], ["glacial", "Glacial valleys"], ["volcanic", "Volcanic field"],
+  ["terraces", "Terraces"], ["strato", "Stratovolcano"]
 ];
 const NOISE_UI = {
   dunes: [
-    { key: "scale", label: "Wavelength", min: 10, max: 300, unit: "m" },
-    { key: "amplitude", label: "Dune height", min: 0, max: 40, unit: "m" },
+    { key: "scale", label: "Wavelength", min: 10, max: 600, unit: "m" },
+    { key: "amplitude", label: "Dune height", min: 0, max: 60, unit: "m" },
     { key: "orientation", label: "Direction", min: 0, max: 360, unit: "°" },
     { key: "asymmetry", label: "Asymmetry", min: 0, max: 100, unit: "%", mul: 100 },
     { key: "warp", label: "Waviness", min: 0, max: 200, unit: "%", mul: 100 },
@@ -904,8 +915,8 @@ const NOISE_UI = {
     { key: "steps", label: "Wall strata", min: 1, max: 16 },
   ],
   karst: [
-    { key: "scale", label: "Tower spacing", min: 20, max: 600, unit: "m" },
-    { key: "amplitude", label: "Tower height", min: 0, max: 200, unit: "m" },
+    { key: "scale", label: "Tower spacing", min: 40, max: 800, unit: "m" },
+    { key: "amplitude", label: "Tower height", min: 0, max: 300, unit: "m" },
     { key: "density", label: "Tower density", min: 2, max: 100, unit: "%", mul: 100 },
     { key: "sinkDepth", label: "Sinkhole depth", min: 0, max: 200, unit: "%", mul: 100 },
   ],
@@ -926,7 +937,7 @@ const NOISE_UI = {
     { key: "scale", label: "Cone spacing", min: 100, max: 3000, unit: "m" },
     { key: "amplitude", label: "Cone height", min: 0, max: 600, unit: "m" },
     { key: "density", label: "Cone density", min: 2, max: 100, unit: "%", mul: 100 },
-    { key: "coneRadius", label: "Cone radius", min: 5, max: 120, unit: "%", mul: 100 },
+    { key: "coneRadius", label: "Cone radius", min: 5, max: 105, unit: "%", mul: 100 },
     { key: "calderaRadius", label: "Caldera radius", min: 1, max: 90, unit: "%", mul: 100 },
     { key: "calderaDepth", label: "Caldera depth", min: 0, max: 200, unit: "%", mul: 100 },
   ],
@@ -935,6 +946,17 @@ const NOISE_UI = {
     { key: "amplitude", label: "Relief", min: 0, max: 300, unit: "m" },
     { key: "step", label: "Step height", min: 1, max: 50, unit: "m" },
     { key: "edge", label: "Riser softness", min: 1, max: 100, unit: "%", mul: 100 },
+  ],
+  // One layer = ONE mountain, placed by the centre sliders (fractions of the world).
+  strato: [
+    { key: "scale", label: "Base radius", min: 200, max: 4000, unit: "m" },
+    { key: "amplitude", label: "Peak height", min: 0, max: 800, unit: "m" },
+    { key: "centerX", label: "Center X", min: 0, max: 100, unit: "%", mul: 100 },
+    { key: "centerZ", label: "Center Z", min: 0, max: 100, unit: "%", mul: 100 },
+    { key: "crater", label: "Crater radius", min: 1, max: 60, unit: "%", mul: 100 },
+    { key: "craterDepth", label: "Crater depth", min: 0, max: 100, unit: "%", mul: 100 },
+    { key: "gullies", label: "Ravines", min: 0, max: 200, unit: "%", mul: 100 },
+    { key: "satellites", label: "Cinder cones", min: 0, max: 100, unit: "%", mul: 100 },
   ],
 };
 
@@ -1016,6 +1038,7 @@ function LayerOpsMenu({ isContent, onAction }) {
           <div className="sep" />
           <Row id="openErosion" label="Erosion bake…" />
           <Row id="addNoise" label="Noise layer" />
+          <Row id="openShore" label="Shore bake…" />
         </div>
       )}
     </div>

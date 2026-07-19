@@ -139,7 +139,7 @@
       toolId: meta ? meta.toolId : null,
       params: meta ? meta.params : {},
       payload: meta ? {
-        radius: meta.radius, strength: meta.strength, invert: meta.invert,
+        radius: meta.radius, strength: meta.strength, flow: meta.flow, invert: meta.invert,
         hardness: meta.hardness, squareness: meta.squareness, tipId: meta.tipId, mode: meta.mode, matIdx: meta.matIdx,
         //Pixel-region selection this stroke was clipped through (marquee/lasso), so the
         //replay re-applies the same clip. Absent for unclipped strokes.
@@ -369,7 +369,7 @@
           if(na && na.delta) bakes['noise:' + op.action] = { delta: na.delta, w: na.w, h: na.h, worldX: na.worldX, worldZ: na.worldZ };
         }
       }
-      var vr = (d.mapJson && d.mapJson.bounds && d.mapJson.bounds.verticalRange) || [0, 1];
+      var vr = ALand.core.heightEncoding(d.mapJson);
       if(!B.foldJob) B.foldJob = { active: true, done: 0, total: 1 };
       worker.onmessage = function(e){
         var m = e.data || {};
@@ -402,7 +402,7 @@
     var d = B.director; if(!d) return;
     var seaM = B._seaLevelM();
     if(seaM == null){ d._seaLevelN = null; return; }
-    var vr = (d.mapJson && d.mapJson.bounds && d.mapJson.bounds.verticalRange) || [0, 1];
+    var vr = ALand.core.heightEncoding(d.mapJson);
     d._seaLevelN = (seaM - vr[0]) / ((vr[1] - vr[0]) || 1);
   }
   B._syncSeaLevelN = _syncSeaLevelN;
@@ -675,7 +675,7 @@
     var size = B.getWorldSize(); if(!size) return Promise.resolve(null);
     params = params || {};
     var n = (params.resolution | 0) || B.nativeBakeResolution();
-    var vr = (d.mapJson && d.mapJson.bounds && d.mapJson.bounds.verticalRange) || [0, 1];
+    var vr = ALand.core.heightEncoding(d.mapJson);
     var vScale = (vr[1] - vr[0]) || 1;
     var geom = { spacingWorld: size[0] / n, vScale: vScale };
 
@@ -803,7 +803,7 @@
     //Insolation/horizon fields are spatially smooth, so a reduced resolution is plenty and
     //keeps the horizon ray-march affordable (capped well under the native erosion res).
     var n = (params.resolution | 0) || Math.min(1024, B.nativeBakeResolution());
-    var vr = (d.mapJson && d.mapJson.bounds && d.mapJson.bounds.verticalRange) || [0, 1];
+    var vr = ALand.core.heightEncoding(d.mapJson);
     var vScale = (vr[1] - vr[0]) || 1;
     var geom = { spacingWorld: size[0] / n, vScale: vScale };
 
@@ -909,7 +909,7 @@
     //~4 m texels (1024 over a 4 km world) is the plan's call: a far ridge's penumbra is
     //metres wide anyway, so only shadows cast right at the foot of a cliff soften.
     var n = (params.resolution | 0) || Math.min(1024, B.nativeBakeResolution());
-    var vr = (d.mapJson && d.mapJson.bounds && d.mapJson.bounds.verticalRange) || [0, 1];
+    var vr = ALand.core.heightEncoding(d.mapJson);
     var geom = { spacingWorld: size[0] / n, vScale: (vr[1] - vr[0]) || 1 };
     var t0 = (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
@@ -1116,7 +1116,7 @@
       layerName = 'Shore';
     }
     if(seaM == null){ console.warn('[a-land editor] shore bake: no sea level set'); return Promise.resolve(null); }
-    var vr = (d.mapJson && d.mapJson.bounds && d.mapJson.bounds.verticalRange) || [0, 1];
+    var vr = ALand.core.heightEncoding(d.mapJson);
     var vScale = (vr[1] - vr[0]) || 1;
     var n = (params.resolution | 0) || Math.min(2048, B.nativeBakeResolution());
     return B.sampleHeightGridUniform(n, onProgress ? function(f){ onProgress(f * 0.4, 'sampling'); } : null)
@@ -1211,7 +1211,7 @@
     var NF = ALand.runtime.terrain && ALand.runtime.terrain.NoiseField;
     var d = B.director;
     if(!p || !p.type || !NF || !d) return null;
-    var vr = (d.mapJson && d.mapJson.bounds && d.mapJson.bounds.verticalRange) || [0, 1];
+    var vr = ALand.core.heightEncoding(d.mapJson);
     var vScale = (vr[1] - vr[0]) || 1;
     var fid = NF.fieldId(p, vScale);
     var hit = B._noiseFieldCache[fid];
@@ -2677,10 +2677,11 @@
     }
     params = params || {};
     var n = (params.resolution | 0) || B.nativeBakeResolution();
-    var vrOk = !!(d.mapJson && d.mapJson.bounds && d.mapJson.bounds.verticalRange);
-    if(!vrOk) console.warn('[a-land editor] water solve: map.json has no bounds.verticalRange — ' +
+    var vrOk = !!(d.mapJson && d.mapJson.bounds &&
+                  (d.mapJson.bounds.heightEncoding || d.mapJson.bounds.verticalRange));
+    if(!vrOk) console.warn('[a-land editor] water solve: map.json has no bounds.heightEncoding — ' +
                            'levels, depths and river physics will be WRONG (vertical scale defaults to 1 m).');
-    var vr = vrOk ? d.mapJson.bounds.verticalRange : [0, 1];
+    var vr = ALand.core.heightEncoding(d.mapJson);
     var vScale = (vr[1] - vr[0]) || 1;
     var geom = { spacingWorld: size[0] / n, vScale: vScale };
     var intents = _gatherWaterIntents(n, size, vr);
@@ -3488,7 +3489,7 @@
     var bakeFp = _acousticFingerprint();
     params = params || {};
     var n = (params.resolution | 0) || 512;
-    var vr = (d.mapJson && d.mapJson.bounds && d.mapJson.bounds.verticalRange) || [0, 1];
+    var vr = ALand.core.heightEncoding(d.mapJson);
     var Bake = ALand.runtime.terrain && ALand.runtime.terrain.SoundProbeBake;
     if(!Bake){ console.warn('[a-land editor] SoundProbeBake not loaded'); return Promise.resolve(null); }
 
@@ -3717,8 +3718,8 @@
       var P = LB.resolveQuality({quality: (B.ui && B.ui.lightingBakeQuality) || 'medium'});
       var nx = _clampI(Math.round(size[0] / P.probeSpacing) + 1, 2, P.maxProbesPerAxis);
       var nz = _clampI(Math.round(size[1] / P.probeSpacing) + 1, 2, P.maxProbesPerAxis);
-      var vr = B.director && B.director.mapJson && B.director.mapJson.bounds &&
-               B.director.mapJson.bounds.verticalRange;
+      //The probe column spans the world's real relief, so it sizes off the encoding.
+      var vr = B.director ? ALand.core.heightEncoding(B.director.mapJson) : null;
       var relief = vr ? Math.max(0, (+vr[1] - +vr[0])) : 0;
       var ny = relief ? _clampI(Math.round((relief + P.headroom) / P.probeSpacingY) + 1, 2, P.maxProbeLayers)
                       : P.maxProbeLayers;
@@ -3771,7 +3772,7 @@
     //of every shadow edge it draws. 512 over a 4 km world means an 8 m terrain.
     var n = (params.resolution | 0) || 1024;
     var bakeT0 = Date.now();
-    var vr = (d.mapJson && d.mapJson.bounds && d.mapJson.bounds.verticalRange) || [0, 1];
+    var vr = ALand.core.heightEncoding(d.mapJson);
 
     var simProgress = onProgress ? function(frac, phase){ onProgress(0.15 + 0.85 * frac, phase); } : null;
     var bakeLights = null;                 //kept for the census below (what the bake was HANDED)
@@ -4139,7 +4140,7 @@
     var d = B.director;
     var asset = _routeCarveAsset(routeId);
     if(!asset || !asset.delta) return function(x, z){ return d.getHeightAt(x, z); };
-    var vr = (d.mapJson && d.mapJson.bounds && d.mapJson.bounds.verticalRange) || [0, 1];
+    var vr = ALand.core.heightEncoding(d.mapJson);
     var vScale = (vr[1] - vr[0]) || 1;
     var g = asset.delta, gw = asset.w, gh = asset.h;
     var ox = asset.originX || 0, oz = asset.originZ || 0;
@@ -4232,7 +4233,7 @@
     var layerId = _ensureRouteCarveLayer();
     var payload = { routeId: def.pathId, bakeId: null };
     if(solveEntry && solveEntry.solve){
-      var vr = (d.mapJson && d.mapJson.bounds && d.mapJson.bounds.verticalRange) || [0, 1];
+      var vr = ALand.core.heightEncoding(d.mapJson);
       var vScale = (vr[1] - vr[0]) || 1;
       var grid = PS.rasterizeCarve(solveEntry.solve, { sampleHeight: _routeGroundSampler(def.pathId), gridSpacing: 1 });
       for(var i = 0; i < grid.delta.length; i++) grid.delta[i] /= vScale;   //world m → normalized height
@@ -4906,7 +4907,7 @@
     var bakeFp = _navmeshFingerprint();
     params = params || {};
     var n = (params.resolution | 0) || Math.min(1024, B.nativeBakeResolution());
-    var vr = (d.mapJson && d.mapJson.bounds && d.mapJson.bounds.verticalRange) || [0, 1];
+    var vr = ALand.core.heightEncoding(d.mapJson);
     var Bake = ALand.runtime.terrain && ALand.runtime.terrain.NavmeshBake;
     if(!Bake){ console.warn('[a-land editor] NavmeshBake not loaded'); return Promise.resolve(null); }
 
@@ -5456,6 +5457,37 @@
     _bootListeners.slice().forEach(function(fn){ fn(B._bootState); });
   }
 
+  //--- heightEncoding migration ----------------------------------------------
+  //A project authored before the encoding/authoring split carries only
+  //bounds.verticalRange, which was doing double duty: the [0,1] decode denominator
+  //AND the authoring clamp. That coupling is exactly why raising the ceiling used to
+  //re-scale the whole world (a texel at 0.5 went from 110m to 1000m).
+  //
+  //Seed heightEncoding from verticalRange — deliberately EQUAL, so the decode is
+  //bit-identical to what produced every height tile, journal delta, and op payload
+  //already on disk. Nothing moves. From here the two fields diverge: the encoding is
+  //frozen forever, the authoring range is free.
+  function _migrateHeightEncoding(d){
+    if(!d || !d.mapJson || !d.mapJson.bounds) return Promise.resolve(false);
+    var b = d.mapJson.bounds;
+    if(Array.isArray(b.heightEncoding) && b.heightEncoding.length === 2) return Promise.resolve(false);
+    if(!Array.isArray(b.verticalRange) || b.verticalRange.length !== 2){
+      console.warn('[a-land editor] map.bounds has neither heightEncoding nor verticalRange; heights decode as [0,1]');
+      return Promise.resolve(false);
+    }
+    b.heightEncoding = b.verticalRange.slice();
+    console.info('[a-land editor] migrated map.bounds.heightEncoding =', b.heightEncoding, '(seeded from verticalRange; no height data changed)');
+    //Persist once so the migration is not re-derived every boot. Headless/test loads
+    //have no mapUrl and simply keep the in-memory default.
+    if(!B._postFile || !B._jsonToBase64 || !d.mapUrl) return Promise.resolve(true);
+    return B._postFile(d.mapUrl.replace(/^\//, ''), B._jsonToBase64(d.mapJson))
+      .then(function(){ return true; })
+      ['catch'](function(err){
+        console.error('[a-land editor] failed to persist heightEncoding migration:', err);
+        return false;
+      });
+  }
+
   //--- base capture + load-then-replay once the director is ready ------------
   //Project save stores the layers + op logs (NOT baked tiles); the height tiles on
   //disk stay pristine. So on load we replay the ops onto the streamed terrain to
@@ -5466,6 +5498,7 @@
     //map.json is already fetched + validated by the time TerrainDirector calls this
     //(see TerrainDirector._onMapLoaded) — nothing left to await for this step.
     _bootStep('map', 'done');
+    _migrateHeightEncoding(d);
     d._texProfile = !!B._debug;   //texture recompute phase breakdown in the console + flame chart
     d._compBase = d._compBase || {};
     d._onTilePreEdit = function(id, lod, tile){
@@ -5505,7 +5538,7 @@
     _bootStep('grid', 'active');
     var assetsReady = B.loadGridAssets ? B.loadGridAssets() : Promise.resolve(0);
     assetsReady
-      .then(function(){ _bootStep('grid', 'done'); _bootStep('layers', 'active'); return fetch('/examples/test-world/layers.json'); })
+      .then(function(){ _bootStep('grid', 'done'); _bootStep('layers', 'active'); return fetch(B.projectUrl('layers.json')); })
       .then(function(r){ return r.ok ? r.json() : null; })
       .then(function(doc){ if(doc) B.layers.load(doc); })
       ['catch'](function(){ /* no saved project yet — keep the default stack */ })
@@ -5533,23 +5566,250 @@
       });
   };
 
-  //--- Project Properties: world vertical range -------------------------------
-  //bounds.verticalRange is read live (not cached) by every height/shadow consumer
-  //(TerrainDirector.getHeightAt, CDLOD LOD select, sun CSM relief, …), so mutating
-  //it in place takes effect on the next frame/recompute — no re-mount needed.
-  //Existing normalized height data [0,1] just remaps to the new min/max, which is
-  //the intended "raise the ceiling" behavior (the whole reason this exists).
-  B.setVerticalRange = function(min, max){
+  //--- Project Properties: the authoring range --------------------------------
+  //Sets how high the brushes may build and where the level sliders sit. That is ALL
+  //it does — it is metadata, not geometry.
+  //
+  //It used to be geometry: verticalRange was also the [0,1] decode denominator, so
+  //moving the ceiling re-read every stored texel at a new scale and the terrain
+  //visibly jumped (220 -> 2000 made a 110 m hill a 1000 m mountain). The decode now
+  //lives on the immutable bounds.heightEncoding, so nothing here needs to re-fold:
+  //no _scheduleRecompute, no _scheduleTextureRecompute. If you ever find yourself
+  //adding one back, something has started reading the authoring range as a scale.
+  //
+  //Brush amplitude is in absolute metres and does not consult this range at all, so
+  //strokes painted before and after are unaffected either way.
+  B.setAuthoringRange = function(min, max){
     var d = B.director;
     if(!d || !d.mapJson || !d.mapJson.bounds) return Promise.resolve(false);
     if(!(isFinite(min) && isFinite(max) && max > min)) return Promise.resolve(false);
     d.mapJson.bounds.verticalRange = [min, max];
-    _scheduleRecompute();          //re-decode displaced geometry against the new range
-    _scheduleTextureRecompute();   //slope/height masks scale with world relief
+    var enc = ALand.core.heightEncoding(d.mapJson);
+    if(min < enc[0] || max > enc[1]){
+      console.warn('[a-land editor] authoring range [' + min + ',' + max + '] exceeds the height ' +
+                   'encoding envelope [' + enc[0] + ',' + enc[1] + '] — brushes clamp at the envelope.');
+    }
     if(!B._postFile || !B._jsonToBase64 || !d.mapUrl) return Promise.resolve(true);
     var path = d.mapUrl.replace(/^\//, '');
     return B._postFile(path, B._jsonToBase64(d.mapJson))
       .then(function(){ return true; })
-      .catch(function(err){ console.error('[a-land editor] failed to persist map.json bounds:', err); return false; });
+      ['catch'](function(err){ console.error('[a-land editor] failed to persist map.json bounds:', err); return false; });
   };
+  //Kept for callers that predate the rename (editor-sketch app.jsx).
+  B.setVerticalRange = function(min, max){ return B.setAuthoringRange(min, max); };
+
+  //The storage envelope, for UI that needs to show the real ceiling.
+  B.getHeightEncoding = function(){
+    var d = B.director;
+    return (d && d.mapJson) ? ALand.core.heightEncoding(d.mapJson).slice() : null;
+  };
+
+  //--- Changing the storage envelope ------------------------------------------
+  //THE REAL CEILING. Stored heights are [0,1] against bounds.heightEncoding, and every
+  //writer clamps there — so the envelope, not the authoring range, is what noise, paint
+  //and every brush actually stop at.
+  //
+  //Raising it therefore cannot be a metadata poke: the number is a denominator, so
+  //changing it alone would rescale the whole world (the exact bug this system exists to
+  //prevent). The DATA has to move with it:
+  //
+  //    stored' = (oldLo + stored*oldSpan - newLo) / newSpan
+  //
+  //applied to every tile at every LOD, which leaves elevations bit-identical in metres
+  //and simply re-denominates them. Stroke ops need no migration — brush amplitude is in
+  //absolute metres and re-derives against whatever envelope is current at replay.
+  //
+  //Mirrors src/python/reencode-height.py exactly (same math, same refusal, same tile
+  //enumeration); that script is the offline twin and the place this logic was verified.
+  //
+  //Tiles are rewritten ON DISK and then the page reloads, rather than surgically
+  //patching heightCache/_compBase/journal/patch-uniforms in place — every in-memory
+  //structure is a cache of disk truth after a clean save, so reload is both simpler and
+  //safer than a dozen invalidation seams.
+  function _enumerateHeightTiles(d){
+    var src = d.mapJson.sources && d.mapJson.sources.height;
+    if(!src) return [];
+    var size = (d.mapJson.bounds && d.mapJson.bounds.size) || [4096, 4096];
+    var out = [];
+    for(var lod = 0; lod <= src.maxLod; lod++){
+      var span = src.tileSize * (1 << lod);
+      var nx = Math.max(1, Math.ceil(size[0] / span));
+      var nz = Math.max(1, Math.ceil(size[1] / span));
+      for(var y = 0; y < nz; y++){
+        for(var x = 0; x < nx; x++){
+          out.push({ lod: lod, x: x, y: y,
+                     url: src.url.replace('{lod}', lod).replace('{x}', x).replace('{y}', y) });
+        }
+      }
+    }
+    return out;
+  }
+
+  //onProgress(fraction, phase) — 'scanning' then 'rewriting'.
+  //opts.allowClip — proceed even when terrain does not fit, flattening whatever sticks
+  //out to the new floor/ceiling. Destructive and irreversible; the caller must opt in
+  //after being shown what it costs (the rejection carries err.clip with the numbers).
+  B.setHeightEnvelope = function(newLo, newHi, onProgress, opts){
+    var d = B.director;
+    if(!d || !d.mapJson || !d.mapJson.bounds) return Promise.reject(new Error('no world loaded'));
+    if(!(isFinite(newLo) && isFinite(newHi) && newHi > newLo)) return Promise.reject(new Error('envelope needs max > min'));
+
+    var old = ALand.core.heightEncoding(d.mapJson);
+    var oldSpan = (old[1] - old[0]) || 1, newSpan = newHi - newLo;
+    if(Math.abs(old[0] - newLo) < 1e-9 && Math.abs(old[1] - newHi) < 1e-9){
+      return Promise.resolve({ changed: false });
+    }
+
+    var base = (d.mapUrl || '').replace(/\/[^/]*$/, '/').replace(/^\//, '');
+    var tiles = _enumerateHeightTiles(d);
+    if(!tiles.length) return Promise.reject(new Error('no height tiles found to re-encode'));
+
+    //Unbaked edits live only in memory, and this operation rewrites tiles on disk and
+    //then reloads — so they would be lost. BAKE them down first rather than refusing:
+    //refusing was a deadlock, because ⌘S (ALandEditor.save) writes the op log and is
+    //documented "no tile bake", so it can never clear this counter. Only ALandEditor.bake
+    //calls clearModifiedHeightTiles. Baking first is also the semantically right order:
+    //the composite lands in the tiles, then every tile gets re-denominated together.
+    var prelude = Promise.resolve();
+    var dirty = (B.dirtyCount ? B.dirtyCount(d) : 0);
+    if(dirty > 0){
+      if(!(window.ALandEditor && window.ALandEditor.bake)){
+        return Promise.reject(new Error(dirty + ' unbaked tile(s) and no bake available — bake (⌘B) before changing the elevation range'));
+      }
+      if(onProgress) onProgress(0, 'baking ' + dirty + ' edited tile(s)');
+      prelude = window.ALandEditor.bake(d);
+    }
+
+    //Decode one tile to a plain Float32Array. The decoder also builds a GPU texture for
+    //the streamer's benefit; we have no use for it here and there are hundreds of tiles,
+    //so dispose it immediately rather than leaking VRAM across the whole rewrite.
+    function decodeBare(url){
+      return ALand.runtime.streaming.decodeHeightmapPng('/' + base + url).then(function(res){
+        if(res.texture && res.texture.dispose) res.texture.dispose();
+        return { data: res.data, w: res.width, h: res.height };
+      });
+    }
+
+    //Does the new envelope CONTAIN the old one? Then every stored value maps strictly
+    //inside [0,1] by construction and no scan is needed — which covers the usual case of
+    //giving yourself more room. Only a narrowing envelope can clip, and only that pays
+    //for a full read-through.
+    var contains = (newLo <= old[0] + 1e-9 && newHi >= old[1] - 1e-9);
+
+    var scan;
+    if(contains){
+      scan = prelude.then(function(){ return null; });
+    } else {
+      //Scan WITHOUT retaining pixels — holding every decoded tile would be hundreds of
+      //megabytes on a real world. Pass 2 decodes again; the re-read is far cheaper than
+      //the memory.
+      //Also COUNT the texels that would clip, not just the extent. "Your peak is 631 m"
+      //says nothing about whether that is one summit or half the map — and that is the
+      //difference between an acceptable trim and losing the terrain.
+      var loM = Infinity, hiM = -Infinity, nOver = 0, nUnder = 0, nTotal = 0;
+      var loN = (newLo - old[0]) / oldSpan, hiN = (newHi - old[0]) / oldSpan;
+      scan = prelude;
+      tiles.forEach(function(t, i){
+        scan = scan.then(function(){
+          return decodeBare(t.url).then(function(res){
+            var data = res.data;
+            //LOD 0 only for the counts: coarser levels re-describe the same ground, so
+            //counting them all would weight the pyramid instead of the terrain.
+            var count = (t.lod === 0);
+            for(var k = 0; k < data.length; k++){
+              var v = data[k];
+              if(v < loM) loM = v;
+              if(v > hiM) hiM = v;
+              if(count){
+                nTotal++;
+                if(v > hiN) nOver++;
+                else if(v < loN) nUnder++;
+              }
+            }
+            if(onProgress) onProgress((i + 1) / tiles.length * 0.3, 'scanning');
+          })['catch'](function(){ /* absent tile: far field, nothing to re-encode */ });
+        });
+      });
+      scan = scan.then(function(){
+        if(loM === Infinity) throw new Error('no height tiles could be read');
+        return {
+          lo: old[0] + loM * oldSpan, hi: old[0] + hiM * oldSpan,
+          over: nOver, under: nUnder, total: nTotal || 1
+        };
+      });
+    }
+
+    var wrote = 0, clipped = null;
+    return scan.then(function(extent){
+      if(extent){
+        var eps = 1e-6;
+        if(extent.lo < newLo - eps || extent.hi > newHi + eps){
+          //Narrowing past the terrain FLATTENS whatever sticks out — peaks to the new
+          //ceiling, hollows to the new floor — and that is unrecoverable. So it is never
+          //the default, but it IS a legitimate thing to want (deliberately capping a world,
+          //or trading headroom back for precision). Refuse once with everything needed to
+          //decide, and let the caller say yes.
+          if(!(opts && opts.allowClip)){
+            var err = new Error('terrain spans ' + extent.lo.toFixed(1) + '..' + extent.hi.toFixed(1) + ' m, ' +
+                                'which does not fit inside [' + newLo + ', ' + newHi + '].');
+            err.clip = {
+              lo: extent.lo, hi: extent.hi, newLo: newLo, newHi: newHi,
+              overPct: extent.over / extent.total * 100,
+              underPct: extent.under / extent.total * 100
+            };
+            throw err;
+          }
+          clipped = {
+            overPct: extent.over / extent.total * 100,
+            underPct: extent.under / extent.total * 100,
+            lostAbove: Math.max(0, extent.hi - newHi),
+            lostBelow: Math.max(0, newLo - extent.lo)
+          };
+          console.warn('[a-land editor] elevation range narrowed WITH CLIPPING: ' +
+                       clipped.overPct.toFixed(2) + '% of ground flattened to ' + newHi + ' m, ' +
+                       clipped.underPct.toFixed(2) + '% raised to ' + newLo + ' m.');
+        }
+      }
+
+      //Remap and write, one tile at a time so peak memory is a single tile.
+      var t0 = contains ? 0 : 0.3;
+      var chain = Promise.resolve();
+      tiles.forEach(function(t, i){
+        chain = chain.then(function(){
+          return decodeBare(t.url).then(function(res){
+            var out = new Float32Array(res.data.length);
+            for(var k = 0; k < res.data.length; k++){
+              out[k] = (old[0] + res.data[k] * oldSpan - newLo) / newSpan;
+            }
+            return d.encodeHeightTilePng({ data: out, width: res.w, height: res.h })
+              .then(B._blobToBase64 || _blobToBase64)
+              .then(function(b64){ return B._postFile(base + t.url, b64); })
+              .then(function(){ wrote++; });
+          })['catch'](function(){ /* absent tile: nothing to rewrite */ })
+            .then(function(){ if(onProgress) onProgress(t0 + (i + 1) / tiles.length * (0.95 - t0), 'rewriting'); });
+        });
+      });
+      return chain;
+    }).then(function(){
+      if(!wrote) throw new Error('no height tiles could be rewritten');
+      d.mapJson.bounds.heightEncoding = [newLo, newHi];
+      //Keep the authoring clamp inside the envelope so it can never promise unreachable height.
+      var vr = d.mapJson.bounds.verticalRange;
+      if(!vr || vr.length !== 2 || vr[0] < newLo || vr[1] > newHi) d.mapJson.bounds.verticalRange = [newLo, newHi];
+      if(onProgress) onProgress(0.98, 'saving');
+      return B._postFile(d.mapUrl.replace(/^\//, ''), B._jsonToBase64(d.mapJson));
+    }).then(function(){
+      if(onProgress) onProgress(1, 'done');
+      return { changed: true, tiles: wrote, from: old, to: [newLo, newHi], clipped: clipped };
+    });
+  };
+
+  function _blobToBase64(blob){
+    return new Promise(function(resolve, reject){
+      var fr = new FileReader();
+      fr.onerror = function(){ reject(new Error('blob read failed')); };
+      fr.onload = function(){ resolve(String(fr.result).split(',')[1]); };
+      fr.readAsDataURL(blob);
+    });
+  }
 })();

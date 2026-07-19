@@ -567,7 +567,7 @@ window.ALandEditor = window.ALandEditor || {};
       '<a-scene embedded vr-mode-ui="enabled: false" background="color: #87ceeb" ' +
         'shadow="type: pcfsoft" ' +
         'fog="type: exponential; color: #87ceeb; density: 0.0005">' +
-        '<a-land-terrain src="/examples/test-world/map.json"></a-land-terrain>' +
+        '<a-land-terrain src="' + B.projectUrl('map.json') + '"></a-land-terrain>' +
         //The sun is OURS now. A-Frame injects a default directional+ambient pair into any
         //scene that declares no light, and drops them the instant one IS declared — so
         //these two take the sun off autopilot and put it on the Lighting panel's slider
@@ -803,7 +803,7 @@ window.ALandEditor = window.ALandEditor || {};
     if(!B._heightReady()) return null;
     var size = B.getWorldSize(); if(!size) return null;
     n = n | 0; if(n < 8) n = 128;
-    var vr = (d.mapJson.bounds.verticalRange) || [0, 1];
+    var vr = ALand.core.heightEncoding(d.mapJson);
     var span = (vr[1] - vr[0]) || 1;
     var out = new Float32Array(n * n), sx = size[0], sz = size[1];
     for(var j = 0; j < n; j++){
@@ -873,7 +873,7 @@ window.ALandEditor = window.ALandEditor || {};
     if(L.maskActive(mspec)){
       var heights = B.sampleHeightGrid(n), size = B.getWorldSize();
       if(heights && size){
-        var vr = d.mapJson.bounds.verticalRange || [0, 1];
+        var vr = ALand.core.heightEncoding(d.mapJson);
         mask = L.LayerMask.compute(mspec, heights,
           { width: n, height: n, spacingWorld: size[0] / n, vScale: (vr[1] - vr[0]) || 1, seaLevelN: d._seaLevelN });
       }
@@ -1709,6 +1709,9 @@ window.ALandEditor = window.ALandEditor || {};
       worldX: hit.worldX, worldZ: hit.worldZ,
       radius: B.paramMap.radius(tv),
       strength: B.paramMap.strength(tv),
+      //Linear amplitude scale. The engine multiplies it in AFTER the log map, so
+      //flow 50% deposits half as much rather than shifting the slider's position.
+      opacity: B.paramMap.flow(tv),
       invert: e.shiftKey,
       params: params
     };
@@ -3744,7 +3747,7 @@ window.ALandEditor = window.ALandEditor || {};
     var spec = B._activeObjectMask ? B._activeObjectMask() : null;
     var LM = ALand.runtime.layers && ALand.runtime.layers.LayerMask;
     if(!spec || !LM || !LM.weightAtPoint || !B.director) return null;
-    var d = B.director, vr = (d.mapJson && d.mapJson.bounds && d.mapJson.bounds.verticalRange) || [0, 1];
+    var d = B.director, vr = ALand.core.heightEncoding(d.mapJson);
     var opts = { vr0: vr[0], vRange: (vr[1] - vr[0]) || 1, epsilon: 2.0,
                  seaLevelM: (B._seaLevelM ? B._seaLevelM() : null) };   //shoreline/water masks
     var gh = function(px, pz){ return d.getHeightAt(px, pz); };
@@ -4031,7 +4034,7 @@ window.ALandEditor = window.ALandEditor || {};
       if(!session.meta){
         session.meta = {
           toolId: B.ui.toolId, mode: B.ui.mode,
-          radius: opts.radius, strength: opts.strength, invert: !!opts.invert,
+          radius: opts.radius, strength: opts.strength, flow: opts.opacity, invert: !!opts.invert,
           hardness: opts.hardness, squareness: opts.squareness, params: opts.params,
           tipId: _activeTipDesc().id,
           matIdx: (B.ui.toolValues && B.ui.toolValues.matIdx) || 0,

@@ -22,9 +22,10 @@
 //               1024.
 //
 //AMPLITUDE:
-//  AMP = 0.05 (normalized). At full strength + full falloff, the centre of a
-//  dab moves by up to ±0.05 of the vertical range. For a 220 m range that is
-//  ±11 m — enough to roughen without blowing out elevations.
+//  ctx.amplitude, straight from the strength slider in METRES (log-mapped
+//  0.01 m … 500 m). At full falloff the centre of a dab swings ±that much, so the
+//  slider reads directly as "how rough": 0.5 m for a gentle tooth, 20 m for
+//  badlands. World scale does not enter into it.
 
 ALand.runtime.tools = ALand.runtime.tools || {};
 (function(){
@@ -86,11 +87,6 @@ ALand.runtime.tools = ALand.runtime.tools || {};
     return s;
   }
 
-  //Maximum amplitude scalar applied before adding to current height.
-  //0.05 of the normalized range is enough for pleasant roughening without
-  //extreme cliffs at full strength. The UI strength param scales this further.
-  var AMP = 0.05;
-
   ALand.runtime.tools.registry.register({
     id: 'noise',
     label: 'Noise',
@@ -134,7 +130,9 @@ ALand.runtime.tools = ALand.runtime.tools || {};
 
       //Apply: additive delta weighted by strength, falloff, and AMP.
       //sign flips to -1 on Shift so the same noise subtracts bumps (smoothing).
-      return ctx.current + ctx.sign * centred * ctx.strength * ctx.falloff * AMP;
+      //Amplitude comes from the metres slider (ctx.amplitude), so the old AMP fraction
+      //is gone — the peak-to-peak swing IS the dab height the user dialled in.
+      return ctx.current + ctx.sign * centred * ctx.amplitude * ctx.falloff;
     }
   });
 

@@ -18,6 +18,7 @@ const path = require('path');
 const { ROOT, check, finish } = require('./common.js');
 
 const FILES = [
+  'src/js/core/schema.js',
   'src/js/core/tile-math.js',
   'src/js/runtime/tools/registry.js',
   'src/js/runtime/tools/SelectionMask.js',

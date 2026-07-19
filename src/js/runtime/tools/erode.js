@@ -28,11 +28,13 @@ ALand.runtime.tools = ALand.runtime.tools || {};
     id: 'erode',
     label: 'Erode',
 
-    //talus    — minimum slope (normalized-height delta to lowest neighbour over
-    //           the sampling distance) below which no material moves; the
-    //           dead-band / rest-angle threshold.
+    //talusM   — minimum drop IN METRES to the lowest neighbour, over the sampling
+    //           distance, below which no material moves: the rest-angle dead band.
+    //           A physical property of the material, so it is NOT scaled by the brush
+    //           amplitude slider and does NOT change with the storage envelope — it
+    //           converts to stored units via ctx.encSpan at use.
     //sediment — fraction of the excess slope moved per application [0..1].
-    params: { talus: 0.0025, sediment: 0.5 },
+    params: { talusM: 0.5, sediment: 0.5 },
 
     //Sampling distance. Reading neighbours one LOD-0 texel (~1 m) apart makes the
     //slope vanish on anything but a near-cliff, so erode did nothing. Sample at a
@@ -61,7 +63,10 @@ ALand.runtime.tools = ALand.runtime.tools || {};
       if(n3 < lo) lo = n3;
 
       var slope  = cur - lo;
-      var talus  = ctx.params.talus;
+      //`slope` is a difference of stored heights. `talusM` is authored in metres, so
+      //divide by encSpan to meet it there. `sediment` is a dimensionless fraction of
+      //the excess and deliberately does not scale.
+      var talus  = ctx.params.talusM / (ctx.encSpan || 1);
 
       //Within rest angle — nothing erodes.
       if(slope <= talus) return cur;

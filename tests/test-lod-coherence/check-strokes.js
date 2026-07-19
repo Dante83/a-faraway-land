@@ -28,11 +28,18 @@ let r = C.coincidentDiff(world);
 C.check(r.maxDiff < 1e-7, `pristine world coincident-coherent (${r.checked} texels)`, `maxDiff ${r.maxDiff}`);
 
 //Live strokes: interior, tile-border-crossing, neighbourhood, aggregate, inverted.
-C.check(!!stroke('raise', 100, 100, 30, 0.8), 'raise stroke applied');
-C.check(!!stroke('raise', 128, 80, 24, 0.6), 'raise stroke across the LOD-0 tile border applied');
+//
+//The odd-looking amplitude strengths (0.42-0.48) reproduce the edit MAGNITUDES these
+//checks were written against (~1-2 m in this 100 m harness world). Brush strength is
+//now log-mapped absolute metres, so the old round numbers would mean 40-60 m per dab
+//here — enough to drive the [0,1] clamp, and clamping is nonlinear, which would break
+//the box-filter linearity this whole guard rests on. Blend tools (smooth/flatten) read
+//strength as a mix factor and keep their original values.
+C.check(!!stroke('raise', 100, 100, 30, 0.469), 'raise stroke applied');
+C.check(!!stroke('raise', 128, 80, 24, 0.442), 'raise stroke across the LOD-0 tile border applied');
 C.check(!!stroke('smooth', 96, 110, 28, 0.9), 'smooth stroke applied');
 C.check(!!stroke('flatten', 150, 150, 26, 0.7), 'flatten stroke applied');
-C.check(!!stroke('raise', 70, 160, 20, 0.5, { invert: true }), 'inverted raise (lower) applied');
+C.check(!!stroke('raise', 70, 160, 20, 0.426, { invert: true }), 'inverted raise (lower) applied');
 
 //LIVE: coarse tiles match the independent box-filter reference.
 [[1, 0, 0], [2, 0, 0]].forEach(([lod, tx, ty]) => {
@@ -65,7 +72,7 @@ C.check(!!stroke('raise', 70, 160, 20, 0.5, { invert: true }), 'inverted raise (
 });
 
 //Undo must hold the equivalence too (journal patch + tile patches revert together).
-const undoCmd = stroke('raise', 60, 60, 25, 0.9);
+const undoCmd = stroke('raise', 60, 60, 25, 0.480);
 undoCmd.undo();
 [[1, 0, 0], [2, 0, 0]].forEach(([lod, tx, ty]) => {
   const fresh = C.freshTile(world, lod, tx, ty);

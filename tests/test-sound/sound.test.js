@@ -20,6 +20,7 @@ global.THREE = new Proxy({}, { get: () => function(){ return { set(){ return thi
 const ALand = {};
 [
   'src/js/core/acoustics.js',
+  'src/js/core/schema.js',
   'src/js/core/tile-math.js',
   'src/js/runtime/layers/ObjectCompositor.js',
   'src/js/runtime/objects/SoundscapeExport.js',

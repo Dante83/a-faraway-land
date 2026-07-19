@@ -92,21 +92,38 @@ function App() {
   // The shell (and its Viewport, which mounts the real scene) renders unconditionally the
   // whole time — the gate is a full-viewport overlay on top, not a delay of the mount
   // itself — so the real load chain the Loading screen watches is already progressing.
-  const [bootPhase, setBootPhase] = useState("start"); // "start" | "wizard" | "loading" | "ready"
+  // Arriving from an openProject() navigation? Then the project was already chosen —
+  // go straight to loading instead of showing the Start Page again, which would make
+  // opening a world take two picks.
+  const [bootPhase, setBootPhase] = useState(() => {
+    const B = window.ALandEditor;
+    return (B && B.consumeAutoOpen && B.consumeAutoOpen()) ? "loading" : "start";
+  }); // "start" | "wizard" | "loading" | "ready"
   const [pendingProject, setPendingProject] = useState(null);
   const [loadVariant, setLoadVariant] = useState("existing");
 
-  const openProject = (entry) => { setPendingProject(entry); setLoadVariant("existing"); setBootPhase("loading"); };
-  const createProject = (entry) => { setPendingProject(entry); setLoadVariant("new"); setBootPhase("loading"); };
-  const loadingDone = (entry) => {
+  // Opening a project means RELOADING into it: the whole runtime (tile caches,
+  // compositor base, journal, material library) is scoped to one world, so there is no
+  // in-place swap. project.js reads ?project= on the way back up. Already being in the
+  // requested project is the no-op case — just reveal the editor.
+  const enterProject = (entry) => {
     const B = window.ALandEditor;
-    // New Project's world section is otherwise decorative today (no live world-resize) —
-    // this is the one field that's real: apply the chosen vertical range on arrival.
-    if (loadVariant === "new" && entry && entry.verticalRange && B && B.setVerticalRange) {
-      B.setVerticalRange(entry.verticalRange[0], entry.verticalRange[1]);
-    }
-    setBootPhase("ready");
+    const want = entry && entry.path ? String(entry.path).replace(/^\/+/, "") : null;
+    if (want && B && B.projectRoot !== want && B.openProject) { B.openProject(want); return false; }
+    return true;
   };
+
+  const openProject = (entry) => {
+    setPendingProject(entry); setLoadVariant("existing");
+    if (enterProject(entry)) setBootPhase("loading");
+  };
+  // The wizard has already scaffolded the world on disk by the time this runs, so this
+  // is just "go there" — the size and elevation range were baked in at creation.
+  const createProject = (entry) => {
+    setPendingProject(entry); setLoadVariant("new");
+    if (enterProject(entry)) setBootPhase("loading");
+  };
+  const loadingDone = () => setBootPhase("ready");
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", state.theme);
@@ -218,6 +235,13 @@ function App() {
     else if (id === "openObjects") setModal("object");
     else if (id === "openSounds") setModal("sound");
     else if (id === "openBake") setModal("bake");
+    // File ▸ Save. Was unhandled, so the menu item silently did nothing and ⌘S (wired in
+    // bridge.js) was the only way to save. Note this writes the op log only — flattening
+    // edits into tiles is Bake & Export, a separate step.
+    else if (id === "save") {
+      const B = window.ALandEditor;
+      if (B && B.doSave) B.doSave().catch((err) => console.error("[a-land editor] save failed:", err));
+    }
     // Terrain ▸ Generate (layers-panel button) and the Terrain menu's "Hydraulic Erosion…"
     // both open the erosion bake modal.
     else if (id === "openErosion" || id === "erode") setModal("erosion");

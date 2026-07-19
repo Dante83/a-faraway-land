@@ -17,6 +17,11 @@
 //  worker → main : { type:'error', message }
 
 self.ALand = {};
+//schema.js supplies ALand.core.heightEncoding — BrushEngine resolves the [0,1]
+//decode denominator through it. The replay spec carries the encoding under the
+//frozen wire name `verticalRange` (see LayerReplayJob), so the accessor's fallback
+//resolves it correctly here.
+importScripts('/src/js/core/schema.js');
 importScripts('/src/js/core/tile-math.js');
 importScripts('/src/js/runtime/tools/registry.js');
 importScripts('/src/js/runtime/tools/BrushTip.js');

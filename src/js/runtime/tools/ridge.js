@@ -30,9 +30,9 @@
 ALand.runtime.tools = ALand.runtime.tools || {};
 (function(){
 
-  //Max height a single dab may move one pixel, normalized [0,1]. ~2.2 m over a
-  //220 m range — enough to feel, small enough that no plausible drag can run away.
-  var DAB_CAP = 0.01;
+  //A single dab may move a pixel by at most the amplitude the user dialled in — the
+  //runaway guard is now just "no more than one dab's worth", which is both simpler
+  //and world-scale-independent (see ctx.amplitude in raise.js).
 
   ALand.runtime.tools.registry.register({
     id: 'ridge',
@@ -68,9 +68,13 @@ ALand.runtime.tools = ALand.runtime.tools || {};
       //Band-pass ridge signal: positive on crestlines, negative in gullies.
       var ridge = meanNarrow - meanWide;
 
+      //`ridge` comes from snapshot samples, so it is ALREADY in stored units — the
+      //band-pass signal scales with the terrain itself and needs no conversion. The
+      //cap is the authored quantity, and it is one dab's amplitude.
       var delta = ctx.sign * ridge * ctx.params.sharpness * ctx.strength * ctx.falloff;
-      if(delta >  DAB_CAP) delta =  DAB_CAP;
-      else if(delta < -DAB_CAP) delta = -DAB_CAP;
+      var cap = ctx.amplitude;
+      if(delta >  cap) delta =  cap;
+      else if(delta < -cap) delta = -cap;
 
       return ctx.current + delta;
     }

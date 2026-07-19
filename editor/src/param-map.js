@@ -20,12 +20,22 @@ window.ALandEditor.paramMap = {
     return Math.max(1, size * 0.5);
   },
 
-  //Base stroke strength, normalized [0,1], from "strength" % (default 60). "flow"
-  //(when present) scales it further — per-application deposit, photoshop-style.
+  //Base stroke strength, normalized [0,1], from "strength" % (default 60).
+  //
+  //RAW slider position only — flow is deliberately NOT folded in here any more. For
+  //sculpt tools the engine maps this position LOGARITHMICALLY to metres, so multiplying
+  //it would slide along the curve rather than scale the result: flow 80% would mean
+  //"a bit lower on the log ramp", not "80% as much". Flow rides separately (below) and
+  //the engine applies it linearly to the amplitude, which is what it means.
   strength: function(toolValues){
     var s = (toolValues && typeof toolValues.strength === 'number') ? toolValues.strength : 60;
+    return s / 100;
+  },
+
+  //"flow" % → linear per-application deposit scale, photoshop-style. Absent → 1.
+  flow: function(toolValues){
     var flow = (toolValues && typeof toolValues.flow === 'number') ? toolValues.flow : 100;
-    return (s / 100) * (flow / 100);
+    return flow / 100;
   },
 
   //Per-tool kernel params, normalized. Only the fields a kernel actually reads

@@ -16,6 +16,7 @@ global.THREE = new Proxy({}, { get: () => function(){ return { set(){ return thi
 const ALand = loadALand([
   'src/js/core/version.js',
   'src/js/core/movement.js',
+  'src/js/core/schema.js',
   'src/js/core/tile-math.js',
   'src/js/runtime/terrain/WaterSolve.js',
   'src/js/runtime/terrain/WaterTileExport.js',

@@ -149,6 +149,8 @@
 
     <!-- Editor bridge (classic scripts → window.ALandEditor). Load before the
          babel-transpiled sketch, which calls in on mount. -->
+    <!-- project.js FIRST: save.js resolves its paths at load time from projectRoot. -->
+    <script src="/editor/src/project.js"></script>
     <script src="/editor/src/param-map.js"></script>
     <script src="/editor/src/save.js"></script>
     <script src="/editor/src/bridge.js"></script>

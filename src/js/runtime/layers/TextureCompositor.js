@@ -105,7 +105,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
 
       //2. Author the target splat tiles from the folded coverage. Scoped to opts.tileIds
       //   when given (only loaded ones), else every loaded tile.
-      var vr = (director.mapJson && director.mapJson.bounds && director.mapJson.bounds.verticalRange) || [0, 1];
+      var vr = ALand.core.heightEncoding(director.mapJson);
       var vScale = vr[1] - vr[0];
       var ids = [];
       if(opts && opts.tileIds){

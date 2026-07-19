@@ -22,6 +22,38 @@
 ALand.runtime = ALand.runtime || {};
 ALand.runtime.tools = ALand.runtime.tools || {};
 
+//--- Brush amplitude: ABSOLUTE METRES on a log curve ------------------------
+//
+//Sculpting amplitude is denominated in METRES, never as a fraction of the world's
+//vertical range. That distinction is the whole point: a fraction ties brush feel to
+//world scale, so the same slider moved 4.4 m in a 220 m world and 400 m in a 20 km
+//one, and no single setting could serve both. In metres, "raise 2 m" means 2 m
+//everywhere — and a stroke stays valid if the storage envelope is ever re-encoded,
+//because its metres do not depend on the denominator.
+//
+//The mapping is LOGARITHMIC because the useful range spans ~5 decades and the work
+//is concentrated at the bottom: a linear slider puts every fine-detail value in its
+//first pixel (the "too coarse at the low end" complaint). Log spreads 0.01 m … 500 m
+//evenly, so the midpoint lands near 2 m where most sculpting happens.
+ALand.runtime.tools.BRUSH_MIN_M = 0.01;
+ALand.runtime.tools.BRUSH_MAX_M = 500;
+
+//Slider position [0,1] → metres moved by one full-strength, full-falloff dab.
+ALand.runtime.tools.strengthToMetres = function(strength){
+  var T = ALand.runtime.tools;
+  var s = (typeof strength === 'number' && isFinite(strength)) ? strength : 0.5;
+  if(s < 0) s = 0; else if(s > 1) s = 1;
+  return T.BRUSH_MIN_M * Math.pow(T.BRUSH_MAX_M / T.BRUSH_MIN_M, s);
+};
+
+//Inverse, for seeding the slider from a metres value (UI round-trip).
+ALand.runtime.tools.metresToStrength = function(metres){
+  var T = ALand.runtime.tools;
+  var m = (typeof metres === 'number' && isFinite(metres) && metres > 0) ? metres : T.BRUSH_MIN_M;
+  if(m < T.BRUSH_MIN_M) m = T.BRUSH_MIN_M; else if(m > T.BRUSH_MAX_M) m = T.BRUSH_MAX_M;
+  return Math.log(m / T.BRUSH_MIN_M) / Math.log(T.BRUSH_MAX_M / T.BRUSH_MIN_M);
+};
+
 //Smoothstep brush weight for a squared distance inside a squared radius.
 //Shared so tools and any external caller evaluate falloff identically.
 ALand.runtime.tools.smoothstepFalloff = function(d2, radiusSq){
@@ -143,7 +175,24 @@ ALand.runtime.tools.BrushEngine.prototype.applyStroke = function(opts){
   var radiusSq = radius * radius;
   var worldX = opts.worldX, worldZ = opts.worldZ;
 
-  var vRange = director.mapJson.bounds.verticalRange || [0, 1];
+  //The stored-[0,1] decode envelope: metres per 1.0 of stored height.
+  var enc = ALand.core.heightEncoding(director.mapJson);
+  var encSpan = (enc[1] - enc[0]) || 1;
+
+  //Amplitude for one full-strength, full-falloff dab, in STORED units.
+  //
+  //Derived live from the slider every time — deliberately NOT frozen into the op.
+  //The metres are the authored truth; the stored value is just today's encoding of
+  //them. So if the envelope is ever re-encoded (which rescales the base tiles to
+  //preserve metres), this re-derives against the new span and the stroke still moves
+  //the same real distance. That is what makes stroke ops envelope-invariant and
+  //re-encode migration-free.
+  //
+  //Layer opacity scales the amplitude LINEARLY here, after the log map — folding it
+  //into the slider position instead would move it along the curve (opacity 0.5 would
+  //mean sqrt, not half).
+  var opacity = (opts.opacity != null) ? opts.opacity : 1;
+  var amplitude = (ALand.runtime.tools.strengthToMetres(opts.strength) / encSpan) * opacity;
 
   //Merge tool defaults with caller-supplied params (caller wins).
   var params = {};
@@ -151,15 +200,20 @@ ALand.runtime.tools.BrushEngine.prototype.applyStroke = function(opts){
   if(opts.params) for(var pk in opts.params){ if(opts.params.hasOwnProperty(pk)) params[pk] = opts.params[pk]; }
 
   //--- Pre-stroke LOD-0 snapshot window over the brush bbox -------------------
-  var snapshot = this._buildSnapshot(field, worldX, worldZ, radius, tileSize, vRange, opts.squareness || 0);
+  var snapshot = this._buildSnapshot(field, worldX, worldZ, radius, tileSize, opts.squareness || 0);
 
   var stroke = {
     worldX: worldX, worldZ: worldZ,
     radius: radius, radiusSq: radiusSq,
-    strength: opts.strength,
+    //BLEND weight for mix-style kernels (smooth/flatten/stamp), which read strength
+    //as "how far toward the target" — linear [0,1], opacity folded in as before.
+    strength: (opts.strength != null ? opts.strength : 0.5) * opacity,
+    //AMPLITUDE for sculpt-style kernels, in stored units. Never mix the two.
+    amplitude: amplitude,
+    encSpan: encSpan,
     sign: opts.invert ? -1 : 1,
-    verticalOffset: vRange[0],
-    verticalScale: vRange[1] - vRange[0],
+    verticalOffset: enc[0],
+    verticalScale: encSpan,
     params: params,
     snapshot: snapshot,
     field: field.name
@@ -289,6 +343,8 @@ ALand.runtime.tools.BrushEngine.prototype.applyStroke = function(opts){
               falloff: falloff,
               strength: stroke.strength,
               sign: stroke.sign,
+              amplitude: stroke.amplitude,
+              encSpan: stroke.encSpan,
               params: params,
               stroke: stroke
             });
@@ -454,6 +510,7 @@ ALand.runtime.tools.BrushEngine.prototype._recordJournalLod0 = function(field, t
           var newVal = tool.value({
             current: current, worldX: pwx, worldZ: pwz,
             falloff: falloff, strength: stroke.strength, sign: stroke.sign,
+            amplitude: stroke.amplitude, encSpan: stroke.encSpan,
             params: params, stroke: stroke
           });
           if(newVal < 0) newVal = 0; else if(newVal > 1) newVal = 1;
@@ -489,7 +546,7 @@ ALand.runtime.tools.BrushEngine.prototype._recordJournalLod0 = function(field, t
 //journal deltas would collapse to ~0, leaving finer tiles to revert to pristine heights
 //on stream-in. Cells with NO LOD cached at all stay invalid and read back the nearest
 //valid value (mean fallback) via sample().
-ALand.runtime.tools.BrushEngine.prototype._buildSnapshot = function(field, worldX, worldZ, radius, tileSize, vRange, squareness){
+ALand.runtime.tools.BrushEngine.prototype._buildSnapshot = function(field, worldX, worldZ, radius, tileSize, squareness){
   var tileMath = ALand.core.tileMath;
   var maxLod = this.director.heightSource.maxLod;
   var step = tileSize / (tileSize - 1);           //LOD-0 world units per texel
@@ -567,7 +624,9 @@ ALand.runtime.tools.BrushEngine.prototype._buildSnapshot = function(field, world
 //per clone drag and hands the result back through opts.cloneSourceSnapshot.
 ALand.runtime.tools.BrushEngine.prototype.buildCloneSource = function(cx, cz, radius){
   var director = this.director;
-  var vRange = (director.mapJson && director.mapJson.bounds.verticalRange) || [0, 1];
+  //Inverts getHeightAt (metres) back to stored [0,1], so it must use the same
+  //denominator getHeightAt does: the encoding.
+  var vRange = ALand.core.heightEncoding(director.mapJson);
   var span = (vRange[1] - vRange[0]) || 1;
   var pad = radius + 2;
   var MAX_DIM = 128;
@@ -1037,9 +1096,8 @@ ALand.runtime.tools.BrushEngine.prototype._captureRegionDelta = function(field, 
 //not-yet-decoded LOD-0 tiles get the right delta on stream-in.
 ALand.runtime.tools.BrushEngine.prototype._journalRegion = function(field, finalVal, minX, minZ, maxX, maxZ, tileSize){
   var director = this.director, tileMath = ALand.core.tileMath;
-  var vRange = director.mapJson.bounds.verticalRange || [0, 1];
   var snap = this._buildSnapshot(field, (minX + maxX) / 2, (minZ + maxZ) / 2,
-    Math.max(maxX - minX, maxZ - minZ) / 2 + 2, tileSize, vRange, 0);
+    Math.max(maxX - minX, maxZ - minZ) / 2 + 2, tileSize, 0);
   var lodWorldSize = tileSize, worldPerPixel = lodWorldSize / (tileSize - 1);
   var minTx = Math.floor(minX / lodWorldSize), maxTx = Math.floor(maxX / lodWorldSize);
   var minTy = Math.floor(minZ / lodWorldSize), maxTy = Math.floor(maxZ / lodWorldSize);

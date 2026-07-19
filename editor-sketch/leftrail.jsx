@@ -1138,6 +1138,23 @@ function ModeField({ value, onChange, noIntersect }) {
   return <Seg label="Mode" options={opts} value={effective} onChange={onChange} />;
 }
 
+// Tools whose Strength slider is an AMPLITUDE (log-mapped metres per dab) rather than
+// a blend fraction. Must match the kernels that read ctx.amplitude — see raise.js.
+const AMPLITUDE_TOOLS = { raise: 1, lower: 1, ridge: 1, noise: 1 };
+
+// Slider percent -> the metres one dab actually moves. Reads the curve from the runtime
+// so the label can never drift from the engine's own mapping, and includes flow because
+// flow linearly scales the deposit (see param-map).
+function fmtBrushMetres(pct, flowPct) {
+  const T = window.ALand?.runtime?.tools;
+  if (!T || !T.strengthToMetres) return "—";
+  const m = T.strengthToMetres((pct ?? 60) / 100) * ((flowPct ?? 100) / 100);
+  if (m < 0.1)  return `${(m * 100).toFixed(1)} cm`;
+  if (m < 10)   return `${m.toFixed(2)} m`;
+  if (m < 100)  return `${m.toFixed(1)} m`;
+  return `${Math.round(m)} m`;
+}
+
 function ToolOptions({ toolId, state, setState }) {
   const instMode = !!INST_SEL_MODES[state.mode];
   const selOpts = state.mode === "lighting" ? LGT_SEL_OPTS : INST_SEL_OPTS;
@@ -1154,7 +1171,19 @@ function ToolOptions({ toolId, state, setState }) {
   const renderField = (f) => {
     switch (f) {
       case "size":      return <Slider key={f} label="Size"       value={v.size      ?? 64}  min={1} max={512} onChange={(x) => set("size", x)} unit="m" />;
-      case "strength":  return <Slider key={f} label="Strength"   value={v.strength  ?? 60}  onChange={(x) => set("strength", x)} unit="%" />;
+      // Strength means two different things depending on the tool, so it reads two ways.
+      // SCULPT tools (raise/lower/ridge/noise) map it logarithmically to absolute METRES
+      // per dab — the number that actually tells you what will happen, and the reason the
+      // slider is usable at both ends. MIX tools (smooth/flatten/stamp) and the paint
+      // brushes genuinely mean "how much", so they stay a plain percentage.
+      case "strength":  return AMPLITUDE_TOOLS[toolId]
+        ? <div key={f}>
+            <Slider label="Strength" value={v.strength ?? 60} onChange={(x) => set("strength", x)} unit="%" />
+            <div style={{ fontSize: 9.5, color: "var(--text-faint)", marginTop: -2, fontFamily: "var(--font-mono)" }}>
+              {fmtBrushMetres(v.strength ?? 60, v.flow)} per dab
+            </div>
+          </div>
+        : <Slider key={f} label="Strength"   value={v.strength  ?? 60}  onChange={(x) => set("strength", x)} unit="%" />;
       case "flow":      return <Slider key={f} label="Flow"       value={v.flow      ?? 80}  onChange={(x) => set("flow", x)} unit="%" />;
       case "brush":     return <BrushPicker key={`${f}-${brushKind}`} v={v} set={set} kind={brushKind} />;
       case "material":  return <MaterialPicker key={f} active={v.matIdx ?? 0} onChange={(x) => set("matIdx", x)} />;
@@ -1262,15 +1291,16 @@ function ToolOptions({ toolId, state, setState }) {
       case "condition": return <ConditionEditor key={f} value={v.condition} onChange={(c) => set("condition", c)} />;
 
       // ── Water ────────────────────────────────────────────────────────
-      // Level sliders span the WORLD's vertical range (Olympus Mons worlds included),
-      // falling back to a generic band when the map doesn't declare one.
+      // Level sliders span the world's elevation range (bounds.heightEncoding) — the same
+      // limit terrain itself clamps to, so a water level is always reachable. Falls back
+      // to a generic band when the map declares none.
       case "seaLevelV": {
-        const vr = window.ALandEditor?.director?.mapJson?.bounds?.verticalRange || null;
+        const vr = window.ALandEditor?.getHeightEncoding?.() || null;
         const lo = vr ? Math.floor(vr[0]) : -50, hi = vr ? Math.ceil(vr[1]) : 200;
         return <Slider key={f} label="Sea Level" value={v.seaLevelV ?? Math.min(12, hi)} min={lo} max={hi} onChange={(x) => set("seaLevelV", x)} unit="m" />;
       }
       case "lakeLevel": {
-        const vr = window.ALandEditor?.director?.mapJson?.bounds?.verticalRange || null;
+        const vr = window.ALandEditor?.getHeightEncoding?.() || null;
         const lo = vr ? Math.floor(vr[0]) : -50, hi = vr ? Math.ceil(vr[1]) : 200;
         return <Slider key={f} label="Water Level" value={v.lakeLevel ?? Math.min(8, hi)} min={lo} max={hi} onChange={(x) => set("lakeLevel", x)} unit="m" />;
       }

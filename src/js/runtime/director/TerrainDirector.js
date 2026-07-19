@@ -379,7 +379,8 @@ ALand.runtime.director.TerrainDirector.prototype._tickSunShadows = function(){
 
   if(!this.sunCSM){
     var self = this;
-    var vr = (this.mapJson && this.mapJson.bounds && this.mapJson.bounds.verticalRange) || [0, 0];
+    //Encoding, not the authoring range: this is the world's real relief in metres.
+    var vr = ALand.core.heightEncoding(this.mapJson);
     this.sunCSM = new CSM({
       scene: this.sceneEl.object3D,
       //The editor's toggle can be flipped before the first tick ever runs, i.e. before this
@@ -686,7 +687,10 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
   //inflating the per-patch grid. Guarantees exactly one node per world
   //region (no boundary holes).
   var camY = this._tmpCamPos.y;
-  var vRange = this.mapJson.bounds.verticalRange || [0, 1];
+  //These feed the vertex shader's u_verticalOffset/u_verticalScale, i.e. the
+  //stored-[0,1] → metres decode, so they are the ENCODING. Changing the authoring
+  //range must never move a vertex.
+  var vRange = ALand.core.heightEncoding(this.mapJson);
   var vOffset = vRange[0];
   var vScale = vRange[1] - vRange[0];
 
@@ -1105,7 +1109,7 @@ ALand.runtime.director.TerrainDirector.prototype.getHeightAt = function(worldX, 
       //(HeightmapDecoder upgraded from Uint8 0..255 to Float32 0..1).
       var raw = g[y0 * W + x0] * (1 - tx) * (1 - ty) + g[y0 * W + x1] * tx * (1 - ty)
               + g[y1 * W + x0] * (1 - tx) * ty       + g[y1 * W + x1] * tx * ty;
-      var vr = this.mapJson.bounds.verticalRange || [0, 1];
+      var vr = ALand.core.heightEncoding(this.mapJson);
       return vr[0] + raw * (vr[1] - vr[0]);
     }
   }

@@ -44,6 +44,42 @@ ALand.core.KNOWN_MAP_FIELDS = [
   'lighting', 'simulation', 'physics'
 ];
 
+//Vertical ranges. TWO fields, deliberately distinct — read this before touching
+//anything that converts a stored height to metres.
+//
+//  bounds.heightEncoding — IMMUTABLE. The denominator of the stored [0,1] height
+//    encoding: metres = enc[0] + stored * (enc[1] - enc[0]). Fixed at project
+//    creation and never written again, because changing it would silently
+//    re-scale every height tile, journal delta, and op payload on disk.
+//  bounds.verticalRange — the AUTHORING clamp. How high the brushes may build and
+//    where the UI sliders sit. Free to change at any time; changing it must move
+//    no geometry whatsoever.
+//
+//The rule for call sites: if the value converts stored <-> metres, it is the
+//ENCODING. Only UI clamps and brush amplitude scaling read the authoring range.
+//
+//The verticalRange fallback below is load-bearing, not defensive — every test
+//suite builds mapJson with verticalRange alone, and a pre-migration map.json has
+//no heightEncoding at all. Both must keep decoding exactly as they always did.
+ALand.core.heightEncoding = function(mapJson){
+  var b = mapJson && mapJson.bounds;
+  if(!b) return [0, 1];
+  return b.heightEncoding || b.verticalRange || [0, 1];
+};
+
+//The authoring clamp, falling back to the encoding when a map predates the split
+//(pre-migration those two are equal by construction, so this is exact).
+ALand.core.authoringRange = function(mapJson){
+  var b = mapJson && mapJson.bounds;
+  if(!b) return [0, 1];
+  return b.verticalRange || b.heightEncoding || [0, 1];
+};
+
+//(There is deliberately NO authoring→stored amplitude factor here. Brush amplitudes
+//are authored in ABSOLUTE METRES and converted with the encoding span alone — see
+//ALand.runtime.tools.strengthToMetres. Tying brush feel to the authoring range was
+//the earlier design and it did not survive extreme worlds.)
+
 //Validate a parsed map.json object.
 //Returns {valid: boolean, errors: [string], warnings: [string]}.
 ALand.core.validateMap = function(mapJson){
@@ -76,8 +112,34 @@ ALand.core.validateMap = function(mapJson){
 
   if(!mapJson.bounds || typeof mapJson.bounds !== 'object'){
     errors.push('map.bounds is required');
-  } else if(!Array.isArray(mapJson.bounds.size) || mapJson.bounds.size.length !== 2){
-    errors.push('map.bounds.size must be [width, depth]');
+  } else {
+    if(!Array.isArray(mapJson.bounds.size) || mapJson.bounds.size.length !== 2){
+      errors.push('map.bounds.size must be [width, depth]');
+    }
+    //Both vertical ranges are optional (a pre-migration map carries only
+    //verticalRange; the accessors above cover every combination), but a
+    //malformed one decodes the whole world at the wrong scale rather than
+    //failing loudly — so shape-check whatever IS present.
+    ['heightEncoding', 'verticalRange'].forEach(function(f){
+      var v = mapJson.bounds[f];
+      if(v === undefined) return;
+      if(!Array.isArray(v) || v.length !== 2 || typeof v[0] !== 'number' || typeof v[1] !== 'number'){
+        errors.push('map.bounds.' + f + ' must be [min, max] numbers');
+      } else if(!(v[1] > v[0])){
+        errors.push('map.bounds.' + f + ' must have max > min');
+      }
+    });
+    //Authoring outside the encoding envelope isn't an error — the brush clamps
+    //and the terrain still decodes — but it means the author cannot reach part
+    //of the range the UI is offering, which is worth saying out loud.
+    var enc = mapJson.bounds.heightEncoding, auth = mapJson.bounds.verticalRange;
+    if(Array.isArray(enc) && Array.isArray(auth) && enc.length === 2 && auth.length === 2 &&
+       (auth[0] < enc[0] || auth[1] > enc[1])){
+      warnings.push(
+        'map.bounds.verticalRange [' + auth[0] + ',' + auth[1] + '] falls outside ' +
+        'heightEncoding [' + enc[0] + ',' + enc[1] + ']; heights beyond the envelope will clamp'
+      );
+    }
   }
 
   if(!mapJson.sources || typeof mapJson.sources !== 'object'){

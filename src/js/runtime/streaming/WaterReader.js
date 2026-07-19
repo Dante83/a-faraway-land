@@ -165,7 +165,8 @@ ALand.runtime.streaming = ALand.runtime.streaming || {};
     if(entry === 'dry') return null;
     if(entry === 'loading') return null;
     if(!entry){ this._load(x, y, key); return null; }
-    var vr = (this.director.mapJson.bounds && this.director.mapJson.bounds.verticalRange) || [0, 1];
+    //Water level tiles are normalised against the same envelope as height tiles.
+    var vr = ALand.core.heightEncoding(this.director.mapJson);
     var t = entry.w;
     var fx = (worldX - x * span) / span * (t - 1);
     var fy = (worldZ - y * span) / span * (t - 1);

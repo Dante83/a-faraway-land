@@ -9,10 +9,14 @@
 window.ALandEditor = window.ALandEditor || {};
 
 (function(){
-  var HEIGHT_PATH = 'examples/test-world/tiles/height';
-  var SPLAT_PATH  = 'examples/test-world/tiles/splat';
-  var SPLAT2_PATH = 'examples/test-world/tiles/splat2';
-  var LAYERS_PATH = 'examples/test-world/layers.json';
+  //Every path below is scoped to the project this session opened (see project.js).
+  //Resolved once at load: switching projects is a reload, never an in-place swap.
+  var P = window.ALandEditor.projectPath;
+
+  var HEIGHT_PATH = P('tiles/height');
+  var SPLAT_PATH  = P('tiles/splat');
+  var SPLAT2_PATH = P('tiles/splat2');
+  var LAYERS_PATH = P('layers.json');
 
   function blobToBase64(blob){
     return new Promise(function(resolve, reject){
@@ -83,8 +87,8 @@ window.ALandEditor = window.ALandEditor || {};
   //manifest carrying the grid metadata; load pulls them back before the op replay.
   //Unreferenced assets are simply not listed (natural GC on disk); already-written
   //bytes are skipped per session.
-  var ASSETS_DIR = 'examples/test-world/assets';
-  var ASSETS_MANIFEST = 'examples/test-world/assets.json';
+  var ASSETS_DIR = P('assets');
+  var ASSETS_MANIFEST = P('assets.json');
 
   //Every asset id referenced by any op in the layer stack.
   function _referencedAssetIds(B){
@@ -166,8 +170,8 @@ window.ALandEditor = window.ALandEditor || {};
   //import into examples/test-world/objects/<id>.<ext> (once per session) and writes an
   //objects.json manifest the editor reloads on boot. Split children (no source File) aren't
   //persisted in this pass — they don't survive reload.
-  var OBJECTS_DIR = 'examples/test-world/objects';
-  var OBJECTS_MANIFEST = 'examples/test-world/objects.json';
+  var OBJECTS_DIR = P('objects');
+  var OBJECTS_MANIFEST = P('objects.json');
 
   window.ALandEditor.saveObjects = function(){
     var B = window.ALandEditor;
@@ -246,14 +250,14 @@ window.ALandEditor = window.ALandEditor || {};
   //Emitters ride the layer op log (layers.json) by clip id; the clips must live on disk to
   //resolve on reload (mirrors object assets). soundscape.json is echo-engine's FROZEN manifest,
   //written from the placed emitters + painted-material acoustics (SoundscapeExport.build).
-  var SOUNDS_DIR = 'examples/test-world/sounds';
-  var SOUNDS_MANIFEST = 'examples/test-world/sounds.json';
-  var SOUNDSCAPE_PATH = 'examples/test-world/soundscape.json';
+  var SOUNDS_DIR = P('sounds');
+  var SOUNDS_MANIFEST = P('sounds.json');
+  var SOUNDSCAPE_PATH = P('soundscape.json');
   //Baked acoustic probe field (echo-engine probe contract): raw little-endian Float32,
   //8 floats per probe in PROBE_FIELDS order; the manifest's probeField key carries the
   //grid header (bounds/dims/stride/fields) + this file's name (manifest-relative).
   var PROBES_FILE = 'soundscape-probes.bin';
-  var PROBES_PATH = 'examples/test-world/' + PROBES_FILE;
+  var PROBES_PATH = P(PROBES_FILE);
 
   function _soundFileName(a){
     return a._persistFile || (a.file ? (a.id + '.' + String(a.format || 'ogg').replace(/[^a-z0-9]/gi, '')) : null);
@@ -310,8 +314,8 @@ window.ALandEditor = window.ALandEditor || {};
   //--- spot-cookie persistence -------------------------------------------------
   //Spot lights reference projection textures by cookie id (spot.cookieId in the lighting
   //op log); the images must live on disk to resolve on reload (mirrors sound clips).
-  var COOKIES_DIR = 'examples/test-world/cookies';
-  var COOKIES_MANIFEST = 'examples/test-world/cookies.json';
+  var COOKIES_DIR = P('cookies');
+  var COOKIES_MANIFEST = P('cookies.json');
 
   function _cookieFileName(a){
     if(a._persistFile) return a._persistFile;
@@ -413,14 +417,14 @@ window.ALandEditor = window.ALandEditor || {};
   //zlib via CompressionStream where available, stored deflate blocks otherwise). The
   //decoder side is already safe (createImageBitmap premultiplyAlpha:'none').
   var WATER_TILE_PATHS = {
-    level: 'examples/test-world/tiles/water-level',
-    flow:  'examples/test-world/tiles/water-flow',
-    cls:   'examples/test-world/tiles/water-class'
+    level: P('tiles/water-level'),
+    flow:  P('tiles/water-flow'),
+    cls:   P('tiles/water-class')
   };
-  var NAVMESH_TILE_PATH = 'examples/test-world/tiles/navmesh';
-  var NAVMESH_JSON_PATH = 'examples/test-world/navmesh.json';
-  var NAVMESH_SURFACES_PATH = 'examples/test-world/navmesh-surfaces.bin';
-  var MAP_PATH = 'examples/test-world/map.json';
+  var NAVMESH_TILE_PATH = P('tiles/navmesh');
+  var NAVMESH_JSON_PATH = P('navmesh.json');
+  var NAVMESH_SURFACES_PATH = P('navmesh-surfaces.bin');
+  var MAP_PATH = P('map.json');
 
   var _crcTable = (function(){
     var t = new Uint32Array(256);

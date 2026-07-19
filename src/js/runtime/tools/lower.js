@@ -7,9 +7,9 @@ ALand.runtime.tools = ALand.runtime.tools || {};
   ALand.runtime.tools.registry.register({
     id: 'lower',
     label: 'Lower',
-    params: { rate: 0.02 },
+    params: { rate: 1 },
     value: function(ctx){
-      return ctx.current - ctx.sign * ctx.strength * ctx.params.rate * ctx.falloff;
+      return ctx.current - ctx.sign * ctx.amplitude * ctx.params.rate * ctx.falloff;
     }
   });
 })();

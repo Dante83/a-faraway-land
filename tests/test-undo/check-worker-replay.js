@@ -14,6 +14,7 @@ const path = require('path');
 
 const ROOT = path.resolve(__dirname, '../..');
 const FILES = [
+  'src/js/core/schema.js',
   'src/js/core/tile-math.js',
   'src/js/runtime/tools/registry.js',
   'src/js/runtime/tools/raise.js',

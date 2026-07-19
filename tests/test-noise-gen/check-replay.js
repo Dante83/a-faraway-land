@@ -14,6 +14,7 @@ const { ROOT, check, finish, byteEqual } = require('./common.js');
 //Load the replay stack under a bare namespace (the worker's importScripts set,
 //minus tools we don't exercise).
 const FILES = [
+  'src/js/core/schema.js',
   'src/js/core/tile-math.js',
   'src/js/runtime/tools/registry.js',
   'src/js/runtime/tools/SelectionMask.js',

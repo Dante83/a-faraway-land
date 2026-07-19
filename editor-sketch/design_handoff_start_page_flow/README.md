@@ -63,7 +63,7 @@ Modal, 460px wide (small-dialog convention), `.mtitle` "New Project" + close `×
     below sea level."
 - **Footer**: hint text left ("Ready — Create adds it to the project", or inline validation like
   "Name your project" when empty — same `.mfoot .hint` convention as `ImportModal`), Cancel
-  (left) / Create Project `.btn.primary` (right).
+  (left) / Create `.btn.primary` (right).
 - On Create → transitions into Screen C with a "Generating project folder" step prepended.
 
 ### Screen C — Loading
@@ -94,7 +94,7 @@ exactly like other modals — no separate error-banner pattern.
 - Recent-project row: click selects (updates Details panel); double-click / Open loads it
   directly into Screen C.
 - Right-click row → context menu (Remove from list / Show in folder); click-away or Esc closes.
-- New Project → Create Project transitions straight to Screen C (new-project variant).
+- New Project → Create transitions straight to Screen C (new-project variant).
 - Loading: step rows update live as each async stage resolves; on error, stop and offer
   Retry / Back to Start Page; on success, auto-navigate into the editor (no manual continue).
 - No existing open/close transition pattern exists elsewhere in the app (modals just

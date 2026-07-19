@@ -68,7 +68,9 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       if(!cache || !cache.map) return;
 
       //World scales for procedural masks (height needs vScale; slope needs both).
-      var vr = (director.mapJson && director.mapJson.bounds && director.mapJson.bounds.verticalRange) || [0, 1];
+      //The encoding: masks band over stored heights, so their thresholds must not
+      //drift when the author changes the ceiling.
+      var vr = ALand.core.heightEncoding(director.mapJson);
       var vScale = vr[1] - vr[0];
       var tileSize = director.heightSource ? director.heightSource.tileSize : 256;
 

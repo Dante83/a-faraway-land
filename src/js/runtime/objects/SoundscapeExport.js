@@ -137,6 +137,10 @@ function _alEmitterEntry(inst, byId, heightAt){
 function _alSoundscapeBounds(bounds){
   bounds = bounds || {};
   var size = bounds.size && bounds.size.length === 2 ? [bounds.size[0], bounds.size[1]] : [1024, 1024];
-  var vr = bounds.verticalRange && bounds.verticalRange.length === 2 ? [bounds.verticalRange[0], bounds.verticalRange[1]] : [0, 256];
+  //echo's `verticalRange` is its decode key for stored heights, so it carries our
+  //ENCODING envelope — not the authoring clamp. The field name is frozen by echo's
+  //contract; only the value's source changed.
+  var enc = ALand.core.heightEncoding({ bounds: bounds });
+  var vr = (enc[1] > enc[0]) ? [enc[0], enc[1]] : [0, 256];
   return { size: size, verticalRange: vr };
 }

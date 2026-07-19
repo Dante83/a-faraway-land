@@ -26,12 +26,17 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       field: ctx.field(),
       worldX: dab.worldX, worldZ: dab.worldZ,
       radius: p.radius,
-      //Layer opacity scales the per-stroke contribution. 1 = full strength.
-      strength: (p.strength != null ? p.strength : 1) * (opacity != null ? opacity : 1),
+      //RAW slider position. Opacity rides separately (below) so the engine can apply it
+      //once, linearly, to whichever weight the kernel actually uses.
+      strength: (p.strength != null ? p.strength : 1),
       invert: !!p.invert,
       params: op.params || {},
       hardness: p.hardness || 0,
-      squareness: p.squareness || 0
+      squareness: p.squareness || 0,
+      //Both linear amplitude scales, combined: the stroke's own flow (frozen at author
+      //time) and the layer's opacity. The engine applies the product AFTER the log map —
+      //folding either into `strength` would slide the position along the curve instead.
+      opacity: (p.flow != null ? p.flow : 1) * (opacity != null ? opacity : 1)
     };
     var tip = ctx.resolveTip ? ctx.resolveTip(p.tipId) : null;
     if(tip){ opts.tip = tip; opts.tipRotation = dab.rotation || 0; }

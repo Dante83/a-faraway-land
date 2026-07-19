@@ -5427,6 +5427,35 @@
     return out;
   };
 
+  //--- boot progress -----------------------------------------------------------
+  //Start Page's Loading screen (editor-sketch/startpage.jsx) observes this instead
+  //of driving its own timers — same 5 real steps every boot already runs, just
+  //narrated. Subscribers get the current snapshot immediately on subscribe (so a
+  //Loading screen mounted after boot already finished still renders correctly),
+  //then again on every step change.
+  B._bootState = {
+    steps: [
+      { key: 'map',       label: 'Reading project (map.json)',        status: 'pending' },
+      { key: 'grid',       label: 'Loading grid assets',                status: 'pending' },
+      { key: 'layers',     label: 'Loading layers (layers.json)',       status: 'pending' },
+      { key: 'manifests',  label: 'Loading objects / sounds / cookies', status: 'pending' },
+      { key: 'recompute',  label: 'Recomputing terrain',                status: 'pending' },
+    ],
+    error: null,
+  };
+  var _bootListeners = [];
+  B.subscribeBoot = function(fn){
+    _bootListeners.push(fn);
+    fn(B._bootState);
+    return function(){ var i = _bootListeners.indexOf(fn); if(i >= 0) _bootListeners.splice(i, 1); };
+  };
+  function _bootStep(key, status, detail){
+    var st = B._bootState.steps.filter(function(s){ return s.key === key; })[0];
+    if(st){ st.status = status; if(detail) st.detail = detail; }
+    if(status === 'error') B._bootState.error = { step: key, detail: detail || '' };
+    _bootListeners.slice().forEach(function(fn){ fn(B._bootState); });
+  }
+
   //--- base capture + load-then-replay once the director is ready ------------
   //Project save stores the layers + op logs (NOT baked tiles); the height tiles on
   //disk stay pristine. So on load we replay the ops onto the streamed terrain to
@@ -5434,6 +5463,9 @@
   //on first touch (director._onTilePreEdit) so later recomputes restore-to-base exactly.
   B.onDirectorReady = function(){
     var d = B.director;
+    //map.json is already fetched + validated by the time TerrainDirector calls this
+    //(see TerrainDirector._onMapLoaded) — nothing left to await for this step.
+    _bootStep('map', 'done');
     d._texProfile = !!B._debug;   //texture recompute phase breakdown in the console + flame chart
     d._compBase = d._compBase || {};
     d._onTilePreEdit = function(id, lod, tile){
@@ -5470,19 +5502,54 @@
     if(d._materialsReady) _scheduleTextureRecompute();
     //Grid assets FIRST: bake/transform ops resolve their frozen delta grids by id at
     //replay time, so the bytes must be in B._bakeAssets before layers.load replays.
+    _bootStep('grid', 'active');
     var assetsReady = B.loadGridAssets ? B.loadGridAssets() : Promise.resolve(0);
     assetsReady
-      .then(function(){ return fetch('/examples/test-world/layers.json'); })
+      .then(function(){ _bootStep('grid', 'done'); _bootStep('layers', 'active'); return fetch('/examples/test-world/layers.json'); })
       .then(function(r){ return r.ok ? r.json() : null; })
       .then(function(doc){ if(doc) B.layers.load(doc); })
       ['catch'](function(){ /* no saved project yet — keep the default stack */ })
       .then(function(){
+        _bootStep('layers', 'done');
+        _bootStep('manifests', 'active');
         //Re-import any persisted object + sound + cookie assets (so placed instances/
         //emitters/spot projections resolve), then fold everything.
-        var done = function(){ _scheduleRecompute(); _scheduleTextureRecompute(); _scheduleObjectRecompute(); _scheduleSoundRecompute(); _scheduleLightingRecompute(); };
+        var done = function(){
+          _bootStep('manifests', 'done');
+          _bootStep('recompute', 'active');
+          _scheduleRecompute(); _scheduleTextureRecompute(); _scheduleObjectRecompute(); _scheduleSoundRecompute(); _scheduleLightingRecompute();
+          //The fold itself runs debounced/off-thread (B.foldJob) — poll its flag the
+          //same way FoldProgressOverlay does rather than guess a fixed delay.
+          var waited = 0;
+          var poll = setInterval(function(){
+            waited += 150;
+            var active = B.foldJob && B.foldJob.active;
+            if(!active || waited > 20000){ clearInterval(poll); _bootStep('recompute', 'done'); }
+          }, 150);
+        };
         var afterSounds = function(){ if(B.loadCookies) B.loadCookies().then(done, done); else done(); };
         var afterObjects = function(){ if(B.loadSounds) B.loadSounds().then(afterSounds, afterSounds); else afterSounds(); };
         if(B.loadObjects) B.loadObjects().then(afterObjects, afterObjects); else afterObjects();
       });
+  };
+
+  //--- Project Properties: world vertical range -------------------------------
+  //bounds.verticalRange is read live (not cached) by every height/shadow consumer
+  //(TerrainDirector.getHeightAt, CDLOD LOD select, sun CSM relief, …), so mutating
+  //it in place takes effect on the next frame/recompute — no re-mount needed.
+  //Existing normalized height data [0,1] just remaps to the new min/max, which is
+  //the intended "raise the ceiling" behavior (the whole reason this exists).
+  B.setVerticalRange = function(min, max){
+    var d = B.director;
+    if(!d || !d.mapJson || !d.mapJson.bounds) return Promise.resolve(false);
+    if(!(isFinite(min) && isFinite(max) && max > min)) return Promise.resolve(false);
+    d.mapJson.bounds.verticalRange = [min, max];
+    _scheduleRecompute();          //re-decode displaced geometry against the new range
+    _scheduleTextureRecompute();   //slope/height masks scale with world relief
+    if(!B._postFile || !B._jsonToBase64 || !d.mapUrl) return Promise.resolve(true);
+    var path = d.mapUrl.replace(/^\//, '');
+    return B._postFile(path, B._jsonToBase64(d.mapJson))
+      .then(function(){ return true; })
+      .catch(function(err){ console.error('[a-land editor] failed to persist map.json bounds:', err); return false; });
   };
 })();

@@ -813,4 +813,9 @@ window.ALandEditor = window.ALandEditor || {};
     var s2 = director.getModifiedSplat2TileIds ? director.getModifiedSplat2TileIds().length : 0;
     return director.getModifiedHeightTileIds().length + s + s2;
   };
+
+  //Shared with other bridge files that need to write a single JSON file through the
+  //same dev-server endpoint (e.g. Project Properties patching map.json's bounds).
+  window.ALandEditor._postFile = postTile;
+  window.ALandEditor._jsonToBase64 = jsonToBase64;
 })();

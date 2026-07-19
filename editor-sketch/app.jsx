@@ -88,6 +88,26 @@ function App() {
   const [modal, setModal] = useState(null); // "import" | "bake" | "history" | "undoLimit" | null
   const [materialTarget, setMaterialTarget] = useState(null); // texture layerId the import modal assigns to
 
+  // Boot gate: Start Page → (New Project wizard) → Loading → the editor shell above.
+  // The shell (and its Viewport, which mounts the real scene) renders unconditionally the
+  // whole time — the gate is a full-viewport overlay on top, not a delay of the mount
+  // itself — so the real load chain the Loading screen watches is already progressing.
+  const [bootPhase, setBootPhase] = useState("start"); // "start" | "wizard" | "loading" | "ready"
+  const [pendingProject, setPendingProject] = useState(null);
+  const [loadVariant, setLoadVariant] = useState("existing");
+
+  const openProject = (entry) => { setPendingProject(entry); setLoadVariant("existing"); setBootPhase("loading"); };
+  const createProject = (entry) => { setPendingProject(entry); setLoadVariant("new"); setBootPhase("loading"); };
+  const loadingDone = (entry) => {
+    const B = window.ALandEditor;
+    // New Project's world section is otherwise decorative today (no live world-resize) —
+    // this is the one field that's real: apply the chosen vertical range on arrival.
+    if (loadVariant === "new" && entry && entry.verticalRange && B && B.setVerticalRange) {
+      B.setVerticalRange(entry.verticalRange[0], entry.verticalRange[1]);
+    }
+    setBootPhase("ready");
+  };
+
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", state.theme);
   }, [state.theme]);
@@ -211,6 +231,11 @@ function App() {
     else if (id === "openShore") setModal("shore");
     else if (id === "clearLayer") { if (B && B.layers && B.layers.clearLayer) B.layers.clearLayer(B.layers.activeId()); }
     else if (id === "openHistory") setModal("history");
+    else if (id === "openProjectProperties") setModal("properties");
+    else if (id === "openPreferences") setModal("preferences");
+    // File ▸ New Project… / Open… re-enter the boot gate from inside a live session.
+    else if (id === "openNewProject") setBootPhase("wizard");
+    else if (id === "openStartPage") setBootPhase("start");
     // Edit-menu items and the toolbar buttons route here; drive the real bridge
     // undo/redo stack (same one Ctrl-Z / ⇧Ctrl-Z use). The terrain updates itself
     // via the command patches; B.onChange refreshes the status UI.
@@ -232,6 +257,7 @@ function App() {
         </div>
         <div className="meta">
           <span className="file">untitled terrain</span>
+          <button className="iconbtn" title="Preferences" onClick={() => setModal("preferences")}><I.Cog /></button>
         </div>
       </div>
 
@@ -286,7 +312,34 @@ function App() {
       {modal === "shore"     && <ShoreModal     onClose={() => setModal(null)} />}
       {modal === "history"   && <HistoryPanel   onClose={() => setModal(null)} />}
       {modal === "undoLimit" && <UndoLimitModal onClose={() => setModal(null)} />}
+      {modal === "properties" && <ProjectPropertiesModal onClose={() => setModal(null)} />}
+      {modal === "preferences" && <PreferencesModal onClose={() => setModal(null)} />}
       <FoldProgressOverlay />
+
+      {bootPhase !== "ready" && (
+        <div className="boot-gate">
+          {bootPhase === "start" && (
+            <StartPageModal
+              onOpen={openProject}
+              onNewProject={() => setBootPhase("wizard")}
+            />
+          )}
+          {bootPhase === "wizard" && (
+            <NewProjectModal
+              onCancel={() => setBootPhase("start")}
+              onCreate={createProject}
+            />
+          )}
+          {bootPhase === "loading" && (
+            <LoadingScreen
+              variant={loadVariant}
+              project={pendingProject}
+              onDone={loadingDone}
+              onBack={() => setBootPhase("start")}
+            />
+          )}
+        </div>
+      )}
     </div>
   );
 }

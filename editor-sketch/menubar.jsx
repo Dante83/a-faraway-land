@@ -3,11 +3,12 @@ const { useState, useEffect, useRef, useCallback, useMemo } = React;
 
 const MENU_TREE = [
   { id: "file", label: "File", items: [
-    { type: "item", id: "new",    label: "New Project",            kbd: "⌘N" },
-    { type: "item", id: "open",   label: "Open…",                  kbd: "⌘O" },
+    { type: "item", id: "new",    label: "New Project…",           kbd: "⌘N", action: "openNewProject" },
+    { type: "item", id: "open",   label: "Open…",                  kbd: "⌘O", action: "openStartPage" },
     { type: "item", id: "recent", label: "Open Recent",            sub: true },
     { type: "sep" },
     { type: "item", id: "save",   label: "Save",                   kbd: "⌘S" },
+    { type: "item", id: "props",  label: "Project Properties…",              action: "openProjectProperties" },
     { type: "sep" },
     { type: "item", id: "imp",    label: "Import Textures…",       kbd: "⌘⇧I", action: "openImport" },
     { type: "item", id: "imph",   label: "Import Heightmap…",      action: "openHeightmap" },
@@ -15,6 +16,8 @@ const MENU_TREE = [
     { type: "item", id: "exp",    label: "Export Heightmap…" },
     { type: "sep" },
     { type: "item", id: "bake",   label: "Bake & Export…",         kbd: "⌘B", action: "openBake" },
+    { type: "sep" },
+    { type: "item", id: "prefs",  label: "Preferences…",           action: "openPreferences" },
   ]},
   { id: "edit", label: "Edit", items: [
     { type: "item", id: "undo", label: "Undo", kbd: "⌘Z" },

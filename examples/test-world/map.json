@@ -6,8 +6,8 @@
       4096
     ],
     "verticalRange": [
-      0,
-      220
+      -50,
+      2000
     ]
   },
   "sources": {
@@ -37,8 +37,15 @@
       "normal": "../materials/grassy-meadow1-bl/grassy-meadow1_normal-ogl.png",
       "orm": "../materials/grassy-meadow1-bl/grass-meadow-orm.png",
       "height": "../materials/grassy-meadow1-bl/grassy-meadow1_height.png",
-      "tiling": 8.0,
-      "heightBlend": 0.3
+      "tiling": 8,
+      "heightBlend": 0.3,
+      "_sources": {
+        "albedo": {},
+        "normal": {},
+        "orm": {},
+        "height": {},
+        "emissive": null
+      }
     },
     {
       "name": "dirt",
@@ -46,8 +53,15 @@
       "normal": "../materials/dirtwithrocks-bl/dirtwithrocks_Normal-ogl.png",
       "orm": "../materials/dirtwithrocks-bl/dirt-with-rocks-orm.png",
       "height": "../materials/dirtwithrocks-bl/dirtwithrocks_Height.png",
-      "tiling": 8.0,
-      "heightBlend": 0.3
+      "tiling": 8,
+      "heightBlend": 0.3,
+      "_sources": {
+        "albedo": {},
+        "normal": {},
+        "orm": {},
+        "height": {},
+        "emissive": null
+      }
     },
     {
       "name": "rock",
@@ -55,8 +69,15 @@
       "normal": "../materials/dark-rough-rock1-bl/dark_rough_rock1_Normal-ogl.png",
       "orm": "../materials/dark-rough-rock1-bl/dark-rough-rock-orm.png",
       "height": "../materials/dark-rough-rock1-bl/dark_rough_rock1_Height.png",
-      "tiling": 8.0,
-      "heightBlend": 0.3
+      "tiling": 8,
+      "heightBlend": 0.3,
+      "_sources": {
+        "albedo": {},
+        "normal": {},
+        "orm": {},
+        "height": {},
+        "emissive": null
+      }
     },
     {
       "name": "sand",
@@ -64,8 +85,15 @@
       "normal": "../materials/Beach/coastbeach02_n.png",
       "orm": "../materials/Beach/coastbeach02-orm.png",
       "height": "../materials/Beach/coastbeach02_p.png",
-      "tiling": 8.0,
-      "heightBlend": 0.3
+      "tiling": 8,
+      "heightBlend": 0.3,
+      "_sources": {
+        "albedo": {},
+        "normal": {},
+        "orm": {},
+        "height": {},
+        "emissive": null
+      }
     }
   ],
   "layers": [

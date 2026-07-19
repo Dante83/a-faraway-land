@@ -1108,8 +1108,17 @@ canvas.thumb { display: block; }   /* live layer-preview thumbnails (no inline b
 .bake-pop .steps .step.done { color: var(--text-faint); }
 .bake-pop .steps .step.active { color: var(--accent-text); }
 .bake-pop .steps .step.pending { color: var(--text-faint); opacity: 0.5; }
+.bake-pop .steps .step.error { color: var(--danger); }
 .bake-pop .steps .step .mark { width: 10px; text-align: center; }
 .bake-pop .bf { padding: 10px 14px; border-top: 1px solid var(--border-soft); display: flex; justify-content: flex-end; gap: 6px; background: var(--bg-panel-2); }
+
+@keyframes al-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+/* ---------- boot gate (Start Page / New Project / Loading) ---------- */
+.boot-gate {
+  position: fixed; inset: 0; z-index: 500;
+  background: var(--bg-app);
+}
 
 /* ---------- scroll ---------- */
 *::-webkit-scrollbar { width: 8px; height: 8px; }

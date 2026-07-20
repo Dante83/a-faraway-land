@@ -617,15 +617,15 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //see the header. `lights` are core/lights.normalizeLight records plus a resolved `y`;
   //`meshInstances` resolves a GI 'mesh' source into its placed object boxes.
   //
-  //Skipped: non-static 'rt' lights (they are purely real-time) and anything carrying a
-  //`condition` (v1 — a conditional light has no single baked truth).
+  //WHO ENTERS is core/lights.bakeRole()'s call, not ours — one gate, replacing what used to
+  //be three guards scattered through this loop (condition / !static / keepLive). What is
+  //left here is purely HOW an admitted light becomes an emitter.
   function _buildEmitters(lights, resolveColor, meshInstances, P){
     var out = [];
     for(var i = 0; i < (lights || []).length; i++){
       var L = lights[i];
-      if(!L || L.condition) continue;
+      if(!ALand.core.lights.entersBake(L)) continue;
       var gi = L.lightKind === 'gi';
-      if(!gi && !L.static) continue;                 //dynamic rt light: real-time only
       var col = resolveColor(L);
       var bounce = L.bounce != null ? L.bounce : 1;
       var e;
@@ -659,7 +659,6 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       //an area light bakes FULL (direct + bounce) unless the author kept it live.
       var icol = [col[0] * L.intensity, col[1] * L.intensity, col[2] * L.intensity];
       if(L.kind === 'area'){
-        if(L.keepLive) continue;                     //author opted back into live LTC: don't double it
         e = _panel(L, 'quad', icol, bounce, P);      //intensity is nits already
         e.mode = 'full';
         out.push(e);
@@ -1351,9 +1350,19 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       //unless the caller pins a range explicitly, we fit it to what this bake actually
       //measured. sqrt encoding keeps the dim tail alive even when the ceiling is high: at a
       //2771 lx range the smallest step is still ~0.04 lx.
+      //
+      //ROUNDED, and rounded HERE. The raw fit (peak × 1.02) is a float that moves a little
+      //on every bake — a lamp nudged a metre re-scales every GI byte on disk, so re-baking a
+      //world rewrites tiles that are visually identical. Worse, the exporter and the editor's
+      //live texture would each carry their own copy of the number and drift apart. Snapping
+      //to a 1-2-5 ladder means small authoring changes land on the SAME range and the tiles
+      //stay byte-stable, and doing it inside the bake means live and disk agree by
+      //construction rather than by two call sites remembering to round the same way.
+      //A LADDER, not a linear ceiling: irradiance spans four decades (a candle to a sunlit
+      //panel), so the friendly-number trick water plays with maxDepth is the wrong shape.
       var range = (opts.params && opts.params.irradianceRange != null)
         ? P.irradianceRange
-        : Math.max(1, peakIrr * 1.02);   //2% headroom so the very peak texel doesn't clip
+        : _friendlyRange(peakIrr);
 
       return {
         version: VERSION,
@@ -1390,6 +1399,23 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     var n = 0;
     for(var i = 0; i < emitters.length; i++) if(emitters[i].mode === mode) n++;
     return n;
+  }
+
+  //Peak irradiance (lux) → a STABLE encode ceiling: the smallest rung of the 1-2-5-10 ladder
+  //that is ≥ the peak. Rounding UP is the whole trick, and it replaces the old 2% headroom
+  //rather than adding to it — at lx == range the sqrt encode yields byte 255 exactly, which
+  //is representable, so a peak sitting precisely on the ceiling does not clip and needs no
+  //slack. Keeping the slack would have cost idempotency: ×1.02 turns 100 into 200, then 200
+  //into 500, so any path that ever fed a range back through would ratchet it upward a decade
+  //at a time. As written, a rung maps to itself, the function is monotonic, and it never
+  //returns less than 1 (a world lit only by sky peaks at 0).
+  function _friendlyRange(peakIrr){
+    var v = Math.max(1, +peakIrr || 0);
+    var e = Math.pow(10, Math.floor(Math.log10(v)));
+    var m = v / e;
+    //m === 10 is reachable when log10 lands a hair low on an exact decade (log10(1000) can
+    //floor to 2); the final rung catches it and yields the decade itself. Do not "fix".
+    return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * e;
   }
 
   //Placed boxes → world-space solids. y omitted → the box sits on the terrain at (x,z).

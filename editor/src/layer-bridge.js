@@ -1470,6 +1470,26 @@
   //(a region crossing only needs the NEW tiles authored, not the whole screen — folding
   //every loaded tile per crossing was the ~100ms stall). A full request supersedes scope.
   var _texPending = false, _texFull = false, _texDirty = null;
+  // Camera jumps enqueue hundreds of tiles that stream in 4-at-a-time over many frames.
+  // Each arrival used to fire a scoped re-author every rAF, but the coverage RESOLVE for
+  // any bucket/transform/covgrid layer is unbounded — it's invalidated by every newly
+  // streamed tile and full-replays the whole op log across every resident tile, then is
+  // stale again on the very next frame. That per-frame full replay is the "minute or two
+  // to resettle". Fix: while a big stream-in is in flight, DEFER the re-author (coalescing
+  // all dirty tiles into one) until the stream settles — or a hard cap elapses so textures
+  // still appear during continuous movement. Small moves (few pending) never defer.
+  var _texDeferStart = 0;
+  var STREAM_SETTLE = 8;      // pending tiles below this = "settled", author now
+  var TEX_DEFER_MAX = 1500;   // ms: never defer authoring longer than this
+  var _now = function(){ return (window.performance && performance.now) ? performance.now() : Date.now(); };
+  function _texStreamPending(){
+    var d = B.director; if(!d) return 0;
+    var n = 0;
+    if(d.splatStreamer  && d.splatStreamer.pendingCount)  n += d.splatStreamer.pendingCount();
+    if(d.splat2Streamer && d.splat2Streamer.pendingCount) n += d.splat2Streamer.pendingCount();
+    if(d.heightStreamer && d.heightStreamer.pendingCount) n += d.heightStreamer.pendingCount();
+    return n;
+  }
   //Keep the auto-managed fromRoutes texture layers in LOCKSTEP with the live routes: one
   //layer per material any route paints with, orphans dropped. Runs at the head of every
   //texture recompute (not at commit time), so retargeting a route's material never leaves
@@ -1494,9 +1514,25 @@
     return changed;
   }
   function _runTextureRecompute(){
+    if(!B.director || !B.director._ready){
+      _texPending = false; _texFull = false; _texDirty = null; _texDeferStart = 0;
+      return;
+    }
+    // Hold off while the stream is still bursting (coalesce, don't spin). Keep _texFull /
+    // _texDirty accumulating so the eventual single recompute covers everything, and keep
+    // _texPending true so nothing else re-arms in parallel. Bail to authoring once the
+    // stream settles OR we've waited TEX_DEFER_MAX.
+    var pending = _texStreamPending();
+    if(pending > STREAM_SETTLE){
+      if(!_texDeferStart) _texDeferStart = _now();
+      if(_now() - _texDeferStart < TEX_DEFER_MAX){
+        (window.setTimeout)(_runTextureRecompute, 120);
+        return;   // _texPending stays true → _arm() is a no-op while we wait
+      }
+    }
+    _texDeferStart = 0;
     var full = _texFull, dirty = _texDirty;
     _texPending = false; _texFull = false; _texDirty = null;
-    if(!B.director || !B.director._ready) return;
     _syncSeaLevelN();                            //shoreline/water masks read the waterline
     if(_syncRouteTextureLayers()) full = true;   //layer set changed → author everything
     //tileIds are numeric (tileMath.tileId) and the cache Map is keyed by number, so the
@@ -3562,6 +3598,31 @@
     });
   };
 
+  //Is there a light bake worth exporting, and is it current? Resolves truthy when
+  //exportLightTiles should run.
+  //
+  //UNLIKE water and navmesh, this does NOT unconditionally re-bake. A high-quality light
+  //bake is minutes of path tracing, ⌘B is a reflex, and _lightingFingerprint already knows
+  //exactly when the parked result is still valid (it covers the lighting layers, the
+  //materials that colour the bounce, and the world size). Re-tracing a bake we can prove is
+  //current would turn every save into a coffee break. So: reuse when fresh, re-bake when
+  //stale, skip entirely when the world has no lighting authoring at all.
+  window.ALandEditor.refreshLightingForBake = function(){
+    var stack = B.layers && B.layers._stack;
+    var hasLighting = false;
+    if(stack) for(var i = 0; i < stack.layers.length; i++){
+      if(stack.layers[i].kind === 'lighting'){ hasLighting = true; break; }
+    }
+    //No lighting layers AND nothing previously baked → nothing to export.
+    if(!hasLighting && !B._lightingBake) return Promise.resolve(false);
+    if(B._lightingBake && !B._lightingBakeStale()) return Promise.resolve(true);
+    return B.generateLightingBake({quality: (B.ui && B.ui.lightingBakeQuality) || 'medium'})
+      .then(function(r){ return !!r; }, function(e){
+        console.error('[a-land editor] lighting bake at export failed:', e);
+        return false;
+      });
+  };
+
   //--- lighting bake (round 2) -------------------------------------------------
   //Bake static lights + GI sources into an SH-L2 probe grid (objects) and a terrain
   //surface field (irradiance lightmap + AO + bent normal + sky visibility). Same rails as
@@ -3649,14 +3710,16 @@
                   ' · shadow ' + (e.shadow !== false ? 'on' : 'OFF'));
       took[String(e.id).split(':')[0]] = 1;
     }
-    //And the ones it declined — the silent hole. Mirrors LightBake._buildEmitters' own rules.
+    //And the ones it declined — the silent hole. The rules (and this copy) live in
+    //core/lights.bakeRole(); a light that SHOULD have entered but produced no emitter
+    //falls through to the shape/intensity hint, which is the genuinely surprising case.
     for(i = 0; i < (lights || []).length; i++){
       var l = lights[i];
       if(!l || took[l.id]) continue;
-      var why = l.condition ? 'conditional (v1 skips these)'
-              : (l.lightKind !== 'gi' && !l.static) ? 'DYNAMIC — real-time only, never baked'
-              : (l.kind === 'area' && l.keepLive) ? 'keepLive — stays a live RectAreaLight, excluded from the bake'
-              : 'not baked (no emitter built — check its shape/intensity)';
+      var role = ALand.core.lights.bakeRole(l);
+      var why = (role.role === 'baked' || role.role === 'both')
+              ? 'not baked (no emitter built — check its shape/intensity)'
+              : role.reason;
       console.warn('[a-land lighting bake]   ✗ "' + l.id + '" ' + (l.lightKind === 'gi' ? 'GI/' + ((l.gi && l.gi.shape) || '?') : l.kind) +
                    ' → ' + why);
     }
@@ -3700,12 +3763,11 @@
   B.lightingBakeCounts = function(){
     var lights = _gatherBakeLights(), statics = 0, gi = 0;
     for(var i = 0; i < lights.length; i++){
-      var l = lights[i];
-      if(l.condition) continue;
-      if(l.lightKind === 'gi'){ gi++; continue; }
-      if(!l.static) continue;
-      if(l.kind === 'area'){ if(!l.keepLive) gi++; }
-      else statics++;
+      //'baked' (GI sources + static area panels) is what the bake calls a full emitter;
+      //'both' (static point/spot) contributes bounce only. Roles from core/lights.bakeRole().
+      var role = ALand.core.lights.bakeRole(lights[i]).role;
+      if(role === 'baked') gi++;
+      else if(role === 'both') statics++;
     }
     var LB = ALand.runtime.terrain && ALand.runtime.terrain.LightBake;
     var size = B.getWorldSize && B.getWorldSize();
@@ -3812,7 +3874,13 @@
                       ' · probes ' + res.stats.probes +
                       ' · ' + res.stats.quality + ' in ' + (res.stats.ms / 1000).toFixed(1) + 's');
           _logEmitterCensus(res.emitters, bakeLights);
-          B._lightingBake = {result: res, bakedAt: Date.now(), fingerprint: bakeFp, stats: res.stats};
+          //`lights` is stashed alongside the result because lights.json must describe the
+          //SAME world the tiles describe: these are the gathered records with world-Y already
+          //resolved (attachments followed, yMode applied) — exactly what the tracer saw.
+          //Re-gathering at export time would re-read live authoring state that may have moved
+          //since, and ship a manifest that disagrees with the baked pixels.
+          B._lightingBake = {result: res, bakedAt: Date.now(), fingerprint: bakeFp,
+                             stats: res.stats, lights: bakeLights || []};
           //The viewport adopts it immediately: terrain lightmap + the area lights the bake
           //has now taken over (they must leave the live scene, or we double-count them).
           B._applyLightingBake(res);

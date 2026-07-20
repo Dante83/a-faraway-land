@@ -40,6 +40,10 @@
     <script src="../../src/js/core/material-extensions.js"></script>
     <script src="../../src/js/core/acoustics.js"></script>
     <script src="../../src/js/core/movement.js"></script>
+    <!-- Baked lighting: ObjectMaterial.setProbeVolume packs SH through core/lights.shPackL1,
+         and LightReader samples the probe volume through it. Without this the exported
+         probe grid loads and then quietly does nothing. -->
+    <script src="../../src/js/core/lights.js"></script>
 
     <script src="../../src/js/runtime/shading/shaders.js"></script>
     <script src="../../src/js/runtime/shading/TerrainMaterial.js"></script>
@@ -52,7 +56,9 @@
     <script src="../../src/js/runtime/streaming/SplatmapDecoder.js"></script>
     <script src="../../src/js/runtime/streaming/TileCache.js"></script>
     <script src="../../src/js/runtime/streaming/TileStreamer.js"></script>
+    <script src="../../src/js/runtime/streaming/PngDecode.js"></script>
     <script src="../../src/js/runtime/streaming/WaterReader.js"></script>
+    <script src="../../src/js/runtime/streaming/LightReader.js"></script>
     <script src="../../src/js/runtime/terrain/NavmeshTileExport.js"></script>
     <script src="../../src/js/runtime/terrain/NavmeshQueryCore.js"></script>
     <script src="../../src/js/runtime/terrain/ImpressionField.js"></script>

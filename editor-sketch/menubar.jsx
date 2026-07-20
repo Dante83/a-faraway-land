@@ -16,6 +16,7 @@ const MENU_TREE = [
     { type: "item", id: "exp",    label: "Export Heightmap…" },
     { type: "sep" },
     { type: "item", id: "bake",   label: "Bake & Export…",         kbd: "⌘B", action: "openBake" },
+    { type: "item", id: "compile",label: "Compile Land…",          action: "openCompile" },
     { type: "sep" },
     { type: "item", id: "prefs",  label: "Preferences…",           action: "openPreferences" },
   ]},

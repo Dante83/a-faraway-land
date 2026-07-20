@@ -23,24 +23,39 @@ ALand.core.KNOWN_MAP_FIELDS = [
   //irradiance stays real-time (a-starry-sky drives ambientLightColor), and the bake only
   //hands the shader the fields that OCCLUDE it. So changing the time of day never needs a
   //re-bake — only moving geometry or a static light does.
-  //  probes: { file: 'lighting-probes.bin', bounds: {minX,minY,minZ,maxX,maxY,maxZ},
-  //            dims: [nx,ny,nz], stride: 27, fields: 'sh-l2-rgb', order: 'x-fastest,y,z' }
-  //    — packed little-endian Float32 SH-L2 RADIANCE probes (9 coeffs × RGB = 27 floats
-  //    per probe), the SoundProbeBake packing: index = x + nx*(y + ny*z). Objects sample it
-  //    through core/lights.sampleProbes (trilerp + the cosine-lobe convolution).
-  //  tiles:  { url: 'tiles/light', channels: {r:'ao', g:'bentNormalX', b:'bentNormalZ',
-  //            a:'skyVisibility'} }
+  //  probes: { file: 'lighting-probes.bin',
+  //            bounds: {min:{x,y,z}, max:{x,y,z}},   dims: {nx,ny,nz},
+  //            stride: 27, fields: 'sh-l2-rgb', dtype: 'float32', endian: 'little',
+  //            order: 'x-fastest,y,z' }
+  //    — packed SH RADIANCE probes, the SoundProbeBake packing: index = x + nx*(y + ny*z),
+  //    and within a probe, coefficient-major with RGB interleaved (probe[c*3 + {0,1,2}]).
+  //    Objects sample it through core/lights.sampleProbes (trilerp + cosine-lobe convolution).
+  //    NOTE the shapes: `bounds` is NESTED and `dims` is an OBJECT, because that is what
+  //    LightBake.run returns and what ObjectMaterial.setProbeVolume reads. This comment used
+  //    to claim flat bounds and a [nx,ny,nz] array; it was documentation drift, and a reader
+  //    built to it would have failed against every bake ever produced. The manifest carries
+  //    `dtype`/`fields` because a big world may ship the L1/float16 reduction instead of full
+  //    L2 float32 — lossless for the GPU path, which only ever consumes shPackL1's 12 floats.
+  //  tiles:  { url: 'tiles/light', source: 'light', tileSize, maxLod, wrote: {lod:[[x,y]…]},
+  //            channels: {r:'ao', g:'bentNormalX', b:'bentNormalZ', a:'skyVisibility'} }
   //    — terrain occlusion pyramid (WaterTileExport layout). MULTIPLIES the live ambient.
   //    Missing tile = fully open (ao=1, bent normal = up, skyVis=1), the dry-tile rule.
-  //  giTiles: { url: 'tiles/light-gi', channels: {rgb:'irradiance'},
-  //             irradianceRange: <lux> }
+  //  giTiles: { url: 'tiles/light-gi', source: 'lightGI', tileSize, maxLod, wrote: <SAME>,
+  //             channels: {rgb:'irradiance'}, encoding: 'sqrt', irradianceRange: <lux> }
   //    — terrain irradiance pyramid, sqrt-encoded over irradianceRange (decode: v²·range).
   //    ADDS the light the runtime cannot make: the shadowed direct of every static AREA
   //    and GI source (three.js has no visibility term in its LTC area-light integral, so
   //    it can never shadow one) plus the indirect bounce of every static light. Missing
-  //    tile = unlit. A light is in EXACTLY ONE world — baked or real-time, never both:
-  //    static point/spot bake bounce-only (their direct stays a live shadow-mapped light),
-  //    static area/GI bake fully and leave the live scene (unless the light sets keepLive).
+  //    tile = unlit. A light is in EXACTLY ONE world — see core/lights.bakeRole(), which is
+  //    the ONE place that rule is decided (static point/spot are the deliberate 'both': live
+  //    direct + baked bounce, disjoint halves, nothing counted twice).
+  //  `wrote` is ONE index shared by both pyramids — LightTileExport.buildTile emits both
+  //    payloads or neither, so a tile listed there has exactly two files. It is not an
+  //    optimisation: a dist build is served from static hosting with no directory listing,
+  //    and TileStreamer negative-caches a 404 permanently, so a manifest that overstates
+  //    what exists poisons those tiles for the session.
+  //  irradianceRange rides here so decode always matches the bake that wrote it; LightBake
+  //    snaps it to a 1-2-5-10 ladder (_friendlyRange) so re-bakes rarely re-scale the tiles.
   'lighting', 'simulation', 'physics'
 ];
 

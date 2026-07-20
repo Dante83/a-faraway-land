@@ -20,6 +20,7 @@ const ALand = loadALand([
   'src/js/core/tile-math.js',
   'src/js/runtime/terrain/WaterSolve.js',
   'src/js/runtime/terrain/WaterTileExport.js',
+  'src/js/runtime/streaming/PngDecode.js',
   'src/js/runtime/streaming/WaterReader.js',
   'src/js/runtime/director/TerrainDirector.js'
 ]);

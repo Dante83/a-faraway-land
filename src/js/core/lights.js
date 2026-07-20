@@ -151,6 +151,59 @@ ALand.core.lights = {
     return n;
   },
 
+  //--- which world does this light live in? --------------------------------------
+  //
+  //THE ONE RULE: a light is in EXACTLY ONE world — baked or real-time — never both,
+  //never neither. The one exception is deliberate and is not a violation: a static
+  //point/spot is in BOTH, because the two halves of it are disjoint. Its DIRECT light
+  //is a real shadow-mapped THREE light at runtime; only its indirect BOUNCE is baked.
+  //Nothing is counted twice.
+  //
+  //This used to live in four places — LightInstancer's _bakedAway, LightBake's
+  //_buildEmitters, and two census/count mirrors in the editor bridge — each a private
+  //re-derivation of the same booleans, and two of them carried comments pointing here
+  //saying "mirrors LightBake's own rules". An invariant guarded by four copies of one
+  //boolean is a bug waiting for a fifth, so it is one function now and everybody calls it.
+  //
+  //Roles:
+  //  'skip'   — never rendered, never baked. Conditional lights (v1 does not evaluate
+  //             conditions), and anything malformed.
+  //  'live'   — real-time only. Dynamic lights (they move; a bake cannot follow), and
+  //             area lights whose author set keepLive.
+  //  'baked'  — bake only, dropped from the live scene. Static area panels and every GI
+  //             source: three.js has no visibility term in its LTC area integral, so it
+  //             can never shadow one — leaving it lit would push light through hills AND
+  //             double what the bake already stored.
+  //  'both'   — static point/spot. Live direct (shadow-mapped) + baked bounce.
+  //
+  //`reason` is human copy for the bake census; it is the ONLY place that text lives.
+  bakeRole: function(inst){
+    if(!inst) return {role: 'skip', reason: 'no light record'};
+    if(inst.condition) return {role: 'skip', reason: 'conditional (v1 skips these)'};
+    //A GI source is an emitter, not a lamp — it never instantiates a live light at all.
+    if(inst.lightKind === 'gi') return {role: 'baked', reason: 'GI source — bake-only by nature'};
+    if(!inst.static) return {role: 'live', reason: 'DYNAMIC — real-time only, never baked'};
+    if(inst.kind === 'area'){
+      return inst.keepLive
+        ? {role: 'live',  reason: 'keepLive — stays a live RectAreaLight, excluded from the bake'}
+        : {role: 'baked', reason: 'static area panel — baked with traced shadows, dropped from the live scene'};
+    }
+    return {role: 'both', reason: 'static ' + (inst.kind || 'point') + ' — live direct + baked bounce'};
+  },
+
+  //Would the bake take this light OVER, so the live scene must not also light it?
+  //`bakeActive` is the caller's own state (no bake loaded ⇒ nothing is taken over yet),
+  //which is why this is not derivable from the light record alone.
+  bakedAway: function(inst, bakeActive){
+    return !!bakeActive && this.bakeRole(inst).role === 'baked';
+  },
+
+  //Does this light contribute an emitter to the bake (direct, bounce, or both)?
+  entersBake: function(inst){
+    var r = this.bakeRole(inst).role;
+    return r === 'baked' || r === 'both';
+  },
+
   //Colour temperature → linear-ish RGB in [0,1] (Tanner-Helland fit, good 1000–20000K).
   kelvinToRGB: function(k){
     k = Math.min(20000, Math.max(1000, +k || 6500)) / 100;

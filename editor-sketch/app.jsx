@@ -253,6 +253,9 @@ function App() {
     else if (id === "openObjects") setModal("object");
     else if (id === "openSounds") setModal("sound");
     else if (id === "openBake") setModal("bake");
+    // Compile Land → a self-contained static dist/ build. Separate from Bake &
+    // Export on purpose: bake produces the tiles, compile packages them.
+    else if (id === "openCompile") setModal("compile");
     // File ▸ Save. Was unhandled, so the menu item silently did nothing and ⌘S (wired in
     // bridge.js) was the only way to save. Note this writes the op log only — flattening
     // edits into tiles is Bake & Export, a separate step.
@@ -348,6 +351,7 @@ function App() {
       {modal === "cookie"    && <AssetBrowseModal kind="cookie"    onClose={() => setModal(null)} onSelect={useCookie} />}
       {modal === "heightmap" && <AssetBrowseModal kind="heightmap" onClose={() => setModal(null)} onSelect={() => {}} />}
       {modal === "bake"      && <BakePopover    onClose={() => setModal(null)} />}
+      {modal === "compile"   && <CompilePopover onClose={() => setModal(null)} />}
       {modal === "erosion"   && <ErosionModal   onClose={() => setModal(null)} />}
       {modal === "insolation"&& <InsolationModal onClose={() => setModal(null)} />}
       {modal === "smooth"    && <SmoothModal    onClose={() => setModal(null)} />}

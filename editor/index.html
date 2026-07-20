@@ -46,7 +46,9 @@
     <script src="/src/js/runtime/streaming/SplatmapDecoder.js"></script>
     <script src="/src/js/runtime/streaming/TileCache.js"></script>
     <script src="/src/js/runtime/streaming/TileStreamer.js"></script>
+    <script src="/src/js/runtime/streaming/PngDecode.js"></script>
     <script src="/src/js/runtime/streaming/WaterReader.js"></script>
+    <script src="/src/js/runtime/streaming/LightReader.js"></script>
     <script src="/src/js/runtime/terrain/NavmeshBake.js"></script>
     <script src="/src/js/runtime/terrain/NavmeshTileExport.js"></script>
     <script src="/src/js/runtime/terrain/NavmeshQueryCore.js"></script>
@@ -157,6 +159,8 @@
     <script src="/editor/src/project-file.js"></script>
     <script src="/editor/src/param-map.js"></script>
     <script src="/editor/src/save.js"></script>
+    <!-- compile.js after save.js: it writes through ALandEditor._postFile. -->
+    <script src="/editor/src/compile.js"></script>
     <script src="/editor/src/bridge.js"></script>
     <!-- Layer store (UI truth) + layer-aware bridge extensions. After bridge.js so
          they can hook B.layers ↔ the runtime compositor/replay. -->

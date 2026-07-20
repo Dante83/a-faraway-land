@@ -1654,6 +1654,89 @@ function BakePopover({ onClose }) {
   );
 }
 
+// Compile Land → dist/. Unlike BakePopover's placeholder ticker, every number here is real:
+// the compiler reports (done, total, phase) per file, so the bar reflects actual bytes moved
+// and the phase label names the folder currently being written. On a big world this runs for
+// minutes — an invented progress bar would be actively misleading about when to walk away.
+function CompilePopover({ onClose }) {
+  const [state, setState] = useState({ done: 0, total: 0, phase: "planning…" });
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    const B = window.ALandEditor;
+    if (!B || !B.compile) { setError("compile.js not loaded"); return; }
+    let alive = true;
+    // Throttle to animation frames: a fast local copy fires onProgress thousands of times a
+    // second, and a setState per file would spend more time rendering than copying.
+    let pending = null, raf = 0;
+    const flush = () => { raf = 0; if (alive && pending) setState(pending); };
+    B.compile(B.director, {
+      onProgress: (done, total, phase) => {
+        pending = { done, total, phase };
+        if (!raf) raf = requestAnimationFrame(flush);
+      },
+    })
+      .then((ledger) => { if (alive) { setResult(ledger); setState((s) => ({ ...s, done: ledger.total, total: ledger.total })); } })
+      .catch((err) => { if (alive) setError(String(err && err.message || err)); console.error("[a-land editor] compile failed:", err); });
+    return () => { alive = false; if (raf) cancelAnimationFrame(raf); };
+  }, []);
+
+  const pct = state.total ? Math.floor((state.done / state.total) * 100) : 0;
+  const done = !!result, missing = (result && result.missing.length) || 0;
+
+  return (
+    <div className="scrim" onClick={() => (done || error) && onClose()}>
+      <div className="bake-pop" onClick={(e) => e.stopPropagation()}>
+        <div className="bh">
+          <div className="ic">{done ? <I.Check /> : <I.Bake />}</div>
+          <div className="t">
+            {error ? "Compile failed" : done ? "Compile complete" : "Compiling to dist…"}
+            <span className="s">
+              {done
+                ? `${result.total} files · ${(result.ms / 1000).toFixed(1)}s · build ${result.buildId}`
+                : "self-contained static build"}
+            </span>
+          </div>
+        </div>
+        <div className="bb">
+          {error ? (
+            <div className="row"><span style={{ color: "var(--danger, #e5484d)" }}>{error}</span></div>
+          ) : (
+            <>
+              <div className="row">
+                <span>{done ? "Complete" : state.phase}</span>
+                <span className="v">{pct}%</span>
+              </div>
+              <div className="bar"><div className="fill" style={{ width: pct + "%" }} /></div>
+              <div className="row" style={{ marginTop: 6, opacity: 0.7 }}>
+                <span>{state.done.toLocaleString()} / {state.total.toLocaleString()} files</span>
+                {done && <span className="v">dist/index.html</span>}
+              </div>
+              {done && missing > 0 && (
+                // Worth surfacing rather than burying in the console: a missing sparse tile
+                // means an index over-stated what exists, and the runtime negative-caches
+                // that 404 permanently.
+                <div className="row" style={{ marginTop: 8, color: "var(--warn, #f5a524)" }}>
+                  <span>{missing} file(s) could not be copied — see dist/dist.json</span>
+                </div>
+              )}
+              {done && result && !result.features.lighting && (
+                <div className="row" style={{ marginTop: 8, opacity: 0.75 }}>
+                  <span>No baked lighting in this build — run Bake &amp; Export first.</span>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+        <div className="bf">
+          {(done || error) && <button className="btn" onClick={onClose}>Close</button>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function ResizePopover({ onClose, canvasSize, setCanvasSize }) {
   const [w, setW] = useState(canvasSize.w);
   const [h, setH] = useState(canvasSize.h);
@@ -2241,6 +2324,7 @@ function InsolationModal({ onClose }) {
 window.ImportModal = ImportModal;
 window.AssetBrowseModal = AssetBrowseModal;
 window.BakePopover = BakePopover;
+window.CompilePopover = CompilePopover;
 window.ResizePopover = ResizePopover;
 window.UndoLimitModal = UndoLimitModal;
 window.ErosionModal = ErosionModal;

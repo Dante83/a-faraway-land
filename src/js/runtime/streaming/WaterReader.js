@@ -12,10 +12,9 @@
 //
 //DECODING NEVER TOUCHES CANVAS. Water tiles carry data in the alpha channel (level.A
 //= depth mask), and a drawImage/getImageData round-trip premultiplies — RGB×A/255 and
-//back — which destroys the 24-bit surface height wherever depth < 255. So this file
-//carries a minimal PNG decoder for exactly what save.js's _encodePngRGBA writes (8-bit
-//RGBA, non-interlaced; all five scanline filters accepted for safety), inflating via
-//DecompressionStream (browsers + Node ≥18).
+//back — which destroys the 24-bit surface height wherever depth < 255. The hand-rolled
+//decoder that avoids this now lives in streaming/PngDecode.js (three tile stacks share
+//it); WaterReader re-exports it unchanged as WaterReader.decodePngRGBA.
 //
 //The scalar decoders mirror WaterTileExport.encode EXACTLY (the contract oracle —
 //tests assert equality); they are duplicated here so the shipped runtime never needs
@@ -26,71 +25,15 @@ ALand.runtime.streaming = ALand.runtime.streaming || {};
 
 (function(){
 
-  //--- minimal PNG → RGBA decode (pure, Promise) --------------------------------------
+  //--- PNG → RGBA decode ---------------------------------------------------------------
+  //Hoisted to streaming/PngDecode.js once three tile stacks needed it (water, navmesh,
+  //light). Resolved lazily rather than captured at load time so script order stays free,
+  //and still re-exported below as WaterReader.decodePngRGBA — NavmeshRuntime and the water
+  //tests reach for it there, and there is no reason to make them move.
   function decodePngRGBA(bytes){
-    try {
-      var dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-      var p = 8, w = 0, h = 0, idat = [], idatLen = 0;
-      while(p + 8 <= bytes.length){
-        var len = dv.getUint32(p);
-        var type = String.fromCharCode(bytes[p + 4], bytes[p + 5], bytes[p + 6], bytes[p + 7]);
-        var dataOff = p + 8;
-        if(type === 'IHDR'){
-          w = dv.getUint32(dataOff); h = dv.getUint32(dataOff + 4);
-          var bitDepth = bytes[dataOff + 8], colorType = bytes[dataOff + 9], interlace = bytes[dataOff + 12];
-          if(bitDepth !== 8 || colorType !== 6 || interlace !== 0)
-            return Promise.reject(new Error('WaterReader: unsupported PNG layout (want 8-bit RGBA non-interlaced)'));
-        } else if(type === 'IDAT'){
-          idat.push(bytes.subarray(dataOff, dataOff + len)); idatLen += len;
-        } else if(type === 'IEND'){ break; }
-        p = dataOff + len + 4;
-      }
-      if(!w || !h || !idatLen) return Promise.reject(new Error('WaterReader: malformed PNG'));
-      var z = new Uint8Array(idatLen), zo = 0;
-      for(var i = 0; i < idat.length; i++){ z.set(idat[i], zo); zo += idat[i].length; }
-      if(typeof DecompressionStream === 'undefined')
-        return Promise.reject(new Error('WaterReader: DecompressionStream unavailable'));
-      var ds = new DecompressionStream('deflate');
-      var stream = new Blob([z]).stream().pipeThrough(ds);
-      return new Response(stream).arrayBuffer().then(function(buf){
-        var raw = new Uint8Array(buf);
-        var stride = w * 4, out = new Uint8Array(w * h * 4);
-        for(var y = 0; y < h; y++){
-          var ro = y * (stride + 1), oo = y * stride, filter = raw[ro], x;
-          var po = oo - stride;                       //previous (up) scanline in out
-          switch(filter){
-            case 0:
-              out.set(raw.subarray(ro + 1, ro + 1 + stride), oo);
-              break;
-            case 1: //Sub
-              for(x = 0; x < stride; x++)
-                out[oo + x] = (raw[ro + 1 + x] + (x >= 4 ? out[oo + x - 4] : 0)) & 255;
-              break;
-            case 2: //Up
-              for(x = 0; x < stride; x++)
-                out[oo + x] = (raw[ro + 1 + x] + (y > 0 ? out[po + x] : 0)) & 255;
-              break;
-            case 3: //Average
-              for(x = 0; x < stride; x++){
-                var a3 = x >= 4 ? out[oo + x - 4] : 0, b3 = y > 0 ? out[po + x] : 0;
-                out[oo + x] = (raw[ro + 1 + x] + ((a3 + b3) >> 1)) & 255;
-              }
-              break;
-            case 4: //Paeth
-              for(x = 0; x < stride; x++){
-                var a4 = x >= 4 ? out[oo + x - 4] : 0, b4 = y > 0 ? out[po + x] : 0,
-                    c4 = (x >= 4 && y > 0) ? out[po + x - 4] : 0;
-                var pp = a4 + b4 - c4, pa = Math.abs(pp - a4), pb = Math.abs(pp - b4), pc = Math.abs(pp - c4);
-                out[oo + x] = (raw[ro + 1 + x] + ((pa <= pb && pa <= pc) ? a4 : (pb <= pc ? b4 : c4))) & 255;
-              }
-              break;
-            default:
-              throw new Error('WaterReader: bad PNG filter ' + filter);
-          }
-        }
-        return { w: w, h: h, data: out };
-      });
-    } catch(e){ return Promise.reject(e); }
+    var d = ALand.runtime.streaming.decodePngRGBA;
+    if(!d) return Promise.reject(new Error('WaterReader: streaming/PngDecode.js not loaded'));
+    return d(bytes);
   }
 
   //--- scalar decoders — the exact inverse of WaterTileExport.encode ------------------

@@ -669,13 +669,41 @@ function MaskEditor({ layer, onChange }) {
   const insF = (m.type === "insolation" && window.ALandEditor && window.ALandEditor.director)
     ? window.ALandEditor.director._insolationField : null;
   const refMin = (insF && insF.refMinutes) ? Math.round(insF.refMinutes) : 0;
+  // The height mask reads in absolute METRES rather than % of the range — a percent is
+  // near-impossible to aim on real terrain. The stored mask value stays normalized 0..1
+  // against the IMMUTABLE height encoding (metres = enc[0] + stored·encSpan); only the
+  // slider scale/labels change, exactly like the insolation minutes readout above and
+  // nothing in LayerMask/the compositors. Slider BOUNDS come from the authoring range
+  // (what you can actually build & see); the value CONVERSION uses the encoding span (the
+  // stored↔metres denominator) — the same split BrushEngine uses for brush amplitude.
+  const hMap = (m.type === "height" && window.ALand && window.ALand.core
+                && window.ALandEditor && window.ALandEditor.director)
+    ? window.ALandEditor.director.mapJson : null;
+  const heightCfg = hMap ? (() => {
+    const enc = window.ALand.core.heightEncoding(hMap);
+    const auth = window.ALand.core.authoringRange(hMap);
+    const encSpan = (enc[1] - enc[0]) || 1;
+    const lo = Math.floor(auth[0]), hi = Math.ceil(auth[1]);
+    const span = Math.max(1, hi - lo);
+    const step = span > 400 ? 5 : (span > 40 ? 1 : 0.5);
+    const round = v => step >= 1 ? Math.round(v) : Math.round(v / step) * step;
+    return {
+      unit: " m", lo, hi, step,
+      toUI: s => round(enc[0] + s * encSpan),  // stored 0..1 → metres
+      fromUI: v => (+v - enc[0]) / encSpan,    // metres → stored 0..1
+      flo: 0, fhi: Math.max(step, Math.round(span * 0.3)),
+      ftoUI: s => round(s * encSpan),          // feather is a WIDTH → span only, no offset
+      ffromUI: v => +v / encSpan,
+      lab: ["Min height", "Max height"],
+    };
+  })() : null;
   const bandCfg = (m.type === "insolation" && refMin > 0)
     ? { unit: " min", lo: 0, hi: refMin, step: 1,
         toUI: v => Math.round(v * refMin), fromUI: v => +v / refMin,
         flo: 0, fhi: Math.max(1, Math.round(refMin * 0.4)),
         ftoUI: v => Math.round(v * refMin), ffromUI: v => +v / refMin,
         lab: ["Min sun/day", "Max sun/day"] }
-    : cfg;
+    : (heightCfg || cfg);
   // High-edge fade width (defaults to the low feather → symmetric). The insolation mask
   // exposes this as an independent edge via the four-point (min start/end, max start/end) band.
   const fHi = (m.featherHi != null ? m.featherHi : (m.feather || 0));

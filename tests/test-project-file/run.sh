@@ -28,3 +28,7 @@ node check-materials.js
 echo
 echo "=== check-split-children ==="
 node check-split-children.js
+
+echo
+echo "=== check-compile ==="
+node check-compile.js

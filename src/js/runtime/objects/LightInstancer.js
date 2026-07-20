@@ -218,16 +218,12 @@ ALand.runtime = ALand.runtime || {};
     _applyBudget(director, st, cam);
   }
 
-  //A light the BAKE has taken over must not also be lit in real time. That is exactly the
-  //static area lights: three.js cannot shadow a RectAreaLight (its LTC integral carries no
-  //visibility term), so LightBake path-traces their direct light — shadows and all — into
-  //the terrain lightmap and the probe grid. Leaving the RectAreaLight in the scene as well
-  //would add the SAME light a second time, unshadowed, straight through the hills it was
-  //just correctly occluded by. `keepLive` opts a light back into the real-time path (for
-  //the LTC specular sheen), and LightBake then excludes it from the bake — so a light is
-  //always in exactly one of the two worlds, never both, never neither.
+  //A light the BAKE has taken over must not also be lit in real time — the "exactly one
+  //world" rule, which lives in core/lights.bakeRole(). See that function for why static
+  //area panels are the ones this catches (three.js cannot shadow a RectAreaLight) and how
+  //keepLive opts back out.
   function _bakedAway(st, inst){
-    return !!(st.opts && st.opts.bakeActive) && inst.kind === 'area' && inst.static && !inst.keepLive;
+    return ALand.core.lights.bakedAway(inst, st.opts && st.opts.bakeActive);
   }
 
   function _sync(director, st){

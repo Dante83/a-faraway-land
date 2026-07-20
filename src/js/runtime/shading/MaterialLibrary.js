@@ -170,6 +170,11 @@ ALand.runtime.MaterialLibrary.prototype.load = function(){
   });
 };
 
+//Anisotropy cap for the material DataArrayTextures. Defaults to 16 (the real max on
+//every modern desktop GPU); the director raises it to renderer.capabilities.
+//getMaxAnisotropy() once a renderer exists. Higher = crisper grazing-angle ground.
+ALand.runtime.MaterialLibrary._maxAnisotropy = 16;
+
 ALand.runtime.MaterialLibrary._makeArrayTex = function(data, w, h, depth){
   var tex = new THREE.DataArrayTexture(data, w, h, depth);
   tex.format = THREE.RGBAFormat;
@@ -180,7 +185,7 @@ ALand.runtime.MaterialLibrary._makeArrayTex = function(data, w, h, depth){
   //from blurring more than they need to.
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
-  tex.anisotropy = 8;
+  tex.anisotropy = ALand.runtime.MaterialLibrary._maxAnisotropy || 16;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.generateMipmaps = true;

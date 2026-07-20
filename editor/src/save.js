@@ -642,6 +642,12 @@ window.ALandEditor = window.ALandEditor || {};
   var NAVMESH_TILE_PATH = P('tiles/navmesh');
   var NAVMESH_JSON_PATH = P('navmesh.json');
   var NAVMESH_SURFACES_PATH = P('navmesh-surfaces.bin');
+  var LIGHT_TILE_PATH = P('tiles/light');
+  var LIGHTGI_TILE_PATH = P('tiles/light-gi');
+  var LIGHT_PROBES_FILE = 'lighting-probes.bin';
+  var LIGHT_PROBES_PATH = P(LIGHT_PROBES_FILE);
+  var LIGHTS_JSON_FILE = 'lights.json';
+  var LIGHTS_JSON_PATH = P(LIGHTS_JSON_FILE);
   var MAP_PATH = P('map.json');
   var MAP_URL = U('map.json');
 
@@ -1043,6 +1049,146 @@ window.ALandEditor = window.ALandEditor || {};
     });
   };
 
+  //--- lighting tile stack + probes .bin + lights.json (schema.js `lighting`) ---
+  //The round-2 light bake is the only baked subsystem whose product never reached disk: it
+  //lived in memory, was uploaded straight to the renderer by TerrainDirector.setLightingBake,
+  //and died with the tab. LightTileExport has always been able to slice it — it just had no
+  //caller. This is that caller.
+  //
+  //TWO pyramids, ONE index. buildTile returns both payloads or neither (a footprint is either
+  //worth storing or it is open-and-unlit), so `wrote` describes both and a listed tile always
+  //has exactly two files. Alpha carries skyVis in one and a reserved 255 in the other, so the
+  //byte-exact writer is mandatory here for the same reason as water and navmesh.
+  //
+  //Returns Promise<fileCount>.
+  window.ALandEditor.exportLightTiles = function(director){
+    var B = window.ALandEditor, park = B._lightingBake, bake = park && park.result;
+    var X = window.ALand && ALand.runtime.terrain && ALand.runtime.terrain.LightTileExport;
+    if(!bake || !bake.surface || !X || !director || !director.heightSource) return Promise.resolve(0);
+    var S = bake.surface;
+    var tileSize = director.heightSource.tileSize;
+    var maxLod = director.heightSource.maxLod;
+    var texels = tileSize;
+
+    //The range the bake itself settled on (LightBake snaps it to a 1-2-5-10 ladder, so it is
+    //already stable and re-rounding here would only risk disagreeing with the live texture
+    //the editor is displaying from the SAME bake object).
+    var range = S.irradianceRange || 64;
+
+    //Enumerate against the SURFACE's own extent, not the map's: if the two ever disagree the
+    //tiles would be sampled in one frame and addressed in another, and the error is a silent
+    //offset rather than a crash. Water does the same with S.worldX.
+    var jobs = X.tileJobs(S.worldX, S.worldZ, tileSize, maxLod);
+    var wrote = {};
+    var chain = Promise.resolve(), count = 0;
+    jobs.forEach(function(j){
+      chain = chain.then(function(){
+        var tile = X.buildTile(S, {
+          texels: texels, tileMinX: j.minX, tileMinZ: j.minZ, tileSpan: j.span,
+          irradianceRange: range
+        });
+        if(!tile) return;                              //open and unlit → omitted
+        (wrote[j.lod] = wrote[j.lod] || []).push([j.x, j.y]);
+        var suffix = '/' + j.lod + '/' + j.x + '_' + j.y + '.png';
+        return _encodePngRGBA(tile.light, texels, texels)
+          .then(function(png){ return postTile(LIGHT_TILE_PATH + suffix, _bytesToBase64(png)); })
+          .then(function(){ return _encodePngRGBA(tile.gi, texels, texels); })
+          .then(function(png){ return postTile(LIGHTGI_TILE_PATH + suffix, _bytesToBase64(png)); })
+          .then(function(){ count += 2; });
+      });
+    });
+
+    return chain.then(function(){
+      //Probe volume. new Blob([f32]) serialises the whole underlying buffer, which is right
+      //here because LightBake allocates `probes` fresh (it is never a subarray view).
+      if(!bake.probes || !bake.probes.length) return null;
+      var bytes = bake.probes.byteLength;
+      //Say the size out loud. A big world's probe grid can run to tens of MB, and "the dist
+      //build is enormous" is a much harder thing to diagnose after the fact than a line here.
+      console.log('[a-land lighting export] probes ' + bake.dims.nx + '×' + bake.dims.ny + '×' + bake.dims.nz +
+                  ' · stride ' + bake.stride + ' · ' + (bytes / 1048576).toFixed(1) + ' MB');
+      if(bytes > 64 * 1048576){
+        console.warn('[a-land lighting export] lighting-probes.bin is ' + (bytes / 1048576).toFixed(0) +
+                     ' MB — too big to ship comfortably. The GPU path only consumes shPackL1 (12 of the ' +
+                     '27 floats), so an L1/float16 reduction would be lossless for it at ~22% the size; ' +
+                     'that reduction is not built yet. Consider a coarser probe spacing for now.');
+      }
+      return blobToBase64(new Blob([bake.probes])).then(function(b64){ return postTile(LIGHT_PROBES_PATH, b64); });
+    }).then(function(){
+      //lights.json — the live/baked split, DECIDED rather than recomputed. A standalone
+      //runtime cannot re-derive it: the rule needs the bake's own state (see
+      //core/lights.bakeRole), and the op log that would let it re-fold the lights is
+      //authoring history we deliberately do not ship. Written from the records the bake
+      //actually saw (parked on B._lightingBake.lights), so it can never describe a different
+      //world than the tiles beside it.
+      var L = ALand.core.lights;
+      var src = (park.lights || []), out = [], bakedAway = [];
+      for(var i = 0; i < src.length; i++){
+        var l = src[i], role = L.bakeRole(l);
+        if(role.role === 'skip') continue;
+        var isBaked = (role.role === 'baked');
+        if(isBaked){ bakedAway.push(l.id); continue; }   //the bake owns it; never instantiate
+        var rec = {};
+        for(var k in l){ if(k.charAt(0) !== '_') rec[k] = l[k]; }
+        //'both' = static point/spot: it stays a live shadow-mapped light, and ONLY its
+        //bounce is in the GI tiles. The runtime must not scale it down to compensate.
+        rec.bakedBounce = (role.role === 'both');
+        out.push(rec);
+      }
+      var manifest = {
+        version: 1,
+        bakedAt: park.bakedAt || Date.now(),
+        note: 'Instantiate every light in `lights`. Those in `bakedAway` are already in ' +
+              'tiles/light-gi and lighting-probes.bin — instantiating one double-counts it. ' +
+              'bakedBounce:true means only the INDIRECT half was baked; the direct half is ' +
+              'this live light and is not double-counted. Rule: core/lights.bakeRole().',
+        lights: out,
+        bakedAway: bakedAway
+      };
+      return postTile(LIGHTS_JSON_PATH, jsonToBase64(manifest)).then(function(){ return manifest; });
+    }).then(function(lightsManifest){
+      return loadManifestJson(MAP_URL, 'map.json').then(function(mapJson){
+        if(!mapJson) return count;
+        //Registering the two sources is what makes director._urlForTile('light', …) work,
+        //which is the whole reason LightReader can stay URL-agnostic.
+        mapJson.sources = mapJson.sources || {};
+        mapJson.sources.light   = { type: 'light-png',    url: 'tiles/light/{lod}/{x}_{y}.png',    tileSize: tileSize, maxLod: maxLod };
+        mapJson.sources.lightGI = { type: 'light-gi-png', url: 'tiles/light-gi/{lod}/{x}_{y}.png', tileSize: tileSize, maxLod: maxLod };
+        mapJson.lighting = {
+          version: 1,
+          bakedAt: park.bakedAt || Date.now(),
+          probes: (bake.probes && bake.probes.length) ? {
+            file: LIGHT_PROBES_FILE,
+            bounds: bake.bounds,                     //NESTED {min,max} — see schema.js
+            dims: bake.dims,                         //OBJECT {nx,ny,nz} — see schema.js
+            stride: bake.stride,
+            fields: 'sh-l2-rgb', dtype: 'float32', endian: 'little',
+            order: 'x-fastest,y,z'
+          } : null,
+          tiles: {
+            url: 'tiles/light', source: 'light', tileSize: tileSize, maxLod: maxLod,
+            channels: { r: 'ao', g: 'bentNormalX', b: 'bentNormalZ', a: 'skyVisibility' },
+            missing: 'open', wrote: wrote
+          },
+          giTiles: {
+            url: 'tiles/light-gi', source: 'lightGI', tileSize: tileSize, maxLod: maxLod,
+            channels: { rgb: 'irradiance' }, encoding: 'sqrt', irradianceRange: range,
+            missing: 'unlit', wrote: wrote          //SAME index — both payloads or neither
+          },
+          surface: { texels: S.n, extent: [S.worldX, S.worldZ] },
+          lights: { file: LIGHTS_JSON_FILE, count: lightsManifest ? lightsManifest.lights.length : 0,
+                    bakedAway: lightsManifest ? lightsManifest.bakedAway.length : 0 },
+          stats: {
+            statics: bake.stats.statics, gi: bake.stats.gi, probes: bake.stats.probes,
+            peakIrradiance: +(bake.stats.peakIrradiance || 0).toFixed(2),
+            quality: bake.stats.quality
+          }
+        };
+        return postTile(MAP_PATH, jsonToBase64(window.ALandEditor.cleanMapJson(mapJson))).then(function(){ return count; });
+      });
+    });
+  };
+
   //--- BAKE = flatten the composite to tiles (for the runtime) ----------------
   //Export every modified tile across both fields. tile.data is the live composite, so
   //this writes the flattened result the runtime loads. Explicit (⌘B / Bake & Export),
@@ -1076,6 +1222,17 @@ window.ALandEditor = window.ALandEditor || {};
         var wr = B.refreshWaterForBake ? B.refreshWaterForBake() : Promise.resolve(false);
         return Promise.resolve(wr)
           .then(function(ran){ return (ran && B.exportWaterTiles) ? B.exportWaterTiles(director) : 0; })
+          .then(function(){ return count; }, function(){ return count; });
+      })
+      .then(function(count){
+        //Lighting after water, before navmesh. It must follow _bakeTiles (the tracer reads
+        //the live height composite, so it needs the terrain settled) and it must not displace
+        //navmesh from last place. Worlds with no lighting authoring skip everything; a fresh
+        //parked bake is REUSED rather than re-traced (refreshLightingForBake explains why).
+        var B = window.ALandEditor;
+        var lr = B.refreshLightingForBake ? B.refreshLightingForBake() : Promise.resolve(false);
+        return Promise.resolve(lr)
+          .then(function(ran){ return (ran && B.exportLightTiles) ? B.exportLightTiles(director) : 0; })
           .then(function(){ return count; }, function(){ return count; });
       })
       .then(function(count){

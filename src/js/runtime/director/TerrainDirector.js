@@ -163,8 +163,19 @@ ALand.runtime.director.TerrainDirector.prototype._onMapLoaded = function(mapJson
   this._ready = true;
   console.info('[a-land] map.json loaded; world ' + mapJson.bounds.size + ', heightMaxLod ' + this.heightSource.maxLod + (this.splatSource ? ', splat present' : ', no splat'));
 
-  //Kick off material library load.
+  //An exported light bake, if the map carries one. No-op in the editor (which pushes the
+  //live bake through setLightingBake) and no-op for any map that was never light-exported.
+  if(mapJson.lighting) this.adoptExportedLighting();
+
+  //Kick off material library load. Raise the material-array anisotropy cap to the
+  //GPU's real max (16 on modern desktop parts) instead of the hard-coded 8, so
+  //grazing-angle ground (cliff faces, distant terrain) stays crisp. Guarded — if the
+  //renderer isn't up yet the library keeps its safe default (see _makeArrayTex).
   if(mapJson.materials && mapJson.materials.length > 0){
+    var _r = this.sceneEl && this.sceneEl.renderer;
+    if(_r && _r.capabilities && _r.capabilities.getMaxAnisotropy){
+      ALand.runtime.MaterialLibrary._maxAnisotropy = _r.capabilities.getMaxAnisotropy();
+    }
     var base = this.mapUrl.replace(/[^/]*$/, '');
     this.materialLibrary = new ALand.runtime.MaterialLibrary(mapJson.materials, base);
     var self = this;
@@ -213,13 +224,22 @@ ALand.runtime.director.TerrainDirector.prototype._onMapLoaded = function(mapJson
   }
 };
 
+//Resolve a project-relative path (a sidecar .bin, .json, whatever) against map.json's own
+//location. Everything a map points at is relative to the map, which is what lets a project
+//folder be copied or served from any prefix — including a static dist/ build — without a
+//single URL being rewritten.
+ALand.runtime.director.TerrainDirector.prototype._urlForFile = function(rel){
+  return (this.mapUrl || '').replace(/[^/]*$/, '') + rel;
+};
+
 ALand.runtime.director.TerrainDirector.prototype._urlForTile = function(sourceName, lod, x, y){
   var src = this.mapJson.sources[sourceName];
-  var base = this.mapUrl.replace(/[^/]*$/, '');
-  return base + src.url
+  //A dist build appends a ?b=<buildId> cache-buster to the template; `replace` leaves any
+  //query suffix alone, and TileStreamer keys by tileId rather than URL, so it rides through.
+  return this._urlForFile(src.url
     .replace('{lod}', lod)
     .replace('{x}', x)
-    .replace('{y}', y);
+    .replace('{y}', y));
 };
 
 ALand.runtime.director.TerrainDirector.prototype._acquirePatch = function(){
@@ -258,8 +278,6 @@ ALand.runtime.director.TerrainDirector.prototype._acquirePatch = function(){
 //Pass null to clear. The textures are LINEAR-filtered and clamped: the bake's texel grid
 //is coarser than the terrain's, and we want its shadows soft rather than blocky.
 ALand.runtime.director.TerrainDirector.prototype.setLightingBake = function(bake){
-  if(this._lightTex){ this._lightTex.dispose(); this._lightTex = null; }
-  if(this._lightGITex){ this._lightGITex.dispose(); this._lightGITex = null; }
   this._lightingBake = bake || null;
 
   var S = bake && bake.surface;
@@ -279,12 +297,12 @@ ALand.runtime.director.TerrainDirector.prototype.setLightingBake = function(bake
       texB[o + 2] = E ? E.encode.irrByte(S.irrB[i], range) : 0;
       texB[o + 3] = 255;
     }
-    this._lightTex = this._makeLightTexture(texA, n);
-    this._lightGITex = this._makeLightTexture(texB, n);
-    this._lightRange = range;
-    this._lightExtent = [S.worldX, S.worldZ];
+    //The surface field is cell-centred (LightTileExport._sample uses wx/worldX*n - 0.5),
+    //which is exactly how a DataTexture samples — so no frame offset here.
+    this._setLightSurfaceTextures(texA, texB, n, n, range, [S.worldX, S.worldZ], null);
+  } else {
+    this._setLightSurfaceTextures(null, null, 0, 0, 0, null, null);
   }
-  this._applyLightingUniformsAll();
 
   //The bake's OTHER half: objects sample the probe grid per fragment (ObjectMaterial's
   //SH-L1 slice atlas). Terrain reads the surface tiles above; objects read the volume —
@@ -292,6 +310,143 @@ ALand.runtime.director.TerrainDirector.prototype.setLightingBake = function(bake
   //side that faces it, and the shadow it casts on the ground agrees with the shadow on
   //its own wall.
   if(ALand.runtime.ObjectMaterial) ALand.runtime.ObjectMaterial.setProbeVolume(bake || null);
+};
+
+//Upload an already-encoded surface pair. The one place the light textures are created, so
+//the in-memory bake (above) and the disk-fed path (below) cannot drift in filtering, in
+//disposal, or in which uniforms get poked. `origin` is optional (defaults to the world
+//frame). Pass nulls for texA/texB to clear.
+ALand.runtime.director.TerrainDirector.prototype._setLightSurfaceTextures = function(texA, texB, w, h, range, extent, origin){
+  if(this._lightTex){ this._lightTex.dispose(); this._lightTex = null; }
+  if(this._lightGITex){ this._lightGITex.dispose(); this._lightGITex = null; }
+  if(texA && texB && w >= 2){
+    this._lightTex = this._makeLightTexture(texA, w, h);
+    this._lightGITex = this._makeLightTexture(texB, w, h);
+    this._lightRange = range;
+    this._lightExtent = extent;
+    this._lightOrigin = origin || null;
+  } else {
+    this._lightOrigin = null;
+  }
+  this._applyLightingUniformsAll();
+};
+
+//Adopt a lighting bake from DISK, via a streaming/LightReader. The standalone-runtime twin
+//of setLightingBake, for a dist build where the bake object no longer exists.
+//
+//Objects get the full-fidelity result: loadProbes() hands setProbeVolume the identical
+//{probes,dims,bounds,stride} shape it takes from a live bake, so baked lighting on objects
+//is byte-for-byte what the editor showed, with no shader work at all.
+//
+//Terrain gets the pyramid's COARSEST lod stitched into one world-space texture pair. That
+//is a deliberate scope line, not a shortcut: the terrain light path is a single world-space
+//texture addressed by u_lightOrigin/u_lightExtent, not a per-patch binding, so one coarse
+//image is exactly the shape the shader already wants — and it reproduces what the editor
+//itself displays, since setLightingBake uploads one world-space image too. Per-patch
+//high-res light tiles are a later slice; when it lands, u_lightExtent/u_lightOrigin already
+//parameterise an arbitrary rectangle, so it is a uniform change with NO shader edit.
+//
+//Returns Promise<boolean> — true when something was adopted.
+ALand.runtime.director.TerrainDirector.prototype.setLightingFromDisk = function(reader){
+  var self = this;
+  if(!reader || !reader.available) return Promise.resolve(false);
+  var cfg = reader.cfg || {};
+  var maxLod = (cfg.tiles && cfg.tiles.maxLod) || 0;
+  var tileSize = (cfg.tiles && cfg.tiles.tileSize) || 0;
+  var extent = (cfg.surface && cfg.surface.extent) || null;
+  if(!tileSize || !extent) return Promise.resolve(false);
+
+  //Probes first and independently: they are the bigger win and must not be lost if the
+  //terrain stitch fails (a world with no written tiles is legal — everything open).
+  //A LIVE BAKE ALWAYS WINS. In the editor this whole path fires at map load, so a user who
+  //re-bakes while the fetch is still in flight would otherwise have their fresh result
+  //clobbered seconds later by the stale one from disk. Both halves re-check on arrival.
+  function superseded(){ return !!self._lightingBake; }
+
+  var probeStep = reader.loadProbes().then(function(vol){
+    if(superseded()) return false;
+    if(vol && ALand.runtime.ObjectMaterial) ALand.runtime.ObjectMaterial.setProbeVolume(vol);
+    return !!vol;
+  });
+
+  //Coarsest lod: span = tileSize·2^maxLod, so this is typically a 1×1 or 2×2 grid.
+  var span = tileSize * Math.pow(2, maxLod);
+  var nx = Math.max(1, Math.ceil(extent[0] / span));
+  var ny = Math.max(1, Math.ceil(extent[1] / span));
+  var wrote = (cfg.tiles && cfg.tiles.wrote && cfg.tiles.wrote[maxLod]) || [];
+  var have = {};
+  for(var i = 0; i < wrote.length; i++) have[wrote[i][0] + '_' + wrote[i][1]] = true;
+
+  var dec = ALand.runtime.streaming.decodePngRGBA;
+  var jobs = [];
+  for(var y = 0; y < ny; y++) for(var x = 0; x < nx; x++){
+    if(!have[x + '_' + y]) continue;                     //unwritten → stays open, no fetch
+    jobs.push({x: x, y: y});
+  }
+
+  var stitchStep = Promise.all(jobs.map(function(j){
+    return Promise.all([
+      fetch(self._urlForTile('light', maxLod, j.x, j.y)),
+      fetch(self._urlForTile('lightGI', maxLod, j.x, j.y))
+    ]).then(function(rs){
+      if(!rs[0].ok) return null;
+      return Promise.all([
+        rs[0].arrayBuffer().then(function(b){ return dec(new Uint8Array(b)); }),
+        rs[1].ok ? rs[1].arrayBuffer().then(function(b){ return dec(new Uint8Array(b)); }) : null
+      ]).then(function(pair){ return {x: j.x, y: j.y, light: pair[0], gi: pair[1]}; });
+    })['catch'](function(){ return null; });
+  })).then(function(tiles){
+    if(superseded()) return false;
+    tiles = tiles.filter(Boolean);
+    if(!tiles.length) return false;
+    var t = tiles[0].light.w;                             //texels per tile, uniform
+    if(t < 2) return false;
+
+    //TILES OVERLAP BY ONE TEXEL. The export is EDGE-aligned — buildTile walks
+    //step = span/(t-1), so texel 0 sits ON the tile's min edge and texel t-1 ON its max —
+    //which means neighbouring tiles SHARE their boundary texel. Laying them out at stride
+    //t would duplicate that column and stretch the atlas by one texel per tile. Stride
+    //(t-1) overlaps them instead: the shared column gets written twice with byte-identical
+    //values (guaranteed by the LOD-coherence rule, and asserted by the seam test), and the
+    //atlas ends up with nx*(t-1)+1 distinct texels spanning the whole world edge to edge.
+    var W = nx * (t - 1) + 1, H = ny * (t - 1) + 1;
+    var texA = new Uint8Array(W * H * 4), texB = new Uint8Array(W * H * 4);
+    //Unwritten regions must read as OPEN, not black — the missing-tile rule. Prefill
+    //before blitting, or every gap in a sparsely-lit world becomes a dark square.
+    //(255,128,255,255) is DEFAULT_OPEN encoded: ao 1, bentX 0, bentZ +1, skyVis 1.
+    for(var p = 0; p < W * H; p++){
+      var q = p * 4;
+      texA[q] = 255; texA[q + 1] = 128; texA[q + 2] = 255; texA[q + 3] = 255;
+      texB[q + 3] = 255;                                  //irradiance stays 0 = unlit
+    }
+    for(var k = 0; k < tiles.length; k++){
+      var tl = tiles[k], src = tl.light.data, sgi = tl.gi && tl.gi.data;
+      var ox = tl.x * (t - 1), oy = tl.y * (t - 1);
+      for(var ty = 0; ty < t; ty++){
+        if(oy + ty >= H) break;
+        var dst = ((oy + ty) * W + ox) * 4, so = (ty * t) * 4;
+        var run = Math.min(t, W - ox) * 4;
+        texA.set(src.subarray(so, so + run), dst);
+        if(sgi) texB.set(sgi.subarray(so, so + run), dst);
+      }
+    }
+
+    //FRAME CORRECTION. The atlas is edge-aligned (texel i at world i*span/(t-1)); a
+    //DataTexture samples cell-centred (texel i at origin + (i+0.5)*E/W). Solving for the
+    //two to coincide gives a half-texel-outward origin and a one-texel-wider extent:
+    //  origin = -0.5*cover/(W-1),  E = cover*W/(W-1)   where cover = the world span
+    //Without this the whole lightmap sits up to half a coarse texel off — metres at the
+    //top of the pyramid — and the disk build would look subtly misaligned against the
+    //editor for no visible reason.
+    var coverX = nx * span, coverZ = ny * span;
+    var ox2 = -0.5 * coverX / (W - 1), oz2 = -0.5 * coverZ / (H - 1);
+    var range = (cfg.giTiles && cfg.giTiles.irradianceRange) || 64;
+    self._setLightSurfaceTextures(texA, texB, W, H, range,
+      [coverX * W / (W - 1), coverZ * H / (H - 1)], [ox2, oz2]);
+    return true;
+  });
+
+  return Promise.all([probeStep, stitchStep]).then(function(r){ return r[0] || r[1]; });
 };
 
 //The horizon map: the terrain's sun shadow, uploaded once and then good for every
@@ -492,8 +647,10 @@ ALand.runtime.director.TerrainDirector.prototype._applyHorizonUniforms = functio
   u.u_horizonExtent.value.set(a.worldX || 1, a.worldZ || 1);
 };
 
-ALand.runtime.director.TerrainDirector.prototype._makeLightTexture = function(data, n){
-  var t = new THREE.DataTexture(data, n, n, THREE.RGBAFormat, THREE.UnsignedByteType);
+//`h` defaults to `w` — the in-memory bake's surface field is always square, but a stitched
+//disk atlas need not be (a non-square world tiles to a non-square grid).
+ALand.runtime.director.TerrainDirector.prototype._makeLightTexture = function(data, w, h){
+  var t = new THREE.DataTexture(data, w, h || w, THREE.RGBAFormat, THREE.UnsignedByteType);
   t.magFilter = THREE.LinearFilter;
   t.minFilter = THREE.LinearFilter;
   t.wrapS = THREE.ClampToEdgeWrapping;
@@ -521,7 +678,12 @@ ALand.runtime.director.TerrainDirector.prototype._applyLightingUniforms = functi
   u.u_lightGI.value = this._lightGITex || null;
   u.u_lightRange.value = this._lightRange || 64;
   if(this._lightExtent) u.u_lightExtent.value.set(this._lightExtent[0], this._lightExtent[1]);
-  u.u_lightOrigin.value.set(0, 0);             //the bake frame IS the world frame
+  //Usually the bake frame IS the world frame. The disk path is the exception: exported
+  //tiles are EDGE-aligned (texel 0 sits on the tile's min edge) while a DataTexture samples
+  //CELL-centred, so setLightingFromDisk offsets the frame by half a texel to make the two
+  //conventions coincide exactly. Anything that sets _lightOrigin means it.
+  var o = this._lightOrigin;
+  u.u_lightOrigin.value.set(o ? o[0] : 0, o ? o[1] : 0);
   u.u_lightBake.value = live ? 1 : 0;
 };
 
@@ -1173,6 +1335,39 @@ ALand.runtime.director.TerrainDirector.prototype.getWaterAt = function(worldX, w
     this._waterReader = new ALand.runtime.streaming.WaterReader(this);
   }
   return this._waterReader.getWaterAt(worldX, worldZ);
+};
+
+//The LightReader over an exported bake, built lazily on first use (same shape as the water
+//one). Null when the map carries no `lighting` block — i.e. nothing was ever exported.
+ALand.runtime.director.TerrainDirector.prototype.getLightReader = function(){
+  if(this._lightReader !== undefined) return this._lightReader;
+  this._lightReader = null;
+  if(!this._ready || !ALand.runtime.streaming || !ALand.runtime.streaming.LightReader) return null;
+  if(!this.mapJson || !this.mapJson.lighting) return null;
+  this._lightReader = new ALand.runtime.streaming.LightReader(this);
+  return this._lightReader;
+};
+
+//Baked lighting at a world point: {ao, bentX, bentZ, skyVis, irrR, irrG, irrB}.
+//NEVER null the way getWaterAt is — a world with no bake, or a footprint with no tile, is
+//open sky and zero baked irradiance (LightReader.DEFAULT_OPEN), which is a real answer.
+//Only an in-flight tile yields null, and only for the frame or two it takes to land.
+ALand.runtime.director.TerrainDirector.prototype.getLightAt = function(worldX, worldZ){
+  var r = this.getLightReader();
+  if(!r) return ALand.runtime.streaming && ALand.runtime.streaming.LightReader
+    ? ALand.runtime.streaming.LightReader.DEFAULT_OPEN : null;
+  return r.getLightAt(worldX, worldZ);
+};
+
+//Adopt an exported bake if the map has one. Idempotent, safe to call on every boot: a map
+//with no `lighting` block resolves false and changes nothing, so the editor (which feeds
+//the live bake through setLightingBake instead) is unaffected.
+ALand.runtime.director.TerrainDirector.prototype.adoptExportedLighting = function(){
+  if(this._adoptedExportedLighting) return Promise.resolve(false);
+  var r = this.getLightReader();
+  if(!r || !r.available) return Promise.resolve(false);
+  this._adoptedExportedLighting = true;
+  return this.setLightingFromDisk(r);
 };
 
 //Body impressions (ImpressionField): whoever owns the avatar hands the field in; the

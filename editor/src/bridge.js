@@ -5213,8 +5213,14 @@ window.ALandEditor = window.ALandEditor || {};
       e.preventDefault(); B.redo();
     } else if((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')){
       e.preventDefault();
-      B.doSave().then(function(){ console.info('[a-land editor] saved project (layers.json)'); })
-        ['catch'](function(err){ console.error('[a-land editor] save failed:', err); });
+      B.doSave().then(function(n){
+        //Say WHERE, and only claim success for a save that actually wrote something.
+        if(n) console.info('[a-land editor] saved project → ' + B.projectPath() + '/ (layers, assets, objects, sounds, cookies, .aland)');
+        else console.warn('[a-land editor] save wrote NOTHING — the project on disk is unchanged');
+      })['catch'](function(err){
+        console.error('[a-land editor] SAVE FAILED — nothing was written:', err);
+        if(B.onSaveError) B.onSaveError(err);
+      });
     } else if((e.ctrlKey || e.metaKey) && (e.key === 'c' || e.key === 'C')){
       if(B._copySelection && B._copySelection()) e.preventDefault();
     } else if((e.ctrlKey || e.metaKey) && (e.key === 'x' || e.key === 'X')){

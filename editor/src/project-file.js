@@ -1,0 +1,292 @@
+//project-file — the .aland manifest: the thing you open.
+//
+//Until now a "project" was a directory and nothing more. map.json, layers.json and the
+//four asset manifests each carried their own private version field, nothing tied them
+//together, nothing recorded what format the set as a whole was in, and there was no file
+//on disk you could point at and say "that is the project". This is that file.
+//
+//  <projectRoot>/<name>/<name>.aland
+//
+//The FOLDER is the container and the manifest lives inside it, next to the sidecars it
+//names — the .xcodeproj/.sln shape. Opening it means opening the folder around it.
+//
+//WHAT IS IN IT, and why it isn't everything:
+//
+//  in  — identity, formatVersion, and the settings that have no other home (water,
+//        insolation), plus a small session cursor. All of it is O(100 bytes) and read
+//        on every boot.
+//  out — layers.json (op logs grow unboundedly with painting; inlining them would
+//        rewrite the whole manifest on every flush and make grep/diff on it useless),
+//        the binaries (assets/*.bin, tiles, GLBs, audio — base64 in JSON costs 33% and
+//        a full re-encode per save), and map.json, which stays separate because it is
+//        the RUNTIME contract: a baked world must load without any editor concept of a
+//        project existing at all.
+//
+//The manifest is the index and the settings. The folder is the container.
+//
+//THE MAGIC TAG is the first key so `head -2` and `grep -rl A-LAND-PROJECT` both find a
+//project without parsing anything.
+//
+//FORMAT VERSIONING is an integer with a migration chain, following the precedent in
+//layer-bridge's _migrateHeightEncoding: upgrade in memory, then persist once so the
+//migration is not re-derived on every boot. A manifest from the FUTURE is refused
+//rather than guessed at — silently half-reading a newer project is how you corrupt it.
+//
+//LEGACY projects (a folder with map.json but no .aland) open normally: a manifest is
+//synthesized in memory and written on first save. That makes hand-copying a folder in
+//a supported way to add a project.
+
+window.ALandEditor = window.ALandEditor || {};
+
+(function(){
+  var B = window.ALandEditor;
+
+  var MAGIC = 'A-LAND-PROJECT';
+  var CURRENT_VERSION = 1;
+  var EXT = '.aland';
+
+  //The settings sections the manifest owns, each with the global localStorage key it
+  //replaces. Those keys were NOT per-project, so since multi-project landed they bled
+  //between worlds: set sea level to 12 m in one world, open another, inherit 12 m.
+  //They are read once more here to seed a project that has never had a manifest, then
+  //never written again.
+  var SETTING_SEEDS = {
+    water:      'aland.water.settings',
+    insolation: 'aland.insolation.settings'
+  };
+
+  B.MANIFEST_MAGIC = MAGIC;
+  B.MANIFEST_VERSION = CURRENT_VERSION;
+  B.MANIFEST_EXT = EXT;
+
+  B.manifestName = function(){ return B.projectId + EXT; };
+  B.manifestPath = function(){ return B.projectPath(B.manifestName()); };
+  B.manifestUrl  = function(){ return B.projectUrl(B.manifestName()); };
+
+  //--- shape ------------------------------------------------------------------
+
+  function emptyManifest(name){
+    var now = Date.now();
+    var doc = {};
+    //Insertion order is the on-disk key order (JSON.stringify preserves it), so the
+    //magic tag lands on line 2 where a human or a grep will see it first.
+    doc.__aland__ = MAGIC;
+    doc.formatVersion = CURRENT_VERSION;
+    doc.name = name || B.projectId;
+    doc.created = now;
+    doc.modified = now;
+    doc.app = { schema: null, editor: (window.ALand && window.ALand.VERSION) || null };
+    doc.world = { map: 'map.json' };
+    doc.sidecars = {
+      layers:  'layers.json',
+      assets:  'assets.json',
+      objects: 'objects.json',
+      sounds:  'sounds.json',
+      cookies: 'cookies.json'
+    };
+    doc.settings = {};
+    doc.session = {};
+    return doc;
+  }
+
+  //Is this parsed JSON actually one of ours? Checked before anything reads it, so a
+  //stray .aland from another tool is refused rather than half-applied.
+  B.isManifest = function(doc){
+    return !!doc && typeof doc === 'object' && doc.__aland__ === MAGIC;
+  };
+
+  //--- migrations -------------------------------------------------------------
+  //MIGRATIONS[n] upgrades a doc at formatVersion n to n+1, in place. Add one per
+  //breaking shape change and bump CURRENT_VERSION; never edit an existing entry.
+  var MIGRATIONS = {
+    //1 → 2 goes here when the shape first breaks.
+  };
+
+  B.upgradeManifest = function(doc){
+    if(!B.isManifest(doc)) return null;
+    var v = doc.formatVersion;
+    if(typeof v !== 'number' || !isFinite(v) || v < 1){
+      console.warn('[a-land editor] .aland has no usable formatVersion; treating it as ' + CURRENT_VERSION);
+      doc.formatVersion = CURRENT_VERSION;
+      return { doc: doc, changed: true };
+    }
+    if(v > CURRENT_VERSION){
+      //Refuse rather than guess. Reading a newer project with older code is how you
+      //silently drop the fields you don't understand and then write the loss back.
+      throw new Error('this project was written by a newer version of the editor ' +
+                      '(format ' + v + ', this build reads ' + CURRENT_VERSION + ')');
+    }
+    var changed = false;
+    while(doc.formatVersion < CURRENT_VERSION){
+      var step = MIGRATIONS[doc.formatVersion];
+      if(!step) throw new Error('no migration from .aland format ' + doc.formatVersion);
+      step(doc);
+      doc.formatVersion++;
+      changed = true;
+    }
+    //Fill in anything a valid older doc may simply not have had.
+    var blank = emptyManifest(doc.name);
+    ['app', 'world', 'sidecars', 'settings', 'session'].forEach(function(k){
+      if(!doc[k] || typeof doc[k] !== 'object'){ doc[k] = blank[k]; changed = true; }
+    });
+    return { doc: doc, changed: changed };
+  };
+
+  //A project that predates the manifest: map.json exists, nothing ties it together.
+  //Seed the settings from the global localStorage keys they used to live in, ONCE, so
+  //the first open of a migrated project keeps the sea level the user last set.
+  B.synthesizeManifest = function(mapJson){
+    var doc = emptyManifest(B.projectId);
+    doc.app.schema = (mapJson && mapJson.version) || null;
+    Object.keys(SETTING_SEEDS).forEach(function(section){
+      var raw = null;
+      try { raw = window.localStorage.getItem(SETTING_SEEDS[section]); } catch(e){}
+      if(!raw) return;
+      var parsed = null;
+      try { parsed = JSON.parse(raw); } catch(e){ return; }
+      if(parsed && typeof parsed === 'object'){
+        doc.settings[section] = parsed;
+        console.info('[a-land editor] seeded ' + section + ' settings into ' + B.manifestName() +
+                     ' from the old global key ' + SETTING_SEEDS[section] +
+                     ' (they used to leak between projects)');
+      }
+    });
+    return doc;
+  };
+
+  //--- in-memory state --------------------------------------------------------
+  //Settings readers (B.waterSettings and friends) are synchronous and can be called
+  //before boot finishes, so there is always a manifest in memory — an empty one until
+  //the real load resolves.
+  B._manifest = emptyManifest();
+  B._manifestLoaded = false;
+
+  B.manifest = function(){ return B._manifest; };
+
+  //Load <id>.aland. Missing (404) is NOT an error — it means a legacy or brand-new
+  //project, and one gets synthesized. Anything else is surfaced, because a manifest
+  //that exists but cannot be read must not silently present as an empty project.
+  B.loadManifest = function(mapJson){
+    return fetch(B.manifestUrl())
+      .then(function(r){
+        if(r.status === 404) return null;
+        if(!r.ok) throw new Error('HTTP ' + r.status + ' reading ' + B.manifestName());
+        return r.text();
+      })
+      .then(function(text){
+        if(text == null){
+          B._manifest = B.synthesizeManifest(mapJson);
+          B._manifestLoaded = true;
+          B._manifestLegacy = true;
+          console.info('[a-land editor] no ' + B.manifestName() + ' — synthesized one (written on first save)');
+          return B._manifest;
+        }
+        var doc;
+        try { doc = JSON.parse(text); }
+        catch(e){ throw new Error(B.manifestName() + ' is not valid JSON: ' + e.message); }
+        if(!B.isManifest(doc)){
+          throw new Error(B.manifestName() + ' is missing the ' + MAGIC + ' tag — not an a-land project file');
+        }
+        var up = B.upgradeManifest(doc);
+        B._manifest = up.doc;
+        B._manifestLoaded = true;
+        B._manifestLegacy = false;
+        if(up.changed){
+          console.info('[a-land editor] upgraded ' + B.manifestName() + ' to format ' + CURRENT_VERSION);
+          B.saveManifest();
+        }
+        return B._manifest;
+      });
+  };
+
+  //Persist. Coalesced: settings changes arrive in bursts (a slider drag ends in several
+  //writes) and each one is a whole-file POST.
+  var pending = null, inFlight = null;
+
+  B.saveManifest = function(){
+    B._manifest.modified = Date.now();
+    if(inFlight){
+      //A write is already going out; queue exactly one more behind it rather than
+      //stacking a POST per keystroke.
+      if(!pending) pending = inFlight.then(function(){ pending = null; return B.saveManifest(); },
+                                           function(){ pending = null; return B.saveManifest(); });
+      return pending;
+    }
+    if(!B._postFile || !B._jsonToBase64) return Promise.resolve(false);
+    inFlight = B._postFile(B.manifestPath(), B._jsonToBase64(B._manifest))
+      .then(function(){ inFlight = null; B._manifestLegacy = false; return true; })
+      ['catch'](function(err){
+        inFlight = null;
+        console.error('[a-land editor] failed to write ' + B.manifestName() + ':', err);
+        return false;
+      });
+    return inFlight;
+  };
+
+  //--- settings accessors -----------------------------------------------------
+  //The replacement for the global localStorage keys. Read is synchronous off the
+  //in-memory doc; write persists.
+
+  B.projectSettings = function(section){
+    var s = B._manifest.settings || (B._manifest.settings = {});
+    return s[section] || {};
+  };
+
+  B.setProjectSettings = function(section, value){
+    var s = B._manifest.settings || (B._manifest.settings = {});
+    s[section] = value || {};
+    return B.saveManifest();
+  };
+
+  //Small named cursors (undo position, active layer) that belong with the project but
+  //are too small to deserve a file.
+  B.projectSession = function(key){
+    var s = B._manifest.session || (B._manifest.session = {});
+    return key == null ? s : s[key];
+  };
+
+  B.setProjectSession = function(key, value){
+    var s = B._manifest.session || (B._manifest.session = {});
+    if(value === undefined) delete s[key]; else s[key] = value;
+    return B.saveManifest();
+  };
+
+  //--- map.json hygiene -------------------------------------------------------
+  //The runtime decorates its in-memory mapJson with bookkeeping (materials gain a
+  //_sources cache once their textures resolve). Three call sites persist the WHOLE
+  //mapJson object, so that bookkeeping has already reached disk: every material in
+  //examples/test-world/map.json was found carrying an empty "_sources": {} in all four
+  //materials — runtime state that had already reached disk.
+  //
+  //Harmless today, but it is runtime state in a file validated as a contract, and
+  //ALand.core.validateMap warns about top-level fields it does not recognise. Strip
+  //every underscore-prefixed key on the way out — the convention is already "underscore
+  //means internal", so this needs no per-field allowlist to maintain.
+  B.cleanMapJson = function(mapJson){
+    return (function strip(v){
+      if(Array.isArray(v)) return v.map(strip);
+      if(v && typeof v === 'object'){
+        var out = {};
+        Object.keys(v).forEach(function(k){
+          if(k.charAt(0) === '_') return;
+          out[k] = strip(v[k]);
+        });
+        return out;
+      }
+      return v;
+    })(mapJson);
+  };
+
+  //The one way to persist map.json. Takes the director so every caller writes to the
+  //map that director actually loaded, and strips runtime state on the way.
+  B.writeMapJson = function(director){
+    var d = director || B.director;
+    if(!d || !d.mapJson) return Promise.resolve(false);
+    if(!B._postFile || !B._jsonToBase64 || !d.mapUrl) return Promise.resolve(false);
+    var path = B.writePathFromUrl(d.mapUrl);
+    if(!path) return Promise.resolve(false);
+    //Keep the manifest's record of the schema version honest.
+    if(B._manifest && B._manifest.app) B._manifest.app.schema = d.mapJson.version || null;
+    return B._postFile(path, B._jsonToBase64(B.cleanMapJson(d.mapJson))).then(function(){ return true; });
+  };
+})();

@@ -1,0 +1,30 @@
+#!/bin/bash
+# run.sh — Node guard checks for the .aland project file (pure logic, no browser).
+#
+# THE INVARIANT: the fetch space (projectUrl) and the write space (projectPath) are
+# derived separately and converted only through writePathFromUrl. While projects live
+# in the repo the two differ by a single leading slash, so a shortcut between them
+# looks harmless and stays correct — right up until projects move to their own root,
+# at which point writes land outside the project, the endpoint's traversal guard
+# 403s, and every caller swallows it into a console.error.
+set -e
+cd "$(dirname "$0")"
+echo "=== check-paths ==="
+node check-paths.js
+echo
+echo "=== check-manifest ==="
+node check-manifest.js
+echo
+echo "=== check-undo-cursor ==="
+node check-undo-cursor.js
+echo
+echo "=== check-save-writes ==="
+node check-save-writes.js
+
+echo
+echo "=== check-materials ==="
+node check-materials.js
+
+echo
+echo "=== check-split-children ==="
+node check-split-children.js

@@ -322,6 +322,13 @@ ALand.runtime.ObjectLibrary.prototype.splitAsset = function(id, spec){
       name: asset.name + ' #' + (gi + 1),
       kind: 'Imported', parentId: asset.id,
       url: null, file: null,
+      //THE SPLIT RECIPE. A split child has no source File — its geometry is carved out of
+      //the parent's — so it cannot be written to disk the way an imported asset is, and it
+      //used to be dropped from objects.json without a word. Recording how it was made lets
+      //the save re-derive it on load from the parent (which DOES persist), for the cost of
+      //four fields instead of a duplicate copy of the geometry. `index` is this child's
+      //position in the group list, which is deterministic for a given parent + spec.
+      _split: { mode: spec.mode || 'grid', rows: spec.rows || 1, cols: spec.cols || 1, index: gi },
       scene: grp,
       size: { x: size.x, y: size.y, z: size.z },
       tris: Math.round(tris), verts: verts, materials: Object.keys(mats).length,

@@ -25,12 +25,21 @@ Thumbs.db
 # into examples/ for testing — exclude until we replace with known-CC0
 # (PolyHaven / AmbientCG) bundled with the repo.
 examples/materials/
-examples/test-world/materials/
 
-# Baked test world tile pyramid — regenerable from src/python/bake-test-world.py
-# (~4MB at 4096m world / 5 LODs). map.json stays tracked so consumers know
-# what to bake.
-examples/test-world/tiles/
+# WORLDS ARE NOT SOURCE.
+#
+# A project is a document you own, and it now lives under the projects root
+# (~/Documents/webland/a-faraway-project by default, $ALAND_PROJECTS_ROOT to move it)
+# as <name>/<name>.aland plus its map, sidecars and tile pyramids. Keeping one in the
+# checkout meant every painted hill was a diff, and 55MB of tiles were "regenerable"
+# only in the sense that regenerating them threw the work away.
+#
+# examples/test-world/ has been copied out by src/python/migrate-project.sh and is left
+# here untouched rather than deleted. Nothing in tests/ reads it.
+examples/test-world/
+
+# examples/hello-world/index.html stays TRACKED: it is a usage example of the runtime
+# (how to mount <a-land-terrain>), not a world.
 
 # a-starry-sky drop-in assets + WASM (lifted from sibling a-water/.../personal-ocean
 # for local sky lighting). Not redistributing here; consumers grab their own copy

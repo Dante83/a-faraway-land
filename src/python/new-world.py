@@ -26,7 +26,7 @@
 # nearly free: 0.24 mm per step over 4 km, 1.2 mm over a full planetary range.
 # --size is the XZ extent in metres; the LOD pyramid depth is derived from it.
 
-import os, json, math, argparse, sys
+import os, json, math, argparse, sys, time, shutil
 import numpy as np
 from PIL import Image
 
@@ -44,6 +44,40 @@ MATERIALS = [
     {'name': 'rock',  'albedo': (115, 110, 105), 'orm': (240, 180, 0), 'tiling': 8.0, 'heightBlend': 0.3},
     {'name': 'sand',  'albedo': (220, 200, 140), 'orm': (255, 230, 0), 'tiling': 8.0, 'heightBlend': 0.3},
 ]
+
+
+def default_projects_root():
+    """Where worlds live: outside the repo, so a project is a document you own rather
+    than a directory in a checkout. Mirrors editor/vite.config.js."""
+    env = os.environ.get('ALAND_PROJECTS_ROOT')
+    if env:
+        return os.path.abspath(os.path.expanduser(env))
+    return os.path.expanduser('~/Documents/webland/a-faraway-project')
+
+
+def write_manifest(out_dir, name, map_json):
+    """The .aland project file — the thing you actually open. Key order is the on-disk
+    order, so the magic tag lands on line 2 where `head -2` and a grep both find it."""
+    now = int(time.time() * 1000)
+    doc = {}
+    doc['__aland__'] = 'A-LAND-PROJECT'
+    doc['formatVersion'] = 1
+    doc['name'] = name
+    doc['created'] = now
+    doc['modified'] = now
+    doc['app'] = {'schema': map_json.get('version'), 'editor': None}
+    doc['world'] = {'map': 'map.json'}
+    doc['sidecars'] = {'layers': 'layers.json', 'assets': 'assets.json',
+                       'objects': 'objects.json', 'sounds': 'sounds.json',
+                       'cookies': 'cookies.json'}
+    # A new world has no settings and no session yet; the editor fills these in.
+    doc['settings'] = {}
+    doc['session'] = {}
+    path = os.path.join(out_dir, name + '.aland')
+    with open(path, 'w') as f:
+        json.dump(doc, f, indent=2)
+        f.write('\n')
+    return path
 
 
 def encode_flat_height_png(stored, tile_size):
@@ -70,7 +104,7 @@ def bake_material(out_dir, spec):
 
 def main():
     ap = argparse.ArgumentParser(description='Scaffold a new flat world.')
-    ap.add_argument('--name', required=True, help='project name (becomes examples/<name>)')
+    ap.add_argument('--name', required=True, help='project name (becomes <projects root>/<name>/)')
     ap.add_argument('--size', type=int, default=4096, help='world XZ extent in metres (default 4096)')
     ap.add_argument('--depth', type=int, default=None, help='world Z extent if not square')
     ap.add_argument('--tile-size', type=int, default=256, help='texels per tile (default 256)')
@@ -78,7 +112,8 @@ def main():
                     help='storage envelope in metres (default 0 4000)')
     ap.add_argument('--base-height', type=float, default=None,
                     help='starting elevation of the flat plane in metres (default: envelope min)')
-    ap.add_argument('--out', default=None, help='output dir (default examples/<name>)')
+    ap.add_argument('--out', default=None,
+                    help='output dir (default <projects root>/<name>; $ALAND_PROJECTS_ROOT overrides the root)')
     ap.add_argument('--force', action='store_true', help='overwrite an existing project dir')
     args = ap.parse_args()
 
@@ -103,11 +138,18 @@ def main():
     # but one root keeps the common case tidy).
     max_lod = max(0, math.ceil(math.log2(max(size_x, size_z) / tile)))
 
-    out_dir = args.out or os.path.join(REPO, 'examples', args.name)
+    out_dir = args.out or os.path.join(default_projects_root(), args.name)
     if not os.path.isabs(out_dir):
         out_dir = os.path.join(REPO, out_dir)
-    if os.path.exists(os.path.join(out_dir, 'map.json')) and not args.force:
-        sys.exit('%s already holds a project — pass --force to overwrite' % out_dir)
+    # Guard the FOLDER, not map.json. Checking only for a map meant a name that already
+    # named a directory would scaffold straight INTO it, mixing a new world's tiles with
+    # whatever was already there — the failure mode is silent and only shows up later as
+    # tiles that do not belong to this world.
+    if os.path.isdir(out_dir) and not args.force:
+        sys.exit('%s already exists — pick another name, or pass --force to replace it' % out_dir)
+
+    if os.path.isdir(out_dir) and args.force:
+        shutil.rmtree(out_dir)
 
     print('scaffolding %s' % out_dir)
     print('  size      %d x %d m,  tile %d,  LODs 0..%d' % (size_x, size_z, tile, max_lod))
@@ -182,7 +224,13 @@ def main():
         json.dump(map_json, f, indent=2)
         f.write('\n')
 
-    print('done — open it from the Start Page, or load %s/map.json' % os.path.relpath(out_dir, REPO))
+    manifest = write_manifest(out_dir, args.name, map_json)
+    print('  project   %s' % os.path.basename(manifest))
+
+    # Absolute: the path is no longer repo-relative, and os.path.relpath would print a
+    # string of ../../ that helps nobody.
+    print('done — open it from the Start Page, or with /editor/?project=%s' % args.name)
+    print('       %s' % out_dir)
 
 
 if __name__ == '__main__':

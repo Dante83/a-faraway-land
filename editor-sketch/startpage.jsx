@@ -3,9 +3,11 @@
  * Gates app boot: app.jsx renders these full-viewport over the (always-mounting)
  * editor shell until a project is picked, then reveals it.
  *
- * Projects are REAL now. The recents list comes from /editor-api/list-projects (every
- * examples/<name>/ holding a map.json), New Project scaffolds a flat world through
- * /editor-api/new-world, and opening one reloads with ?project= (see editor/src/
+ * Projects are REAL now, and they live OUTSIDE the repo — under the projects root
+ * (~/Documents/webland/a-faraway-project by default, $ALAND_PROJECTS_ROOT to move it),
+ * one folder per project holding a <name>.aland manifest. The recents list comes from
+ * /editor-api/list-projects, New Project scaffolds a flat world through
+ * /editor-api/new-world, and opening one reloads with ?project=<id> (see editor/src/
  * project.js — the runtime is scoped to a single world, so switching is a reload).
  *
  * World Size is fixed once a project exists: pick it at creation, since growing an
@@ -30,7 +32,13 @@ const VERT_FLOOR_MIN = -11000;
 function readRecents() {
   try {
     const list = JSON.parse(localStorage.getItem(START_LS_KEY) || "[]");
-    return Array.isArray(list) ? list : [];
+    if (!Array.isArray(list)) return [];
+    // Projects moved out of the repo, so a stored path of "examples/<name>" is now just
+    // the id "<name>". Migrate in place rather than dropping the entry: a recents list
+    // that silently empties itself on upgrade looks like lost work.
+    return list.map((r) => (r && typeof r.path === "string" && r.path.indexOf("examples/") === 0)
+      ? { ...r, path: r.path.slice("examples/".length), id: r.id || r.path.slice("examples/".length) }
+      : r);
   } catch (e) { return []; }
 }
 function writeRecents(list) {
@@ -71,10 +79,10 @@ function liveMapUrl() {
 function ensureSeed(list) {
   if (list.some((r) => r.real)) return list;
   const B = window.ALandEditor;
-  const root = (B && B.projectRoot) || "examples/test-world";
+  const id = (B && B.projectId) || "test-world";
   const bounds = liveBounds();
   const seed = {
-    id: root.split("/").pop(), name: root.split("/").pop(), path: root,
+    id, name: id, path: id,
     lastOpened: Date.now(), world: bounds ? bounds.size : null,
     verticalRange: bounds ? (bounds.heightEncoding || bounds.verticalRange) : null,
     schema: liveSchema(), real: true,
@@ -94,6 +102,7 @@ function ensureSeed(list) {
  */
 function BrowseModal({ onPick, onClose }) {
   const [projects, setProjects] = useState(null);   // null = loading
+  const [root, setRoot] = useState(null);           // absolute projects root, from the server
   const [error, setError] = useState(null);
   const [q, setQ] = useState("");
   const [sel, setSel] = useState(null);
@@ -102,7 +111,7 @@ function BrowseModal({ onPick, onClose }) {
     let dead = false;
     fetch("/editor-api/list-projects")
       .then((r) => (r.ok ? r.json() : r.text().then((t) => { throw new Error(t || `HTTP ${r.status}`); })))
-      .then((res) => { if (!dead) setProjects(res.projects || []); })
+      .then((res) => { if (!dead) { setProjects(res.projects || []); setRoot(res.root || null); } })
       .catch((err) => { if (!dead) { setProjects([]); setError(String((err && err.message) || err)); } });
     return () => { dead = true; };
   }, []);
@@ -121,7 +130,7 @@ function BrowseModal({ onPick, onClose }) {
                  style={{ width: "100%", height: 28, padding: "0 8px", background: "var(--bg-panel-2)", border: "1px solid var(--border)", borderRadius: 3, color: "var(--text)", fontSize: 11.5, boxSizing: "border-box", fontFamily: "inherit" }} />
         </div>
         <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "0 8px 8px" }}>
-          {projects === null && <div style={{ padding: 24, fontSize: 11.5, color: "var(--text-faint)", textAlign: "center" }}>Reading examples/…</div>}
+          {projects === null && <div style={{ padding: 24, fontSize: 11.5, color: "var(--text-faint)", textAlign: "center" }}>Reading projects…</div>}
           {error && (
             <div style={{ margin: 8, fontSize: 10, color: "var(--err, #d05a5a)", lineHeight: 1.5, background: "var(--bg-panel-2)", border: "1px solid var(--err, #d05a5a)", borderRadius: 3, padding: "8px 10px" }}>
               Couldn't read the project list: {error}
@@ -131,7 +140,8 @@ function BrowseModal({ onPick, onClose }) {
           )}
           {projects !== null && !error && list.length === 0 && (
             <div style={{ padding: 24, fontSize: 11.5, color: "var(--text-faint)", textAlign: "center" }}>
-              {q ? `No project matches "${q}".` : "No projects found under examples/."}
+              {q ? `No project matches "${q}".` : "No projects here yet."}
+              {!q && root && <div style={{ fontFamily: "var(--font-mono)", fontSize: 9.5, marginTop: 6 }}>{root}</div>}
             </div>
           )}
           {list.map((p) => (
@@ -139,18 +149,21 @@ function BrowseModal({ onPick, onClose }) {
                  style={{ padding: "8px 10px", borderRadius: 2, cursor: "pointer", background: sel === p.path ? "var(--accent-soft)" : "transparent" }}>
               <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
                 <span style={{ fontSize: 12, color: "var(--text)" }}>{p.name}</span>
-                <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)", flex: 1, overflow: "hidden", textOverflow: "ellipsis" }}>{p.path}</span>
+                <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)", flex: 1, overflow: "hidden", textOverflow: "ellipsis" }} title={p.dir || p.path}>{p.dir || p.path}</span>
                 <span style={{ fontSize: 10, color: "var(--text-dim)" }}>{timeAgo(p.modified)}</span>
               </div>
               <div style={{ fontFamily: "var(--font-mono)", fontSize: 9.5, color: "var(--text-faint)", marginTop: 2 }}>
                 {fmtWorld(p.size)} · {fmtRange(p.heightEncoding)}
                 {p.baseHeight != null ? ` · starts ${p.baseHeight} m` : ""}
+                {p.manifest === false ? " · no project file yet" : ""}
               </div>
             </div>
           ))}
         </div>
         <div className="mfoot">
-          <span className="hint">{list.length} project{list.length === 1 ? "" : "s"} under examples/</span>
+          <span className="hint" title={root || ""} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            {list.length} project{list.length === 1 ? "" : "s"}{root ? ` in ${root}` : ""}
+          </span>
           <div className="grow" />
           <button className="btn" onClick={onClose}>Cancel</button>
           <button className="btn primary" disabled={!sel}
@@ -165,6 +178,8 @@ function StartPageModal({ onOpen, onNewProject }) {
   const [recents, setRecents] = useState(() => ensureSeed(readRecents()));
   const [selectedId, setSelectedId] = useState(null);
   const [menu, setMenu] = useState(null); // { id, x, y } | null
+  const [projectsRoot, setProjectsRoot] = useState(null);
+  const [listError, setListError] = useState(null);
   const [browsing, setBrowsing] = useState(false);
   const panelRef = useRef(null);
 
@@ -173,16 +188,17 @@ function StartPageModal({ onOpen, onNewProject }) {
     if (!selectedId && recents.length) setSelectedId(recents[0].id);
   }, [recents, selectedId]);
 
-  // Ground truth: every examples/<name>/ that holds a map.json. localStorage alone could
+  // Ground truth: every folder under the projects root that holds a map.json. localStorage alone could
   // offer worlds that had been deleted and miss ones created outside the editor (by
   // new-world.sh, say), so the server's list wins and localStorage only contributes
   // last-opened times.
   useEffect(() => {
     let dead = false;
     fetch("/editor-api/list-projects")
-      .then((r) => (r.ok ? r.json() : null))
+      .then((r) => (r.ok ? r.json() : r.text().then((t) => { throw new Error(t || `HTTP ${r.status}`); })))
       .then((res) => {
         if (dead || !res || !res.projects) return;
+        setProjectsRoot(res.root || null);
         setRecents((prev) => {
           const seen = Object.create(null);
           prev.forEach((r) => { if (r.path) seen[String(r.path).replace(/^\/+/, "")] = r; });
@@ -199,7 +215,11 @@ function StartPageModal({ onOpen, onNewProject }) {
           });
         });
       })
-      .catch(() => { /* no dev server (static preview) — keep localStorage */ });
+      // Falling back to localStorage is right, but doing it SILENTLY is not: a stale
+      // recents list is indistinguishable from a live one, so a misconfigured projects
+      // root or a dev server started before these endpoints existed just looks like
+      // projects going missing. Say which it is.
+      .catch((err) => { if (!dead) setListError(String((err && err.message) || err)); });
     return () => { dead = true; };
   }, []);
 
@@ -274,11 +294,20 @@ function StartPageModal({ onOpen, onNewProject }) {
             </div>
             <div style={{ borderLeft: "1px solid var(--border-soft)", background: "var(--bg-panel-2)", padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
               <div style={{ fontSize: 9.5, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--text-faint)" }}>Details</div>
+              {listError && (
+                <div style={{ fontSize: 10, color: "var(--err, #d05a5a)", lineHeight: 1.5, background: "var(--bg-panel)", border: "1px solid var(--err, #d05a5a)", borderRadius: 3, padding: "6px 8px" }}>
+                  Couldn't read the project list — showing remembered projects, which may be out of date.
+                  <div style={{ fontFamily: "var(--font-mono)", marginTop: 4, wordBreak: "break-all" }}>{listError}</div>
+                  <div style={{ color: "var(--text-faint)", marginTop: 4 }}>Needs the Vite dev server, restarted since the editor API changed.</div>
+                </div>
+              )}
               {selected ? (
                 <>
                   <div>
                     <div style={{ fontSize: 13, color: "var(--text)" }}>{selected.name}</div>
-                    <div style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)", marginTop: 3, wordBreak: "break-all" }}>{selected.path}</div>
+                    <div style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)", marginTop: 3, wordBreak: "break-all" }}>
+                      {projectsRoot ? `${projectsRoot}/${selected.path}` : selected.path}
+                    </div>
                   </div>
                   <div style={{ display: "flex", flexDirection: "column", gap: 8, fontSize: 11, color: "var(--text-dim)", borderTop: "1px solid var(--border-soft)", paddingTop: 12 }}>
                     <div style={{ display: "flex", justifyContent: "space-between" }}><span>Last modified</span><span style={{ color: "var(--text)" }}>{timeAgo(selected.lastOpened)}</span></div>
@@ -336,7 +365,18 @@ function NewProjectModal({ onCancel, onCreate }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
 
-  const path = `examples/${slug(name)}`;
+  // The real folder this will create, so "Location" is somewhere you can actually go
+  // look. Falls back to the bare id until the server answers.
+  const [root, setRoot] = useState(null);
+  useEffect(() => {
+    let dead = false;
+    fetch("/editor-api/list-projects")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((res) => { if (!dead && res && res.root) setRoot(res.root); })
+      .catch(() => {});
+    return () => { dead = true; };
+  }, []);
+  const path = root ? `${root}/${slug(name)}` : slug(name);
   const nameOk = name.trim().length > 0;
   const rangeOk = floor < ceiling;
   const baseOk = baseHeight >= floor && baseHeight <= ceiling;
@@ -390,10 +430,10 @@ function NewProjectModal({ onCancel, onCreate }) {
         <div className="mbody" style={{ padding: "18px 20px", display: "flex", flexDirection: "column", gap: 14 }}>
           <div>
             <div style={{ fontSize: 11, color: "var(--text-dim)", marginBottom: 4 }}>Location</div>
-            {/* No folder picker: worlds live under examples/ and the name decides the
-                folder, so a Browse button here could only ever be decorative. */}
+            {/* No folder picker: worlds live under the projects root and the name decides
+                the folder, so a Browse button here could only ever be decorative. */}
             <input value={path} readOnly style={{ width: "100%", height: 26, padding: "0 8px", background: "var(--bg-panel-2)", border: "1px solid var(--border)", borderRadius: 3, color: "var(--text)", fontSize: 11.5, fontFamily: "inherit", boxSizing: "border-box" }} />
-            <div style={{ fontSize: 9.5, color: "var(--text-faint)", marginTop: 4 }}>Derived from the project name.</div>
+            <div style={{ fontSize: 9.5, color: "var(--text-faint)", marginTop: 4 }}>Derived from the project name. Created fresh — an existing folder is never reused.</div>
           </div>
           <div>
             <div style={{ fontSize: 11, color: "var(--text-dim)", marginBottom: 4 }}>Project Name <span style={{ color: "var(--danger)" }}>*</span></div>
@@ -500,9 +540,14 @@ function LoadingScreen({ variant, project, onDone, onBack }) {
   const doneCount = steps.filter((s) => s.status === "done").length;
   const pct = steps.length ? Math.round((doneCount / steps.length) * 100) : 0;
   const title = failed ? "Project failed to load" : (variant === "new" ? "Setting up project…" : "Loading project…");
+  // Never dereference `project` blindly. This screen is also reached WITHOUT a pick in
+  // this page load (the ?project= auto-open after openProject navigates), and a throw
+  // here happens during render — React unmounts the whole editor and you get a blank
+  // page, which reads as "it didn't load" rather than "the loading screen crashed".
+  const projName = (project && project.name) || (window.ALandEditor && window.ALandEditor.projectId) || "project";
   const subtitle = failed
-    ? `${project.name} · ${steps[failedIdx] ? steps[failedIdx].key + ".json" : ""}`
-    : `${project.name} · ${variant === "new" ? "new" : "map.json"}`;
+    ? `${projName} · ${steps[failedIdx] ? steps[failedIdx].key : ""}`
+    : `${projName} · ${variant === "new" ? "new" : "map.json"}`;
 
   return (
     <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center" }}>

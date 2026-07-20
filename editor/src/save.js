@@ -3,15 +3,23 @@
 //Same shape as the Phase E.1 saver, generalized over both fields: height tiles
 //(24-bit RGB PNG) and splat tiles (RGBA PNG). Each modified LOD-0 tile is exported
 //to a Blob by the director, base64-encoded, and POSTed to /editor-api/write-file,
-//which writes it under the project root (see editor/vite.config.js). Electron
-//(Phase F) swaps the POST for IPC; nothing else changes.
+//which writes it under the PROJECTS root — outside the repo — as named by the `root`
+//field on each request (see editor/vite.config.js). Electron (Phase F) swaps the POST
+//for IPC; nothing else changes.
+//
+//Save also writes the .aland project file itself, last: see ALandEditor.save below.
 
 window.ALandEditor = window.ALandEditor || {};
 
 (function(){
   //Every path below is scoped to the project this session opened (see project.js).
   //Resolved once at load: switching projects is a reload, never an in-place swap.
+  //
+  //P() is the WRITE space (POST bodies), U() the FETCH space (URLs). They are not
+  //interchangeable — see the note at the top of project.js. Anything that reads back
+  //something this file wrote must use U(), never '/' + P().
   var P = window.ALandEditor.projectPath;
+  var U = window.ALandEditor.projectUrl;
 
   var HEIGHT_PATH = P('tiles/height');
   var SPLAT_PATH  = P('tiles/splat');
@@ -35,7 +43,10 @@ window.ALandEditor = window.ALandEditor || {};
     return fetch('/editor-api/write-file', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({path: path, base64: base64})
+      //`root` names the server-side directory `path` is relative to ('repo' or
+      //'projects'), so moving worlds out of the checkout is one constant in project.js
+      //rather than a change at every write site.
+      body: JSON.stringify({path: path, base64: base64, root: window.ALandEditor.projectWriteRoot})
     }).then(function(r){
       if(!r.ok) return r.text().then(function(t){ throw new Error(path + ': HTTP ' + r.status + ' ' + t); });
     });
@@ -63,19 +74,61 @@ window.ALandEditor = window.ALandEditor || {};
     return btoa(unescape(encodeURIComponent(JSON.stringify(obj, null, 2))));
   }
 
+  //Read one of the sidecar manifests.
+  //
+  //404 means "this project has never saved one" — normal, silent, returns null. ANY
+  //other failure is real and gets said out loud, because the alternative is what this
+  //used to do: `r.ok ? r.json() : null` turned a 500, a broken mount and a truncated
+  //file all into "no objects in this project", so the assets quietly failed to come back
+  //and the next save wrote that emptiness down as the truth.
+  function loadManifestJson(url, label){
+    return fetch(url)
+      .then(function(r){
+        if(r.status === 404) return null;
+        if(!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
+      ['catch'](function(err){
+        console.error('[a-land editor] could not read ' + label + ' (' + url + ') — ' +
+                      'anything it holds will NOT be restored: ' + (err && err.message || err));
+        return null;
+      });
+  }
+
   //--- SAVE = project file (non-destructive) ---------------------------------
-  //Save writes the LAYER PROJECT only: the full stack (groups, layers, settings) and
-  //every layer's op log. It does NOT bake tiles — the on-disk height/splat tiles stay
-  //pristine, and reopening replays the ops onto them (see layer-bridge). Baking is a
-  //separate, explicit step (below). Returns Promise<1> (one project file written).
+  //Save writes the LAYER PROJECT only: the full stack (groups, layers, settings), every
+  //layer's op log and redo stack, the asset manifests, and the .aland manifest itself.
+  //It does NOT bake tiles — the on-disk height/splat tiles stay pristine, and reopening
+  //replays the ops onto them (see layer-bridge). Baking is a separate, explicit step
+  //(below). Returns Promise<1> (one project written).
   window.ALandEditor.save = function(director){
     var B = window.ALandEditor;
-    if(!B.layers || !B.layers.serialize) return Promise.resolve(0);
+    //REJECT rather than resolve(0). This used to return 0 quietly, and the ⌘S handler
+    //logs "saved project" on ANY resolution — so a save that wrote nothing at all still
+    //reported success, and you only discovered it when the project came back empty.
+    //If the layer store is missing there is no project to write, and that is an error.
+    if(!B.layers || !B.layers.serialize){
+      return Promise.reject(new Error('no layer store — nothing to save (did the editor finish booting?)'));
+    }
+    //The active layer is recorded HERE rather than on every select(): the manifest is a
+    //whole-file write, and clicking through a layer stack would otherwise POST it once
+    //per click. Save is the moment the session is meant to be captured.
+    if(B.setProjectSession && B.layers.getActiveLayer){
+      var active = B.layers.getActiveLayer();
+      B._manifest.session.activeLayerId = active ? active.id : undefined;
+    }
     return postTile(LAYERS_PATH, jsonToBase64(B.layers.serialize()))
       .then(function(){ return B.saveObjects ? B.saveObjects() : 0; })
       .then(function(){ return B.saveSounds ? B.saveSounds() : 0; })
       .then(function(){ return B.saveCookies ? B.saveCookies() : 0; })
       .then(function(){ return window.ALandEditor.saveGridAssets ? window.ALandEditor.saveGridAssets() : 0; })
+      //Imported textures: bytes into <project>/materials/, paths into map.json. Without
+      //this an imported material reloads as a name with no pixels.
+      .then(function(){ return B.saveMaterials ? B.saveMaterials(director) : 0; })
+      //The .aland goes LAST: it is the marker that a complete project is on disk, so a
+      //save that dies partway through leaves no manifest claiming the sidecars are good.
+      //(For a legacy project this is also the write that creates it for the first time.)
+      .then(function(){ return B.saveManifest ? B.saveManifest() : 0; })
       .then(function(){ return 1; });
   };
 
@@ -89,20 +142,38 @@ window.ALandEditor = window.ALandEditor || {};
   //bytes are skipped per session.
   var ASSETS_DIR = P('assets');
   var ASSETS_MANIFEST = P('assets.json');
+  var ASSETS_DIR_URL = U('assets');
+  var ASSETS_MANIFEST_URL = U('assets.json');
 
-  //Every asset id referenced by any op in the layer stack.
+  //Every asset id referenced by any op in the layer stack — INCLUDING the redo stacks.
+  //
+  //The redo half is not an optimization. An op sitting on a redo stack still references
+  //its frozen grid by id, but it is no longer in any op log; walking only the logs meant
+  //that undoing an erosion bake and then saving wrote a manifest that omitted the .bin
+  //that op depends on. The asset was GC'd on disk while the op that needed it was still
+  //live, so the redo replayed as a NO-OP — you pressed Ctrl+Shift+Z and nothing happened,
+  //with nothing in the console to say why. Now that redo stacks persist across reloads
+  //(layer-store.serialize), that window would have widened from one session to forever.
+  function _collectAssetIds(ops, ids){
+    if(!ops) return;
+    for(var j = 0; j < ops.length; j++){
+      var p = (ops[j] && ops[j].payload) || {};
+      if(p.bakeId) ids[p.bakeId] = 1;
+      if(p.deltaId) ids[p.deltaId] = 1;
+      if(p.srcId) ids[p.srcId] = 1;
+    }
+  }
+
   function _referencedAssetIds(B){
     var ids = {}, stack = B.layers && B.layers._stack;
     if(!stack || !stack.layers) return ids;
     for(var i = 0; i < stack.layers.length; i++){
       var log = stack.layers[i].opLog;
-      if(!log || !log.ops) continue;
-      for(var j = 0; j < log.ops.length; j++){
-        var p = log.ops[j].payload || {};
-        if(p.bakeId) ids[p.bakeId] = 1;
-        if(p.deltaId) ids[p.deltaId] = 1;
-        if(p.srcId) ids[p.srcId] = 1;
-      }
+      if(log && log.ops) _collectAssetIds(log.ops, ids);
+    }
+    var redo = (B.layers && B.layers._redo) || {};
+    for(var id in redo){
+      if(redo.hasOwnProperty(id)) _collectAssetIds(redo[id], ids);
     }
     return ids;
   }
@@ -138,15 +209,14 @@ window.ALandEditor = window.ALandEditor || {};
   window.ALandEditor.loadGridAssets = function(){
     var B = window.ALandEditor;
     B._bakeAssets = B._bakeAssets || {};
-    return fetch('/' + ASSETS_MANIFEST)
-      .then(function(r){ return r.ok ? r.json() : null; })
+    return loadManifestJson(ASSETS_MANIFEST_URL, 'assets.json')
       .then(function(doc){
         if(!doc || !doc.assets || !doc.assets.length) return 0;
         var chain = Promise.resolve(), n = 0;
         doc.assets.forEach(function(entry){
           if(B._bakeAssets[entry.id]) return;   //already in memory this session
           chain = chain.then(function(){
-            return fetch('/' + ASSETS_DIR + '/' + entry.file)
+            return fetch(ASSETS_DIR_URL + '/' + entry.file)
               .then(function(r){ return r.ok ? r.arrayBuffer() : null; })
               .then(function(buf){
                 if(!buf) return;
@@ -167,20 +237,48 @@ window.ALandEditor = window.ALandEditor || {};
   //--- object asset persistence ----------------------------------------------
   //Placed-object instances ride the layer op log (in layers.json) by assetId; for those ids
   //to resolve on reload, the source models must live on disk too. Save copies each file-backed
-  //import into examples/test-world/objects/<id>.<ext> (once per session) and writes an
+  //import into <project>/objects/<id>.<ext> (once per session) and writes an
   //objects.json manifest the editor reloads on boot. Split children (no source File) aren't
   //persisted in this pass — they don't survive reload.
   var OBJECTS_DIR = P('objects');
   var OBJECTS_MANIFEST = P('objects.json');
+  var OBJECTS_DIR_URL = U('objects');
+  var OBJECTS_MANIFEST_URL = U('objects.json');
 
   window.ALandEditor.saveObjects = function(){
     var B = window.ALandEditor;
     if(!B.objects || !B.objects.getAssets) return Promise.resolve(0);
-    var assets = B.objects.getAssets(), manifest = [], chain = Promise.resolve();
+    var assets = B.objects.getAssets(), manifest = [], chain = Promise.resolve(), skipped = [],
+        exportFailed = [];
     assets.forEach(function(a){
       //Filename on disk: fresh import → <id>.<ext> from its File; reloaded asset → its kept name.
       var fileName = a._persistFile || (a.file ? (a.id + (/\.gltf$/i.test(a.file.name) ? '.gltf' : '.glb')) : null);
-      if(!fileName) return;   //split child / non-file-backed → skip (documented limitation)
+      //A SPLIT CHILD has no file of its own — its geometry was carved out of its parent —
+      //so EXPORT its live scene to a GLB and treat it as a first-class asset from then on.
+      //The split recipe rides along as provenance only; it is deliberately NOT what restores
+      //the child, because the parent is routinely deleted right after a split.
+      if(!fileName && !a.file && a.scene){
+        var childFile = a.id + '.glb';
+        manifest.push({ id: a.id, name: a.name, file: childFile, config: a.config || {},
+                        folder: a.folder || null, size: a.size || null, format: 'GLB',
+                        split: a._split ? { parentId: a.parentId || null, mode: a._split.mode,
+                                            rows: a._split.rows, cols: a._split.cols,
+                                            index: a._split.index } : undefined });
+        a._persistFile = childFile;
+        if(a._persisted) return;
+        (function(asset, name){
+          chain = chain.then(function(){
+            return _sceneToGLB(asset.scene).then(function(buf){
+              if(!buf){ exportFailed.push(asset.name || asset.id); return; }
+              return blobToBase64(new Blob([buf]))
+                .then(function(b64){ return postTile(OBJECTS_DIR + '/' + name, b64); })
+                .then(function(){ asset._persisted = true; });
+            });
+          });
+        })(a, childFile);
+        return;
+      }
+      if(!fileName){ skipped.push(a.name || a.id); return; }   //nothing to write and no geometry
       manifest.push({ id: a.id, name: a.name, file: fileName, config: a.config || {},
                       folder: a.folder || null, size: a.size || null, format: a.format || null });
       a._persistFile = fileName;
@@ -196,7 +294,14 @@ window.ALandEditor = window.ALandEditor || {};
     //against the same reloaded assets).
     var groups = (B.objectGroups && B.objectGroups.getGroups) ? B.objectGroups.getGroups() : [];
     var kits = (B.pathKits && B.pathKits.getKits) ? B.pathKits.getKits() : [];
+    _warnSkipped('objects', skipped, assets.length);
     return chain
+      .then(function(){
+        if(exportFailed.length){
+          console.error('[a-land editor] ' + exportFailed.length + ' split part(s) could not be ' +
+            'exported to GLB and will be MISSING when you reopen: ' + exportFailed.join(', '));
+        }
+      })
       .then(function(){ return postTile(OBJECTS_MANIFEST, jsonToBase64({ version: '1', assets: manifest, groups: groups, pathKits: kits })); })
       .then(function(){ return manifest.length; });
   };
@@ -208,8 +313,7 @@ window.ALandEditor = window.ALandEditor || {};
     var B = window.ALandEditor;
     var lib = (B.objects && B.objects._get) ? B.objects._get() : null;
     if(!lib || !lib.importBuffer) return Promise.resolve(0);
-    return fetch('/' + OBJECTS_MANIFEST)
-      .then(function(r){ return r.ok ? r.json() : null; })
+    return loadManifestJson(OBJECTS_MANIFEST_URL, 'objects.json')
       .then(function(doc){
         if(!doc) return 0;
         //Restore reusable asset groups (their member ids resolve against the assets we reload below).
@@ -231,10 +335,17 @@ window.ALandEditor = window.ALandEditor || {};
         if(!doc.assets || !doc.assets.length) return 0;
         var existing = {}; lib.getAssets().forEach(function(a){ existing[a.id] = 1; });
         var chain = Promise.resolve(), n = 0;
+        //Pass 1: the file-backed assets. Split children are derived from these, so every
+        //parent must be in the library before pass 2 runs.
+        var splits = [];
         doc.assets.forEach(function(entry){
+          //A split part written by a CURRENT save has its own GLB, so it loads like any
+          //other asset and needs no parent. Only a part saved as a bare recipe (older
+          //projects, before split children were exported) falls back to re-deriving.
+          if(entry.split && !entry.file){ if(!existing[entry.id]) splits.push(entry); return; }
           if(existing[entry.id]) return;   //already imported this session
           chain = chain.then(function(){
-            return fetch('/' + OBJECTS_DIR + '/' + entry.file)
+            return fetch(OBJECTS_DIR_URL + '/' + entry.file)
               .then(function(r){ return r.ok ? r.arrayBuffer() : null; })
               .then(function(buf){
                 if(!buf) return;
@@ -242,6 +353,73 @@ window.ALandEditor = window.ALandEditor || {};
               })['catch'](function(){ /* skip a bad asset */ });
           });
         });
+
+        //Pass 2 (legacy only): re-run each distinct split ONCE and adopt the saved identities.
+        //Reached only for projects saved before split parts were exported as real GLBs, and
+        //only works if the parent still exists — which is exactly why exporting replaced it.
+        //
+        //splitAsset mints fresh ids, but placed instances reference the ORIGINAL child ids
+        //in their op payloads — so the re-derived children must take the saved ids back or
+        //every placed split part silently fails to resolve. Grouping is deterministic for a
+        //given parent + spec, so `index` addresses the same piece it did when saved.
+        chain = chain.then(function(){
+          if(!splits.length || !lib.splitAsset) return;
+          var byRecipe = {};
+          splits.forEach(function(e){
+            var k = e.split.parentId + '|' + e.split.mode + '|' + e.split.rows + '|' + e.split.cols;
+            (byRecipe[k] = byRecipe[k] || []).push(e);
+          });
+          Object.keys(byRecipe).forEach(function(k){
+            var entries = byRecipe[k], spec = entries[0].split;
+            var all = lib.getAssets();
+            var parent = null;
+            for(var i = 0; i < all.length; i++){ if(all[i].id === spec.parentId){ parent = all[i]; break; } }
+            if(!parent){
+              console.warn('[a-land editor] cannot restore ' + entries.length + ' split part(s): parent ' +
+                           spec.parentId + ' is missing from the library');
+              return;
+            }
+            var before = lib.assets.length;
+            var made = lib.splitAsset(spec.parentId, { mode: spec.mode, rows: spec.rows, cols: spec.cols });
+            var produced = lib.assets.slice(before);
+            if(!made || !produced.length){
+              console.warn('[a-land editor] re-splitting "' + parent.name + '" produced nothing; ' +
+                           entries.length + ' split part(s) not restored');
+              return;
+            }
+            entries.forEach(function(e){
+              var child = produced[e.split.index];
+              if(!child){
+                console.warn('[a-land editor] split part "' + e.name + '" (piece ' + e.split.index +
+                             ' of ' + parent.name + ') no longer exists — the parent produced ' +
+                             produced.length + ' piece(s) this time; not restored');
+                return;
+              }
+              //Adopt the saved identity so instances, groups and path kits resolve.
+              child.id = e.id;
+              if(e.name) child.name = e.name;
+              if(e.folder !== undefined) child.folder = e.folder;
+              if(e.config) child.config = e.config;
+              child._split = { mode: spec.mode, rows: spec.rows, cols: spec.cols, index: e.split.index };
+              n++;
+            });
+            //Drop any piece this project did not have saved (e.g. the user deleted it), so a
+            //reopen does not quietly repopulate the library with parts you removed.
+            var keep = {};
+            entries.forEach(function(e){ keep[e.split.index] = 1; });
+            for(var j = produced.length - 1; j >= 0; j--){
+              if(keep[j]) continue;
+              var idx = lib.assets.indexOf(produced[j]);
+              if(idx >= 0) lib.assets.splice(idx, 1);
+            }
+            //Keep the id sequence ahead of every restored id, or the next import collides.
+            lib.assets.forEach(function(a){
+              var m = /(\d+)$/.exec(a.id || ''); if(m && +m[1] > lib._seq) lib._seq = +m[1];
+            });
+            if(lib._changed) lib._changed();
+          });
+        });
+
         return chain.then(function(){ return n; });
       })['catch'](function(){ return 0; });
   };
@@ -252,12 +430,52 @@ window.ALandEditor = window.ALandEditor || {};
   //written from the placed emitters + painted-material acoustics (SoundscapeExport.build).
   var SOUNDS_DIR = P('sounds');
   var SOUNDS_MANIFEST = P('sounds.json');
+  var SOUNDS_DIR_URL = U('sounds');
+  var SOUNDS_MANIFEST_URL = U('sounds.json');
   var SOUNDSCAPE_PATH = P('soundscape.json');
   //Baked acoustic probe field (echo-engine probe contract): raw little-endian Float32,
   //8 floats per probe in PROBE_FIELDS order; the manifest's probeField key carries the
   //grid header (bounds/dims/stride/fields) + this file's name (manifest-relative).
   var PROBES_FILE = 'soundscape-probes.bin';
   var PROBES_PATH = P(PROBES_FILE);
+
+  //Serialize a live THREE scene to a binary GLB.
+  //
+  //Needed because a SPLIT CHILD has no source file: splitAsset carves its meshes out of the
+  //parent's geometry. Persisting only a recipe (parent + which piece) fails against the real
+  //workflow — import a model of three trees, split it, DELETE the combined original — because
+  //once the parent is gone there is nothing left to re-derive from. So each part is written
+  //as a real asset in its own right, and stops depending on its parent existing at all.
+  //
+  //Resolves null (never throws) when the exporter is unavailable or the export fails, so a
+  //save is never lost over one unexportable part; the caller reports it.
+  function _sceneToGLB(scene){
+    return new Promise(function(resolve){
+      if(!scene || !window.THREE || !THREE.GLTFExporter){ resolve(null); return; }
+      try {
+        new THREE.GLTFExporter().parse(scene, function(buf){
+          resolve(buf instanceof ArrayBuffer ? buf : null);
+        }, function(err){
+          console.warn('[a-land editor] GLB export failed:', err);
+          resolve(null);
+        }, { binary: true });
+      } catch(err){
+        console.warn('[a-land editor] GLB export threw:', err);
+        resolve(null);
+      }
+    });
+  }
+
+  //An asset with no source File and no prior on-disk name cannot be written. That is a
+  //REAL limitation (split children, buffer-imported assets), but dropping it in silence
+  //means the object simply is not there when you reopen, with nothing anywhere saying why.
+  //Name them.
+  function _warnSkipped(kind, skipped, total){
+    if(!skipped.length) return;
+    console.warn('[a-land editor] ' + skipped.length + ' of ' + total + ' ' + kind +
+      ' could NOT be saved (no source file to copy into the project) and will be missing when ' +
+      'you reopen: ' + skipped.join(', '));
+  }
 
   function _soundFileName(a){
     return a._persistFile || (a.file ? (a.id + '.' + String(a.format || 'ogg').replace(/[^a-z0-9]/gi, '')) : null);
@@ -266,10 +484,10 @@ window.ALandEditor = window.ALandEditor || {};
   window.ALandEditor.saveSounds = function(){
     var B = window.ALandEditor;
     if(!B.sounds || !B.sounds.getAssets) return Promise.resolve(0);
-    var assets = B.sounds.getAssets(), manifest = [], chain = Promise.resolve();
+    var assets = B.sounds.getAssets(), manifest = [], chain = Promise.resolve(), skipped = [];
     assets.forEach(function(a){
       var fileName = _soundFileName(a);
-      if(!fileName) return;
+      if(!fileName){ skipped.push(a.name || a.id); return; }
       manifest.push({ id: a.id, name: a.name, file: fileName, config: a.config || {},
                       folder: a.folder || null, format: a.format || null, duration: a.duration || null });
       a._persistFile = fileName;
@@ -290,8 +508,7 @@ window.ALandEditor = window.ALandEditor || {};
     var B = window.ALandEditor;
     var lib = (B.sounds && B.sounds._get) ? B.sounds._get() : null;
     if(!lib || !lib.importBuffer) return Promise.resolve(0);
-    return fetch('/' + SOUNDS_MANIFEST)
-      .then(function(r){ return r.ok ? r.json() : null; })
+    return loadManifestJson(SOUNDS_MANIFEST_URL, 'sounds.json')
       .then(function(doc){
         if(!doc || !doc.assets || !doc.assets.length) return 0;
         var existing = {}; lib.getAssets().forEach(function(a){ existing[a.id] = 1; });
@@ -299,7 +516,7 @@ window.ALandEditor = window.ALandEditor || {};
         doc.assets.forEach(function(entry){
           if(existing[entry.id]) return;
           chain = chain.then(function(){
-            return fetch('/' + SOUNDS_DIR + '/' + entry.file)
+            return fetch(SOUNDS_DIR_URL + '/' + entry.file)
               .then(function(r){ return r.ok ? r.arrayBuffer() : null; })
               .then(function(buf){
                 if(!buf) return;
@@ -316,6 +533,8 @@ window.ALandEditor = window.ALandEditor || {};
   //op log); the images must live on disk to resolve on reload (mirrors sound clips).
   var COOKIES_DIR = P('cookies');
   var COOKIES_MANIFEST = P('cookies.json');
+  var COOKIES_DIR_URL = U('cookies');
+  var COOKIES_MANIFEST_URL = U('cookies.json');
 
   function _cookieFileName(a){
     if(a._persistFile) return a._persistFile;
@@ -327,10 +546,10 @@ window.ALandEditor = window.ALandEditor || {};
   window.ALandEditor.saveCookies = function(){
     var B = window.ALandEditor;
     if(!B.cookies || !B.cookies.getAssets) return Promise.resolve(0);
-    var assets = B.cookies.getAssets(), manifest = [], chain = Promise.resolve();
+    var assets = B.cookies.getAssets(), manifest = [], chain = Promise.resolve(), skipped = [];
     assets.forEach(function(a){
       var fileName = _cookieFileName(a);
-      if(!fileName) return;
+      if(!fileName){ skipped.push(a.name || a.id); return; }
       manifest.push({ id: a.id, name: a.name, file: fileName, width: a.width || 0, height: a.height || 0 });
       a._persistFile = fileName;
       if(a._persisted || !a.file) return;   //already on disk this session (or reloaded asset)
@@ -349,8 +568,7 @@ window.ALandEditor = window.ALandEditor || {};
   window.ALandEditor.loadCookies = function(){
     var B = window.ALandEditor;
     if(!B.cookies || !B.cookies._add) return Promise.resolve(0);
-    return fetch('/' + COOKIES_MANIFEST)
-      .then(function(r){ return r.ok ? r.json() : null; })
+    return loadManifestJson(COOKIES_MANIFEST_URL, 'cookies.json')
       .then(function(doc){
         if(!doc || !doc.assets || !doc.assets.length) return 0;
         var existing = {}; B.cookies.getAssets().forEach(function(a){ existing[a.id] = 1; });
@@ -358,7 +576,7 @@ window.ALandEditor = window.ALandEditor || {};
         doc.assets.forEach(function(entry){
           if(existing[entry.id]) return;
           chain = chain.then(function(){
-            return fetch('/' + COOKIES_DIR + '/' + entry.file)
+            return fetch(COOKIES_DIR_URL + '/' + entry.file)
               .then(function(r){ return r.ok ? r.blob() : null; })
               .then(function(blob){
                 if(!blob) return;
@@ -425,6 +643,7 @@ window.ALandEditor = window.ALandEditor || {};
   var NAVMESH_JSON_PATH = P('navmesh.json');
   var NAVMESH_SURFACES_PATH = P('navmesh-surfaces.bin');
   var MAP_PATH = P('map.json');
+  var MAP_URL = U('map.json');
 
   var _crcTable = (function(){
     var t = new Uint32Array(256);
@@ -505,6 +724,122 @@ window.ALandEditor = window.ALandEditor || {};
     return btoa(s);
   }
 
+  //--- material persistence ---------------------------------------------------
+  //Imported PBR materials existed ONLY in the browser session. importMaterial (bridge.js)
+  //decodes the picked files into HTMLImageElements, injects them into the MaterialLibrary
+  //atlas, and mirrors nothing but {name, surfaceType, acoustic, movement} into map.json —
+  //no albedo/normal/orm path at all. So you could import a texture, paint half the world
+  //with it, save, reload, and get a material with a name and no pixels.
+  //
+  //This writes the bytes into the project, because a world must be self-contained: a path
+  //to ~/Downloads/rock.png breaks the moment that file is moved, edited or renamed, and
+  //can never be handed to anyone else.
+  //
+  //WHAT gets written is the RASTERIZED ATLAS LAYER, not the original file:
+  //  * addMaterial already rescaled every import to the library's resolution (_w/_h) and
+  //    baked in normalFlipY + ormRouting, so the atlas bytes are what you actually SEE.
+  //  * MaterialLibrary.load THROWS if the materials on disk disagree about resolution, so
+  //    writing the original 2048² file into a project whose others are 64² would make the
+  //    world fail to open at all. Writing the atlas layer makes that structurally impossible.
+  //  * raw RGBA → _encodePngRGBA (the same writer the water/navmesh tiles use) avoids the
+  //    canvas premultiplied-alpha round trip entirely.
+  var MATERIALS_DIR = P('materials');
+
+  function _matSlug(name, taken){
+    var s = String(name || 'material').toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'material';
+    if(!taken[s]){ taken[s] = 1; return s; }
+    var k = 2; while(taken[s + '-' + k]) k++;
+    taken[s + '-' + k] = 1; return s + '-' + k;
+  }
+
+  //A texture path is "ours" only if it is project-relative. '../shared/x.png' escapes the
+  //project (it is what the pre-migration test-world used) and an absolute/protocol URL
+  //points at someone else's disk or a server — both are exactly the fragility this fixes,
+  //so both get copied in.
+  function _pathIsInsideProject(p){
+    if(typeof p !== 'string' || !p) return false;
+    if(/^([a-z]+:)?\/\//i.test(p) || p.charAt(0) === '/') return false;   //absolute / protocol
+    return p.indexOf('../') !== 0 && p.indexOf('..\\') !== 0;
+  }
+
+  //Write every material whose maps are not already inside the project, and record the
+  //paths on mapJson. Returns Promise<count of materials written>.
+  window.ALandEditor.saveMaterials = function(director){
+    var B = window.ALandEditor;
+    var d = director || B.director;
+    var lib = d && d.materialLibrary;
+    if(!lib || !lib.materials || !lib.materials.length) return Promise.resolve(0);
+    var w = lib._w, h = lib._h;
+    if(!w || !h || !lib._albedoData) return Promise.resolve(0);   //atlas never built
+
+    var mj = d.mapJson || (d.mapJson = {});
+    var list = mj.materials || (mj.materials = []);
+    var bpl = w * h * 4;
+
+    //Reserve the slugs already on disk so a new material never lands on another's folder.
+    var taken = {};
+    list.forEach(function(e){
+      var m = e && e.albedo;
+      if(typeof m === 'string'){
+        var seg = m.split('/');
+        if(seg.length > 1 && seg[0] === 'materials') taken[seg[1]] = 1;
+      }
+    });
+
+    var chain = Promise.resolve(), written = 0;
+
+    lib.materials.forEach(function(mat, k){
+      if(!mat || !mat.name) return;
+      //map.json entry for this material, by name (same matching _syncMaterialAcoustics uses).
+      var entry = null;
+      for(var i = 0; i < list.length; i++){ if(list[i] && list[i].name === mat.name){ entry = list[i]; break; } }
+      if(!entry){ entry = { name: mat.name }; list.push(entry); }
+
+      //Already self-contained and unchanged → nothing to do. mat._texDirty is set by the
+      //material editor when a layer is re-rasterized, so an EDIT re-persists.
+      if(!mat._texDirty && _pathIsInsideProject(entry.albedo) &&
+         _pathIsInsideProject(entry.normal) && _pathIsInsideProject(entry.orm)) return;
+
+      var dir = mat._persistDir || _matSlug(mat.name, taken);
+      var maps = [
+        { key: 'albedo', data: lib._albedoData },
+        { key: 'normal', data: lib._normalData },
+        { key: 'orm',    data: lib._ormData }
+      ];
+      //Height is optional per material; the atlas carries a flat 128 fill when unset, and
+      //writing that would turn "no relief" into "a real, flat height map".
+      if(mat.height && lib._heightData) maps.push({ key: 'height', data: lib._heightData });
+
+      maps.forEach(function(m){
+        chain = chain.then(function(){
+          var layer = m.data.subarray(k * bpl, (k + 1) * bpl);
+          return _encodePngRGBA(layer, w, h)
+            .then(function(png){ return postTile(MATERIALS_DIR + '/' + dir + '/' + m.key + '.png', _bytesToBase64(png)); })
+            .then(function(){ entry[m.key] = 'materials/' + dir + '/' + m.key + '.png'; });
+        });
+      });
+
+      chain = chain.then(function(){
+        //Keep the authoring fields with the paths, so a reloaded material looks the same.
+        if(mat.tiling != null) entry.tiling = mat.tiling;
+        if(mat.heightBlend != null) entry.heightBlend = mat.heightBlend;
+        if(mat.displacementScale != null) entry.displacementScale = mat.displacementScale;
+        if(mat.folder != null) entry.folder = mat.folder;
+        if(!mat.height) delete entry.height;
+        mat._persistDir = dir;
+        mat._texDirty = false;
+        written++;
+      });
+    });
+
+    return chain.then(function(){
+      if(!written) return 0;
+      //The paths only exist once map.json carries them.
+      return B.writeMapJson(d).then(function(){ return written; });
+    });
+  };
+
   //Export the parked solve as the water tile stack + rewrite map.json's sources and
   //`simulation` block. Dry tiles are omitted (contract: missing tile = all-dry); the
   //simulation block carries a wetTiles index so consumers (and future saves) can tell
@@ -553,7 +888,9 @@ window.ALandEditor = window.ALandEditor || {};
     return chain.then(function(){
       //map.json: register the three sources + the simulation block (field already in
       //KNOWN_MAP_FIELDS). World-Y conversions happen here — the engine talked normalized.
-      return fetch('/' + MAP_PATH).then(function(r){ return r.ok ? r.json() : null; });
+      //A failure here means the water/navmesh sources never get registered in map.json,
+      //so the baked tiles exist on disk but nothing loads them. Say so.
+      return loadManifestJson(MAP_URL, 'map.json');
     }).then(function(mapJson){
       if(!mapJson) return count;
       var vr0 = S.vr[0], vScale = S.vScale;
@@ -585,7 +922,9 @@ window.ALandEditor = window.ALandEditor || {};
         }),
         wetTiles: wetTiles
       };
-      return postTile(MAP_PATH, jsonToBase64(mapJson)).then(function(){ return count; });
+      //cleanMapJson strips runtime bookkeeping (materials pick up a _sources cache once
+      //their textures resolve, and it has already reached disk) — map.json is a contract.
+      return postTile(MAP_PATH, jsonToBase64(window.ALandEditor.cleanMapJson(mapJson))).then(function(){ return count; });
     });
   };
 
@@ -690,13 +1029,17 @@ window.ALandEditor = window.ALandEditor || {};
       };
       return writeSurfaces.then(function(){ return postTile(NAVMESH_JSON_PATH, jsonToBase64(manifest)); });
     }).then(function(){
-      return fetch('/' + MAP_PATH).then(function(r){ return r.ok ? r.json() : null; });
+      //A failure here means the water/navmesh sources never get registered in map.json,
+      //so the baked tiles exist on disk but nothing loads them. Say so.
+      return loadManifestJson(MAP_URL, 'map.json');
     }).then(function(mapJson){
       if(!mapJson) return count;
       mapJson.sources = mapJson.sources || {};
       mapJson.sources.navmesh = { type: 'navmesh-png', url: 'tiles/navmesh/{lod}/{x}_{y}.png', tileSize: tileSize, maxLod: maxLod };
       mapJson.physics = { url: 'navmesh.json', version: 1 };
-      return postTile(MAP_PATH, jsonToBase64(mapJson)).then(function(){ return count; });
+      //cleanMapJson strips runtime bookkeeping (materials pick up a _sources cache once
+      //their textures resolve, and it has already reached disk) — map.json is a contract.
+      return postTile(MAP_PATH, jsonToBase64(window.ALandEditor.cleanMapJson(mapJson))).then(function(){ return count; });
     });
   };
 

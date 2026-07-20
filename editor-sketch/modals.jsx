@@ -2110,14 +2110,18 @@ function ShoreModal({ onClose }) {
   );
 }
 
-// Saved insolation defaults (the modal's "Save" button) → localStorage, so they survive an
-// editor reload. Read returns null when absent or unparseable.
-const INSOL_LS_KEY = "aland.insolation.settings";
+// Saved insolation defaults (the modal's "Save" button) → the .aland manifest, so they
+// survive an editor reload AND stay with the project. They were a global localStorage key,
+// so a latitude saved in one world was inherited by every world opened after it.
+// Read returns null when absent, matching the previous contract.
 function readSavedInsolation() {
-  try { return JSON.parse(window.localStorage.getItem(INSOL_LS_KEY) || "null"); } catch (e) { return null; }
+  const B = window.ALandEditor;
+  const s = B && B.projectSettings ? B.projectSettings("insolation") : null;
+  return s && Object.keys(s).length ? s : null;
 }
 function writeSavedInsolation(s) {
-  try { window.localStorage.setItem(INSOL_LS_KEY, JSON.stringify(s)); } catch (e) { /* private mode / quota */ }
+  const B = window.ALandEditor;
+  if (B && B.setProjectSettings) B.setProjectSettings("insolation", s);
 }
 
 /* Insolation bake — accumulate real, shadow-cast solar exposure over the live composited

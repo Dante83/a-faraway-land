@@ -775,11 +775,12 @@
   //it'll feed the AO / GI bakes. Returns Promise<{w,h,min,max,mean}|null>.
   //  params — { lat, lon, year, stepMinutes, startISO?, endISO?, resolution?, atmosphere?, azimuths? };
   //           window defaults to the summer-solstice day at the given lat (a sensible single state).
-  //Read the modal's Saved settings (localStorage) mapped into generateInsolationField's input
-  //shape, so a bare Bake (panel button, even right after an editor reload) uses what was Saved.
+  //Read the modal's Saved settings (the .aland manifest) mapped into generateInsolationField's
+  //input shape, so a bare Bake (panel button, even right after an editor reload) uses what was
+  //Saved — for THIS project. They were a global localStorage key and leaked between worlds.
   function _savedInsolationDefaults(){
-    var s; try { s = JSON.parse(window.localStorage.getItem('aland.insolation.settings') || 'null'); } catch(e){ return null; }
-    if(!s) return null;
+    var s = B.projectSettings('insolation');
+    if(!s || !Object.keys(s).length) return null;
     var out = { lat: s.lat, lon: s.lon, spreadDays: s.spread, maxDays: s.maxDays,
                 resolution: s.res, azimuths: s.azimuths, stepMinutes: s.step };
     if(s.doy != null){
@@ -2581,13 +2582,12 @@
       return B._waterSeaWrap.apply(B, arguments);
     };
   }
-  B.waterSettings = function(){
-    var s; try { s = JSON.parse(window.localStorage.getItem('aland.water.settings') || 'null'); } catch(e){ s = null; }
-    return s || {};
-  };
-  B.saveWaterSettings = function(s){
-    try { window.localStorage.setItem('aland.water.settings', JSON.stringify(s || {})); } catch(e){}
-  };
+  //Water settings live in the .aland manifest, NOT localStorage. They used to be a
+  //global key, which meant a sea level set in one world was inherited by every other
+  //one opened afterwards — a regression that multi-project exposed rather than caused.
+  //project-file.js seeds from the old key once, for projects that predate the manifest.
+  B.waterSettings = function(){ return B.projectSettings('water'); };
+  B.saveWaterSettings = function(s){ return B.setProjectSettings('water', s); };
 
   //Gather engine intents from the placed markers + the Sea Level tool value. World →
   //solve-grid cells; world-Y meters → normalized heights. Discharge: the Water Source
@@ -5436,7 +5436,8 @@
   //then again on every step change.
   B._bootState = {
     steps: [
-      { key: 'map',       label: 'Reading project (map.json)',        status: 'pending' },
+      { key: 'map',        label: 'Reading project (map.json)',         status: 'pending' },
+      { key: 'manifest',   label: 'Reading project file (.aland)',      status: 'pending' },
       { key: 'grid',       label: 'Loading grid assets',                status: 'pending' },
       { key: 'layers',     label: 'Loading layers (layers.json)',       status: 'pending' },
       { key: 'manifests',  label: 'Loading objects / sounds / cookies', status: 'pending' },
@@ -5480,7 +5481,7 @@
     //Persist once so the migration is not re-derived every boot. Headless/test loads
     //have no mapUrl and simply keep the in-memory default.
     if(!B._postFile || !B._jsonToBase64 || !d.mapUrl) return Promise.resolve(true);
-    return B._postFile(d.mapUrl.replace(/^\//, ''), B._jsonToBase64(d.mapJson))
+    return B.writeMapJson(d)
       .then(function(){ return true; })
       ['catch'](function(err){
         console.error('[a-land editor] failed to persist heightEncoding migration:', err);
@@ -5533,15 +5534,40 @@
     //bail. Re-fold the moment they land (and immediately if they already are).
     d.onMaterialsReady = function(){ _scheduleTextureRecompute(); };
     if(d._materialsReady) _scheduleTextureRecompute();
-    //Grid assets FIRST: bake/transform ops resolve their frozen delta grids by id at
-    //replay time, so the bytes must be in B._bakeAssets before layers.load replays.
-    _bootStep('grid', 'active');
-    var assetsReady = B.loadGridAssets ? B.loadGridAssets() : Promise.resolve(0);
-    assetsReady
+    //The project file BEFORE anything reads a setting from it: water settings feed the
+    //water solve, insolation settings feed the bake, and both are read synchronously.
+    //A missing .aland is normal (legacy/new project); a malformed one is not, and must
+    //not present as "a project with default settings" — that would silently discard the
+    //real ones on the next save.
+    _bootStep('manifest', 'active');
+    var manifestReady = B.loadManifest ? B.loadManifest(d.mapJson) : Promise.resolve(null);
+    manifestReady
+      .then(function(){ _bootStep('manifest', 'done'); })
+      ['catch'](function(err){
+        _bootStep('manifest', 'error', String(err && err.message || err));
+        console.error('[a-land editor] could not read ' + (B.manifestName ? B.manifestName() : '.aland') + ':', err);
+      })
+      //Grid assets NEXT: bake/transform ops resolve their frozen delta grids by id at
+      //replay time, so the bytes must be in B._bakeAssets before layers.load replays.
+      .then(function(){
+        _bootStep('grid', 'active');
+        return B.loadGridAssets ? B.loadGridAssets() : Promise.resolve(0);
+      })
       .then(function(){ _bootStep('grid', 'done'); _bootStep('layers', 'active'); return fetch(B.projectUrl('layers.json')); })
-      .then(function(r){ return r.ok ? r.json() : null; })
+      .then(function(r){
+        //404 means this project has never been saved — a normal, silent case. Any other
+        //failure is real, and used to be swallowed into the same branch: a broken mount
+        //or a 500 presented as an EMPTY PROJECT, which is the worst possible way to
+        //report it (you'd repaint the world and save over the layers you still had).
+        if(r.status === 404) return null;
+        if(!r.ok) throw new Error('HTTP ' + r.status + ' reading layers.json');
+        return r.json();
+      })
       .then(function(doc){ if(doc) B.layers.load(doc); })
-      ['catch'](function(){ /* no saved project yet — keep the default stack */ })
+      ['catch'](function(err){
+        _bootStep('layers', 'error', String(err && err.message || err));
+        console.error('[a-land editor] could not load layers.json — the layer stack is NOT what is on disk:', err);
+      })
       .then(function(){
         _bootStep('layers', 'done');
         _bootStep('manifests', 'active');
@@ -5590,8 +5616,7 @@
                    'encoding envelope [' + enc[0] + ',' + enc[1] + '] — brushes clamp at the envelope.');
     }
     if(!B._postFile || !B._jsonToBase64 || !d.mapUrl) return Promise.resolve(true);
-    var path = d.mapUrl.replace(/^\//, '');
-    return B._postFile(path, B._jsonToBase64(d.mapJson))
+    return B.writeMapJson(d)
       .then(function(){ return true; })
       ['catch'](function(err){ console.error('[a-land editor] failed to persist map.json bounds:', err); return false; });
   };
@@ -5660,7 +5685,11 @@
       return Promise.resolve({ changed: false });
     }
 
-    var base = (d.mapUrl || '').replace(/\/[^/]*$/, '/').replace(/^\//, '');
+    //Directory the tiles are written to, in WRITE space (see project.js). Derived from
+    //mapUrl rather than projectPath() so a director pointed at some other map still
+    //re-encodes next to that map, not next to the session's project.
+    var base = B.writePathFromUrl((d.mapUrl || '').replace(/\/[^/]*$/, '/'));
+    if(base == null) return Promise.reject(new Error('cannot derive a write path from mapUrl ' + d.mapUrl));
     var tiles = _enumerateHeightTiles(d);
     if(!tiles.length) return Promise.reject(new Error('no height tiles found to re-encode'));
 
@@ -5797,7 +5826,7 @@
       var vr = d.mapJson.bounds.verticalRange;
       if(!vr || vr.length !== 2 || vr[0] < newLo || vr[1] > newHi) d.mapJson.bounds.verticalRange = [newLo, newHi];
       if(onProgress) onProgress(0.98, 'saving');
-      return B._postFile(d.mapUrl.replace(/^\//, ''), B._jsonToBase64(d.mapJson));
+      return B.writeMapJson(d);
     }).then(function(){
       if(onProgress) onProgress(1, 'done');
       return { changed: true, tiles: wrote, from: old, to: [newLo, newHi], clipped: clipped };

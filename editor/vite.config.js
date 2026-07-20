@@ -1,15 +1,58 @@
 import { defineConfig } from 'vite';
 import path from 'node:path';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(here, '..');
 
-//Serve the entire project root so editor/index.html can <script>-include
-///dist/a-land.v0.1.0.js and load /examples/test-world/map.json by absolute
-//path. Same files the hello-world example uses; the editor dogfoods the
-//runtime instead of running a separate three.js viewport.
+//Where WORLDS live — outside the repo, so a project is a document you own rather than
+//a directory in someone's source tree. Env-overridable so this is not pinned to one
+//developer's home directory (tests and other machines set ALAND_PROJECTS_ROOT).
+//
+//A project is <projectsRoot>/<name>/, holding <name>.aland plus map.json, the sidecar
+//manifests and the tile pyramids. The folder IS the container; the .aland file inside
+//it is the handle you open.
+const projectsRoot = process.env.ALAND_PROJECTS_ROOT
+  ? path.resolve(process.env.ALAND_PROJECTS_ROOT)
+  : path.resolve(os.homedir(), 'Documents/webland/a-faraway-project');
+
+//The two write roots the editor may target, by name. The client sends a root NAME, never
+//a filesystem path, so no request can widen where a write may land.
+const WRITE_ROOTS = { repo: projectRoot, projects: projectsRoot };
+
+//What a world is made of: JSON manifests, PNG tile pyramids and textures, raw Float32
+//grids, imported meshes and audio. Anything else falls back to octet-stream.
+const PROJECT_MIME = {
+  '.json': 'application/json',
+  '.aland': 'application/json',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.ktx2': 'image/ktx2',
+  '.bin': 'application/octet-stream',
+  '.glb': 'model/gltf-binary',
+  '.gltf': 'model/gltf+json',
+  '.ogg': 'audio/ogg', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.flac': 'audio/flac',
+  '.js': 'text/javascript'
+};
+
+//Resolve `rel` under `root`, refusing anything that escapes. Both halves matter:
+//startsWith('..') catches traversal, isAbsolute catches a rel that resolves to another
+//volume/absolute path. (The echo-engine mount below historically checked only the first.)
+function resolveWithin(root, rel) {
+  const target = path.resolve(root, rel);
+  const back = path.relative(root, target);
+  if (back.startsWith('..') || path.isAbsolute(back)) return null;
+  return target;
+}
+
+//Serve the entire repo root so editor/index.html can <script>-include
+///dist/a-land.v0.1.0.js and the runtime sources by absolute path. Worlds themselves
+//are NOT here — they live under the projects root and are served read-only at
+///projects/* by projectsPlugin below. Same files the hello-world example uses; the
+//editor dogfoods the runtime instead of running a separate three.js viewport.
 //
 //appType: 'mpa' lets Vite serve any index.html it finds in subdirectories
 //(/editor/index.html resolves naturally without /editor/ rewrite tricks).
@@ -19,9 +62,10 @@ const projectRoot = path.resolve(here, '..');
 //replacement for the File System Access API (which Firefox doesn't ship).
 //Same shape we'll port to Electron IPC in Phase F.
 //
-//Security: path-traversal guard ensures writes stay under projectRoot. Bound
-//to the dev server only — there's no exposure when the editor is later
-//bundled into an Electron app (Vite isn't running there).
+//Security: every write resolves under one of two NAMED roots (see WRITE_ROOTS) and is
+//traversal-guarded by resolveWithin; the client never supplies a filesystem path. Bound
+//to the dev server only — there's no exposure when the editor is later bundled into an
+//Electron app (Vite isn't running there).
 function editorApiPlugin() {
   return {
     name: 'a-land-editor-api',
@@ -37,13 +81,30 @@ function editorApiPlugin() {
             res.end('expected { path, base64 }');
             return;
           }
-          const target = path.resolve(projectRoot, body.path);
-          const rel = path.relative(projectRoot, target);
-          if (rel.startsWith('..') || path.isAbsolute(rel)) {
+          //Which root this write is relative to. Defaults to the repo so every existing
+          //caller keeps working unchanged. The client names a root; it never supplies a
+          //filesystem path, and an unknown name is refused rather than defaulted — a
+          //typo silently writing into the repo instead of the project would be the sort
+          //of bug you find weeks later via git status.
+          const rootName = body.root === undefined ? 'repo' : body.root;
+          const base = WRITE_ROOTS[rootName];
+          if (!base) {
+            res.statusCode = 400;
+            res.end('unknown root ' + JSON.stringify(rootName) + '; expected one of ' + Object.keys(WRITE_ROOTS).join(', '));
+            return;
+          }
+          if (path.isAbsolute(body.path)) {
+            res.statusCode = 403;
+            res.end('absolute paths are not accepted; send a path relative to the chosen root');
+            return;
+          }
+          const target = resolveWithin(base, body.path);
+          if (!target) {
             res.statusCode = 403;
             res.end('path traversal blocked');
             return;
           }
+          const rel = path.relative(base, target);
           await fs.mkdir(path.dirname(target), {recursive: true});
           await fs.writeFile(target, Buffer.from(body.base64, 'base64'));
           res.statusCode = 200;
@@ -55,31 +116,99 @@ function editorApiPlugin() {
         }
       });
 
-      //List every world under examples/ — a dir is a project iff it holds a map.json.
+      //Serve the projects root read-only at /projects/*.
+      //
+      //This mount is what makes projects-outside-the-repo possible at all. Tiles,
+      //textures, GLBs and audio are fetched as PLAIN URLs by the RUNTIME (the tile
+      //streamers, MaterialLibrary, the GLB loaders) — not by editor code that could be
+      //taught a new convention. Vite's static server only covers the repo root, so
+      //without this every one of those fetches 404s the moment a world moves out.
+      //
+      //Modelled on the echo-engine mount below, with two fixes: the full traversal
+      //guard (see resolveWithin) and the MIME types a world actually needs.
+      server.middlewares.use('/projects', async (req, res, next) => {
+        if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+        try {
+          const rel = decodeURIComponent((req.url || '').split('?')[0]).replace(/^\/+/, '');
+          const target = resolveWithin(projectsRoot, rel);
+          if (!target) {
+            res.statusCode = 403;
+            res.end('path traversal blocked');
+            return;
+          }
+          const data = await fs.readFile(target);
+          res.statusCode = 200;
+          res.setHeader('Content-Type', PROJECT_MIME[path.extname(target).toLowerCase()] || 'application/octet-stream');
+          //Tiles are rewritten IN PLACE by save/bake at the same URL, so a cached tile
+          //is stale terrain that looks like a bug in the compositor. Never cache.
+          res.setHeader('Cache-Control', 'no-store');
+          res.end(req.method === 'HEAD' ? undefined : data);
+        } catch (err) {
+          res.statusCode = (err && (err.code === 'ENOENT' || err.code === 'EISDIR')) ? 404 : 500;
+          res.end(String(err && err.message || err));
+        }
+      });
+
+      //List every world under the projects root. A directory is a project iff it holds
+      //<name>.aland OR (legacy) a map.json — a folder hand-copied in without a manifest
+      //still opens, and gets one written on its first save.
+      //
       //The Start Page's recents list was localStorage-only, so it could offer projects
       //that no longer existed and miss ones created outside the editor. This is the
       //ground truth.
       server.middlewares.use('/editor-api/list-projects', async (req, res, next) => {
         if (req.method !== 'GET') return next();
         try {
-          const examplesDir = path.resolve(projectRoot, 'examples');
-          const entries = await fs.readdir(examplesDir, {withFileTypes: true});
+          let entries;
+          try {
+            entries = await fs.readdir(projectsRoot, {withFileTypes: true});
+          } catch (e) {
+            //No projects root yet (fresh machine). An empty list is the honest answer,
+            //and `root` lets the Start Page say WHERE it looked — "no projects found"
+            //without a path is impossible to act on.
+            if (e.code === 'ENOENT') {
+              res.statusCode = 200;
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify({ok: true, projects: [], root: projectsRoot}));
+              return;
+            }
+            throw e;
+          }
           const out = [];
           for (const e of entries) {
             if (!e.isDirectory()) continue;
-            const mapPath = path.join(examplesDir, e.name, 'map.json');
+            const dir = path.join(projectsRoot, e.name);
+            const mapPath = path.join(dir, 'map.json');
+            const alandPath = path.join(dir, e.name + '.aland');
             try {
-              const raw = await fs.readFile(mapPath, 'utf8');
-              const map = JSON.parse(raw);
-              const st = await fs.stat(mapPath);
+              const map = JSON.parse(await fs.readFile(mapPath, 'utf8'));
               const b = map.bounds || {};
+
+              let manifest = null, formatVersion = null;
+              try {
+                const doc = JSON.parse(await fs.readFile(alandPath, 'utf8'));
+                if (doc && doc.__aland__ === 'A-LAND-PROJECT') {
+                  manifest = true;
+                  formatVersion = doc.formatVersion || null;
+                }
+              } catch (e3) { /* legacy project — no manifest yet */ }
+
+              //Prefer the manifest's mtime when there is one: it is written last by a
+              //save, so it is the truest "when did I last work on this".
+              const st = await fs.stat(manifest ? alandPath : mapPath);
+
               out.push({
                 name: e.name,
-                path: 'examples/' + e.name,
+                //The project ID. Historically 'examples/<name>'; now the bare name, which
+                //is what ?project= and the sanitizer want.
+                path: e.name,
+                dir,                       //absolute, so the UI can answer "where is it?"
                 size: b.size || null,
                 heightEncoding: b.heightEncoding || b.verticalRange || null,
                 baseHeight: (b.baseHeight == null ? null : b.baseHeight),
                 schema: map.version || null,
+                manifest: !!manifest,
+                formatVersion,
                 modified: st.mtimeMs,
               });
             } catch (e2) { /* not a project (no/!parseable map.json) — skip */ }
@@ -87,7 +216,7 @@ function editorApiPlugin() {
           out.sort((a, b) => b.modified - a.modified);
           res.statusCode = 200;
           res.setHeader('Content-Type', 'application/json');
-          res.end(JSON.stringify({ok: true, projects: out}));
+          res.end(JSON.stringify({ok: true, projects: out, root: projectsRoot}));
         } catch (err) {
           res.statusCode = 500;
           res.end(String(err && err.message || err));
@@ -135,14 +264,33 @@ function editorApiPlugin() {
           const baseH = num(body.baseHeight, encLo, encHi, encLo, 'baseHeight');
           if (bad) { res.statusCode = 400; res.end(bad); return; }
 
+          //Never scaffold into a folder that already exists. The Python guard checks the
+          //same thing, but doing it here too means the UI gets a clean 409 to show
+          //instead of a subprocess stderr dump — and the check is on the FOLDER, not on
+          //map.json: a name that already names a directory would otherwise mix a new
+          //world's tiles in with whatever was there.
+          const dest = path.join(projectsRoot, name);
+          let exists = true;
+          try { await fs.stat(dest); } catch (e) { exists = false; }
+          if (exists && body.overwrite !== true) {
+            res.statusCode = 409;
+            res.end('a folder named "' + name + '" already exists in ' + projectsRoot +
+                    ' — pick another name');
+            return;
+          }
+
           const args = [
             '--name', name,
+            '--out', dest,
             '--size', String(size),
             '--depth', String(depth),
             '--envelope', String(encLo), String(encHi),
             '--base-height', String(baseH),
           ];
-          if (body.force) args.push('--force');
+          //`overwrite` is the only way to reuse a folder, and it is explicit. The old
+          //`force` passthrough made destroying an existing world a one-key difference
+          //from creating a new one.
+          if (body.overwrite === true) args.push('--force');
 
           const {spawn} = await import('node:child_process');
           const script = path.resolve(projectRoot, 'src/python/new-world.sh');
@@ -158,7 +306,9 @@ function editorApiPlugin() {
           }
           res.statusCode = 200;
           res.setHeader('Content-Type', 'application/json');
-          res.end(JSON.stringify({ok: true, path: 'examples/' + name, log: out.trim()}));
+          //`path` is the project ID (what ?project= and the sanitizer want), `dir` the
+          //absolute folder for anything that wants to show the user where it landed.
+          res.end(JSON.stringify({ok: true, path: name, dir: dest, log: out.trim()}));
         } catch (err) {
           res.statusCode = 500;
           res.end(String(err && err.message || err));
@@ -182,9 +332,9 @@ function echoEnginePlugin() {
       server.middlewares.use('/echo-engine', async (req, res, next) => {
         if (req.method !== 'GET') return next();
         try {
-          const rel = decodeURIComponent((req.url || '').split('?')[0]);
-          const target = path.resolve(echoRoot, '.' + rel);
-          if (path.relative(echoRoot, target).startsWith('..')) {
+          const rel = decodeURIComponent((req.url || '').split('?')[0]).replace(/^\/+/, '');
+          const target = resolveWithin(echoRoot, rel);
+          if (!target) {
             res.statusCode = 403;
             res.end('path traversal blocked');
             return;

@@ -355,8 +355,20 @@ window.ALandEditor = window.ALandEditor || {};
     },
 
     //--- serialization ------------------------------------------------------
+    //The redo stacks ship WITH the op logs, not in the .aland manifest, so the two can
+    //never desync: a redo entry is an op that was popped off a log, and it is only
+    //meaningful against the exact log it came from. Ops are plain data (OpLog.toJSON is
+    //`ops.slice()`), so they need no special encoding.
+    //
+    //Without this, undo was quietly lossy across a reload: the History panel survived
+    //(it reads the op log) but every redo you had banked was dropped on save.
     serialize: function(){
-      return { version: '1', actionCounter: NS.peekActionNumber(), layers: this._stack.toJSON() };
+      return {
+        version: '1',
+        actionCounter: NS.peekActionNumber(),
+        layers: this._stack.toJSON(),
+        redo: this._redo
+      };
     },
     load: function(doc){
       if(!doc || !doc.layers) return;
@@ -365,8 +377,29 @@ window.ALandEditor = window.ALandEditor || {};
       //ops are replayed onto the streamed terrain to reconstruct the working state
       //(see layer-bridge.onDirectorReady). Nothing is marked baked.
       this._stack = NS.LayerStack.fromJSON(doc.layers);
+      //Drop redo entries for layers that no longer exist (a layer deleted after the
+      //undo would otherwise leave an unreachable stack that _referencedAssetIds still
+      //pins assets for).
       this._redo = {};
-      var f = this._firstContent(); this._activeId = f ? f.id : null;
+      var live = {}, ls = this._stack.layers, k;
+      for(var i = 0; i < ls.length; i++) live[ls[i].id] = 1;
+      var saved = doc.redo || {};
+      for(k in saved){
+        if(!saved.hasOwnProperty(k) || !live[k]) continue;
+        if(saved[k] && saved[k].length) this._redo[k] = saved[k].slice();
+      }
+      //Restore the layer that was active, when the project file remembers one and it
+      //still exists; otherwise fall back to the first content layer as before.
+      var want = null;
+      try {
+        var B = window.ALandEditor;
+        if(B && B.projectSession) want = B.projectSession('activeLayerId');
+      } catch(e){}
+      if(want && live[want]){
+        this._activeId = want;
+      } else {
+        var f = this._firstContent(); this._activeId = f ? f.id : null;
+      }
       this._bump();
     },
 

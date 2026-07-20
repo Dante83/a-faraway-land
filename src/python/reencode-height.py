@@ -79,7 +79,10 @@ def tile_paths(world_dir, url_tpl, tile_size, max_lod, world_size):
 
 def main():
     ap = argparse.ArgumentParser(description='Re-encode a height pyramid into a new storage envelope, preserving metres.')
-    ap.add_argument('--world', default='examples/test-world', help='world dir, repo-relative')
+    # Worlds live under the projects root now, not in the repo. A bare name is resolved
+    # there; an absolute or explicitly-relative path is honoured as given.
+    ap.add_argument('--world', default='test-world',
+                    help='project name under the projects root, or a path to a world dir')
     ap.add_argument('--to', nargs=2, type=float, required=True, metavar=('MIN', 'MAX'), help='new envelope in metres')
     ap.add_argument('--dry-run', action='store_true', help='report only, write nothing')
     ap.add_argument('--allow-clip', action='store_true',
@@ -87,7 +90,15 @@ def main():
                          'to the new floor/ceiling (DESTRUCTIVE, cannot be undone)')
     args = ap.parse_args()
 
-    world_dir = os.path.join(REPO, args.world)
+    if os.path.isabs(args.world):
+        world_dir = args.world
+    elif os.sep in args.world or args.world.startswith('.'):
+        world_dir = os.path.join(REPO, args.world)
+    else:
+        env = os.environ.get('ALAND_PROJECTS_ROOT')
+        root = os.path.abspath(os.path.expanduser(env)) if env \
+            else os.path.expanduser('~/Documents/webland/a-faraway-project')
+        world_dir = os.path.join(root, args.world)
     map_path = os.path.join(world_dir, 'map.json')
     if not os.path.exists(map_path):
         sys.exit('no map.json at ' + map_path)

@@ -33,6 +33,9 @@
          build's renderer reads these off THREE.UniformsLib but doesn't ship them, so
          without this vendored script every area light renders black. -->
     <script src="/src/js/vendor/rect-area-lights.js"></script>
+    <!-- GLTFExporter: A-Frame ships the loader but not the exporter, and split-off parts
+         have no source file of their own to copy into the project. See save.js. -->
+    <script src="/src/js/vendor/gltf-exporter.js"></script>
     <script src="/src/js/runtime/shading/shaders.js"></script>
     <script src="/src/js/runtime/shading/TerrainMaterial.js"></script>
     <script src="/src/js/runtime/shading/MaterialLibrary.js"></script>
@@ -151,6 +154,7 @@
          babel-transpiled sketch, which calls in on mount. -->
     <!-- project.js FIRST: save.js resolves its paths at load time from projectRoot. -->
     <script src="/editor/src/project.js"></script>
+    <script src="/editor/src/project-file.js"></script>
     <script src="/editor/src/param-map.js"></script>
     <script src="/editor/src/save.js"></script>
     <script src="/editor/src/bridge.js"></script>

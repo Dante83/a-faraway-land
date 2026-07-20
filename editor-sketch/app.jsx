@@ -99,7 +99,20 @@ function App() {
     const B = window.ALandEditor;
     return (B && B.consumeAutoOpen && B.consumeAutoOpen()) ? "loading" : "start";
   }); // "start" | "wizard" | "loading" | "ready"
-  const [pendingProject, setPendingProject] = useState(null);
+
+  // Seeded, NOT null, because the auto-open path starts straight in "loading" without
+  // anyone having called openProject() in THIS page load — the pick happened before the
+  // navigation. A null here meant LoadingScreen rendered `project.name` on undefined and
+  // threw, React unmounted the tree, and the editor came up blank; reloading then worked
+  // because the second load has no breadcrumb, shows the Start Page, and picking the
+  // project you are already in needs no navigation at all. That is the "I have to open it
+  // twice" bug, and it fires on every REAL project switch — which only became the common
+  // case once projects moved out of the repo and there was more than one to switch to.
+  const [pendingProject, setPendingProject] = useState(() => {
+    const B = window.ALandEditor;
+    const id = (B && B.projectId) || null;
+    return id ? { id, name: id, path: id } : null;
+  });
   const [loadVariant, setLoadVariant] = useState("existing");
 
   // Opening a project means RELOADING into it: the whole runtime (tile caches,
@@ -108,8 +121,13 @@ function App() {
   // requested project is the no-op case — just reveal the editor.
   const enterProject = (entry) => {
     const B = window.ALandEditor;
-    const want = entry && entry.path ? String(entry.path).replace(/^\/+/, "") : null;
-    if (want && B && B.projectRoot !== want && B.openProject) { B.openProject(want); return false; }
+    // A project is identified by its bare id ("my-world"), not a path. Recents persisted
+    // by an older build hold "examples/my-world"; strip it here as well as in project.js's
+    // sanitizer, so the comparison below sees the same shape on both sides and does not
+    // reload into the world it is already in.
+    let want = entry && entry.path ? String(entry.path).replace(/^\/+/, "").replace(/\/+$/, "") : null;
+    if (want && want.indexOf("examples/") === 0) want = want.slice("examples/".length);
+    if (want && B && B.projectId !== want && B.openProject) { B.openProject(want); return false; }
     return true;
   };
 

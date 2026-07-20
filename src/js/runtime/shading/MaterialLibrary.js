@@ -412,6 +412,11 @@ ALand.runtime.MaterialLibrary.prototype.updateMaterial = function(index, spec, i
   mat._normalFlipY = flipY;
   mat._ormRouting  = routing;
   mat.thumb = null;   //invalidate cached preview ball
+  //The atlas layer changed, so whatever is on disk for this material is now stale. The
+  //editor's save re-encodes only materials flagged here (see save.js saveMaterials), so
+  //without this an Edit would keep painting the new texture while the project on disk
+  //still held the old one — and the next open would silently revert it.
+  mat._texDirty = true;
 
   console.info('[a-land] MaterialLibrary.updateMaterial "' + mat.name + '" (index ' + index + ')');
   return index;

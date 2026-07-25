@@ -39,43 +39,71 @@ ALand.core.mipGenerator = {
     return dst;
   },
 
-  //Downsample an RGBA splatmap (each pixel's 4 channels are layer weights
-  //summing to ~255) by factor 2.
+  //Downsample a splat tile by factor 2. A splat texel is SLOTS (material id, weight)
+  //pairs — weights across the two weight halves sum to ~255, ids live in the two index
+  //halves, 255 = unused slot. `src` = { splat, splat2, idx, idx2 } of Uint8 RGBA;
+  //returns the same shape at half resolution.
   //
-  //Algorithm: per-channel max within each 2x2 footprint, then renormalize the
-  //4 channels so they sum to 255. This keeps the dominant layer crisp at coarser
-  //LODs and avoids the grey-out that bilinear averaging causes for splatmaps.
-  splatmap: function(src, srcW, srcH){
-    var dstW = srcW >> 1;
-    var dstH = srcH >> 1;
-    var dst = new Uint8ClampedArray(dstW * dstH * 4);
+  //Algorithm: merge the 2x2 footprint BY MATERIAL ID, each child texel contributing a
+  //quarter share, then keep the SLOTS strongest and renormalize to 255. A plain
+  //per-channel average would be meaningless — slot 2 of one texel and slot 2 of its
+  //neighbour are routinely different materials — and averaging the INDEX bytes is worse
+  //still, since the mean of two ids is an unrelated third material.
+  //
+  //Where the four children agree on their materials this reduces to exactly the old box
+  //average (the merge is linear in the weights), which is what keeps a uniform region
+  //byte-stable across LODs. Reference implementation for SplatGPU's DOWN_FRAG.
+  splatSlots: function(src, srcW, srcH){
+    var SLOTS = 8, EMPTY = 255;
+    var dstW = srcW >> 1, dstH = srcH >> 1;
+    var out = {
+      splat:  new Uint8Array(dstW * dstH * 4), splat2: new Uint8Array(dstW * dstH * 4),
+      idx:    new Uint8Array(dstW * dstH * 4), idx2:   new Uint8Array(dstW * dstH * 4)
+    };
+    out.idx.fill(EMPTY); out.idx2.fill(EMPTY);
+    var accId = new Int32Array(SLOTS), accW = new Float32Array(SLOTS);
+
+    function accum(id, w){
+      if(w <= 0 || id < 0 || id >= EMPTY) return;
+      var weakest = 0, weakestW = Infinity;
+      for(var i = 0; i < SLOTS; i++){
+        if(accId[i] === id){ accW[i] += w; return; }
+        if(accW[i] < weakestW){ weakestW = accW[i]; weakest = i; }
+      }
+      if(w > weakestW){ accId[weakest] = id; accW[weakest] = w; }
+    }
+
     for(var y = 0; y < dstH; y++){
       for(var x = 0; x < dstW; x++){
-        var sx = x << 1;
-        var sy = y << 1;
-        var i0 = (sy * srcW + sx) * 4;
-        var i1 = i0 + 4;
-        var i2 = ((sy + 1) * srcW + sx) * 4;
-        var i3 = i2 + 4;
-        var r = Math.max(src[i0],   src[i1],   src[i2],   src[i3]);
-        var g = Math.max(src[i0+1], src[i1+1], src[i2+1], src[i3+1]);
-        var b = Math.max(src[i0+2], src[i1+2], src[i2+2], src[i3+2]);
-        var a = Math.max(src[i0+3], src[i1+3], src[i2+3], src[i3+3]);
-        var sum = r + g + b + a;
+        for(var s = 0; s < SLOTS; s++){ accId[s] = EMPTY; accW[s] = 0; }
+        for(var dy = 0; dy < 2; dy++){
+          for(var dx = 0; dx < 2; dx++){
+            var cx = Math.min((x << 1) + dx, srcW - 1);
+            var cy = Math.min((y << 1) + dy, srcH - 1);
+            var ci = (cy * srcW + cx) * 4;
+            for(var c = 0; c < 4; c++){
+              accum(src.idx[ci + c],  src.splat[ci + c]  * 0.25);
+              accum(src.idx2[ci + c], src.splat2[ci + c] * 0.25);
+            }
+          }
+        }
+        //Strongest first, matching the fold — the shader relies on that ordering to skip
+        //the upper half when it is empty.
+        var order = [], sum = 0;
+        for(var o = 0; o < SLOTS; o++){ order.push(o); sum += accW[o]; }
+        order.sort(function(a, b){ return accW[b] - accW[a]; });
+        var k = sum > 0 ? 255 / sum : 0;
         var di = (y * dstW + x) * 4;
-        if(sum === 0){
-          //All channels zero (no painted layers here) — default to channel 0.
-          dst[di] = 255; dst[di+1] = 0; dst[di+2] = 0; dst[di+3] = 0;
-        } else {
-          var k = 255 / sum;
-          dst[di]   = Math.round(r * k);
-          dst[di+1] = Math.round(g * k);
-          dst[di+2] = Math.round(b * k);
-          dst[di+3] = Math.round(a * k);
+        for(var p = 0; p < SLOTS; p++){
+          var src2 = order[p];
+          var wv = accW[src2] > 0 ? Math.min(255, Math.round(accW[src2] * k)) : 0;
+          var mv = accW[src2] > 0 ? accId[src2] : EMPTY;
+          if(p < 4){ out.splat[di + p] = wv; out.idx[di + p] = mv; }
+          else { out.splat2[di + p - 4] = wv; out.idx2[di + p - 4] = mv; }
         }
       }
     }
-    return dst;
+    return out;
   },
 
   //Downsample a single-channel index map by factor 2.

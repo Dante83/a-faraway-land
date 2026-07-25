@@ -1,0 +1,146 @@
+//check-invariants — structural guards over the GLSL and the JS that must agree with it.
+//
+//These are the failure modes that produce no error and no obvious artifact, just quietly
+//wrong terrain: a SLOTS count that drifted in one of the five places it is written, an
+//index sampler that someone "fixed" back to filtered sampling, an implicit-LOD fetch inside
+//the non-uniform morph branch. None of them can be caught by running the shader headless,
+//so they are caught by reading it.
+
+const C = require('./common.js');
+const {ok} = C;
+
+const frag = C.readGlsl('terrain.frag');
+const vert = C.readGlsl('terrain.vert');
+const splatGpu = C.readSrc('src/js/runtime/layers/SplatGPU.js');
+const compositor = C.readSrc('src/js/runtime/layers/TextureCompositor.js');
+const mipgen = C.readSrc('src/js/core/mip-generator.js');
+
+//--- 1: SLOTS is the same number everywhere -------------------------------------
+{
+  const found = {
+    'terrain.frag SPLAT_SLOTS':   /#define\s+SPLAT_SLOTS\s+(\d+)/.exec(frag),
+    'terrain.vert SPLAT_SLOTS':   /#define\s+SPLAT_SLOTS\s+(\d+)/.exec(vert),
+    'SplatGPU GLSL SLOTS':        /'#define SLOTS (\d+)'/.exec(splatGpu),
+    'TextureCompositor SLOTS':    /var SLOTS\s*=\s*(\d+)/.exec(compositor),
+    'mip-generator SLOTS':        /var SLOTS\s*=\s*(\d+)/.exec(mipgen)
+  };
+  const values = [];
+  Object.keys(found).forEach(function(k){
+    ok(!!found[k], 'SLOTS declared in ' + k);
+    if(found[k]) values.push([k, parseInt(found[k][1], 10)]);
+  });
+  const first = values.length ? values[0][1] : null;
+  values.forEach(function(v){
+    ok(v[1] === first, v[0] + ' = ' + v[1] + ' (must match ' + first + ')');
+  });
+  ok(first === C.SLOTS, 'SLOTS is ' + C.SLOTS + ' — the number these checks model');
+}
+
+//--- 2: the EMPTY sentinel agrees -----------------------------------------------
+{
+  ok(/const int EMPTY_ID = 255;/.test(splatGpu), 'SplatGPU GLSL: EMPTY_ID is 255');
+  ok(/var EMPTY_ID\s*=\s*255/.test(compositor), 'TextureCompositor: EMPTY_ID is 255');
+  ok(/EMPTY\s*=\s*255/.test(mipgen), 'mip-generator: EMPTY is 255');
+  //The shader's guard is "id >= u_materialCount", which subsumes 255 for any real library.
+  ok(/id\s*>=\s*u_materialCount/.test(frag), 'terrain.frag: out-of-range ids are treated as empty');
+  ok(/id\s*>=\s*u_materialCount/.test(vert), 'terrain.vert: out-of-range ids are treated as empty');
+}
+
+//--- 3: index samplers are point-fetched, never filtered -------------------------
+{
+  //texelFetch takes integer texel coordinates and bypasses filtering entirely. A plain
+  //texture()/textureLod() call on an index sampler would lerp material ids into unrelated
+  //materials — the single most damaging regression available in this file.
+  [['terrain.frag', frag], ['terrain.vert', vert]].forEach(function(pair){
+    const name = pair[0], src = pair[1];
+    ['u_splatIdx', 'u_splatIdx2', 'u_parentSplatIdx', 'u_parentSplatIdx2'].forEach(function(u){
+      const filtered = new RegExp('\\btexture(Lod|Grad)?\\s*\\(\\s*' + u + '\\b');
+      ok(!filtered.test(src), name + ': ' + u + ' is never sampled with a filtering fetch');
+    });
+    ok(/texelFetch\s*\(\s*iTex\b/.test(src) && /texelFetch\s*\(\s*iTex2\b/.test(src),
+       name + ': index halves are read with texelFetch');
+    //The weight halves must be point-fetched at the SAME texels, or a slot's weight would
+    //come from a different place than the id it belongs to.
+    ok(/texelFetch\s*\(\s*wTex\b/.test(src) && /texelFetch\s*\(\s*wTex2\b/.test(src),
+       name + ': weight halves are fetched at the same texels as the ids');
+  });
+  ok(/texelFetch\(u_childIdx/.test(splatGpu) && /texelFetch\(u_childIdx2/.test(splatGpu),
+     'SplatGPU DOWN_FRAG: child index halves are read with texelFetch');
+}
+
+//--- 4: no linear mix survives on the splat path ---------------------------------
+{
+  //The old shader crossfaded the LOD morph with mix(weights, parentWeights, v_morphT).
+  //That is exactly what the merge replaced; a reappearance means someone reintroduced
+  //index-space interpolation.
+  ok(!/mix\s*\(\s*weights/.test(frag), 'terrain.frag: no mix() crossfade of raw splat weights');
+  ok(!/mix\s*\(\s*sw\b/.test(vert), 'terrain.vert: no mix() crossfade of raw splat weights');
+  ok(/gatherSplatTile\s*\(\s*u_parentSplatmap/.test(frag),
+     'terrain.frag: the parent LOD is merged in, not mixed in');
+  ok(/gatherSplatTile\s*\(\s*u_parentSplatmap/.test(vert),
+     'terrain.vert: the parent LOD is merged in, not mixed in');
+}
+
+//--- 5: the morph-band branch contains no implicit-LOD fetch ----------------------
+{
+  //resolveSplat calls gatherSplatTile from inside `if (morphT > 0.001)`, a NON-UNIFORM
+  //branch. An implicit-LOD texture() there is undefined behaviour (the derivative is not
+  //defined for inactive lanes). The upper-half gate must therefore be textureLod.
+  [['terrain.frag', frag], ['terrain.vert', vert]].forEach(function(pair){
+    const body = /void gatherSplatTile[\s\S]*?\n}/.exec(pair[1]);
+    ok(!!body, pair[0] + ': gatherSplatTile found');
+    if(!body) return;
+    ok(!/[^d]texture\s*\(/.test(body[0]),
+       pair[0] + ': gatherSplatTile uses no implicit-LOD texture() (undefined in a non-uniform branch)');
+    ok(/textureLod\s*\(\s*wTex2\s*,[^)]*,\s*0\.0\s*\)/.test(body[0]),
+       pair[0] + ': the upper-half gate is an explicit-LOD fetch at level 0');
+  });
+}
+
+//--- 6: the old global channel uniforms are gone ---------------------------------
+{
+  //u_layerR..u_layerA2 / u_layerTiling / u_layerHeightBlend / u_layerDispScale WERE the
+  //eight-materials-per-map ceiling. A leftover reference means some path still believes in
+  //a whole-world channel mapping.
+  ['u_layerR', 'u_layerA2', 'u_layerTiling', 'u_layerHeightBlend', 'u_layerDispScale'].forEach(function(u){
+    ok(frag.indexOf(u) === -1, 'terrain.frag: ' + u + ' is gone');
+    ok(vert.indexOf(u) === -1, 'terrain.vert: ' + u + ' is gone');
+  });
+  ok(/uniform sampler2D u_matParams/.test(frag) && /uniform sampler2D u_matParams/.test(vert),
+     'both stages read per-material scalars from u_matParams instead');
+}
+
+//--- 7: the parameter table's channel meanings agree with the library -------------
+{
+  const lib = C.readSrc('src/js/runtime/shading/MaterialLibrary.js');
+  //r = 1/tiling, g = heightBlend, b = dispScale, a = hasHeight. The shader indexes these by
+  //swizzle, so a reordering in _buildParamsTex would silently swap tiling for relief depth.
+  const build = /_buildParamsTex\s*=\s*function[\s\S]*?\n};/.exec(lib);
+  ok(!!build, 'MaterialLibrary: _buildParamsTex found');
+  if(build){
+    const b = build[0];
+    ok(/data\[i\*4\]\s*=\s*\(t > 0\) \? 1 \/ t/.test(b), 'paramsTex.r = 1/tiling');
+    ok(/data\[i\*4 \+ 1\]\s*=\s*this\.heightBlend/.test(b), 'paramsTex.g = heightBlend');
+    ok(/data\[i\*4 \+ 2\]\s*=\s*this\.dispScale/.test(b), 'paramsTex.b = displacementScale');
+    ok(/data\[i\*4 \+ 3\]\s*=\s*this\.hasHeight/.test(b), 'paramsTex.a = hasHeight');
+  }
+  //And the shader reads them back in that order.
+  ok(/matParams\(slotId\[i\]\)\.r/.test(frag), 'terrain.frag: tiling comes from paramsTex.r');
+  ok(/mp\.g/.test(frag), 'terrain.frag: height-blend strength comes from paramsTex.g');
+  ok(/mp\.b/.test(vert), 'terrain.vert: relief depth comes from paramsTex.b');
+}
+
+//--- 8: height blending is driven by the material, not a per-layer flag ------------
+{
+  const lib = C.readSrc('src/js/runtime/shading/MaterialLibrary.js');
+  ok(/if\(!hasHeight\) return 0;/.test(lib),
+     'MaterialLibrary: a material with no height map cannot height-blend');
+  ok(/_HB_DEFAULT = 0\.3/.test(lib), 'MaterialLibrary: height blending defaults on at 0.3');
+  //hbTerm's neutral must stay 0.5 so a strength of 0 is bit-identical to the legacy fade.
+  ok(/if \(strength < 0\.001\) return 0\.5;/.test(frag),
+     'terrain.frag: strength 0 falls back to the neutral 0.5 (bit-exact legacy path)');
+  ok(/mix\(0\.5,\s*triplanarHeight/.test(frag),
+     'terrain.frag: strength interpolates between neutral and the sampled material height');
+}
+
+C.done('check-invariants');

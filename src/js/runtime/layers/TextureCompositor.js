@@ -8,12 +8,17 @@
 //Each layer owns a COVERAGE field (where + how much its material shows), painted by
 //the same BrushEngine the terrain uses (see CoverageField). The compositor replays
 //each layer's coverage, then OVER-composites the layers per texel (top wins, feathered
-//by coverage × opacity × procedural mask), assigns each layer to a splat channel by
-//fold order, NORMALIZES across channels, and writes the two RGBA splat tiles itself —
-//so painting needs no GPU readback. Consequence (same as terrain): the op log is truth;
-//the baked splat tiles on disk are runtime OUTPUT, not decomposed back into layers.
+//by coverage × opacity × procedural mask), accumulates each layer's weight into its
+//MATERIAL, keeps that texel's strongest few materials, NORMALIZES, and writes the four
+//RGBA splat tiles itself — so painting needs no GPU readback. Consequence (same as
+//terrain): the op log is truth; the baked splat tiles on disk are runtime OUTPUT, not
+//decomposed back into layers.
 //
-//Eight channels: fold-order index 0..3 → splat tile R,G,B,A; 4..7 → splat2 R,G,B,A.
+//Output per texel = SLOTS (id, weight) pairs, strongest first:
+//  splat / splat2       → weights for slots 0..3 / 4..7 (normalized to sum 255)
+//  splatIdx / splatIdx2 → the material id behind each of those slots (255 = unused)
+//The stack itself is UNBOUNDED — the ceiling is how many materials meet at one point,
+//not how many exist on the map.
 //
 //Classic ES5. Operates on a director; the editor's layer-bridge supplies the plan.
 
@@ -22,7 +27,12 @@ ALand.runtime.layers = ALand.runtime.layers || {};
 
 (function(){
   var L = ALand.runtime.layers;
-  var CHANS = ['r', 'g', 'b', 'a', 'r2', 'g2', 'b2', 'a2'];
+  //How many materials may blend at ONE texel. Must match SPLAT_SLOTS in terrain.frag /
+  //terrain.vert — the shader reads exactly this many (id, weight) pairs per texel.
+  var SLOTS = 8;
+  //Material id meaning "this slot is unused". 255 is reserved, so a material index of
+  //255 or above cannot be painted; the plan builder drops such layers with a warning.
+  var EMPTY_ID = 255;
 
   //Coverage deposit kernel — eases toward full coverage (deposit) or toward 0
   //(erase, when the stroke was inverted). The Paint-mode tool the stroke was drawn
@@ -71,16 +81,31 @@ ALand.runtime.layers = ALand.runtime.layers || {};
 
       //Only layers whose material resolves to a real library index can be rendered. A
       //layer with no material assigned (or one missing from the library) would otherwise
-      //take splat weight the shader can't paint — and the shader normalizes over ALL
-      //channel weights, so that dead weight scales the valid layers toward black (and at
-      //full coverage the fragment falls back to u_fallbackColor). Drop such layers from
-      //BOTH the fold and the channel map (kept in lockstep, channel = fold index) so an
-      //unassigned layer is simply transparent: the layers below show through, which is
-      //what "no material yet" should look like.
-      var effPlan = [];
-      for(var ep = 0; ep < plan.length && effPlan.length < CHANS.length; ep++){
+      //take splat weight the shader can't paint — and the shader normalizes over the
+      //surviving slots, so that dead weight would scale the valid materials toward black
+      //(and at full coverage the fragment falls back to u_fallbackColor). Dropping such
+      //layers makes an unassigned layer simply transparent: the layers below show through,
+      //which is what "no material yet" should look like.
+      //
+      //There is no longer a layer-count ceiling here — the fold keeps the strongest SLOTS
+      //materials PER TEXEL, so a stack of forty layers is fine as long as no single point
+      //needs more than SLOTS of them at once. The one hard limit left is the id range: 255
+      //is the empty-slot sentinel, so material index 255+ can't be encoded.
+      var effPlan = [], effMat = [];
+      for(var ep = 0; ep < plan.length; ep++){
         var emid = plan[ep].materialId;
-        if(emid != null && lib.getIndex(emid) !== undefined) effPlan.push(plan[ep]);
+        if(emid == null) continue;
+        var eidx = lib.getIndex(emid);
+        if(eidx === undefined) continue;
+        if(eidx >= EMPTY_ID){
+          if(!director._texIdWarned){
+            director._texIdWarned = true;
+            console.warn('[a-land] material index ' + eidx + ' is outside the paintable splat id ' +
+                         'range (0..' + (EMPTY_ID - 1) + '); layers using it will not render');
+          }
+          continue;
+        }
+        effPlan.push(plan[ep]); effMat.push(eidx);
       }
       var nLayers = effPlan.length;
 
@@ -122,13 +147,13 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       if(opts && opts.tileIds) ids = _withResidentAncestors(splatCache, ids);
       ids.sort(function(a, b){ return _lodOf(splatCache, a) - _lodOf(splatCache, b); });
       for(var t = 0; t < ids.length; t++){
-        _authorTile(director, ids[t], effPlan, layerCov, nLayers, tileSize, vScale);
+        _authorTile(director, ids[t], effPlan, effMat, layerCov, nLayers, tileSize, vScale);
       }
       var _tAuthor = PROF ? PROF.now() : 0;
 
-      //3. Push channel→material maps so the shader indexes the right PBR layer, and
-      //   re-bind the (possibly newly-swapped) splat textures onto every live patch.
-      _applyChannelMaps(director, effPlan, nLayers, lib);
+      //3. Re-bind the (possibly newly-swapped) splat textures onto every live patch. There
+      //   is no channel→material map to push any more: the ids live in the tiles and every
+      //   per-material scalar lives in MaterialLibrary.paramsTex, which setMaterials binds.
       if(director.refreshSplatBindings) director.refreshSplatBindings();
 
       if(PROF){
@@ -151,23 +176,50 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       _pruneTexCache(director, plan);
     },
 
-    //Pure fold (no THREE / director) — testable in isolation. `layers` is bottom-to-top:
-    //  [{ isBase:bool, fill:bool, coverage:Float32|null, opacity, mask:Float32|null }]
+    //Pure fold (no THREE / director) — testable in isolation, and the reference the GPU
+    //fold must reproduce. `layers` is bottom-to-top:
+    //  [{ isBase, fill, coverage:Float32|null, opacity, mask:Float32|null, materialIdx:int }]
     //Per-texel alpha = coverage × opacity × mask, where coverage is:
     //  • isBase → 1 unconditionally (the floor; mask ignored),
     //  • fill   → 1 gated by the mask (auto-texture: material wherever the mask says),
     //  • else   → the painted coverage buffer (0 where this tile has none).
-    //`n` = texel count. Returns { splat:Uint8(n*4), splat2:Uint8(n*4) } of normalized
-    //weights, channel = fold index (0..3 → splat, 4..7 → splat2).
+    //`n` = texel count.
+    //
+    //There is NO layer count limit. Layers accumulate top→bottom (painter's over) into
+    //their MATERIAL — two layers naming the same material sum into one bucket, which is
+    //why the accumulator is keyed by material index and not by fold order. Each texel then
+    //keeps its SLOTS strongest materials, sorted descending.
+    //
+    //Returns { splat, splat2, idx, idx2 }, each Uint8(n*4):
+    //  splat/splat2 = normalized weights for slots 0..3 / 4..7 (unchanged tile format)
+    //  idx/idx2     = the material id behind each of those slots, EMPTY_ID where unused
+    //Descending order matters to the shader: it lets one filtered tap on splat2 decide
+    //whether the upper half needs fetching at all.
     foldTile: function(layers, n){
-      var nLayers = Math.min(layers.length, CHANS.length);
+      var nLayers = layers.length;
       var splat = new Uint8Array(n * 4), splat2 = new Uint8Array(n * 4);
-      var weights = new Float32Array(CHANS.length);
+      var idx = new Uint8Array(n * 4), idx2 = new Uint8Array(n * 4);
+      idx.fill(EMPTY_ID); idx2.fill(EMPTY_ID);
+
+      //Per-material weight accumulator, sized to the largest material id in the stack.
+      //`touched` lists the ids that took weight at this texel so the reset is O(distinct)
+      //rather than O(materials) — the whole point of not clearing the array per texel.
+      var maxMat = -1;
+      for(var m0 = 0; m0 < nLayers; m0++){
+        var mi0 = layers[m0].materialIdx;
+        if(mi0 != null && mi0 > maxMat) maxMat = mi0;
+      }
+      if(maxMat < 0) return { splat: splat, splat2: splat2, idx: idx, idx2: idx2 };
+      var acc = new Float32Array(maxMat + 1);
+      var touched = new Int32Array(nLayers);
+      var slotM = new Int32Array(SLOTS), slotW = new Float32Array(SLOTS);
+
       for(var i = 0; i < n; i++){
-        for(var c = 0; c < CHANS.length; c++) weights[c] = 0;
-        var remaining = 1;
+        var nT = 0, remaining = 1;
         for(var k = nLayers - 1; k >= 0; k--){    //top → bottom (painter's over)
           var lay = layers[k];
+          var mi = lay.materialIdx;
+          if(mi == null || mi < 0 || mi >= EMPTY_ID) continue;
           var op = (lay.opacity != null ? lay.opacity : 1);
           var a;
           if(lay.isBase){
@@ -179,24 +231,43 @@ ALand.runtime.layers = ALand.runtime.layers || {};
           if(a <= 0) continue;
           if(a > 1) a = 1;
           var add = remaining * a;
-          weights[k] += add;
-          remaining -= add;
+          if(add > 0){
+            if(acc[mi] === 0) touched[nT++] = mi;
+            acc[mi] += add;
+            remaining -= add;
+          }
           if(remaining <= 0.0001) break;
         }
-        var sum = 0;
-        for(var c2 = 0; c2 < CHANS.length; c2++) sum += weights[c2];
-        var inv = sum > 0.0001 ? 1 / sum : 0;
+
+        //Keep the SLOTS strongest materials, strongest first. Repeated max-pick: nT is the
+        //number of DISTINCT materials at this texel, which is 1-3 almost everywhere.
+        var used = 0, sum = 0;
+        for(var s = 0; s < SLOTS && s < nT; s++){
+          var best = -1, bestW = 0;
+          for(var t = 0; t < nT; t++){
+            var mt = touched[t];
+            if(acc[mt] > bestW){ bestW = acc[mt]; best = mt; }
+          }
+          if(best < 0) break;
+          slotM[used] = best; slotW[used] = bestW; used++; sum += bestW;
+          acc[best] = -1;    //taken — negative can't win the max again
+        }
+        for(var r = 0; r < nT; r++) acc[touched[r]] = 0;
+
+        var inv = sum > 0.0001 ? 255 / sum : 0;
         var o = i * 4;
-        splat[o]      = (weights[0] * inv * 255 + 0.5) | 0;
-        splat[o + 1]  = (weights[1] * inv * 255 + 0.5) | 0;
-        splat[o + 2]  = (weights[2] * inv * 255 + 0.5) | 0;
-        splat[o + 3]  = (weights[3] * inv * 255 + 0.5) | 0;
-        splat2[o]     = (weights[4] * inv * 255 + 0.5) | 0;
-        splat2[o + 1] = (weights[5] * inv * 255 + 0.5) | 0;
-        splat2[o + 2] = (weights[6] * inv * 255 + 0.5) | 0;
-        splat2[o + 3] = (weights[7] * inv * 255 + 0.5) | 0;
+        for(var s2 = 0; s2 < SLOTS; s2++){
+          var wv = 0, mv = EMPTY_ID;
+          if(s2 < used){
+            wv = (slotW[s2] * inv + 0.5) | 0;
+            if(wv > 255) wv = 255;
+            mv = slotM[s2];
+          }
+          if(s2 < 4){ splat[o + s2] = wv; idx[o + s2] = mv; }
+          else { splat2[o + s2 - 4] = wv; idx2[o + s2 - 4] = mv; }
+        }
       }
-      return { splat: splat, splat2: splat2 };
+      return { splat: splat, splat2: splat2, idx: idx, idx2: idx2 };
     },
 
     //--- live paint preview (Tier-3) -------------------------------------------
@@ -657,34 +728,62 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   //morph band than the LOD-0 surface shows up close; downsampling the children makes far match
   //near. Quadrants whose child isn't resident keep the coarse fold (full coverage always).
   //GPU-only (child textures live in render targets); the CPU fallback path skips this.
-  function _sharpenFromChildren(director, splat, splat2){
+  function _sharpenFromChildren(director, halves){
     var gpu = director._splatGPU;
     if(!gpu || !gpu.downsampleChildrenInto) return;
-    var TM = ALand.core.tileMath, sc = director.splatCache, sc2 = director.splat2Cache;
+    var TM = ALand.core.tileMath, splat = halves.splat;
     var clod = splat.lod - 1, bx = splat.x * 2, by = splat.y * 2;
-    var kids = [], kids2 = [];
+    //A child contributes only when ALL FOUR of its halves are resident — the downsample
+    //merges (id, weight) pairs, so a child missing its ids would fold the coarse tile
+    //against material 0 for that quadrant.
+    var kids = [];
     for(var dy = 0; dy < 2; dy++){
       for(var dx = 0; dx < 2; dx++){
         var cid = TM.tileId(clod, bx + dx, by + dy);
-        var cs = sc.get(cid);
-        if(cs && cs.texture){
-          kids.push({ tex: cs.texture, qx: dx, qy: dy });
-          if(splat2 && sc2){
-            var cs2 = sc2.get(cid);
-            if(cs2 && cs2.texture) kids2.push({ tex: cs2.texture, qx: dx, qy: dy });
-          }
+        var cs = director.splatCache.get(cid);
+        var cs2 = director.splat2Cache ? director.splat2Cache.get(cid) : null;
+        var ci = director.splatIdxCache ? director.splatIdxCache.get(cid) : null;
+        var ci2 = director.splatIdx2Cache ? director.splatIdx2Cache.get(cid) : null;
+        if(cs && cs.texture && cs2 && cs2.texture && ci && ci.texture && ci2 && ci2.texture){
+          kids.push({ w: cs.texture, w2: cs2.texture, idx: ci.texture, idx2: ci2.texture, qx: dx, qy: dy });
         }
       }
     }
-    if(kids.length) gpu.downsampleChildrenInto(splat, kids);
-    if(splat2 && kids2.length) gpu.downsampleChildrenInto(splat2, kids2);
+    if(kids.length) gpu.downsampleChildrenInto(halves, kids);
   }
 
-  //Author one splat tile (+ its splat2 half) from the folded layer coverage.
-  function _authorTile(director, id, plan, layerCov, nLayers, tileSize, vScale){
+  //The four halves of one splat tile: weights 0-3 / 4-7 and their material ids. splat2 and
+  //the two index halves are CREATED on demand — a project written before per-texel ids has
+  //no index tiles on disk (and a 4-material map may never have had a splat2 either), but the
+  //fold produces all four together, so they have to exist before it runs. A freshly created
+  //half starts empty (weights 0 / ids EMPTY), which the fold overwrites wholesale.
+  function _tileHalves(director, id, splat){
+    function ensure(cache, fillId){
+      if(!cache) return null;
+      var t = cache.get(id);
+      if(t) return t;
+      var bytes = new Uint8Array(splat.width * splat.height * 4);
+      if(fillId) bytes.fill(EMPTY_ID);
+      t = { width: splat.width, height: splat.height, lod: splat.lod, x: splat.x, y: splat.y,
+            data: bytes, texture: null };
+      _writeSplat(t, bytes, !!fillId);
+      cache.set(id, t);
+      return t;
+    }
+    return {
+      splat: splat,
+      splat2: ensure(director.splat2Cache, false),
+      idx:    ensure(director.splatIdxCache, true),
+      idx2:   ensure(director.splatIdx2Cache, true)
+    };
+  }
+
+  //Author one splat tile (all four halves) from the folded layer coverage.
+  function _authorTile(director, id, plan, planMat, layerCov, nLayers, tileSize, vScale){
     var splat = director.splatCache.get(id);
     if(!splat) return;
-    var splat2 = director.splat2Cache ? director.splat2Cache.get(id) : null;
+    var halves = _tileHalves(director, id, splat);
+    var splat2 = halves.splat2, idxT = halves.idx, idxT2 = halves.idx2;
     var w = splat.width, h = splat.height, n = w * h;
 
     //Procedural masks read the underlying terrain surface (the height tile of the
@@ -717,7 +816,8 @@ ALand.runtime.layers = ALand.runtime.layers || {};
           mode: plan[k].isBase ? 'base' : (plan[k].fill ? 'fill' : 'paint'),
           coverage: cov === null ? null : (cov[id] ? cov[id].data : null),
           opacity: (plan[k].opacity != null ? plan[k].opacity : 1),
-          maskSpec: L.maskActive(mspec) ? mspec : null
+          maskSpec: L.maskActive(mspec) ? mspec : null,
+          materialIdx: planMat[k]
         });
       }
       var geom = { heightTex: (heightTile && heightTile.texture) ? heightTile.texture : null, spacing: spacing, vScale: vScale, seaLevelN: director._seaLevelN };
@@ -739,17 +839,14 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       //Defensive: this GPU path's runtime execution is hard to verify headless, so a throw
       //(bad uniform/state) disables GPU and falls through to the CPU fold rather than aborting
       //the whole recompute (which would blank ALL texturing).
-      try { _okGpu = director._splatGPU.foldTile(splat, splat2, gpuLayers, n, geom); }
+      try { _okGpu = director._splatGPU.foldTile(halves, gpuLayers, n, geom); }
       catch(e){ console.warn('[a-land] GPU splat fold failed → CPU fallback:', e); director._splatGPU = null; director._splatGPUFailed = true; }
       if(_okGpu){
         //recompute() calls refreshSplatBindings once after the tile loop, which rebinds
         //the (possibly first-time) render-target texture onto every live patch.
         if(_prof){ _prof.fold += performance.now() - _pm; _prof.tiles++; }
-        if(splat.lod >= 1) _sharpenFromChildren(director, splat, splat2);
-        if(splat.lod === 0){
-          (director._modifiedSplatTiles || (director._modifiedSplatTiles = new Set())).add(id);
-          if(splat2) (director._modifiedSplat2Tiles || (director._modifiedSplat2Tiles = new Set())).add(id);
-        }
+        if(splat.lod >= 1) _sharpenFromChildren(director, halves);
+        _markModified(director, id, splat.lod);
         return;
       }
     }
@@ -769,26 +866,37 @@ ALand.runtime.layers = ALand.runtime.layers || {};
         fill: !!plan[k2].fill,
         coverage: cov2 === null ? null : (cov2[id] ? cov2[id].data : null),
         opacity: (plan[k2].opacity != null ? plan[k2].opacity : 1),
-        mask: mask
+        mask: mask,
+        materialIdx: planMat[k2]
       });
     }
     if(_prof){ _prof.mask += performance.now() - _pm2; _prof.tiles++; _pm2 = performance.now(); }
     var folded = L.TextureCompositor.foldTile(layers, n);
     _writeSplat(splat, folded.splat);
     if(splat2) _writeSplat(splat2, folded.splat2);
+    if(idxT) _writeSplat(idxT, folded.idx, true);
+    if(idxT2) _writeSplat(idxT2, folded.idx2, true);
     if(_prof) _prof.fold += performance.now() - _pm2;
 
-    //Only LOD 0 is the saved source (mirrors HeightField.markModified).
-    if(splat.lod === 0){
-      (director._modifiedSplatTiles || (director._modifiedSplatTiles = new Set())).add(id);
-      if(splat2) (director._modifiedSplat2Tiles || (director._modifiedSplat2Tiles = new Set())).add(id);
+    _markModified(director, id, splat.lod);
+  }
+
+  //Only LOD 0 is the saved source (mirrors HeightField.markModified). All four halves are
+  //marked together: the fold rewrites ids and weights in one pass, so saving one without
+  //the other would leave a project that repaints itself on the next load.
+  function _markModified(director, id, lod){
+    if(lod !== 0) return;
+    var sets = ['_modifiedSplatTiles', '_modifiedSplat2Tiles',
+                '_modifiedSplatIdxTiles', '_modifiedSplatIdx2Tiles'];
+    for(var i = 0; i < sets.length; i++){
+      (director[sets[i]] || (director[sets[i]] = new Set())).add(id);
     }
   }
 
   //Install CPU bytes onto a splat tile + (re)bind a DataTexture so the GPU shows them.
   //The decoder uploads an ImageBitmap with no CPU copy; the first compose swaps that
   //for a DataTexture backed by tile.data, which later composes update in place.
-  function _writeSplat(tile, bytes){
+  function _writeSplat(tile, bytes, isIndex){
     tile.data = bytes;
     var tex = tile.texture;
     if(tex && tex.isDataTexture){
@@ -797,8 +905,11 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       return;
     }
     var next = new THREE.DataTexture(bytes, tile.width, tile.height, THREE.RGBAFormat, THREE.UnsignedByteType);
-    next.minFilter = THREE.LinearFilter;
-    next.magFilter = THREE.LinearFilter;
+    //Index tiles are read with texelFetch only, so filtering never applies — Nearest is the
+    //honest declaration and stops any driver path from lerping a material id.
+    var filt = isIndex ? THREE.NearestFilter : THREE.LinearFilter;
+    next.minFilter = filt;
+    next.magFilter = filt;
     next.wrapS = THREE.ClampToEdgeWrapping;
     next.wrapT = THREE.ClampToEdgeWrapping;
     next.generateMipmaps = false;
@@ -809,20 +920,4 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     if(tex && tex.dispose) tex.dispose();
   }
 
-  //Map each fold-order channel to its layer's material index + tiling + height-blend flag
-  //(blend:'height' → the shader fades that channel's transitions by material height),
-  //leaving unused channels at -1 / defaults, then push to the director (and its patches).
-  function _applyChannelMaps(director, plan, nLayers, lib){
-    var channelLayers = {}, channelTiling = {}, channelHB = {};
-    for(var c = 0; c < CHANS.length; c++){ channelLayers[CHANS[c]] = -1; channelTiling[CHANS[c]] = 1 / 16; channelHB[CHANS[c]] = 0; }
-    for(var k = 0; k < nLayers; k++){
-      var idx = plan[k].materialId != null ? lib.getIndex(plan[k].materialId) : undefined;
-      if(idx !== undefined){
-        channelLayers[CHANS[k]] = idx;
-        if(plan[k].tiling > 0) channelTiling[CHANS[k]] = 1 / plan[k].tiling;
-        if(plan[k].blend === 'height') channelHB[CHANS[k]] = 1;
-      }
-    }
-    director.setChannelMaps(channelLayers, channelTiling, channelHB);
-  }
 })();

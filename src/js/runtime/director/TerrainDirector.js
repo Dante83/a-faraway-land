@@ -52,8 +52,8 @@ ALand.runtime.director.TerrainDirector = function(opts){
     decoder: ALand.runtime.streaming.decodeSplatmapPng
   });
 
-  //Second splatmap (channels 5..8). Present only when map.json declares a
-  //`splat2` source; otherwise these stay idle and the shader's u_layer*2 are -1.
+  //Second splat WEIGHT half (slots 4..7). Present only when map.json declares a
+  //`splat2` source; otherwise these stay idle and slots 4..7 are empty everywhere.
   this.splat2Cache = new ALand.runtime.streaming.TileCache(192);
   this.splat2Streamer = new ALand.runtime.streaming.TileStreamer({
     cache: this.splat2Cache,
@@ -61,9 +61,30 @@ ALand.runtime.director.TerrainDirector = function(opts){
     decoder: ALand.runtime.streaming.decodeSplatmapPng
   });
 
+  //Splat INDEX halves — the material id behind each weight slot, per texel. This is
+  //what lifts the old eight-materials-per-MAP ceiling to eight-per-TEXEL. Absent from
+  //maps written before the format gained them; _legacyIndexTextures then synthesizes a
+  //constant pair from layers[0].channelMap, which reproduces the old global mapping
+  //exactly, so no project needs migrating on disk.
+  this.splatIdxCache = new ALand.runtime.streaming.TileCache(192);
+  this.splatIdxStreamer = new ALand.runtime.streaming.TileStreamer({
+    cache: this.splatIdxCache,
+    maxConcurrent: 4,
+    decoder: ALand.runtime.streaming.decodeSplatmapPng
+  });
+  this.splatIdx2Cache = new ALand.runtime.streaming.TileCache(192);
+  this.splatIdx2Streamer = new ALand.runtime.streaming.TileStreamer({
+    cache: this.splatIdx2Cache,
+    maxConcurrent: 4,
+    decoder: ALand.runtime.streaming.decodeSplatmapPng
+  });
+
   this.materialLibrary = null;
-  this._channelLayers = null;
-  this._channelTiling = null;
+  //Legacy fallback only: the eight global slot→material ids from layers[0].channelMap,
+  //255 = unassigned. Null once a map ships real index tiles.
+  this._legacyIds = null;
+  this._legacyIdxTex = null;
+  this._legacyIdxTex2 = null;
   this._materialsReady = false;   //true once materialLibrary.load() resolves
   this.onMaterialsReady = null;   //editor hook: re-fold the texture stack once PBR maps exist
 
@@ -154,6 +175,8 @@ ALand.runtime.director.TerrainDirector.prototype._onMapLoaded = function(mapJson
   this.heightSource = mapJson.sources && mapJson.sources.height;
   this.splatSource  = mapJson.sources && mapJson.sources.splat;
   this.splat2Source = mapJson.sources && mapJson.sources.splat2;
+  this.splatIdxSource  = mapJson.sources && mapJson.sources.splatIdx;
+  this.splatIdx2Source = mapJson.sources && mapJson.sources.splatIdx2;
 
   if(!this.heightSource){
     console.warn('[a-land] map.json has no "height" source; nothing to render');
@@ -180,38 +203,14 @@ ALand.runtime.director.TerrainDirector.prototype._onMapLoaded = function(mapJson
     this.materialLibrary = new ALand.runtime.MaterialLibrary(mapJson.materials, base);
     var self = this;
     this.materialLibrary.load().then(function(){
-      //Compute channel→layer index map AND channel→tiling map from the first
-      //layer. Tiling is stored in MaterialLibrary.tiling as the raw map.json
-      //value (= "world units per texture repeat"); the shader wants the inverse
-      //(UV-per-world-unit scale), so we invert here. Fallback 1/16 keeps
-      //unbound channels at the previous global scale.
-      if(mapJson.layers && mapJson.layers.length > 0){
-        if(mapJson.layers.length > 1){
-          console.warn('[a-land] map declares ' + mapJson.layers.length +
-            ' splat layers; only layers[0].channelMap is honored at runtime');
-        }
-        var l = mapJson.layers[0];
-        //Eight logical channels: r/g/b/a = first splatmap, r2/g2/b2/a2 = second.
-        var chans = ['r', 'g', 'b', 'a', 'r2', 'g2', 'b2', 'a2'];
-        self._channelLayers = {};
-        self._channelTiling = {};
-        chans.forEach(function(ch){
-          self._channelLayers[ch] = -1;
-          self._channelTiling[ch] = 1/16;
-          var matName = l.channelMap && l.channelMap[ch];
-          if(matName){
-            var idx = self.materialLibrary.getIndex(matName);
-            if(idx !== undefined){
-              self._channelLayers[ch] = idx;
-              var tilingValue = self.materialLibrary.tiling[idx];
-              if(tilingValue > 0) self._channelTiling[ch] = 1 / tilingValue;
-            }
-          }
-        });
-      }
+      //Maps written before per-texel indices carry the slot→material mapping ONCE, in
+      //layers[0].channelMap, and it applies to the whole world. Resolve it to ids now so
+      //_legacyIndexTextures can hand the shader a constant index pair — the per-texel path
+      //then renders those maps byte-identically to the old eight-global-channel shader.
+      if(!self.splatIdxSource) self._buildLegacyIds(mapJson);
       //Push materials onto any patches already created (e.g., from earlier ticks).
       for(var i = 0; i < self.patches.length; i++){
-        self.patches[i].setMaterials(self.materialLibrary, self._channelLayers, self._channelTiling, self._channelHB);
+        self.patches[i].setMaterials(self.materialLibrary);
       }
       //Maps may load AFTER the editor's first texture recompute (image fetch is slow),
       //which would have early-returned on !ready and not re-fired — notify so the stack
@@ -222,6 +221,93 @@ ALand.runtime.director.TerrainDirector.prototype._onMapLoaded = function(mapJson
       console.error('[a-land] MaterialLibrary load failed:', err.message);
     });
   }
+};
+
+//--- legacy (pre-index-tile) splat maps --------------------------------------
+//Older maps declare no splatIdx source: every texel on the world shares one slot→material
+//mapping, layers[0].channelMap. Resolve it to eight material ids (255 = unassigned) and
+//publish it as a 1x1 index texture pair. The shader derives index texel coordinates from
+//each index texture's OWN size, so a 1x1 tile yields the same ids for every fragment —
+//which is precisely the old behaviour, at the cost of four bytes.
+ALand.runtime.director.TerrainDirector.prototype._buildLegacyIds = function(mapJson){
+  if(!mapJson.layers || mapJson.layers.length === 0) return;
+  if(mapJson.layers.length > 1){
+    console.warn('[a-land] map declares ' + mapJson.layers.length +
+      ' splat layers; only layers[0].channelMap is honored at runtime');
+  }
+  var chans = ['r', 'g', 'b', 'a', 'r2', 'g2', 'b2', 'a2'];
+  var l = mapJson.layers[0], ids = new Uint8Array(8), any = false;
+  for(var c = 0; c < 8; c++){
+    ids[c] = 255;
+    var matName = l.channelMap && l.channelMap[chans[c]];
+    if(!matName) continue;
+    var idx = this.materialLibrary.getIndex(matName);
+    if(idx === undefined) continue;
+    if(idx > 254){
+      console.warn('[a-land] legacy channelMap.' + chans[c] + ' → material index ' + idx +
+        ' exceeds the 254-id splat range; channel dropped');
+      continue;
+    }
+    ids[c] = idx; any = true;
+  }
+  if(!any) return;
+  this._legacyIds = ids;
+  console.info('[a-land] no splatIdx source; synthesizing constant material indices from ' +
+               'layers[0].channelMap (' + Array.prototype.join.call(ids, ',') + ')');
+};
+
+//The 1x1 constant index textures for the legacy path, built on first use. Returns
+//{idx, idx2} of THREE.DataTextures, or null when the map has real index tiles (or no
+//usable channelMap, in which case every slot is empty and the shader draws the fallback).
+ALand.runtime.director.TerrainDirector.prototype._legacyIndexTextures = function(){
+  if(!this._legacyIds) return null;
+  if(!this._legacyIdxTex){
+    this._legacyIdxTex  = ALand.runtime.director.TerrainDirector._mkIdxTexture(this._legacyIds.slice(0, 4));
+    this._legacyIdxTex2 = ALand.runtime.director.TerrainDirector._mkIdxTexture(this._legacyIds.slice(4, 8));
+  }
+  return {idx: this._legacyIdxTex, idx2: this._legacyIdxTex2};
+};
+
+//Index textures are only ever read with texelFetch, so filtering is moot — but Nearest is
+//the honest declaration, and it keeps a driver from ever sampling a lerped material id.
+//Static, not a bare function: this file is concatenated into one bundle (make-combined.py).
+ALand.runtime.director.TerrainDirector._mkIdxTexture = function(bytes){
+  var t = new THREE.DataTexture(bytes, 1, 1, THREE.RGBAFormat, THREE.UnsignedByteType);
+  t.minFilter = THREE.NearestFilter; t.magFilter = THREE.NearestFilter;
+  t.wrapS = THREE.ClampToEdgeWrapping; t.wrapT = THREE.ClampToEdgeWrapping;
+  t.generateMipmaps = false; t.colorSpace = THREE.NoColorSpace;
+  t.needsUpdate = true;
+  return t;
+}
+
+//The index textures backing one cached splat tile. Cache first, legacy constants second:
+//the EDITOR authors real per-texel indices into these caches even for a project that has
+//none on disk, so a tile that has been folded uses its own ids while an untouched tile
+//still reads correctly through the old global mapping. Either half may be null (nothing
+//has authored this tile and the map has no channelMap either); _emptyIdxTexture then
+//stands in with all-empty slots rather than leaving the sampler unbound, which would read
+//as material 0 everywhere.
+ALand.runtime.director.TerrainDirector.prototype._idxTexturesFor = function(tileIdInt){
+  if(!this.splatIdxCache) return {idx: null, idx2: null};   //headless stub director
+  var a = this.splatIdxCache.get(tileIdInt);
+  if(a && a.texture){
+    var b = this.splatIdx2Cache.get(tileIdInt);
+    return {idx: a.texture, idx2: (b && b.texture) ? b.texture : this._emptyIdxTexture()};
+  }
+  var legacy = this._legacyIndexTextures();
+  if(legacy) return legacy;
+  var e = this._emptyIdxTexture();
+  return {idx: e, idx2: e};
+};
+
+//1x1 all-255 (every slot empty) index texture. Bound wherever no real ids exist so the
+//shader's "id >= u_materialCount → empty" guard fires instead of reading an unbound
+//sampler as zero — which would paint material 0 across the tile.
+ALand.runtime.director.TerrainDirector.prototype._emptyIdxTexture = function(){
+  if(!this._emptyIdxTex){
+    this._emptyIdxTex = ALand.runtime.director.TerrainDirector._mkIdxTexture(new Uint8Array([255, 255, 255, 255]));
+  }
+  return this._emptyIdxTex;
 };
 
 //Resolve a project-relative path (a sidecar .bin, .json, whatever) against map.json's own
@@ -248,7 +334,7 @@ ALand.runtime.director.TerrainDirector.prototype._acquirePatch = function(){
     this.patches.push(p);
     p.setVisible(true);
     if(this.materialLibrary && this.materialLibrary.ready){
-      p.setMaterials(this.materialLibrary, this._channelLayers, this._channelTiling, this._channelHB);
+      p.setMaterials(this.materialLibrary);
     }
     this._applyLightingUniforms(p.material);
     return p;
@@ -261,7 +347,7 @@ ALand.runtime.director.TerrainDirector.prototype._acquirePatch = function(){
   this.parentObject3D.add(patch.mesh);
   this.patches.push(patch);
   if(this.materialLibrary && this.materialLibrary.ready){
-    patch.setMaterials(this.materialLibrary, this._channelLayers, this._channelTiling, this._channelHB);
+    patch.setMaterials(this.materialLibrary);
   }
   this._applyLightingUniforms(patch.material);
   return patch;
@@ -753,7 +839,7 @@ ALand.runtime.director.TerrainDirector.prototype._tileForNode = function(node){
 //with the camera. Past lod 0 the residual band-limited amplitude is tiny,
 //so the final fade to 0 (in lod 0's morph zone, ~300m out) is sub-pixel.
 //Returns the LOD gate / global multiplier only — the actual relief depth in
-//meters is per-material (u_layerDispScale, from displacementScale). The old
+//meters is per-material (paramsTex.b, from displacementScale). The old
 //flat 2.0 here applied TWO METERS of relief to every material; harmless when
 //the coarse grid's mip band-limiting averaged it away, but the 128-grid /
 //minLod -4 density resolves the height field almost fully near the camera,
@@ -775,6 +861,12 @@ ALand.runtime.director.TerrainDirector.prototype._enqueueTile = function(lod, x,
   }
   if(this.splat2Source && !this.splat2Cache.has(id)){
     this.splat2Streamer.enqueue(id, this._urlForTile('splat2', lod, x, y), prio, lod, x, y);
+  }
+  if(this.splatIdxSource && !this.splatIdxCache.has(id)){
+    this.splatIdxStreamer.enqueue(id, this._urlForTile('splatIdx', lod, x, y), prio, lod, x, y);
+  }
+  if(this.splatIdx2Source && !this.splatIdx2Cache.has(id)){
+    this.splatIdx2Streamer.enqueue(id, this._urlForTile('splatIdx2', lod, x, y), prio, lod, x, y);
   }
 };
 
@@ -955,13 +1047,19 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
     var parentIdInt = parentTile ? tileMath.tileId(parentTile.lod, parentTile.x, parentTile.y) : null;
     var grandTile = self._grandTileForNode(n);
     var grandIdInt = grandTile ? tileMath.tileId(grandTile.lod, grandTile.x, grandTile.y) : null;
+    //Index halves join the gate for the same reason the weight halves are in it: a texel
+    //whose weights arrived but whose ids didn't would paint material 0 (or the fallback)
+    //over the whole node for a frame or two — a far louder artifact than waiting.
+    var splatResident = function(idInt){
+      return (!self.splatSource     || !!self.splatCache.get(idInt)) &&
+             (!self.splat2Source    || !!self.splat2Cache.get(idInt)) &&
+             (!self.splatIdxSource  || !!self.splatIdxCache.get(idInt)) &&
+             (!self.splatIdx2Source || !!self.splatIdx2Cache.get(idInt));
+    };
     var loaded = !!self.heightCache.get(tileIdInt) &&
-                 (!self.splatSource || !!self.splatCache.get(tileIdInt)) &&
-                 (!self.splat2Source || !!self.splat2Cache.get(tileIdInt)) &&
+                 splatResident(tileIdInt) &&
                  (parentIdInt === null ||
-                   (!!self.heightCache.get(parentIdInt) &&
-                    (!self.splatSource || !!self.splatCache.get(parentIdInt)) &&
-                    (!self.splat2Source || !!self.splat2Cache.get(parentIdInt)))) &&
+                   (!!self.heightCache.get(parentIdInt) && splatResident(parentIdInt))) &&
                  (grandIdInt === null || !!self.heightCache.get(grandIdInt));
     pendingNodes.push({
       node: n,
@@ -1099,6 +1197,8 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
     var parentHeightTexture = null;
     var parentSplatTexture = null;
     var parentSplat2Texture = null;
+    var parentSplatIdxTexture = null;
+    var parentSplatIdx2Texture = null;
     var parentOrigin = null;
     var parentWorldSize = 0;
     if(pn.parentTile){
@@ -1116,6 +1216,9 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
           var pSplat2 = self.splat2Cache.get(pn.parentIdInt);
           if(pSplat2) parentSplat2Texture = pSplat2.texture;
         }
+        var pIdx = self._idxTexturesFor(pn.parentIdInt);
+        parentSplatIdxTexture = pIdx.idx;
+        parentSplatIdx2Texture = pIdx.idx2;
       }
     }
 
@@ -1137,6 +1240,7 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
     }
 
     var tb = tileMath.tileBounds(pn.tile.x, pn.tile.y, pn.tile.lod, tileSize);
+    var ownIdx = self._idxTexturesFor(pn.tileIdInt);
     var patch = self._acquirePatch();
     patch.setTile({
       lod: n.lod,
@@ -1155,6 +1259,10 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
       parentSplatmap: parentSplatTexture,
       splatmap2: splat2Tile ? splat2Tile.texture : null,
       parentSplatmap2: parentSplat2Texture,
+      splatIdx: ownIdx.idx,
+      splatIdx2: ownIdx.idx2,
+      parentSplatIdx: parentSplatIdxTexture,
+      parentSplatIdx2: parentSplatIdx2Texture,
       splatTileId: pn.tileIdInt,
       parentSplatTileId: pn.parentIdInt,
       verticalOffset: vOffset,
@@ -1429,9 +1537,11 @@ ALand.runtime.director.TerrainDirector.prototype.nearestSafePoint = function(x, 
 //live channel→index map. CPU bytes come from the editor's GPU-fold render target
 //(readSplatBytes) or, in the shipped runtime, a one-time canvas decode of the splat bitmap.
 ALand.runtime.director.TerrainDirector.prototype.getMaterialMaskAt = function(worldX, worldZ){
-  if(!this._ready || !this.splatSource || !this._channelLayers || !this.mapJson) return null;
+  if(!this._ready || !this.splatSource || !this.mapJson) return null;
+  if(!this.splatIdxSource && !this._legacyIds) return null;
   var src = this.splatSource;
   var tileMath = ALand.core.tileMath;
+  var mats = this.mapJson.materials || [];
   for(var lod = 0; lod <= src.maxLod; lod++){
     var tp = tileMath.worldToTile(worldX, worldZ, lod, src.tileSize);
     var id = tileMath.tileId(lod, tp.x, tp.y);
@@ -1439,6 +1549,14 @@ ALand.runtime.director.TerrainDirector.prototype.getMaterialMaskAt = function(wo
     if(!tile || !this._ensureSplatCpu(tile)) continue;
     var tile2 = this.splat2Source ? this.splat2Cache.get(id) : null;
     if(tile2 && !this._ensureSplatCpu(tile2)) tile2 = null;
+    //Index halves: per-texel when the map has them, else the constant legacy ids.
+    var idxT = null, idxT2 = null;
+    if(this.splatIdxSource){
+      idxT = this.splatIdxCache.get(id);
+      if(!idxT || !this._ensureSplatCpu(idxT)) continue;   //ids are not optional
+      idxT2 = this.splatIdx2Source ? this.splatIdx2Cache.get(id) : null;
+      if(idxT2 && !this._ensureSplatCpu(idxT2)) idxT2 = null;
+    }
 
     var b = tileMath.tileBounds(tp.x, tp.y, lod, src.tileSize);
     var W = tile.width, H = tile.height;
@@ -1450,24 +1568,49 @@ ALand.runtime.director.TerrainDirector.prototype.getMaterialMaskAt = function(wo
     var x1 = x0 < W - 1 ? x0 + 1 : x0;
     var y1 = y0 < H - 1 ? y0 + 1 : y0;
     var tx = fx - x0, ty = fy - y0;
-    var w00 = (1 - tx) * (1 - ty), w10 = tx * (1 - ty), w01 = (1 - tx) * ty, w11 = tx * ty;
+    var corners = [[y0 * W + x0, (1 - tx) * (1 - ty)], [y0 * W + x1, tx * (1 - ty)],
+                   [y1 * W + x0, (1 - tx) * ty],       [y1 * W + x1, tx * ty]];
 
-    var keys = ['r', 'g', 'b', 'a', 'r2', 'g2', 'b2', 'a2'];
-    var cl = this._channelLayers, mats = this.mapJson.materials || [], out = null;
-    for(var c = 0; c < 8; c++){
-      var idx = cl[keys[c]];
-      if(idx == null || idx < 0) continue;
-      var m = mats[idx];
-      if(!m || typeof m.name !== 'string') continue;
-      var data = c < 4 ? tile.data : (tile2 ? tile2.data : null);
-      if(!data) continue;
-      var ch = c & 3;
-      var i00 = (y0 * W + x0) * 4 + ch, i10 = (y0 * W + x1) * 4 + ch,
-          i01 = (y1 * W + x0) * 4 + ch, i11 = (y1 * W + x1) * 4 + ch;
-      var wgt = (data[i00] * w00 + data[i10] * w10 + data[i01] * w01 + data[i11] * w11) / 255;
-      if(wgt < 0.004) continue; //< 1/255: below splat-byte resolution, treat as absent
-      if(!out) out = {};
-      out[m.name] = (out[m.name] || 0) + wgt;
+    //The shader reconstructs bilinear by merging the 2x2 neighbourhood BY MATERIAL ID,
+    //because a lerped id is an unrelated material. Here the accumulator is keyed by
+    //material NAME, so the same merge falls out for free — every corner's every slot just
+    //adds into its material's bucket. Ids may differ corner to corner; that IS the point.
+    //Weights accumulate as raw BYTES and are scaled by 1/255 once at the end: dividing
+    //per corner instead loses the exact 1.0 a fully-covered texel should report.
+    var acc = null, legacy = this._legacyIds;
+    for(var k = 0; k < 4; k++){
+      var texel = corners[k][0], cw = corners[k][1];
+      if(cw <= 0) continue;
+      for(var c = 0; c < 8; c++){
+        var wData = (c < 4) ? tile.data : (tile2 ? tile2.data : null);
+        if(!wData) continue;
+        var wgt = wData[texel * 4 + (c & 3)] * cw;
+        if(wgt <= 0) continue;
+        var mid;
+        if(legacy){
+          mid = legacy[c];
+        } else {
+          var iData = (c < 4) ? idxT.data : (idxT2 ? idxT2.data : null);
+          if(!iData) continue;
+          mid = iData[texel * 4 + (c & 3)];
+        }
+        if(mid === 255 || mid >= mats.length) continue;   //empty / deleted slot
+        var m = mats[mid];
+        if(!m || typeof m.name !== 'string') continue;
+        if(!acc) acc = {};
+        acc[m.name] = (acc[m.name] || 0) + wgt;
+      }
+    }
+    //Drop sub-byte dust only after merging: eight slots each under 1/255 can still add up
+    //to a material that genuinely covers this point.
+    var out = null;
+    if(acc){
+      for(var name in acc){
+        var v = acc[name] / 255;
+        if(v < 0.004) continue;   //< 1/255: below splat-byte resolution, treat as absent
+        if(!out) out = {};
+        out[name] = v;
+      }
     }
     return out;
   }
@@ -1653,12 +1796,12 @@ ALand.runtime.director.TerrainDirector.prototype._ensureSplatGPU = function(){
 //the premultiply round-trip the decoder warns about, so we write straight into the
 //ImageData buffer (un-premultiplied) and toBlob. Under the GPU fold the splat lives in a
 //render target — readSplatBytes pulls it back to tile.data (CPU pixels) first.
-ALand.runtime.director.TerrainDirector.prototype.exportSplatTilePng = function(tileId){
-  var tile = this.splatCache.get(tileId);
-  if(!tile) return Promise.reject(new Error('a-land: splat tile ' + tileId + ' not cached'));
+ALand.runtime.director.TerrainDirector.prototype._exportSplatHalfPng = function(cache, tileId, label){
+  var tile = cache.get(tileId);
+  if(!tile) return Promise.reject(new Error('a-land: ' + label + ' tile ' + tileId + ' not cached'));
   //GPU fold keeps the splat resident in a render target; pull it back to CPU bytes now.
   if(!tile.data && this._splatGPU && tile._splatRT) this._splatGPU.readSplatBytes(tile);
-  if(!tile.data) return Promise.reject(new Error('a-land: splat tile ' + tileId + ' has no CPU data'));
+  if(!tile.data) return Promise.reject(new Error('a-land: ' + label + ' tile ' + tileId + ' has no CPU data'));
   var w = tile.width, h = tile.height;
   var canvas = document.createElement('canvas');
   canvas.width = w; canvas.height = h;
@@ -1672,6 +1815,10 @@ ALand.runtime.director.TerrainDirector.prototype.exportSplatTilePng = function(t
       else reject(new Error('a-land: canvas.toBlob returned null'));
     }, 'image/png');
   });
+};
+
+ALand.runtime.director.TerrainDirector.prototype.exportSplatTilePng = function(tileId){
+  return this._exportSplatHalfPng(this.splatCache, tileId, 'splat');
 };
 
 //Editor (Phase E). Splat modified-tile tracking, mirroring the height set. The
@@ -1683,8 +1830,8 @@ ALand.runtime.director.TerrainDirector.prototype.clearModifiedSplatTiles = funct
   if(this._modifiedSplatTiles) this._modifiedSplatTiles.clear();
 };
 
-//Second splatmap (channels 5..8). Same shape, fed by TextureCompositor when a layer
-//stack uses more than four materials.
+//Second weight half (slots 4..7). Same shape, fed by TextureCompositor when a layer
+//stack uses more than four materials at some texel.
 ALand.runtime.director.TerrainDirector.prototype.getModifiedSplat2TileIds = function(){
   return this._modifiedSplat2Tiles ? Array.from(this._modifiedSplat2Tiles) : [];
 };
@@ -1692,33 +1839,37 @@ ALand.runtime.director.TerrainDirector.prototype.clearModifiedSplat2Tiles = func
   if(this._modifiedSplat2Tiles) this._modifiedSplat2Tiles.clear();
 };
 ALand.runtime.director.TerrainDirector.prototype.exportSplat2TilePng = function(tileId){
-  var tile = this.splat2Cache.get(tileId);
-  if(!tile) return Promise.reject(new Error('a-land: splat2 tile ' + tileId + ' not cached'));
-  if(!tile.data && this._splatGPU && tile._splatRT) this._splatGPU.readSplatBytes(tile);
-  if(!tile.data) return Promise.reject(new Error('a-land: splat2 tile ' + tileId + ' has no CPU data'));
-  var w = tile.width, h = tile.height;
-  var canvas = document.createElement('canvas');
-  canvas.width = w; canvas.height = h;
-  var ctx = canvas.getContext('2d');
-  var img = ctx.createImageData(w, h);
-  img.data.set(tile.data);
-  ctx.putImageData(img, 0, 0);
-  return new Promise(function(resolve, reject){
-    canvas.toBlob(function(blob){
-      if(blob) resolve(blob);
-      else reject(new Error('a-land: canvas.toBlob returned null'));
-    }, 'image/png');
-  });
+  return this._exportSplatHalfPng(this.splat2Cache, tileId, 'splat2');
 };
 
-//Editor (Phase E). Set the 8-channel → material-index / tiling maps live (from the
-//TextureCompositor as the layer stack changes) and push them to every active patch,
-//so the splat shader indexes the right PBR layer. Newly acquired patches pick the
-//stored maps up via setMaterials (see _acquirePatch).
+//Index halves. The fold writes ids and weights in one pass, so the compositor marks all
+//four halves modified together and save writes all four — a project whose weights moved
+//but whose ids didn't would repaint itself on the next load.
+ALand.runtime.director.TerrainDirector.prototype.getModifiedSplatIdxTileIds = function(){
+  return this._modifiedSplatIdxTiles ? Array.from(this._modifiedSplatIdxTiles) : [];
+};
+ALand.runtime.director.TerrainDirector.prototype.clearModifiedSplatIdxTiles = function(){
+  if(this._modifiedSplatIdxTiles) this._modifiedSplatIdxTiles.clear();
+};
+ALand.runtime.director.TerrainDirector.prototype.exportSplatIdxTilePng = function(tileId){
+  return this._exportSplatHalfPng(this.splatIdxCache, tileId, 'splatIdx');
+};
+ALand.runtime.director.TerrainDirector.prototype.getModifiedSplatIdx2TileIds = function(){
+  return this._modifiedSplatIdx2Tiles ? Array.from(this._modifiedSplatIdx2Tiles) : [];
+};
+ALand.runtime.director.TerrainDirector.prototype.clearModifiedSplatIdx2Tiles = function(){
+  if(this._modifiedSplatIdx2Tiles) this._modifiedSplatIdx2Tiles.clear();
+};
+ALand.runtime.director.TerrainDirector.prototype.exportSplatIdx2TilePng = function(tileId){
+  return this._exportSplatHalfPng(this.splatIdx2Cache, tileId, 'splatIdx2');
+};
+
 //Editor (Phase E). Re-bind the splat uniforms on every live patch from the current
 //cached splat tiles. The TextureCompositor calls this after re-authoring tiles: a
 //stationary patch is never re-setTile'd, so it would otherwise keep pointing at the
 //pre-compose (and now disposed) splat texture and render the shader's no-splat fallback.
+//Index halves ride along — the fold rewrites ids and weights together, so re-binding one
+//without the other would pair fresh weights with stale materials.
 ALand.runtime.director.TerrainDirector.prototype.refreshSplatBindings = function(){
   if(!this.splatSource) return;
   for(var i = 0; i < this.patches.length; i++){
@@ -1726,36 +1877,30 @@ ALand.runtime.director.TerrainDirector.prototype.refreshSplatBindings = function
     if(p._splatTileId == null) continue;
     var splat = this.splatCache.get(p._splatTileId);
     var splat2 = this.splat2Source ? this.splat2Cache.get(p._splatTileId) : null;
-    var pSplat = (p._parentSplatTileId != null) ? this.splatCache.get(p._parentSplatTileId) : null;
-    var pSplat2 = (this.splat2Source && p._parentSplatTileId != null) ? this.splat2Cache.get(p._parentSplatTileId) : null;
-    p.refreshSplat(
-      splat ? splat.texture : null,
-      splat2 ? splat2.texture : null,
-      pSplat ? pSplat.texture : null,
-      pSplat2 ? pSplat2.texture : null
-    );
-  }
-};
-
-ALand.runtime.director.TerrainDirector.prototype.setChannelMaps = function(channelLayers, channelTiling, channelHB){
-  this._channelLayers = channelLayers;
-  this._channelTiling = channelTiling;
-  this._channelHB = channelHB || null;   //per-channel height-blend flags (blend:'height' layers)
-  if(this.materialLibrary && this.materialLibrary.ready){
-    for(var i = 0; i < this.patches.length; i++){
-      this.patches[i].setMaterials(this.materialLibrary, channelLayers, channelTiling, channelHB);
-    }
+    var idx = this._idxTexturesFor(p._splatTileId);
+    var hasParent = p._parentSplatTileId != null;
+    var pSplat = hasParent ? this.splatCache.get(p._parentSplatTileId) : null;
+    var pSplat2 = (this.splat2Source && hasParent) ? this.splat2Cache.get(p._parentSplatTileId) : null;
+    var pIdx = hasParent ? this._idxTexturesFor(p._parentSplatTileId) : {idx: null, idx2: null};
+    p.refreshSplat({
+      splat:  splat  ? splat.texture  : null,
+      splat2: splat2 ? splat2.texture : null,
+      idx: idx.idx, idx2: idx.idx2,
+      parentSplat:  pSplat  ? pSplat.texture  : null,
+      parentSplat2: pSplat2 ? pSplat2.texture : null,
+      parentIdx: pIdx.idx, parentIdx2: pIdx.idx2
+    });
   }
 };
 
 //Editor helper. Call after MaterialLibrary.addMaterial() rebuilds the DataArrayTextures:
-//re-bind the (new) array uniforms on every live patch, then re-fold the texture stack so
-//the new material's channel mapping/tiling is recomputed (onMaterialsReady picks it up by
-//name via lib.getIndex). Keeps the current channel maps; the recompute refreshes them.
+//re-bind the (new) array uniforms + parameter table on every live patch, then re-fold the
+//texture stack so the new material shows up in the per-texel ids (onMaterialsReady picks it
+//up by name via lib.getIndex).
 ALand.runtime.director.TerrainDirector.prototype.refreshMaterials = function(){
   if(!this.materialLibrary || !this.materialLibrary.ready) return;
   for(var i = 0; i < this.patches.length; i++){
-    this.patches[i].setMaterials(this.materialLibrary, this._channelLayers, this._channelTiling, this._channelHB);
+    this.patches[i].setMaterials(this.materialLibrary);
   }
   this._materialsReady = true;
   if(this.onMaterialsReady) this.onMaterialsReady();

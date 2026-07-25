@@ -5,6 +5,18 @@
 ALand.runtime = ALand.runtime || {};
 ALand.runtime.streaming = ALand.runtime.streaming || {};
 
+//GPU splat fold gives a tile a resident render target (SplatGPU); free its framebuffer +
+//textures too, else painted tiles leak GPU memory as the working set scrolls. The four splat
+//halves (weights 0-3 / 4-7, ids 0-3 / 4-7) SHARE one multi-attachment target and evict
+//independently, so the release is reference counted by SplatGPU — disposing here on the
+//first eviction would blank three tiles that are still resident and still bound to patches.
+function _releaseSplatRT(tile){
+  if(!tile || !tile._splatRT) return;
+  var SG = ALand.runtime.layers && ALand.runtime.layers.SplatGPU;
+  if(SG && SG.releaseRT) SG.releaseRT(tile);
+  else if(tile._splatRT.dispose){ tile._splatRT.dispose(); tile._splatRT = null; }
+}
+
 ALand.runtime.streaming.TileCache = function(maxEntries){
   this.maxEntries = maxEntries || 64;
   this.map = new Map();
@@ -46,9 +58,7 @@ ALand.runtime.streaming.TileCache.prototype._evictIfNeeded = function(){
     }
     //GPU splat fold gives a tile a resident render target (SplatGPU); free its framebuffer
     //+ texture too, else painted tiles leak GPU memory as the working set scrolls.
-    if(entry.tile && entry.tile._splatRT && entry.tile._splatRT.dispose){
-      entry.tile._splatRT.dispose();
-    }
+    _releaseSplatRT(entry.tile);
     //Let the owner drop per-tile side state (e.g. the editor's pristine-base
     //snapshots) alongside the tile itself.
     if(this.onEvict) this.onEvict(oldestKey, entry.tile);
@@ -61,9 +71,7 @@ ALand.runtime.streaming.TileCache.prototype.clear = function(){
     if(entry.tile && entry.tile.texture && entry.tile.texture.dispose){
       entry.tile.texture.dispose();
     }
-    if(entry.tile && entry.tile._splatRT && entry.tile._splatRT.dispose){
-      entry.tile._splatRT.dispose();
-    }
+    _releaseSplatRT(entry.tile);
   });
   this.map.clear();
 };

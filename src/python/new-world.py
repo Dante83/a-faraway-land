@@ -159,26 +159,33 @@ def main():
     # Every tile of a flat world is byte-identical, so encode each layer ONCE and reuse
     # the buffer — the difference between a second and several minutes on a big pyramid.
     height_img = encode_flat_height_png(stored, tile)
-    # Splat: 100% the first material (R channel), nothing else. splat2 is all-zero but
-    # must EXIST — the director will not render a node until its splat2 half is cached.
+    # Splat: every texel is eight (material id, weight) slots. Slot 0 = material 0 at full
+    # weight; the rest are empty (weight 0, id 255). Four halves, and ALL FOUR must EXIST —
+    # the director will not render a node until every half of its splat is cached.
     splat_px = np.zeros((tile, tile, 4), dtype=np.uint8)
     splat_px[:, :, 0] = 255
     splat_img = Image.fromarray(splat_px, mode='RGBA')
     splat2_img = Image.fromarray(np.zeros((tile, tile, 4), dtype=np.uint8), mode='RGBA')
+    idx_px = np.full((tile, tile, 4), 255, dtype=np.uint8)   # 255 = empty slot
+    idx_px[:, :, 0] = 0                                       # slot 0 → material index 0
+    splat_idx_img = Image.fromarray(idx_px, mode='RGBA')
+    splat_idx2_img = Image.fromarray(np.full((tile, tile, 4), 255, dtype=np.uint8), mode='RGBA')
 
+    pyramids = (('height', height_img), ('splat', splat_img), ('splat2', splat2_img),
+                ('splat-idx', splat_idx_img), ('splat-idx2', splat_idx2_img))
     n_tiles = 0
     for lod in range(max_lod + 1):
         span_m = tile * (2 ** lod)
         nx = max(1, math.ceil(size_x / span_m))
         nz = max(1, math.ceil(size_z / span_m))
-        for kind, img in (('height', height_img), ('splat', splat_img), ('splat2', splat2_img)):
+        for kind, img in pyramids:
             d = os.path.join(out_dir, 'tiles', kind, str(lod))
             os.makedirs(d, exist_ok=True)
             for y in range(nz):
                 for x in range(nx):
                     img.save(os.path.join(d, '%d_%d.png' % (x, y)), 'PNG', optimize=True)
         n_tiles += nx * nz
-    print('  wrote     %d tiles x 3 pyramids' % n_tiles)
+    print('  wrote     %d tiles x %d pyramids' % (n_tiles, len(pyramids)))
 
     for spec in MATERIALS:
         bake_material(out_dir, spec)
@@ -203,6 +210,12 @@ def main():
                        'tileSize': tile, 'maxLod': max_lod},
             'splat2': {'type': 'splatmap-rgba', 'url': 'tiles/splat2/{lod}/{x}_{y}.png',
                        'tileSize': tile, 'maxLod': max_lod},
+            # Which material each weight slot refers to, per texel. This is what lifts the
+            # old eight-materials-per-WORLD ceiling to eight-per-texel.
+            'splatIdx':  {'type': 'splatmap-rgba', 'url': 'tiles/splat-idx/{lod}/{x}_{y}.png',
+                          'tileSize': tile, 'maxLod': max_lod},
+            'splatIdx2': {'type': 'splatmap-rgba', 'url': 'tiles/splat-idx2/{lod}/{x}_{y}.png',
+                          'tileSize': tile, 'maxLod': max_lod},
         },
         'materials': [
             {
@@ -215,9 +228,12 @@ def main():
                 'heightBlend': m['heightBlend'],
             } for m in MATERIALS
         ],
+        # channelMap is legacy (one slot→material mapping for the whole world) and is not
+        # read when splatIdx tiles are present, which they are here. Kept out entirely so
+        # nothing reads a stale mapping after the layer stack is reordered in the editor.
         'layers': [
-            {'source': 'splat',  'channelMap': {'r': 'grass', 'g': 'dirt', 'b': 'rock', 'a': 'sand'}},
-            {'source': 'splat2', 'channelMap': {}},
+            {'source': 'splat'},
+            {'source': 'splat2'},
         ],
     }
     with open(os.path.join(out_dir, 'map.json'), 'w') as f:

@@ -34,15 +34,31 @@ uniform sampler2D u_grandHeightmap;
 uniform vec2 u_grandOrigin;
 uniform float u_grandSize;
 
+// ---- Splat: eight (material id, weight) slots per TEXEL ---------------------
+// The weight halves: slots 0..3 in u_splatmap's RGBA, slots 4..7 in u_splatmap2's,
+// normalized so all eight sum to 1. A world whose texels never need more than four
+// materials leaves the second half unbound and pays one filtered tap for the check.
 uniform sampler2D u_splatmap;
 uniform sampler2D u_parentSplatmap;
-// Second splatmap — channels 5..8 (R2/G2/B2/A2). Together the two RGBA tiles
-// give 8 material weights per texel. A 4-material world leaves this unbound
-// (the director feeds an empty tile / -1 layer indices), so the extra four
-// channels cost a texture tap + four guarded blendChannel skips and nothing
-// else. Parent rides along for the morph zone, same as the first splatmap.
 uniform sampler2D u_splatmap2;
 uniform sampler2D u_parentSplatmap2;
+// The index halves: which material each slot refers to. The byte IS the
+// DataArrayTexture layer, so a decoded id feeds triplanar* directly. Any id >=
+// u_materialCount (255 by convention) is an empty slot.
+//
+// These are read with texelFetch and NEVER filtered: mix(id 3, id 7, 0.5) = 5, an
+// unrelated material. Bilinear is instead reconstructed in resolveSplat by merging
+// the 2x2 neighbourhood BY ID — which is also how the LOD morph blends toward the
+// parent tile, since that mix is invalid on ids for exactly the same reason.
+//
+// Maps written before this format declare no index tiles; the director then binds a
+// 1x1 constant pair built from layers[0].channelMap, which reproduces the old
+// eight-materials-per-WORLD behaviour exactly (index texel coords are derived from
+// each index texture's own size, so a 1x1 tile answers every fragment identically).
+uniform sampler2D u_splatIdx;
+uniform sampler2D u_parentSplatIdx;
+uniform sampler2D u_splatIdx2;
+uniform sampler2D u_parentSplatIdx2;
 uniform sampler2DArray u_albedoArray;
 uniform sampler2DArray u_normalArray;
 uniform sampler2DArray u_ormArray;
@@ -56,28 +72,19 @@ uniform float u_pomDepth;
 uniform float u_pomFadeStart;
 uniform float u_pomFadeEnd;
 
-// Splatmap channel → array layer index. -1 = channel unused. The *2 set maps
-// the second splatmap's R/G/B/A (logical channels 5..8) the same way.
-uniform int u_layerR;
-uniform int u_layerG;
-uniform int u_layerB;
-uniform int u_layerA;
-uniform int u_layerR2;
-uniform int u_layerG2;
-uniform int u_layerB2;
-uniform int u_layerA2;
+// Per-material parameter table, one texel per material, read by id:
+//   r = 1/tiling (UV per world unit)   g = height-blend strength
+//   b = displacementScale (world metres, vertex stage)   a = 1 if it has a height map
+// A texture rather than uniform arrays because MaterialLibrary grows at runtime and a
+// statically-sized array would force a recompile on every material import.
+uniform sampler2D u_matParams;
+uniform int u_materialCount;
 
-// Per-channel world-space UV scale, one entry per splatmap channel R/G/B/A.
-// Director computes this from MaterialLibrary.tiling (map.json "tiling"
-// field) as `1.0 / tiling` → "world units per texture repeat". u_layerTiling2
-// is the same for the second splatmap's four channels.
-uniform vec4 u_layerTiling;
-uniform vec4 u_layerTiling2;
-// Per-channel height-blend opt-in (1 = this channel's texture layer folds with
-// blend:'height'): its transitions fade by MATERIAL HEIGHT instead of a plain
-// cross-fade — see the height-blend block in main().
-uniform vec4 u_layerHeightBlend;
-uniform vec4 u_layerHeightBlend2;
+// How many materials can blend at ONE texel. Eight is what the old shader blended
+// across the whole world, so a fully-loaded fragment costs what the old worst case
+// did; the loops below skip empty slots, so a typical 1-3 material fragment is
+// cheaper than it used to be. Drop to 4 to halve the merge work and the tile VRAM.
+#define SPLAT_SLOTS 8
 
 uniform vec3 u_fallbackColor;
 
@@ -367,6 +374,114 @@ vec2 tileUV(vec2 local01, float texelSize) {
   return local01 * (1.0 - texelSize) + 0.5 * texelSize;
 }
 
+// One material's parameter row. id is assumed in range (resolveSplat never emits
+// an out-of-range id into a slot with weight).
+vec4 matParams(int id) {
+  return texelFetch(u_matParams, ivec2(id, 0), 0);
+}
+
+// ---- Splat resolve: 2x2 bilinear + LOD morph, both merged BY MATERIAL ID -----
+// Fold one (id, weight) candidate into the slot accumulator: add to the matching
+// slot if the material is already present, else claim an empty slot, else evict the
+// weakest slot if this candidate beats it. Empty slots hold weight 0, so they lose
+// the "weakest" comparison to nothing and get claimed first.
+//
+// Merging on ID is what makes filtering legal at all. Interpolating index bytes is
+// meaningless, so instead every contributor — the four texels of the bilinear
+// footprint and the same four from the parent LOD — is accumulated into the
+// material it actually names. Where neighbouring texels agree on their materials
+// (the overwhelming majority of the surface) the result is bit-identical to the
+// hardware bilinear the old shader got for free.
+void splatAccum(int id, float w, inout int ids[SPLAT_SLOTS], inout float wts[SPLAT_SLOTS]) {
+  if (w <= 0.0005 || id < 0 || id >= u_materialCount) return;
+  int weakest = 0;
+  float weakestW = 1e9;
+  for (int i = 0; i < SPLAT_SLOTS; i++) {
+    if (ids[i] == id) { wts[i] += w; return; }
+    if (wts[i] < weakestW) { weakestW = wts[i]; weakest = i; }
+  }
+  if (w > weakestW) { ids[weakest] = id; wts[weakest] = w; }
+}
+
+// Gather one tile's 2x2 neighbourhood into the accumulator, scaled by lodW (the
+// morph share this LOD gets). Weight and index halves are fetched at the SAME
+// texel so a slot's weight always meets the material it belongs to.
+void gatherSplatTile(sampler2D wTex, sampler2D wTex2, sampler2D iTex, sampler2D iTex2,
+                     vec2 local01, float lodW,
+                     inout int ids[SPLAT_SLOTS], inout float wts[SPLAT_SLOTS]) {
+  if (lodW <= 0.001) return;
+  vec2 uv = tileUV(local01, u_heightmapTexelSize);
+  ivec2 wSize = textureSize(wTex, 0);
+  // Continuous texel coordinate: integers land on texel CENTERS, which is what
+  // makes the kernel below reproduce hardware bilinear exactly.
+  vec2 tc = uv * vec2(wSize) - 0.5;
+  ivec2 base = ivec2(floor(tc));
+  vec2 f = tc - floor(tc);
+  vec4 kernel = vec4((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y),
+                     (1.0 - f.x) * f.y,         f.x * f.y);
+  // Slots 4..7 are empty on nearly every fragment. Weights are non-negative, so one
+  // FILTERED tap reading ~0 proves the whole 2x2 footprint is empty up there and the
+  // second half's eight fetches can be skipped outright. textureLod, not texture:
+  // resolveSplat calls this from inside the non-uniform `morphT > 0.001` branch, where
+  // an implicit-LOD fetch is undefined. Splat tiles carry no mipmaps, so lod 0 is the
+  // only level and the two are otherwise identical.
+  bool hi = dot(textureLod(wTex2, uv, 0.0), vec4(1.0)) > 0.002;
+  // Index tiles may be coarser than the weight tiles — the legacy path binds a 1x1
+  // constant pair — so map weight texels into index texels by relative size. Equal
+  // sizes make this the identity.
+  ivec2 iSize = textureSize(iTex, 0);
+  vec2 iScale = vec2(iSize) / vec2(wSize);
+  for (int t = 0; t < 4; t++) {
+    float kw = kernel[t] * lodW;
+    if (kw <= 0.0005) continue;
+    ivec2 p = clamp(base + ivec2(t & 1, t >> 1), ivec2(0), wSize - ivec2(1));
+    ivec2 q = min(ivec2(vec2(p) * iScale), iSize - ivec2(1));
+    vec4 w0 = texelFetch(wTex, p, 0);
+    vec4 d0 = texelFetch(iTex, q, 0) * 255.0 + 0.5;
+    splatAccum(int(d0.r), w0.r * kw, ids, wts);
+    splatAccum(int(d0.g), w0.g * kw, ids, wts);
+    splatAccum(int(d0.b), w0.b * kw, ids, wts);
+    splatAccum(int(d0.a), w0.a * kw, ids, wts);
+    if (hi) {
+      vec4 w1 = texelFetch(wTex2, p, 0);
+      vec4 d1 = texelFetch(iTex2, q, 0) * 255.0 + 0.5;
+      splatAccum(int(d1.r), w1.r * kw, ids, wts);
+      splatAccum(int(d1.g), w1.g * kw, ids, wts);
+      splatAccum(int(d1.b), w1.b * kw, ids, wts);
+      splatAccum(int(d1.a), w1.a * kw, ids, wts);
+    }
+  }
+}
+
+// Resolve this fragment's material slots. Weights come out normalized to sum 1
+// (or all-zero, which drives the u_fallbackColor path in main).
+//
+// The morph toward the parent tile exists because without it material boundaries
+// jumped to the new tile's resolution at every LOD swap — the last non-morphing
+// data source, and it popped right on the band distance. Outside the morph zone
+// morphT is 0 across the whole patch, so the parent gather is a coherent branch
+// the whole warp skips together.
+void resolveSplat(vec2 local01, vec2 parent01, float morphT,
+                  out int ids[SPLAT_SLOTS], out float wts[SPLAT_SLOTS]) {
+  for (int i = 0; i < SPLAT_SLOTS; i++) { ids[i] = -1; wts[i] = 0.0; }
+  gatherSplatTile(u_splatmap, u_splatmap2, u_splatIdx, u_splatIdx2,
+                  local01, 1.0 - morphT, ids, wts);
+  if (morphT > 0.001) {
+    gatherSplatTile(u_parentSplatmap, u_parentSplatmap2, u_parentSplatIdx, u_parentSplatIdx2,
+                    parent01, morphT, ids, wts);
+  }
+  float wsum = 0.0;
+  for (int i = 0; i < SPLAT_SLOTS; i++) wsum += wts[i];
+  // Renormalizing over only the slots that survived is the per-texel equivalent of
+  // the old "only channels with an assigned material count" guard: a stale/baked
+  // splat naming a material that no longer exists can't drag the rest toward black.
+  if (wsum > 0.001) {
+    for (int i = 0; i < SPLAT_SLOTS; i++) wts[i] /= wsum;
+  } else {
+    for (int i = 0; i < SPLAT_SLOTS; i++) wts[i] = 0.0;
+  }
+}
+
 // Triplanar projection: sample the same world-space material from three
 // cardinal-axis-aligned UV projections (YZ for X-facing surfaces, XZ for
 // Y-facing surfaces, XY for Z-facing surfaces) and blend by weights
@@ -615,55 +730,31 @@ float triplanarHeight(int layer, vec2 yProjXZ, float uvScale, vec2 dWdx, vec2 dW
   return sampleHexArray(u_heightArray, yProjXZ * uvScale, layer, dWdx * uvScale, dWdy * uvScale).r;
 }
 
-// One channel's height-blend term: the sampled material height for flagged
-// channels, a neutral 0.5 for unflagged ones (so a height-blended layer still
-// competes fairly against a plain neighbour), 0 for channels that can't win
-// anyway (unassigned / no weight — the caller masks them out of the max).
-float hbTerm(int layer, float flag, float w, float uvScale, vec2 worldXZ, vec2 dWdx, vec2 dWdy) {
+// One slot's height-blend term. `strength` is the material's own heightBlend
+// (paramsTex.g): 1 = fade purely by sampled material height, 0 = the neutral 0.5
+// that makes a plain material compete fairly against a height-blended neighbour.
+// Materials with no height map resolve to strength 0, so they land on the neutral
+// term and the block reduces to exactly the legacy cross-fade for them. Empty /
+// zero-weight slots return 0 — they can't win the max and the caller masks them out.
+float hbTerm(int layer, float strength, float w, float uvScale, vec2 worldXZ, vec2 dWdx, vec2 dWdy) {
   if (layer < 0 || w <= 0.001) return 0.0;
-  if (flag < 0.5) return 0.5;
-  return triplanarHeight(layer, worldXZ, uvScale, dWdx, dWdy);
+  if (strength < 0.001) return 0.5;
+  return mix(0.5, triplanarHeight(layer, worldXZ, uvScale, dWdx, dWdy), strength);
 }
 
 // Splat-weighted material height at a given world XZ. The POM ray-march hits
-// this once per step. uvScale + splatWeights + derivatives match the dispatch
-// site so the height agrees with what the surface samplers will see at the
-// same XZ.
-float sampleBlendedMaterialHeight(vec2 worldXZ, vec4 splatWeights, vec4 layerTiling,
-                                  vec4 splatWeights2, vec4 layerTiling2, vec2 dWdx, vec2 dWdy) {
+// this once per step. The slot arrays + derivatives match the dispatch site so
+// the height agrees with what the surface samplers will see at the same XZ.
+// Bounded by the materials actually present at this texel rather than by every
+// material on the map, so the march got cheaper as the cap was lifted.
+float sampleBlendedMaterialHeight(vec2 worldXZ, int ids[SPLAT_SLOTS], float wts[SPLAT_SLOTS],
+                                  vec2 dWdx, vec2 dWdy) {
   float total = 0.0;
   float wsum  = 0.0;
-  if (u_layerR >= 0 && splatWeights.r > 0.001) {
-    total += triplanarHeight(u_layerR, worldXZ, layerTiling.r, dWdx, dWdy) * splatWeights.r;
-    wsum  += splatWeights.r;
-  }
-  if (u_layerG >= 0 && splatWeights.g > 0.001) {
-    total += triplanarHeight(u_layerG, worldXZ, layerTiling.g, dWdx, dWdy) * splatWeights.g;
-    wsum  += splatWeights.g;
-  }
-  if (u_layerB >= 0 && splatWeights.b > 0.001) {
-    total += triplanarHeight(u_layerB, worldXZ, layerTiling.b, dWdx, dWdy) * splatWeights.b;
-    wsum  += splatWeights.b;
-  }
-  if (u_layerA >= 0 && splatWeights.a > 0.001) {
-    total += triplanarHeight(u_layerA, worldXZ, layerTiling.a, dWdx, dWdy) * splatWeights.a;
-    wsum  += splatWeights.a;
-  }
-  if (u_layerR2 >= 0 && splatWeights2.r > 0.001) {
-    total += triplanarHeight(u_layerR2, worldXZ, layerTiling2.r, dWdx, dWdy) * splatWeights2.r;
-    wsum  += splatWeights2.r;
-  }
-  if (u_layerG2 >= 0 && splatWeights2.g > 0.001) {
-    total += triplanarHeight(u_layerG2, worldXZ, layerTiling2.g, dWdx, dWdy) * splatWeights2.g;
-    wsum  += splatWeights2.g;
-  }
-  if (u_layerB2 >= 0 && splatWeights2.b > 0.001) {
-    total += triplanarHeight(u_layerB2, worldXZ, layerTiling2.b, dWdx, dWdy) * splatWeights2.b;
-    wsum  += splatWeights2.b;
-  }
-  if (u_layerA2 >= 0 && splatWeights2.a > 0.001) {
-    total += triplanarHeight(u_layerA2, worldXZ, layerTiling2.a, dWdx, dWdy) * splatWeights2.a;
-    wsum  += splatWeights2.a;
+  for (int i = 0; i < SPLAT_SLOTS; i++) {
+    if (wts[i] <= 0.001) continue;
+    total += triplanarHeight(ids[i], worldXZ, matParams(ids[i]).r, dWdx, dWdy) * wts[i];
+    wsum  += wts[i];
   }
   return (wsum > 0.0) ? total / wsum : 1.0;
 }
@@ -690,8 +781,8 @@ vec2 limitParallax(vec2 off) {
 }
 
 vec2 computeParallaxOffset(
-  vec3 worldPos, vec3 macroN, vec4 splatWeights, vec4 layerTiling,
-  vec4 splatWeights2, vec4 layerTiling2, vec3 cameraPos, vec2 dWdx, vec2 dWdy
+  vec3 worldPos, vec3 macroN, int ids[SPLAT_SLOTS], float wts[SPLAT_SLOTS],
+  vec3 cameraPos, vec2 dWdx, vec2 dWdy
 ){
   float groundness = smoothstep(0.4, 0.85, max(macroN.y, 0.0));
   if (groundness < 0.001) return vec2(0.0);
@@ -719,7 +810,7 @@ vec2 computeParallaxOffset(
   for (int i = 0; i < STEPS; i++) {
     rayDepth += layerStep;
     vec2 offsetXZ = perDepthXZ * rayDepth * u_pomDepth;
-    float h = sampleBlendedMaterialHeight(worldPos.xz + offsetXZ, splatWeights, layerTiling, splatWeights2, layerTiling2, dWdx, dWdy);
+    float h = sampleBlendedMaterialHeight(worldPos.xz + offsetXZ, ids, wts, dWdx, dWdy);
     if (rayDepth >= 1.0 - h) {
       // Linear interpolation between prev (above surface) and curr (below).
       // Solves for the parametric point where the two depth lines cross.
@@ -929,35 +1020,16 @@ void blendChannel(
 }
 
 void main() {
-  // Splatmap weights at this fragment's TILE-local UV (node-local would be
-  // wrong on sub-tile nodes, which render a sub-region of the tile's
-  // textures). Splat tiles share the height tiles' resolution and edge-
-  // aligned bake, so the same texel-center remap applies. Weights morph
-  // toward the PARENT tile's splat across the morph zone, exactly like
-  // heights and the macro normal — without this the material boundaries
-  // jumped to the new tile's resolution at every LOD swap (the last
-  // non-morphing data source, and it popped right on the band distance).
+  // This fragment's material slots, at TILE-local UV (node-local would be wrong on
+  // sub-tile nodes, which render a sub-region of the tile's textures). Splat tiles
+  // share the height tiles' resolution and edge-aligned bake, so the same
+  // texel-center remap applies. resolveSplat does the 2x2 bilinear and the morph
+  // toward the parent tile in one merge, both keyed by material id.
   vec2 localUV = (v_worldXZ - u_tileOrigin) / u_tileSize;
   vec2 splatParentUV = (v_worldXZ - u_parentOrigin) / u_parentSize;
-  vec4 weights = texture(u_splatmap, tileUV(localUV, u_heightmapTexelSize));
-  vec4 parentWeights = texture(u_parentSplatmap, tileUV(splatParentUV, u_heightmapTexelSize));
-  weights = mix(weights, parentWeights, v_morphT);
-  // Second splatmap (channels 5..8) morphs the same way and is normalized
-  // jointly with the first so all eight material weights sum to 1.
-  vec4 weights2 = texture(u_splatmap2, tileUV(localUV, u_heightmapTexelSize));
-  vec4 parentWeights2 = texture(u_parentSplatmap2, tileUV(splatParentUV, u_heightmapTexelSize));
-  weights2 = mix(weights2, parentWeights2, v_morphT);
-  // Only channels with an assigned material (layer index >= 0) count toward the
-  // normalization — a channel that carries weight but maps to no material can't be
-  // painted below, so including its weight here would scale the valid layers toward
-  // black (and a fully-unassigned texel would fall through to u_fallbackColor). The
-  // authoring side already avoids handing weight to unassigned channels; this keeps the
-  // shader robust to any stale/baked splat that still does.
-  float wsum = (u_layerR  >= 0 ? weights.r  : 0.0) + (u_layerG  >= 0 ? weights.g  : 0.0)
-             + (u_layerB  >= 0 ? weights.b  : 0.0) + (u_layerA  >= 0 ? weights.a  : 0.0)
-             + (u_layerR2 >= 0 ? weights2.r : 0.0) + (u_layerG2 >= 0 ? weights2.g : 0.0)
-             + (u_layerB2 >= 0 ? weights2.b : 0.0) + (u_layerA2 >= 0 ? weights2.a : 0.0);
-  if (wsum > 0.001) { weights /= wsum; weights2 /= wsum; }
+  int   slotId[SPLAT_SLOTS];
+  float slotW[SPLAT_SLOTS];
+  resolveSplat(localUV, splatParentUV, v_morphT, slotId, slotW);
 
   // Macro normal from blended heightmaps, then triplanar weights derived
   // from it. Sharpened |macroN| keeps the projection blend tight enough
@@ -979,56 +1051,45 @@ void main() {
   vec3 dPdx = dFdx(v_worldPos);
   vec3 dPdy = dFdy(v_worldPos);
 
-  // ---- Height-aware splat transitions (per-layer opt-in) --------------------
-  // A texture layer folded with blend:'height' fades by MATERIAL HEIGHT instead
-  // of a plain cross-fade: inside the coverage blend zone the taller surface
-  // pokes through — cobbles rise out of the dirt, mortar lines sink under it.
-  // Standard height-blend-with-depth: candidate c_i = w_i + S·e_i; keep
-  // w'_i = max(c_i − (max_j c_j − DEPTH), 0), renormalize. e_i = sampled height
-  // for flagged channels, neutral 0.5 otherwise (see hbTerm). Fragments with no
-  // flagged ACTIVE channel skip the block entirely — bit-exact legacy path.
+  // ---- Height-aware splat transitions --------------------------------------
+  // A material that ships a height map fades by MATERIAL HEIGHT instead of a plain
+  // cross-fade: inside the coverage blend zone the taller surface pokes through —
+  // cobbles rise out of the dirt, mortar lines sink under it. Strength comes from
+  // the material itself (paramsTex.g), which defaults to 0.3 when it has a height
+  // map and 0 when it doesn't, so this turns itself on for the materials that can
+  // actually do it. Standard height-blend-with-depth: candidate c_i = w_i + S·e_i;
+  // keep w'_i = max(c_i − (max_j c_j − DEPTH), 0), renormalize. e_i = the material
+  // height for blended slots, neutral 0.5 otherwise (see hbTerm). A fragment with
+  // no height-blending material skips the block entirely — bit-exact legacy path.
   // Runs BEFORE the POM march so parallax sees the same sharpened mix.
-  float hbAny =
-      ((u_layerR  >= 0 && weights.r  > 0.001) ? u_layerHeightBlend.r  : 0.0)
-    + ((u_layerG  >= 0 && weights.g  > 0.001) ? u_layerHeightBlend.g  : 0.0)
-    + ((u_layerB  >= 0 && weights.b  > 0.001) ? u_layerHeightBlend.b  : 0.0)
-    + ((u_layerA  >= 0 && weights.a  > 0.001) ? u_layerHeightBlend.a  : 0.0)
-    + ((u_layerR2 >= 0 && weights2.r > 0.001) ? u_layerHeightBlend2.r : 0.0)
-    + ((u_layerG2 >= 0 && weights2.g > 0.001) ? u_layerHeightBlend2.g : 0.0)
-    + ((u_layerB2 >= 0 && weights2.b > 0.001) ? u_layerHeightBlend2.b : 0.0)
-    + ((u_layerA2 >= 0 && weights2.a > 0.001) ? u_layerHeightBlend2.a : 0.0);
+  float hbAny = 0.0;
+  for (int i = 0; i < SPLAT_SLOTS; i++) {
+    if (slotW[i] > 0.001) hbAny += matParams(slotId[i]).g;
+  }
   if (hbAny > 0.0) {
     const float HB_S = 0.6;       // height term strength (weight units per unit height)
     const float HB_DEPTH = 0.12;  // transition softness: larger = mushier overlap
-    vec4 mA = vec4(
-      (u_layerR  >= 0 && weights.r  > 0.001) ? 1.0 : 0.0,
-      (u_layerG  >= 0 && weights.g  > 0.001) ? 1.0 : 0.0,
-      (u_layerB  >= 0 && weights.b  > 0.001) ? 1.0 : 0.0,
-      (u_layerA  >= 0 && weights.a  > 0.001) ? 1.0 : 0.0);
-    vec4 mB = vec4(
-      (u_layerR2 >= 0 && weights2.r > 0.001) ? 1.0 : 0.0,
-      (u_layerG2 >= 0 && weights2.g > 0.001) ? 1.0 : 0.0,
-      (u_layerB2 >= 0 && weights2.b > 0.001) ? 1.0 : 0.0,
-      (u_layerA2 >= 0 && weights2.a > 0.001) ? 1.0 : 0.0);
-    vec4 cA = weights + HB_S * vec4(
-      hbTerm(u_layerR,  u_layerHeightBlend.r,  weights.r,  u_layerTiling.r,  v_worldXZ, dWdx, dWdy),
-      hbTerm(u_layerG,  u_layerHeightBlend.g,  weights.g,  u_layerTiling.g,  v_worldXZ, dWdx, dWdy),
-      hbTerm(u_layerB,  u_layerHeightBlend.b,  weights.b,  u_layerTiling.b,  v_worldXZ, dWdx, dWdy),
-      hbTerm(u_layerA,  u_layerHeightBlend.a,  weights.a,  u_layerTiling.a,  v_worldXZ, dWdx, dWdy));
-    vec4 cB = weights2 + HB_S * vec4(
-      hbTerm(u_layerR2, u_layerHeightBlend2.r, weights2.r, u_layerTiling2.r, v_worldXZ, dWdx, dWdy),
-      hbTerm(u_layerG2, u_layerHeightBlend2.g, weights2.g, u_layerTiling2.g, v_worldXZ, dWdx, dWdy),
-      hbTerm(u_layerB2, u_layerHeightBlend2.b, weights2.b, u_layerTiling2.b, v_worldXZ, dWdx, dWdy),
-      hbTerm(u_layerA2, u_layerHeightBlend2.a, weights2.a, u_layerTiling2.a, v_worldXZ, dWdx, dWdy));
-    // Inactive channels can neither win the max nor keep weight.
-    vec4 qA = mix(vec4(-1e3), cA, mA);
-    vec4 qB = mix(vec4(-1e3), cB, mB);
-    float hMax = max(max(max(qA.r, qA.g), max(qA.b, qA.a)),
-                     max(max(qB.r, qB.g), max(qB.b, qB.a)));
-    vec4 wpA = max(cA - (hMax - HB_DEPTH), 0.0) * mA;
-    vec4 wpB = max(cB - (hMax - HB_DEPTH), 0.0) * mB;
-    float hSum = dot(wpA, vec4(1.0)) + dot(wpB, vec4(1.0));
-    if (hSum > 0.0001) { weights = wpA / hSum; weights2 = wpB / hSum; }
+    float cand[SPLAT_SLOTS];
+    float hMax = -1e3;
+    for (int i = 0; i < SPLAT_SLOTS; i++) {
+      // Inactive slots can neither win the max nor keep weight.
+      if (slotW[i] <= 0.001) { cand[i] = -1e3; continue; }
+      vec4 mp = matParams(slotId[i]);
+      cand[i] = slotW[i] + HB_S * hbTerm(slotId[i], mp.g, slotW[i], mp.r, v_worldXZ, dWdx, dWdy);
+      hMax = max(hMax, cand[i]);
+    }
+    // Sharpened weights go to a temp first: the slot that won hMax always keeps
+    // HB_DEPTH, so hSum can't actually reach zero, but committing before the check
+    // would turn any surprise into a fallback-coloured fragment.
+    float sharp[SPLAT_SLOTS];
+    float hSum = 0.0;
+    for (int i = 0; i < SPLAT_SLOTS; i++) {
+      sharp[i] = (slotW[i] > 0.001) ? max(cand[i] - (hMax - HB_DEPTH), 0.0) : 0.0;
+      hSum += sharp[i];
+    }
+    if (hSum > 0.0001) {
+      for (int i = 0; i < SPLAT_SLOTS; i++) slotW[i] = sharp[i] / hSum;
+    }
   }
 
   // Parallax-occlusion offset for the Y projection (ground-facing samples).
@@ -1036,11 +1097,11 @@ void main() {
   // and returns the world-XZ offset where the ray hits the surface. Faded
   // out on cliffs (|macroN.y| low) and past u_pomFadeEnd. yProjXZ is what
   // every triplanar sampler uses for its Y-projection UV from here on.
-  vec2 pomOffset = computeParallaxOffset(v_worldPos, macroN, weights, u_layerTiling, weights2, u_layerTiling2, u_cameraPos, dWdx, dWdy);
+  vec2 pomOffset = computeParallaxOffset(v_worldPos, macroN, slotId, slotW, u_cameraPos, dWdx, dWdy);
   vec2 yProjXZ   = v_worldPos.xz + pomOffset;
 
-  // Splat-weighted triplanar blend across the active channels. Detail normal
-  // is accumulated in world space (triplanar already swizzled it), so no
+  // Splat-weighted triplanar blend across this texel's active materials. Detail
+  // normal is accumulated in world space (triplanar already swizzled it), so no
   // separate TBN frame construction is needed. Albedo, normal, and ORM all
   // go through the same hex grid so they stay coherent per fragment.
   vec3 albedo = vec3(0.0);
@@ -1048,36 +1109,10 @@ void main() {
   vec3 orm    = vec3(0.0);
   vec3 avgAlbedo = vec3(0.0);
   bool any = false;
-  if (u_layerR >= 0 && weights.r > 0.001) {
-    blendChannel(u_layerR, weights.r, u_layerTiling.r, dWdx, dWdy, dPdx, dPdy, macroN, tpW, v_worldPos, yProjXZ, albedo, worldN, orm, avgAlbedo);
-    any = true;
-  }
-  if (u_layerG >= 0 && weights.g > 0.001) {
-    blendChannel(u_layerG, weights.g, u_layerTiling.g, dWdx, dWdy, dPdx, dPdy, macroN, tpW, v_worldPos, yProjXZ, albedo, worldN, orm, avgAlbedo);
-    any = true;
-  }
-  if (u_layerB >= 0 && weights.b > 0.001) {
-    blendChannel(u_layerB, weights.b, u_layerTiling.b, dWdx, dWdy, dPdx, dPdy, macroN, tpW, v_worldPos, yProjXZ, albedo, worldN, orm, avgAlbedo);
-    any = true;
-  }
-  if (u_layerA >= 0 && weights.a > 0.001) {
-    blendChannel(u_layerA, weights.a, u_layerTiling.a, dWdx, dWdy, dPdx, dPdy, macroN, tpW, v_worldPos, yProjXZ, albedo, worldN, orm, avgAlbedo);
-    any = true;
-  }
-  if (u_layerR2 >= 0 && weights2.r > 0.001) {
-    blendChannel(u_layerR2, weights2.r, u_layerTiling2.r, dWdx, dWdy, dPdx, dPdy, macroN, tpW, v_worldPos, yProjXZ, albedo, worldN, orm, avgAlbedo);
-    any = true;
-  }
-  if (u_layerG2 >= 0 && weights2.g > 0.001) {
-    blendChannel(u_layerG2, weights2.g, u_layerTiling2.g, dWdx, dWdy, dPdx, dPdy, macroN, tpW, v_worldPos, yProjXZ, albedo, worldN, orm, avgAlbedo);
-    any = true;
-  }
-  if (u_layerB2 >= 0 && weights2.b > 0.001) {
-    blendChannel(u_layerB2, weights2.b, u_layerTiling2.b, dWdx, dWdy, dPdx, dPdy, macroN, tpW, v_worldPos, yProjXZ, albedo, worldN, orm, avgAlbedo);
-    any = true;
-  }
-  if (u_layerA2 >= 0 && weights2.a > 0.001) {
-    blendChannel(u_layerA2, weights2.a, u_layerTiling2.a, dWdx, dWdy, dPdx, dPdy, macroN, tpW, v_worldPos, yProjXZ, albedo, worldN, orm, avgAlbedo);
+  for (int i = 0; i < SPLAT_SLOTS; i++) {
+    if (slotW[i] <= 0.001) continue;
+    blendChannel(slotId[i], slotW[i], matParams(slotId[i]).r, dWdx, dWdy, dPdx, dPdy,
+                 macroN, tpW, v_worldPos, yProjXZ, albedo, worldN, orm, avgAlbedo);
     any = true;
   }
   if (!any) {
@@ -1483,7 +1518,7 @@ void main() {
     } else if (u_debugView == 5) {
       // Splat-weighted material height sampled at the POM-offset XZ. Shows the
       // parallax offset + the triplanar Y-projection feeding it.
-      float h = sampleBlendedMaterialHeight(yProjXZ, weights, u_layerTiling, weights2, u_layerTiling2, dWdx, dWdy);
+      float h = sampleBlendedMaterialHeight(yProjXZ, slotId, slotW, dWdx, dWdy);
       dbg = vec3(h);
     } else if (u_debugView == 6) {
       // Neutral-lit: shade the real surface normal with a fixed white sun so

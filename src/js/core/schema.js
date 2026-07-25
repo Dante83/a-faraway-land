@@ -235,12 +235,22 @@ ALand.core.validateMap = function(mapJson){
     });
   }
 
-  //Layers: array of {source: sourceName, channelMap: {r,g,b,a: materialName}}.
+  //Layers: array of {source: sourceName, channelMap?: {r,g,b,a,r2,g2,b2,a2: materialName}}.
   //Cross-validates against sources + materials defined above.
+  //
+  //channelMap is LEGACY and now optional. It described one slot→material mapping for the
+  //whole world, which is exactly the eight-materials-per-map ceiling that per-texel index
+  //tiles (sources.splatIdx / splatIdx2) removed. A map that ships index tiles ignores it
+  //entirely; a map without them still uses it, and the director synthesizes constant index
+  //tiles from it so both kinds render through the same path. All EIGHT keys are validated —
+  //the old loop checked only r/g/b/a while the runtime read all eight, so a typo'd r2..a2
+  //silently painted nothing.
+  var CHANNEL_KEYS = ['r', 'g', 'b', 'a', 'r2', 'g2', 'b2', 'a2'];
   if(!Array.isArray(mapJson.layers)){
     errors.push('map.layers must be an array');
   } else {
     var sourceNames = (mapJson.sources && typeof mapJson.sources === 'object') ? Object.keys(mapJson.sources) : [];
+    var hasIdx = !!(mapJson.sources && mapJson.sources.splatIdx);
     mapJson.layers.forEach(function(l, i){
       if(typeof l !== 'object' || l === null){
         errors.push('layers[' + i + '] must be an object');
@@ -251,19 +261,26 @@ ALand.core.validateMap = function(mapJson){
       } else if(sourceNames.indexOf(l.source) === -1){
         errors.push('layers[' + i + '].source "' + l.source + '" not in map.sources');
       }
-      if(!l.channelMap || typeof l.channelMap !== 'object'){
-        errors.push('layers[' + i + '].channelMap required (object with r/g/b/a keys)');
-      } else {
-        ['r', 'g', 'b', 'a'].forEach(function(ch){
-          var name = l.channelMap[ch];
-          if(name === undefined) return; //optional per channel
-          if(typeof name !== 'string'){
-            errors.push('layers[' + i + '].channelMap.' + ch + ' must be a material name (string)');
-          } else if(!(name in materialNames)){
-            errors.push('layers[' + i + '].channelMap.' + ch + ' "' + name + '" not in map.materials');
-          }
-        });
+      if(l.channelMap === undefined || l.channelMap === null){
+        if(!hasIdx && i === 0){
+          warnings.push('layers[0] has no channelMap and the map declares no splatIdx source; ' +
+                        'no materials can be resolved for the splat weights');
+        }
+        return;
       }
+      if(typeof l.channelMap !== 'object'){
+        errors.push('layers[' + i + '].channelMap must be an object of channel → material name');
+        return;
+      }
+      CHANNEL_KEYS.forEach(function(ch){
+        var name = l.channelMap[ch];
+        if(name === undefined) return; //optional per channel
+        if(typeof name !== 'string'){
+          errors.push('layers[' + i + '].channelMap.' + ch + ' must be a material name (string)');
+        } else if(!(name in materialNames)){
+          errors.push('layers[' + i + '].channelMap.' + ch + ' "' + name + '" not in map.materials');
+        }
+      });
     });
   }
 

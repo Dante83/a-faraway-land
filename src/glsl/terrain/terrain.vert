@@ -66,29 +66,31 @@ uniform float u_grandDisplacementScale;
 // previously read the ORM alpha channel, but that was a lossy re-pack with
 // wildly inconsistent per-material ranges, e.g. grass only spanned 63..133,
 // so grass barely displaced while its full-detail height map went unused.)
+// Splat weight + index halves. Same eight-(material id, weight)-slots-per-texel
+// contract as the fragment stage — see the long note in terrain.frag; the resolve
+// below is a stripped mirror of resolveSplat there, so geometry displaces with the
+// same materials POM and shading render.
 uniform sampler2D u_splatmap;
 uniform sampler2D u_splatmap2;
 uniform sampler2D u_parentSplatmap;
 uniform sampler2D u_parentSplatmap2;
+uniform sampler2D u_splatIdx;
+uniform sampler2D u_splatIdx2;
+uniform sampler2D u_parentSplatIdx;
+uniform sampler2D u_parentSplatIdx2;
 uniform sampler2DArray u_heightArray;
-uniform int u_layerR;
-uniform int u_layerG;
-uniform int u_layerB;
-uniform int u_layerA;
-uniform int u_layerR2;
-uniform int u_layerG2;
-uniform int u_layerB2;
-uniform int u_layerA2;
-uniform vec4 u_layerTiling;
-uniform vec4 u_layerTiling2;
-// Per-channel relief depth in world meters (each material's
-// displacementScale). u_displacementScale/u_parentDisplacementScale are the
-// director's LOD gate (0 or 1), morph-blended so displacement fades where
-// the parent node has none.
-uniform vec4 u_layerDispScale;
-uniform vec4 u_layerDispScale2;
+// Per-material parameter table — r = 1/tiling, g = heightBlend, b = relief depth in
+// world metres (displacementScale), a = hasHeight. u_displacementScale /
+// u_parentDisplacementScale are the director's LOD gate (0 or 1), morph-blended so
+// displacement fades where the parent node has none.
+uniform sampler2D u_matParams;
+uniform int u_materialCount;
 uniform float u_displacementScale;
 uniform float u_parentDisplacementScale;
+
+// How many materials can blend at one texel. MUST match terrain.frag's SPLAT_SLOTS
+// or geometry and shading disagree about which materials are on the surface.
+#define SPLAT_SLOTS 8
 
 // Runtime body impressions (ImpressionField): footprints/seat prints pressed into the
 // surface by contact events. A small world-space R32F window that follows the avatar;
@@ -115,6 +117,83 @@ out float v_morphT2;
 // tile, which desynced vertex heights from the fragment-stage maps.
 vec2 tileUV(vec2 local01, float texelSize) {
   return local01 * (1.0 - texelSize) + 0.5 * texelSize;
+}
+
+vec4 matParams(int id) {
+  return texelFetch(u_matParams, ivec2(id, 0), 0);
+}
+
+// ---- Splat resolve — vertex-stage mirror of terrain.frag ---------------------
+// Same contract, same merge-by-material-id, same 2x2 kernel. Kept in step with the
+// fragment version by hand (the shader build stringifies the two files
+// independently; there is no include mechanism), because a vertex stage that
+// displaced by different materials than the fragment stage shades would put the
+// parallax and the geometry on different surfaces.
+void splatAccum(int id, float w, inout int ids[SPLAT_SLOTS], inout float wts[SPLAT_SLOTS]) {
+  if (w <= 0.0005 || id < 0 || id >= u_materialCount) return;
+  int weakest = 0;
+  float weakestW = 1e9;
+  for (int i = 0; i < SPLAT_SLOTS; i++) {
+    if (ids[i] == id) { wts[i] += w; return; }
+    if (wts[i] < weakestW) { weakestW = wts[i]; weakest = i; }
+  }
+  if (w > weakestW) { ids[weakest] = id; wts[weakest] = w; }
+}
+
+void gatherSplatTile(sampler2D wTex, sampler2D wTex2, sampler2D iTex, sampler2D iTex2,
+                     vec2 local01, float lodW,
+                     inout int ids[SPLAT_SLOTS], inout float wts[SPLAT_SLOTS]) {
+  if (lodW <= 0.001) return;
+  vec2 uv = tileUV(local01, u_heightmapTexelSize);
+  ivec2 wSize = textureSize(wTex, 0);
+  vec2 tc = uv * vec2(wSize) - 0.5;
+  ivec2 base = ivec2(floor(tc));
+  vec2 f = tc - floor(tc);
+  vec4 kernel = vec4((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y),
+                     (1.0 - f.x) * f.y,         f.x * f.y);
+  // textureLod: the vertex stage has no derivatives to pick a mip from. Splat tiles
+  // carry no mipmaps, so lod 0 is the only level.
+  bool hi = dot(textureLod(wTex2, uv, 0.0), vec4(1.0)) > 0.002;
+  ivec2 iSize = textureSize(iTex, 0);
+  vec2 iScale = vec2(iSize) / vec2(wSize);
+  for (int t = 0; t < 4; t++) {
+    float kw = kernel[t] * lodW;
+    if (kw <= 0.0005) continue;
+    ivec2 p = clamp(base + ivec2(t & 1, t >> 1), ivec2(0), wSize - ivec2(1));
+    ivec2 q = min(ivec2(vec2(p) * iScale), iSize - ivec2(1));
+    vec4 w0 = texelFetch(wTex, p, 0);
+    vec4 d0 = texelFetch(iTex, q, 0) * 255.0 + 0.5;
+    splatAccum(int(d0.r), w0.r * kw, ids, wts);
+    splatAccum(int(d0.g), w0.g * kw, ids, wts);
+    splatAccum(int(d0.b), w0.b * kw, ids, wts);
+    splatAccum(int(d0.a), w0.a * kw, ids, wts);
+    if (hi) {
+      vec4 w1 = texelFetch(wTex2, p, 0);
+      vec4 d1 = texelFetch(iTex2, q, 0) * 255.0 + 0.5;
+      splatAccum(int(d1.r), w1.r * kw, ids, wts);
+      splatAccum(int(d1.g), w1.g * kw, ids, wts);
+      splatAccum(int(d1.b), w1.b * kw, ids, wts);
+      splatAccum(int(d1.a), w1.a * kw, ids, wts);
+    }
+  }
+}
+
+void resolveSplat(vec2 local01, vec2 parent01, float morphT,
+                  out int ids[SPLAT_SLOTS], out float wts[SPLAT_SLOTS]) {
+  for (int i = 0; i < SPLAT_SLOTS; i++) { ids[i] = -1; wts[i] = 0.0; }
+  gatherSplatTile(u_splatmap, u_splatmap2, u_splatIdx, u_splatIdx2,
+                  local01, 1.0 - morphT, ids, wts);
+  if (morphT > 0.001) {
+    gatherSplatTile(u_parentSplatmap, u_parentSplatmap2, u_parentSplatIdx, u_parentSplatIdx2,
+                    parent01, morphT, ids, wts);
+  }
+  float wsum = 0.0;
+  for (int i = 0; i < SPLAT_SLOTS; i++) wsum += wts[i];
+  if (wsum > 0.001) {
+    for (int i = 0; i < SPLAT_SLOTS; i++) wts[i] /= wsum;
+  } else {
+    for (int i = 0; i < SPLAT_SLOTS; i++) wts[i] = 0.0;
+  }
 }
 
 // Hex stochastic tiling — vertex-stage twin of the fragment shader's
@@ -235,28 +314,15 @@ void main() {
                         u_grandDisplacementScale, morphT2);
   if (max(u_displacementScale, u_parentDisplacementScale) > 0.0) {
     // Splat tiles share the height tiles' resolution + edge-aligned bake.
-    // The weights morph toward the parent tile's — same blend the fragment
+    // The slots morph toward the parent tile's — same merge the fragment
     // stage applies — so a spawning child (morphT = 1) displaces exactly
     // what the outgoing parent displaced.
-    vec4 sw  = texture(u_splatmap,  tileUV(tileLocal, u_heightmapTexelSize));
-    vec4 sw2 = texture(u_splatmap2, tileUV(tileLocal, u_heightmapTexelSize));
-    vec2 parentSplatUV = tileUV(parentUV, u_heightmapTexelSize);
-    sw  = mix(sw,  texture(u_parentSplatmap,  parentSplatUV), morphT);
-    sw2 = mix(sw2, texture(u_parentSplatmap2, parentSplatUV), morphT);
-    // Normalize over ASSIGNED channels only, across BOTH splatmaps — the
-    // same semantics as the fragment stage, so the geometry displaces with
-    // exactly the height field POM/shading renders. (Previously: first
-    // splatmap only, normalized over the raw 4-channel weight, so channels
-    // 5-8 never displaced and mixed texels over-credited channels 1-4.)
-    float wsum =
-        (u_layerR  >= 0 ? sw.r  : 0.0) + (u_layerG  >= 0 ? sw.g  : 0.0)
-      + (u_layerB  >= 0 ? sw.b  : 0.0) + (u_layerA  >= 0 ? sw.a  : 0.0)
-      + (u_layerR2 >= 0 ? sw2.r : 0.0) + (u_layerG2 >= 0 ? sw2.g : 0.0)
-      + (u_layerB2 >= 0 ? sw2.b : 0.0) + (u_layerA2 >= 0 ? sw2.a : 0.0);
+    int   slotId[SPLAT_SLOTS];
+    float slotW[SPLAT_SLOTS];
+    resolveSplat(tileLocal, parentUV, morphT, slotId, slotW);
+    float wsum = 0.0;
+    for (int i = 0; i < SPLAT_SLOTS; i++) wsum += slotW[i];
     if (wsum > 0.001) {
-      sw /= wsum;
-      sw2 /= wsum;
-
       // Band-limit the displacement field to the vertex grid. At material
       // tiling scales one vertex step crosses HUNDREDS of height-map texels;
       // point-sampling mip 0 at that stride aliases, and because the morph
@@ -270,14 +336,11 @@ void main() {
       float vertexSpacing = (u_patchSize / u_patchResolution) * (1.0 + morphT) * (1.0 + morphT2);
       float heightTexSize = float(textureSize(u_heightArray, 0).x);
       float hDisp = 0.0;
-      hDisp += dispChannel(u_layerR,  sw.r,  u_layerTiling.r,  worldXZ, vertexSpacing, heightTexSize) * u_layerDispScale.r;
-      hDisp += dispChannel(u_layerG,  sw.g,  u_layerTiling.g,  worldXZ, vertexSpacing, heightTexSize) * u_layerDispScale.g;
-      hDisp += dispChannel(u_layerB,  sw.b,  u_layerTiling.b,  worldXZ, vertexSpacing, heightTexSize) * u_layerDispScale.b;
-      hDisp += dispChannel(u_layerA,  sw.a,  u_layerTiling.a,  worldXZ, vertexSpacing, heightTexSize) * u_layerDispScale.a;
-      hDisp += dispChannel(u_layerR2, sw2.r, u_layerTiling2.r, worldXZ, vertexSpacing, heightTexSize) * u_layerDispScale2.r;
-      hDisp += dispChannel(u_layerG2, sw2.g, u_layerTiling2.g, worldXZ, vertexSpacing, heightTexSize) * u_layerDispScale2.g;
-      hDisp += dispChannel(u_layerB2, sw2.b, u_layerTiling2.b, worldXZ, vertexSpacing, heightTexSize) * u_layerDispScale2.b;
-      hDisp += dispChannel(u_layerA2, sw2.a, u_layerTiling2.a, worldXZ, vertexSpacing, heightTexSize) * u_layerDispScale2.a;
+      for (int i = 0; i < SPLAT_SLOTS; i++) {
+        if (slotW[i] <= 0.001) continue;
+        vec4 mp = matParams(slotId[i]);   // r = 1/tiling, b = relief depth (metres)
+        hDisp += dispChannel(slotId[i], slotW[i], mp.r, worldXZ, vertexSpacing, heightTexSize) * mp.b;
+      }
       worldY += hDisp * dispScale;
     }
   }

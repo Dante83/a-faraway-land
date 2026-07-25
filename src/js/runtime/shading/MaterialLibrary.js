@@ -1,8 +1,8 @@
-//Loads all materials referenced in map.json and packs them into three
-//THREE.DataArrayTextures (one per map type: albedo, normal, ORM). The
-//splatmap shader samples these by layer-index — splatmap channel R/G/B/A
-//maps to material name (via map.json layers[].channelMap) which maps to
-//array layer index (via this library's indexByName).
+//Loads all materials referenced in map.json and packs them into four
+//THREE.DataArrayTextures (albedo, normal, ORM, height) plus a small per-material
+//parameter table (paramsTex). The terrain shader samples the arrays by MATERIAL ID,
+//which the splat index tiles carry per texel — the array layer index IS the id, so a
+//decoded id feeds the samplers directly with no mapping step in between.
 //
 //v0.1 constraint: all materials must share the same resolution. Phase D.2
 //or later can lift this via either resize-on-load or per-material textures.
@@ -27,18 +27,81 @@ ALand.runtime.MaterialLibrary = function(materials, baseUrl){
   //additive on top of albedo/normal/ORM.
   this.heightArray = null;
 
-  //Per-material parameters as Float32Arrays — passed as uniform arrays to the shader.
+  //Per-material parameters as Float32Arrays, mirrored into paramsTex for the shader.
   //displacementScale = world METERS of geometric relief this material's height map
   //spans (vertex displacement amplitude). Default 0.15m suits soil/sand/grass;
   //chunky materials (rock, scree) want 0.3-0.5 set per material in map.json.
   this.tiling      = new Float32Array(this.materials.length);
   this.heightBlend = new Float32Array(this.materials.length);
   this.dispScale   = new Float32Array(this.materials.length);
+  //1 = this material shipped a height map. Drives the DEFAULT heightBlend (a material
+  //with no relief has nothing to blend by) and is published to the shader so it can
+  //skip the height-blend term entirely. Provisional here (map.json declares a path);
+  //load() corrects it from what actually decoded.
+  this.hasHeight   = new Uint8Array(this.materials.length);
   for(var j = 0; j < this.materials.length; j++){
-    this.tiling[j]      = (this.materials[j].tiling      !== undefined) ? this.materials[j].tiling      : 4.0;
-    this.heightBlend[j] = (this.materials[j].heightBlend !== undefined) ? this.materials[j].heightBlend : 0.3;
-    this.dispScale[j]   = (this.materials[j].displacementScale !== undefined) ? this.materials[j].displacementScale : 0.15;
+    var mj = this.materials[j];
+    if(mj.heightBlend !== undefined && mj.heightBlend !== null) mj._hbExplicit = true;
+    this.hasHeight[j]   = mj.height ? 1 : 0;
+    this.tiling[j]      = (mj.tiling !== undefined) ? mj.tiling : 4.0;
+    this.heightBlend[j] = ALand.runtime.MaterialLibrary._resolveHeightBlend(mj, this.hasHeight[j]);
+    this.dispScale[j]   = (mj.displacementScale !== undefined) ? mj.displacementScale : 0.15;
   }
+
+  //Per-material parameter table, sampled by the terrain shader as texelFetch(u_matParams,
+  //ivec2(id,0),0) — see _buildParamsTex. A texture rather than a uniform array because
+  //addMaterial grows the library at runtime and a statically-sized uniform array would
+  //force a shader recompile on every import.
+  this.paramsTex = null;
+  this._buildParamsTex();
+};
+
+//Height blending is ON by default for any material that shipped a height map — its
+//transitions fade by material height instead of cross-fading — and impossible for one
+//that didn't. An explicit heightBlend in map.json / the material editor overrides both
+//(including 0, which forces a plain cross-fade on a material that has relief); that's
+//tracked as mat._hbExplicit so that later ADDING a height map to a material still turns
+//blending on, while a hand-tuned strength is never silently reset.
+ALand.runtime.MaterialLibrary._HB_DEFAULT = 0.3;
+ALand.runtime.MaterialLibrary._resolveHeightBlend = function(mat, hasHeight){
+  //No height map, no height blending — the shader would sample the flat 128 fill and get a
+  //constant, which is the neutral term anyway, so this just saves three texture taps per
+  //fragment. Applies even to an explicit value: every map.json the scaffold ever wrote
+  //carries heightBlend 0.3 whether or not the material has relief.
+  if(!hasHeight) return 0;
+  if(mat && mat._hbExplicit && mat.heightBlend != null) return mat.heightBlend;
+  return ALand.runtime.MaterialLibrary._HB_DEFAULT;
+};
+
+//(Re)build the N×1 RGBA32F parameter table. One texel per material:
+//  r = 1/tiling (UV per world unit — the shader wants the inverse of map.json "tiling")
+//  g = heightBlend strength   b = displacementScale (world metres)   a = hasHeight
+//Nearest, no mips, no color space: this is data, and it is read by integer texel index.
+ALand.runtime.MaterialLibrary.prototype._buildParamsTex = function(){
+  var n = Math.max(this.materials.length, 1);   //a 0-material library still needs a bound sampler
+  var data = new Float32Array(n * 4);
+  for(var i = 0; i < this.materials.length; i++){
+    var t = this.tiling[i];
+    data[i*4]     = (t > 0) ? 1 / t : 1/16;     //fallback matches the old unbound-channel scale
+    data[i*4 + 1] = this.heightBlend[i];
+    data[i*4 + 2] = this.dispScale[i];
+    data[i*4 + 3] = this.hasHeight[i];
+  }
+  if(this.paramsTex && this.paramsTex.image && this.paramsTex.image.width === n){
+    this.paramsTex.image.data.set(data);
+    this.paramsTex.needsUpdate = true;
+    return this.paramsTex;
+  }
+  if(this.paramsTex) this.paramsTex.dispose();
+  var tex = new THREE.DataTexture(data, n, 1, THREE.RGBAFormat, THREE.FloatType);
+  tex.minFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  this.paramsTex = tex;
+  return tex;
 };
 
 ALand.runtime.MaterialLibrary.prototype.getIndex = function(name){
@@ -140,10 +203,17 @@ ALand.runtime.MaterialLibrary.prototype.load = function(){
       if(imageSets[k].height){
         heightData.set(extract(imageSets[k].height), k * bytesPerLayer);
         heightsUsed++;
+        self.hasHeight[k] = 1;
       } else {
         heightData.set(flatHeight, k * bytesPerLayer);
+        //Declared a height path but it failed to decode → flat layer, so it has no
+        //relief to blend by. Correct the provisional flag the constructor set.
+        self.hasHeight[k] = 0;
       }
+      self.heightBlend[k] = ALand.runtime.MaterialLibrary._resolveHeightBlend(
+        self.materials[k], self.hasHeight[k]);
     }
+    self._buildParamsTex();
 
     self.albedoArray = ALand.runtime.MaterialLibrary._makeArrayTex(albedoData, w, h, n);
     //Albedo PNGs are sRGB-encoded; tag the array so the GPU decodes to linear
@@ -321,10 +391,12 @@ ALand.runtime.MaterialLibrary.prototype.addMaterial = function(spec, images, opt
     name = base + ' ' + k;
   }
   var tiling      = (spec.tiling      != null) ? spec.tiling      : 4.0;
-  var heightBlend = (spec.heightBlend != null) ? spec.heightBlend : 0.3;
+  var heightBlend = (spec.heightBlend != null) ? spec.heightBlend
+                    : ALand.runtime.MaterialLibrary._resolveHeightBlend(null, hasHeight ? 1 : 0);
   var dispScale   = (spec.displacementScale != null) ? spec.displacementScale : 0.15;
   var mat = { name: name, tiling: tiling, heightBlend: heightBlend,
               displacementScale: dispScale, height: hasHeight ? true : undefined };
+  if(spec.heightBlend != null) mat._hbExplicit = true;
   //Future-proof metadata: emissive is captured but not yet lit (no emissive array in the
   //shader). _emissiveImage retains the source so a later shader pass can pack it without a
   //re-import. displacement is the authoring alias for the height map.
@@ -354,6 +426,8 @@ ALand.runtime.MaterialLibrary.prototype.addMaterial = function(spec, images, opt
   var t = new Float32Array(newN); t.set(this.tiling); t[n] = tiling; this.tiling = t;
   var b = new Float32Array(newN); b.set(this.heightBlend); b[n] = heightBlend; this.heightBlend = b;
   var d = new Float32Array(newN); d.set(this.dispScale); d[n] = dispScale; this.dispScale = d;
+  var hh = new Uint8Array(newN); hh.set(this.hasHeight); hh[n] = hasHeight ? 1 : 0; this.hasHeight = hh;
+  this._buildParamsTex();
 
   this.ready = true;
   console.info('[a-land] MaterialLibrary.addMaterial "' + name + '" → index ' + n +
@@ -403,7 +477,7 @@ ALand.runtime.MaterialLibrary.prototype.updateMaterial = function(index, spec, i
 
   //Update metadata + retained state. Name is deliberately left alone.
   if(spec.tiling != null){ mat.tiling = spec.tiling; if(this.tiling) this.tiling[index] = spec.tiling; }
-  if(spec.heightBlend != null){ mat.heightBlend = spec.heightBlend; if(this.heightBlend) this.heightBlend[index] = spec.heightBlend; }
+  if(spec.heightBlend != null){ mat.heightBlend = spec.heightBlend; mat._hbExplicit = true; }
   if(spec.displacementScale != null){ mat.displacementScale = spec.displacementScale; if(this.dispScale) this.dispScale[index] = spec.displacementScale; }
   if(spec.folder !== undefined) mat.folder = spec.folder;
   //Acoustic profile: undefined = leave alone; null = clear back to the type default.
@@ -412,6 +486,15 @@ ALand.runtime.MaterialLibrary.prototype.updateMaterial = function(index, spec, i
   if(spec.movement !== undefined){ if(spec.movement) mat.movement = spec.movement; else delete mat.movement; }
   mat.height = lay.hasHeight ? true : undefined;
   mat.displacement = lay.hasHeight ? true : undefined;
+  //Gaining or losing a height map flips the auto height-blend default (unless the strength
+  //was set by hand). Republish the whole param row either way — tiling/dispScale above only
+  //touched the Float32Arrays, and the shader reads paramsTex.
+  if(this.hasHeight) this.hasHeight[index] = lay.hasHeight ? 1 : 0;
+  if(this.heightBlend){
+    this.heightBlend[index] = ALand.runtime.MaterialLibrary._resolveHeightBlend(
+      mat, lay.hasHeight ? 1 : 0);
+  }
+  this._buildParamsTex();
   if(merged.emissive){ mat.emissive = true; mat._emissiveImage = merged.emissive; }
   mat._sources = merged;
   mat._normalFlipY = flipY;
@@ -425,6 +508,108 @@ ALand.runtime.MaterialLibrary.prototype.updateMaterial = function(index, spec, i
 
   console.info('[a-land] MaterialLibrary.updateMaterial "' + mat.name + '" (index ' + index + ')');
   return index;
+};
+
+//Remove a material and COMPACT the library, so ids stay a dense 0..n-1 range.
+//
+//This is the destructive one. A material index is not just an array position any more —
+//it is written into every splat texel that paints with it, on disk and at every LOD. So
+//removing index k renumbers every material above it, and every one of those ids in every
+//index tile has to be rewritten to match. This function does the library half and hands
+//back the mapping; the caller (editor/src/bridge.js removeMaterial) does the tile sweep,
+//which must not be interrupted.
+//
+//Returns { map, removed } where map is a Uint8Array of 256 entries: old id → new id, with
+//the deleted material and every unused id mapping to 255 (empty). Feed it straight through
+//an index tile's bytes. Returns null if the index isn't valid.
+ALand.runtime.MaterialLibrary.prototype.removeMaterial = function(index){
+  var n = this.materials.length;
+  if(!(index >= 0 && index < n)){
+    console.warn('[a-land] removeMaterial: no material at index ' + index);
+    return null;
+  }
+  var removed = this.materials[index];
+  var EMPTY = 255;
+  var map = new Uint8Array(256);
+  for(var i = 0; i < 256; i++) map[i] = EMPTY;      //anything unaccounted for → empty slot
+  for(var k = 0; k < n; k++){
+    if(k === index) continue;                        //deleted → empty
+    map[k] = (k < index) ? k : (k - 1);
+  }
+
+  //Atlas bytes: shift every layer above `index` down one, then rebuild the array textures
+  //(DataArrayTexture depth is immutable, same as addMaterial).
+  if(this._w && this._albedoData){
+    var bpl = this._w * this._h * 4, newN = n - 1;
+    var bufs = ['_albedoData', '_normalData', '_ormData', '_heightData'];
+    for(var b = 0; b < bufs.length; b++){
+      var src = this[bufs[b]];
+      var dst = new Uint8Array(bpl * Math.max(newN, 1));
+      if(index > 0) dst.set(src.subarray(0, bpl * index), 0);
+      if(index < n - 1) dst.set(src.subarray(bpl * (index + 1), bpl * n), bpl * index);
+      this[bufs[b]] = dst;
+    }
+    if(this.albedoArray) this.albedoArray.dispose();
+    if(this.normalArray) this.normalArray.dispose();
+    if(this.ormArray)    this.ormArray.dispose();
+    if(this.heightArray) this.heightArray.dispose();
+    var d = Math.max(newN, 1);
+    this.albedoArray = ALand.runtime.MaterialLibrary._makeArrayTex(this._albedoData, this._w, this._h, d);
+    this.albedoArray.colorSpace = THREE.SRGBColorSpace;
+    this.normalArray = ALand.runtime.MaterialLibrary._makeArrayTex(this._normalData, this._w, this._h, d);
+    this.ormArray    = ALand.runtime.MaterialLibrary._makeArrayTex(this._ormData,    this._w, this._h, d);
+    this.heightArray = ALand.runtime.MaterialLibrary._makeArrayTex(this._heightData, this._w, this._h, d);
+  }
+
+  //Descriptor list + the parallel parameter arrays.
+  this.materials.splice(index, 1);
+  var compact = function(arr, Ctor){
+    if(!arr) return arr;
+    var out = new Ctor(n - 1);
+    for(var j = 0, w = 0; j < n; j++){ if(j !== index) out[w++] = arr[j]; }
+    return out;
+  };
+  this.tiling      = compact(this.tiling, Float32Array);
+  this.heightBlend = compact(this.heightBlend, Float32Array);
+  this.dispScale   = compact(this.dispScale, Float32Array);
+  this.hasHeight   = compact(this.hasHeight, Uint8Array);
+
+  this.indexByName = {};
+  for(var m = 0; m < this.materials.length; m++) this.indexByName[this.materials[m].name] = m;
+  this._buildParamsTex();
+
+  console.info('[a-land] MaterialLibrary.removeMaterial "' + removed.name + '" (was index ' +
+               index + '); ' + this.materials.length + ' remain, ids above it shifted down 1');
+  return { map: map, removed: removed };
+};
+
+//Apply an old→new id map to one index tile's RGBA bytes, in place. Slots whose material was
+//deleted become EMPTY; the caller renormalizes the matching weight half.
+//Static so the editor's disk sweep can use it without a live library.
+ALand.runtime.MaterialLibrary.remapIndexBytes = function(bytes, map){
+  for(var i = 0; i < bytes.length; i++) bytes[i] = map[bytes[i]];
+  return bytes;
+};
+
+//Zero the weight of any slot whose id went EMPTY, then renormalize the texel back to 255.
+//`idx`/`idx2` are the ALREADY-REMAPPED index halves. A texel that loses everything is left
+//at zero, which the shader draws as u_fallbackColor rather than inventing a material.
+ALand.runtime.MaterialLibrary.renormalizeAfterRemap = function(w, w2, idx, idx2){
+  var EMPTY = 255, n = w.length >> 2;
+  for(var t = 0; t < n; t++){
+    var o = t * 4, sum = 0, i;
+    for(i = 0; i < 4; i++){
+      if(idx[o + i] === EMPTY) w[o + i] = 0;
+      if(idx2[o + i] === EMPTY) w2[o + i] = 0;
+      sum += w[o + i] + w2[o + i];
+    }
+    if(sum === 0 || sum === 255) continue;
+    var k = 255 / sum;
+    for(i = 0; i < 4; i++){
+      w[o + i]  = Math.min(255, Math.round(w[o + i] * k));
+      w2[o + i] = Math.min(255, Math.round(w2[o + i] * k));
+    }
+  }
 };
 
 //Lazily render this material's preview "ball" to a PNG data-URL and cache it on the record

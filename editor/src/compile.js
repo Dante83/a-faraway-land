@@ -159,7 +159,7 @@
 
     //Dense pyramids have no `wrote` index because they have no omissions — every tile in the
     //enumeration exists by construction. A 404 on one of these is a genuine error.
-    var DENSE = {height: 1, splat: 1, splat2: 1};
+    var DENSE = {height: 1, splat: 1, splat2: 1, splatIdx: 1, splatIdx2: 1};
     var srcs = mapJson.sources || {};
     Object.keys(srcs).forEach(function(name){
       var s = srcs[name];

@@ -43,6 +43,10 @@ function ImportModal({ onClose, layerId }) {
   const [matName, setMatName] = useState("");
   const [matTilingStr, setMatTilingStr] = useState("4");   // raw string so the field can be cleared
   const [matDispStr, setMatDispStr] = useState("0.15");    // displacement relief depth (m), raw string
+  // Height-blend strength. BLANK = auto: on at 0.3 for a material that ships a height map,
+  // off for one that doesn't, so this normally needs no attention at all. A number pins it
+  // (including 0, which forces a plain cross-fade on a material that does have relief).
+  const [matHBStr, setMatHBStr] = useState("");
   const [matFolder, setMatFolder] = useState(null);
   const [slots, setSlots] = useState({});   // key -> { file, url } (new pick) | { current:true } (existing)
   const [normalFlipY, setNormalFlipY] = useState(false);   // GL(+Y) default; true = DX(-Y) source
@@ -154,9 +158,36 @@ function ImportModal({ onClose, layerId }) {
     });
   };
 
+  const DANGER = "var(--danger, #d9655f)";
+
+  // Material delete. The library's ids are baked into every splat texel, so removing one
+  // renumbers the world: B.removeMaterial compacts the library and then rewrites every
+  // index tile at every LOD. That sweep must not be interrupted, hence the hard confirm and
+  // the busy lock (delBusy holds a "n/total" progress string while it runs).
+  const [delBusy, setDelBusy] = useState(null);
+  const removeSelected = (m) => {
+    if (!m || delBusy) return;
+    if (!B || !B.removeMaterial) { console.warn("[a-land editor] removeMaterial unavailable"); return; }
+    const msg = `Delete "${m.name}"?\n\n` +
+      "This rewrites every splat tile in the world to renumber the remaining materials. " +
+      "Anywhere this material was painted falls back to whatever is underneath.\n\n" +
+      "It cannot be interrupted and cannot be undone.";
+    if (!window.confirm(msg)) return;
+    setDelBusy("0%");
+    B.removeMaterial(m.index, (done, total) => setDelBusy(Math.round(done / total * 100) + "%"))
+      .then((res) => {
+        setDelBusy(null);
+        if (!res) return;   // refused (e.g. the project has no index tiles yet) — bridge logged why
+        if (active === m.name) setActive(null);
+        bumpVersion();
+      })
+      .catch((err) => { console.error("[a-land editor] material delete failed:", err); setDelBusy(null); });
+  };
+
   const resetForm = () => {
     revokeAll();
-    setSlots({}); setMatName(""); setMatTilingStr("4"); setMatDispStr("0.15"); setNormalFlipY(false);
+    setSlots({}); setMatName(""); setMatTilingStr("4"); setMatDispStr("0.15"); setMatHBStr("");
+    setNormalFlipY(false);
     setOrmRouting({ ao: "r", rough: "g", metal: "b" }); setMatFolder(null);
     setMatSurface(""); setMatAcousticOn(false); setMatAbs({ low: 30, mid: 30, high: 30 });
     setMatScatterAuto(true); setMatScatter(null); setMatTransOn(false); setMatTrans({ low: 10, mid: 5, high: 2 });
@@ -181,6 +212,7 @@ function ImportModal({ onClose, layerId }) {
     setMatName(m.name);
     setMatTilingStr(String(m.tiling));
     setMatDispStr(String(m.displacementScale != null ? m.displacementScale : 0.15));
+    setMatHBStr(m.heightBlendExplicit ? String(m.heightBlend) : "");
     setNormalFlipY(!!m.normalFlipY);
     setOrmRouting(m.ormRouting || { ao: "r", rough: "g", metal: "b" });
     setMatFolder(m.folder || null);
@@ -224,6 +256,9 @@ function ImportModal({ onClose, layerId }) {
     const tiling = (isFinite(tn) && tn > 0) ? tn : 4;
     const dn = parseFloat(matDispStr);
     const displacementScale = (isFinite(dn) && dn >= 0) ? dn : 0.15;
+    // Blank = auto (undefined → the library decides from whether a height map exists).
+    const hn = parseFloat(matHBStr);
+    const heightBlend = (matHBStr.trim() !== "" && isFinite(hn) && hn >= 0) ? Math.min(1, hn) : undefined;
     const done = (res) => {
       setBusy(false); bumpVersion();
       if (res) setActive(res.name);
@@ -259,9 +294,9 @@ function ImportModal({ onClose, layerId }) {
     deriveP.then((derivedS) => {
       const acoustic = buildAcoustic(derivedS);
       if (isEdit && B && B.updateMaterial) {
-        B.updateMaterial({ index: editingIndex, tiling, displacementScale, folder: matFolder, normalFlipY, ormRouting, surfaceType, acoustic, movement, files }).then(done).catch(fail);
+        B.updateMaterial({ index: editingIndex, tiling, displacementScale, heightBlend, folder: matFolder, normalFlipY, ormRouting, surfaceType, acoustic, movement, files }).then(done).catch(fail);
       } else if (B && B.importMaterial) {
-        B.importMaterial({ name: matName.trim() || "Imported Material", tiling, displacementScale, folder: matFolder, normalFlipY, ormRouting, surfaceType, acoustic, movement, files }).then(done).catch(fail);
+        B.importMaterial({ name: matName.trim() || "Imported Material", tiling, displacementScale, heightBlend, folder: matFolder, normalFlipY, ormRouting, surfaceType, acoustic, movement, files }).then(done).catch(fail);
       } else done(null);
     }).catch(fail);
   };
@@ -369,8 +404,15 @@ function ImportModal({ onClose, layerId }) {
           {sel && <div className="ch"><span className="sw" style={{ background: "#6f8aa6" }} />{(folders.find(f => f.id === sel.folder) || {}).name || "Unfiled"}</div>}
         </div>
         {sel && (
-          <div style={{ padding: "8px 12px", marginTop: "auto" }}>
+          <div style={{ padding: "8px 12px", marginTop: "auto", display: "flex", flexDirection: "column", gap: 6 }}>
             <button className="btn sm" style={{ width: "100%" }} onClick={() => openEdit(sel)}><I.Edit /> Edit Material…</button>
+            {/* Deleting renumbers every material above this one, and those numbers are
+                written into every splat texel on disk — so it rewrites the whole world's
+                index tiles. Confirm hard, then block the UI until the sweep finishes. */}
+            <button className="btn sm" style={{ width: "100%", color: DANGER }} disabled={!!delBusy}
+                    onClick={() => removeSelected(sel)}>
+              {delBusy ? `Deleting… ${delBusy}` : "Delete Material…"}
+            </button>
           </div>
         )}
       </div>
@@ -400,7 +442,6 @@ function ImportModal({ onClose, layerId }) {
       <div style={{ fontSize: 12, color: "var(--text)" }}>{value}</div>
     </div>
   );
-  const DANGER = "var(--danger, #d9655f)";
   const configure = () => (
     <div className="mbody" style={{ gridTemplateColumns: "1fr", gridTemplateRows: "auto 1fr" }}>
       {/* Prominent identity bar — name (required), tiling, folder, up top where they're seen */}
@@ -426,6 +467,15 @@ function ImportModal({ onClose, layerId }) {
           <input type="number" min="0" step="0.05" value={matDispStr}
                  onChange={(e) => setMatDispStr(e.target.value)}
                  onBlur={() => { const n = parseFloat(matDispStr); if (!isFinite(n) || n < 0) setMatDispStr("0.15"); }}
+                 style={{ background: "var(--bg2)", color: "var(--text)", border: "1px solid var(--border)",
+                          borderRadius: 4, padding: "7px 10px", fontSize: 14 }} />
+        </label>
+        <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11, color: "var(--text-dim)", flex: "1 1 110px" }}
+               title="How strongly this material's transitions fade by its own height map instead of cross-fading — cobbles rise out of dirt, mortar sinks under it. Leave blank for auto: on when the material has a height map, off when it doesn't.">
+          <span>Height blend — auto</span>
+          <input type="number" min="0" max="1" step="0.05" value={matHBStr} placeholder="auto"
+                 onChange={(e) => setMatHBStr(e.target.value)}
+                 onBlur={() => { const n = parseFloat(matHBStr); if (matHBStr.trim() !== "" && (!isFinite(n) || n < 0)) setMatHBStr(""); }}
                  style={{ background: "var(--bg2)", color: "var(--text)", border: "1px solid var(--border)",
                           borderRadius: 4, padding: "7px 10px", fontSize: 14 }} />
         </label>

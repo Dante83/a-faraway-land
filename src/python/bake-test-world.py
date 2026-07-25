@@ -165,16 +165,28 @@ def bake_tile(lod, tile_x, tile_y):
     os.makedirs(os.path.dirname(splat_path), exist_ok=True)
     Image.fromarray(rgba, mode='RGBA').save(splat_path, 'PNG')
 
-    # Second splatmap (channels 5..8). The procedural test world only uses four
-    # materials, so this is all-zero — the shader's u_layer*2 indices stay -1
-    # and these channels contribute nothing. The tiles still have to EXIST: the
-    # director won't render a node until its splat2 half is cached (see the
-    # `loaded` gate in TerrainDirector). Editor-authored worlds overwrite these.
+    # Second weight half (slots 4..7). The procedural test world only uses four materials,
+    # so this is all-zero and those slots contribute nothing. The tiles still have to
+    # EXIST: the director won't render a node until every half of its splat is cached (see
+    # the `loaded` gate in TerrainDirector). Editor-authored worlds overwrite these.
     rgba2 = np.zeros_like(rgba)
     splat2_path = os.path.join(OUT_DIR, 'tiles', 'splat2', str(lod),
                                '{0}_{1}.png'.format(tile_x, tile_y))
     os.makedirs(os.path.dirname(splat2_path), exist_ok=True)
     Image.fromarray(rgba2, mode='RGBA').save(splat2_path, 'PNG')
+
+    # Index halves: which material each weight slot refers to. material_weights() puts
+    # grass/dirt/rock/sand in slots 0..3 everywhere, which is materials 0..3 — the same
+    # mapping the old whole-world channelMap described, now stated per texel. Slots 4..7
+    # are unused (255 = empty).
+    idx = np.zeros_like(rgba)
+    idx[:, :, 0] = 0; idx[:, :, 1] = 1; idx[:, :, 2] = 2; idx[:, :, 3] = 3
+    idx2 = np.full_like(rgba, 255)
+    for kind, arr in (('splat-idx', idx), ('splat-idx2', idx2)):
+        p = os.path.join(OUT_DIR, 'tiles', kind, str(lod),
+                         '{0}_{1}.png'.format(tile_x, tile_y))
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        Image.fromarray(arr, mode='RGBA').save(p, 'PNG')
 
 
 def bake_material(spec):
@@ -267,6 +279,20 @@ def main():
             'splat2': {
                 'type': 'splatmap-rgba',
                 'url': 'tiles/splat2/{lod}/{x}_{y}.png',
+                'tileSize': TILE_SIZE,
+                'maxLod': MAX_LOD
+            },
+            # Which material each weight slot refers to, per texel — what lifts the old
+            # eight-materials-per-WORLD ceiling to eight-per-texel.
+            'splatIdx': {
+                'type': 'splatmap-rgba',
+                'url': 'tiles/splat-idx/{lod}/{x}_{y}.png',
+                'tileSize': TILE_SIZE,
+                'maxLod': MAX_LOD
+            },
+            'splatIdx2': {
+                'type': 'splatmap-rgba',
+                'url': 'tiles/splat-idx2/{lod}/{x}_{y}.png',
                 'tileSize': TILE_SIZE,
                 'maxLod': MAX_LOD
             }

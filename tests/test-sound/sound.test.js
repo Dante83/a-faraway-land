@@ -220,7 +220,9 @@ const tile = { width: W, height: H, data, x: 0, y: 0, lod: 0, texture: {} };
 const dir = {
   _ready: true, splatSource: { tileSize, maxLod: 0 }, splat2Source: null,
   splatCache: { get(id){ return id === tm.tileId(0, 0, 0) ? tile : null; } },
-  _channelLayers: { r: 0, g: 1, b: -1, a: -1, r2: -1, g2: -1, b2: -1, a2: -1 },
+  //Legacy (pre-index-tile) map: one slot→material mapping for the whole world,
+  //255 = unassigned. Maps with per-texel splatIdx tiles set splatIdxSource instead.
+  _legacyIds: new Uint8Array([0, 1, 255, 255, 255, 255, 255, 255]),
   mapJson: { materials: [{ name: 'meadow-grass' }, { name: 'granite' }] },
   _ensureSplatCpu: proto._ensureSplatCpu
 };

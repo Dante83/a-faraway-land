@@ -136,47 +136,37 @@ ALand.runtime.TerrainMaterial = function(opts){
       u_csmBlur:            {value: 9.0},
       u_csmOn:              {value: 0.0},
 
-      //Splatmap + per-material DataArrayTextures (set by director once loaded).
+      //Splat WEIGHT tiles (set by director once loaded). Eight normalized weights
+      //per texel: slots 0-3 in u_splatmap's RGBA, slots 4-7 in u_splatmap2's.
       //Parent splat rides along so material weights morph with heights and
       //normals across the morph zone (shares u_parentOrigin/u_parentSize).
       u_splatmap:           {value: null},
       u_parentSplatmap:     {value: null},
-      //Second splatmap pair (channels 5..8). Unbound on 4-material maps; the
-      //director leaves these null and the matching u_layer*2 indices at -1.
       u_splatmap2:          {value: null},
       u_parentSplatmap2:    {value: null},
+      //Splat INDEX tiles — the material id each weight slot refers to, per texel.
+      //255 = empty slot. This is what lifts the old eight-materials-per-MAP ceiling
+      //to eight-per-TEXEL: the id is the DataArrayTexture layer directly. Sampled
+      //with texelFetch (never filtered — a lerped id is an unrelated material), so
+      //the shader reconstructs bilinear by merging the 2x2 neighbourhood BY ID.
+      u_splatIdx:           {value: null},
+      u_parentSplatIdx:     {value: null},
+      u_splatIdx2:          {value: null},
+      u_parentSplatIdx2:    {value: null},
       u_albedoArray:        {value: null},
       u_normalArray:        {value: null},
       u_ormArray:           {value: null},
       u_heightArray:        {value: null},
 
-      //Per-channel vertex-displacement amplitude in world METERS (from each
-      //material's displacementScale). u_displacementScale is just the LOD
-      //gate/global multiplier; this carries the per-material relief depth.
-      u_layerDispScale:     {value: new THREE.Vector4(0.15, 0.15, 0.15, 0.15)},
-      u_layerDispScale2:    {value: new THREE.Vector4(0.15, 0.15, 0.15, 0.15)},
-
-      //Splatmap channel → array layer index. -1 = unused channel. The *2 set
-      //maps the second splatmap's R/G/B/A (logical channels 5..8).
-      u_layerR: {value: -1},
-      u_layerG: {value: -1},
-      u_layerB: {value: -1},
-      u_layerA: {value: -1},
-      u_layerR2: {value: -1},
-      u_layerG2: {value: -1},
-      u_layerB2: {value: -1},
-      u_layerA2: {value: -1},
-
-      //Per-channel material UV scale, one slot per splatmap channel R/G/B/A.
-      //Each entry = 1.0 / tiling (i.e. world units per texture repeat). Director
-      //fills this in from MaterialLibrary.tiling once materials load; default
-      //(1/16) is the previous global value so unbound channels still look sane.
-      u_layerTiling:        {value: new THREE.Vector4(1/16, 1/16, 1/16, 1/16)},
-      u_layerTiling2:       {value: new THREE.Vector4(1/16, 1/16, 1/16, 1/16)},
-      //Per-channel height-blend flag (1 = the channel's layer folds with blend:'height';
-      //its splat transitions fade by material height in the shader). All-zero = legacy fade.
-      u_layerHeightBlend:   {value: new THREE.Vector4(0, 0, 0, 0)},
-      u_layerHeightBlend2:  {value: new THREE.Vector4(0, 0, 0, 0)},
+      //Per-material parameter table (MaterialLibrary.paramsTex), N x 1 RGBA32F,
+      //read as texelFetch(u_matParams, ivec2(id,0), 0):
+      //  r = 1/tiling   g = heightBlend strength   b = displacementScale (m)   a = hasHeight
+      //A texture rather than uniform arrays because the library grows at runtime and a
+      //statically-sized array would force a shader recompile on every material import.
+      u_matParams:          {value: null},
+      //Number of valid rows in u_matParams. Any slot id >= this is treated as empty,
+      //which is what makes a stale/baked splat referencing a deleted material harmless.
+      u_materialCount:      {value: 0},
 
       //Per-material vertex displacement scale (world units at h=1.0).
       //Director enables it only on nodes whose vertex spacing resolves

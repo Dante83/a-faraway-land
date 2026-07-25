@@ -108,7 +108,8 @@ function encodePng(rgba, w, h){
     splatSource: { tileSize, maxLod: 0 },
     splatCache: new Map([[id, { width: n, height: n, data: rgba }]]),
     splat2Source: null,
-    _channelLayers: { r: 0, g: 1 },
+    //Legacy (pre-index-tile) map: one slot→material mapping for the whole world.
+    _legacyIds: new Uint8Array([0, 1, 255, 255, 255, 255, 255, 255]),
     mapJson: { materials: [
       { name: 'bog', surfaceType: 'mud' },
       { name: 'cliff', surfaceType: 'rock', movement: { restitution: 0.9 } }

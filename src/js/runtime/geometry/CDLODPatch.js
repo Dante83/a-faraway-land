@@ -170,6 +170,8 @@ ALand.runtime.CDLODPatch.prototype.setTile = function(opts){
   u.u_verticalScale.value = opts.verticalScale;
   u.u_splatmap.value = opts.splatmap || null;
   u.u_splatmap2.value = opts.splatmap2 || null;
+  u.u_splatIdx.value = opts.splatIdx || null;
+  u.u_splatIdx2.value = opts.splatIdx2 || null;
   u.u_morphStart.value = (opts.morphStart !== undefined) ? opts.morphStart : 1e9;
   u.u_morphEnd.value   = (opts.morphEnd   !== undefined) ? opts.morphEnd   : 1e9 + 1.0;
   u.u_morphStart2.value = (opts.morphStart2 !== undefined) ? opts.morphStart2 : 1e9;
@@ -217,6 +219,8 @@ ALand.runtime.CDLODPatch.prototype.setTile = function(opts){
   //every material boundary at a fixed distance. Same self-fallback rule.
   u.u_parentSplatmap.value = opts.parentSplatmap || opts.splatmap || null;
   u.u_parentSplatmap2.value = opts.parentSplatmap2 || opts.splatmap2 || null;
+  u.u_parentSplatIdx.value = opts.parentSplatIdx || opts.splatIdx || null;
+  u.u_parentSplatIdx2.value = opts.parentSplatIdx2 || opts.splatIdx2 || null;
 
   //Material vertex displacement, enabled by the director only on nodes whose
   //vertex spacing is fine enough to resolve it. The PARENT's scale rides
@@ -229,58 +233,40 @@ ALand.runtime.CDLODPatch.prototype.setTile = function(opts){
 
 //Per-director material assignment. Called once when the MaterialLibrary
 //finishes loading; thereafter on each LOD reassignment in case a new patch
-//is acquired from the pool.
-ALand.runtime.CDLODPatch.prototype.setMaterials = function(library, channelLayers, channelTiling, channelHB){
+//is acquired from the pool, and again after any import/edit that rebuilds the
+//array textures or the parameter table.
+//
+//There is no channel→material map any more: the splat INDEX tiles carry a material
+//id per texel per slot, and every per-material scalar (tiling, height-blend strength,
+//displacement amplitude) is looked up by that id in library.paramsTex.
+ALand.runtime.CDLODPatch.prototype.setMaterials = function(library){
   if(!library || !library.ready) return;
   var u = this.material.uniforms;
   u.u_albedoArray.value = library.albedoArray;
   u.u_normalArray.value = library.normalArray;
   u.u_ormArray.value    = library.ormArray;
   u.u_heightArray.value = library.heightArray;
-  var cl = channelLayers || {};
-  function idx(k){ return (cl[k] !== undefined) ? cl[k] : -1; }
-  u.u_layerR.value = idx('r');  u.u_layerG.value = idx('g');
-  u.u_layerB.value = idx('b');  u.u_layerA.value = idx('a');
-  u.u_layerR2.value = idx('r2'); u.u_layerG2.value = idx('g2');
-  u.u_layerB2.value = idx('b2'); u.u_layerA2.value = idx('a2');
-  if(channelTiling){
-    var ct = channelTiling, dfl = 1/16;
-    function til(k){ return (ct[k] !== undefined) ? ct[k] : dfl; }
-    u.u_layerTiling.value.set(til('r'), til('g'), til('b'), til('a'));
-    u.u_layerTiling2.value.set(til('r2'), til('g2'), til('b2'), til('a2'));
-  }
-  //Per-channel height-blend flag (layer folds with blend:'height' → its splat
-  //transitions fade by material height in the shader). Missing map = all off.
-  if(u.u_layerHeightBlend){
-    var hb = channelHB || {};
-    function hbf(k){ return hb[k] ? 1 : 0; }
-    u.u_layerHeightBlend.value.set(hbf('r'), hbf('g'), hbf('b'), hbf('a'));
-    u.u_layerHeightBlend2.value.set(hbf('r2'), hbf('g2'), hbf('b2'), hbf('a2'));
-  }
-  //Per-channel displacement amplitude (meters), from the material's
-  //displacementScale. Derived here from the layer index so the compositor
-  //doesn't need a third channel map. Unassigned channels keep the default.
-  if(library.dispScale){
-    function dsc(k){
-      var li = idx(k);
-      return (li >= 0 && li < library.dispScale.length) ? library.dispScale[li] : 0.15;
-    }
-    u.u_layerDispScale.value.set(dsc('r'), dsc('g'), dsc('b'), dsc('a'));
-    u.u_layerDispScale2.value.set(dsc('r2'), dsc('g2'), dsc('b2'), dsc('a2'));
-  }
+  u.u_matParams.value   = library.paramsTex;
+  u.u_materialCount.value = library.materials ? library.materials.length : 0;
 };
 
 //Editor (Phase E). Re-point just the splat uniforms at the given textures, keeping
 //every other binding. Used by TextureCompositor after it swaps a tile's splatmap to a
 //freshly composited DataTexture: stable patches aren't re-setTile'd, so they'd keep the
 //old (disposed) reference and render the shader's no-splat fallback. Self-fallback for a
-//missing parent mirrors setTile.
-ALand.runtime.CDLODPatch.prototype.refreshSplat = function(splat, splat2, parentSplat, parentSplat2){
+//missing parent mirrors setTile. `t` = { splat, splat2, idx, idx2, parentSplat,
+//parentSplat2, parentIdx, parentIdx2 }.
+ALand.runtime.CDLODPatch.prototype.refreshSplat = function(t){
   var u = this.material.uniforms;
-  u.u_splatmap.value = splat || null;
-  u.u_splatmap2.value = splat2 || null;
-  u.u_parentSplatmap.value = parentSplat || splat || null;
-  u.u_parentSplatmap2.value = parentSplat2 || splat2 || null;
+  t = t || {};
+  u.u_splatmap.value  = t.splat  || null;
+  u.u_splatmap2.value = t.splat2 || null;
+  u.u_splatIdx.value  = t.idx    || null;
+  u.u_splatIdx2.value = t.idx2   || null;
+  u.u_parentSplatmap.value  = t.parentSplat  || t.splat  || null;
+  u.u_parentSplatmap2.value = t.parentSplat2 || t.splat2 || null;
+  u.u_parentSplatIdx.value  = t.parentIdx    || t.idx    || null;
+  u.u_parentSplatIdx2.value = t.parentIdx2   || t.idx2   || null;
 };
 
 ALand.runtime.CDLODPatch.prototype.setCameraPos = function(camPos){

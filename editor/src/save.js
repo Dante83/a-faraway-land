@@ -24,6 +24,11 @@ window.ALandEditor = window.ALandEditor || {};
   var HEIGHT_PATH = P('tiles/height');
   var SPLAT_PATH  = P('tiles/splat');
   var SPLAT2_PATH = P('tiles/splat2');
+  //The material id behind each splat weight slot. Written alongside the weights — the fold
+  //produces both halves together, and a project whose weights moved but whose ids didn't
+  //would repaint itself on the next load.
+  var SPLATIDX_PATH  = P('tiles/splat-idx');
+  var SPLATIDX2_PATH = P('tiles/splat-idx2');
   var LAYERS_PATH = P('layers.json');
 
   function blobToBase64(blob){
@@ -1294,28 +1299,136 @@ window.ALandEditor = window.ALandEditor || {};
     return chain.then(function(){ return n; });
   }
 
+  //The four splat halves, in the order they must be written. All four move together.
+  var SPLAT_HALVES = [
+    { ids: 'getModifiedSplatTileIds',      clear: 'clearModifiedSplatTiles',      fn: 'exportSplatTilePng',      path: SPLAT_PATH },
+    { ids: 'getModifiedSplat2TileIds',     clear: 'clearModifiedSplat2Tiles',     fn: 'exportSplat2TilePng',     path: SPLAT2_PATH },
+    { ids: 'getModifiedSplatIdxTileIds',   clear: 'clearModifiedSplatIdxTiles',   fn: 'exportSplatIdxTilePng',   path: SPLATIDX_PATH },
+    { ids: 'getModifiedSplatIdx2TileIds',  clear: 'clearModifiedSplatIdx2Tiles',  fn: 'exportSplatIdx2TilePng',  path: SPLATIDX2_PATH }
+  ];
+
+  function _splatHalfIds(director){
+    return SPLAT_HALVES.map(function(h){ return director[h.ids] ? director[h.ids]() : []; });
+  }
+
   function _bakeTiles(director){
-    var splatIds  = director.getModifiedSplatTileIds  ? director.getModifiedSplatTileIds()  : [];
-    var splat2Ids = director.getModifiedSplat2TileIds ? director.getModifiedSplat2TileIds() : [];
+    var halfIds = _splatHalfIds(director);
     return _bakeHeightPyramid(director)
       .then(function(nHeight){
-        return saveField(director, splatIds,  'exportSplatTilePng',  SPLAT_PATH)
-          .then(function(){ return saveField(director, splat2Ids, 'exportSplat2TilePng', SPLAT2_PATH); })
-          .then(function(){
-            director.clearModifiedHeightTiles();
-            if(director.clearModifiedSplatTiles)  director.clearModifiedSplatTiles();
-            if(director.clearModifiedSplat2Tiles) director.clearModifiedSplat2Tiles();
-            return nHeight + splatIds.length + splat2Ids.length;
+        //Baseline FIRST, so the per-tile writes below land on top of it with the real
+        //per-texel ids rather than being flattened by the constant fill.
+        return _bakeSplatBaseline(director).then(function(nBase){
+          var chain = Promise.resolve();
+          SPLAT_HALVES.forEach(function(h, i){
+            chain = chain.then(function(){ return saveField(director, halfIds[i], h.fn, h.path); });
           });
+          return chain.then(function(){
+            director.clearModifiedHeightTiles();
+            SPLAT_HALVES.forEach(function(h){ if(director[h.clear]) director[h.clear](); });
+            return halfIds.reduce(function(a, ids){ return a + ids.length; }, nHeight + nBase);
+          });
+        });
       });
   };
+
+  //One-time upgrade: give a project written before per-texel material ids a COMPLETE index
+  //pyramid, then declare the sources in map.json.
+  //
+  //Why a full sweep rather than just registering the sources: splat/splatIdx are DENSE
+  //pyramids — every tile must exist, and the incremental save above only writes tiles the
+  //user touched. Registering a source whose tiles are mostly absent would 404 the streamer
+  //across the whole world.
+  //
+  //Why it's cheap: on a legacy project every untouched texel's ids are the SAME — the
+  //whole-world layers[0].channelMap. So the baseline is one constant image per half,
+  //encoded once and POSTed to every tile coordinate. The modified-tile writes then land on
+  //top with the real per-texel ids. Same trick covers a 4-material map that never had a
+  //splat2 half (its upper slots are all empty).
+  function _splatBaselinePng(bytes4, tileSize){
+    var cv = document.createElement('canvas');
+    cv.width = tileSize; cv.height = tileSize;
+    var cx = cv.getContext('2d');
+    var img = cx.createImageData(tileSize, tileSize);
+    for(var i = 0; i < img.data.length; i += 4){
+      img.data[i] = bytes4[0]; img.data[i+1] = bytes4[1];
+      img.data[i+2] = bytes4[2]; img.data[i+3] = bytes4[3];
+    }
+    cx.putImageData(img, 0, 0);
+    return new Promise(function(resolve, reject){
+      cv.toBlob(function(b){ b ? resolve(b) : reject(new Error('toBlob returned null')); }, 'image/png');
+    }).then(blobToBase64);
+  }
+
+  //Every (lod, x, y) of a dense pyramid — the same enumeration compile.js uses to plan a
+  //dist build, so the two agree on what "complete" means.
+  function _densePyramidCoords(mapJson, src){
+    var size = mapJson.bounds.size, out = [];
+    for(var lod = 0; lod <= src.maxLod; lod++){
+      var span = src.tileSize * Math.pow(2, lod);
+      var nx = Math.max(1, Math.ceil(size[0] / span));
+      var ny = Math.max(1, Math.ceil(size[1] / span));
+      for(var y = 0; y < ny; y++) for(var x = 0; x < nx; x++) out.push([lod, x, y]);
+    }
+    return out;
+  }
+
+  function _bakeSplatBaseline(director){
+    var mapJson = director && director.mapJson;
+    if(!mapJson || !mapJson.sources || !mapJson.sources.splat) return Promise.resolve(0);
+    var s = mapJson.sources.splat;
+    var ids = director._legacyIds;   //null once the project already has per-texel ids
+    var missing = [];
+    if(!mapJson.sources.splat2){
+      missing.push({ name: 'splat2', path: SPLAT2_PATH, url: 'tiles/splat2/{lod}/{x}_{y}.png',
+                     bytes: [0, 0, 0, 0] });
+    }
+    if(!mapJson.sources.splatIdx){
+      missing.push({ name: 'splatIdx', path: SPLATIDX_PATH, url: 'tiles/splat-idx/{lod}/{x}_{y}.png',
+                     bytes: ids ? [ids[0], ids[1], ids[2], ids[3]] : [255, 255, 255, 255] });
+      missing.push({ name: 'splatIdx2', path: SPLATIDX2_PATH, url: 'tiles/splat-idx2/{lod}/{x}_{y}.png',
+                     bytes: ids ? [ids[4], ids[5], ids[6], ids[7]] : [255, 255, 255, 255] });
+    }
+    if(!missing.length) return Promise.resolve(0);
+
+    var coords = _densePyramidCoords(mapJson, s);
+    console.info('[a-land] upgrading splat format: writing ' + (missing.length * coords.length) +
+                 ' baseline tiles for ' + missing.map(function(m){ return m.name; }).join(', '));
+    var chain = Promise.resolve(), n = 0;
+    missing.forEach(function(m){
+      chain = chain.then(function(){
+        return _splatBaselinePng(m.bytes, s.tileSize).then(function(b64){
+          var c2 = Promise.resolve();
+          coords.forEach(function(c){
+            c2 = c2.then(function(){
+              n++;
+              return postTile(m.path + '/' + c[0] + '/' + c[1] + '_' + c[2] + '.png', b64);
+            });
+          });
+          return c2;
+        });
+      });
+    });
+    return chain.then(function(){
+      missing.forEach(function(m){
+        mapJson.sources[m.name] = { type: 'splatmap-rgba', url: m.url,
+                                    tileSize: s.tileSize, maxLod: s.maxLod };
+      });
+      director.splat2Source   = mapJson.sources.splat2;
+      director.splatIdxSource = mapJson.sources.splatIdx;
+      director.splatIdx2Source = mapJson.sources.splatIdx2;
+      //Per-texel ids now exist for every tile, so the whole-world fallback must stop
+      //applying — otherwise a tile streaming in would read the old global mapping over
+      //weights that no longer mean the same thing.
+      director._legacyIds = null;
+      return n;
+    });
+  }
 
   //Count of unbaked tiles, for status display.
   window.ALandEditor.dirtyCount = function(director){
     if(!director) return 0;
-    var s  = director.getModifiedSplatTileIds  ? director.getModifiedSplatTileIds().length  : 0;
-    var s2 = director.getModifiedSplat2TileIds ? director.getModifiedSplat2TileIds().length : 0;
-    return director.getModifiedHeightTileIds().length + s + s2;
+    return _splatHalfIds(director).reduce(function(a, ids){ return a + ids.length; },
+                                          director.getModifiedHeightTileIds().length);
   };
 
   //Shared with other bridge files that need to write a single JSON file through the

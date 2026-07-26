@@ -37,6 +37,8 @@ ALand.runtime.tools = ALand.runtime.tools || {};
   ALand.runtime.tools.registry.register({
     id: 'ridge',
     label: 'Ridge',
+    //Neighbour reads come from stroke.snapshot → the BrushEngine must build one.
+    needsSnapshot: true,
     params: { sharpness: 0.7 },
 
     //Two sampling radii (world units) define the band-pass. Both are floored at

@@ -194,13 +194,32 @@ ALand.runtime.tools.BrushEngine.prototype.applyStroke = function(opts){
   var opacity = (opts.opacity != null) ? opts.opacity : 1;
   var amplitude = (ALand.runtime.tools.strengthToMetres(opts.strength) / encSpan) * opacity;
 
+  //REPLAY mode: the caller discards the returned command (op-log rebuild, live paint
+  //preview). Tile data is written exactly as normal — only the undo bookkeeping is
+  //skipped. Deliberately a CALLER property, not a kernel one: the same kernel is used
+  //both live and in replay, and it's the caller who knows whether the command matters.
+  var replay = !!opts.replay;
+
   //Merge tool defaults with caller-supplied params (caller wins).
   var params = {};
   if(tool.params) for(var dk in tool.params){ if(tool.params.hasOwnProperty(dk)) params[dk] = tool.params[dk]; }
   if(opts.params) for(var pk in opts.params){ if(opts.params.hasOwnProperty(pk)) params[pk] = opts.params[pk]; }
 
   //--- Pre-stroke LOD-0 snapshot window over the brush bbox -------------------
-  var snapshot = this._buildSnapshot(field, worldX, worldZ, radius, tileSize, opts.squareness || 0);
+  //Only built when something actually reads it. Two readers:
+  //  • kernels that declare needsSnapshot (smooth/erode/ridge/flatten — they sample
+  //    neighbours from the frozen pre-stroke state rather than live tiles);
+  //  • the height path unconditionally, because _recordJournalLod0 calls snapshot.sample
+  //    for LOD-0 tiles that aren't streamed. That clause is load-bearing: it keeps the
+  //    whole terrain path bit-identical regardless of which kernel is running.
+  //Everything else — notably the COVER kernel every texture-coverage replay uses — never
+  //touches it, and building it is not cheap: gridW² cells each walking fine→coarse through
+  //worldToTile, which for a radius-32 dab is ~25k object allocations PER DAB, all discarded.
+  //A coverage op-log replay is thousands of dabs, so this was pure waste on the hot path.
+  var needsSnap = (field.name === 'height') || !!tool.needsSnapshot;
+  var snapshot = needsSnap
+    ? this._buildSnapshot(field, worldX, worldZ, radius, tileSize, opts.squareness || 0)
+    : null;
 
   var stroke = {
     worldX: worldX, worldZ: worldZ,
@@ -306,7 +325,7 @@ ALand.runtime.tools.BrushEngine.prototype.applyStroke = function(opts){
         if(pxMax < pxMin || pyMax < pyMin) continue;
 
         var bbox = {x: pxMin, y: pyMin, w: pxMax - pxMin + 1, h: pyMax - pyMin + 1};
-        var before = field.copyRegion(tile, bbox);
+        var before = replay ? null : field.copyRegion(tile, bbox);   //undo half; see below
         var dirty = false;
 
         for(var py = pyMin; py <= pyMax; py++){
@@ -355,11 +374,18 @@ ALand.runtime.tools.BrushEngine.prototype.applyStroke = function(opts){
         }
 
         if(!dirty) continue;
-        var after = field.copyRegion(tile, bbox);
         tile.texture.needsUpdate = true;
         field.markModified(id, lod);
-        director.worldAuthority.invalidateTile(lod, tx, ty, 'paint');
-        subPatches.push(new ALand.runtime.tools._FieldTilePatch(field, director, tile, id, lod, tx, ty, bbox, before, after));
+        //Undo bookkeeping. A REPLAY caller (op-log rebuild / live preview) throws the
+        //returned command away, so building it is pure allocation: `after` is a second
+        //copyRegion of the bbox, and the patch RETAINS both it and `before` until
+        //applyStroke returns. For a radius-32 dab across ~6 resident LODs that is
+        //~200 KB per dab held live — tens of MB over a replayed stroke.
+        if(!replay){
+          var after = field.copyRegion(tile, bbox);
+          director.worldAuthority.invalidateTile(lod, tx, ty, 'paint');
+          subPatches.push(new ALand.runtime.tools._FieldTilePatch(field, director, tile, id, lod, tx, ty, bbox, before, after));
+        }
         tilesTouched++;
       }
     }

@@ -172,7 +172,10 @@
       var pv = B._texPreview;
       if(pv && pv.layerId === layerId && TC.promoteLayerCoverage){
         var pentry = _activeTexPlanEntry(layerId);
-        if(pentry) TC.promoteLayerCoverage(B.director, pentry, _texReplayCtx(), pv.store.tiles);
+        //covTiles rides along from the seed clone (stroke START), not from what's resident
+        //now — a tile that streamed in mid-drag never got the pre-stroke ops. See
+        //TextureCompositor.promoteLayerCoverage.
+        if(pentry) TC.promoteLayerCoverage(B.director, pentry, _texReplayCtx(), pv.store.tiles, pv.store.covTiles);
       }
       B._texPreview = null;   //consume — the next drag re-seeds from the now-updated cache
       //Only the just-painted stroke's footprint changed — author just those tiles. Re-folding
@@ -1470,17 +1473,24 @@
   //(a region crossing only needs the NEW tiles authored, not the whole screen — folding
   //every loaded tile per crossing was the ~100ms stall). A full request supersedes scope.
   var _texPending = false, _texFull = false, _texDirty = null;
-  // Camera jumps enqueue hundreds of tiles that stream in 4-at-a-time over many frames.
-  // Each arrival used to fire a scoped re-author every rAF, but the coverage RESOLVE for
-  // any bucket/transform/covgrid layer is unbounded — it's invalidated by every newly
-  // streamed tile and full-replays the whole op log across every resident tile, then is
-  // stale again on the very next frame. That per-frame full replay is the "minute or two
-  // to resettle". Fix: while a big stream-in is in flight, DEFER the re-author (coalescing
-  // all dirty tiles into one) until the stream settles — or a hard cap elapses so textures
-  // still appear during continuous movement. Small moves (few pending) never defer.
+  // Camera jumps enqueue hundreds of tiles that stream in 4-at-a-time over many frames, and
+  // each arrival schedules a re-author. The defer coalesces that burst into one pass instead
+  // of one per rAF.
+  //
+  // It used to be doing a second, much heavier job. The coverage RESOLVE was invalidated by
+  // every newly streamed tile and full-replayed the whole op log across every resident tile
+  // — per layer, and stale again on the next frame. Deferring only spaced those full replays
+  // out; a jump still cost one every TEX_DEFER_MAX ms, which is the freeze that scaled with
+  // layer count. That is fixed at the source now (TextureCompositor._ensureCovers repairs
+  // only the tiles that actually arrived), so what's left here is genuine coalescing of the
+  // AUTHORING work, which is proportional to the dirty tiles either way.
+  //
+  // So the cap comes down: with resolve bounded, waiting 1.5s only delayed textures appearing
+  // on newly streamed terrain for no benefit. It stays non-zero because folding 4 tiles at a
+  // time as they trickle in is still worse than folding 40 once.
   var _texDeferStart = 0;
   var STREAM_SETTLE = 8;      // pending tiles below this = "settled", author now
-  var TEX_DEFER_MAX = 1500;   // ms: never defer authoring longer than this
+  var TEX_DEFER_MAX = 400;    // ms: never defer authoring longer than this
   var _now = function(){ return (window.performance && performance.now) ? performance.now() : Date.now(); };
   function _texStreamPending(){
     var d = B.director; if(!d) return 0;

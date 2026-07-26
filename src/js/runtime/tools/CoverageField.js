@@ -25,17 +25,31 @@ ALand.runtime.tools = ALand.runtime.tools || {};
 
 //`store` = { tiles: {} }, a map tileId → coverage tile shared across one layer's
 //dabs (so consecutive dabs accumulate). The compositor reads store.tiles back.
-ALand.runtime.tools.CoverageField = function(director, store){
+//
+//`allow` (optional) = { tileId: true } restricting which tiles this field may touch. The
+//compositor uses it to REPAIR a cached layer incrementally: when new splat tiles stream in,
+//it replays the op log with `allow` set to just those tiles, so the dabs rebuild the new
+//tiles and leave the already-resolved ones alone. Null/absent → unrestricted (every caller
+//outside that repair path). Excluded tiles cost nothing: BrushEngine.applyStroke skips a
+//null cache.get, exactly as it does for a tile that isn't streamed.
+ALand.runtime.tools.CoverageField = function(director, store, allow){
   this.director = director;
   this.name = 'coverage';
   this.components = 1;
   this.store = store;
+  this.allow = allow || null;
   var self = this;
   //A cache shaped like TileCache.get(id): returns a coverage tile mirroring the
   //LOADED splat tile of the same id, or null when that splat tile isn't streamed
   //(so the brush simply skips LODs/tiles that aren't on screen).
   this.cache = {
     get: function(id){
+      //ORDER IS LOAD-BEARING: the allow-set is checked BEFORE the store lookup. A repair
+      //replay runs the whole op log, so if an already-resolved tile could be returned from
+      //the store here, every dab would paint over it a second time and the tile would end
+      //up with more coverage than a cold replay produced. Gating first makes an excluded
+      //tile invisible to the brush entirely, which is the whole point.
+      if(self.allow && !self.allow[id]) return null;
       var t = self.store.tiles[id];
       if(t) return t;
       var splat = director.splatCache.get(id);

@@ -17,8 +17,9 @@
 //    tested L.LayerMask.compute — both as CPU Float32 buffers. Keeping masks on the CPU
 //    guarantees bit-for-bit parity with the headless CPU fold path (only the deterministic
 //    painter's-over + normalize math is ported to GLSL here).
-//  • SplatGPU packs those per-layer coverage buffers into ONE RGBA8 array texture (layer k
-//    → slice k>>2, channel k&3) and the per-layer mask/opacity/material specs into a small
+//  • SplatGPU packs those per-layer coverage buffers into ONE RGBA8 array texture (a channel
+//    per layer that has painted coverage on the tile) and the per-layer mask/opacity/material
+//    specs — including where each layer's coverage comes from — into a small
 //    RGBA32F table, then renders the fold in a single pass into the tile's four-attachment
 //    render target (weights 0-3, weights 4-7, ids 0-3, ids 4-7). An array plus a table
 //    rather than fixed samplers and uniform float[8] arrays because the layer stack has no
@@ -120,14 +121,16 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     'layout(location = 1) out vec4 outW2;',
     'layout(location = 2) out vec4 outIdx;',
     'layout(location = 3) out vec4 outIdx2;',
-    //Per-layer coverage, 4 layers per array slice: layer k → slice k>>2, channel k&3.
-    //An array texture rather than two RGBA samplers because the layer stack is unbounded.
+    //Per-layer painted coverage, 4 channels per array slice. The channel is NOT k — only
+    //layers with a painted buffer on this tile get one (see _assignCovSlots); the rest carry
+    //a constant in the spec. An array texture rather than two RGBA samplers because the
+    //layer stack is unbounded.
     'uniform sampler2DArray u_cov;',
     //Per-layer spec rows, nLayers wide x 3 tall (RGBA32F). Same reason: uniform arrays
     //would reimpose a fixed layer ceiling.
     //  row 0: maskType, maskMin, maskMax, maskFeather
     //  row 1: maskFeatherHi, maskInvert, maskAzimuth, maskAltitude
-    //  row 2: opacity, materialIdx, -, -
+    //  row 2: opacity, materialIdx, covSlot, covConst
     'uniform sampler2D u_spec;',
     'uniform sampler2D u_height;',    //RedFormat height tile (same grid as the splat)
     'uniform vec2  u_texel;',         //1/width, 1/height — neighbour step
@@ -191,7 +194,12 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     '    vec4 s0 = texelFetch(u_spec, ivec2(k, 0), 0);',
     '    vec4 s1 = texelFetch(u_spec, ivec2(k, 1), 0);',
     '    vec4 s2 = texelFetch(u_spec, ivec2(k, 2), 0);',
-    '    float cov = texelFetch(u_cov, ivec3(px, k >> 2), 0)[k & 3];',
+    //Coverage: either a channel of the array texture, or a constant carried in the spec.
+    //Base/fill layers are 1 everywhere and a paint layer with no buffer on this tile is 0
+    //everywhere — neither needs a channel, so _pack allocates channels only to layers with
+    //an actual painted buffer here (s2.z = the channel, or -1 with the constant in s2.w).
+    '    int covSlot = int(s2.z);',
+    '    float cov = covSlot >= 0 ? texelFetch(u_cov, ivec3(px, covSlot >> 2), 0)[covSlot & 3] : s2.w;',
     '    int t = int(s0.x);',
     '    float msk = 1.0;',
     '    if(t != 0){',
@@ -354,8 +362,12 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   //coverage is [0,1] and the splat output is itself 8-bit, so float buys no visible precision.
   //Masks are NOT uploaded — they're computed in the shader from u_height (see FRAG).
   //DataArrayTexture depth is immutable, so a deeper stack rebuilds it.
-  SplatGPU.prototype._ensureInput = function(w, h, nLayers){
-    var depth = Math.max(1, Math.ceil(nLayers / 4));
+  //`nCov` is the number of layers that need a coverage CHANNEL on this tile (see _pack) —
+  //not the stack size. Depth drives both the per-tile zero-fill and the array texture's
+  //full re-upload, so sizing it by the channels actually in use is what keeps a deep layer
+  //stack from costing per-tile bandwidth it never reads.
+  SplatGPU.prototype._ensureInput = function(w, h, nCov){
+    var depth = Math.max(1, Math.ceil(nCov / 4));
     if(this._inW === w && this._inH === h && this._inD === depth && this._cov) return;
     this._disposeInput();
     this._covBuf = new Uint8Array(w * h * 4 * depth);
@@ -482,6 +494,23 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   //layer k → slice k>>2 channel k&3) and fill the spec table. `layers` is fold order
   //(bottom→top), each { mode:'base'|'fill'|'paint', coverage, maskSpec, opacity, materialIdx }.
   //Masks are computed GPU-side from maskSpec, not uploaded as pixels.
+  //Decide which layers need a coverage CHANNEL on this tile, and how many. Runs before
+  //_ensureInput (which sizes the array texture from the count) and before _pack (which fills
+  //the channels it hands out). A layer needs a channel only when it has a per-texel painted
+  //buffer here; base/fill (constant 1) and unpainted paint layers (constant 0) are expressed
+  //in the spec table instead. Returns nCov and leaves the map in this._slotBuf.
+  SplatGPU.prototype._assignCovSlots = function(layers){
+    var nLayers = layers.length;
+    var slots = this._slotBuf;
+    if(!slots || slots.length < nLayers) slots = this._slotBuf = new Int32Array(Math.max(nLayers, 16));
+    var nCov = 0;
+    for(var i = 0; i < nLayers; i++){
+      var lay = layers[i];
+      slots[i] = (lay.mode === 'paint' && lay.coverage) ? nCov++ : -1;
+    }
+    return nCov;
+  };
+
   SplatGPU.prototype._pack = function(layers, n){
     var nLayers = layers.length;
     var cov = this._covBuf, spec = this._specBuf;
@@ -489,15 +518,24 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     spec.fill(0);
     var sliceStride = n * 4;
     var specW = this._specW;
+    //Coverage CHANNELS are allocated only to layers that actually have a painted buffer on
+    //this tile. Everything else is expressed in the spec table instead of as pixels:
+    //  • base / fill layers are constant 1 across the tile — the shader now reads that from
+    //    the spec (covSlot < 0) rather than us writing 255 into 65,536 texels per tile;
+    //  • a paint layer with no coverage buffer HERE (painted somewhere else — the common
+    //    case for any tile away from the strokes) is constant 0, which cov.fill(0) already
+    //    established, so it needs no channel and no loop either.
+    //This runs per TILE, so both loops were O(texels x layers) of pure redundancy on every
+    //streamed-in tile, and the array texture's depth (hence its full re-upload below) was
+    //sized by the whole stack rather than by the layers with something to say.
+    var covSlot = this._slotBuf;   //filled by _assignCovSlots, which foldTile runs first
     for(var k = 0; k < nLayers; k++){
       var lay = layers[k];
-      var base = (k >> 2) * sliceStride, ch = k & 3;
-      var paint = lay.mode === 'paint';
-      var cbuf = paint ? lay.coverage : null;
-      if(paint){
-        for(var p = 0; p < n; p++) cov[base + p * 4 + ch] = cbuf ? _u8(cbuf[p]) : 0;
-      } else {
-        for(var q = 0; q < n; q++) cov[base + q * 4 + ch] = 255;   //base / fill → cov 1
+      var slot = covSlot[k];
+      if(slot >= 0){
+        var base = (slot >> 2) * sliceStride, ch = slot & 3;
+        var cbuf = lay.coverage;
+        for(var p = 0; p < n; p++) cov[base + p * 4 + ch] = _u8(cbuf[p]);
       }
       //Mask spec → spec rows (base layers ignore masks; null spec → type 0 → mask 1.0).
       var ms = (lay.mode !== 'base') ? lay.maskSpec : null;
@@ -516,6 +554,10 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       //Which MATERIAL this layer's weight lands in. -1 (no material) is dropped upstream by
       //TextureCompositor; EMPTY_ID keeps a stray one out of the accumulator.
       spec[r2 + 1] = (lay.materialIdx != null && lay.materialIdx >= 0) ? lay.materialIdx : 255;
+      //Where this layer's coverage lives. >= 0 → that channel of the array texture;
+      //< 0 → constant, given by row2.w (1 for base/fill, 0 for an unpainted paint layer).
+      spec[r2 + 2] = slot;
+      spec[r2 + 3] = (slot >= 0) ? 0 : (lay.mode === 'paint' ? 0 : 1);
     }
     this._cov.needsUpdate = true;
     this._spec.needsUpdate = true;
@@ -531,7 +573,8 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     var splatTile = halves.splat;
     this._ensureQuad();
     var w = splatTile.width, h = splatTile.height;
-    this._ensureInput(w, h, layers.length);
+    var nCov = this._assignCovSlots(layers);   //must precede _ensureInput: it sizes the depth
+    this._ensureInput(w, h, nCov);
     this._ensureSpec(layers.length);
     var nLayers = this._pack(layers, n);
 

@@ -1181,6 +1181,11 @@ window.ALandEditor = window.ALandEditor || {};
       //Evict every splat tile so the remapped bytes are re-streamed rather than the stale
       //resident ones being trusted, then re-fold and re-bind.
       [d.splatCache, d.splat2Cache, d.splatIdxCache, d.splatIdx2Cache].forEach(function(c){ if(c) c.clear(); });
+      //Same reasoning one level up: the resolved-coverage caches are keyed by tile id and
+      //outlive individual tiles now, so drop them too rather than relying on the prune-then-
+      //repair path to reach the same place implicitly.
+      var _TC = ALand.runtime.layers.TextureCompositor;
+      if(_TC && _TC.dropCoverageCaches) _TC.dropCoverageCaches(d);
       d.refreshMaterials();
       if(B.onChange) B.onChange();
       console.info('[a-land editor] removed material "' + name + '"; remapped ' + n + ' index tiles');

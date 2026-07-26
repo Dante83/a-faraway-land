@@ -27,6 +27,8 @@ ALand.runtime.tools = ALand.runtime.tools || {};
   ALand.runtime.tools.registry.register({
     id: 'erode',
     label: 'Erode',
+    //Neighbour reads come from stroke.snapshot → the BrushEngine must build one.
+    needsSnapshot: true,
 
     //talusM   — minimum drop IN METRES to the lowest neighbour, over the sampling
     //           distance, below which no material moves: the rest-angle dead band.

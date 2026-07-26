@@ -13,6 +13,9 @@ cd "$(dirname "$0")"
 echo "=== check-fold ==="
 node check-fold.js
 echo
+echo "=== check-gpu-pack ==="
+node check-gpu-pack.js
+echo
 echo "=== check-merge ==="
 node check-merge.js
 echo

@@ -379,8 +379,12 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   //authors the fresh tile WITHOUT the grid delta while its neighbours keep it — the sharp
   //tile-border cracks after "erosion bake, pan, shore bake" (they vanished on visibility
   //toggle only because toggling prunes the cache → full replay). Same rule as the texture
-  //side's _texHasBucket. The forced replay is cheap: a grid layer's replay is one asset
-  //apply pass, no BrushEngine.
+  //side's _texWholeWorld. The forced replay is cheap: a grid layer's replay is one asset
+  //apply pass, no BrushEngine — which is why this module still INVALIDATES where the texture
+  //side now REPAIRS (see TextureCompositor._ensureCovers): there, a full replay meant
+  //re-rasterizing every dab of every layer across every resident tile, which is what made a
+  //camera jump freeze the editor. If height-layer replays ever get expensive, the repair
+  //shape ports over directly.
   function _spatiallyCovered(director, entry, tileSize){
     var loaded = entry.loadedAtReplay || {}, covered = true;
     if(entry.grid){

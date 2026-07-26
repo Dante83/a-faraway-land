@@ -15,6 +15,8 @@ ALand.runtime.tools = ALand.runtime.tools || {};
   ALand.runtime.tools.registry.register({
     id: 'flatten',
     label: 'Flatten',
+    //prepare() reads stroke.snapshot (sample/mean) → the BrushEngine must build one.
+    needsSnapshot: true,
     params: { mode: 'mean' },
     prepare: function(stroke){
       if(typeof stroke.params.level === 'number'){

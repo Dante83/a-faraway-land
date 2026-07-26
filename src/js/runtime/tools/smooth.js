@@ -22,6 +22,9 @@ ALand.runtime.tools = ALand.runtime.tools || {};
   ALand.runtime.tools.registry.register({
     id: 'smooth',
     label: 'Smooth',
+    //prepare() reads stroke.snapshot, so the BrushEngine must build one (see
+    //BrushEngine.applyStroke — kernels that never read it skip that whole pass).
+    needsSnapshot: true,
     params: { passes: 4 },
 
     //Bake the multi-pass blurred field once per stroke. The grid spans the brush

@@ -143,4 +143,106 @@ const mipgen = C.readSrc('src/js/core/mip-generator.js');
      'terrain.frag: strength interpolates between neutral and the sampled material height');
 }
 
+//--- 9: the incremental coverage resolve's two classifiers stay in sync ------------
+//_texWholeWorld ("a new tile may need work") and _texTileLocal ("that work can be done for
+//one tile alone") together decide whether a layer is repaired incrementally or full-replayed.
+//Add an op kind to _replayCoverage and forget these, and the layer is silently misclassified:
+//too permissive means wrong coverage, too strict means the camera-jump stall comes back.
+{
+  //Every op kind / toolId _replayCoverage actually branches on.
+  const branches = [
+    [/op\.kind === 'transform'/, 'transform'],
+    [/op\.kind === 'covgrid'/,   'covgrid'],
+    [/op\.kind !== 'stroke'/,    'stroke'],
+    [/toolId === 'bucket'/,      'bucket']
+  ];
+  branches.forEach(function(b){
+    ok(b[0].test(compositor), "_replayCoverage still branches on '" + b[1] + "'");
+  });
+
+  const wholeWorld = /function _texWholeWorld\(layer\)\{[\s\S]*?\n  \}/.exec(compositor);
+  const tileLocal  = /function _texTileLocal\(layer\)\{[\s\S]*?\n  \}/.exec(compositor);
+  ok(!!wholeWorld, '_texWholeWorld exists');
+  ok(!!tileLocal,  '_texTileLocal exists');
+  if(wholeWorld && tileLocal){
+    const both = wholeWorld[0] + tileLocal[0];
+    ['bucket', 'transform', 'covgrid', 'blur', 'smudge'].forEach(function(kind){
+      ok(both.indexOf("'" + kind + "'") >= 0,
+         "the coverage classifiers account for '" + kind + "'");
+    });
+    //blur/smudge must be the TILE-LOCAL veto specifically (they read across tiles via the
+    //brush snapshot), not merely listed as whole-world.
+    ok(/blur/.test(tileLocal[0]) && /smudge/.test(tileLocal[0]),
+       '_texTileLocal is what rejects blur/smudge');
+    ok(/srcId/.test(tileLocal[0]),
+       '_texTileLocal distinguishes a frozen-source paste from an in-place transform');
+  }
+}
+
+//--- 10: nothing inside the replay bypasses the allow-set --------------------------
+//_primeCoverage and the covgrid walk iterate director.splatCache directly instead of going
+//through CoverageField, so the field's allow-set does not reach them. If either loses its
+//explicit gate, a one-tile repair silently floods every resident tile again.
+{
+  ok(/function _primeCoverage\(director, store, level, allow\)/.test(compositor),
+     '_primeCoverage takes an allow-set');
+  const prime = /function _primeCoverage\([\s\S]*?\n  \}/.exec(compositor);
+  ok(prime && /if\(allow && !allow\[id\]\) return;/.test(prime[0]),
+     '_primeCoverage honours the allow-set');
+
+  const replay = /function _replayCoverage\([\s\S]*?\n    return store\.tiles;/.exec(compositor);
+  ok(!!replay, '_replayCoverage found');
+  if(replay){
+    const walks = replay[0].match(/splatCache\.map\.forEach\(function\(e, id\)\{\s*/g) || [];
+    const gated = replay[0].match(/splatCache\.map\.forEach\(function\(e, id\)\{\s*\n\s*if\(allow && !allow\[id\]\) return;/g) || [];
+    ok(walks.length === gated.length,
+       'every splatCache walk inside the replay is gated by the allow-set',
+       walks.length + ' walks, ' + gated.length + ' gated');
+    //And every CoverageField built during a replay is handed the allow-set.
+    const fields = replay[0].match(/new ALand\.runtime\.tools\.CoverageField\([^)]*\)/g) || [];
+    ok(fields.length > 0 && fields.every(function(f){ return /allow/.test(f); }),
+       'every CoverageField in the replay receives the allow-set',
+       fields.join(' | '));
+  }
+}
+
+//--- 11: the allow-set is checked before the store lookup -------------------------
+//Order is load-bearing: consulting the store first would hand an already-resolved tile to
+//the brush during a repair, painting it a second time.
+{
+  const cf = C.readSrc('src/js/runtime/tools/CoverageField.js');
+  const get = /get: function\(id\)\{[\s\S]*?\n    \}/.exec(cf);
+  ok(!!get, 'CoverageField.cache.get found');
+  if(get){
+    const iAllow = get[0].indexOf('self.allow');
+    const iStore = get[0].indexOf('self.store.tiles[id]');
+    ok(iAllow >= 0 && iStore >= 0 && iAllow < iStore,
+       'CoverageField.cache.get checks the allow-set BEFORE the store lookup',
+       'allow@' + iAllow + ' store@' + iStore);
+  }
+}
+
+//--- 12: the coverage cache is pruned to the resident set -------------------------
+//Incremental growth removed the full replay's implicit reset; pruning is now the only bound
+//on how much coverage a layer can hold.
+{
+  ok(/function _texPrune\(director, entry\)/.test(compositor), '_texPrune exists');
+  const ensure = /function _ensureCovers\([\s\S]*?\n  \}/.exec(compositor);
+  ok(!!ensure, '_ensureCovers exists');
+  if(ensure){
+    //Strip comment lines: these functions are heavily commented, and a guard that matches
+    //prose rather than code passes forever. (This one did, until it was mutation-tested.)
+    const code = ensure[0].split('\n').filter(function(l){ return !/^\s*\/\//.test(l); }).join('\n');
+    const iPrune = code.indexOf('_texPrune');
+    const iMissing = code.indexOf('_texMissing');
+    ok(iPrune >= 0 && iMissing >= 0 && iPrune < iMissing,
+       '_ensureCovers prunes BEFORE computing the missing set');
+    ok(/ops\.slice\(0, entry\.opCount\)/.test(code),
+       '_ensureCovers repairs the entry\'s op range, not the caller\'s longer log');
+    //Must mutate in place: _pushTexCkpt aliases the entry object into the undo ring.
+    ok(/entry\.tiles\[id\] = fresh\[id\]/.test(code),
+       '_ensureCovers merges into entry.tiles rather than rebinding it');
+  }
+}
+
 C.done('check-invariants');

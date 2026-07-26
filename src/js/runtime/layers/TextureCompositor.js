@@ -274,9 +274,17 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     //Seed a transient coverage store for an in-flight stroke: a deep clone of the layer's
     //CURRENT resolved coverage, so the preview shows existing coverage + new dabs without
     //touching the real per-layer cache. `layer` = a fold-plan entry ({ layerId, ops }).
-    cloneLayerCoverage: function(director, layer, ctx){
+    //Returns { tiles, covTiles }. covTiles is captured HERE, at clone time, because that is
+    //what the cloned tiles actually cover — see promoteLayerCoverage for why taking it at
+    //commit time instead was a bug.
+    cloneLayerCoverage: function(director, layer, ctx, tiles){
       var tileSize = director.heightSource ? director.heightSource.tileSize : 256;
-      return { tiles: _cloneTiles(_layerCoverage(director, layer, ctx, tileSize)) };
+      var resolved = _layerCoverage(director, layer, ctx, tileSize);
+      var lc = director._texLayerCache || {};
+      var entry = lc[layer.layerId];
+      var cov = {}, src = (entry && entry.covTiles) ? entry.covTiles : _loadedSplatSet(director);
+      for(var id in src){ if(src.hasOwnProperty(id)) cov[id] = true; }
+      return { tiles: _cloneTiles(resolved), covTiles: cov };
     },
 
     //Paint one in-flight dab into a preview store (see _paintOneDab). The bridge then calls
@@ -291,16 +299,62 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     //recompute is a CACHE HIT → zero replay (kills the "lag after painting on a new layer":
     //a fresh layer otherwise full-replays its whole log on commit). `layer` = a fold-plan
     //entry whose `ops` already include the committed stroke.
-    promoteLayerCoverage: function(director, layer, ctx, tiles){
+    //
+    //`covTiles` MUST come from cloneLayerCoverage (the store's own), not from what is resident
+    //now. The store was cloned at stroke START; a splat tile that streamed in DURING the drag
+    //is resident at commit but never had the pre-stroke ops replayed into it. Claiming it as
+    //covered made the layer silently vanish from that tile until some unrelated edit
+    //invalidated the entry. Carrying the clone-time set instead leaves it correctly unresolved,
+    //and the next resolve repairs just that tile.
+    promoteLayerCoverage: function(director, layer, ctx, tiles, covTiles){
       if(!tiles) return;
       var lc = director._texLayerCache || (director._texLayerCache = {});
       var entry = {
         sig: _texSig(layer), tiles: tiles, opCount: (layer.ops || []).length,
-        foot: _texFootprint(layer), hasBucket: _texHasBucket(layer),
-        loadedAtReplay: _loadedSplatSet(director)
+        foot: _texFootprint(layer),
+        covTiles: covTiles || {}
       };
       lc[layer.layerId] = entry;
       _pushTexCkpt(director, layer.layerId, entry);
+    },
+
+    //--- test seam ---------------------------------------------------------------
+    //The coverage RESOLVE (replay + cache/checkpoint bookkeeping) is the half of this
+    //module that has no THREE/GPU dependency and carries all the subtle invariants —
+    //incremental repair must be byte-identical to a cold full replay, and the cache
+    //must stay bounded by the resident tile set. recompute() can't reach it in a
+    //headless test (it authors through MaterialLibrary + the GPU fold), so the private
+    //functions are published here for tests/test-texture-coverage. Not used by the
+    //editor or the runtime — treat as private.
+    _test: {
+      layerCoverage: function(d, l, c, ts){ return _layerCoverage(d, l, c, ts); },
+      replayCoverage: function(d, l, c, s, o, a){ return _replayCoverage(d, l, c, s, o, a); },
+      primeCoverage: function(d, s, lv, a){ return _primeCoverage(d, s, lv, a); },
+      cloneTiles: function(t){ return _cloneTiles(t); },
+      tileLocal: function(l){ return _texTileLocal(l); },
+      wholeWorld: function(l){ return _texWholeWorld(l); },
+      missing: function(d, e){ return _texMissing(d, e); },
+      entryFor: function(d, layerId){
+        var lc = d._texLayerCache || {};
+        return lc[layerId] || null;
+      },
+      routesCoverage: function(d, l, ts){ return _routesCoverage(d, l, ts); },
+      routesEntryFor: function(d, layerId){
+        var rc = d._texRoutesCache || {};
+        return rc[layerId] || null;
+      }
+    },
+
+    //Drop every resolved-coverage cache. Coverage tiles mirror the SPLAT tile geometry
+    //(width/height/x/y/lod copied at build time), so anything that changes that geometry —
+    //a terrain resize, loading a different project into a live director — invalidates them
+    //in a way no signature or tile-id check can see. _pruneTexCache only prunes by layer
+    //identity, and entries now outlive individual tiles, so this needs to be explicit.
+    dropCoverageCaches: function(director){
+      if(!director) return;
+      director._texLayerCache = null;
+      director._texLayerCkpt = null;
+      director._texRoutesCache = null;
     }
   };
 
@@ -308,8 +362,12 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   //tile (allocating a coverage buffer mirroring each, as CoverageField would). Applied
   //in op order, so later erase/brush strokes cut into the fill; a tile that streams in
   //after a bucket op still primes here on the re-author replay (splatCache holds it).
-  function _primeCoverage(director, store, level){
+  //`allow` (optional) restricts the flood to those tile ids — the incremental repair path.
+  //Threaded explicitly because this walks director.splatCache DIRECTLY rather than going
+  //through CoverageField, so the field's allow-set does not reach it.
+  function _primeCoverage(director, store, level, allow){
     director.splatCache.map.forEach(function(e, id){
+      if(allow && !allow[id]) return;
       var splat = e.tile; if(!splat) return;            //map value is {tile,lastUsed}, not the tile
       var t = store.tiles[id];
       if(!t){
@@ -359,7 +417,11 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     };
   }
 
-  function _replayCoverage(director, layer, ctx, store, startOp){
+  //`allow` (optional) = { tileId: true }; when set, the replay only builds those tiles.
+  //Every route into a coverage buffer must honour it — the CoverageField sites below get it
+  //via the constructor, _primeCoverage and the covgrid walk take it explicitly because they
+  //iterate director.splatCache themselves.
+  function _replayCoverage(director, layer, ctx, store, startOp, allow){
     store = store || { tiles: {} };
     var ops = layer.ops || [];
     for(var i = (startOp || 0); i < ops.length; i++){
@@ -375,7 +437,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
         if(tp.field && tp.field !== 'coverage') continue;
         var srcAsset = (tp.srcId && ctx && ctx.resolveBake) ? ctx.resolveBake(tp.srcId) : null;
         director.getBrushEngine().applySelectionTransform({
-          field: new ALand.runtime.tools.CoverageField(director, store),
+          field: new ALand.runtime.tools.CoverageField(director, store, allow),
           selection: tp.selection, pivotX: tp.pivotX, pivotZ: tp.pivotZ,
           dx: tp.dx, dz: tp.dz, angle: tp.angle, scale: tp.scale, mode: tp.mode, cutOnly: tp.cutOnly,
           source: srcAsset ? _gridSource(srcAsset) : null
@@ -397,6 +459,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
           var rox = gAsset.originX || 0, roz = gAsset.originZ || 0;
           var rsx = gAsset.spanX || 1, rsz = gAsset.spanZ || 1;
           director.splatCache.map.forEach(function(e, id){
+            if(allow && !allow[id]) return;
             var splat = e.tile; if(!splat) return;
             var lws = gts * Math.pow(2, splat.lod || 0);
             var gox = splat.x * lws, goz = splat.y * lws;
@@ -423,7 +486,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       }
       if(op.kind !== 'stroke') continue;
       var toolId = op.toolId;
-      if(toolId === 'bucket'){ _primeCoverage(director, store, 1); continue; }
+      if(toolId === 'bucket'){ _primeCoverage(director, store, 1, allow); continue; }
       var p = op.payload || {};
       var dabs = p.dabs || [];
       var tip = (ctx && ctx.resolveTip) ? ctx.resolveTip(p.tipId) : null;
@@ -434,7 +497,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
           hardness: p.hardness, squareness: p.squareness,
           tip: tip, tipRotation: dabs[d].rotation,
           selection: p.selection || null
-        });
+        }, allow);
       }
     }
     return store.tiles;
@@ -446,15 +509,15 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   //squareness, tip, tipRotation }. Bucket floods the whole stack (no dab geometry);
   //blur/smudge use the shared `smooth` kernel; brush/eraser use COVER (eraser flips sign,
   //Shift flips it back). Defaults match the prior inline replay exactly.
-  function _paintOneDab(director, store, spec){
-    if(spec.toolId === 'bucket'){ _primeCoverage(director, store, 1); return; }
+  function _paintOneDab(director, store, spec, allow){
+    if(spec.toolId === 'bucket'){ _primeCoverage(director, store, 1, allow); return; }
     var smooth = ALand.runtime.tools.registry.get('smooth');
     var blur = (spec.toolId === 'blur' || spec.toolId === 'smudge') && smooth;
     var kernel = blur ? smooth : COVER;
     var invert = (spec.toolId === 'eraser') ? !spec.invert : !!spec.invert;
     director.paintStroke({
       tool: kernel,
-      field: new ALand.runtime.tools.CoverageField(director, store),
+      field: new ALand.runtime.tools.CoverageField(director, store, allow),
       worldX: spec.worldX, worldZ: spec.worldZ,
       radius: spec.radius,
       strength: (spec.strength != null ? spec.strength : 1),
@@ -466,7 +529,12 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       tipRotation: spec.tipRotation || 0,
       //Pixel-region selection clip (marquee/lasso); BrushEngine multiplies coverage
       //weight by SelectionMask, so coverage only deposits inside the region.
-      selection: spec.selection || null
+      selection: spec.selection || null,
+      //Coverage is rebuilt from the op log, never undone through the BrushEngine — the
+      //command this would return is discarded by every caller (op-log replay AND the live
+      //preview). Telling the engine that skips the per-tile before/after copyRegion pair
+      //and the retained undo patch, which dominated the replay's allocation.
+      replay: true
     });
   }
 
@@ -486,16 +554,51 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     return s;
   }
 
-  //True if any op is a bucket flood-fill — those touch EVERY loaded tile, so the entry
-  //must re-replay whenever any new tile streams in (a per-dab footprint can't express that).
-  function _texHasBucket(layer){
+  //Two INDEPENDENT questions about a layer's op log, which used to be one function and had
+  //to answer both with the same yes. Keep them together — every op kind _replayCoverage
+  //branches on has to appear in one or the other, and tests/test-texture-coverage guards that.
+  //
+  //(1) Does a newly-streamed tile need work at all? A bucket floods EVERY loaded tile, and
+  //'covgrid' (whole-world generated coverage, e.g. the shore band) covers its whole region,
+  //so neither can be expressed as a dab footprint — any new tile inside the world may need
+  //coverage. A transform can re-deposit anywhere too.
+  function _texWholeWorld(layer){
     var ops = layer.ops || [];
-    //A transform can re-deposit coverage onto ANY tile (not just its source footprint),
-    //so — like a bucket — it must force a re-replay whenever a new tile streams in.
-    //'covgrid' (whole-world generated coverage, e.g. the shore band) is the same shape:
-    //a fresh tile inside the grid's region needs its coverage authored on arrival.
-    for(var i = 0; i < ops.length; i++){ var o = ops[i].op; if(o && (o.toolId === 'bucket' || o.kind === 'transform' || o.kind === 'covgrid')) return true; }
+    for(var i = 0; i < ops.length; i++){
+      var o = ops[i].op;
+      if(o && (o.toolId === 'bucket' || o.kind === 'transform' || o.kind === 'covgrid')) return true;
+    }
     return false;
+  }
+
+  //(2) Can that work be done for ONE tile in isolation? Only if every op writes a tile from
+  //data that is either world-space or already in that same tile. Two op kinds break it:
+  //
+  //  • 'transform' without a frozen srcId reads this layer's coverage at the SOURCE region
+  //    (BrushEngine._buildRegionSource walks field.cache across the source AABB), which is a
+  //    different tile than the one it writes.
+  //  • blur / smudge run the shared `smooth` kernel, whose prepare() reads stroke.snapshot —
+  //    and _buildSnapshot gathers cells across tile boundaries, filling unreadable ones with
+  //    the window mean. Restricting the readable set would change the result INSIDE the tile
+  //    (the 4 smoothing passes diffuse the substituted values inward), so a blur layer can
+  //    only be replayed with its neighbours present.
+  //
+  //Those layers keep the full-replay path. Everything else — strokes, eraser, bucket,
+  //covgrid, and clipboard-paste transforms (which sample a frozen copy-time grid, a pure
+  //world-space function) — is genuinely per-tile independent.
+  function _texTileLocal(layer){
+    var ops = layer.ops || [];
+    for(var i = 0; i < ops.length; i++){
+      var o = ops[i].op;
+      if(!o) continue;
+      if(o.kind === 'transform'){
+        var tp = o.payload || {};
+        if(!tp.srcId) return false;              //in-place transform: reads other tiles
+        continue;
+      }
+      if(o.toolId === 'blur' || o.toolId === 'smudge') return false;
+    }
+    return true;
   }
 
   //World-space AABB the layer's dabs cover (centre ± op radius), or null when it has none.
@@ -524,26 +627,98 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     return loaded;
   }
 
-  //True when no splat tile NEW since the replay (absent from loadedAtReplay) overlaps the
-  //layer's footprint — i.e. the cached coverage still spatially covers the loaded terrain.
-  //A bucket layer touches every tile, so ANY new tile breaks coverage; a no-dab/no-bucket
-  //layer is trivially covered. (Evicted+re-streamed tiles were loaded at replay → not new.)
-  function _texCovered(director, entry, tileSize){
-    if(!entry.hasBucket && !entry.foot) return true;
-    var foot = entry.foot, loaded = entry.loadedAtReplay || {}, covered = true;
-    director.splatCache.map.forEach(function(e, id){
-      if(!covered || loaded[id]) return;
-      if(entry.hasBucket){ covered = false; return; }
-      var t = e.tile, lws = tileSize * Math.pow(2, t.lod);
-      var x0 = t.x * lws, x1 = x0 + lws, z0 = t.y * lws, z1 = z0 + lws;
-      if(x1 < foot.minX || x0 > foot.maxX || z1 < foot.minZ || z0 > foot.maxZ) return;  //outside footprint
-      covered = false;                                  //a new tile entered this layer's footprint
-    });
-    return covered;
+  //Resident splat tiles this entry has NOT resolved coverage for — the repair list.
+  //
+  //`entry.covTiles` means "this entry's coverage is authoritative for this id", which is NOT
+  //the same as "entry.tiles has a buffer for this id": a resident tile outside the layer's
+  //footprint has no buffer and coverage 0, and that is a perfectly resolved state. Confusing
+  //the two would make such tiles look permanently unresolved and replay forever.
+  function _texMissing(director, entry){
+    var have = entry.covTiles || {}, missing = [];
+    director.splatCache.map.forEach(function(e, id){ if(!have[id]) missing.push(id); });
+    return missing;
   }
 
-  function _texCacheValid(director, entry, sig, tileSize){
-    return !!entry && entry.sig === sig && _texCovered(director, entry, tileSize);
+  //Drop coverage for tiles that are no longer resident.
+  //
+  //This is load-bearing, not tidiness. The old full replay reset the store to {} every time,
+  //and THAT was the only thing bounding memory. Growing an entry incrementally removes that
+  //reset, so without pruning the set becomes "every tile ever resident this session" — 256 KB
+  //of Float32 per tile per layer, unbounded on a large map.
+  //
+  //Consequence, deliberately inverting the old comment here: an evicted-then-re-streamed tile
+  //is now treated as NEW. Its old coverage was still numerically valid (tile-local ops don't
+  //depend on other tiles), but keeping it is what costs the memory, and re-resolving one tile
+  //is exactly the cheap path this whole mechanism provides.
+  function _texPrune(director, entry){
+    var live = director.splatCache.map, id;
+    var cov = entry.covTiles;
+    if(cov){ for(id in cov){ if(cov.hasOwnProperty(id) && !live.has(Number(id))) delete cov[id]; } }
+    var tiles = entry.tiles;
+    if(tiles){ for(id in tiles){ if(tiles.hasOwnProperty(id) && !live.has(Number(id))) delete tiles[id]; } }
+  }
+
+  //True when none of `missing` can possibly take coverage from this layer — the layer paints
+  //dabs only (no bucket/covgrid/transform) and no missing tile's world rect meets its
+  //footprint. Then repair is just bookkeeping: mark them resolved, replay nothing. This is
+  //the old `_texCovered → true` outcome, kept as a fast path rather than a validity gate.
+  function _texOutsideFootprint(director, entry, missing, tileSize){
+    var foot = entry.foot;
+    if(!foot) return true;                                //no dabs at all → nothing to deposit
+    for(var i = 0; i < missing.length; i++){
+      var t = director.splatCache.get(missing[i]);
+      if(!t) continue;
+      var lws = tileSize * Math.pow(2, t.lod);
+      var x0 = t.x * lws, x1 = x0 + lws, z0 = t.y * lws, z1 = z0 + lws;
+      if(!(x1 < foot.minX || x0 > foot.maxX || z1 < foot.minZ || z0 > foot.maxZ)) return false;
+    }
+    return true;
+  }
+
+  //Bring `entry` up to date with the resident tile set, IN PLACE. Returns true on success,
+  //false when the layer can't be repaired incrementally and the caller must full-replay.
+  //
+  //Mutating in place is required, not incidental: _pushTexCkpt stores the very same object
+  //that lives in the layer cache, so rebinding entry.tiles would desynchronise the checkpoint
+  //ring from the live entry.
+  function _ensureCovers(director, layer, ctx, entry, tileSize){
+    if(!entry.covTiles) entry.covTiles = {};               //an entry with no covered set covers nothing
+    _texPrune(director, entry);                            //prune BEFORE computing the delta
+    var missing = _texMissing(director, entry);
+    if(!missing.length) return true;
+
+    //Repair the state the ENTRY represents, which is not always the state `layer` describes.
+    //On the tail-append path the caller passes the NEW (longer) op log while the entry still
+    //holds the result of the first entry.opCount ops — it then replays the appended ops over
+    //the repaired tiles itself. Replaying the full log here would paint those ops twice on
+    //every newly streamed tile. Same on the checkpoint path after an undo.
+    var ops = layer.ops || [];
+    var view = (entry.opCount != null && entry.opCount < ops.length)
+      ? { layerId: layer.layerId, ops: ops.slice(0, entry.opCount) }
+      : layer;
+
+    //Not repairable per tile → the caller replays the whole log with everything resident.
+    if(!_texTileLocal(view)) return false;
+
+    var i;
+    //Nothing to deposit on the new tiles: mark them resolved (implicitly zero) and stop.
+    if(!_texWholeWorld(view) && _texOutsideFootprint(director, entry, missing, tileSize)){
+      for(i = 0; i < missing.length; i++) entry.covTiles[missing[i]] = true;
+      return true;
+    }
+
+    //Replay the entry's op range, restricted to the missing tiles. Order still matters within
+    //a tile (a later eraser must cut an earlier bucket), so this replays from op 0 — but only
+    //ever writes the tiles that have no coverage yet, which is what makes it cheap.
+    //A fresh store, then merge: the allow-set already prevents touching resolved tiles, and
+    //building into a separate store makes that impossible to get wrong by construction.
+    var fresh = {}, allow = {};
+    for(i = 0; i < missing.length; i++) allow[missing[i]] = true;
+    _replayCoverage(director, view, ctx, { tiles: fresh }, 0, allow);
+    for(var id in fresh){ if(fresh.hasOwnProperty(id)) entry.tiles[id] = fresh[id]; }
+    //Every missing tile is now resolved — including the ones the replay left empty.
+    for(i = 0; i < missing.length; i++) entry.covTiles[missing[i]] = true;
+    return true;
   }
 
   //Deep-clone a coverage store map (so a restored entry isn't mutated by the tail replay).
@@ -574,42 +749,61 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     ring.push(entry);
     while(ring.length > _CKPT_MAX) ring.shift();
   }
-  function _findTexCkpt(director, layerId, sig, tileSize){
+  //Signature only. Spatial coverage is no longer a match criterion — a checkpoint that is
+  //behind on tiles gets REPAIRED by the caller, which also fixes "undo right after a
+  //stream-in falls back to a full replay".
+  function _findTexCkpt(director, layerId, sig){
     var ring = _texCkptRing(director, layerId);
     for(var i = ring.length - 1; i >= 0; i--){
-      if(ring[i].sig === sig && _texCovered(director, ring[i], tileSize)) return ring[i];
+      if(ring[i].sig === sig) return ring[i];
     }
     return null;
   }
 
-  //Resolve a layer's coverage tiles (cached or replayed). Three paths, fastest first:
-  //  • cache hit       — signature + spatial coverage hold → reuse verbatim (zero replay).
-  //  • checkpoint      — undo/redo to a seen signature → restore that entry (zero replay).
-  //  • tail-append     — op log only GREW at the tail (painting) and the cache still covers
-  //    the terrain → clone the cached tiles and replay ONLY the new ops over them. Coverage
-  //    replay is sequential+accumulative, so this is byte-identical to a full replay.
-  //  • full replay     — anything else (delete-op, mid-edit, new footprint tile, cold).
+  //Resolve a layer's coverage tiles (cached or replayed). Fastest path first:
+  //  • cache hit       — signature matches → reuse verbatim.
+  //  • checkpoint      — undo/redo to a seen signature → restore that entry.
+  //  • tail-append     — op log only GREW at the tail (painting) → clone the cached tiles and
+  //    replay ONLY the new ops over them. Coverage replay is sequential+accumulative, so this
+  //    is byte-identical to a full replay.
+  //  • full replay     — anything else (delete-op, mid-edit, cold).
+  //
+  //Whichever path wins, the result is then REPAIRED to the current resident tile set by
+  //_ensureCovers. That is the fix for the camera-jump freeze: newly streamed tiles used to
+  //INVALIDATE the whole entry, forcing a full replay of the op log across every resident tile
+  //— per layer, and again on the next frame as more tiles landed. Now they are simply tiles
+  //the entry doesn't cover yet, and only they get replayed. Layers that can't be repaired per
+  //tile (see _texTileLocal) fall through to the full replay, which is the old behaviour.
   //Returns store.tiles (id → coverage tile).
   function _layerCoverage(director, layer, ctx, tileSize){
     var lc = director._texLayerCache || (director._texLayerCache = {});
     var sig = _texSig(layer), ops = layer.ops || [];
     var entry = lc[layer.layerId];
-    if(_texCacheValid(director, entry, sig, tileSize)) return entry.tiles;
 
-    var ck = _findTexCkpt(director, layer.layerId, sig, tileSize);
-    if(ck){ lc[layer.layerId] = ck; return ck.tiles; }
+    if(entry && entry.sig === sig && _ensureCovers(director, layer, ctx, entry, tileSize)) return entry.tiles;
 
+    //`ck !== entry` because the ring aliases the live entry: when the cache hit above already
+    //failed to repair, re-testing the same object just repeats the work and fails again.
+    var ck = _findTexCkpt(director, layer.layerId, sig);
+    if(ck && ck !== entry && _ensureCovers(director, layer, ctx, ck, tileSize)){
+      lc[layer.layerId] = ck;
+      return ck.tiles;
+    }
+
+    //Tail-append needs a base entry that already covers the resident set; repairing it first
+    //means a stream-in mid-painting doesn't demote the append into a full replay.
     var append = !!entry && entry.sig && sig.length > entry.sig.length
               && sig.lastIndexOf(entry.sig, 0) === 0
-              && _texCovered(director, entry, tileSize);
+              && _ensureCovers(director, layer, ctx, entry, tileSize);
 
     var store = { tiles: append ? _cloneTiles(entry.tiles) : {} };
     _replayCoverage(director, layer, ctx, store, append ? (entry.opCount || 0) : 0);
 
     entry = {
       sig: sig, tiles: store.tiles, opCount: ops.length,
-      foot: _texFootprint(layer), hasBucket: _texHasBucket(layer),
-      loadedAtReplay: _loadedSplatSet(director)
+      foot: _texFootprint(layer),
+      //Everything resident right now is resolved: the replay just ran over all of it.
+      covTiles: _loadedSplatSet(director)
     };
     lc[layer.layerId] = entry;
     _pushTexCkpt(director, layer.layerId, entry);
@@ -621,17 +815,34 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   //route splines (plan entry carries `routes` — an array of PathSolve.ribbonSampler fns,
   //each with an .aabb — and `routesSig`, a fingerprint of the route geometry/params).
   //Evaluated per splat texel over tiles the routes touch; cached per layer keyed by
-  //routesSig + the loaded-tile set (a new tile inside a route's AABB rebuilds, same
-  //spatial rule as the painted cache). Editing a route changes the sig → clean rebuild;
-  //there is no op-log tail-append subtlety because there are no ops.
+  //routesSig. Editing a route changes the sig → clean rebuild; there is no op-log
+  //tail-append subtlety because there are no ops.
+  //
+  //Incremental for the same reason as the painted cache, and more simply: a tile's ribbon
+  //coverage is a pure world-space function of the routes, so a newly streamed tile can be
+  //built on its own. This used to discard the whole cache whenever any new tile landed in
+  //any route AABB — an independent second source of the camera-jump stall.
   function _routesCoverage(director, layer, tileSize){
     var rc = director._texRoutesCache || (director._texRoutesCache = {});
     var routes = layer.routes || [];
     var entry = rc[layer.layerId];
     var sig = layer.routesSig || '';
-    if(entry && entry.sig === sig && _routesCovered(director, entry, routes, tileSize)) return entry.tiles;
-    var tiles = {};
+
+    var tiles, covTiles, only = null;
+    if(entry && entry.sig === sig){
+      _texPrune(director, entry);                      //bound the cache to the resident set
+      var missing = _texMissing(director, entry);
+      if(!missing.length) return entry.tiles;
+      tiles = entry.tiles; covTiles = entry.covTiles;  //grow IN PLACE (see _ensureCovers)
+      only = {};
+      for(var m = 0; m < missing.length; m++) only[missing[m]] = true;
+    } else {
+      tiles = {}; covTiles = {};
+    }
+
     director.splatCache.map.forEach(function(e, id){
+      if(only && !only[id]) return;
+      covTiles[id] = true;                             //resolved, even if it takes no coverage
       var splat = e.tile; if(!splat) return;
       var lws = tileSize * Math.pow(2, splat.lod || 0);
       var ox = splat.x * lws, oz = splat.y * lws;
@@ -661,24 +872,8 @@ ALand.runtime.layers = ALand.runtime.layers || {};
                       texture: { needsUpdate: false } };
       }
     });
-    rc[layer.layerId] = { sig: sig, tiles: tiles, loadedAtBuild: _loadedSplatSet(director) };
+    rc[layer.layerId] = { sig: sig, tiles: tiles, covTiles: covTiles };
     return tiles;
-  }
-
-  //Spatial validity for the generated coverage: any splat tile NEW since the build that
-  //overlaps a route AABB means the cache no longer covers the loaded terrain.
-  function _routesCovered(director, entry, routes, tileSize){
-    var loaded = entry.loadedAtBuild || {}, covered = true;
-    director.splatCache.map.forEach(function(e, id){
-      if(!covered || loaded[id] || !e.tile) return;
-      var t = e.tile, lws = tileSize * Math.pow(2, t.lod || 0);
-      var x0 = t.x * lws, x1 = x0 + lws, z0 = t.y * lws, z1 = z0 + lws;
-      for(var r = 0; r < routes.length; r++){
-        var bb = routes[r].aabb;
-        if(bb && !(x0 > bb.maxX || x1 < bb.minX || z0 > bb.maxZ || z1 < bb.minZ)){ covered = false; return; }
-      }
-    });
-    return covered;
   }
 
   //Drop cache + checkpoint entries for layers no longer painted in the plan.
@@ -757,16 +952,30 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   //no index tiles on disk (and a 4-material map may never have had a splat2 either), but the
   //fold produces all four together, so they have to exist before it runs. A freshly created
   //half starts empty (weights 0 / ids EMPTY), which the fold overwrites wholesale.
+  //Under the GPU fold the initial CPU bytes and DataTexture are BOTH dead on arrival:
+  //_ensureQuadRT reassigns tile.texture to the render-target attachment (disposing what it
+  //replaces) and foldTile nulls tile.data, on the very next statement. Allocating them anyway
+  //cost three 256 KB Uint8Arrays plus three full texture uploads for every tile that streamed
+  //in — the churn that made a camera jump expensive independently of layer count. So when the
+  //GPU compositor is live the half starts EMPTY (data null, texture null) and the fold fills
+  //it in. Both consumers already handle that state: TerrainDirector._idxTexturesFor falls back
+  //to the legacy/empty index texture when a half has no texture (the same state as no cache
+  //entry at all), and the save path pulls bytes back from the render target when data is null.
+  //The CPU fallback still writes real bytes + a DataTexture through _writeSplat below, so the
+  //headless path is unchanged.
   function _tileHalves(director, id, splat){
+    var gpu = !!director._splatGPU;
     function ensure(cache, fillId){
       if(!cache) return null;
       var t = cache.get(id);
       if(t) return t;
-      var bytes = new Uint8Array(splat.width * splat.height * 4);
-      if(fillId) bytes.fill(EMPTY_ID);
       t = { width: splat.width, height: splat.height, lod: splat.lod, x: splat.x, y: splat.y,
-            data: bytes, texture: null };
-      _writeSplat(t, bytes, !!fillId);
+            data: null, texture: null };
+      if(!gpu){
+        var bytes = new Uint8Array(splat.width * splat.height * 4);
+        if(fillId) bytes.fill(EMPTY_ID);
+        _writeSplat(t, bytes, !!fillId);
+      }
       cache.set(id, t);
       return t;
     }

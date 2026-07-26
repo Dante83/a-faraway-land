@@ -1,0 +1,240 @@
+//check-material-atlas — the material atlas must not throw away resolution, and a flat
+//height map must not count as relief.
+//
+//TWO BUGS THIS ENCODES, both reported by Dante against the per-texel splat-index branch:
+//
+//  1. "Textures seem to be using the lowest resolution every time. They're blurry."
+//     MaterialLibrary sized its four DataArrayTextures from MATERIAL 0's image and threw if
+//     any other material disagreed. Every scaffolded world ships 64x64 flat-colour
+//     placeholders (src/python/new-world.py MATERIAL_RESOLUTION) as materials 0-3, so the
+//     whole world was pinned at 64x64 and every 2048² import was drawImage'd down to it.
+//     No code path ever grew _w. The atlas now takes the MAX over every map of every
+//     material, and addMaterial/updateMaterial grow it when a bigger map arrives.
+//
+//  2. "The blending between percents of each texture seems binary."
+//     The scaffold's materials/<name>/height.png is a constant mid-grey 128 that decodes
+//     perfectly well, so hasHeight was 1 and heightBlend resolved to 0.3 — switching the
+//     shader's height-blend block on for materials with no relief at all. Every such
+//     material scores the same constant height, the height term cancels, and the blend
+//     degenerates into a hard argmax on coverage. A constant height map is now recognised
+//     as "no height map", which is also what users uploading flat maps will hit.
+//
+//Pure Node: MaterialLibrary touches THREE and document only inside methods, so both are
+//stubbed and the REAL file is loaded.
+
+const fs = require('fs');
+const path = require('path');
+
+const ROOT = path.resolve(__dirname, '../..');
+
+let pass = 0, fail = 0;
+function check(cond, msg){ if(cond){ pass++; console.log('[ ok ] ' + msg); } else { fail++; console.log('[FAIL] ' + msg); } }
+function eq(got, want, msg){ check(got === want, msg + (got === want ? '' : ` (got ${JSON.stringify(got)}, want ${JSON.stringify(want)})`)); }
+//heightBlend/tiling/dispScale live in Float32Arrays, so 0.3 comes back as 0.30000001192.
+//Exactness is not the claim for those — the value is.
+function near(got, want, msg){
+  const ok = Math.abs(got - want) < 1e-6;
+  check(ok, msg + (ok ? '' : ` (got ${got}, want ${want})`));
+}
+
+//--- stubs ---------------------------------------------------------------------
+const THREE = {
+  RGBAFormat: 'RGBAFormat', UnsignedByteType: 'UnsignedByteType', FloatType: 'FloatType',
+  LinearFilter: 'LinearFilter', NearestFilter: 'NearestFilter',
+  LinearMipmapLinearFilter: 'LinearMipmapLinearFilter',
+  ClampToEdgeWrapping: 'ClampToEdgeWrapping', RepeatWrapping: 'RepeatWrapping',
+  NoColorSpace: 'NoColorSpace', SRGBColorSpace: 'SRGBColorSpace',
+  DataTexture: function(data, w, h){ this.image = { data, width: w, height: h }; this.dispose = function(){}; },
+  DataArrayTexture: function(data, w, h, d){
+    this.image = { data, width: w, height: h, depth: d };
+    this.dispose = function(){ this.disposed = true; };
+  },
+};
+
+//A decoded source image. `at(i, n)` gives its RGB for texel i of n, so a map can be a flat
+//colour (the placeholder case) or genuinely varying (the real-relief case).
+function img(w, h, at){
+  return { width: w, height: h, naturalWidth: w, naturalHeight: h, _at: at || (() => [128, 128, 128]) };
+}
+const flat = (w, h, v = 128) => img(w, h, () => [v, v, v]);
+const varying = (w, h) => img(w, h, (i, n) => [(i * 37) % 256, (i * 11) % 256, (i * 5) % 256]);
+
+//Canvas stub that honours the requested destination size — the rescale under test.
+const document = {
+  createElement(tag){
+    if(tag !== 'canvas') return {};
+    const cv = { width: 1, height: 1 };
+    let buf = null;
+    const ctx = {
+      clearRect(){ buf = null; },
+      drawImage(image){
+        const n = cv.width * cv.height;
+        buf = new Uint8ClampedArray(n * 4);
+        for(let i = 0; i < n; i++){
+          const px = image._at ? image._at(i, n) : [128, 128, 128];
+          buf[i * 4] = px[0]; buf[i * 4 + 1] = px[1]; buf[i * 4 + 2] = px[2]; buf[i * 4 + 3] = 255;
+        }
+      },
+      getImageData(x, y, w, h){ return { data: buf || new Uint8ClampedArray(w * h * 4) }; },
+    };
+    cv.getContext = () => ctx;
+    return cv;
+  },
+};
+
+function loadML(){
+  const ALand = { core: {}, runtime: {} };
+  const src = fs.readFileSync(path.join(ROOT, 'src/js/runtime/shading/MaterialLibrary.js'), 'utf8');
+  new Function('ALand', 'THREE', 'document', 'console', 'window', src)(
+    ALand, THREE, document, { info(){}, warn(){}, error(){} }, {});
+  return ALand.runtime.MaterialLibrary;
+}
+
+//A library whose _loadImage resolves from a fixture table instead of the network.
+//`images[path]` = a source image, or a thrown-for path if absent.
+function makeLib(ML, materials, images){
+  const lib = new ML(materials, '');
+  lib._loadImage = (url) => images[url]
+    ? Promise.resolve(images[url])
+    : Promise.reject(new Error('404 ' + url));
+  return lib;
+}
+
+const ML = loadML();
+
+//--- 1. pure helpers -----------------------------------------------------------
+{
+  const constant = new Uint8Array([9, 9, 9, 255, 9, 9, 9, 255, 9, 9, 9, 255]);
+  const differs = new Uint8Array([9, 9, 9, 255, 9, 9, 10, 255, 9, 9, 9, 255]);
+  check(ML._isConstantMap(constant), 'a single-valued layer is recognised as constant');
+  check(!ML._isConstantMap(differs), 'a layer that varies in ONE channel of ONE texel is not');
+  check(ML._isConstantMap(new Uint8Array(0)), 'an empty layer is constant (degenerate, must not crash)');
+
+  const s = ML._maxSize({ albedo: img(512, 512), normal: img(2048, 1024), orm: null });
+  eq(s.w, 2048, '_maxSize takes the widest map in the set');
+  eq(s.h, 1024, 'and the tallest, independently');
+  eq(ML._maxSize({}), null, '_maxSize of an empty set is null');
+
+  eq(ML._TILING_DEFAULT, 8, 'the tiling default is a single shared constant (was 4 here, 8 everywhere else)');
+}
+
+//--- 2. the atlas takes the LARGEST material, not material 0 -------------------
+//This is bug 1 exactly: the 64x64 placeholders come FIRST.
+{
+  const images = {
+    'p/albedo.png': flat(64, 64, 100), 'p/normal.png': flat(64, 64), 'p/orm.png': flat(64, 64),
+    'r/albedo.png': varying(2048, 2048), 'r/normal.png': varying(2048, 2048), 'r/orm.png': varying(2048, 2048),
+  };
+  const mats = [
+    { name: 'grass', albedo: 'p/albedo.png', normal: 'p/normal.png', orm: 'p/orm.png' },
+    { name: 'rock',  albedo: 'r/albedo.png', normal: 'r/normal.png', orm: 'r/orm.png' },
+  ];
+  const lib = makeLib(ML, mats, images);
+  return lib.load().then(() => {
+    eq(lib._w, 2048, 'the atlas sizes to the LARGEST material, not to material 0');
+    eq(lib._h, 2048, 'in both dimensions');
+    check(lib.ready, 'mixed resolutions no longer throw');
+    eq(lib._albedoData.length, 2048 * 2048 * 4 * 2, 'the packed buffer covers both layers at the new size');
+    return round3();
+  });
+}
+
+function round3(){
+  //--- 3. a CONSTANT height map is not relief ----------------------------------
+  const images = {
+    'a.png': flat(8, 8, 50), 'n.png': flat(8, 8), 'o.png': flat(8, 8),
+    'flat-h.png': flat(8, 8, 128),      //the scaffold's placeholder
+    'real-h.png': varying(8, 8),
+  };
+  const mats = [
+    { name: 'placeholder', albedo: 'a.png', normal: 'n.png', orm: 'o.png', height: 'flat-h.png', heightBlend: 0.3 },
+    { name: 'real',        albedo: 'a.png', normal: 'n.png', orm: 'o.png', height: 'real-h.png', heightBlend: 0.3 },
+  ];
+  const lib = makeLib(ML, mats, images);
+  return lib.load().then(() => {
+    eq(lib.hasHeight[0], 0, 'a flat/constant height map does NOT count as relief');
+    eq(lib.heightBlend[0], 0, 'so height blending stays off for it, even with heightBlend 0.3 in map.json');
+    eq(lib.hasHeight[1], 1, 'a height map that actually varies does count');
+    near(lib.heightBlend[1], 0.3, 'and keeps its blend strength');
+    //paramsTex.g is what the shader gates the height-blend block on.
+    const p = lib.paramsTex.image.data;
+    eq(p[1], 0, 'paramsTex publishes 0 strength for the flat-height material');
+    near(p[5], 0.3, 'and 0.3 for the real one');
+    return round4();
+  });
+}
+
+function round4(){
+  //--- 4. importing a bigger material GROWS the atlas ---------------------------
+  //Without this, addMaterial rescaled the newcomer DOWN to the incumbent placeholders'
+  //size and there was no path that ever grew _w.
+  const images = { 'a.png': flat(64, 64, 77), 'n.png': flat(64, 64), 'o.png': flat(64, 64) };
+  const mats = [{ name: 'grass', albedo: 'a.png', normal: 'n.png', orm: 'o.png' }];
+  const lib = makeLib(ML, mats, images);
+  return lib.load().then(() => {
+    eq(lib._w, 64, 'starts at the placeholder size');
+    const idx = lib.addMaterial({ name: 'Imported' },
+      { albedo: varying(1024, 1024), normal: varying(1024, 1024), orm: varying(1024, 1024) });
+    eq(idx, 1, 'the import lands at the next index');
+    eq(lib._w, 1024, 'the atlas GROWS to the import rather than crushing it');
+    eq(lib._albedoData.length, 1024 * 1024 * 4 * 2, 'and both layers are re-packed at the new size');
+    //The incumbent must be re-rasterized from its OWN source, not upscaled from stale bytes —
+    //and it is a flat colour, so every texel of layer 0 must still be exactly that colour.
+    eq(lib._albedoData[0], 77, 'the existing material is re-rasterized, not lost');
+    eq(lib._albedoData[1024 * 1024 * 4 - 4], 77, 'across the whole of its layer');
+    eq(lib.materials.length, 2, 'both materials are present');
+    eq(lib.tiling[0], 8, 'the incumbent keeps its params through the resize');
+
+    //Shrinking must never happen implicitly: a SMALLER import leaves the atlas alone.
+    lib.addMaterial({ name: 'Small' }, { albedo: flat(32, 32, 5), normal: flat(32, 32), orm: flat(32, 32) });
+    eq(lib._w, 1024, 'a smaller import does not shrink the atlas');
+    return round5();
+  });
+}
+
+function round5(){
+  //--- 5. one bad path degrades ONE material, not the whole world ---------------
+  //albedo/normal/orm used to reject, so a single 404 took down Promise.all and with it
+  //every texture in the world. That is reachable from a map.json written by any path other
+  //than saveMaterials, which could carry `"height": true` and no albedo at all.
+  const images = { 'good-a.png': flat(16, 16, 200), 'good-n.png': flat(16, 16), 'good-o.png': flat(16, 16) };
+  const mats = [
+    { name: 'good', albedo: 'good-a.png', normal: 'good-n.png', orm: 'good-o.png' },
+    { name: 'broken', albedo: 'missing.png', normal: 'missing.png', orm: 'missing.png' },
+  ];
+  const lib = makeLib(ML, mats, images);
+  return lib.load().then(() => {
+    check(lib.ready, 'the library still loads when one material 404s');
+    eq(lib.materials.length, 2, 'the broken material is kept, not dropped');
+    eq(lib._albedoData[0], 200, "the good material's pixels are intact");
+    //Neutral albedo fill is grey 128 (see _rasterizeLayer).
+    eq(lib._albedoData[16 * 16 * 4], 128, 'the broken one falls back to the neutral grey fill');
+    return round6();
+  });
+}
+
+function round6(){
+  //--- 6. the ceiling holds ------------------------------------------------------
+  //One oversized import must not silently dictate a multi-gigabyte budget for every layer.
+  const cap = ML.MAX_ATLAS_RESOLUTION;
+  const images = { 'a.png': flat(cap * 2, cap * 2), 'n.png': flat(8, 8), 'o.png': flat(8, 8) };
+  const lib = makeLib(ML, [{ name: 'huge', albedo: 'a.png', normal: 'n.png', orm: 'o.png' }], images);
+  return lib.load().then(() => {
+    eq(lib._w, cap, 'an oversized material is clamped to MAX_ATLAS_RESOLUTION');
+    check(ML.vramEstimateMB(2048, 2048, 13) > 1000, 'the VRAM estimate reports 13 x 2048² as >1GB (it is ~1.16GB)');
+
+    //--- 7. an all-broken library degrades instead of throwing -------------------
+    const dead = makeLib(ML, [{ name: 'x', albedo: 'nope.png', normal: 'nope.png', orm: 'nope.png' }], {});
+    return dead.load().then(() => {
+      check(dead.ready, 'a library whose every map 404s still resolves rather than rejecting');
+      eq(dead._w, 1, 'and falls back to a 1x1 neutral atlas');
+      finish();
+    });
+  });
+}
+
+function finish(){
+  console.log('');
+  console.log(fail ? `${fail} check(s) FAILED` : `all ${pass} checks passed`);
+  process.exit(fail ? 1 : 0);
+}

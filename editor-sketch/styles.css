@@ -1113,6 +1113,7 @@ canvas.thumb { display: block; }   /* live layer-preview thumbnails (no inline b
 .bake-pop .bf { padding: 10px 14px; border-top: 1px solid var(--border-soft); display: flex; justify-content: flex-end; gap: 6px; background: var(--bg-panel-2); }
 
 @keyframes al-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+.al-spinner { animation: al-spin 0.8s linear infinite; transform-origin: 50% 50%; }
 
 /* ---------- boot gate (Start Page / New Project / Loading) ---------- */
 .boot-gate {

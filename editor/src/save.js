@@ -746,15 +746,37 @@ window.ALandEditor = window.ALandEditor || {};
   //to ~/Downloads/rock.png breaks the moment that file is moved, edited or renamed, and
   //can never be handed to anyone else.
   //
-  //WHAT gets written is the RASTERIZED ATLAS LAYER, not the original file:
-  //  * addMaterial already rescaled every import to the library's resolution (_w/_h) and
-  //    baked in normalFlipY + ormRouting, so the atlas bytes are what you actually SEE.
-  //  * MaterialLibrary.load THROWS if the materials on disk disagree about resolution, so
-  //    writing the original 2048² file into a project whose others are 64² would make the
-  //    world fail to open at all. Writing the atlas layer makes that structurally impossible.
-  //  * raw RGBA → _encodePngRGBA (the same writer the water/navmesh tiles use) avoids the
-  //    canvas premultiplied-alpha round trip entirely.
+  //WHAT gets written is the material's RETAINED SOURCE IMAGE at its NATIVE resolution
+  //(mat._sources — the decoded originals for an import, the decoded disk PNGs on reload).
+  //
+  //This used to write the rasterized ATLAS LAYER instead, at the library's _w/_h. That was
+  //quietly catastrophic: the atlas sized itself to material 0, every scaffolded world ships
+  //64x64 flat-colour placeholders as materials 0-3, so a 2048² import was downsampled to 64²
+  //for display AND then written back over the project at 64², with entry.albedo repointed at
+  //the 64² copy. One save and the original pixels were gone. (mountainpeak lost nine imported
+  //materials that way before this was found.) The two reasons the old comment gave for
+  //writing the atlas layer are both dead: MaterialLibrary.load no longer throws on mixed
+  //resolutions, and normalFlipY/ormRouting now round-trip as real map.json fields rather than
+  //having to be baked irreversibly into the bytes.
+  //
+  //raw RGBA → _encodePngRGBA (the same writer the water/navmesh tiles use) avoids the canvas
+  //premultiplied-alpha round trip entirely.
   var MATERIALS_DIR = P('materials');
+
+  //Decode a retained source image to raw RGBA bytes at its OWN size. Returns null when the
+  //material never had that map (the caller then simply doesn't write it, and the runtime's
+  //neutral fill applies on reload).
+  function _sourceToRGBA(img){
+    if(!img) return null;
+    var w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+    if(!w || !h) return null;
+    var cv = document.createElement('canvas');
+    cv.width = w; cv.height = h;
+    var ctx = cv.getContext('2d');
+    ctx.clearRect(0, 0, w, h);
+    ctx.drawImage(img, 0, 0);
+    return { data: ctx.getImageData(0, 0, w, h).data, w: w, h: h };
+  }
 
   function _matSlug(name, taken){
     var s = String(name || 'material').toLowerCase()
@@ -781,12 +803,10 @@ window.ALandEditor = window.ALandEditor || {};
     var d = director || B.director;
     var lib = d && d.materialLibrary;
     if(!lib || !lib.materials || !lib.materials.length) return Promise.resolve(0);
-    var w = lib._w, h = lib._h;
-    if(!w || !h || !lib._albedoData) return Promise.resolve(0);   //atlas never built
 
+    var ML = window.ALand && ALand.runtime && ALand.runtime.MaterialLibrary;
     var mj = d.mapJson || (d.mapJson = {});
     var list = mj.materials || (mj.materials = []);
-    var bpl = w * h * 4;
 
     //Reserve the slugs already on disk so a new material never lands on another's folder.
     var taken = {};
@@ -798,58 +818,121 @@ window.ALandEditor = window.ALandEditor || {};
       }
     });
 
-    var chain = Promise.resolve(), written = 0;
+    var chain = Promise.resolve(), written = 0, changed = false;
 
-    lib.materials.forEach(function(mat, k){
+    lib.materials.forEach(function(mat){
       if(!mat || !mat.name) return;
       //map.json entry for this material, by name (same matching _syncMaterialAcoustics uses).
       var entry = null;
       for(var i = 0; i < list.length; i++){ if(list[i] && list[i].name === mat.name){ entry = list[i]; break; } }
-      if(!entry){ entry = { name: mat.name }; list.push(entry); }
+      if(!entry){ entry = { name: mat.name }; list.push(entry); changed = true; }
 
-      //Already self-contained and unchanged → nothing to do. mat._texDirty is set by the
-      //material editor when a layer is re-rasterized, so an EDIT re-persists.
-      if(!mat._texDirty && _pathIsInsideProject(entry.albedo) &&
-         _pathIsInsideProject(entry.normal) && _pathIsInsideProject(entry.orm)) return;
+      //Two independent questions, and conflating them was a bug: are this material's PIXELS
+      //stale on disk, and are its PARAMETERS stale? Editing only the tiling leaves the bytes
+      //alone, and the authoring-field write used to sit inside the branch the pixel check
+      //early-returned from — so a params-only edit wrote absolutely nothing and came back
+      //reverted on the next open. mat._texDirty is set by the material editor whenever a
+      //layer is re-rasterized.
+      var pixelsStale = mat._texDirty || !_pathIsInsideProject(entry.albedo) ||
+                        !_pathIsInsideProject(entry.normal) || !_pathIsInsideProject(entry.orm);
 
-      var dir = mat._persistDir || _matSlug(mat.name, taken);
-      var maps = [
-        { key: 'albedo', data: lib._albedoData },
-        { key: 'normal', data: lib._normalData },
-        { key: 'orm',    data: lib._ormData }
-      ];
-      //Height is optional per material; the atlas carries a flat 128 fill when unset, and
-      //writing that would turn "no relief" into "a real, flat height map".
-      if(mat.height && lib._heightData) maps.push({ key: 'height', data: lib._heightData });
+      if(pixelsStale){
+        //_persistDir now round-trips through map.json (mat.persistDir), so a re-save
+        //overwrites the material's own folder instead of slugging materials/rock-2/ next to
+        //materials/rock/ once per session. Fall back to the slug already recorded on the
+        //entry's path before minting a fresh one.
+        var dir = mat._persistDir || _dirFromEntryPath(entry.albedo) || _matSlug(mat.name, taken);
+        var src = mat._sources || {};
+        var maps = [
+          { key: 'albedo', img: src.albedo },
+          { key: 'normal', img: src.normal },
+          { key: 'orm',    img: src.orm }
+        ];
+        //Height and emissive are optional per material. Writing the atlas's flat-128 filler
+        //for a material with no relief would turn "no height map" into "a real, flat one" —
+        //which now also switches height BLENDING on, so it is worse than cosmetic.
+        if(ML && ML.hasHeightImage(mat)   && src.height)   maps.push({ key: 'height',   img: src.height });
+        if(ML && ML.hasEmissiveImage(mat) && src.emissive) maps.push({ key: 'emissive', img: src.emissive });
 
-      maps.forEach(function(m){
-        chain = chain.then(function(){
-          var layer = m.data.subarray(k * bpl, (k + 1) * bpl);
-          return _encodePngRGBA(layer, w, h)
-            .then(function(png){ return postTile(MATERIALS_DIR + '/' + dir + '/' + m.key + '.png', _bytesToBase64(png)); })
-            .then(function(){ entry[m.key] = 'materials/' + dir + '/' + m.key + '.png'; });
+        maps.forEach(function(m){
+          chain = chain.then(function(){
+            //Native resolution, straight off the retained source — NOT the atlas layer.
+            var rgba = _sourceToRGBA(m.img);
+            if(!rgba) return null;
+            return _encodePngRGBA(rgba.data, rgba.w, rgba.h)
+              .then(function(png){ return postTile(MATERIALS_DIR + '/' + dir + '/' + m.key + '.png', _bytesToBase64(png)); })
+              .then(function(){ entry[m.key] = 'materials/' + dir + '/' + m.key + '.png'; });
+          });
         });
-      });
 
+        chain = chain.then(function(){
+          mat._persistDir = dir;
+          mat.persistDir = dir;
+          mat._texDirty = false;
+          written++;
+          changed = true;
+        });
+      }
+
+      //Authoring fields, ALWAYS — a params-only edit has to reach disk too.
       chain = chain.then(function(){
-        //Keep the authoring fields with the paths, so a reloaded material looks the same.
-        if(mat.tiling != null) entry.tiling = mat.tiling;
-        if(mat.heightBlend != null) entry.heightBlend = mat.heightBlend;
-        if(mat.displacementScale != null) entry.displacementScale = mat.displacementScale;
-        if(mat.folder != null) entry.folder = mat.folder;
-        if(!mat.height) delete entry.height;
-        mat._persistDir = dir;
-        mat._texDirty = false;
-        written++;
+        if(_syncMaterialEntry(mat, entry, ML)) changed = true;
       });
     });
 
     return chain.then(function(){
-      if(!written) return 0;
+      if(!changed) return 0;
       //The paths only exist once map.json carries them.
       return B.writeMapJson(d).then(function(){ return written; });
     });
   };
+
+  //Slug a material was last written under, recovered from an existing map.json path. Lets a
+  //re-save land on the same folder even if mat.persistDir was never recorded.
+  function _dirFromEntryPath(p){
+    if(typeof p !== 'string') return null;
+    var seg = p.split('/');
+    return (seg.length > 2 && seg[0] === 'materials') ? seg[1] : null;
+  }
+
+  //Mirror the material's authoring state onto its map.json entry. Returns true if anything
+  //actually changed, so a save with nothing to do still writes nothing.
+  //
+  //normalFlipY / ormRouting are here because saveMaterials now writes the RAW source images:
+  //the DX→GL green flip and the ORM channel routing are no longer baked into the bytes, so
+  //they have to survive as data or the material reloads wrong. (They were previously stored
+  //only on underscore fields, which cleanMapJson strips — so Configure reopened with the flip
+  //unchecked, and the next Update re-rasterized the already-flipped source with flipY=false.)
+  function _syncMaterialEntry(mat, entry, ML){
+    var changed = false;
+    function set(key, value){
+      if(value === undefined || value === null){
+        if(entry[key] !== undefined){ delete entry[key]; changed = true; }
+      } else if(entry[key] !== value){
+        entry[key] = value; changed = true;
+      }
+    }
+    set('tiling', mat.tiling);
+    //On the ENTRY, not just the material: the two are the same object in the live editor
+    //(the library is handed mapJson.materials directly) but saveMaterials matches by name
+    //and will mint a fresh entry when one is missing, and only the entry gets serialized.
+    set('persistDir', mat._persistDir);
+    set('heightBlend', mat._hbExplicit ? mat.heightBlend : undefined);
+    set('displacementScale', mat.displacementScale);
+    set('folder', (mat.folder != null) ? mat.folder : undefined);
+    set('normalFlipY', mat._normalFlipY ? true : undefined);
+    //Objects can't be compared with !==; serialize to decide.
+    var routing = mat._ormRouting ? JSON.stringify(mat._ormRouting) : null;
+    if(routing !== (entry.ormRouting ? JSON.stringify(entry.ormRouting) : null)){
+      if(routing) entry.ormRouting = mat._ormRouting; else delete entry.ormRouting;
+      changed = true;
+    }
+    //A material that lost its height map must lose the stale path too, or the next load
+    //re-decodes it and thinks the relief is back.
+    if(ML && !ML.hasHeightImage(mat) && entry.height !== undefined){ delete entry.height; changed = true; }
+    if(ML && !ML.hasEmissiveImage(mat) && entry.emissive !== undefined){ delete entry.emissive; changed = true; }
+    return changed;
+  }
 
   //Export the parked solve as the water tile stack + rewrite map.json's sources and
   //`simulation` block. Dry tiles are omitted (contract: missing tile = all-dry); the
@@ -1205,6 +1288,18 @@ window.ALandEditor = window.ALandEditor || {};
     //tiles, so the exported splat can never ship a stale sun. No-op when insolation isn't used.
     var pre = window.ALandEditor.refreshInsolationForBake ? window.ALandEditor.refreshInsolationForBake() : Promise.resolve(false);
     return Promise.resolve(pre)
+      //Materials first. Bake is a whole second entry point into "write this project to disk"
+      //and it never persisted them, so importing or editing a material and then reaching for
+      //Bake & Export instead of Save silently threw the work away — and the bake's own
+      //map.json rewrites downstream would then persist the in-memory material objects in
+      //whatever half-state they were in.
+      .then(function(){
+        var B = window.ALandEditor;
+        return B.saveMaterials ? B.saveMaterials(director)['catch'](function(err){
+          console.warn('[a-land editor] bake: saveMaterials failed', err);
+          return 0;
+        }) : 0;
+      })
       .then(function(){ return _bakeTiles(director); })
       .then(function(count){
         //Sound is a bake output too: re-derive the acoustic probe field against the
@@ -1425,10 +1520,22 @@ window.ALandEditor = window.ALandEditor || {};
   }
 
   //Count of unbaked tiles, for status display.
+  //Materials whose atlas bytes have been re-authored since the last save. Counted alongside
+  //the tiles because a material edit IS unsaved work — it just doesn't touch a tile, so the
+  //status UI used to show a clean project while an import sat only in browser memory.
+  window.ALandEditor.dirtyMaterialCount = function(director){
+    var lib = director && director.materialLibrary;
+    if(!lib || !lib.materials) return 0;
+    var n = 0;
+    lib.materials.forEach(function(m){ if(m && m._texDirty) n++; });
+    return n;
+  };
+
   window.ALandEditor.dirtyCount = function(director){
     if(!director) return 0;
     return _splatHalfIds(director).reduce(function(a, ids){ return a + ids.length; },
-                                          director.getModifiedHeightTileIds().length);
+                                          director.getModifiedHeightTileIds().length) +
+           window.ALandEditor.dirtyMaterialCount(director);
   };
 
   //Shared with other bridge files that need to write a single JSON file through the

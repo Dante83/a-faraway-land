@@ -1,7 +1,7 @@
 /* Icon set — simple stroked SVGs.
    All icons sized to inherit (defaults 16x16). */
-const Icon = ({ children, w = 16, h = 16, sw = 1.5 }) => (
-  <svg width={w} height={h} viewBox="0 0 16 16" fill="none"
+const Icon = ({ children, w = 16, h = 16, sw = 1.5, className }) => (
+  <svg width={w} height={h} viewBox="0 0 16 16" fill="none" className={className}
     stroke="currentColor" strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round">
     {children}
   </svg>
@@ -92,7 +92,7 @@ const I = {
   Undo: () => <Icon><path d="M3 8 H10 A3 3 0 1 1 7 12"/><path d="M5 5 L3 8 L5 11"/></Icon>,
   Redo: () => <Icon><path d="M13 8 H6 A3 3 0 1 0 9 12"/><path d="M11 5 L13 8 L11 11"/></Icon>,
   History: () => <Icon><circle cx="8" cy="8" r="5.5"/><path d="M8 5 V8 L10 9.5"/></Icon>,
-  Spinner: () => <Icon><path d="M8 2 A6 6 0 0 1 14 8" opacity=".6"/><path d="M14 8 A6 6 0 0 1 8 14" opacity=".25"/></Icon>,
+  Spinner: (p) => <Icon {...p}><circle cx="8" cy="8" r="6" opacity=".2"/><path d="M8 2 A6 6 0 0 1 14 8"/></Icon>,
   Lasso: () => <Icon><path d="M3 4 C3 2.5 6 1.8 8.5 2 C12 2.3 14 4 14 6.5 C14 9 11 10 8 10 C5 10 3 9 3 7.5" /><path d="M5 9.5 L4 13.5" /><circle cx="4" cy="14" r="1" fill="currentColor" stroke="none"/></Icon>,
   Marquee: () => <Icon><path d="M2 3 L4 3 M6 3 L8 3 M10 3 L12 3 M14 3 L14 5 M14 7 L14 9 M14 11 L14 13 M12 14 L10 14 M8 14 L6 14 M4 14 L2 14 M2 13 L2 11 M2 9 L2 7 M2 5 L2 3" /></Icon>,
   Duplicate: () => <Icon><rect x="3" y="3" width="7" height="7" rx="1" strokeDasharray="2 1.5"/><rect x="7" y="7" width="6" height="6" rx="1"/><path d="M9.5 9 L11 9 M10.25 8.25 L10.25 9.75" /></Icon>,

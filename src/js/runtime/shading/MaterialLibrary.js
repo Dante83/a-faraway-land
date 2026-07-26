@@ -42,8 +42,17 @@ ALand.runtime.MaterialLibrary = function(materials, baseUrl){
   for(var j = 0; j < this.materials.length; j++){
     var mj = this.materials[j];
     if(mj.heightBlend !== undefined && mj.heightBlend !== null) mj._hbExplicit = true;
+    //Authoring state that used to live ONLY on underscore fields, which cleanMapJson strips
+    //on the way out — so a DX→GL flip or an ORM channel routing set in the material editor
+    //was lost on reload, and the next Update re-rasterized the already-flipped source with
+    //flipY=false, silently undoing it. These are now persisted as plain fields; hydrate the
+    //internal ones from them. persistDir keeps a re-saved material overwriting its own
+    //folder instead of slugging a fresh one every session.
+    mj._normalFlipY = !!mj.normalFlipY;
+    mj._ormRouting  = mj.ormRouting || null;
+    if(mj.persistDir) mj._persistDir = mj.persistDir;
     this.hasHeight[j]   = mj.height ? 1 : 0;
-    this.tiling[j]      = (mj.tiling !== undefined) ? mj.tiling : 4.0;
+    this.tiling[j]      = (mj.tiling !== undefined) ? mj.tiling : ALand.runtime.MaterialLibrary._TILING_DEFAULT;
     this.heightBlend[j] = ALand.runtime.MaterialLibrary._resolveHeightBlend(mj, this.hasHeight[j]);
     this.dispScale[j]   = (mj.displacementScale !== undefined) ? mj.displacementScale : 0.15;
   }
@@ -62,6 +71,12 @@ ALand.runtime.MaterialLibrary = function(materials, baseUrl){
 //(including 0, which forces a plain cross-fade on a material that has relief); that's
 //tracked as mat._hbExplicit so that later ADDING a height map to a material still turns
 //blending on, while a hand-tuned strength is never silently reset.
+//World-units-per-repeat default for a material that declares no tiling. ONE constant, because
+//this used to be 4.0 here and in addMaterial while bridge.getMaterials, Layer.js and every
+//scaffold map.json said 8 — so an untagged material rendered at 4, displayed as 8 in the
+//editor, and saving that form silently changed the material.
+ALand.runtime.MaterialLibrary._TILING_DEFAULT = 8.0;
+
 ALand.runtime.MaterialLibrary._HB_DEFAULT = 0.3;
 ALand.runtime.MaterialLibrary._resolveHeightBlend = function(mat, hasHeight){
   //No height map, no height blending — the shader would sample the flat 128 fill and get a
@@ -126,41 +141,65 @@ ALand.runtime.MaterialLibrary.prototype.load = function(){
     return Promise.resolve();
   }
 
-  //Load all PBR maps in parallel. Height is optional per material; an
-  //unset/missing entry resolves to null and gets a flat 128 fill below.
+  //Load all PBR maps in parallel. EVERY map is individually optional here — a missing or
+  //undecodable one resolves to null and _rasterizeLayer fills its neutral default below.
+  //
+  //Albedo/normal/ORM used to reject, which meant one bad path took down Promise.all and with
+  //it the WHOLE library: every texture in the world vanished at once, from one typo. That is
+  //not hypothetical — a map.json written by any code path other than saveMaterials can carry
+  //`"height": true` and no albedo/normal/orm at all (the in-memory material object IS the
+  //map.json entry; see TerrainDirector), producing a fetch of baseUrl + "undefined". One bad
+  //path must degrade one material to placeholder colours, never the map.
+  var optional = function(path, label, m){
+    if(!path || typeof path !== 'string') return Promise.resolve(null);
+    return self._loadImage(self.baseUrl + path)['catch'](function(err){
+      console.warn('[a-land] MaterialLibrary: ' + label + ' load failed for "' + m.name +
+                   '", using neutral fill (' + err.message + ')');
+      return null;
+    });
+  };
   var sets = this.materials.map(function(m){
-    var loaders = [
-      self._loadImage(self.baseUrl + m.albedo),
-      self._loadImage(self.baseUrl + m.normal),
-      self._loadImage(self.baseUrl + m.orm)
-    ];
-    if(m.height){
-      loaders.push(self._loadImage(self.baseUrl + m.height)['catch'](function(err){
-        console.warn('[a-land] MaterialLibrary: height load failed for ' + m.name + ', using flat (' + err.message + ')');
-        return null;
-      }));
-    } else {
-      loaders.push(Promise.resolve(null));
-    }
-    return Promise.all(loaders).then(function(imgs){
-      return {albedo: imgs[0], normal: imgs[1], orm: imgs[2], height: imgs[3]};
+    return Promise.all([
+      optional(m.albedo,   'albedo',   m),
+      optional(m.normal,   'normal',   m),
+      optional(m.orm,      'orm',      m),
+      optional(m.height,   'height',   m),
+      optional(m.emissive, 'emissive', m)
+    ]).then(function(imgs){
+      return {albedo: imgs[0], normal: imgs[1], orm: imgs[2], height: imgs[3], emissive: imgs[4]};
     });
   });
 
   return Promise.all(sets).then(function(imageSets){
-    var w = imageSets[0].albedo.width;
-    var h = imageSets[0].albedo.height;
-
-    //v0.1: enforce uniform resolution.
+    //Atlas resolution = the LARGEST map on the largest material, not material 0's.
+    //
+    //The four DataArrayTextures force one resolution on every layer, so SOMETHING has to
+    //give. Taking material 0's size meant the 64x64 flat-colour placeholders every
+    //scaffolded world ships (src/python/new-world.py MATERIAL_RESOLUTION) permanently
+    //capped the whole world at 64x64 — a 2048² import was silently drawImage'd down to it
+    //and, because the editor's save re-encoded the ATLAS LAYER, written back to disk at 64²
+    //as well. Maxing instead upscales the placeholders (they are solid colours; upscaling
+    //costs nothing but VRAM) and leaves real material detail intact.
+    //
+    //Mixed resolutions are now legal — _rasterizeLayer rescales — so the old "all materials
+    //must share resolution" throw is gone.
+    var ML = ALand.runtime.MaterialLibrary;
+    var w = 0, h = 0;
     for(var i = 0; i < imageSets.length; i++){
-      var s = imageSets[i];
-      if(s.albedo.width !== w || s.albedo.height !== h ||
-         s.normal.width !== w || s.normal.height !== h ||
-         s.orm.width    !== w || s.orm.height    !== h ||
-         (s.height && (s.height.width !== w || s.height.height !== h))){
-        throw new Error('a-land MaterialLibrary: all material textures must share resolution; ' +
-          self.materials[i].name + ' differs from material 0 (' + w + 'x' + h + ')');
-      }
+      var best = ML._maxSize(imageSets[i]);
+      if(!best) continue;
+      if(best.w > w) w = best.w;
+      if(best.h > h) h = best.h;
+    }
+    //Every map of every material failed to decode → nothing to size from. Fall back to a
+    //1x1 atlas of neutral fills rather than throwing: the world still renders, in flat
+    //placeholder colours, and the console warnings say which paths were bad.
+    if(!w || !h){ w = 1; h = 1; }
+    var cap = ML.MAX_ATLAS_RESOLUTION;
+    if(w > cap || h > cap){
+      console.warn('[a-land] MaterialLibrary: clamping atlas ' + w + 'x' + h + ' to the ' +
+                   cap + ' ceiling (MAX_ATLAS_RESOLUTION)');
+      w = Math.min(w, cap); h = Math.min(h, cap);
     }
 
     var bytesPerLayer = w * h * 4;
@@ -169,49 +208,36 @@ ALand.runtime.MaterialLibrary.prototype.load = function(){
     var ormData    = new Uint8Array(bytesPerLayer * n);
     var heightData = new Uint8Array(bytesPerLayer * n);
 
-    var canvas = document.createElement('canvas');
-    canvas.width = w;
-    canvas.height = h;
-    var ctx = canvas.getContext('2d');
-
-    var extract = function(img){
-      ctx.clearRect(0, 0, w, h);
-      ctx.drawImage(img, 0, 0);
-      return ctx.getImageData(0, 0, w, h).data;
-    };
-
-    //Mid-grey fill for materials without a height map. 128 = "neutral surface"
-    //in the POM convention (1.0 = at the surface, 0.0 = deepest valley); 0.5
-    //means the parallax offset always lands at a constant depth → no visible
-    //sticks/rocks, just a uniform shift you won't notice.
-    var flatHeight = new Uint8Array(bytesPerLayer);
-    for(var f = 0; f < bytesPerLayer; f += 4){
-      flatHeight[f] = 128; flatHeight[f+1] = 128; flatHeight[f+2] = 128; flatHeight[f+3] = 255;
-    }
-
     var heightsUsed = 0;
     for(var k = 0; k < imageSets.length; k++){
+      var mat = self.materials[k];
       //Retain the decoded source images so the editor can render preview balls (ensureThumb)
-      //and re-edit these materials, matching what addMaterial keeps for imported ones.
-      self.materials[k]._sources = {
+      //and re-edit these materials, matching what addMaterial keeps for imported ones. These
+      //are the ORIGINALS at their native resolution — the editor's save re-encodes from here,
+      //so a save/reload round trip can't downsample the project.
+      mat._sources = {
         albedo: imageSets[k].albedo, normal: imageSets[k].normal,
-        orm: imageSets[k].orm, height: imageSets[k].height || null, emissive: null
+        orm: imageSets[k].orm, height: imageSets[k].height || null,
+        emissive: imageSets[k].emissive || null
       };
-      albedoData.set(extract(imageSets[k].albedo), k * bytesPerLayer);
-      normalData.set(extract(imageSets[k].normal), k * bytesPerLayer);
-      ormData.set(   extract(imageSets[k].orm),    k * bytesPerLayer);
-      if(imageSets[k].height){
-        heightData.set(extract(imageSets[k].height), k * bytesPerLayer);
-        heightsUsed++;
-        self.hasHeight[k] = 1;
-      } else {
-        heightData.set(flatHeight, k * bytesPerLayer);
-        //Declared a height path but it failed to decode → flat layer, so it has no
-        //relief to blend by. Correct the provisional flag the constructor set.
-        self.hasHeight[k] = 0;
-      }
+      //Rasterize through the same helper addMaterial/updateMaterial use, so the three paths
+      //cannot drift: it rescales to (w,h), fills neutral for any map that failed to decode,
+      //applies the persisted DX→GL flip / ORM routing, and reports whether the height map
+      //carries real relief (a constant one does not — see _isConstantMap).
+      var lay = self._rasterizeLayer(mat._sources,
+                                     { normalFlipY: !!mat._normalFlipY, ormRouting: mat._ormRouting },
+                                     w, h);
+      var off = k * bytesPerLayer;
+      albedoData.set(lay.aData, off);
+      normalData.set(lay.nData, off);
+      ormData.set(   lay.oData, off);
+      heightData.set(lay.hData, off);
+      //Declared a height path that failed to decode, or one that decoded flat → no relief to
+      //blend by. Correct the provisional flag the constructor set from map.json alone.
+      self.hasHeight[k] = lay.hasHeight ? 1 : 0;
+      if(lay.hasHeight) heightsUsed++;
       self.heightBlend[k] = ALand.runtime.MaterialLibrary._resolveHeightBlend(
-        self.materials[k], self.hasHeight[k]);
+        mat, self.hasHeight[k]);
     }
     self._buildParamsTex();
 
@@ -236,7 +262,8 @@ ALand.runtime.MaterialLibrary.prototype.load = function(){
 
     self.ready = true;
     console.info('[a-land] MaterialLibrary loaded ' + n + ' materials (' + w + 'x' + h + ' each)' +
-                 ', heights: ' + heightsUsed + '/' + n);
+                 ', heights: ' + heightsUsed + '/' + n + ', ~' +
+                 ALand.runtime.MaterialLibrary.vramEstimateMB(w, h, n).toFixed(0) + 'MB VRAM');
   });
 };
 
@@ -244,6 +271,19 @@ ALand.runtime.MaterialLibrary.prototype.load = function(){
 //every modern desktop GPU); the director raises it to renderer.capabilities.
 //getMaxAnisotropy() once a renderer exists. Higher = crisper grazing-angle ground.
 ALand.runtime.MaterialLibrary._maxAnisotropy = 16;
+
+//Hard ceiling on the atlas edge. The atlas sizes itself to the largest material in the
+//project, which is what keeps imports sharp — but it also means ONE oversized import
+//dictates the budget for every layer, so an 8K map would ask for 16x the VRAM of a 2K one
+//across all four arrays. 4096 is a deliberate "you almost certainly did not mean this"
+//backstop, not a quality target; raise it if a project genuinely needs 8K ground.
+ALand.runtime.MaterialLibrary.MAX_ATLAS_RESOLUTION = 4096;
+
+//Approximate GPU cost of the four RGBA8 arrays at (w,h,depth), including the ~1.33x mip
+//tail. Reported on load/append so a project that quietly asks for a gigabyte says so.
+ALand.runtime.MaterialLibrary.vramEstimateMB = function(w, h, depth){
+  return (w * h * 4 * 4 * depth * 4 / 3) / (1024 * 1024);
+};
 
 ALand.runtime.MaterialLibrary._makeArrayTex = function(data, w, h, depth){
   var tex = new THREE.DataArrayTexture(data, w, h, depth);
@@ -280,6 +320,50 @@ ALand.runtime.MaterialLibrary._makeArrayTex = function(data, w, h, depth){
 //neutral fallbacks, the DX→GL normal flip (opts.normalFlipY), and ORM channel routing
 //(opts.ormRouting). Shared by addMaterial (append) and updateMaterial (in-place rewrite) so
 //the two paths can never drift. Returns { aData, nData, oData, hData, hasHeight }.
+//The one way to ask "does this material carry a height map?". A material imported this
+//session has only the in-memory flag (its bytes aren't on disk yet); one loaded from
+//map.json has only the path. Neither alone is the answer.
+ALand.runtime.MaterialLibrary.hasHeightImage = function(mat){
+  return !!(mat && (mat._hasHeightImage || typeof mat.height === 'string'));
+};
+
+//Same question for the emissive map, which is captured and persisted but not yet lit.
+ALand.runtime.MaterialLibrary.hasEmissiveImage = function(mat){
+  return !!(mat && (mat._emissiveImage || typeof mat.emissive === 'string'));
+};
+
+//True when every texel of an RGBA byte layer carries the same RGB triple — i.e. the map
+//holds no information. Alpha is ignored (PNG decode fills it 255 either way).
+ALand.runtime.MaterialLibrary._isConstantMap = function(data){
+  if(!data || data.length < 8) return true;
+  var r = data[0], g = data[1], b = data[2];
+  for(var i = 4; i < data.length; i += 4){
+    if(data[i] !== r || data[i+1] !== g || data[i+2] !== b) return false;
+  }
+  return true;
+};
+
+//Pixel dimensions of any drawImage-able source, or null.
+ALand.runtime.MaterialLibrary._imageSize = function(img){
+  if(!img) return null;
+  var w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+  return (w && h) ? { w: w, h: h } : null;
+};
+
+//Largest width/height across a { albedo, normal, orm, height, emissive } set. Null when the
+//set is empty. Width and height are maxed INDEPENDENTLY: a set whose albedo is 2048x2048 and
+//whose ORM is 1024x2048 wants a 2048x2048 layer, and rescaling the odd one out is free.
+ALand.runtime.MaterialLibrary._maxSize = function(images){
+  var best = null;
+  ['albedo', 'normal', 'orm', 'height', 'emissive'].forEach(function(k){
+    var s = ALand.runtime.MaterialLibrary._imageSize(images && images[k]);
+    if(!s) return;
+    if(!best) best = { w: s.w, h: s.h };
+    else { if(s.w > best.w) best.w = s.w; if(s.h > best.h) best.h = s.h; }
+  });
+  return best;
+};
+
 ALand.runtime.MaterialLibrary.prototype._rasterizeLayer = function(images, opts, w, h){
   images = images || {}; opts = opts || {};
   var bytesPerLayer = w * h * 4;
@@ -293,20 +377,32 @@ ALand.runtime.MaterialLibrary.prototype._rasterizeLayer = function(images, opts,
     return arr;
   }
   //drawImage with explicit w,h rescales any source to the library resolution.
+  //`fallback` is a THUNK, not a value: this runs once per material on the load path now, and
+  //eagerly building a full-size neutral fill for a map that turned out to be present would
+  //allocate (and immediately discard) four layer-sized buffers per material — 64MB of
+  //garbage per material at 2048².
   function rasterize(img, fallback){
-    if(!img) return fallback;
+    if(!img) return fallback();
     ctx.clearRect(0, 0, w, h);
     ctx.drawImage(img, 0, 0, w, h);
     return ctx.getImageData(0, 0, w, h).data;
   }
 
   //Neutral fills: grey albedo, +Z normal, ORM = AO 1 / rough 0.5 / metal 0, mid height.
-  var aData = rasterize(images.albedo, solid(128, 128, 128, 255));
-  var nData = rasterize(images.normal, solid(128, 128, 255, 255));
-  var oData = rasterize(images.orm,    solid(255, 128, 0,   255));
+  var aData = rasterize(images.albedo, function(){ return solid(128, 128, 128, 255); });
+  var nData = rasterize(images.normal, function(){ return solid(128, 128, 255, 255); });
+  var oData = rasterize(images.orm,    function(){ return solid(255, 128, 0,   255); });
   var hasHeight = !!images.height;
-  var hData = hasHeight ? rasterize(images.height, solid(128, 128, 128, 255))
-                        : solid(128, 128, 128, 255);
+  //Mid-grey 128 = "neutral surface" in the POM convention (1.0 = at the surface, 0.0 =
+  //deepest valley), so a material with no height map costs a constant offset you can't see.
+  var hData = rasterize(images.height, function(){ return solid(128, 128, 128, 255); });
+  //A height map that decodes to ONE constant value is not relief — it is a placeholder.
+  //Every scaffolded world ships materials/<name>/height.png as flat mid-grey 128, and users
+  //import flat maps too. Treating those as "has height" switched height BLENDING on for
+  //them (heightBlend 0.3), and since every such material scores the same constant height,
+  //the blend degenerated to a hard argmax on coverage — the "binary transitions" bug. Cost
+  //is one linear scan of a layer at author time, on a path that already touched every byte.
+  if(hasHeight && ALand.runtime.MaterialLibrary._isConstantMap(hData)) hasHeight = false;
 
   //DX→GL normal: flip green. (No-op on the flat fallback, which is symmetric in G.)
   if(opts.normalFlipY && images.normal){
@@ -330,19 +426,94 @@ ALand.runtime.MaterialLibrary.prototype._rasterizeLayer = function(images, opts,
   return { aData: aData, nData: nData, oData: oData, hData: hData, hasHeight: hasHeight };
 };
 
+//Grow (or shrink) the atlas to (newW,newH), re-rasterizing EVERY existing layer from its
+//retained `_sources` at the new size. The four DataArrayTextures have an immutable size, so
+//this rebuilds and disposes them; the caller must re-bind via director.refreshMaterials(),
+//exactly as addMaterial already requires.
+//
+//This is what lets a 2048² import into a world whose placeholders are 64² keep its detail:
+//without it, addMaterial would have to rescale the newcomer DOWN to the incumbent's size,
+//and there was no path that ever grew _w. Re-rasterizing from _sources (rather than
+//upscaling the packed bytes) means every material that HAS a high-res original gets its
+//real pixels back, not an interpolation of what fitted in the old atlas.
+//
+//No-op when the size already matches. Returns true if the atlas actually changed.
+ALand.runtime.MaterialLibrary.prototype._resizeAtlas = function(newW, newH){
+  var cap = ALand.runtime.MaterialLibrary.MAX_ATLAS_RESOLUTION;
+  newW = Math.max(1, Math.min(newW | 0, cap));
+  newH = Math.max(1, Math.min(newH | 0, cap));
+  if(newW === this._w && newH === this._h) return false;
+
+  var n = this.materials.length;
+  var bytesPerLayer = newW * newH * 4;
+  var albedoData = new Uint8Array(bytesPerLayer * n);
+  var normalData = new Uint8Array(bytesPerLayer * n);
+  var ormData    = new Uint8Array(bytesPerLayer * n);
+  var heightData = new Uint8Array(bytesPerLayer * n);
+
+  for(var k = 0; k < n; k++){
+    var mat = this.materials[k];
+    var lay = this._rasterizeLayer(mat._sources || {},
+                                   { normalFlipY: !!mat._normalFlipY, ormRouting: mat._ormRouting },
+                                   newW, newH);
+    var off = k * bytesPerLayer;
+    albedoData.set(lay.aData, off);
+    normalData.set(lay.nData, off);
+    ormData.set(   lay.oData, off);
+    heightData.set(lay.hData, off);
+    //A material re-rasterized at a new size can change its verdict on relief only if its
+    //source was already flat, so this is stable — but keep the flags derived from the bytes
+    //that actually reached the atlas rather than from a stale earlier pass.
+    if(this.hasHeight) this.hasHeight[k] = lay.hasHeight ? 1 : 0;
+    if(this.heightBlend){
+      this.heightBlend[k] = ALand.runtime.MaterialLibrary._resolveHeightBlend(
+        mat, lay.hasHeight ? 1 : 0);
+    }
+  }
+
+  if(this.albedoArray) this.albedoArray.dispose();
+  if(this.normalArray) this.normalArray.dispose();
+  if(this.ormArray)    this.ormArray.dispose();
+  if(this.heightArray) this.heightArray.dispose();
+  this.albedoArray = ALand.runtime.MaterialLibrary._makeArrayTex(albedoData, newW, newH, n);
+  this.albedoArray.colorSpace = THREE.SRGBColorSpace;
+  this.normalArray = ALand.runtime.MaterialLibrary._makeArrayTex(normalData, newW, newH, n);
+  this.ormArray    = ALand.runtime.MaterialLibrary._makeArrayTex(ormData,    newW, newH, n);
+  this.heightArray = ALand.runtime.MaterialLibrary._makeArrayTex(heightData, newW, newH, n);
+
+  var oldW = this._w, oldH = this._h;
+  this._w = newW; this._h = newH;
+  this._albedoData = albedoData;
+  this._normalData = normalData;
+  this._ormData    = ormData;
+  this._heightData = heightData;
+  this._buildParamsTex();
+
+  console.info('[a-land] MaterialLibrary atlas ' + (oldW ? oldW + 'x' + oldH : 'none') +
+               ' → ' + newW + 'x' + newH + ' (' + n + ' materials, ~' +
+               ALand.runtime.MaterialLibrary.vramEstimateMB(newW, newH, n).toFixed(0) + 'MB VRAM)');
+  return true;
+};
+
 ALand.runtime.MaterialLibrary.prototype.addMaterial = function(spec, images, opts){
   spec = spec || {};
   images = images || {};
   opts = opts || {};
 
-  //Target resolution: existing library's, else the first provided image's.
-  var w, h;
-  if(this._w){ w = this._w; h = this._h; }
-  else {
-    var probe = images.albedo || images.normal || images.orm || images.height;
-    if(!probe) throw new Error('a-land addMaterial: need at least one map image');
-    w = probe.naturalWidth || probe.width; h = probe.naturalHeight || probe.height;
+  //Target resolution: the larger of the library's current atlas and this import, so a
+  //high-res material keeps its pixels instead of being crushed to whatever the incumbent
+  //placeholders happened to be. Growing re-rasterizes the existing layers first (from their
+  //own sources, so they gain back any detail the old atlas was clipping).
+  var incoming = ALand.runtime.MaterialLibrary._maxSize(images);
+  if(!this._w && !incoming) throw new Error('a-land addMaterial: need at least one map image');
+  var w = this._w || 0, h = this._h || 0;
+  if(incoming && (incoming.w > w || incoming.h > h)){
+    var growW = Math.max(w, incoming.w), growH = Math.max(h, incoming.h);
+    if(this._w) this._resizeAtlas(growW, growH);
+    else { w = Math.min(growW, ALand.runtime.MaterialLibrary.MAX_ATLAS_RESOLUTION);
+           h = Math.min(growH, ALand.runtime.MaterialLibrary.MAX_ATLAS_RESOLUTION); }
   }
+  if(this._w){ w = this._w; h = this._h; }
   var bytesPerLayer = w * h * 4;
 
   var lay = this._rasterizeLayer(images, opts, w, h);
@@ -390,17 +561,25 @@ ALand.runtime.MaterialLibrary.prototype.addMaterial = function(spec, images, opt
     while(this.indexByName[base + ' ' + k] !== undefined) k++;
     name = base + ' ' + k;
   }
-  var tiling      = (spec.tiling      != null) ? spec.tiling      : 4.0;
+  var tiling      = (spec.tiling      != null) ? spec.tiling      : ALand.runtime.MaterialLibrary._TILING_DEFAULT;
   var heightBlend = (spec.heightBlend != null) ? spec.heightBlend
                     : ALand.runtime.MaterialLibrary._resolveHeightBlend(null, hasHeight ? 1 : 0);
   var dispScale   = (spec.displacementScale != null) ? spec.displacementScale : 0.15;
+  //`height` is a PATH STRING in the map.json contract, and this object IS the map.json entry
+  //(TerrainDirector hands mapJson.materials straight to the constructor). Setting it to
+  //boolean true — as this used to — meant any writer of the live mapJson that isn't
+  //saveMaterials persisted `"height": true` for a freshly imported material, alongside no
+  //albedo/normal/orm at all, and the next open tried to fetch baseUrl + "undefined".
+  //"This material has a height image" lives on _hasHeightImage; saveMaterials fills in the
+  //real path once the bytes are on disk.
   var mat = { name: name, tiling: tiling, heightBlend: heightBlend,
-              displacementScale: dispScale, height: hasHeight ? true : undefined };
+              displacementScale: dispScale };
+  mat._hasHeightImage = !!hasHeight;
   if(spec.heightBlend != null) mat._hbExplicit = true;
   //Future-proof metadata: emissive is captured but not yet lit (no emissive array in the
   //shader). _emissiveImage retains the source so a later shader pass can pack it without a
   //re-import. displacement is the authoring alias for the height map.
-  if(images.emissive){ mat.emissive = true; mat._emissiveImage = images.emissive; }
+  if(images.emissive) mat._emissiveImage = images.emissive;
   if(hasHeight) mat.displacement = true;
   //Acoustic profile (optional; see core/acoustics.js): surfaceType names a preset absorption
   //row, acoustic {low,mid,high} overrides it outright. Consumed by the sound probe bake +
@@ -418,8 +597,11 @@ ALand.runtime.MaterialLibrary.prototype.addMaterial = function(spec, images, opt
   mat._sources = { albedo: images.albedo || null, normal: images.normal || null,
                    orm: images.orm || null, height: images.height || null,
                    emissive: images.emissive || null };
+  //Mirrored onto plain fields as well as the internal ones so they survive cleanMapJson.
   mat._normalFlipY = !!opts.normalFlipY;
   mat._ormRouting  = opts.ormRouting || null;
+  mat.normalFlipY  = mat._normalFlipY;
+  if(mat._ormRouting) mat.ormRouting = mat._ormRouting;
   this.materials.push(mat);
   this.indexByName[name] = n;
 
@@ -448,7 +630,8 @@ ALand.runtime.MaterialLibrary.prototype.updateMaterial = function(index, spec, i
   spec = spec || {}; images = images || {}; opts = opts || {};
   var mat = this.materials[index];
   if(!mat || !this._w){ console.warn('[a-land] updateMaterial: no such material / library not loaded'); return index; }
-  var w = this._w, h = this._h, bytesPerLayer = w * h * 4;
+  var w = this._w, h = this._h;
+  var bytesPerLayer = w * h * 4;
   var src = mat._sources || {};
 
   //Merge new picks over retained sources. normalFlipY/ormRouting default to the stored config
@@ -462,6 +645,16 @@ ALand.runtime.MaterialLibrary.prototype.updateMaterial = function(index, spec, i
   };
   var flipY    = (opts.normalFlipY   !== undefined) ? !!opts.normalFlipY : !!mat._normalFlipY;
   var routing  = (opts.ormRouting    !== undefined) ? opts.ormRouting    : mat._ormRouting;
+
+  //Re-picking a map bigger than the current atlas grows it, same as addMaterial — otherwise
+  //"Update" would be a second way to silently downsample an import. _resizeAtlas re-rasterizes
+  //from _sources, so this must run BEFORE _sources is replaced with `merged` below, and w/h
+  //must be re-read from the (possibly new) atlas afterwards.
+  var incoming = ALand.runtime.MaterialLibrary._maxSize(merged);
+  if(incoming && (incoming.w > w || incoming.h > h)){
+    this._resizeAtlas(Math.max(w, incoming.w), Math.max(h, incoming.h));
+    w = this._w; h = this._h; bytesPerLayer = w * h * 4;
+  }
 
   var lay = this._rasterizeLayer(merged, { normalFlipY: flipY, ormRouting: routing }, w, h);
   var off = index * bytesPerLayer;
@@ -477,14 +670,22 @@ ALand.runtime.MaterialLibrary.prototype.updateMaterial = function(index, spec, i
 
   //Update metadata + retained state. Name is deliberately left alone.
   if(spec.tiling != null){ mat.tiling = spec.tiling; if(this.tiling) this.tiling[index] = spec.tiling; }
-  if(spec.heightBlend != null){ mat.heightBlend = spec.heightBlend; mat._hbExplicit = true; }
+  //undefined = leave alone (the field wasn't part of this edit); null = clear back to AUTO,
+  //which the modal's blank height-blend field means. Without the null case _hbExplicit could
+  //be set but never unset, so a material could never be handed back to the automatic default.
+  if(spec.heightBlend !== undefined){
+    if(spec.heightBlend === null){ delete mat.heightBlend; delete mat._hbExplicit; }
+    else { mat.heightBlend = spec.heightBlend; mat._hbExplicit = true; }
+  }
   if(spec.displacementScale != null){ mat.displacementScale = spec.displacementScale; if(this.dispScale) this.dispScale[index] = spec.displacementScale; }
   if(spec.folder !== undefined) mat.folder = spec.folder;
   //Acoustic profile: undefined = leave alone; null = clear back to the type default.
   if(spec.surfaceType !== undefined){ if(spec.surfaceType) mat.surfaceType = spec.surfaceType; else delete mat.surfaceType; }
   if(spec.acoustic !== undefined){ if(spec.acoustic) mat.acoustic = spec.acoustic; else delete mat.acoustic; }
   if(spec.movement !== undefined){ if(spec.movement) mat.movement = spec.movement; else delete mat.movement; }
-  mat.height = lay.hasHeight ? true : undefined;
+  //NOT mat.height — that is the on-disk path string, written by saveMaterials. See addMaterial.
+  mat._hasHeightImage = !!lay.hasHeight;
+  if(!lay.hasHeight) delete mat.height;
   mat.displacement = lay.hasHeight ? true : undefined;
   //Gaining or losing a height map flips the auto height-blend default (unless the strength
   //was set by hand). Republish the whole param row either way — tiling/dispScale above only
@@ -495,10 +696,13 @@ ALand.runtime.MaterialLibrary.prototype.updateMaterial = function(index, spec, i
       mat, lay.hasHeight ? 1 : 0);
   }
   this._buildParamsTex();
-  if(merged.emissive){ mat.emissive = true; mat._emissiveImage = merged.emissive; }
+  if(merged.emissive) mat._emissiveImage = merged.emissive;
   mat._sources = merged;
   mat._normalFlipY = flipY;
   mat._ormRouting  = routing;
+  //Mirror onto plain fields so cleanMapJson doesn't strip them on the way to disk.
+  mat.normalFlipY = flipY;
+  if(routing) mat.ormRouting = routing; else delete mat.ormRouting;
   mat.thumb = null;   //invalidate cached preview ball
   //The atlas layer changed, so whatever is on disk for this material is now stale. The
   //editor's save re-encodes only materials flagged here (see save.js saveMaterials), so

@@ -563,11 +563,11 @@ function LoadingScreen({ variant, project, onDone, onBack }) {
           <div className="steps">
             {steps.map((s, i) => {
               const st = s.status;
-              const mark = st === "done" ? "✓" : st === "active" ? "›" : st === "error" ? "!" : "·";
+              const mark = st === "done" ? "✓" : st === "error" ? "!" : "·";
               return (
                 <div key={s.key} className={`step ${st}`} style={st === "error" ? { color: "var(--danger)" } : undefined}>
                   <span className="mark">
-                    {st === "active" ? <span style={{ display: "inline-block", animation: "al-spin 1s linear infinite" }}>{mark}</span> : mark}
+                    {st === "active" ? <I.Spinner w={10} h={10} className="al-spinner" /> : mark}
                   </span>
                   <span>{s.label}</span>
                 </div>

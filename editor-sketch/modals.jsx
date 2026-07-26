@@ -253,12 +253,14 @@ function ImportModal({ onClose, layerId }) {
     const files = {};
     Object.keys(slots).forEach(k => { if (slots[k] && slots[k].file) files[k] = slots[k].file; });
     const tn = parseFloat(matTilingStr);
-    const tiling = (isFinite(tn) && tn > 0) ? tn : 4;
+    const tiling = (isFinite(tn) && tn > 0) ? tn : 8;
     const dn = parseFloat(matDispStr);
     const displacementScale = (isFinite(dn) && dn >= 0) ? dn : 0.15;
-    // Blank = auto (undefined → the library decides from whether a height map exists).
+    // Blank = auto: send NULL, not undefined. updateMaterial reads undefined as "this edit
+    // didn't touch the field", so undefined could set the explicit flag but never clear it —
+    // a material handed a strength by hand could never be given back to the automatic default.
     const hn = parseFloat(matHBStr);
-    const heightBlend = (matHBStr.trim() !== "" && isFinite(hn) && hn >= 0) ? Math.min(1, hn) : undefined;
+    const heightBlend = (matHBStr.trim() !== "" && isFinite(hn) && hn >= 0) ? Math.min(1, hn) : null;
     const done = (res) => {
       setBusy(false); bumpVersion();
       if (res) setActive(res.name);

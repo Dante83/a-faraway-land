@@ -195,8 +195,28 @@ ALand.core.validateMap = function(mapJson){
       if(typeof m.normal !== 'string') errors.push(label + '.normal required (string)');
       if(typeof m.orm    !== 'string') errors.push(label + '.orm required (string)');
       if(m.height      !== undefined && typeof m.height      !== 'string') errors.push(label + '.height must be a string path');
+      if(m.emissive    !== undefined && typeof m.emissive    !== 'string') errors.push(label + '.emissive must be a string path');
       if(m.tiling      !== undefined && typeof m.tiling      !== 'number') errors.push(label + '.tiling must be a number');
       if(m.heightBlend !== undefined && typeof m.heightBlend !== 'number') errors.push(label + '.heightBlend must be a number');
+      if(m.displacementScale !== undefined && typeof m.displacementScale !== 'number') errors.push(label + '.displacementScale must be a number (world metres)');
+      //Authoring state that has to survive a reload, because saveMaterials writes the RAW
+      //source maps: the DX(-Y)→GL(+Y) green flip and the ORM channel routing are applied on
+      //load rather than baked into the bytes, so losing them reloads the material wrong.
+      if(m.normalFlipY !== undefined && typeof m.normalFlipY !== 'boolean') errors.push(label + '.normalFlipY must be a boolean');
+      if(m.ormRouting !== undefined){
+        if(typeof m.ormRouting !== 'object' || m.ormRouting === null){
+          errors.push(label + '.ormRouting must be an object {ao,rough,metal}');
+        } else {
+          ['ao', 'rough', 'metal'].forEach(function(slot){
+            var ch = m.ormRouting[slot];
+            if(ch !== undefined && ch !== 'r' && ch !== 'g' && ch !== 'b')
+              errors.push(label + '.ormRouting.' + slot + " must be 'r', 'g' or 'b'");
+          });
+        }
+      }
+      //Editor-side organizational tag; null means unfiled.
+      if(m.folder !== undefined && m.folder !== null && typeof m.folder !== 'string') errors.push(label + '.folder must be a string or null');
+      if(m.persistDir !== undefined && typeof m.persistDir !== 'string') errors.push(label + '.persistDir must be a string');
       //Sound (echo-engine) acoustic tags — optional, renderer-agnostic.
       if(m.surfaceType !== undefined && typeof m.surfaceType !== 'string') errors.push(label + '.surfaceType must be a string');
       if(m.acoustic !== undefined){

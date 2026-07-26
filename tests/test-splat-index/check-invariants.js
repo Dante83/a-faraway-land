@@ -136,11 +136,31 @@ const mipgen = C.readSrc('src/js/core/mip-generator.js');
   ok(/if\(!hasHeight\) return 0;/.test(lib),
      'MaterialLibrary: a material with no height map cannot height-blend');
   ok(/_HB_DEFAULT = 0\.3/.test(lib), 'MaterialLibrary: height blending defaults on at 0.3');
+  //A height map that decodes to one constant value is a placeholder, not relief. Every
+  //scaffolded world ships a flat mid-grey height.png, and counting those as relief switched
+  //the blend block on for materials that all score the same height — which collapses it to
+  //a hard argmax on coverage. This is the "blending looks binary" bug; keep the guard.
+  ok(/_isConstantMap\(hData\)\) hasHeight = false/.test(lib),
+     'MaterialLibrary: a constant height map does not count as relief');
   //hbTerm's neutral must stay 0.5 so a strength of 0 is bit-identical to the legacy fade.
   ok(/if \(strength < 0\.001\) return 0\.5;/.test(frag),
      'terrain.frag: strength 0 falls back to the neutral 0.5 (bit-exact legacy path)');
-  ok(/mix\(0\.5,\s*triplanarHeight/.test(frag),
-     'terrain.frag: strength interpolates between neutral and the sampled material height');
+  //hbTerm returns the RAW height. It used to return mix(0.5, h, strength), which compressed
+  //the dither to +/-0.09 against a FIXED 0.12 cutoff — so heightBlend changed how much the
+  //boundary wobbled but never how wide it was, and every value from 0.01 to 1.0 gave the
+  //same knife edge. Strength now sets the WINDOW WIDTH instead (hbDepth), which is what
+  //makes it a real softness knob; these two must move together or the knob dies again.
+  ok(/return triplanarHeight\(layer, worldXZ, uvScale, dWdx, dWdy\);/.test(frag),
+     'terrain.frag: hbTerm returns the raw material height, not a strength-compressed mix');
+  ok(/float hbDepth\(float strength\)/.test(frag) &&
+     /HB_DEPTH_MIN \/ max\(strength, 0\.001\)/.test(frag),
+     'terrain.frag: the keep-window width is derived from strength, not hard-coded');
+  //HB_DEPTH_OFF has to exceed the largest possible candidate spread (weights normalize to
+  //sum 1, the height term adds at most HB_S), or "off" would still cull the weakest slot.
+  ok(/HB_DEPTH_OFF = 2\.0/.test(frag) && /HB_S = 0\.6/.test(frag),
+     'terrain.frag: the off-window (2.0) still exceeds the max candidate spread (1 + HB_S)');
+  ok(/hbD < HB_DEPTH_OFF/.test(frag),
+     'terrain.frag: a fully-soft fragment skips the block entirely (bit-exact cross-fade)');
 }
 
 //--- 9: the incremental coverage resolve's two classifiers stay in sync ------------

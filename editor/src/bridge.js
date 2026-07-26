@@ -713,10 +713,16 @@ window.ALandEditor = window.ALandEditor || {};
   B.getMaterials = function(){
     var d = B.director, lib = d && d.materialLibrary;
     if(!lib || !lib.materials) return [];
+    var ML = ALand.runtime.MaterialLibrary;
     return lib.materials.map(function(m, i){
       var s = m._sources || {};
+      //hasHeight/maps.height go through ML.hasHeightImage, not `m.height`: a material
+      //imported this session has its bytes in the atlas but no path on disk yet, so the
+      //path alone would report "no height map" and the Edit form would drop the slot.
       return {
-        name: m.name, index: i, tiling: (m.tiling != null ? m.tiling : 8), hasHeight: !!m.height,
+        name: m.name, index: i,
+        tiling: (m.tiling != null ? m.tiling : ML._TILING_DEFAULT),
+        hasHeight: ML.hasHeightImage(m),
         displacementScale: (m.displacementScale != null ? m.displacementScale : 0.15),
         //Height-blend strength: what the library RESOLVED (auto-on at 0.3 when the material
         //has a height map, 0 when it doesn't), plus whether that was set by hand — the form
@@ -724,7 +730,8 @@ window.ALandEditor = window.ALandEditor || {};
         heightBlend: (lib.heightBlend && lib.heightBlend[i] != null) ? lib.heightBlend[i] : 0,
         heightBlendExplicit: !!m._hbExplicit,
         folder: (m.folder != null ? m.folder : null),
-        maps: { albedo: !!s.albedo, normal: !!s.normal, orm: !!s.orm, height: !!m.height, emissive: !!m.emissive },
+        maps: { albedo: !!s.albedo, normal: !!s.normal, orm: !!s.orm,
+                height: ML.hasHeightImage(m), emissive: ML.hasEmissiveImage(m) },
         normalFlipY: !!m._normalFlipY, ormRouting: m._ormRouting || null,
         surfaceType: m.surfaceType || null, acoustic: m.acoustic || null,
         thumb: m.thumb || null

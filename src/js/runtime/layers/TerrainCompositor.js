@@ -220,6 +220,26 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       }
     },
 
+    //True when this cached entry did NOT include `tile` at its replay AND the tile
+    //matters to it: whole-world grid ops touch every tile, and a stroke layer's
+    //state-dependent tools (smooth/erode/flatten) journal a non-resident tile through
+    //the residency-independent fallback — computed against a DIFFERENT surface than
+    //the resident path, so the cached journal mis-describes the tile it will later
+    //stream-compose (the z=2048 tear). The editor's stream-in hook uses this to
+    //trigger the recompute the validity rules (_spatiallyCovered) already demand.
+    entryStaleForTile: function(entry, tile, tileSize){
+      if(!entry || !entry.loadedAtReplay || !tile) return false;
+      var id = ALand.core.tileMath.tileId(tile.lod, tile.x, tile.y);
+      if(entry.loadedAtReplay[id]) return false;
+      if(entry.grid) return true;
+      var foot = entry.foot;
+      if(!foot) return false;
+      var lws = tileSize * Math.pow(2, tile.lod || 0);
+      var x0 = tile.x * lws, z0 = tile.y * lws;
+      return !(x0 + lws < foot.minX || x0 > foot.maxX ||
+               z0 + lws < foot.minZ || z0 > foot.maxZ);
+    },
+
     //Any layer whose resolve would be a FULL replay costing more than this many
     //dab-units goes to the worker instead of freezing the main thread (see recomputeAsync).
     ASYNC_REPLAY_THRESHOLD: 96,

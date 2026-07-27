@@ -541,6 +541,32 @@
   B._scheduleRecompute = _scheduleRecompute;
   B._needsFold = _needsFold;
 
+  //Residency-staleness recompute (a tile streamed in that a cached layer result did not
+  //replay over — see the stream-in hook), COALESCED on stream-settle: a camera move lands
+  //dozens of such tiles and a full fold costs seconds, so wait until the streamer goes
+  //quiet (or the cap) and fold ONCE for the whole burst. Correctness is unaffected —
+  //until the fold runs, the affected tiles simply keep their stream-in composition, which
+  //is the pre-fix status quo for a bounded moment instead of forever.
+  var _resPending = false, _resDeferStart = 0;
+  var RES_STREAM_SETTLE = 4;      //pending tiles below this = burst over, fold now
+  var RES_DEFER_MAX = 1500;       //ms: never defer the coherence fold longer than this
+  function _scheduleResidencyRecompute(){
+    if(_resPending) return;
+    _resPending = true; _resDeferStart = 0;
+    var poll = function(){
+      var d = B.director;
+      var pending = (d && d.heightStreamer && d.heightStreamer.pendingCount) ? d.heightStreamer.pendingCount() : 0;
+      var now = (window.performance && performance.now) ? performance.now() : Date.now();
+      if(pending > RES_STREAM_SETTLE){
+        if(!_resDeferStart) _resDeferStart = now;
+        if(now - _resDeferStart < RES_DEFER_MAX){ window.setTimeout(poll, 120); return; }
+      }
+      _resPending = false; _resDeferStart = 0;
+      _scheduleRecompute();
+    };
+    window.setTimeout(poll, 120);
+  }
+
   //--- erosion bake (Terrain ▸ Generate) -------------------------------------
   //In-memory store of baked height-delta grids, keyed by bakeId (the op references it).
   //Not serialized yet — re-baking is cheap and the analysis maps are session state.
@@ -5723,6 +5749,26 @@
         //lets _recomposeStaleBakeTiles find it again once the real assets arrive, instead of
         //leaving a flat coarse tile for the CDLOD morph to drag its children down into.
         tile._bakeSig = _bakeSig(bakes);
+        //A cached layer result is a FUNCTION OF THE TILE SET it replayed over: state-
+        //dependent stroke tools (smooth/erode/flatten) read the surface and its
+        //neighbours, and for a tile that was NOT resident their journal deltas come from
+        //the residency-independent fallback — computed against a DIFFERENT surface than
+        //the resident path (measured: 9.93 m vs 6.06 m on mountainpeak's rim smooth).
+        //_spatiallyCovered already calls such an entry stale the moment this tile lands —
+        //but nothing RAN a recompute until the user poked a layer, so the stale journal
+        //kept stream-composing this tile metres away from its fold-committed neighbours:
+        //the z=2048 tear. Trigger the recompute — but COALESCED on stream-settle
+        //(_scheduleResidencyRecompute): a movement burst lands dozens of stale-making
+        //tiles, and one fold per burst is an order of magnitude cheaper than one per tile.
+        var TC = ALand.runtime.layers.TerrainCompositor;
+        var lc = d._layerCache || {};
+        for(var lk in lc){
+          if(!lc.hasOwnProperty(lk)) continue;
+          if(TC.entryStaleForTile(lc[lk], tile, d.heightSource.tileSize)){
+            _scheduleResidencyRecompute();
+            break;
+          }
+        }
         if(_textureDependsOnHeight()) _scheduleTextureTiles([id]);
         _scheduleObjectRedrop();   //new ground under placed objects → re-drop onto it
         _scheduleSoundRedrop();    //…and under placed emitters

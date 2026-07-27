@@ -340,50 +340,52 @@
       var worker;
       try { worker = new Worker('/editor/src/layer-replay-worker.js'); }
       catch(err){ reject(err); return; }
-      var tiles = [], xfer = [], loaded = {};
-      d.heightCache.map.forEach(function(e, id){
-        var t = e.tile; if(!t || !t.data) return;
-        loaded[id] = true;
-        var src = (d._compBase && d._compBase[id]) || t.data;
-        var copy = src.slice();
-        tiles.push({ id: id, lod: t.lod, x: t.x, y: t.y, width: t.width, height: t.height, data: copy });
-        xfer.push(copy.buffer);
-      });
-      var tips = {}, bakes = {};
-      for(var i = 0; i < job.ops.length; i++){
-        var op = job.ops[i], p = op.payload || {};
-        if(p.tipId && !tips[p.tipId]){
-          var tip = B._resolveTip ? B._resolveTip(p.tipId) : null;
-          if(tip && tip.data) tips[p.tipId] = { data: tip.data, width: tip.width, height: tip.height };
-        }
-        var gid = (op.kind === 'bake' || op.kind === 'smooth') ? p.bakeId
-                : (op.kind === 'transform' && (!p.field || p.field === 'height')) ? p.deltaId : null;
-        var a = (gid && B._bakeAssets) ? B._bakeAssets[gid] : null;
-        if(a && a.delta && !bakes[gid]){
-          //Only the fields applyBakeAssetToTile reads — never the whole asset (analysis
-          //maps etc. would structured-clone hundreds of MB for nothing).
-          bakes[gid] = { delta: a.delta, w: a.w, h: a.h, worldX: a.worldX, worldZ: a.worldZ,
-                         originX: a.originX, originZ: a.originZ, spanX: a.spanX, spanZ: a.spanZ };
-        }
-        //Noise ops: pre-resolve on the MAIN thread (the worker has no GPU) and ship the
-        //grid keyed by the op's action number — LayerReplayJob's resolveNoise contract.
-        if(op.kind === 'noise'){
-          var na = B._resolveNoiseField ? B._resolveNoiseField(op) : null;
-          if(na && na.delta) bakes['noise:' + op.action] = { delta: na.delta, w: na.w, h: na.h, worldX: na.worldX, worldZ: na.worldZ };
-        }
+      //A SCOPED REPAIR arrives with its spec already built (TerrainCompositor planned which
+      //tiles and which ops it needs) — ship that verbatim. Otherwise this is a full replay and
+      //the shipment is every resident tile.
+      var tiles = [], xfer = [], loaded = {}, i;
+      if(job.spec){
+        tiles = job.spec.tiles;
+        for(i = 0; i < tiles.length; i++){ loaded[tiles[i].id] = true; xfer.push(tiles[i].data.buffer); }
+      } else {
+        d.heightCache.map.forEach(function(e, id){
+          var t = e.tile; if(!t || !t.data) return;
+          loaded[id] = true;
+          var src = (d._compBase && d._compBase[id]) || t.data;
+          var copy = src.slice();
+          tiles.push({ id: id, lod: t.lod, x: t.x, y: t.y, width: t.width, height: t.height, data: copy });
+          xfer.push(copy.buffer);
+        });
+      }
+      //Tips + grid assets: resolved through the shared shipment builder, which is also what
+      //the compositor's scoped repair uses — one place decides which ops carry an asset and
+      //how noise grids are keyed. (Noise is pre-resolved HERE on the main thread because a
+      //worker has no GPU.) A repair spec already carries its own.
+      var ops = job.spec ? job.spec.ops : job.ops;
+      var tips, bakes;
+      if(job.spec){ tips = job.spec.tips; bakes = job.spec.bakes; }
+      else {
+        var A = ALand.runtime.layers.LayerReplayJob.collectAssets(ops, _replayCtx());
+        tips = A.tips; bakes = A.bakes;
       }
       var vr = ALand.core.heightEncoding(d.mapJson);
-      if(!B.foldJob) B.foldJob = { active: true, done: 0, total: 1 };
+      //A scoped repair does NOT raise the progress overlay: it is a fraction of a full replay
+      //and blocking the app behind a modal for it would be worse than the wait.
+      if(!job.spec && !B.foldJob) B.foldJob = { active: true, done: 0, total: 1 };
       worker.onmessage = function(e){
         var m = e.data || {};
         if(m.type === 'progress'){ if(job.onProgress) job.onProgress(m.done, m.total); return; }
-        if(m.type === 'done'){ worker.terminate(); resolve({ final: m.final, boundary: m.boundary, loaded: loaded }); return; }
+        if(m.type === 'done'){
+          worker.terminate();
+          resolve({ final: m.final, boundary: m.boundary, loaded: loaded, unresolved: !!m.unresolved });
+          return;
+        }
         if(m.type === 'error'){ worker.terminate(); reject(new Error(m.message)); }
       };
       worker.onerror = function(err){ worker.terminate(); reject(err); };
       worker.postMessage({
         cmd: 'replay', tileSize: d.heightSource.tileSize, maxLod: d.heightSource.maxLod,
-        verticalRange: vr, tiles: tiles, ops: job.ops, tips: tips, bakes: bakes, boundary: !!job.boundary
+        verticalRange: vr, tiles: tiles, ops: ops, tips: tips, bakes: bakes, boundary: !!job.boundary
       }, xfer);
     });
   }
@@ -683,6 +685,43 @@
   //stream-in composition (journal + visible bake/transform grids) against a stub director,
   //so composing leaks zero state into the live session. Resolves null when the tile can't
   //be fetched (missing/corrupt on disk).
+  //--- pristine-height index (bake idempotence) --------------------------------
+  //Which height tiles have a write-once pristine copy under tiles/height-src, recorded in
+  //the .aland manifest: 1 = a sidecar exists, 0 = there was nothing on disk to preserve,
+  //absent = never looked. save.js writes the sidecars; the compose below reads them.
+  function _pristineIndex(){
+    var m = B.manifest ? B.manifest() : null;
+    if(!m) return {};
+    var b = m.baked || (m.baked = {});
+    return b.heightSrc || (b.heightSrc = {});
+  }
+  B.hasPristineHeight = function(lod, x, y){
+    var v = _pristineIndex()[lod + '/' + x + '_' + y];
+    return v === undefined ? null : !!v;
+  };
+  B._setPristineHeight = function(lod, x, y, present){
+    _pristineIndex()[lod + '/' + x + '_' + y] = present ? 1 : 0;
+  };
+  //Coalesced into one manifest write at the end of a bake — a per-tile save would be a
+  //whole-file POST per tile.
+  B.savePristineHeightIndex = function(){
+    return B.saveManifest ? B.saveManifest() : Promise.resolve(false);
+  };
+
+  //Apply the stream-in composition to a freshly-sourced PRISTINE tile: journal first, then
+  //every visible grid delta, against a stub so nothing leaks into the live session. The one
+  //place that recipe lives for the bake path.
+  function _composeHeightTileFromPristine(tile, id){
+    var d = B.director;
+    var stub = { _heightJournal: d._heightJournal, heightSource: d.heightSource };
+    d._applyHeightJournalToTile.call(stub, tile);
+    var bakes = _visibleBakeEntries();
+    for(var i = 0; i < bakes.length; i++){
+      ALand.runtime.layers.LayerReplay.applyBakeAssetToTile(stub, tile, id, bakes[i].asset, bakes[i].opacity);
+    }
+    return tile;
+  }
+
   B.composeCoherentHeightTile = function(lod, tx, ty){
     var d = B.director;
     if(!d || !d._ready) return Promise.resolve(null);
@@ -690,19 +729,31 @@
     var id = tileMath.tileId(lod, tx, ty);
     var cached = d.heightCache.get(id);
     if(cached && cached.data) return Promise.resolve(cached);
-    return ALand.runtime.streaming.decodeHeightmapPng(d._urlForTile('height', lod, tx, ty))
+
+    //PRISTINE SOURCE, most trustworthy first. The composition below is "pristine + journal +
+    //grids", so feeding it anything already composited double-applies every delta — which is
+    //exactly what a second Bake & Export used to do to every tile that wasn't resident at
+    //the time (tiles/height holds the FIRST bake's output by then).
+    //  • _compBase — this session's own pre-edit snapshot. Survives eviction, so it covers
+    //    the common "edited while resident, evicted before the bake" case with no I/O.
+    //  • tiles/height-src — the write-once copy save.js takes before it overwrites a tile.
+    //  • tiles/height — untouched by any bake so far, so still pristine.
+    var ts = d.heightSource ? d.heightSource.tileSize : 0;
+    var snap = d._compBase && d._compBase[id];
+    if(snap && ts && snap.length === ts * ts){
+      return Promise.resolve(_composeHeightTileFromPristine(
+        { data: snap.slice(), width: ts, height: ts, lod: lod, x: tx, y: ty }, id));
+    }
+    var url = (B.hasPristineHeight(lod, tx, ty) === true)
+      ? B.projectUrl('tiles/height-src/' + lod + '/' + tx + '_' + ty + '.png')
+      : d._urlForTile('height', lod, tx, ty);
+    return ALand.runtime.streaming.decodeHeightmapPng(url)
       .then(function(res){
         //Transient decode: dispose the DataTexture the decoder makes (never rendered)
         //and do NOT insert into the render cache (no eviction churn, no side effects).
         if(res.texture && res.texture.dispose) res.texture.dispose();
-        var tile = { data: res.data, width: res.width, height: res.height, lod: lod, x: tx, y: ty };
-        var stub = { _heightJournal: d._heightJournal, heightSource: d.heightSource };
-        d._applyHeightJournalToTile.call(stub, tile);
-        var bakes = _visibleBakeEntries();
-        for(var i = 0; i < bakes.length; i++){
-          ALand.runtime.layers.LayerReplay.applyBakeAssetToTile(stub, tile, id, bakes[i].asset, bakes[i].opacity);
-        }
-        return tile;
+        return _composeHeightTileFromPristine(
+          { data: res.data, width: res.width, height: res.height, lod: lod, x: tx, y: ty }, id);
       }, function(){ return null; });
   };
 
@@ -5711,6 +5762,13 @@
     _texLayersSettled = false;
     _migrateHeightEncoding(d);
     d._texProfile = !!B._debug;   //texture recompute phase breakdown in the console + flame chart
+    //Scoped-repair self-check: every repair ALSO runs the full replay it replaced, over every
+    //resident tile, and logs how far apart the two came out (the invariant is 0.00 m).
+    //Deliberately NOT on B._debug — that is the flag you reach for to READ the fold profile
+    //when things are slow, and quietly making every repair do a full replay on top would be
+    //the worst possible response to "it's slow". Opt in explicitly:
+    //  ALandEditor._verifyRepairOn = true   (then reload or trigger a fold)
+    d._verifyRepair = !!B._verifyRepairOn;
     d._compBase = d._compBase || {};
     d._onTilePreEdit = function(id, lod, tile){
       if(d._compBase[id] === undefined && tile && tile.data) d._compBase[id] = tile.data.slice();

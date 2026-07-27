@@ -44,8 +44,46 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     return 24;
   }
 
+  //Only the fields applyBakeAssetToTile reads — never the whole asset (erosion analysis
+  //maps and friends would structured-clone hundreds of MB for nothing, and the in-process
+  //repair path has no business holding references to them either).
+  function gridShipment(a){
+    return { delta: a.delta, w: a.w, h: a.h, worldX: a.worldX, worldZ: a.worldZ,
+             originX: a.originX, originZ: a.originZ, spanX: a.spanX, spanZ: a.spanZ };
+  }
+
   L.LayerReplayJob = {
     opCost: opCost,
+
+    //Build the `tips` + `bakes` halves of a run() spec by resolving each op's assets
+    //through a replay ctx (resolveTip/resolveBake/resolveNoise — see the editor's
+    //_replayCtx). Shared by the editor's worker shipment (layer-bridge._replayAsync) and
+    //by TerrainCompositor's in-process scoped repair, so the two can never drift on which
+    //ops carry an asset id or how noise grids are keyed ('noise:' + op.action, since a
+    //worker has no GPU and the main thread pre-resolves them).
+    collectAssets: function(plainOps, ctx){
+      var tips = {}, bakes = {};
+      if(!ctx) return { tips: tips, bakes: bakes };
+      for(var i = 0; i < (plainOps || []).length; i++){
+        var op = plainOps[i]; if(!op) continue;
+        var p = op.payload || {};
+        if(p.tipId && !tips[p.tipId]){
+          var tip = ctx.resolveTip ? ctx.resolveTip(p.tipId) : null;
+          if(tip && tip.data) tips[p.tipId] = { data: tip.data, width: tip.width, height: tip.height };
+        }
+        var gid = (op.kind === 'bake' || op.kind === 'smooth') ? p.bakeId
+                : (op.kind === 'transform' && (!p.field || p.field === 'height')) ? p.deltaId : null;
+        if(gid && !bakes[gid]){
+          var a = ctx.resolveBake ? ctx.resolveBake(gid) : null;
+          if(a && a.delta) bakes[gid] = gridShipment(a);
+        }
+        if(op.kind === 'noise'){
+          var na = ctx.resolveNoise ? ctx.resolveNoise(op) : null;
+          if(na && na.delta) bakes['noise:' + op.action] = gridShipment(na);
+        }
+      }
+      return { tips: tips, bakes: bakes };
+    },
 
     run: function(spec){
       var tileSize = spec.tileSize, ops = spec.ops || [];

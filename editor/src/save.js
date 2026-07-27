@@ -22,6 +22,13 @@ window.ALandEditor = window.ALandEditor || {};
   var U = window.ALandEditor.projectUrl;
 
   var HEIGHT_PATH = P('tiles/height');
+  //Write-once copy of each height tile as it was BEFORE the first bake overwrote it.
+  //_bakeHeightPyramid composites into tiles/height, and composeCoherentHeightTile rebuilds a
+  //non-resident tile as "disk + journal + grids" — which assumes the disk tile is pristine.
+  //After one bake it is not, so a second bake re-applied every delta on top of the first
+  //bake's own output and the pyramid drifted a vintage per bake. Preserving the pristine
+  //bytes here is what makes the compose idempotent: it always starts from the same place.
+  var HEIGHTSRC_PATH = P('tiles/height-src');
   var SPLAT_PATH  = P('tiles/splat');
   var SPLAT2_PATH = P('tiles/splat2');
   //The material id behind each splat weight slot. Written alongside the weights — the fold
@@ -1380,18 +1387,38 @@ window.ALandEditor = window.ALandEditor || {};
     Object.keys(jobs).forEach(function(key){
       var j = jobs[key];
       chain = chain.then(function(){
-        return B.composeCoherentHeightTile(j.lod, j.x, j.y).then(function(tile){
-          if(!tile || !tile.data) return;   //unfetchable tile → leave disk as-is
-          return director.encodeHeightTilePng(tile)
-            .then(blobToBase64)
-            .then(function(b64){
-              n++;
-              return postTile(HEIGHT_PATH + '/' + j.lod + '/' + j.x + '_' + j.y + '.png', b64);
-            });
-        });
+        //Preserve BEFORE composing: the compose reads tiles/height for a non-resident tile,
+        //and this is the last moment those bytes are still the pristine ones.
+        return _preservePristineHeight(j.lod, j.x, j.y)
+          .then(function(){ return B.composeCoherentHeightTile(j.lod, j.x, j.y); })
+          .then(function(tile){
+            if(!tile || !tile.data) return;   //unfetchable tile → leave disk as-is
+            return director.encodeHeightTilePng(tile)
+              .then(blobToBase64)
+              .then(function(b64){
+                n++;
+                return postTile(HEIGHT_PATH + '/' + j.lod + '/' + j.x + '_' + j.y + '.png', b64);
+              });
+          });
       });
     });
-    return chain.then(function(){ return n; });
+    return chain.then(function(){ return B.savePristineHeightIndex(); }).then(function(){ return n; });
+  }
+
+  //Copy a height tile's CURRENT disk bytes aside, once, before the bake overwrites them.
+  //A tile with nothing on disk records a 0 so we never probe it again — and so the
+  //compose knows to fall through to tiles/height rather than 404 on a sidecar.
+  function _preservePristineHeight(lod, x, y){
+    var rel = lod + '/' + x + '_' + y + '.png';
+    if(B.hasPristineHeight(lod, x, y) !== null) return Promise.resolve();
+    return fetch(U('tiles/height/' + rel))
+      .then(function(r){
+        if(!r.ok){ B._setPristineHeight(lod, x, y, false); return; }
+        return r.blob().then(blobToBase64).then(function(b64){
+          return postTile(HEIGHTSRC_PATH + '/' + rel, b64)
+            .then(function(){ B._setPristineHeight(lod, x, y, true); });
+        });
+      }, function(){ B._setPristineHeight(lod, x, y, false); });
   }
 
   //The four splat halves, in the order they must be written. All four move together.

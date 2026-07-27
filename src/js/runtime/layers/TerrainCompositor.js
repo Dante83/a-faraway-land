@@ -56,7 +56,9 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     //    mask tweak then re-folds WITHOUT re-replaying any layer. Only a layer whose ops
     //    actually changed pays a replay. Streaming is handled per-layer (NOT a global nuke):
     //    a cached layer only re-replays when a tile NEWLY inside ITS painted footprint loads
-    //    (see _cacheValid), so swimming over empty/already-painted terrain keeps the cache.
+    //    (see _missingForEntry), so swimming over empty/already-painted terrain keeps the
+    //    cache — and when one does load, it is usually REPAIRED in place rather than
+    //    replayed (Tier 2, see _repairEntry).
     //  • Dirty-region scoping — a layer's coverage keys ARE its touched-tile set, so base/acc/
     //    fold/commit/journal all iterate only the union of touched tiles, not the whole world.
     //  • Undo checkpoints — each computed result is stashed in a small per-layer ring keyed by
@@ -226,7 +228,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     //the residency-independent fallback — computed against a DIFFERENT surface than
     //the resident path, so the cached journal mis-describes the tile it will later
     //stream-compose (the z=2048 tear). The editor's stream-in hook uses this to
-    //trigger the recompute the validity rules (_spatiallyCovered) already demand.
+    //trigger the recompute the validity rules (_missingForEntry) already demand.
     entryStaleForTile: function(entry, tile, tileSize){
       if(!entry || !entry.loadedAtReplay || !tile) return false;
       var id = ALand.core.tileMath.tileId(tile.lod, tile.x, tile.y);
@@ -243,6 +245,20 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     //Any layer whose resolve would be a FULL replay costing more than this many
     //dab-units goes to the worker instead of freezing the main thread (see recomputeAsync).
     ASYNC_REPLAY_THRESHOLD: 96,
+
+    //Multiplier on the scoped repair's harvest and scratch regions (see _repairRegion). 1 is
+    //the proven extent; the guard suite widens it to 2 and asserts the harvested rows come
+    //out byte-identical, which is the empirical confirmation that the footprint sweep really
+    //does contain every kernel's reach. Also the knob to reach for if a future tool ever
+    //reads outside its own dab bbox and the verify mode starts reporting a divergence.
+    REPAIR_REGION_SCALE: 1,
+
+    //Drop ops from a scoped repair's replay when they write to none of the scratch tiles.
+    //Safe by construction (see the prefilter in _repairEntry) and the difference between a
+    //repair costing what the REGION costs and one costing what the layer's whole painting
+    //history costs. The guard suite A/Bs it off and asserts byte-identical rows; it is also
+    //the kill switch if that assumption is ever broken.
+    REPAIR_OP_PREFILTER: true,
 
     //Async recompute: classify the plan; layers whose resolve would be an expensive FULL
     //replay are replayed off-thread first (ctx.replayAsync — the editor wires a Web
@@ -273,11 +289,16 @@ ALand.runtime.layers = ALand.runtime.layers || {};
           if(!ops.length) continue;
           var sig = _layerSig(layer);
           var entry = lc[layer.layerId];
-          if(_cacheValid(director, entry, sig, tileSize)) continue;
-          if(_findCkpt(director, layer.layerId, sig, tileSize)) continue;
+          //Same resolve ladder _layerResult walks, including the scoped repairs — a layer
+          //whose only problem is newly-streamed tiles is repaired here (cheap, in-process)
+          //and never becomes a worker job at all. Whatever a repair installs, _layerResult
+          //picks up as a plain cache hit a moment later.
+          if(entry && entry.sig === sig && _covering(director, layer, entry, ctx, tileSize)) continue;
+          var ck = _findCkpt(director, layer.layerId, sig);
+          if(ck && ck !== entry && _covering(director, layer, ck, ctx, tileSize)) continue;
           var append = !!entry && entry.sig && sig.length > entry.sig.length
                     && sig.lastIndexOf(entry.sig, 0) === 0
-                    && _spatiallyCovered(director, entry, tileSize);
+                    && !!_covering(director, layer, entry, ctx, tileSize);
           if(append) continue;                   //appends replay only the tail — cheap, stays sync
           var cost = 0, JC = L.LayerReplayJob;
           for(var i = 0; i < ops.length; i++) cost += (JC ? JC.opCost(ops[i].op) : 1);
@@ -320,7 +341,12 @@ ALand.runtime.layers = ALand.runtime.layers || {};
           return attempt(next, triesLeft - 1);
         });
       }
-      return attempt(plan, 4);
+      //Scoped repairs FIRST, off-thread: each one turns a layer that would have needed a full
+      //worker replay into a plain cache hit for the fold behind it. Whatever declines falls
+      //through to classify() and is replayed the old way.
+      return _repairAllAsync(director, plan, ctx, tileSize).then(function(){
+        return attempt(opts.getPlan ? opts.getPlan() : plan, 4);
+      });
     }
   };
 
@@ -437,38 +463,620 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   //authors the fresh tile WITHOUT the grid delta while its neighbours keep it — the sharp
   //tile-border cracks after "erosion bake, pan, shore bake" (they vanished on visibility
   //toggle only because toggling prunes the cache → full replay). Same rule as the texture
-  //side's _texWholeWorld. The forced replay is cheap: a grid layer's replay is one asset
-  //apply pass, no BrushEngine — which is why this module still INVALIDATES where the texture
-  //side now REPAIRS (see TextureCompositor._ensureCovers): there, a full replay meant
-  //re-rasterizing every dab of every layer across every resident tile, which is what made a
-  //camera jump freeze the editor. If height-layer replays ever get expensive, the repair
-  //shape ports over directly.
-  function _spatiallyCovered(director, entry, tileSize){
-    var loaded = entry.loadedAtReplay || {}, covered = true;
-    if(entry.grid){
-      var tiles = entry.tiles || {};
-      director.heightCache.map.forEach(function(e, id){
-        if(!loaded[id]){ covered = false; return; }
+  //side's _texWholeWorld.
+  //
+  //Returns the ids of the resident tiles the entry does NOT cover — which is also the
+  //repair target set (see _repairEntry). Empty = the cached result still describes the
+  //loaded terrain, i.e. the old boolean _spatiallyCovered, which is now a thin wrapper.
+  function _missingForEntry(director, entry, tileSize){
+    var out = [];
+    if(!entry || !director.heightCache || !director.heightCache.map) return out;
+    var loaded = entry.loadedAtReplay || {}, tiles = entry.tiles || {};
+    director.heightCache.map.forEach(function(e, id){
+      var t = e.tile; if(!t) return;
+      if(loaded[id]){
         //"Was resident at replay" is not the same as "this entry has a result for it", and
         //only the second is what the fold actually needs. An entry can claim a tile it has
         //no tiles/cov row for — and since a whole-world grid op covers every resident tile,
         //that gap is a defect, not a statement that the layer misses this tile. Believing
         //the claim left the tile reverted to pristine and never re-authored: a
         //full-amplitude step at a tile boundary, which on a 4096 m world lands on the
-        //LOD-3 quadrant seam down the middle. Treat it as stale and replay.
-        if(e.tile && e.tile.data && !tiles[id]) covered = false;
-      });
-      return covered;
-    }
-    var foot = entry.foot; if(!foot) return true;
-    director.heightCache.map.forEach(function(e, id){
-      if(!covered || loaded[id]) return;
-      var t = e.tile, lws = tileSize * Math.pow(2, t.lod);
-      var x0 = t.x * lws, x1 = x0 + lws, z0 = t.y * lws, z1 = z0 + lws;
-      if(x1 < foot.minX || x0 > foot.maxX || z1 < foot.minZ || z0 > foot.maxZ) return;  //outside footprint
-      covered = false;                                 //a new tile entered this layer's footprint
+        //LOD-3 quadrant seam down the middle. Treat it as stale.
+        if(entry.grid && t.data && !tiles[id]) out.push(id);
+        return;
+      }
+      if(L.TerrainCompositor.entryStaleForTile(entry, t, tileSize)) out.push(id);
     });
-    return covered;
+    return out;
+  }
+
+  //--- scoped REPAIR replay (Tier 2) ------------------------------------------------
+  //When tiles stream in that a cached entry did not replay over, the entry used to be
+  //INVALIDATED — a full replay of the layer's whole op log across every resident tile,
+  //~7.7 s of worker time on mountainpeak, once per movement burst. The texture side already
+  //moved from invalidate to REPAIR for the identical camera-jump freeze
+  //(TextureCompositor._ensureCovers); this is that shape ported over, as the comment above
+  //_spatiallyCovered used to promise.
+  //
+  //Repair = replay the layer over a SCRATCH WORLD holding just the arrived tiles and their
+  //neighbourhood, then merge the produced rows + journal deltas back into the entry. What
+  //makes that exact rather than merely close is that a brush op's reach is BOUNDED:
+  //
+  //  • BrushEngine._buildSnapshot builds its read window over exactly [worldX ± radius] —
+  //    the dab's own bbox — walking fine→coarse per cell.
+  //  • smooth.prepare bakes its blur grid over exactly that same ±radius bbox, edge-clamped,
+  //    and value() only bilinear-samples the baked grid.
+  //
+  //So no tool reads outside its own dab bbox. A dab centred at c writes within r of c and
+  //reads within r of c, hence its output at a point p depends on the prior surface at most
+  //2r from p, and chains of ops add up. That gives the analytic margin below — one replay,
+  //a provable bound, no fixed-point search.
+  var REPAIR_MAX_GROWTH_TILES = 4;      //cone-growth cap, in LOD-0 tile widths
+  //Scratch-world size caps. A repair is worth doing while the scratch stays a fraction of
+  //the resident set; once it approaches it we are doing a full replay with extra steps, so
+  //hand back to one. Small worlds (and the guard suite) sit under the floor and always
+  //repair — there the whole map IS the region and the fraction test would be meaningless.
+  var REPAIR_SCRATCH_FLOOR = 64;        //always allowed, whatever the resident count
+  var REPAIR_SCRATCH_FRACTION = 0.5;    //above the floor: must still be under this share
+  //Each arrival front costs its own scratch replay, but a compact pass is cheap (tens of ms
+  //with the op prefilter on) where a full replay is seconds — so the budget is generous, and
+  //the extent of any ONE cluster is what stays bounded.
+  var REPAIR_MAX_CLUSTERS = 16;
+  var REPAIR_MAX_CLUSTER_SPAN = 4;      //LOD-0 tile widths, per axis
+
+  function _now(){
+    return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+  }
+
+  //Why a repair declined, into the fold's own profile line (B._debug). A bail is always
+  //CORRECT — the caller full-replays — but it is also the thing that makes the "Rebuilding
+  //terrain history" overlay appear, so when someone reports that overlay still showing, this
+  //is the field that says which limit they hit.
+  function _bail(director, why){ _repairLog(director, 'repair-bail:' + why); return null; }
+
+  //Repairs now run BEFORE the fold (off-thread), so director._compProf does not exist yet and
+  //pushing into it would drop the line. Log to the console directly when profiling is on, and
+  //still append to the profile when we are inside a fold (the sync path).
+  function _repairLog(director, msg){
+    if(director._compProf) director._compProf.paths.push(msg);
+    else if(director._texProfile) console.info('[a-land terrain] ' + msg);
+  }
+
+  //The DEPENDENCY CONE of a world region: everything that has to be correct for the region
+  //to come out exactly right. Walk the op list BACKWARDS, growing the region by 2·radius for
+  //each state-dependent op that writes into it.
+  //
+  //Walking backwards is what makes this usable. Summing 2r over every state-dependent op in
+  //the layer (the obvious reading of the bound) is correct but hopeless: a layer with a
+  //dozen smooth strokes anywhere in the world would ask for a cone bigger than the map and
+  //never be repairable. An op that writes nothing into the current cone cannot influence it
+  //— replay is sequential, so a later op only reads what earlier ops left INSIDE the cone —
+  //so distant strokes never widen it, and only a genuine chain marching toward the region
+  //does. The cone only grows as we walk back, so an op skipped at step k would also miss the
+  //(smaller) cone every later step saw.
+  //
+  //Additive tools (raise/lower/noise/stamp) never grow it: _recordJournalLod0 stores
+  //delta = newVal − current, which for them is independent of `current` — precisely why only
+  //the state-dependent tools produced the z=2048 tear. Grid ops are position-addressed.
+  //
+  //Returns null when the layer holds an op whose reach cannot be bounded, or when the cone
+  //outgrows the cap → the caller falls back to a full replay.
+  //
+  //Caveat, deliberately not paid for: the 0..1 clamp on newVal makes even additive tools
+  //weakly current-dependent at the very top and bottom of the encoding range. Widening the
+  //cone for that would cost every repair; the byte-identity tests and the _verifyRepair
+  //debug mode are what would surface it.
+  //`backward` false: the TAINT of a region — everything the region's own contents could have
+  //corrupted, walking the ops in order. `backward` true: the DEPENDENCY CONE — everything
+  //that has to be correct for the region to come out exact, walking them in reverse.
+  //
+  //Both are the same sweep, because a snapshot-reading op's read window and its write window
+  //are the SAME rectangle (BrushEngine._buildSnapshot spans exactly the dab bbox, and
+  //smooth.prepare bakes its blur grid over that same bbox). So an op that overlaps the region
+  //at all contributes its whole footprint, in either direction, and one that does not touch
+  //it contributes nothing.
+  //
+  //Growing by the footprint UNION rather than inflating the bbox by 2·radius per op is what
+  //keeps this usable. Summing 2r over every state-dependent op in the layer — the obvious
+  //reading of the bound — is correct but hopeless: a layer with a dozen smooths anywhere in
+  //the world would ask for a region bigger than the map and never be repairable. Ops that
+  //write nothing into the region cannot influence it (replay is sequential, so a later op
+  //only reads what earlier ops left INSIDE the region), so distant strokes never widen it and
+  //only a genuine chain marching toward the region does. The region only grows as the sweep
+  //proceeds, so an op skipped at step k would also have missed the smaller region every
+  //earlier step saw.
+  //
+  //Additive tools (raise/lower/noise/stamp) are skipped entirely: _recordJournalLod0 stores
+  //delta = newVal − current, which for them is independent of `current` — precisely why only
+  //the state-dependent tools produced the z=2048 tear. Grid ops are position-addressed.
+  //
+  //Returns null when the layer holds an op whose reach cannot be bounded, or when the region
+  //outgrows the cap → the caller falls back to a full replay.
+  //
+  //Caveat, deliberately not paid for: the 0..1 clamp on newVal makes even additive tools
+  //weakly current-dependent at the very top and bottom of the encoding range. Widening the
+  //region for that would cost every repair; the byte-identity tests and the _verifyRepair
+  //debug mode are what would surface it.
+  var _lastBail = null;
+  function _bailWhy(why){ _lastBail = why; return null; }
+  function _repairRegion(layer, region, backward, tileSize){
+    var ops = layer.ops || [], reg = ALand.runtime.tools && ALand.runtime.tools.registry;
+    var out = { minX: region.minX, maxX: region.maxX, minZ: region.minZ, maxZ: region.maxZ };
+    var cap = REPAIR_MAX_GROWTH_TILES * tileSize;
+    var span0X = region.maxX - region.minX, span0Z = region.maxZ - region.minZ;
+    for(var n = 0; n < ops.length; n++){
+      var i = backward ? (ops.length - 1 - n) : n;
+      var op = ops[i].op, p = op && op.payload;
+      if(!op || !p) continue;
+      if(op.kind === 'transform'){
+        if(p.field && p.field !== 'height') continue;      //coverage transform: not our field
+        if(!p.deltaId) return _bailWhy('parametric-transform');                //unbounded read
+        continue;                                          //frozen delta grid: position-addressed
+      }
+      if(op.kind !== 'stroke') continue;
+      var tool = (reg && reg.get) ? reg.get(op.toolId) : null;
+      if(!tool || !tool.needsSnapshot) continue;           //additive → residency-independent
+      var foot = _layerFootprint({ ops: [ops[i]] });
+      if(!foot) return _bailWhy('unplaceable-stroke');      //a snapshot read with no footprint
+      if(foot.maxX < out.minX || foot.minX > out.maxX ||
+         foot.maxZ < out.minZ || foot.minZ > out.maxZ) continue;   //no overlap: cannot participate
+      if(foot.minX < out.minX) out.minX = foot.minX;
+      if(foot.maxX > out.maxX) out.maxX = foot.maxX;
+      if(foot.minZ < out.minZ) out.minZ = foot.minZ;
+      if(foot.maxZ > out.maxZ) out.maxZ = foot.maxZ;
+      if((out.maxX - out.minX) - span0X > 2 * cap || (out.maxZ - out.minZ) - span0Z > 2 * cap) return _bailWhy('region-outgrew-cap');
+    }
+    return out;
+  }
+
+  //Scale a region about its centre (the REPAIR_REGION_SCALE knob; 1 is a no-op).
+  function _scaleRegion(R, k){
+    if(k === 1) return R;
+    var ex = (R.maxX - R.minX) * (k - 1) / 2, ez = (R.maxZ - R.minZ) * (k - 1) / 2;
+    return { minX: R.minX - ex, maxX: R.maxX + ex, minZ: R.minZ - ez, maxZ: R.maxZ + ez };
+  }
+
+  //Does any individual stroke op in this layer write to this tile?
+  //
+  //Deliberately per-OP rather than against entry.foot, which is the union AABB of everything
+  //the layer ever painted: on a layer touched in a few scattered places that union covers
+  //most of the map, so testing against it classifies every arrival as needing a replay and
+  //the cheap grid-only path never fires. The per-op test is what lets a burst of arrivals
+  //away from the brushwork cost almost nothing.
+  function _tileTouchedByStroke(layer, t, tileSize){
+    var ops = layer.ops || [];
+    for(var i = 0; i < ops.length; i++){
+      var op = ops[i].op;
+      if(!op || (op.kind !== 'stroke' && op.kind !== 'transform')) continue;
+      var foot = _layerFootprint({ ops: [ops[i]] });
+      if(!foot) return true;                      //can't place it → assume it reaches
+      if(_tileOverlaps(t, tileSize, foot)) return true;
+    }
+    return false;
+  }
+
+  //Does a tile's world AABB overlap a region?
+  function _tileOverlaps(t, tileSize, R){
+    var lws = tileSize * Math.pow(2, t.lod || 0);
+    var x0 = t.x * lws, z0 = t.y * lws;
+    return !(x0 + lws < R.minX || x0 > R.maxX || z0 + lws < R.minZ || z0 > R.maxZ);
+  }
+
+  //--- repair: PLAN (sync, cheap) then EXECUTE (one replay) then APPLY ---------------
+  //Split in three because the replay has to be able to run OFF the main thread. The first cut
+  //ran LayerReplayJob in-process, which traded the worker's progress overlay for a frozen tab
+  //("Firefox is saying a process is taking a long time") — strictly worse UX even though it
+  //was less total work. Planning is pure arithmetic over tile bounds and op footprints, so it
+  //stays sync; the single replay it produces goes through ctx.replayAsync exactly like a full
+  //replay does; applying is a merge.
+  //
+  //A movement burst does NOT land one tile — it lands a scatter of them along the whole
+  //leading edge of the view, and treating their bounding box as one region makes it span most
+  //of the world, which busts the scratch cap and full-replays after all. So arrivals are sorted
+  //into two kinds:
+  //  • grid-only — outside every stroke footprint, so all they lack is the whole-world grid
+  //    deltas, which are position-addressed and therefore exact from the replay with no
+  //    neighbourhood at all. On a layer like mountainpeak's erosion bake this is MOST of a
+  //    burst.
+  //  • stroke — inside a footprint, so they need real neighbourhood. Clustered spatially, each
+  //    cluster contributing its own scratch region, rather than one giant region spanning the
+  //    empty gaps between separate arrival fronts.
+  //Everything then rides ONE replay over the union of those scratch tiles, so a burst costs one
+  //worker round-trip rather than one per cluster.
+  function _planRepair(director, layer, entry, ctx, tileSize, missing){
+    var cache = director.heightCache;
+    if(!ctx || !cache || !cache.map) return _bailWhy('no-ctx');
+
+    //Plan the state the ENTRY represents, which is not always what `layer` describes: on the
+    //tail-append path the caller passes the NEW (longer) op log while the entry still holds the
+    //result of the first opCount ops, and replays the appended tail itself. Replaying the full
+    //log here would paint those ops twice on every arrived tile. Same on the checkpoint path
+    //after an undo. (Mirrors TextureCompositor._ensureCovers' `view`.)
+    var ops = layer.ops || [];
+    var view = (entry.opCount != null && entry.opCount < ops.length)
+      ? { layerId: layer.layerId, ops: ops.slice(0, entry.opCount) }
+      : layer;
+
+    var gridOnly = [], strokey = [], i, j;
+    for(i = 0; i < missing.length; i++){
+      var e0 = cache.map.get(Number(missing[i])), mt0 = e0 && e0.tile;
+      if(!mt0 || !mt0.data) return _bailWhy('arrival-without-data');
+      if(entry.grid && !_tileTouchedByStroke(view, mt0, tileSize)) gridOnly.push(missing[i]);
+      else strokey.push(missing[i]);
+    }
+
+    var groups = _clusterTiles(director, strokey, tileSize);
+    if(groups.length > REPAIR_MAX_CLUSTERS) return _bailWhy('too-many-clusters(' + groups.length + ')');
+
+    //Per cluster: R = its tiles' bbox, H = TAINT(R) swept forward (every row the arrival's
+    //absence could have falsified — more than the arrived tiles, since a smooth straddling the
+    //seam read the fallback ACROSS it and its resident neighbour's journal is wrong too), and
+    //S = CONE(H) swept backward (what must be present for H to come out exact). The forward
+    //sweep for H is not optional: seeding the backward cone there under-covers by ~0.49 m.
+    var scale = L.TerrainCompositor.REPAIR_REGION_SCALE || 1;
+    var clusters = [], regionsS = [];
+    for(i = 0; i < groups.length; i++){
+      var g = groups[i];
+      var H = _repairRegion(view, { minX: g.minX, maxX: g.maxX, minZ: g.minZ, maxZ: g.maxZ }, false, tileSize);
+      if(!H) return null;                                //_repairRegion set the reason
+      H = _scaleRegion(H, scale);
+      var S = _repairRegion(view, H, true, tileSize);
+      if(!S) return null;
+      S = _scaleRegion(S, scale);
+      clusters.push({ ids: g.ids, H: H, harvest: {} });
+      regionsS.push(S);
+    }
+
+    //Union scratch world: every RESIDENT tile overlapping any cluster's S, at every lod, plus
+    //the grid-only arrivals themselves. Coarse tiles matter twice over — _buildSnapshot's
+    //fine→coarse walk must behave the way it does in the live session, and entry.tiles carries
+    //rows at every lod (coverage keys, not just LOD-0). Bases are copies of _compBase where a
+    //pre-edit snapshot exists, else the live bytes (pristine by the _onTilePreEdit invariant).
+    var compBase = director._compBase || {}, specTiles = [], seen = {}, bail = false;
+    var gridSet = {}, gridHarvest = {};
+    for(i = 0; i < gridOnly.length; i++) gridSet[gridOnly[i]] = true;
+    cache.map.forEach(function(e, id){
+      var t = e.tile;
+      if(bail || !t || !t.data) return;
+      var want = !!gridSet[id];
+      for(var k = 0; !want && k < regionsS.length; k++) want = _tileOverlaps(t, tileSize, regionsS[k]);
+      if(!want) return;
+      var src = compBase[id] || t.data;
+      if(src.length !== t.data.length){ bail = true; return; }
+      specTiles.push({ id: id, lod: t.lod, x: t.x, y: t.y, width: t.width, height: t.height, data: src.slice() });
+      seen[id] = t;
+      if(gridSet[id]) gridHarvest[id] = t;
+      for(var c = 0; c < clusters.length; c++){
+        if(_tileOverlaps(t, tileSize, clusters[c].H)) clusters[c].harvest[id] = t;
+      }
+    });
+    if(bail) return _bailWhy('scratch-base-mismatch');
+    if(!specTiles.length) return _bailWhy('empty-scratch');
+    if(specTiles.length > REPAIR_SCRATCH_FLOOR &&
+       specTiles.length > cache.map.size * REPAIR_SCRATCH_FRACTION){
+      return _bailWhy('scratch-too-big(' + specTiles.length + '/' + cache.map.size + ')');
+    }
+
+    //Op prefilter. An op whose footprint misses every S writes to no texel we harvest, so it is
+    //a genuine no-op here — drop it. This is what keeps a repair proportional to the REGION
+    //rather than to the layer's whole painting history.
+    //
+    //Nothing that survives can read a texel a dropped op should have written: the backward
+    //sweep unions in the footprint of every state-dependent op it touches, so any such op
+    //overlapping an S has its whole footprint inside that S, and one that overlaps none is
+    //dropped too. (Additive ops are NOT unioned into S — they can overlap one and spill outside
+    //it. That spill lands on scratch-tile overhang we never harvest, and no surviving reader can
+    //reach it, by the same argument.) Grid ops have no dab footprint and are always kept.
+    var plain = [];
+    for(i = 0; i < view.ops.length; i++){
+      var oe = view.ops[i];
+      if(L.TerrainCompositor.REPAIR_OP_PREFILTER && oe.op && oe.op.kind === 'stroke'){
+        var f = _layerFootprint({ ops: [oe] });
+        if(f){
+          var hits = false;
+          for(j = 0; j < regionsS.length && !hits; j++){
+            var S2 = regionsS[j];
+            hits = !(f.maxX < S2.minX || f.minX > S2.maxX || f.maxZ < S2.minZ || f.minZ > S2.maxZ);
+          }
+          if(!hits) continue;
+        }
+      }
+      plain.push(oe.op);
+    }
+
+    return { view: view, gridOnly: gridOnly, gridHarvest: gridHarvest, strokey: strokey,
+             clusters: clusters, specTiles: specTiles, plain: plain, seen: seen };
+  }
+
+  //Greedy spatial clustering of arrived tiles: absorb anything within a tile width of the
+  //group's bounds, repeat to a fixed point — but never past REPAIR_MAX_CLUSTER_SPAN.
+  //
+  //That span cap is load-bearing. A cluster contributes its scratch region from its BOUNDING
+  //BOX, and the bbox of a DIAGONAL arrival front is mostly empty: ten tiles stepping across the
+  //map merged into one cluster whose box wanted 195 of 341 tiles, so the repair bailed and the
+  //full replay ran anyway — the stall that survived the first cut of Tier 2. Several compact
+  //clusters are much cheaper than one sprawling one, so cap the extent and let the count rise.
+  function _clusterTiles(director, ids, tileSize){
+    var boxes = [], i, j;
+    for(i = 0; i < ids.length; i++){
+      var em = director.heightCache.map.get(Number(ids[i])), t = em && em.tile;
+      if(!t) continue;
+      var lws = tileSize * Math.pow(2, t.lod || 0);
+      boxes.push({ ids: [ids[i]], minX: t.x * lws, maxX: t.x * lws + lws,
+                                  minZ: t.y * lws, maxZ: t.y * lws + lws });
+    }
+    var gap = tileSize, span = REPAIR_MAX_CLUSTER_SPAN * tileSize, merged = true;
+    while(merged){
+      merged = false;
+      for(i = 0; i < boxes.length; i++){
+        for(j = i + 1; j < boxes.length; j++){
+          var a = boxes[i], b = boxes[j];
+          if(a.maxX + gap < b.minX || b.maxX + gap < a.minX ||
+             a.maxZ + gap < b.minZ || b.maxZ + gap < a.minZ) continue;
+          var nx0 = Math.min(a.minX, b.minX), nx1 = Math.max(a.maxX, b.maxX);
+          var nz0 = Math.min(a.minZ, b.minZ), nz1 = Math.max(a.maxZ, b.maxZ);
+          if(nx1 - nx0 > span || nz1 - nz0 > span) continue;   //would sprawl — keep them apart
+          a.minX = nx0; a.maxX = nx1; a.minZ = nz0; a.maxZ = nz1;
+          a.ids = a.ids.concat(b.ids);
+          boxes.splice(j, 1); j--; merged = true;
+        }
+      }
+    }
+    return boxes;
+  }
+
+  //The replay spec a plan turns into — shared by the sync path and ctx.replayAsync.
+  function _repairSpec(director, plan, ctx, tileSize){
+    var assets = L.LayerReplayJob.collectAssets(plan.plain, ctx);
+    return {
+      tileSize: tileSize,
+      maxLod: director.heightSource ? director.heightSource.maxLod : 0,
+      verticalRange: ALand.core.heightEncoding(director.mapJson),
+      tiles: plan.specTiles, ops: plan.plain, tips: assets.tips, bakes: assets.bakes
+    };
+  }
+
+  //Fold one replay snapshot into a NEW entry (entries are immutable and the ckpt ring aliases
+  //them) and install it. Grid-only arrivals take their rows whole — no stroke reaches them, so
+  //the whole row is authoritative; cluster tiles are spliced inside their own H.
+  var _INFINITE = { minX: -Infinity, maxX: Infinity, minZ: -Infinity, maxZ: Infinity };
+  function _applyRepair(director, layer, entry, plan, snap, tileSize, ms){
+    var out = entry, i;
+    _allHarvested = {};
+    if(plan.gridOnly.length){
+      out = _mergeRepair(out, snap, plan.gridHarvest, plan.gridOnly, _INFINITE, tileSize);
+      for(var gk in plan.gridHarvest){ if(plan.gridHarvest.hasOwnProperty(gk)) _allHarvested[gk] = plan.gridHarvest[gk]; }
+    }
+    for(i = 0; i < plan.clusters.length; i++){
+      var c = plan.clusters[i];
+      out = _mergeRepair(out, snap, c.harvest, c.ids, c.H, tileSize);
+      for(var hk in c.harvest){ if(c.harvest.hasOwnProperty(hk)) _allHarvested[hk] = c.harvest[hk]; }
+    }
+    if(out === entry) return null;
+
+    //Install eagerly: several paths walk this ladder, and without this the next walk would
+    //repair the very same gap all over again.
+    (director._layerCache || (director._layerCache = {}))[layer.layerId] = out;
+    _pushCkpt(director, layer.layerId, out);            //dedupes by sig: evicts the stale twin
+    _repairLog(director, 'repair:' + plan.gridOnly.length + 'grid+' + plan.strokey.length +
+      'stroke/' + plan.clusters.length + 'cl/' + plan.specTiles.length + 'scratch of ' +
+      director.heightCache.map.size + '/' + ms.toFixed(1) + 'ms');
+    if(director._verifyRepair) _verifyRepair(director, plan.view, ctxOf(director), tileSize, out, _allHarvested, ms);
+    return out;
+  }
+  //_verifyRepair needs a ctx to re-resolve assets; the plan carries the one it was built with.
+  var _planCtx = null;
+  function ctxOf(){ return _planCtx; }
+
+  //Which cached entry, if any, is the repair candidate for this layer — the same ladder
+  //_layerResult walks (exact-sig hit, then a matching checkpoint, then a tail-append base).
+  //Null means there is nothing to repair FROM and the caller owes a full replay.
+  function _repairCandidate(director, layer, sig){
+    var lc = director._layerCache || (director._layerCache = {});
+    var entry = lc[layer.layerId];
+    if(entry && entry.sig === sig) return entry;
+    var ck = _findCkpt(director, layer.layerId, sig);
+    if(ck) return ck;
+    if(entry && entry.sig && sig.length > entry.sig.length && sig.lastIndexOf(entry.sig, 0) === 0) return entry;
+    return null;
+  }
+
+  //Repair every repairable layer OFF-THREAD, before the synchronous fold runs. This is the
+  //whole reason repair is split into plan/execute/apply: doing the replay in process turned a
+  //slow-but-async worker job into a frozen tab (Firefox's slow-script dialog), which is a
+  //worse trade even though it is less total work. One worker round-trip per layer.
+  //
+  //Anything that declines is simply left alone — the sync path behind us then resolves it the
+  //old way (checkpoint, tail-append, or a full worker replay), so a bail is never a
+  //correctness question, only a speed one.
+  function _repairAllAsync(director, plan, ctx, tileSize){
+    if(!ctx || !ctx.replayAsync) return Promise.resolve(false);
+    var chain = Promise.resolve(), any = false;
+    plan.forEach(function(layer){
+      if(!layer.ops || !layer.ops.length) return;
+      chain = chain.then(function(){
+        var sig = _layerSig(layer);
+        var cand = _repairCandidate(director, layer, sig);
+        if(!cand) return;
+        var missing = _missingForEntry(director, cand, tileSize);
+        if(!missing.length) return;                       //already covers the resident set
+        _lastBail = null;
+        var p = _planRepair(director, layer, cand, ctx, tileSize, missing);
+        if(!p){ _bail(director, _lastBail || 'plan-failed'); return; }
+        var t0 = _now(), spec = _repairSpec(director, p, ctx, tileSize);
+        return ctx.replayAsync({ layerId: layer.layerId, spec: spec }).then(function(res){
+          if(!res || !res.final || res.unresolved){ _bail(director, 'unresolved-grid-asset'); return; }
+          _planCtx = ctx;
+          if(_applyRepair(director, layer, cand, p, res.final, tileSize, _now() - t0)) any = true;
+        }, function(err){
+          //Worker spawn/serialize failure: leave it to the sync path rather than retry here.
+          console.warn('[a-land terrain] scoped repair worker failed — falling back:', err);
+        });
+      });
+    });
+    return chain.then(function(){ return any; });
+  }
+
+  //Synchronous repair — the no-Worker path (and the Node tests). Same plan, replayed in
+  //process. recomputeAsync runs _repairAllAsync first so this does not jank the main thread.
+  function _repairEntry(director, layer, entry, ctx, tileSize, missing){
+    var JOB = L.LayerReplayJob;
+    if(!JOB || !JOB.run) return null;
+    var t0 = _now();
+    _lastBail = null;
+    var plan = _planRepair(director, layer, entry, ctx, tileSize, missing);
+    if(!plan) return _bail(director, _lastBail || 'plan-failed');
+    var res = JOB.run(_repairSpec(director, plan, ctx, tileSize));
+    //Same rule as _installEntry: a replay that couldn't resolve a grid asset is base + nothing,
+    //not this layer, and must never be written into a cache entry.
+    if(!res || !res.final || res.unresolved) return _bail(director, 'unresolved-grid-asset');
+    _planCtx = ctx;
+    return _applyRepair(director, layer, entry, plan, res.final, tileSize, _now() - t0);
+  }
+
+  //Per-repair tallies the passes above accumulate into: every tile harvested (for the
+  //_verifyRepair sweep) and how many scratch tiles were built in total (the number that says
+  //whether a repair actually stayed local). Reset by _repairEntry; module-scoped only so the
+  //passes don't each have to thread them back out.
+  var _allHarvested = {}, _scratchTiles = 0;
+
+  //The texel sub-rectangle of a tile that lies inside a world region, or null when the tile
+  //is wholly inside (caller can take the row verbatim) — {full:true} — or wholly outside.
+  function _texelWindow(t, tileSize, R){
+    var lws = tileSize * Math.pow(2, t.lod || 0), wpp = lws / (t.width > 1 ? t.width - 1 : 1);
+    var ox = t.x * lws, oz = t.y * lws;
+    var px0 = Math.ceil((R.minX - ox) / wpp), px1 = Math.floor((R.maxX - ox) / wpp);
+    var py0 = Math.ceil((R.minZ - oz) / wpp), py1 = Math.floor((R.maxZ - oz) / wpp);
+    if(px0 < 0) px0 = 0; if(py0 < 0) py0 = 0;
+    if(px1 > t.width - 1) px1 = t.width - 1;
+    if(py1 > t.height - 1) py1 = t.height - 1;
+    if(px1 < px0 || py1 < py0) return null;
+    if(px0 === 0 && py0 === 0 && px1 === t.width - 1 && py1 === t.height - 1) return { full: true };
+    return { px0: px0, px1: px1, py0: py0, py1: py1 };
+  }
+
+  //Fold a scratch replay's snapshot into a NEW entry. Content inside the harvest region
+  //comes from the scratch replay; everything outside keeps the original replay's values.
+  //
+  //That boundary is per-TEXEL, not per-row, and it has to be: a coarse tile reaches far
+  //beyond H (a LOD-4 tile spans the whole world), so the scratch — which only replayed the
+  //ops near the region — is authoritative for its H-portion and meaningless for the rest.
+  //Swapping such a row wholesale left every lod≥2 ancestor of the arrival 0.2–0.6 m off a
+  //cold replay, which is the tear in miniature: coarse tiles are exactly what the CDLOD
+  //morph drags its children toward.
+  function _mergeRepair(entry, snap, harvest, missing, H, tileSize){
+    var tiles = {}, cov = {}, loaded = {}, journal = new Map(), k;
+    for(k in entry.tiles){ if(entry.tiles.hasOwnProperty(k)) tiles[k] = entry.tiles[k]; }
+    for(k in entry.cov){ if(entry.cov.hasOwnProperty(k)) cov[k] = entry.cov[k]; }
+    for(k in entry.loadedAtReplay){ if(entry.loadedAtReplay.hasOwnProperty(k)) loaded[k] = entry.loadedAtReplay[k]; }
+    if(entry.journal) entry.journal.forEach(function(v, id){ journal.set(id, v); });
+
+    //Splice the window of `src` into `dst` (a copy of the old row), or take src whole.
+    function splice(oldRow, src, t, win){
+      if(win.full || !oldRow || oldRow.length !== src.length) return src;
+      var out = oldRow.slice();
+      for(var py = win.py0; py <= win.py1; py++){
+        var rb = py * t.width;
+        for(var px = win.px0; px <= win.px1; px++) out[rb + px] = src[rb + px];
+      }
+      return out;
+    }
+
+    var jnew = _unflattenJournal(snap.journal);
+    for(var hid in harvest){
+      if(!harvest.hasOwnProperty(hid)) continue;
+      var t = harvest[hid], win = _texelWindow(t, tileSize, H);
+      if(!win) continue;
+      if(snap.tiles[hid]) tiles[hid] = splice(entry.tiles[hid], snap.tiles[hid], t, win);
+      else if(win.full) delete tiles[hid];      //no op touched it: a real statement, drop the row
+      if(snap.cov[hid]) cov[hid] = splice(entry.cov[hid], snap.cov[hid], t, win);
+      else if(win.full) delete cov[hid];
+      //The journal is LOD-0 only, so coarse harvest ids never match a key here. Replacing
+      //(not merging) the deltas is the point: it evicts the inflated residency-fallback
+      //values that mis-composed the tile at stream-in. Outside a partial window the old
+      //deltas stand, so this splices per texel too.
+      var nid = Number(hid), jo = journal.get(nid), jn = jnew.get(nid);
+      if(win.full){
+        if(jn) journal.set(nid, jn); else journal['delete'](nid);
+      } else if(jo || jn){
+        var merged = { x: (jn || jo).x, y: (jn || jo).y, w: (jn || jo).w, h: (jn || jo).h, vals: new Map() };
+        if(jo) jo.vals.forEach(function(v, texel){ merged.vals.set(texel, v); });
+        //Drop old deltas inside the window, then take the scratch's.
+        merged.vals.forEach(function(v, texel){
+          var px = texel % t.width, py = (texel / t.width) | 0;
+          if(px >= win.px0 && px <= win.px1 && py >= win.py0 && py <= win.py1) merged.vals['delete'](texel);
+        });
+        if(jn) jn.vals.forEach(function(v, texel){
+          var px = texel % t.width, py = (texel / t.width) | 0;
+          if(px >= win.px0 && px <= win.px1 && py >= win.py0 && py <= win.py1) merged.vals.set(texel, v);
+        });
+        if(merged.vals.size) journal.set(nid, merged); else journal['delete'](nid);
+      }
+    }
+    for(var i = 0; i < missing.length; i++) loaded[missing[i]] = true;
+
+    return { sig: entry.sig, tiles: tiles, cov: cov, foot: entry.foot, grid: entry.grid,
+             loadedAtReplay: loaded, opCount: entry.opCount, journal: journal };
+  }
+
+  //Return the entry to use: the original when it already covers the resident set, a repaired
+  //replacement when the gap was closable, or null when the caller must replay. This is the
+  //single decision point every resolve path routes through (cache hit, checkpoint, append).
+  function _covering(director, layer, entry, ctx, tileSize){
+    if(!entry) return null;
+    var missing = _missingForEntry(director, entry, tileSize);
+    if(!missing.length) return entry;
+    return _repairEntry(director, layer, entry, ctx, tileSize, missing);
+  }
+
+  //B._debug-gated proof: re-run the SAME op view as a full replay over every resident tile
+  //and report how far the repaired rows and journal sit from it. The invariant is 0.00 m.
+  function _verifyRepair(director, view, ctx, tileSize, repaired, harvest, repairMs){
+    try {
+      var JOB = L.LayerReplayJob, compBase = director._compBase || {}, all = [];
+      director.heightCache.map.forEach(function(e, id){
+        var t = e.tile; if(!t || !t.data) return;
+        var src = compBase[id] || t.data;
+        all.push({ id: id, lod: t.lod, x: t.x, y: t.y, width: t.width, height: t.height, data: src.slice() });
+      });
+      var plain = [], i;
+      for(i = 0; i < view.ops.length; i++) plain.push(view.ops[i].op);
+      var assets = JOB.collectAssets(plain, ctx);
+      var vr = ALand.core.heightEncoding(director.mapJson), vScale = (vr[1] - vr[0]) || 1;
+      var tF = _now();
+      var full = JOB.run({ tileSize: tileSize, maxLod: director.heightSource ? director.heightSource.maxLod : 0,
+                           verticalRange: vr, tiles: all, ops: plain, tips: assets.tips, bakes: assets.bakes });
+      var fullMs = _now() - tF;
+      var jFull = _unflattenJournal(full.final.journal), worstRow = 0, worstId = null, worstJ = 0;
+      for(var hid in harvest){
+        if(!harvest.hasOwnProperty(hid)) continue;
+        var a = repaired.tiles[hid], b = full.final.tiles[hid];
+        if(!a !== !b){ worstRow = Infinity; worstId = hid; continue; }
+        if(a && b && a.length === b.length){
+          for(i = 0; i < a.length; i++){
+            var d = Math.abs(a[i] - b[i]);
+            if(d > worstRow){ worstRow = d; worstId = hid; }
+          }
+        }
+        var ja = repaired.journal.get(Number(hid)), jb = jFull.get(Number(hid));
+        if(ja || jb){
+          var keys = {}, kk;
+          if(ja) ja.vals.forEach(function(v, t2){ keys[t2] = true; });
+          if(jb) jb.vals.forEach(function(v, t2){ keys[t2] = true; });
+          for(kk in keys){
+            if(!keys.hasOwnProperty(kk)) continue;
+            var va = (ja && ja.vals.get(Number(kk))) || 0, vb = (jb && jb.vals.get(Number(kk))) || 0;
+            var dj = Math.abs(va - vb);
+            if(dj > worstJ) worstJ = dj;
+          }
+        }
+      }
+      console.info('[a-land terrain] repair verify: rows Δ' + (worstRow * vScale).toFixed(4) +
+        ' m' + (worstId != null ? ' @' + worstId : '') + ', journal Δ' + (worstJ * vScale).toFixed(4) +
+        ' m; repair ' + repairMs.toFixed(1) + 'ms vs full ' + fullMs.toFixed(1) + 'ms');
+    } catch(err){
+      console.warn('[a-land terrain] repair verify failed', err);
+    }
   }
 
   //Rebuild ONE tile's isolated grid-layer result — base + this layer's resolvable grid
@@ -520,12 +1128,6 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     return false;
   }
 
-  //A cached entry is reusable as-is when its op signature is unchanged AND it still covers the
-  //loaded terrain (so blend/opacity/mask/visibility/order tweaks and benign panning are hits).
-  function _cacheValid(director, entry, sig, tileSize){
-    return !!entry && entry.sig === sig && _spatiallyCovered(director, entry, tileSize);
-  }
-
   //Snapshot the touched tiles (coverage keys) out of the live tiles into a fresh map, plus the
   //set of currently-loaded tile ids — the spatial bookkeeping a cached entry carries.
   function _snapshotTouched(director, cov){
@@ -558,13 +1160,14 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     ring.push(entry);
     while(ring.length > _CKPT_MAX) ring.shift();
   }
-  //Newest checkpoint whose signature matches AND still spatially covers the loaded terrain
-  //(same validity test as the live cache, so a checkpoint from before you swam to a fresh
-  //tile inside the footprint is correctly rejected).
-  function _findCkpt(director, layerId, sig, tileSize){
+  //Newest checkpoint whose signature matches. Spatial coverage is no longer a match
+  //criterion — a checkpoint that is behind on tiles gets REPAIRED by the caller (_covering),
+  //so swimming to a fresh tile inside the footprint no longer costs an undo a full replay.
+  //Mirrors TextureCompositor._findTexCkpt.
+  function _findCkpt(director, layerId, sig){
     var ring = _ckptRing(director, layerId);
     for(var i = ring.length - 1; i >= 0; i--){
-      if(ring[i].sig === sig && _spatiallyCovered(director, ring[i], tileSize)) return ring[i];
+      if(ring[i].sig === sig) return ring[i];
     }
     return null;
   }
@@ -583,20 +1186,33 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     var lc = director._layerCache, sig = _layerSig(layer), ops = layer.ops || [];
     var prof = director._compProf;
     var entry = lc[layer.layerId];
-    if(_cacheValid(director, entry, sig, tileSize)){ if(prof) prof.paths.push('hit'); return entry; }
+    //Cache hit — possibly only AFTER a scoped repair of the tiles that streamed in since the
+    //replay. `hit === entry` means it already covered them.
+    var hit = (entry && entry.sig === sig) ? _covering(director, layer, entry, ctx, tileSize) : null;
+    if(hit){ lc[layer.layerId] = hit; if(prof) prof.paths.push(hit === entry ? 'hit' : 'repaired'); return hit; }
 
     //Undo (or redo back to an already-seen state) rewinds the signature — not an append, so it
     //would full-replay. If we have a checkpoint for this exact sig, restore it: the fold reads
     //entry.tiles/entry.cov (never the live tiles), so making it current is enough — no replay,
-    //no tile writes.
-    var ck = _findCkpt(director, layer.layerId, sig, tileSize);
-    if(ck){ lc[layer.layerId] = ck; if(prof) prof.paths.push('ckpt'); return ck; }
+    //no tile writes. Checkpoints are matched on signature alone and REPAIRED if they're behind
+    //on tiles, which also fixes "undo right after a stream-in falls back to a full replay".
+    //`ck !== entry` because the ring aliases the live entry: if the hit above already failed to
+    //repair, re-testing the same object just repeats the work and fails again.
+    var ck = _findCkpt(director, layer.layerId, sig);
+    if(ck && ck !== entry){
+      var ckFixed = _covering(director, layer, ck, ctx, tileSize);
+      if(ckFixed){ lc[layer.layerId] = ckFixed; if(prof) prof.paths.push(ckFixed === ck ? 'ckpt' : 'ckpt+repaired'); return ckFixed; }
+    }
 
     //Pure tail-append? new sig has the old as a delimiter-terminated prefix (the trailing '.'
-    //after each action# makes "1." not a prefix of "12."), and the cache still covers terrain.
-    var append = !!entry && entry.sig && sig.length > entry.sig.length
-              && sig.lastIndexOf(entry.sig, 0) === 0
-              && _spatiallyCovered(director, entry, tileSize);
+    //after each action# makes "1." not a prefix of "12."), and the cache still covers terrain
+    //— repairing it first so a stream-in mid-painting doesn't demote the append into a full
+    //replay. `entry` is rebound to the repaired object: the seeding below reads its rows.
+    var append = false;
+    if(entry && entry.sig && sig.length > entry.sig.length && sig.lastIndexOf(entry.sig, 0) === 0){
+      var base = _covering(director, layer, entry, ctx, tileSize);
+      if(base){ entry = lc[layer.layerId] = base; append = true; }
+    }
     if(prof){
       //Classify WHY we're replaying: a same-sig miss == streaming invalidation (a new tile
       //entered the footprint) — the expensive full-replay-on-pan/edit we're hunting.

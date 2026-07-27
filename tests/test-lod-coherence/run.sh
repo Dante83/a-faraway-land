@@ -28,3 +28,6 @@ node check-composite-residency.js
 echo
 echo "=== check-stroke-residency-journal ==="
 node check-stroke-residency-journal.js
+echo
+echo "=== check-scoped-repair ==="
+node check-scoped-repair.js

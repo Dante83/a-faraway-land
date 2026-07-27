@@ -13,7 +13,7 @@
 //  main → worker : { cmd:'replay', tileSize, maxLod, verticalRange, tiles, ops, tips,
 //                    bakes, boundary }                       (tile buffers transferred)
 //  worker → main : { type:'progress', done, total }          (dab-weighted, throttled)
-//  worker → main : { type:'done', final, boundary }          (result buffers transferred)
+//  worker → main : { type:'done', final, boundary, unresolved }   (buffers transferred)
 //  worker → main : { type:'error', message }
 
 self.ALand = {};
@@ -68,7 +68,13 @@ self.onmessage = function(e){
     var xfer = [];
     snapshotBuffers(res.final, xfer);
     snapshotBuffers(res.boundary, xfer);
-    self.postMessage({ type: 'done', final: res.final, boundary: res.boundary }, xfer);
+    //`unresolved` MUST travel: it is how the compositor knows a replay silently dropped a
+    //grid op (assets still loading) and must not be cached as if it were the layer. Leaving
+    //it off the message made that guard dead on the worker path — the sync path refused such
+    //a result while the worker installed it, which is precisely the "bake vanished from part
+    //of the world until you toggled the layer" bug it exists to prevent.
+    self.postMessage({ type: 'done', final: res.final, boundary: res.boundary,
+                       unresolved: !!res.unresolved }, xfer);
   } catch(err){
     self.postMessage({ type: 'error', message: (err && err.message) || String(err) });
   }

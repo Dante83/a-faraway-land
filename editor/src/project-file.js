@@ -86,6 +86,11 @@ window.ALandEditor = window.ALandEditor || {};
     };
     doc.settings = {};
     doc.session = {};
+    //Bake bookkeeping. `heightSrc` maps "<lod>/<x>_<y>" → 1 when tiles/height-src holds a
+    //write-once pristine copy of that height tile, 0 when there was nothing on disk to
+    //preserve. Bake & Export composites into tiles/height, so without this record a later
+    //bake would treat its own output as pristine and re-apply every delta on top of it.
+    doc.baked = { heightSrc: {} };
     return doc;
   }
 
@@ -126,7 +131,7 @@ window.ALandEditor = window.ALandEditor || {};
     }
     //Fill in anything a valid older doc may simply not have had.
     var blank = emptyManifest(doc.name);
-    ['app', 'world', 'sidecars', 'settings', 'session'].forEach(function(k){
+    ['app', 'world', 'sidecars', 'settings', 'session', 'baked'].forEach(function(k){
       if(!doc[k] || typeof doc[k] !== 'object'){ doc[k] = blank[k]; changed = true; }
     });
     return { doc: doc, changed: changed };

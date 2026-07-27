@@ -36,7 +36,25 @@ ALand.runtime.streaming.TileCache.prototype.has = function(tileId){
   return this.map.has(tileId);
 };
 
+//True when this id holds a compositor PLACEHOLDER — a slot allocated by
+//TextureCompositor._tileHalves that has never been folded, so its contents are an empty
+//(or all-255) stand-in rather than anything the disk tile or a fold said. The streamer
+//treats those as "not cached" so the real tile can still arrive. Peeks via `map` rather
+//than `get` so a residency question never reorders the LRU.
+ALand.runtime.streaming.TileCache.prototype.isPlaceholder = function(tileId){
+  var e = this.map.get(tileId);
+  return !!(e && e.tile && e.tile._placeholder);
+};
+
 ALand.runtime.streaming.TileCache.prototype.set = function(tileId, tile){
+  //Replacing an id (a streamed tile landing over a placeholder) must free the old tile's
+  //GPU resources — set() used to just drop the reference, and only _evictIfNeeded ever
+  //disposed anything.
+  var prev = this.map.get(tileId);
+  if(prev && prev.tile && prev.tile !== tile){
+    if(prev.tile.texture && prev.tile.texture.dispose) prev.tile.texture.dispose();
+    _releaseSplatRT(prev.tile);
+  }
   this.map.set(tileId, {tile: tile, lastUsed: ++this._tick});
   this._evictIfNeeded();
 };

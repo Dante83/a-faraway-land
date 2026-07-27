@@ -376,8 +376,13 @@ vec2 tileUV(vec2 local01, float texelSize) {
 
 // One material's parameter row. id is assumed in range (resolveSplat never emits
 // an out-of-range id into a slot with weight).
+//   row 0: r = 1/tiling, g = heightBlend, b = displacementScale (m), a = hasHeight
+//   row 1: r = heightLo, g = height gain (1/(hi-lo))   — see MaterialLibrary._heightRange
 vec4 matParams(int id) {
   return texelFetch(u_matParams, ivec2(id, 0), 0);
+}
+vec4 matParams2(int id) {
+  return texelFetch(u_matParams, ivec2(id, 1), 0);
 }
 
 // ---- Splat resolve: 2x2 bilinear + LOD morph, both merged BY MATERIAL ID -----
@@ -730,20 +735,31 @@ float triplanarHeight(int layer, vec2 yProjXZ, float uvScale, vec2 dWdx, vec2 dW
   return sampleHexArray(u_heightArray, yProjXZ * uvScale, layer, dWdx * uvScale, dWdy * uvScale).r;
 }
 
-// One slot's height-blend term: the material's own sampled height, or the neutral 0.5
-// for a material with no relief (strength 0) so it still competes fairly against a
-// height-blended neighbour. Empty / zero-weight slots return 0 — they can't win the max
-// and the caller masks them out.
+// One slot's height-blend term: the material's own sampled height NORMALIZED to its
+// measured range, or the neutral 0.5 for a material with no relief (strength 0) so it still
+// competes fairly against a height-blended neighbour. Empty / zero-weight slots return 0 —
+// they can't win the max and the caller masks them out.
 //
-// This returns the RAW height, not mix(0.5, h, strength) as it briefly did. `strength`
-// now sets the WIDTH of the transition window instead (see hbDepth), which is the knob
-// people actually reach for; compressing the height signal AND keeping a fixed window
-// meant the dither shrank to +/-0.09 against a 0.12 cutoff, and the blend collapsed into
-// a hard argmax on coverage.
+// The normalization is the whole reason unequal coverage now blends by height at all.
+// Candidates are `w_i + HB_S * h_i` over weights that sum to 1, so height can only reorder
+// two materials if it spans a range comparable to the weight gap between them. A real height
+// map does not: rock, sand and gravel all cluster around mid-grey and use maybe 0.3 of the
+// byte range, so a 90/10 coverage split (gap 0.8) was arithmetically unreachable and the
+// minority material went to EXACTLY zero — a plain cross-fade whatever heightBlend said.
+// MaterialLibrary measures each map's 2%/98% span at atlas build and publishes (lo, gain) in
+// matParams row 1; stretching by that gives every material the same authority regardless of
+// how its author exposed it, and 90/10 now shows the minority's peaks poking through.
+//
+// `strength` still does NOT scale this term (it is not mix(0.5, h, strength), as it briefly
+// was): it sets the WIDTH of the transition window instead, see hbDepth. Compressing the
+// height signal AND keeping a fixed window is what made every value from 0.01 to 1.0 give
+// the same knife edge.
 float hbTerm(int layer, float strength, float w, float uvScale, vec2 worldXZ, vec2 dWdx, vec2 dWdy) {
   if (layer < 0 || w <= 0.001) return 0.0;
   if (strength < 0.001) return 0.5;
-  return triplanarHeight(layer, worldXZ, uvScale, dWdx, dWdy);
+  vec4 hp = matParams2(layer);
+  float h = triplanarHeight(layer, worldXZ, uvScale, dWdx, dWdy);
+  return clamp((h - hp.r) * hp.g, 0.0, 1.0);
 }
 
 // Width of the height-blend keep-window, in weight units, from the strongest heightBlend
@@ -756,8 +772,8 @@ float hbTerm(int layer, float strength, float w, float uvScale, vec2 worldXZ, ve
 // the same knife edge, and only the amount of dither varied.
 //
 // depth >= HB_DEPTH_OFF spans the entire candidate range (weights are normalized to sum 1
-// and the height term adds at most HB_S, so no two candidates can differ by more than
-// 1 + HB_S = 1.6), which culls nothing and leaves the plain linear cross-fade untouched.
+// and the normalized height term adds at most HB_S, so no two candidates can differ by more
+// than 1 + HB_S = 2.0), which culls nothing and leaves the plain linear cross-fade untouched.
 // So strength 0 is now genuinely, arithmetically "off", and the caller skips the block.
 //
 // Reciprocal rather than a lerp between the two ends: the interesting depths all live down
@@ -1107,7 +1123,16 @@ void main() {
   }
   float hbD = hbDepth(hbMax);     // transition softness: larger = mushier overlap
   if (hbMax > 0.001 && hbD < HB_DEPTH_OFF) {
-    const float HB_S = 0.6;       // height term strength (weight units per unit height)
+    // Height term strength, in weight units per unit height. 1.0 puts the (now normalized,
+    // full-range) height axis on exactly the same scale as the weight axis, which is what
+    // makes the two ends Dante asked for fall out of one constant:
+    //   sand 90 / rock 10 → rock wins where its height beats sand's by >0.8: its peaks;
+    //   50 / 50           → a true interlock down the middle;
+    //   sand 10 / rock 90 → sand survives only in the rock's grooves.
+    // At the old 0.6 the height term could move a candidate by at most 0.6 against a weight
+    // axis spanning 1.0, so any gap wider than 0.6 + hbD was unreachable no matter how much
+    // relief the material had — the minority material's weight went to exactly zero.
+    const float HB_S = 1.0;
     float cand[SPLAT_SLOTS];
     float hMax = -1e3;
     for (int i = 0; i < SPLAT_SLOTS; i++) {

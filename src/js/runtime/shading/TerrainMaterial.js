@@ -158,9 +158,12 @@ ALand.runtime.TerrainMaterial = function(opts){
       u_ormArray:           {value: null},
       u_heightArray:        {value: null},
 
-      //Per-material parameter table (MaterialLibrary.paramsTex), N x 1 RGBA32F,
-      //read as texelFetch(u_matParams, ivec2(id,0), 0):
-      //  r = 1/tiling   g = heightBlend strength   b = displacementScale (m)   a = hasHeight
+      //Per-material parameter table (MaterialLibrary.paramsTex), N x 2 RGBA32F, read as
+      //texelFetch(u_matParams, ivec2(id, row), 0):
+      //  row 0: r = 1/tiling  g = heightBlend strength  b = displacementScale (m)  a = hasHeight
+      //  row 1: r = heightLo  g = height gain 1/(hi-lo)  — the measured span of this
+      //         material's height map, which the height blend normalizes by so a narrow
+      //         map competes on the same scale as a full-range one.
       //A texture rather than uniform arrays because the library grows at runtime and a
       //statically-sized array would force a shader recompile on every material import.
       u_matParams:          {value: null},

@@ -441,6 +441,7 @@
     }).then(function(){
       _foldRunning = false;
       B.foldJob = null;
+      _stampFoldedTilesCurrent();   //fold owns what it authored; the sweep owns the rest
       //The fold just rewrote the ground — route surfaces conform to the REAL terrain, so
       //they must re-bend now (a fresh carve commits, the mesh sync runs immediately, and
       //without this hook it conformed to the PRE-fold ground and sat wrong until the next
@@ -450,6 +451,88 @@
       if(_foldDirty){ _foldDirty = false; _scheduleRecompute(); }
     });
   }
+  //Identity of the grid-delta set a tile was composed under. Cheap and order-sensitive:
+  //what matters is only "is this the same set, applied the same way, as right now".
+  function _bakeSig(bakes){
+    var s = '';
+    for(var i = 0; i < bakes.length; i++){
+      var a = bakes[i].asset;
+      s += (a && (a.id || a._uid) ? (a.id || a._uid) : ('?' + a.w + 'x' + a.h)) + '@' + bakes[i].opacity + ';';
+    }
+    return s || '-';
+  }
+
+  //THE STALE-COARSE-TILE SWEEP. Bake/smooth deltas never enter the height journal, so a
+  //streamed tile gets them re-applied directly from their assets by the heightStreamer hook.
+  //But loadGridAssets() resolves ASYNCHRONOUSLY, and coarse tiles (LOD 3/4) are enqueued
+  //first — so the first arrivals are composed against an EMPTY bake set and stay pristine,
+  //and nothing ever re-examines them. That is invisible at distance, because the coarse tile
+  //is all you are looking at. It bites as you approach: terrain.vert blends a node's geometry
+  //toward its parent AND grandparent tile heights (h = mix(mix(hThis, hParent, morphT),
+  //hGrand, morphT2)), so once a correct fine node enters the morph zone of a pristine coarse
+  //one it gets dragged hundreds of metres — a stair-stepped wall along that coarse tile's
+  //edge. On a 4096 m world the LOD-3 quadrants meet at exactly (2048, 2048), which is why it
+  //appeared down the middle of the volcano, and why a recompute cleared it.
+  //
+  //So: stamp every tile with the bake set it was composed under, and re-compose any tile
+  //whose stamp is stale. A tile with a _compBase snapshot resets to that first; one without
+  //has never been edited, so its live bytes ARE pristine (and we record them as the base).
+  function _recomposeStaleBakeTiles(){
+    var d = B.director;
+    if(!d || !d.heightCache || !d.heightCache.map) return 0;
+    var bakes = _visibleBakeEntries(), sig = _bakeSig(bakes), base = d._compBase || {}, n = 0;
+    var fixed = [];
+    d.heightCache.map.forEach(function(e, id){
+      var t = e.tile;
+      if(!t || !t.data || t._bakeSig === sig) return;
+      fixed.push(id);
+      var b = base[id];
+      if(b && b.length === t.data.length) t.data.set(b);
+      else if(d._onTilePreEdit) d._onTilePreEdit(id, t.lod, t);   //live is pristine — record it
+      d._applyHeightJournalToTile(t);
+      for(var k = 0; k < bakes.length; k++){
+        ALand.runtime.layers.LayerReplay.applyBakeAssetToTile(d, t, id, bakes[k].asset, bakes[k].opacity);
+      }
+      t._bakeSig = sig;
+      if(t.texture) t.texture.needsUpdate = true;
+      if(d.worldAuthority) d.worldAuthority.invalidateTile(t.lod, t.x, t.y, 'bake');
+      n++;
+    });
+    //The height these tiles carried was ALSO what their texture masks were evaluated
+    //against, and it was flat. A slope mask reads 0 on flat ground and a height mask reads
+    //the pristine floor, so exactly the masked layers dropped out — Dante's "rocky soil and
+    //snow bits are missing", which is the same defect wearing a different hat. Re-author
+    //them now that the surface underneath is real.
+    if(n && _textureDependsOnHeight()) _scheduleTextureTiles(fixed);
+    if(n && B._debug) console.info('[a-land terrain] recomposed ' + n + ' tile(s) on a stale bake set');
+    return n;
+  }
+  B._recomposeStaleBakeTiles = _recomposeStaleBakeTiles;
+
+  //A completed fold is authoritative for the tiles it AUTHORED — it applied the current bake
+  //set plus blends/masks the additive sweep cannot model, so those must be stamped current or
+  //the sweep would undo it.
+  //
+  //Only those, though. The fold writes `touched`, which is driven by the layers' coverage
+  //plus the tiles holding a _compBase snapshot; a tile that is still pristine has neither, so
+  //the fold never touches it. Stamping it anyway (which this function used to do, for every
+  //resident tile) permanently hid exactly the tiles the sweep exists for: a coarse tile that
+  //streamed in before loadGridAssets resolved is pristine, has no snapshot, and is never
+  //written by any fold. That left the textures fixed — those tiles DO get snapshots — while
+  //the mesh kept tearing, because the CDLOD morph still blends children toward that flat
+  //coarse parent. A snapshot is the honest marker of "the fold owns this tile".
+  function _stampFoldedTilesCurrent(){
+    var d = B.director;
+    if(!d || !d.heightCache || !d.heightCache.map) return;
+    var sig = _bakeSig(_visibleBakeEntries()), base = d._compBase || {};
+    d.heightCache.map.forEach(function(e, id){
+      if(e.tile && base[id] !== undefined) e.tile._bakeSig = sig;
+    });
+    //Anything the fold did not own is the sweep's job. Idempotent: tiles already carrying
+    //this sig are skipped, so this is a no-op once the world has settled.
+    _recomposeStaleBakeTiles();
+  }
+
   //Coalesce bursts (e.g. an opacity-slider drag) into one recompute per frame.
   function _scheduleRecompute(){
     if(_pending) return; _pending = true;
@@ -1473,6 +1556,10 @@
   //(a region crossing only needs the NEW tiles authored, not the whole screen — folding
   //every loaded tile per crossing was the ~100ms stall). A full request supersedes scope.
   var _texPending = false, _texFull = false, _texDirty = null;
+  //False only during boot, between onDirectorReady and the layers.json step resolving (on
+  //404, error, or success alike — what matters is that the stack has stopped being the
+  //default one). Defaults true so any path that never runs the boot chain is unaffected.
+  var _texLayersSettled = true;
   // Camera jumps enqueue hundreds of tiles that stream in 4-at-a-time over many frames, and
   // each arrival schedules a re-author. The defer coalesces that burst into one pass instead
   // of one per rAF.
@@ -1528,6 +1615,16 @@
       _texPending = false; _texFull = false; _texDirty = null; _texDeferStart = 0;
       return;
     }
+    //Boot: the stack is LayerStack.defaultStack() (hardcoded rock/dirt/grass) until
+    //layers.json lands, and B.layers.load does not recompose. Folding that stack over a
+    //project whose materials are named anything else drops EVERY layer — TextureCompositor
+    //silently skips a layer whose materialId doesn't resolve — and authors empty ids across
+    //the resident tiles. onMaterialsReady fires independently of the layers.json chain and
+    //used to do exactly that. Hold the request until the stack is the project's own.
+    if(!_texLayersSettled){
+      (window.setTimeout)(_runTextureRecompute, 120);
+      return;   // _texPending stays true → _arm() is a no-op while we wait
+    }
     // Hold off while the stream is still bursting (coalesce, don't spin). Keep _texFull /
     // _texDirty accumulating so the eventual single recompute covers everything, and keep
     // _texPending true so nothing else re-arms in parallel. Bail to authoring once the
@@ -1542,7 +1639,6 @@
     }
     _texDeferStart = 0;
     var full = _texFull, dirty = _texDirty;
-    _texPending = false; _texFull = false; _texDirty = null;
     _syncSeaLevelN();                            //shoreline/water masks read the waterline
     if(_syncRouteTextureLayers()) full = true;   //layer set changed → author everything
     //tileIds are numeric (tileMath.tileId) and the cache Map is keyed by number, so the
@@ -1550,7 +1646,12 @@
     //the ids and match nothing.
     var opts = full ? null : { tileIds: dirty ? Array.from(dirty) : [] };
     var _t0 = (B._debug && window.performance) ? performance.now() : 0;
-    ALand.runtime.layers.TextureCompositor.recompute(B.director, _buildTextureFoldPlan(), _texReplayCtx(), opts);
+    var ran = ALand.runtime.layers.TextureCompositor.recompute(B.director, _buildTextureFoldPlan(), _texReplayCtx(), opts);
+    //Only now is the request satisfied. recompute() bails on its own guards (materials not
+    //loaded, no splat cache) and clearing beforehand DISCARDED the request — the tiles it
+    //would have authored then waited for some unrelated later trigger.
+    if(!ran){ _texFull = full; _texDirty = dirty; (window.setTimeout)(_runTextureRecompute, 120); return; }
+    _texPending = false; _texFull = false; _texDirty = null;
     if(_t0){
       console.info('[a-land tex] recompute ' + (full ? 'FULL' : ('scoped ' + (opts.tileIds ? opts.tileIds.length : 0) + ' tiles')) +
         ' in ' + (performance.now() - _t0).toFixed(1) + 'ms');
@@ -5577,6 +5678,11 @@
     //map.json is already fetched + validated by the time TerrainDirector calls this
     //(see TerrainDirector._onMapLoaded) — nothing left to await for this step.
     _bootStep('map', 'done');
+    //Everything below streams and folds concurrently with the manifest→grid→layers chain,
+    //so texture folds are held until that chain has settled the layer stack (see
+    //_runTextureRecompute). Height folds are not gated: they have no equivalent
+    //default-stack hazard, and holding them would leave the terrain flat for longer.
+    _texLayersSettled = false;
     _migrateHeightEncoding(d);
     d._texProfile = !!B._debug;   //texture recompute phase breakdown in the console + flame chart
     d._compBase = d._compBase || {};
@@ -5588,6 +5694,16 @@
     //the splat analogue of the height journal's stream-in coherence.
     if(d.splatStreamer)  d.splatStreamer.onTileLoaded  = function(tile, id){ _scheduleTextureTiles([id]); };
     if(d.splat2Streamer) d.splat2Streamer.onTileLoaded = function(tile, id){ _scheduleTextureTiles([id]); };
+    //The INDEX halves need the same treatment, and had no hook at all: a splatIdx tile
+    //that lands after its weights (or that replaces a compositor placeholder) changes
+    //which material every slot names, so the patches bound to the old texture must be
+    //rebound and the tile re-authored from the live stack.
+    var _idxLoaded = function(tile, id){
+      if(d.refreshSplatBindings) d.refreshSplatBindings();
+      _scheduleTextureTiles([id]);
+    };
+    if(d.splatIdxStreamer)  d.splatIdxStreamer.onTileLoaded  = _idxLoaded;
+    if(d.splatIdx2Streamer) d.splatIdx2Streamer.onTileLoaded = _idxLoaded;
     //Height can stream in AFTER the splat for the same id; the director already applies
     //the edit journal here, so CHAIN (don't clobber) and also re-author that splat tile —
     //its slope/height masks were deferred (or wrong) until this height existed.
@@ -5602,6 +5718,11 @@
         for(var bi = 0; bi < bakes.length; bi++){
           ALand.runtime.layers.LayerReplay.applyBakeAssetToTile(d, tile, id, bakes[bi].asset, bakes[bi].opacity);
         }
+        //Record WHICH bake set this tile was composed under. At boot that set is often empty
+        //(loadGridAssets is still in flight) and the tile stays pristine; the stamp is what
+        //lets _recomposeStaleBakeTiles find it again once the real assets arrive, instead of
+        //leaving a flat coarse tile for the CDLOD morph to drag its children down into.
+        tile._bakeSig = _bakeSig(bakes);
         if(_textureDependsOnHeight()) _scheduleTextureTiles([id]);
         _scheduleObjectRedrop();   //new ground under placed objects → re-drop onto it
         _scheduleSoundRedrop();    //…and under placed emitters
@@ -5631,7 +5752,15 @@
         _bootStep('grid', 'active');
         return B.loadGridAssets ? B.loadGridAssets() : Promise.resolve(0);
       })
-      .then(function(){ _bootStep('grid', 'done'); _bootStep('layers', 'active'); return fetch(B.projectUrl('layers.json')); })
+      .then(function(){
+        _bootStep('grid', 'done');
+        //Tiles have been streaming throughout the fetch above and were composed against an
+        //EMPTY bake set. Bring them up now rather than waiting for the boot fold — the
+        //coarse ones are already parents in the morph chain.
+        _recomposeStaleBakeTiles();
+        _bootStep('layers', 'active');
+        return fetch(B.projectUrl('layers.json'));
+      })
       .then(function(r){
         //404 means this project has never been saved — a normal, silent case. Any other
         //failure is real, and used to be swallowed into the same branch: a broken mount
@@ -5648,6 +5777,14 @@
       })
       .then(function(){
         _bootStep('layers', 'done');
+        //The stack is now the project's own (or confirmed absent). Release any texture fold
+        //that has been waiting, and force a full one so the tiles that streamed in during
+        //the chain are authored from the real stack.
+        _texLayersSettled = true;
+        //The stack the sweep reads its bake set from just changed too — run it again before
+        //releasing the texture fold, so masks are evaluated against the real surface.
+        _recomposeStaleBakeTiles();
+        _scheduleTextureRecompute();
         _bootStep('manifests', 'active');
         //Re-import any persisted object + sound + cookie assets (so placed instances/
         //emitters/spot projections resolve), then fold everything.

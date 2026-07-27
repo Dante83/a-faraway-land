@@ -27,8 +27,16 @@ ALand.runtime.streaming.TileStreamer = function(opts){
   this.failed = new Set();
 };
 
+//A cached PLACEHOLDER does not count as cached: TextureCompositor allocates empty splat/idx
+//halves to fold into, and those used to occupy the slot forever — the real on-disk tile could
+//never be fetched, so the shader got the all-255 empty index pair and drew fallback colour.
+ALand.runtime.streaming.TileStreamer.prototype._cached = function(tileId){
+  if(!this.cache.has(tileId)) return false;
+  return !(this.cache.isPlaceholder && this.cache.isPlaceholder(tileId));
+};
+
 ALand.runtime.streaming.TileStreamer.prototype.enqueue = function(tileId, url, priority, lod, x, y){
-  if(this.cache.has(tileId) || this.inFlight.has(tileId) || this.failed.has(tileId)) return;
+  if(this._cached(tileId) || this.inFlight.has(tileId) || this.failed.has(tileId)) return;
   for(var i = 0; i < this.queue.length; i++){
     if(this.queue[i].tileId === tileId){
       //Bump priority if it's a closer call this tick.
@@ -53,6 +61,15 @@ ALand.runtime.streaming.TileStreamer.prototype._fetch = function(item){
   this.activeFetches++;
   this.inFlight.add(item.tileId);
   this.decoder(item.url).then(function(tile){
+    //A live fold may have authored this id while the fetch was in flight (only possible for
+    //the placeholder re-enqueue above). The fold is the authoritative content — it carries
+    //this session's edits, the disk tile does not — so drop what we just downloaded.
+    if(self._cached(item.tileId)){
+      if(tile.texture && tile.texture.dispose) tile.texture.dispose();
+      self.inFlight['delete'](item.tileId);
+      self.activeFetches--;
+      return;
+    }
     tile.lod = item.lod;
     tile.x = item.x;
     tile.y = item.y;

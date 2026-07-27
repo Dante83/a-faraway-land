@@ -851,21 +851,28 @@ ALand.runtime.director.TerrainDirector.prototype._displacementForLod = function(
 
 //Enqueue one streamed tile (height + splat) if not already cached. The
 //streamer dedupes repeat enqueues and bumps priority on the later ones.
+//A compositor PLACEHOLDER half (allocated by TextureCompositor._tileHalves, never folded)
+//holds an empty/all-255 stand-in, not real content, so it must not suppress the disk
+//fetch — otherwise the id is stuck on the empty index pair for the session and the shader
+//draws u_fallbackColor. Mirrors TileStreamer._cached.
+ALand.runtime.director.TerrainDirector.prototype._streamCached = function(cache, id){
+  return cache.has(id) && !cache.isPlaceholder(id);
+};
 ALand.runtime.director.TerrainDirector.prototype._enqueueTile = function(lod, x, y, prio){
   var id = ALand.core.tileMath.tileId(lod, x, y);
   if(!this.heightCache.has(id)){
     this.heightStreamer.enqueue(id, this._urlForTile('height', lod, x, y), prio, lod, x, y);
   }
-  if(this.splatSource && !this.splatCache.has(id)){
+  if(this.splatSource && !this._streamCached(this.splatCache, id)){
     this.splatStreamer.enqueue(id, this._urlForTile('splat', lod, x, y), prio, lod, x, y);
   }
-  if(this.splat2Source && !this.splat2Cache.has(id)){
+  if(this.splat2Source && !this._streamCached(this.splat2Cache, id)){
     this.splat2Streamer.enqueue(id, this._urlForTile('splat2', lod, x, y), prio, lod, x, y);
   }
-  if(this.splatIdxSource && !this.splatIdxCache.has(id)){
+  if(this.splatIdxSource && !this._streamCached(this.splatIdxCache, id)){
     this.splatIdxStreamer.enqueue(id, this._urlForTile('splatIdx', lod, x, y), prio, lod, x, y);
   }
-  if(this.splatIdx2Source && !this.splatIdx2Cache.has(id)){
+  if(this.splatIdx2Source && !this._streamCached(this.splatIdx2Cache, id)){
     this.splatIdx2Streamer.enqueue(id, this._urlForTile('splatIdx2', lod, x, y), prio, lod, x, y);
   }
 };
@@ -1050,11 +1057,24 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
     //Index halves join the gate for the same reason the weight halves are in it: a texel
     //whose weights arrived but whose ids didn't would paint material 0 (or the fallback)
     //over the whole node for a frame or two — a far louder artifact than waiting.
+    //
+    //A compositor PLACEHOLDER does NOT satisfy the gate. It is an empty slot waiting to be
+    //folded, and counting it as resident is how a tile came up flat u_fallbackColor right
+    //after a project load: the placeholder passed this check, _idxTexturesFor handed the
+    //shader the all-255 empty pair, and every slot was rejected. Both routes out of the
+    //placeholder state (the fold clears the tag; the disk tile replaces the entry) flip
+    //this to true, so nothing waits forever.
+    //get() (not has()) because this is also the LRU touch that keeps a tile the quadtree is
+    //actively using off the eviction block.
+    var halfResident = function(source, cache, idInt){
+      if(!source) return true;
+      return !!cache.get(idInt) && !cache.isPlaceholder(idInt);
+    };
     var splatResident = function(idInt){
-      return (!self.splatSource     || !!self.splatCache.get(idInt)) &&
-             (!self.splat2Source    || !!self.splat2Cache.get(idInt)) &&
-             (!self.splatIdxSource  || !!self.splatIdxCache.get(idInt)) &&
-             (!self.splatIdx2Source || !!self.splatIdx2Cache.get(idInt));
+      return halfResident(self.splatSource,     self.splatCache,     idInt) &&
+             halfResident(self.splat2Source,    self.splat2Cache,    idInt) &&
+             halfResident(self.splatIdxSource,  self.splatIdxCache,  idInt) &&
+             halfResident(self.splatIdx2Source, self.splatIdx2Cache, idInt);
     };
     var loaded = !!self.heightCache.get(tileIdInt) &&
                  splatResident(tileIdInt) &&

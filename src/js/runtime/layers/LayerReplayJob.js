@@ -137,6 +137,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
         return { tiles: tilesOut, cov: covOut, journal: journal };
       }
 
+      L.LayerReplay.beginReplayScope();
       var boundary = null;
       if(spec.boundary && ops.length > 1){
         replayRange(0, ops.length - 1);
@@ -145,7 +146,12 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       } else {
         replayRange(0, ops.length);
       }
-      return { final: snapshot(), boundary: boundary };
+      //`unresolved` travels back with the result so the compositor refuses to CACHE a
+      //replay that silently dropped a grid op. The shipment (spec.bakes) is assembled on
+      //the main thread from B._bakeAssets, which at boot may not have loaded yet — the
+      //replay then produces base + nothing, which is not this layer and must not be
+      //installed as if it were. See LayerReplay.unresolvedGrid.
+      return { final: snapshot(), boundary: boundary, unresolved: !!L.LayerReplay.unresolvedGrid };
     }
   };
 })();

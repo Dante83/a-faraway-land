@@ -57,12 +57,17 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     //path for stream-in: a freshly loaded tile only needs ITSELF re-authored, not the
     //whole screen (re-folding every loaded tile per region crossing is the stall). When
     //omitted, every loaded splat tile is authored (paint / mask / material / visibility).
+    //
+    //Returns TRUE when the fold actually ran. The caller clears its pending/dirty flags on
+    //true and re-arms on false: these guards used to be silent, while layer-bridge had
+    //already cleared the request before calling in, so a recompute that arrived a frame
+    //early was simply lost and the tiles it would have authored stayed unpainted.
     recompute: function(director, plan, ctx, opts){
-      if(!director || !director._ready) return;
+      if(!director || !director._ready) return false;
       var splatCache = director.splatCache;
-      if(!splatCache || !splatCache.map) return;
+      if(!splatCache || !splatCache.map) return false;
       var lib = director.materialLibrary;
-      if(!lib || !lib.ready) return;            //materials not loaded yet — retried on next trigger
+      if(!lib || !lib.ready) return false;      //materials not loaded yet — caller re-arms
 
       //Spin up the Tier-3 GPU fold path once a renderer exists (editor only — the runtime
       //never recomputes). Absent/failed → director._splatGPU stays null → CPU fold below.
@@ -108,6 +113,21 @@ ALand.runtime.layers = ALand.runtime.layers || {};
         effPlan.push(plan[ep]); effMat.push(eidx);
       }
       var nLayers = effPlan.length;
+
+      //Every layer dropped, but the stack is not empty: the library does not (yet) know the
+      //names this project's layers use. Authoring here would write all-255 ids over every
+      //resident tile — the whole world blanks to u_fallbackColor — and the trigger is a
+      //boot race, not a user action. An EMPTY stack is different: that genuinely means
+      //"nothing painted" and must still be authored, else clearing the last layer would
+      //leave the previous fold on screen. Report not-run so the caller re-arms.
+      if(nLayers === 0 && plan.length > 0){
+        if(!director._texPlanWarned){
+          director._texPlanWarned = true;
+          console.warn('[a-land] no texture layer resolved to a material (' + plan.length +
+                       ' in the stack) — skipping the fold rather than blanking the world');
+        }
+        return false;
+      }
 
       //1. Resolve each layer's painted coverage (cached or replayed — see _layerCoverage).
       //   Base + procedural-fill layers carry no painted buffer (their coverage is
@@ -174,6 +194,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       //   material-cleared). Pruned against the FULL plan so a still-present layer that's
       //   only temporarily unrenderable keeps its cached coverage.
       _pruneTexCache(director, plan);
+      return true;
     },
 
     //Pure fold (no THREE / director) — testable in isolation, and the reference the GPU
@@ -963,6 +984,11 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   //entry at all), and the save path pulls bytes back from the render target when data is null.
   //The CPU fallback still writes real bytes + a DataTexture through _writeSplat below, so the
   //headless path is unchanged.
+  //A half created here is a PLACEHOLDER until the fold below actually writes it: it holds
+  //either nothing (GPU path) or an empty/all-255 fill (CPU path), neither of which is what
+  //the disk tile says. It still occupies the cache slot, which is what makes the streamer
+  //skip the real fetch — so it is tagged, and TerrainDirector._enqueueTile re-enqueues over
+  //a tagged entry. _clearPlaceholder drops the tag the moment real content lands.
   function _tileHalves(director, id, splat){
     var gpu = !!director._splatGPU;
     function ensure(cache, fillId){
@@ -976,6 +1002,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
         if(fillId) bytes.fill(EMPTY_ID);
         _writeSplat(t, bytes, !!fillId);
       }
+      t._placeholder = true;
       cache.set(id, t);
       return t;
     }
@@ -987,13 +1014,20 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     };
   }
 
+  //Real content has been folded into these halves — they are no longer stand-ins for a
+  //disk tile, so stop re-enqueueing them.
+  function _clearPlaceholder(halves){
+    var keys = ['splat', 'splat2', 'idx', 'idx2'];
+    for(var i = 0; i < keys.length; i++){
+      var t = halves[keys[i]];
+      if(t && t._placeholder) t._placeholder = false;
+    }
+  }
+
   //Author one splat tile (all four halves) from the folded layer coverage.
   function _authorTile(director, id, plan, planMat, layerCov, nLayers, tileSize, vScale){
     var splat = director.splatCache.get(id);
     if(!splat) return;
-    var halves = _tileHalves(director, id, splat);
-    var splat2 = halves.splat2, idxT = halves.idx, idxT2 = halves.idx2;
-    var w = splat.width, h = splat.height, n = w * h;
 
     //Procedural masks read the underlying terrain surface (the height tile of the
     //same id, shared geometry), so "rock on slopes" gates by real steepness.
@@ -1002,11 +1036,24 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     //masked layer as unmasked — a `fill` layer (auto-texture) then covers the whole tile
     //(e.g. an all-rock square). Defer: skip this tile when a non-base masked layer needs
     //height we don't have yet; the editor re-authors it when the height tile lands.
+    //
+    //This bail runs BEFORE _tileHalves, and that ordering is load-bearing. _tileHalves
+    //INSERTS placeholder entries into the idx caches, and TileStreamer.enqueue skips any
+    //id the cache already holds — so bailing AFTER the insert poisoned that id for the
+    //session: the real on-disk idx tile could never stream, _idxTexturesFor handed the
+    //shader the all-255 empty pair, splatResident still counted the tile as ready, and
+    //the patch drew flat u_fallbackColor. That was "textures missing right after a
+    //project load", concentrated on the masked fill layers (rock-on-slope,
+    //snow-on-altitude) which are exactly the ones this bail exists for.
     if(!heightTile || !heightTile.data){
       for(var g = 0; g < nLayers; g++){
         if(!plan[g].isBase && L.maskActive(L.normalizeMask(plan[g].mask))) return;
       }
     }
+
+    var halves = _tileHalves(director, id, splat);
+    var splat2 = halves.splat2, idxT = halves.idx, idxT2 = halves.idx2;
+    var w = splat.width, h = splat.height, n = w * h;
     var spacing = tileSize * Math.pow(2, splat.lod) / (w > 1 ? (w - 1) : 1);
     var _prof = director._texProf;
 
@@ -1055,6 +1102,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
         //the (possibly first-time) render-target texture onto every live patch.
         if(_prof){ _prof.fold += performance.now() - _pm; _prof.tiles++; }
         if(splat.lod >= 1) _sharpenFromChildren(director, halves);
+        _clearPlaceholder(halves);
         _markModified(director, id, splat.lod);
         return;
       }
@@ -1087,6 +1135,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     if(idxT2) _writeSplat(idxT2, folded.idx2, true);
     if(_prof) _prof.fold += performance.now() - _pm2;
 
+    _clearPlaceholder(halves);
     _markModified(director, id, splat.lod);
   }
 

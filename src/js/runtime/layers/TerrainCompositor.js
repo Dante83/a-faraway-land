@@ -86,13 +86,33 @@ ALand.runtime.layers = ALand.runtime.layers || {};
 
       //1. Resolve every layer's absolute-height result (cached or replayed) and collect the
       //   union of touched tiles. Empty-op layers contribute nothing.
-      var results = [], touched = {};
+      var results = [], touched = {}, anyGrid = false;
       for(var k = 0; k < plan.length; k++){
         var layer = plan[k];
         if(!layer.ops || !layer.ops.length){ results.push(null); continue; }
         var res = _layerResult(this, director, layer, ctx, tileSize);
         results.push(res);
+        if(res.grid) anyGrid = true;
         for(var ct in res.cov){ if(res.cov.hasOwnProperty(ct)) touched[ct] = true; }
+      }
+
+      //STEP-4 SYMMETRY. The commit below reverts every tile holding a _compBase snapshot
+      //and then writes back only `touched`. When those two sets disagree, the difference is
+      //a tile pushed all the way back to pristine and left there — against neighbours
+      //carrying the full bake. On a whole-world grid layer that is a full-amplitude step at
+      //a tile boundary, and on a 4096 m world the LOD-3 quadrant boundary IS the world
+      //centre: Dante's stair-stepped tear down the middle of the volcano.
+      //
+      //`touched` is the union of the layers' COVERAGE, which for a cache hit is the coverage
+      //from an older resident set, so the two sets can and do drift apart. Close it from the
+      //other side: anything the reset will touch must be in `touched`. Only for grid plans —
+      //a stroke-only plan's coverage is genuinely local, and widening it there would clone
+      //every resident tile for nothing.
+      if(anyGrid && director._compBase){
+        for(var bk in director._compBase){
+          if(!director._compBase.hasOwnProperty(bk)) continue;
+          if(director.heightCache.map.has(Number(bk))) touched[bk] = true;
+        }
       }
       var _tResolve = PROF ? PROF.now() : 0;
 
@@ -123,7 +143,15 @@ ALand.runtime.layers = ALand.runtime.layers || {};
         var lvTiles = res2.tiles, covTiles = res2.cov;
         for(var tid2 in acc){
           if(!acc.hasOwnProperty(tid2)) continue;
-          var lv = lvTiles[tid2]; if(!lv) continue;            //this layer didn't touch this tile
+          var lv = lvTiles[tid2];
+          //No result for this tile. For a stroke layer that is the truth — the brush never
+          //reached here. For a GRID layer it is a gap in the cached result, not a statement
+          //about the world: a whole-world bake covers every tile, so skipping it here drops
+          //hundreds of metres from this one tile while its neighbours keep them. Derive it
+          //instead, through the same applyBakeAssetToTile every other path uses, so the
+          //result is byte-identical to a cold replay rather than merely close.
+          if(!lv && res2.grid) lv = _deriveGridTile(director, layer2, ctx, tid2, base[tid2]);
+          if(!lv) continue;
           var a = acc[tid2], b = base[tid2]; if(lv.length !== a.length) continue;
           var cb = covTiles[tid2];
           //Procedural mask gates this layer per texel, read from the underlying surface
@@ -280,6 +308,16 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   //`res` = { final, boundary|null, loaded? } from LayerReplayJob.run (journal flattened).
   function _installEntry(director, layerId, plainOps, res){
     if(!res || !res.final) return;
+    //A replay that couldn't resolve one of its grid assets produced base + nothing, not
+    //this layer. Installing it would make it a permanent cache hit (the signature and the
+    //spatial coverage both check out), so the bake would simply be gone from the fold
+    //until something pruned the entry — a layer visibility toggle, say. Drop the result;
+    //the next fold replays it, by then with the assets loaded.
+    if(res.unresolved){
+      console.warn('[a-land] layer ' + layerId + ' replayed with an unresolved grid asset — ' +
+                   'result discarded rather than cached');
+      return;
+    }
     var loaded = res.loaded;
     if(!loaded){        //resident-set snapshot for the spatial-coverage validity checks
       loaded = {};
@@ -388,7 +426,18 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   function _spatiallyCovered(director, entry, tileSize){
     var loaded = entry.loadedAtReplay || {}, covered = true;
     if(entry.grid){
-      director.heightCache.map.forEach(function(e, id){ if(!loaded[id]) covered = false; });
+      var tiles = entry.tiles || {};
+      director.heightCache.map.forEach(function(e, id){
+        if(!loaded[id]){ covered = false; return; }
+        //"Was resident at replay" is not the same as "this entry has a result for it", and
+        //only the second is what the fold actually needs. An entry can claim a tile it has
+        //no tiles/cov row for — and since a whole-world grid op covers every resident tile,
+        //that gap is a defect, not a statement that the layer misses this tile. Believing
+        //the claim left the tile reverted to pristine and never re-authored: a
+        //full-amplitude step at a tile boundary, which on a 4096 m world lands on the
+        //LOD-3 quadrant seam down the middle. Treat it as stale and replay.
+        if(e.tile && e.tile.data && !tiles[id]) covered = false;
+      });
       return covered;
     }
     var foot = entry.foot; if(!foot) return true;
@@ -400,6 +449,44 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       covered = false;                                 //a new tile entered this layer's footprint
     });
     return covered;
+  }
+
+  //Rebuild ONE tile's isolated grid-layer result — base + this layer's resolvable grid
+  //deltas at full strength — for a tile the cached result has no entry for. The fold then
+  //treats it exactly like a cached lv (it applies blend/opacity/mask itself, which is why
+  //opacity 1 is passed here).
+  //
+  //Stroke ops in the same layer are NOT reconstructed: they journal, so a re-streamed tile
+  //already carries them, and re-running the BrushEngine over one tile out of the layer's
+  //sequential order would not reproduce a cold replay anyway. Grid deltas are absolute and
+  //position-addressed, so applying them alone IS exact — that is the whole reason
+  //applyBakeAssetToTile is the single producer for live apply, replay and stream-in.
+  //
+  //Returns null when nothing resolved, which is the honest answer for a layer whose assets
+  //are still loading (_layerResult has already refused to cache such a result).
+  function _deriveGridTile(director, layer, ctx, tid, baseData){
+    if(!ctx || !baseData) return null;
+    var em = director.heightCache.map.get(Number(tid));
+    var live = em && em.tile;
+    if(!live || !live.data || live.data.length !== baseData.length) return null;
+
+    var scratch = { data: baseData.slice(), width: live.width, height: live.height,
+                    x: live.x, y: live.y, lod: live.lod, texture: null };
+    var ops = layer.ops || [], applied = 0;
+    for(var i = 0; i < ops.length; i++){
+      var op = ops[i].op, p = op && op.payload;
+      if(!op || !p) continue;
+      var asset = null;
+      if(op.kind === 'bake' || op.kind === 'smooth') asset = ctx.resolveBake ? ctx.resolveBake(p.bakeId) : null;
+      else if(op.kind === 'noise') asset = ctx.resolveNoise ? ctx.resolveNoise(op) : null;
+      else if(op.kind === 'transform' && (!p.field || p.field === 'height') && p.deltaId){
+        asset = ctx.resolveBake ? ctx.resolveBake(p.deltaId) : null;
+      }
+      if(!asset || !asset.delta) continue;
+      L.LayerReplay.applyBakeAssetToTile(director, scratch, Number(tid), asset, 1);
+      applied++;
+    }
+    return applied ? scratch.data : null;
   }
 
   //Does this layer carry whole-world grid ops (bake/smooth/noise deltas)? Their replay
@@ -500,6 +587,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
 
     self.resetHeightToBase(director);                  //live tiles = base, journal cleared
     director._coverageAccum = {};
+    L.LayerReplay.beginReplayScope();
     if(append){
       //Restore the cached layer result (base + old ops) into live, seed its coverage AND
       //its journal snapshot, then replay only the appended tail over it — sequential
@@ -537,6 +625,18 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     var snap = _snapshotTouched(director, cov);
     entry = { sig: sig, tiles: snap.tiles, cov: cov, foot: _layerFootprint(layer), grid: _hasGridOps(layer),
               loadedAtReplay: snap.loaded, opCount: ops.length, journal: jsnap };
+    //A grid op whose asset didn't resolve replayed as a no-op, so `entry` is base + the
+    //ops that DID resolve — not this layer. It is still returned (the fold has to use
+    //something this frame) but it must never be cached: with the signature and the spatial
+    //coverage both satisfied it would be a permanent hit, and the bake would stay missing
+    //until a prune. See _installEntry for the same rule on the worker path.
+    if(L.LayerReplay.unresolvedGrid){
+      if(prof) prof.paths.push('UNRESOLVED');
+      delete lc[layer.layerId];
+      var ring = director._layerCkpt && director._layerCkpt[layer.layerId];
+      if(ring) ring.length = 0;              //the split-boundary ckpt above is incomplete too
+      return entry;
+    }
     lc[layer.layerId] = entry;
     _pushCkpt(director, layer.layerId, entry);
     return entry;

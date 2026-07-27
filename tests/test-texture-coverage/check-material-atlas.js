@@ -104,11 +104,12 @@ const ML = loadML();
 
 //--- 1. pure helpers -----------------------------------------------------------
 {
+  //_isConstantMap folded into _heightRange — "holds no information" is the degenerate end of
+  //"how much range does this map use", and the shader needs the range anyway to normalize by.
+  //Full coverage of the measurement lives in check-height-blend.js; this is the relief verdict.
   const constant = new Uint8Array([9, 9, 9, 255, 9, 9, 9, 255, 9, 9, 9, 255]);
-  const differs = new Uint8Array([9, 9, 9, 255, 9, 9, 10, 255, 9, 9, 9, 255]);
-  check(ML._isConstantMap(constant), 'a single-valued layer is recognised as constant');
-  check(!ML._isConstantMap(differs), 'a layer that varies in ONE channel of ONE texel is not');
-  check(ML._isConstantMap(new Uint8Array(0)), 'an empty layer is constant (degenerate, must not crash)');
+  check(ML._heightRange(constant) === null, 'a single-valued layer carries no relief');
+  check(ML._heightRange(new Uint8Array(0)) === null, 'nor an empty one (degenerate, must not crash)');
 
   const s = ML._maxSize({ albedo: img(512, 512), normal: img(2048, 1024), orm: null });
   eq(s.w, 2048, '_maxSize takes the widest map in the set');

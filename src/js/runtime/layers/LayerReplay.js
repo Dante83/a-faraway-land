@@ -50,6 +50,21 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   //fresh undo commands grouped by layerId so the caller can rebuild per-layer history.
   //Only height ('geom') strokes are replayed here; splat/object replay is a later seam.
   L.LayerReplay = {
+    //Set to true by replay() whenever a grid op (bake/smooth/noise/captured transform)
+    //could not resolve its delta asset, so the caller can tell "this layer contributes
+    //nothing" apart from "this layer's assets weren't loaded yet". Caching the second as
+    //if it were the first is how a whole bake silently vanished from part of the world:
+    //at boot the worker replay is dispatched from _replayAsync, which only ships
+    //B._bakeAssets[gid] if loadGridAssets() has already resolved it. Miss that window and
+    //the layer replays to base + NOTHING, and the empty result is installed under the real
+    //op signature — a permanent cache hit, since sig and spatial coverage both check out.
+    //Hiding and re-showing the layer prunes the entry and fixes it, which is exactly the
+    //symptom Dante saw. See TerrainCompositor._layerResult.
+    //STICKY within a scope: a layer's resolve calls replay() several times (the append
+    //tail, the checkpoint split), so replay only ever SETS the flag. Callers open a scope
+    //with beginReplayScope() and read the flag once at the end.
+    unresolvedGrid: false,
+    beginReplayScope: function(){ L.LayerReplay.unresolvedGrid = false; },
     replay: function(director, orderedOps, ctx){
       var commandsByLayer = {};
       for(var i = 0; i < orderedOps.length; i++){
@@ -68,6 +83,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
           var tAsset = (tp.deltaId && ctx.resolveBake) ? ctx.resolveBake(tp.deltaId) : null;
           if(tAsset && tAsset.delta){ _applyBakeDelta(director, tAsset); continue; }
           if(tp.deltaId){
+            L.LayerReplay.unresolvedGrid = true;
             //Captured op whose asset is gone (old save without assets/): replaying the
             //parametric form would produce a DIFFERENT edit than the user committed —
             //skip instead, matching an unresolvable bake.
@@ -97,6 +113,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
         if(op.kind === 'bake' || op.kind === 'smooth'){
           var asset = ctx.resolveBake ? ctx.resolveBake(op.payload && op.payload.bakeId) : null;
           if(asset && asset.delta) _applyBakeDelta(director, asset);
+          else if(op.payload && op.payload.bakeId) L.LayerReplay.unresolvedGrid = true;
           continue;
         }
         //Live noise layer: the op carries only PARAMS ({type, seed, params, resolution…});
@@ -109,6 +126,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
         if(op.kind === 'noise'){
           var nAsset = ctx.resolveNoise ? ctx.resolveNoise(op) : null;
           if(nAsset && nAsset.delta) _applyBakeDelta(director, nAsset);
+          else L.LayerReplay.unresolvedGrid = true;
           continue;
         }
         //Clear: wipe everything this layer painted up to here. During an isolated layer

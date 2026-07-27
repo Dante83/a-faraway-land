@@ -10,11 +10,19 @@
 #                          which is a 64x64 scaffold placeholder), and a constant height
 #                          map must not count as relief. Dante's "everything is blurry" and
 #                          "blending is binary" bugs.
+#   check-author-ordering.js — a splat tile arriving before its height tile must not allocate
+#                          (and thereby permanently block) the index halves, and a fold that
+#                          resolves no material must not blank the world. Dante's "textures
+#                          missing right after a project load" bug.
+#   check-height-blend.js — height blending must fire at UNEQUAL coverage: the per-material
+#                          height-range measurement, its route to paramsTex row 1, and a port
+#                          of the shader's blend arithmetic. Dante's "we have a fade but we
+#                          don't fade by height" bug.
 set -euo pipefail
 cd "$(dirname "$0")"
 
 fail=0
-for f in check-baseline.js check-incremental.js check-replay-cost.js check-material-atlas.js; do
+for f in check-baseline.js check-incremental.js check-replay-cost.js check-material-atlas.js check-author-ordering.js check-height-blend.js; do
   [ -f "$f" ] || continue
   echo "=== $f ==="
   node "$f" || fail=1

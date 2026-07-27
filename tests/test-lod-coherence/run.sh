@@ -22,3 +22,6 @@ node check-morph-seams.js
 echo
 echo "=== check-noise ==="
 node check-noise.js
+echo
+echo "=== check-composite-residency ==="
+node check-composite-residency.js

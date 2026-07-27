@@ -39,6 +39,12 @@ ALand.runtime.MaterialLibrary = function(materials, baseUrl){
   //skip the height-blend term entirely. Provisional here (map.json declares a path);
   //load() corrects it from what actually decoded.
   this.hasHeight   = new Uint8Array(this.materials.length);
+  //Measured 2%/98% span of this material's decoded height map (see _heightRange), used by
+  //the shader to normalize it to a full 0..1 before the height blend compares materials.
+  //Neutral (0..1 = no change) until load() measures the real thing.
+  this.heightLo    = new Float32Array(this.materials.length);
+  this.heightHi    = new Float32Array(this.materials.length);
+  for(var hi0 = 0; hi0 < this.materials.length; hi0++) this.heightHi[hi0] = 1;
   for(var j = 0; j < this.materials.length; j++){
     var mj = this.materials[j];
     if(mj.heightBlend !== undefined && mj.heightBlend !== null) mj._hbExplicit = true;
@@ -88,27 +94,41 @@ ALand.runtime.MaterialLibrary._resolveHeightBlend = function(mat, hasHeight){
   return ALand.runtime.MaterialLibrary._HB_DEFAULT;
 };
 
-//(Re)build the N×1 RGBA32F parameter table. One texel per material:
-//  r = 1/tiling (UV per world unit — the shader wants the inverse of map.json "tiling")
-//  g = heightBlend strength   b = displacementScale (world metres)   a = hasHeight
-//Nearest, no mips, no color space: this is data, and it is read by integer texel index.
+//(Re)build the N×2 RGBA32F parameter table, read by integer texel index.
+//  ROW 0 (y=0), one texel per material:
+//    r = 1/tiling (UV per world unit — the shader wants the inverse of map.json "tiling")
+//    g = heightBlend strength   b = displacementScale (world metres)   a = hasHeight
+//  ROW 1 (y=1):
+//    r = heightLo   g = height GAIN (1/(hi−lo))   b, a = unused
+//Row 1 is what lets the shader normalize each material's height map to a full 0..1 before
+//comparing materials (see _heightRange). It is a second ROW rather than more channels
+//because row 0's channel order is pinned by the shader and by tests/test-splat-index.
+//Nearest, no mips, no color space: this is data.
 ALand.runtime.MaterialLibrary.prototype._buildParamsTex = function(){
   var n = Math.max(this.materials.length, 1);   //a 0-material library still needs a bound sampler
-  var data = new Float32Array(n * 4);
+  var data = new Float32Array(n * 2 * 4);
   for(var i = 0; i < this.materials.length; i++){
     var t = this.tiling[i];
     data[i*4]     = (t > 0) ? 1 / t : 1/16;     //fallback matches the old unbound-channel scale
     data[i*4 + 1] = this.heightBlend[i];
     data[i*4 + 2] = this.dispScale[i];
     data[i*4 + 3] = this.hasHeight[i];
+    //Row 1 starts at texel n. A material with no measured range normalizes to itself
+    //(lo 0, gain 1), which is exactly the old behaviour.
+    var lo = this.heightLo ? this.heightLo[i] : 0;
+    var hi = this.heightHi ? this.heightHi[i] : 1;
+    var span = hi - lo;
+    data[(n + i)*4]     = lo;
+    data[(n + i)*4 + 1] = (span > 1e-4) ? 1 / span : 1;
   }
-  if(this.paramsTex && this.paramsTex.image && this.paramsTex.image.width === n){
+  if(this.paramsTex && this.paramsTex.image && this.paramsTex.image.width === n &&
+     this.paramsTex.image.height === 2){
     this.paramsTex.image.data.set(data);
     this.paramsTex.needsUpdate = true;
     return this.paramsTex;
   }
   if(this.paramsTex) this.paramsTex.dispose();
-  var tex = new THREE.DataTexture(data, n, 1, THREE.RGBAFormat, THREE.FloatType);
+  var tex = new THREE.DataTexture(data, n, 2, THREE.RGBAFormat, THREE.FloatType);
   tex.minFilter = THREE.NearestFilter;
   tex.magFilter = THREE.NearestFilter;
   tex.wrapS = THREE.ClampToEdgeWrapping;
@@ -117,6 +137,15 @@ ALand.runtime.MaterialLibrary.prototype._buildParamsTex = function(){
   tex.needsUpdate = true;
   this.paramsTex = tex;
   return tex;
+};
+
+//Record the measured height span for material `index` from a _rasterizeLayer result. Every
+//path that (re)rasterizes a layer must call this alongside its hasHeight write, or the
+//shader keeps normalizing by whatever the previous map's range was.
+ALand.runtime.MaterialLibrary.prototype._setHeightRange = function(index, lay){
+  if(!this.heightLo || !this.heightHi) return;
+  this.heightLo[index] = (lay && lay.heightLo != null) ? lay.heightLo : 0;
+  this.heightHi[index] = (lay && lay.heightHi != null) ? lay.heightHi : 1;
 };
 
 ALand.runtime.MaterialLibrary.prototype.getIndex = function(name){
@@ -223,7 +252,7 @@ ALand.runtime.MaterialLibrary.prototype.load = function(){
       //Rasterize through the same helper addMaterial/updateMaterial use, so the three paths
       //cannot drift: it rescales to (w,h), fills neutral for any map that failed to decode,
       //applies the persisted DX→GL flip / ORM routing, and reports whether the height map
-      //carries real relief (a constant one does not — see _isConstantMap).
+      //carries real relief (a constant one does not — see _heightRange).
       var lay = self._rasterizeLayer(mat._sources,
                                      { normalFlipY: !!mat._normalFlipY, ormRouting: mat._ormRouting },
                                      w, h);
@@ -235,6 +264,7 @@ ALand.runtime.MaterialLibrary.prototype.load = function(){
       //Declared a height path that failed to decode, or one that decoded flat → no relief to
       //blend by. Correct the provisional flag the constructor set from map.json alone.
       self.hasHeight[k] = lay.hasHeight ? 1 : 0;
+      self._setHeightRange(k, lay);
       if(lay.hasHeight) heightsUsed++;
       self.heightBlend[k] = ALand.runtime.MaterialLibrary._resolveHeightBlend(
         mat, self.hasHeight[k]);
@@ -332,15 +362,42 @@ ALand.runtime.MaterialLibrary.hasEmissiveImage = function(mat){
   return !!(mat && (mat._emissiveImage || typeof mat.emissive === 'string'));
 };
 
-//True when every texel of an RGBA byte layer carries the same RGB triple — i.e. the map
-//holds no information. Alpha is ignored (PNG decode fills it 255 either way).
-ALand.runtime.MaterialLibrary._isConstantMap = function(data){
-  if(!data || data.length < 8) return true;
-  var r = data[0], g = data[1], b = data[2];
-  for(var i = 4; i < data.length; i += 4){
-    if(data[i] !== r || data[i+1] !== g || data[i+2] !== b) return false;
-  }
-  return true;
+//How much of the 0..1 range a height map actually uses, as { lo, hi } in 0..1.
+//
+//Replaces the old _isConstantMap: "the map holds no information" is just the degenerate end
+//of "how much range does the map use", and folding the two into one pass means the constant
+//check and the normalization can never disagree about what counts as relief.
+//
+//WHY THIS EXISTS. The shader's height blend decides which material wins a texel from
+//`weight + HB_S * height`, so the height term can only ever outvote a coverage difference
+//if it spans a comparable range. Real height maps do not: rock, sand and gravel all cluster
+//around mid-grey, using maybe 0.3 of the byte range, so the height signal was worth ~0.3
+//weight units against a weight axis that spans 1.0. At 90/10 coverage the minority material
+//was arithmetically unreachable — it went to exactly zero, and every transition read as a
+//plain cross-fade no matter what heightBlend said. Normalizing each map to its own range
+//makes the blend behave the same for every material regardless of how its author exposed it.
+//
+//PERCENTILES, not min/max: one stray black texel (a seam, a compression artifact, a baked-in
+//cavity) would otherwise stretch the range and flatten everything else back out. 2%/98% over
+//a 256-bin histogram of the R channel — one pass over a layer we are already walking.
+//
+//Returns null when the map carries no usable relief at all (constant, or a range so narrow
+//that normalizing it would just amplify quantization noise into a hard argmax — which is the
+//"binary transitions" bug in a new costume). The caller treats that as "no height map".
+ALand.runtime.MaterialLibrary._HEIGHT_PCT = 0.02;     //tail trimmed at each end
+ALand.runtime.MaterialLibrary._HEIGHT_MIN_RANGE = 8;  //bytes: below this there is no relief
+ALand.runtime.MaterialLibrary._heightRange = function(data){
+  if(!data || data.length < 8) return null;
+  var hist = new Uint32Array(256), n = 0, i;
+  for(i = 0; i < data.length; i += 4){ hist[data[i]]++; n++; }
+  if(!n) return null;
+  var trim = Math.floor(n * ALand.runtime.MaterialLibrary._HEIGHT_PCT);
+  var lo = 0, hi = 255, acc = 0;
+  for(i = 0; i < 256; i++){ acc += hist[i]; if(acc > trim){ lo = i; break; } }
+  acc = 0;
+  for(i = 255; i >= 0; i--){ acc += hist[i]; if(acc > trim){ hi = i; break; } }
+  if(hi - lo < ALand.runtime.MaterialLibrary._HEIGHT_MIN_RANGE) return null;
+  return { lo: lo / 255, hi: hi / 255 };
 };
 
 //Pixel dimensions of any drawImage-able source, or null.
@@ -402,7 +459,12 @@ ALand.runtime.MaterialLibrary.prototype._rasterizeLayer = function(images, opts,
   //them (heightBlend 0.3), and since every such material scores the same constant height,
   //the blend degenerated to a hard argmax on coverage — the "binary transitions" bug. Cost
   //is one linear scan of a layer at author time, on a path that already touched every byte.
-  if(hasHeight && ALand.runtime.MaterialLibrary._isConstantMap(hData)) hasHeight = false;
+  //
+  //The same scan now also measures how much of the range the map uses (_heightRange), which
+  //the shader needs to normalize it — and "no usable range" subsumes "constant", so this one
+  //test replaces the old _isConstantMap call.
+  var hRange = hasHeight ? ALand.runtime.MaterialLibrary._heightRange(hData) : null;
+  if(hasHeight && !hRange) hasHeight = false;
 
   //DX→GL normal: flip green. (No-op on the flat fallback, which is symmetric in G.)
   if(opts.normalFlipY && images.normal){
@@ -423,7 +485,8 @@ ALand.runtime.MaterialLibrary.prototype._rasterizeLayer = function(images, opts,
       }
     }
   }
-  return { aData: aData, nData: nData, oData: oData, hData: hData, hasHeight: hasHeight };
+  return { aData: aData, nData: nData, oData: oData, hData: hData, hasHeight: hasHeight,
+           heightLo: hRange ? hRange.lo : 0, heightHi: hRange ? hRange.hi : 1 };
 };
 
 //Grow (or shrink) the atlas to (newW,newH), re-rasterizing EVERY existing layer from its
@@ -465,6 +528,7 @@ ALand.runtime.MaterialLibrary.prototype._resizeAtlas = function(newW, newH){
     //source was already flat, so this is stable — but keep the flags derived from the bytes
     //that actually reached the atlas rather than from a stale earlier pass.
     if(this.hasHeight) this.hasHeight[k] = lay.hasHeight ? 1 : 0;
+    this._setHeightRange(k, lay);
     if(this.heightBlend){
       this.heightBlend[k] = ALand.runtime.MaterialLibrary._resolveHeightBlend(
         mat, lay.hasHeight ? 1 : 0);
@@ -609,6 +673,9 @@ ALand.runtime.MaterialLibrary.prototype.addMaterial = function(spec, images, opt
   var b = new Float32Array(newN); b.set(this.heightBlend); b[n] = heightBlend; this.heightBlend = b;
   var d = new Float32Array(newN); d.set(this.dispScale); d[n] = dispScale; this.dispScale = d;
   var hh = new Uint8Array(newN); hh.set(this.hasHeight); hh[n] = hasHeight ? 1 : 0; this.hasHeight = hh;
+  var hl = new Float32Array(newN); hl.set(this.heightLo); this.heightLo = hl;
+  var hg = new Float32Array(newN); hg.set(this.heightHi); this.heightHi = hg;
+  this._setHeightRange(n, lay);
   this._buildParamsTex();
 
   this.ready = true;
@@ -691,6 +758,7 @@ ALand.runtime.MaterialLibrary.prototype.updateMaterial = function(index, spec, i
   //was set by hand). Republish the whole param row either way — tiling/dispScale above only
   //touched the Float32Arrays, and the shader reads paramsTex.
   if(this.hasHeight) this.hasHeight[index] = lay.hasHeight ? 1 : 0;
+  this._setHeightRange(index, lay);
   if(this.heightBlend){
     this.heightBlend[index] = ALand.runtime.MaterialLibrary._resolveHeightBlend(
       mat, lay.hasHeight ? 1 : 0);
@@ -777,6 +845,8 @@ ALand.runtime.MaterialLibrary.prototype.removeMaterial = function(index){
   this.heightBlend = compact(this.heightBlend, Float32Array);
   this.dispScale   = compact(this.dispScale, Float32Array);
   this.hasHeight   = compact(this.hasHeight, Uint8Array);
+  this.heightLo    = compact(this.heightLo, Float32Array);
+  this.heightHi    = compact(this.heightHi, Float32Array);
 
   this.indexByName = {};
   for(var m = 0; m < this.materials.length; m++) this.indexByName[this.materials[m].name] = m;

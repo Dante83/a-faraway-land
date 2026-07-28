@@ -286,6 +286,7 @@ window.ALandEditor = window.ALandEditor || {};
     //in-progress Path, and the hover ghost. Scale-marker gizmos are LEFT in place (a persistent
     //size reference while you switch to Place/Line and build next to them) — cleared on mode exit.
     B._cloneSource = null; B._cloneSnapshot = null;
+    _stopScatterFill();   //a hold-to-fill timer must not outlive the tool that started it
     if(B._cancelObjectPath) B._cancelObjectPath();
     if(B._cancelSoundLine) B._cancelSoundLine();
     if(B._cancelRoute) B._cancelRoute();
@@ -420,7 +421,13 @@ window.ALandEditor = window.ALandEditor || {};
         //Clay only swaps single-material meshes (multi-material glTF keeps its maps,
         //just unlit-flagged off); wireframe applies to every sub-material.
         if(B._viewMode === 'solid' && !Array.isArray(o.userData._origMat)){
-          if(!o.userData._clayMat) o.userData._clayMat = new THREE.MeshStandardMaterial({ color: 0x8a4a3c, roughness: 0.95, metalness: 0.0 });
+          if(!o.userData._clayMat){
+            o.userData._clayMat = new THREE.MeshStandardMaterial({ color: 0x8a4a3c, roughness: 0.95, metalness: 0.0 });
+            //Clay is a whole different material, so it displaces nothing unless we say so — a
+            //conformed object would jump back to its flat-bottomed self the moment you switch
+            //to Solid, which reads as a bug in the conform rather than in the view mode.
+            if(ALand.runtime.ObjectMaterial) ALand.runtime.ObjectMaterial.attachConform(o.userData._clayMat);
+          }
           o.material = o.userData._clayMat; o.material.wireframe = false;
         } else {
           o.material = o.userData._origMat;     //shared materials are fine — view state is global
@@ -1441,6 +1448,15 @@ window.ALandEditor = window.ALandEditor || {};
     splitAsset:  function(id, spec){ return this._get().splitAsset(id, spec); },
     loadColliderMesh: function(id, file, cb){ return this._get().loadColliderMesh(id, file, cb); },
     countMeshTris: function(file, cb){ return this._get().countMeshTris(file, cb); },
+    //Attaching a LOD level changes what renders, so re-sync placed instances after it lands.
+    loadLodMesh: function(id, files, cb){
+      var self = this;
+      return this._get().loadLodMesh(id, files, function(n){
+        if(B._refreshObjects) B._refreshObjects();
+        if(cb) cb(n);
+      });
+    },
+    clearLodMeshes: function(id){ var r = this._get().clearLodMeshes(id); if(B._refreshObjects) B._refreshObjects(); return r; },
     //Remove an asset AND clean up references: drop it from every group's members and from any
     //single-asset palette entries (group-resolution already skips dead ids at draw time, but the
     //UI shouldn't show ghosts). Then re-sync so placed instances of it disappear.
@@ -3858,12 +3874,68 @@ window.ALandEditor = window.ALandEditor || {};
   //points (a spatial-grid lookup keeps that O(1)). Each kept point draws a weighted asset from
   //the layer palette (or the single active asset), with per-instance scale/yaw/tilt jitter. The
   //whole stroke accumulates, previews as red ghosts, and commits as ONE 'scatter' place op.
+  //Spacing comes from the ASSET's footprint, not the brush radius: a wider brush should cover
+  //more ground per dab, not spread the same grass further apart. An explicit Spacing slider
+  //overrides the derived value when the user has touched it.
+  //
+  //The footprint is the widest horizontal extent of the palette's assets at their import scale,
+  //so a mixed palette spaces for its biggest member rather than interleaving oaks with moss.
+  function _scatterFootprintM(){
+    var pal = B._activeObjectPalette ? B._activeObjectPalette() : [];
+    var ids = [], i;
+    for(i = 0; i < (pal || []).length; i++){
+      var en = pal[i];
+      if(en && en.assetId) ids.push(en.assetId);
+      else if(en && en.groupId && B.objectGroups){
+        var g = B.objectGroups.getGroup(en.groupId);
+        if(g && g.assetIds) ids = ids.concat(g.assetIds);
+      }
+    }
+    if(!ids.length){ var aid = _activeAssetId(); if(aid) ids.push(aid); }
+    var widest = 0;
+    for(i = 0; i < ids.length; i++){
+      var a = B.objects.getAsset(ids[i]);
+      if(!a || !a.size) continue;
+      var s = (a.config && a.config.scale) || 1;
+      var w = Math.max(a.size.x || 0, a.size.z || 0) * s;
+      if(w > widest) widest = w;
+    }
+    return widest > 0 ? widest : 1;
+  }
+
   function _scatterParams(){
     var tv = B.ui.toolValues || {};
+    var OS = ALand.runtime.layers.ObjectScatter;
     var radius = B.paramMap.radius(tv);
     var density = (typeof tv.density === 'number') ? tv.density : 45;   //0..100
-    var minSpacing = Math.max(0.4, radius * (0.6 - 0.5 * (density / 100)));
+    //spacingCm is the explicit override (centimetres — the slider is integer-only and grass wants
+    //sub-metre spacing); 0 means "derive it from the asset footprint and Density".
+    var minSpacing = (typeof tv.spacingCm === 'number' && tv.spacingCm > 0)
+      ? tv.spacingCm / 100
+      : OS.spacingFor(_scatterFootprintM(), density);
     return { radius: radius, minSpacing: minSpacing };
+  }
+
+  //Every instance already on the ground near the stroke, as bare {x,z} — the seed that makes
+  //scatter SATURATE instead of stacking a second layer over the first. Read from the folded
+  //instance lists of the visible objects layers (the same source the renderer draws).
+  function _existingScatterPoints(cx, cz, reach){
+    var out = [];
+    var stack = B.layers && B.layers._stack;
+    if(!stack || !stack.layers) return out;
+    var r2 = reach * reach;
+    for(var i = 0; i < stack.layers.length; i++){
+      var l = stack.layers[i];
+      if(l.kind !== 'objects' || l.visible === false || !l.objects) continue;
+      var insts = l.objects.instances || [];
+      for(var j = 0; j < insts.length; j++){
+        var it = insts[j];
+        if(!it) continue;
+        var dx = it.x - cx, dz = it.z - cz;
+        if(dx * dx + dz * dz <= r2) out.push([it.x, it.z]);
+      }
+    }
+    return out;
   }
   //Weighted pick from the active layer palette, else the single active asset. Returns an entry
   //{assetId, scaleMin?, scaleMax?} or null.
@@ -3924,32 +3996,76 @@ window.ALandEditor = window.ALandEditor || {};
     if(shape.tip && shape.tip.weight) return shape.tip.weight(dx, dz, radius) > 0.15;
     return ALand.runtime.tools.shapeNd(dx / radius, dz / radius, shape.squareness || 0) < 1;
   }
-  function _scatterTooClose(sess, x, z){
-    var ms = sess.minSpacing, ms2 = ms * ms, cx = Math.floor(x / ms), cz = Math.floor(z / ms);
-    for(var gx = cx - 1; gx <= cx + 1; gx++) for(var gz = cz - 1; gz <= cz + 1; gz++){
-      var cell = sess.grid[gx + ',' + gz]; if(!cell) continue;
-      for(var i = 0; i < cell.length; i++){ var dx = cell[i][0] - x, dz = cell[i][1] - z; if(dx * dx + dz * dz < ms2) return true; }
+  //Open a scatter stroke. The packing itself is ObjectScatter's (pure, tested); this wires the
+  //brush footprint and the layer's procedural mask in as its accept() test, and seeds it with the
+  //instances already on the ground so the stroke fills gaps rather than stacking on them.
+  function _newScatterSession(hit){
+    var OS = ALand.runtime.layers.ObjectScatter;
+    var tv = B.ui.toolValues || {};
+    var sp = _scatterParams();
+    var shape = _eraseShape(), mask = _objectMaskSampler();
+    var center = null;   //the dab centre the accept() test is relative to, set per dab
+    var sess = OS.newSession({
+      minSpacing: sp.minSpacing,
+      accept: function(x, z){
+        if(shape && center && !_shapeContains(shape, x - center.x, z - center.z, sp.radius)) return false;
+        //A feathered mask thins density at its edge rather than cutting it off square.
+        if(mask){ var mw = mask(x, z); if(mw <= 0 || Math.random() >= mw) return false; }
+        return true;
+      }
+    });
+    sess.instances = [];
+    sess.radius = sp.radius;
+    sess._setCenter = function(x, z){ center = { x: x, z: z }; };
+    //"Stroke only" is the old behaviour, kept for deliberately interleaving two species.
+    if(tv.avoid !== 'Stroke only'){
+      //Reach covers the whole stroke's likely span, so the seed survives a long drag without
+      //re-querying: brush radius plus a generous margin, clamped so a huge brush stays sane.
+      OS.seed(sess, _existingScatterPoints(hit.worldX, hit.worldZ, Math.min(500, sp.radius * 6 + 50)));
     }
-    return false;
+    return sess;
   }
-  //Throw darts for one dab; append accepted instances to the stroke session.
+
+  //One dab: ask the kernel for points, dress each one as an instance (weighted asset draw,
+  //scale/yaw/tilt jitter). Returns how many landed — zero means saturated, which is what stops
+  //the hold-to-fill timer.
   function _scatterDab(sess, hit){
-    var tv = B.ui.toolValues || {}, radius = sess.radius, ms = sess.minSpacing;
+    var OS = ALand.runtime.layers.ObjectScatter;
+    var tv = B.ui.toolValues || {};
     var rotVar = (typeof tv.rotVar === 'number') ? tv.rotVar : 360;   //degrees of yaw spread
-    var darts = Math.min(48, Math.max(4, Math.round((radius * radius) / (ms * ms))));
-    for(var d = 0; d < darts && sess.instances.length < 8000; d++){
-      var a = Math.random() * Math.PI * 2, rr = Math.sqrt(Math.random()) * radius;
-      var x = hit.worldX + Math.cos(a) * rr, z = hit.worldZ + Math.sin(a) * rr;
-      if(sess.shape && !_shapeContains(sess.shape, x - hit.worldX, z - hit.worldZ, radius)) continue;
-      if(sess.mask){ var mw = sess.mask(x, z); if(mw <= 0 || Math.random() >= mw) continue; }   //surface mask gate
-      if(_scatterTooClose(sess, x, z)) continue;
-      var entry = _resolveEntryAsset(_pickScatterEntry()); if(!entry || !entry.assetId) continue;
+    sess._setCenter(hit.worldX, hit.worldZ);
+    var pts = OS.dab(sess, hit.worldX, hit.worldZ, { radius: sess.radius });
+    var n = 0;
+    for(var i = 0; i < pts.length; i++){
+      var entry = _resolveEntryAsset(_pickScatterEntry());
+      if(!entry || !entry.assetId) continue;
       var ti = _sampleTilt(tv);
       var yaw = (rotVar > 0) ? (Math.random() * 2 - 1) * (rotVar * Math.PI / 180) : 0;
-      sess.instances.push(_newInstance(entry.assetId, x, z, _scatterScale(entry, tv), yaw, false, ti[0], ti[1]));
-      var key = Math.floor(x / ms) + ',' + Math.floor(z / ms);
-      (sess.grid[key] = sess.grid[key] || []).push([x, z]);
+      sess.instances.push(_newInstance(entry.assetId, pts[i].x, pts[i].z, _scatterScale(entry, tv), yaw, false, ti[0], ti[1]));
+      n++;
     }
+    return n;
+  }
+
+  //HOLD TO FILL. A pointer that stops moving stops emitting events, so without a timer the brush
+  //goes dead the moment you hold it over a clearing you wanted to thicken. The timer re-dabs at
+  //the last hit until a whole dab comes back empty — i.e. until that spot is saturated — so
+  //"paint a long stretch of grass" is a slow drag rather than a scrubbing motion.
+  var _fillTimer = null, _fillHit = null;
+  function _stopScatterFill(){
+    if(_fillTimer){ clearInterval(_fillTimer); _fillTimer = null; }
+    _fillHit = null;
+  }
+  function _startScatterFill(sess, hit){
+    _stopScatterFill();
+    var tv = B.ui.toolValues || {};
+    if(tv.fillMode === 'Sprinkle') return;
+    _fillHit = hit;
+    _fillTimer = setInterval(function(){
+      if(!sess || !_fillHit){ _stopScatterFill(); return; }
+      if(_scatterDab(sess, _fillHit) === 0){ _stopScatterFill(); return; }
+      if(B._previewObjects) B._previewObjects(sess.instances);
+    }, 60);
   }
 
   //Single translucent-red ghost of the active asset at the hover point, so you see WHAT you're
@@ -4231,10 +4347,10 @@ window.ALandEditor = window.ALandEditor || {};
         try{ canvas().setPointerCapture(e.pointerId); }catch(_){}
       }
       else if(B.ui.toolId === 'scatter'){
-        var sp = _scatterParams();
-        scatterSession = { instances: [], grid: {}, radius: sp.radius, minSpacing: sp.minSpacing, shape: _eraseShape(), mask: _objectMaskSampler() };
+        scatterSession = _newScatterSession(hit);
         _scatterDab(scatterSession, hit);
         if(B._previewObjects) B._previewObjects(scatterSession.instances);
+        _startScatterFill(scatterSession, hit);
         try{ canvas().setPointerCapture(e.pointerId); }catch(_){}
       }
       else if(B.ui.toolId === 'path'){
@@ -4806,13 +4922,16 @@ window.ALandEditor = window.ALandEditor || {};
         }
         return;
       }
-      //Scatter drag: keep darting points under the brush, previewing the growing field.
+      //Scatter drag: keep darting points under the brush, previewing the growing field. Moving
+      //re-arms the hold-to-fill timer at the new spot (and cancels a timer that had given up on
+      //the old one), so a drag that pauses keeps thickening where it stopped.
       if(scatterSession){
         var sh = n.inside ? B.director.raycastTerrain(n.x, n.y) : null;
         if(sh){
           _scatterDab(scatterSession, sh);
           _updateCursor(sh.worldX, sh.worldZ);
           if(B._previewObjects) B._previewObjects(scatterSession.instances);
+          _startScatterFill(scatterSession, sh);
         }
         return;
       }
@@ -5135,6 +5254,7 @@ window.ALandEditor = window.ALandEditor || {};
       }
       //Finish a Scatter drag: commit the whole scattered field as one op.
       if(scatterSession){
+        _stopScatterFill();
         var si = scatterSession.instances; scatterSession = null;
         if(B._clearObjectPreview) B._clearObjectPreview();
         if(si.length && B._placeObjects) B._placeObjects(si, 'scatter');

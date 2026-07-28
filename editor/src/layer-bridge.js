@@ -1966,6 +1966,9 @@
     L.ObjectCompositor.fold(B.layers._stack.find(layerId));   //refresh the cached instance list now
     if(B.layers._bump) B.layers._bump();                       //re-render the layers panel with the new count
     _scheduleObjectRecompute();
+    //Anything that declares a ground shape has just changed the terrain. Grouping on this op's
+    //action means one Ctrl+Z takes the tree and its mound away together.
+    _scheduleObjectShaping(layerId, op.action);
     if(B.onChange) B.onChange();
     return true;
   };
@@ -4205,6 +4208,7 @@
     L.ObjectCompositor.fold(B.layers._stack.find(layerId));
     if(B.layers._bump) B.layers._bump();
     _scheduleObjectRecompute();
+    _scheduleObjectShaping(layerId, op.action);   //a moved house takes its pad with it
     if(B.onChange) B.onChange();
     return true;
   };
@@ -4666,7 +4670,163 @@
 
   //Re-sync placed instances (e.g. after an asset's import scale changed in the inspector) so the
   //new base scale takes effect immediately. Cheap — modest instance counts.
-  B._refreshObjects = function(){ _scheduleObjectRecompute(); };
+  B._refreshObjects = function(){ _scheduleObjectRecompute(); _scheduleObjectShaping(null); };
+
+  //--- object ground shaping ------------------------------------------------------------
+  //Objects that declare a `shape` (a tree's root mound, a house's levelled pad) disturb the
+  //ground they stand on, and that disturbance is REAL height data, not a decal: the navmesh, the
+  //water solve, erosion and the exported tiles all read it. This is the route-carve machinery
+  //applied to objects — one auto-managed terrain layer, one derived `bake` op per objects layer,
+  //superseded by shapeLayerId, grouped with the placement op so one undo reverts both.
+  //
+  //ONE op per LAYER, not per instance: scatter-painting a wood files a single re-rasterized grid,
+  //not three hundred stacked ops.
+  var OBJECT_SHAPE_LAYER = 'Object shaping';
+  function _ensureObjectShapeLayer(){
+    var stack = B.layers._stack, ls = stack.layers, i;
+    for(i = 0; i < ls.length; i++){
+      if(ls[i].kind === 'terrain' && ls[i].name === OBJECT_SHAPE_LAYER) return ls[i].id;
+    }
+    var rootId = null;
+    for(i = 0; i < ls.length; i++){
+      if(ls[i].kind === 'group' && ls[i].root && ls[i].chunk === 'terrain'){ rootId = ls[i].id; break; }
+    }
+    var l = L.Layer({ kind: 'terrain', name: OBJECT_SHAPE_LAYER, parentId: rootId, blend: 'add' });
+    stack.add(l);
+    if(B.layers._bump) B.layers._bump();
+    return l.id;
+  }
+
+  //The newest shaping grid for an objects layer (the one the fold currently applies), or null.
+  function _objectShapeAsset(shapeLayerId){
+    var ls = B.layers._stack.layers;
+    for(var i = 0; i < ls.length; i++){
+      var l = ls[i];
+      if(l.kind !== 'terrain' || l.name !== OBJECT_SHAPE_LAYER || !l.opLog) continue;
+      for(var j = l.opLog.ops.length - 1; j >= 0; j--){
+        var op = l.opLog.ops[j], p = op && op.payload;
+        if(op && op.kind === 'bake' && p && p.shapeLayerId === shapeLayerId){
+          return (p.bakeId && B._bakeAssets) ? B._bakeAssets[p.bakeId] : null;
+        }
+      }
+    }
+    return null;
+  }
+
+  //The ground WITHOUT this layer's own shaping — the anti-creep sampler. Rasterizing against the
+  //already-mounded ground would measure our own mound and raise it again on every recompute, so
+  //we subtract the stored delta back out to recover the pre-shape surface exactly. (Identical in
+  //spirit and in shape to _routeGroundSampler; same bug, same cure.)
+  function _objectShapeGroundSampler(shapeLayerId){
+    var d = B.director;
+    var asset = _objectShapeAsset(shapeLayerId);
+    if(!asset || !asset.delta) return function(x, z){ return d.getHeightAt(x, z); };
+    var vr = ALand.core.heightEncoding(d.mapJson);
+    var vScale = (vr[1] - vr[0]) || 1;
+    var g = asset.delta, gw = asset.w, gh = asset.h;
+    var ox = asset.originX || 0, oz = asset.originZ || 0;
+    var sx = asset.spanX || 1, sz = asset.spanZ || 1;
+    return function(x, z){
+      var hy = d.getHeightAt(x, z);
+      if(x < ox || x > ox + sx || z < oz || z > oz + sz) return hy;
+      var fx = (x - ox) / sx * gw - 0.5, fz = (z - oz) / sz * gh - 0.5;
+      if(fx < 0) fx = 0; else if(fx > gw - 1) fx = gw - 1;
+      if(fz < 0) fz = 0; else if(fz > gh - 1) fz = gh - 1;
+      var x0 = fx | 0, z0 = fz | 0;
+      var x1 = x0 < gw - 1 ? x0 + 1 : x0, z1 = z0 < gh - 1 ? z0 + 1 : z0;
+      var tx = fx - x0, tz = fz - z0;
+      var dv = g[z0 * gw + x0] * (1 - tx) * (1 - tz) + g[z0 * gw + x1] * tx * (1 - tz) +
+               g[z1 * gw + x0] * (1 - tx) * tz + g[z1 * gw + x1] * tx * tz;
+      return hy - dv * vScale;
+    };
+  }
+
+  //The shaping items an objects layer contributes: its instances, resolved through each asset's
+  //shape config. Returns [] when nothing on the layer shapes anything (the common case — grass).
+  function _objectShapeItems(layer){
+    var out = [];
+    var insts = (layer && layer.objects && layer.objects.instances) || [];
+    var cache = {};
+    for(var i = 0; i < insts.length; i++){
+      var it = insts[i];
+      if(!it || !it.assetId) continue;
+      var sh = cache[it.assetId];
+      if(sh === undefined){
+        var a = B.objects.getAsset(it.assetId);
+        sh = cache[it.assetId] = a ? ALand.runtime.ObjectLibrary.shapeOf(a.config) : null;
+      }
+      if(!sh || sh.kind === 'none') continue;
+      //A bigger instance disturbs more ground — scale the reach with it, not the depth (a
+      //sapling and an oak of the same species differ in spread more than in mound height).
+      var s = (it.scale != null ? it.scale : 1);
+      out.push({ x: it.x, z: it.z, kind: sh.kind, radiusM: sh.radiusM * s,
+                 heightM: sh.heightM, innerM: sh.innerM * s });
+    }
+    return out;
+  }
+
+  //Rasterize + file one objects layer's shaping. `group` ties it to the placement op so a single
+  //undo reverts object and ground together. A layer with nothing left to shape files a null-bake
+  //supersede — the previous grid stops folding, and the ground comes back.
+  function _commitObjectShaping(objectsLayerId, group){
+    var OS = ALand.runtime.terrain && ALand.runtime.terrain.ObjectShaping;
+    var d = B.director;
+    var size = B.getWorldSize();
+    if(!OS || !d || !size) return;
+    var layer = B.layers._stack.find(objectsLayerId);
+    if(!layer) return;
+    var items = _objectShapeItems(layer);
+    var had = !!_objectShapeAsset(objectsLayerId);
+    if(!items.length && !had) return;          //nothing to shape and nothing to undo — no op
+
+    var layerId = _ensureObjectShapeLayer();
+    var payload = { shapeLayerId: objectsLayerId, bakeId: null };
+    if(items.length){
+      var grid = OS.rasterize(items, {
+        sampleHeight: _objectShapeGroundSampler(objectsLayerId),
+        gridSpacing: 0.5
+      });
+      if(grid){
+        var vr = ALand.core.heightEncoding(d.mapJson);
+        var vScale = (vr[1] - vr[0]) || 1;
+        for(var i = 0; i < grid.delta.length; i++) grid.delta[i] /= vScale;   //world m → normalized
+        payload.bakeId = B._storeGridAsset({
+          delta: grid.delta, w: grid.w, h: grid.h, worldX: size[0], worldZ: size[1],
+          originX: grid.originX, originZ: grid.originZ, spanX: grid.spanX, spanZ: grid.spanZ
+        }, 'objshape');
+        payload.region = { originX: grid.originX, originZ: grid.originZ, spanX: grid.spanX, spanZ: grid.spanZ };
+      }
+    }
+    if(!payload.bakeId && !had) return;
+    var op = L.Operation({ layerId: layerId, kind: 'bake', toolId: 'objshape',
+                           group: (group != null ? group : null), params: {}, payload: payload });
+    B.layers.appendLayerOp(layerId, op);
+    _afterDeltaCommit();
+  }
+
+  //Coalesce: a scatter stroke files one op but an erase drag files several, and each re-rasterize
+  //walks the layer's whole instance list. Debounced so a burst settles into one recompute.
+  //
+  //NOTE the loop this closes: shaping raises the ground → _afterDeltaCommit re-drops the objects
+  //→ the tree rides up on its own mound. It converges only because the sampler above measures the
+  //PRE-shape ground, so the mound is always the same height above the original surface.
+  var _shapeTimer = null, _shapePending = {}, _shapeGroup = null;
+  function _scheduleObjectShaping(objectsLayerId, group){
+    if(objectsLayerId) _shapePending[objectsLayerId] = 1;
+    else {   //null = "whatever is out there" (an asset's shape config changed under us)
+      var ls = B.layers._stack.layers;
+      for(var i = 0; i < ls.length; i++) if(ls[i].kind === 'objects') _shapePending[ls[i].id] = 1;
+    }
+    if(group != null) _shapeGroup = group;
+    if(_shapeTimer) clearTimeout(_shapeTimer);
+    _shapeTimer = setTimeout(function(){
+      _shapeTimer = null;
+      var pending = _shapePending, g = _shapeGroup;
+      _shapePending = {}; _shapeGroup = null;
+      for(var id in pending){ if(pending.hasOwnProperty(id)) _commitObjectShaping(id, g); }
+    }, 250);
+  }
+  B._scheduleObjectShaping = _scheduleObjectShaping;
 
   //The active objects layer's procedural mask spec (or null when inactive). bridge.js scatter/
   //line/path gate each candidate point by it, so placement respects height/slope/aspect/curvature/insolation/wind.
@@ -4733,6 +4893,7 @@
     L.ObjectCompositor.fold(layer);
     if(B.layers._bump) B.layers._bump();
     _scheduleObjectRecompute();
+    _scheduleObjectShaping(layerId, op.action);   //erasing a tree takes its mound with it
     if(B.onChange) B.onChange();
     return removed.length;
   };
@@ -4749,6 +4910,7 @@
     L.ObjectCompositor.fold(layer);
     if(B.layers._bump) B.layers._bump();
     _scheduleObjectRecompute();
+    _scheduleObjectShaping(layerId, op.action);
     if(B.onChange) B.onChange();
     return ids.length;
   };

@@ -36,6 +36,16 @@
     <!-- GLTFExporter: A-Frame ships the loader but not the exporter, and split-off parts
          have no source file of their own to copy into the project. See save.js. -->
     <script src="/src/js/vendor/gltf-exporter.js"></script>
+    <!-- FBX/OBJ import: A-Frame ships GLTFLoader only. Load order matters: fflate before
+         fbx-loader (embedded-compressed binary FBX media), nurbs-utils before nurbs-curve
+         before fbx-loader (FBX's rare NURBS-curve geometry type), mtl-loader before
+         obj-loader is not required but kept adjacent for readability. See ObjectLibrary.js. -->
+    <script src="/src/js/vendor/fflate.js"></script>
+    <script src="/src/js/vendor/nurbs-utils.js"></script>
+    <script src="/src/js/vendor/nurbs-curve.js"></script>
+    <script src="/src/js/vendor/fbx-loader.js"></script>
+    <script src="/src/js/vendor/mtl-loader.js"></script>
+    <script src="/src/js/vendor/obj-loader.js"></script>
     <script src="/src/js/runtime/shading/shaders.js"></script>
     <script src="/src/js/runtime/shading/TerrainMaterial.js"></script>
     <script src="/src/js/runtime/shading/MaterialLibrary.js"></script>
@@ -100,6 +110,7 @@
     <script src="/src/js/runtime/terrain/WaterSolve.js"></script>
     <script src="/src/js/runtime/terrain/WaterTileExport.js"></script>
     <script src="/src/js/runtime/terrain/PathSolve.js"></script>
+    <script src="/src/js/runtime/terrain/ObjectShaping.js"></script>
     <script src="/src/js/runtime/terrain/LightBake.js"></script>
     <script src="/src/js/runtime/terrain/LightTileExport.js"></script>
     <script src="/src/js/runtime/terrain/HorizonShadow.js"></script>

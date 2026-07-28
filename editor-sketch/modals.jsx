@@ -816,7 +816,9 @@ function ImportModal({ onClose, layerId }) {
 const ASSET_KINDS = {
   object: {
     title: "Objects", icon: "Objects", noun: "object", primary: "Use Object",
-    accept: ".glb,.gltf,model/gltf-binary,model/gltf+json",
+    // .obj needs its sibling .mtl (+ referenced textures) picked in the SAME multi-select —
+    // OBJ text carries no materials of its own. See ObjectLibrary.importFiles' grouping pass.
+    accept: ".glb,.gltf,.fbx,.obj,.mtl,.png,.jpg,.jpeg,.webp,.bmp,.tga,.gif,model/gltf-binary,model/gltf+json",
     lib: () => window.ALandEditor && window.ALandEditor.objects,
     folders: () => window.ALandEditor && window.ALandEditor.objectFolders,
     groups: () => window.ALandEditor && window.ALandEditor.objectGroups,
@@ -898,7 +900,8 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
   const [splitCols, setSplitCols] = useState(2);
   const [clipIdx, setClipIdx] = useState(0);
   const [playing, setPlaying] = useState(false);
-  const [lodMode, setLodMode] = useState("auto");  // "none" | "auto" | "custom"
+  const [lodMode, setLodMode] = useState("none");  // "none" | "auto" | "custom"
+  const [lodBusy, setLodBusy] = useState(false);   // an attach is parsing
   const fileRef = useRef(null);
   const objPreviewRef = useRef(null);
   const inspectPreviewRef = useRef(null);   // live ObjectPreview canvas mounts here (Configure)
@@ -954,7 +957,11 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
     setActiveId(t.id);
     const c = t.config || {};
     setDraftCfg({ ...c });
-    setLodMode(c.lodMode || (c.useLOD === false ? "none" : "auto"));
+    // Seed from what the asset actually has. Defaulting to "auto" (as this used to) hid the
+    // upload control behind a dropdown change for every asset ever imported, since the upload
+    // row only renders in "custom".
+    setLodMode(c.lodMode || ((c.customLods && c.customLods.length) ? "custom" : "none"));
+    setLodBusy(false);
     setDraftFolder(t.folder || null);
     if (canInspect && lib.analyzeSplit) {
       const info = lib.analyzeSplit(t.id);
@@ -964,33 +971,40 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
     } else setSplitInfo(null);
     setView("inspect");
   };
-  // Apply the inspector's edits and return to the library (no "use" — assignment lives in
-  // the leftrail object picker, not this manager modal).
-  const saveInspect = () => {
-    if (sel && lib.setConfig) lib.setConfig(sel.id, kind === "object"
-      ? { ...draftCfg, lodMode, useLOD: lodMode !== "none" }   // LOD policy is object-only
-      : { ...draftCfg });
-    if (sel && lib.setFolder) lib.setFolder(sel.id, draftFolder);
-    setView("browse");
-  };
+  // Attach LOD meshes. These are REALLY LOADED — the library parses each file, normalizes its
+  // materials and keeps the scene, which is what gets rendered at distance and exported as a
+  // per-level GLB on save. (It used to call countMeshTris, which explicitly discards the scene,
+  // so the levels were nothing but filenames in a table.)
+  //
+  // The picker is multi-select and accepts images alongside the meshes, so an impostor can be
+  // brought in together with its own billboard atlas in one go.
   const onLodFiles = (e) => {
     const files = Array.from(e.target.files || []);
     e.target.value = "";
-    if (!files.length) return;
-    // Count each upload's triangles, then merge + sort descending so the most-detailed mesh
-    // becomes LOD1 (LOD0 is always the embedded full-res mesh). Falls back to tris:0 if a file
-    // can't be parsed — those sort to the bottom.
-    Promise.all(files.map(f => new Promise(res =>
-      lib.countMeshTris
-        ? lib.countMeshTris(f, t => res({ name: f.name, source: "custom", tris: t || 0 }))
-        : res({ name: f.name, source: "custom", tris: 0 })
-    ))).then(added => {
-      setDraftCfg(p => {
-        const merged = [ ...(p.customLods || []), ...added ].sort((a, b) => (b.tris || 0) - (a.tris || 0));
-        return { ...p, customLods: merged };
-      });
+    if (!files.length || !sel || !lib.loadLodMesh) return;
+    setLodBusy(true);
+    lib.loadLodMesh(sel.id, files, () => {
+      setLodBusy(false);
+      const c = (lib.getAsset ? lib.getAsset(sel.id) : null);
+      // The library owns the ranking (by triangle count) and the default switch thresholds, so
+      // pull its result back into the draft rather than re-deriving it here.
+      if (c && c.config) setDraftCfg(p => ({ ...p, customLods: (c.config.customLods || []).slice() }));
+      setLodMode("custom");
     });
   };
+  const clearLods = () => {
+    if (sel && lib.clearLodMeshes) lib.clearLodMeshes(sel.id);
+    setDraftCfg(p => ({ ...p, customLods: [] }));
+  };
+  // Edit one level's switch threshold. `_screenEdited` stops the library re-seeding it from the
+  // level's rank the next time something is attached.
+  const setLodScreen = (i, v) => setDraftCfg(p => {
+    const list = (p.customLods || []).slice();
+    if (!list[i]) return p;
+    list[i] = { ...list[i], screen: Math.max(1, Math.min(99, v)), _screenEdited: true };
+    if (sel && lib.setConfig) lib.setConfig(sel.id, { customLods: list });
+    return { ...p, customLods: list };
+  });
   const onColliderFile = (e) => {
     const f = e.target.files && e.target.files[0];
     e.target.value = "";
@@ -1055,8 +1069,23 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
   const splitCount = splitInfo
     ? (splitMode === "node" ? splitInfo.node.count : splitMode === "connected" ? splitInfo.connected.count : (splitRows * splitCols))
     : 0;
+  // COMMIT THE DRAFT BEFORE SPLITTING. Everything the inspector edits lives in `draftCfg`, local
+  // React state, and `saveInspect` is the only thing that ever pushes it into the library. Split
+  // used to skip that and go straight to splitAsset — which reads the asset's LAST SAVED config —
+  // so sizing an asset and then hitting Split gave every child the PRE-EDIT scale and discarded
+  // the edit on the parent too. The visible symptom is the children springing back to their
+  // original size, one resize per child to undo.
+  const commitDraft = () => {
+    if (!sel || !lib.setConfig) return;
+    lib.setConfig(sel.id, kind === "object"
+      ? { ...draftCfg, lodMode, useLOD: lodMode !== "none" }
+      : { ...draftCfg });
+    if (lib.setFolder) lib.setFolder(sel.id, draftFolder);
+  };
+  const saveInspect = () => { commitDraft(); setView("browse"); };
   const doSplit = () => {
     if (!sel || !lib.splitAsset) return;
+    commitDraft();   //setConfig merges synchronously, so the split below sees the new values
     lib.splitAsset(sel.id, { mode: splitMode, rows: splitRows, cols: splitCols });
     setView("browse");
   };
@@ -1080,15 +1109,14 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
   useEffect(() => { if (auditioning && lib.stopPreview) lib.stopPreview(); }, [activeId, view]); // eslint-disable-line
   useEffect(() => () => { if (kind === "sound" && lib && lib.stopPreview) lib.stopPreview(); }, []);
 
-  // LOD rows: the embedded mesh (LOD0), plus either auto-decimated placeholders or the
-  // hand-authored meshes the user uploaded, depending on the LOD policy.
+  // LOD rows: the embedded mesh (LOD0) plus the hand-authored meshes attached to this asset.
+  // NO FABRICATED ROWS — this used to invent three "auto (decimate)" levels from hardcoded
+  // ratios, which read as a working feature when there is no decimator and never has been.
+  // The table now shows exactly what will render.
   const lodRows = (a, mode, custom) => {
     const base = (a.lods && a.lods[0]) || { name: "LOD0", source: "mesh", tris: a.tris || 0, screen: 100 };
     const rows = [base];
-    if (mode === "auto" && base.tris) {
-      [[1, 0.45, 45], [2, 0.18, 18], [3, 0.07, 7]].forEach(([i, f, s]) =>
-        rows.push({ name: `LOD${i}`, source: "auto", tris: Math.round(base.tris * f), screen: s }));
-    } else if (mode === "custom" && custom && custom.length) {
+    if (mode === "custom" && custom && custom.length) {
       custom.forEach((c, i) =>
         rows.push({ name: `LOD${i + 1}`, source: "custom", label: c.name, tris: c.tris || 0,
                     screen: c.screen != null ? c.screen : Math.max(5, 45 - i * 18) }));
@@ -1306,6 +1334,20 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
               );
             })()}
 
+            {/* Textures the mesh asked for and we could not find. An FBX names its maps by the
+                authoring machine's own absolute path, so unless they were picked alongside the
+                mesh there is nothing to load — and the failure is otherwise completely silent:
+                the material keeps a valid map whose image never arrives, which samples BLACK.
+                Say so here rather than leaving a black mesh and no explanation. */}
+            {a.missingTextures && a.missingTextures.length > 0 && (
+              <div style={{ border: "1px solid var(--border)", borderRadius: 6, padding: "8px 10px",
+                            fontSize: 11, color: "var(--text-dim)", lineHeight: 1.5 }}>
+                <strong style={{ color: "var(--text)" }}>{a.missingTextures.length} texture
+                {a.missingTextures.length === 1 ? "" : "s"} not found</strong> — {a.missingTextures.join(", ")}.
+                Re-import the mesh with these files selected alongside it.
+              </div>
+            )}
+
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
               {aStat("Triangles", a.tris != null ? a.tris.toLocaleString() : "—")}
               {aStat("Vertices", a.verts != null ? a.verts.toLocaleString() : "—")}
@@ -1339,10 +1381,14 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                 </div>
               ))}
               {aField("Level of detail", (
-                <select style={selStyle} value={lodMode} onChange={(e) => setLodMode(e.target.value)}>
+                <select style={selStyle} value={lodMode} onChange={(e) => setLodMode(e.target.value)}
+                        title="Single LOD renders the imported mesh at every distance. Custom lets you attach your own reduced meshes and set the screen size each one takes over at.">
                   <option value="none">Single LOD</option>
-                  <option value="auto">Auto-generate</option>
-                  <option value="custom">Custom (upload)…</option>
+                  {/* No decimator exists, so offering this would promise something that never
+                      happens. Kept visible (and disabled) so an asset saved with lodMode:'auto'
+                      still shows a truthful selection instead of a blank select. */}
+                  <option value="auto" disabled>Auto-generate — not available yet</option>
+                  <option value="custom">Custom (attach meshes)…</option>
                 </select>
               ))}
               {aField("Folder", (
@@ -1387,21 +1433,109 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
               ))}
             </div>
 
+            {/* GROUND CONTACT — how the object meets the terrain it stands on. Off, an object is
+                rigid: one height sample under its origin, so on a slope it floats on the downhill
+                side and buries on the uphill one. On, the vertex shader bends the bottom of the
+                mesh onto the actual ground and fades that back to nothing over the blend height,
+                so a tuft welds to the slope while its tips keep their modelled shape. */}
+            {kind === "object" && (() => {
+              const on = !!draftCfg.conform;
+              const blend = draftCfg.conformBlendM != null ? +draftCfg.conformBlendM : 0.3;
+              const sink = draftCfg.sinkM != null ? +draftCfg.sinkM : 0;
+              return (
+                <div style={{ display: "flex", flexDirection: "column", gap: 7, padding: 8, border: "1px solid var(--border)", borderRadius: 6 }}>
+                  <div style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".06em" }}>Ground contact</div>
+                  <button onClick={() => setCfg("conform", !on)}
+                          title="Bend the bottom of the mesh onto the terrain under it, instead of dropping the whole object rigidly from one height sample. For grass, ground cover, roots, rubble — anything whose base should disappear into the ground."
+                          style={{ ...selStyle, cursor: "pointer", textAlign: "left",
+                                   background: on ? "var(--accent,#6f8aa6)" : "var(--bg2)" }}>
+                    {on ? "Conforms to the ground" : "Rigid (drops from one point)"}
+                  </button>
+                  {on && (
+                    <label style={{ fontSize: 10, color: "var(--text-dim)", display: "flex", flexDirection: "column", gap: 3 }}>
+                      {/* The band, in world metres — NOT scaled per instance, so "5 cm of base"
+                          means 5 cm however the scatter jittered this particular tuft. */}
+                      <span>Blend height · {blend < 1 ? `${(blend * 100).toFixed(0)} cm` : `${blend.toFixed(2)} m`}</span>
+                      <input type="range" min={1} max={300} step={1} value={Math.min(300, Math.max(1, Math.round(blend * 100)))}
+                             onChange={(e) => setCfg("conformBlendM", +e.target.value / 100)} />
+                    </label>
+                  )}
+                  <label style={{ fontSize: 10, color: "var(--text-dim)", display: "flex", flexDirection: "column", gap: 3 }}>
+                    {/* Applied on the CPU in the instance transform, so picking, the navmesh and
+                        the light bake all see the sunk object — not just the pixels. */}
+                    <span>Sink into ground · {(sink * 100).toFixed(1)} cm</span>
+                    <input type="range" min={0} max={50} step={0.5} value={Math.min(50, Math.max(0, sink * 100))}
+                           onChange={(e) => setCfg("sinkM", +e.target.value / 100)} />
+                  </label>
+                </div>
+              );
+            })()}
+
+            {/* GROUND SHAPING — the earth this object disturbs. Real terrain data, not a decal:
+                it's rasterized into a terrain op, so the navmesh, water, erosion and the exported
+                tiles all see it. Leave it None for anything you scatter in bulk. */}
+            {kind === "object" && (() => {
+              const shape = draftCfg.shape || "none";
+              const radius = draftCfg.shapeRadiusM != null ? +draftCfg.shapeRadiusM : 3;
+              const height = draftCfg.shapeHeightM != null ? +draftCfg.shapeHeightM : 0.4;
+              const inner = draftCfg.shapeInnerM != null ? +draftCfg.shapeInnerM : 0;
+              return (
+                <div style={{ display: "flex", flexDirection: "column", gap: 7, padding: 8, border: "1px solid var(--border)", borderRadius: 6 }}>
+                  <div style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".06em" }}>Ground shaping</div>
+                  <select style={selStyle} value={shape} onChange={(e) => setCfg("shape", e.target.value)}
+                          title="What this object does to the terrain around it. Mound raises a smooth rise (trees standing in their own root plate, boulders). Pad levels the ground flat (houses, sheds). This edits the real heightfield — leave it None for grass and anything else you scatter in bulk.">
+                    <option value="none">None — sits on the ground as-is</option>
+                    <option value="mound">Mound — raises the earth around it</option>
+                    <option value="pad">Pad — levels the ground flat</option>
+                  </select>
+                  {shape !== "none" && (
+                    <>
+                      <label style={{ fontSize: 10, color: "var(--text-dim)", display: "flex", flexDirection: "column", gap: 3 }}>
+                        <span>Reach · {radius.toFixed(1)} m</span>
+                        <input type="range" min={0.5} max={30} step={0.5} value={Math.min(30, Math.max(0.5, radius))}
+                               onChange={(e) => setCfg("shapeRadiusM", +e.target.value)} />
+                      </label>
+                      <label style={{ fontSize: 10, color: "var(--text-dim)", display: "flex", flexDirection: "column", gap: 3 }}>
+                        {/* For a mound this is the rise at the centre; for a pad it caps how much
+                            the terrace may cut or fill, so a pad on a cliff edge doesn't build a mesa. */}
+                        <span>{shape === "mound" ? "Rise" : "Max cut / fill"} · {(height * 100).toFixed(0)} cm</span>
+                        <input type="range" min={0} max={500} step={5} value={Math.min(500, Math.max(0, height * 100))}
+                               onChange={(e) => setCfg("shapeHeightM", +e.target.value / 100)} />
+                      </label>
+                      {shape === "pad" && (
+                        <label style={{ fontSize: 10, color: "var(--text-dim)", display: "flex", flexDirection: "column", gap: 3 }}>
+                          <span>Flat centre · {inner.toFixed(1)} m</span>
+                          <input type="range" min={0} max={Math.max(0.5, radius)} step={0.5} value={Math.min(radius, Math.max(0, inner))}
+                                 onChange={(e) => setCfg("shapeInnerM", +e.target.value)} />
+                        </label>
+                      )}
+                    </>
+                  )}
+                </div>
+              );
+            })()}
+
             {/* Hand-authored LOD meshes (capture now; swap-in at placement is deferred). */}
             {lodMode === "custom" && (
               <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 11, color: "var(--text-dim)" }}>
-                <input type="file" ref={lodFileRef} accept=".glb,.gltf,.obj" multiple style={{ display: "none" }} onChange={onLodFiles} />
-                <button className="btn sm" onClick={() => lodFileRef.current && lodFileRef.current.click()}>Upload LOD mesh…</button>
-                <span>{(draftCfg.customLods || []).length} custom LOD{(draftCfg.customLods || []).length === 1 ? "" : "s"} added</span>
+                {/* No .obj here: OBJ needs a companion .mtl paired by stem, which only the main
+                    import's grouping pre-pass does — an OBJ dropped here could only ever import
+                    untextured. Images ARE accepted: pick an impostor's billboard atlas alongside
+                    its mesh and it resolves from the same pool. */}
+                <input type="file" ref={lodFileRef} accept=".glb,.gltf,.fbx,.png,.jpg,.jpeg,.webp,.bmp,.tga,.gif" multiple style={{ display: "none" }} onChange={onLodFiles} />
+                <button className="btn sm" disabled={lodBusy} onClick={() => lodFileRef.current && lodFileRef.current.click()}>
+                  {lodBusy ? "Loading…" : "Attach LOD mesh…"}
+                </button>
+                <span>{(draftCfg.customLods || []).length} level{(draftCfg.customLods || []).length === 1 ? "" : "s"} attached</span>
                 {(draftCfg.customLods || []).length > 0 &&
-                  <button className="btn sm" onClick={() => setCfg("customLods", [])}>Clear</button>}
+                  <button className="btn sm" onClick={clearLods}>Clear</button>}
               </div>
             )}
 
             {/* Separate collision mesh (shown as a wireframe overlay in the preview). */}
             {draftCfg.collider === "mesh" && (
               <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 11, color: "var(--text-dim)" }}>
-                <input type="file" ref={colliderFileRef} accept=".glb,.gltf" style={{ display: "none" }} onChange={onColliderFile} />
+                <input type="file" ref={colliderFileRef} accept=".glb,.gltf,.fbx" style={{ display: "none" }} onChange={onColliderFile} />
                 <button className="btn sm" onClick={() => colliderFileRef.current && colliderFileRef.current.click()}>
                   {draftCfg.colliderMesh ? "Replace collision mesh…" : "Upload collision mesh…"}</button>
                 {draftCfg.colliderMesh
@@ -1411,6 +1545,52 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
               </div>
             )}
 
+            {/* Rig / animation summary */}
+            {(a.skinned || (a.animations && a.animations.length > 0)) && (
+              <div style={{ fontSize: 11, color: "var(--text-dim)", lineHeight: 1.6 }}>
+                {a.skinned && <span>Rigged · {a.bones || 0} bones. </span>}
+                {a.animations && a.animations.length > 0 &&
+                  <span>Clips: {a.animations.map(c => c.name || "clip").join(", ")} (play them in the preview).</span>}
+              </div>
+            )}
+
+            {/* LOD table */}
+            <div style={{ border: "1px solid var(--border)", borderRadius: 6, overflow: "hidden" }}>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr", fontSize: 9.5, color: "var(--text-faint)",
+                            padding: "5px 10px", textTransform: "uppercase", letterSpacing: ".06em", borderBottom: "1px solid var(--border)" }}>
+                <span>LOD</span><span>Source</span><span>Tris</span><span>Screen</span>
+              </div>
+              {lodRows(a, lodMode, draftCfg.customLods).map((r, i) => (
+                <div key={r.name} style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr", fontSize: 12, color: "var(--text)",
+                                           padding: "6px 10px", background: i % 2 ? "transparent" : "var(--bg2)", alignItems: "center" }}>
+                  <span>{r.name}</span>
+                  <span title={r.label || ""} style={{ color: r.source === "mesh" ? "var(--text)" : "var(--text-faint)",
+                                                       overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {r.source === "custom" ? (r.label || "attached") : "embedded"}</span>
+                  <span>{r.tris ? (r.tris / 1000).toFixed(r.tris < 1000 ? 2 : 1) + "k" : "—"}</span>
+                  {/* Level 0 is always the near field, so its 100% is a fact, not a setting.
+                      Each attached level's threshold IS editable: it's the screen height (as a
+                      % of the viewport) at or below which that level takes over. */}
+                  {i === 0
+                    ? <span style={{ color: "var(--text-faint)" }}>≤100%</span>
+                    : <input type="number" min={1} max={99} value={r.screen}
+                             onChange={(e) => setLodScreen(i - 1, parseInt(e.target.value, 10) || 1)}
+                             title="Screen height, as a % of the viewport, at or below which this level is drawn."
+                             style={{ ...selStyle, padding: "2px 6px", fontSize: 11, width: 64 }} />}
+                </div>
+              ))}
+            </div>
+            <div style={{ fontSize: 11, color: "var(--text-faint)", lineHeight: 1.5 }}>
+              Set up once at import — collider, pivot, orientation and LOD levels are stored on
+              the asset and reused wherever you place it. Attached levels are saved with the
+              project and swapped in as an instance shrinks on screen.
+            </div>
+
+            {/* Split into separate assets. Deliberately BELOW the LOD table: it used to sit
+                between the "Attach LOD mesh" button and the LOD table, where it was the
+                loudest multi-mesh-looking control in the pane — an easy wrong turn for someone
+                holding LOD0/LOD1/impostor files. It does the opposite of what they want: it
+                carves ONE asset into many independent ones. */}
             {/* Split into separate assets */}
             {splitInfo && (
               <div style={{ border: "1px solid var(--border)", borderRadius: 6, padding: "10px 12px", display: "flex", flexDirection: "column", gap: 8 }}>
@@ -1473,37 +1653,6 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                 )}
               </div>
             )}
-
-            {/* Rig / animation summary */}
-            {(a.skinned || (a.animations && a.animations.length > 0)) && (
-              <div style={{ fontSize: 11, color: "var(--text-dim)", lineHeight: 1.6 }}>
-                {a.skinned && <span>Rigged · {a.bones || 0} bones. </span>}
-                {a.animations && a.animations.length > 0 &&
-                  <span>Clips: {a.animations.map(c => c.name || "clip").join(", ")} (play them in the preview).</span>}
-              </div>
-            )}
-
-            {/* LOD table */}
-            <div style={{ border: "1px solid var(--border)", borderRadius: 6, overflow: "hidden" }}>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr", fontSize: 9.5, color: "var(--text-faint)",
-                            padding: "5px 10px", textTransform: "uppercase", letterSpacing: ".06em", borderBottom: "1px solid var(--border)" }}>
-                <span>LOD</span><span>Source</span><span>Tris</span><span>Screen</span>
-              </div>
-              {lodRows(a, lodMode, draftCfg.customLods).map((r, i) => (
-                <div key={r.name} style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr", fontSize: 12, color: "var(--text)",
-                                           padding: "6px 10px", background: i % 2 ? "transparent" : "var(--bg2)" }}>
-                  <span>{r.name}</span>
-                  <span style={{ color: r.source === "embedded" || r.source === "mesh" ? "var(--text)" : "var(--text-faint)" }}>
-                    {r.source === "auto" ? "auto (decimate)" : r.source === "custom" ? (r.label || "uploaded") : "embedded"}</span>
-                  <span>{r.source === "custom" && !r.tris ? "—" : (r.tris / 1000).toFixed(1) + "k"}</span>
-                  <span>{r.screen}%</span>
-                </div>
-              ))}
-            </div>
-            <div style={{ fontSize: 11, color: "var(--text-faint)", lineHeight: 1.5 }}>
-              Set up once at import — collider, pivot, orientation and LOD policy are stored on
-              the asset and reused wherever you place it. (LOD decimation + placement run later.)
-            </div>
           </div>
         </div>
       </div>

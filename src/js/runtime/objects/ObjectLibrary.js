@@ -49,6 +49,51 @@ ALand.runtime.ObjectLibrary.walkableOf = function(cfg){
   return 'none';
 };
 
+//How an asset MEETS THE GROUND. Same one-definition rule as occlusionOf/walkableOf, and for
+//the same reason: the displacement is computed in FOUR shader passes (the lit draw, the sun's
+//EVSM caster, three's depth/distance shadow materials, the clay override) and they must agree
+//to the last bit or an object's shadow detaches from the object.
+//
+//  on      — opt in. Off means one ground sample at the origin and a rigid mesh, as before.
+//  blendM  — the BAND: vertices at the mesh's base follow the terrain exactly, and the follow
+//            fades to nothing by blendM metres above it. So a grass tuft welds to a slope while
+//            its tips keep their shape. Absolute world metres, NOT scaled by the instance —
+//            "5 cm of base" means 5 cm on a tuft scattered at 0.8× and at 1.4× alike.
+//  sinkM   — push the base this far INTO the ground (the 1-inch-of-grass trick). Folded into
+//            the instance transform on the CPU, so every ground-Y consumer sees it, not just
+//            the shader.
+ALand.runtime.ObjectLibrary.conformOf = function(cfg){
+  var c = cfg || {};
+  var blend = +c.conformBlendM;
+  var sink = +c.sinkM;
+  return {
+    on:     !!c.conform,
+    blendM: (isFinite(blend) && blend > 0) ? blend : 0.3,
+    sinkM:  isFinite(sink) ? sink : 0
+  };
+};
+
+//How this asset DISTURBS THE GROUND it is placed on — a tree standing in the low mound of its own
+//root plate, a house on a levelled pad. Same one-definition rule again; the editor rasterizes this
+//into a real terrain op, so navmesh/water/erosion/collision all see it.
+//
+//'none' is the default and must stay that way: scatter-painting ten thousand grass tufts must not
+//touch the terrain at all.
+ALand.runtime.ObjectLibrary.shapeOf = function(cfg){
+  var c = cfg || {};
+  var D = (ALand.runtime.terrain && ALand.runtime.terrain.ObjectShaping)
+    ? ALand.runtime.terrain.ObjectShaping.DEFAULTS
+    : { radiusM: 3, heightM: 0.4, innerM: 0 };
+  var kind = (c.shape === 'mound' || c.shape === 'pad') ? c.shape : 'none';
+  var r = +c.shapeRadiusM, hM = +c.shapeHeightM, inM = +c.shapeInnerM;
+  return {
+    kind:    kind,
+    radiusM: (isFinite(r) && r > 0) ? r : D.radiusM,
+    heightM: isFinite(hM) ? hM : D.heightM,
+    innerM:  (isFinite(inM) && inM > 0) ? inM : D.innerM
+  };
+};
+
 //Merge one-time import config (collider/pivot/upAxis/useLOD) onto an asset.
 ALand.runtime.ObjectLibrary.prototype.setConfig = function(id, patch){
   for(var i = 0; i < this.assets.length; i++){
@@ -68,45 +113,206 @@ ALand.runtime.ObjectLibrary.prototype.setConfig = function(id, patch){
 ALand.runtime.ObjectLibrary.prototype.loadColliderMesh = function(id, file, cb){
   var self = this, asset = null;
   for(var i = 0; i < this.assets.length; i++){ if(this.assets[i].id === id){ asset = this.assets[i]; break; } }
-  if(!asset || !file || !window.THREE || !THREE.GLTFLoader || !/\.(glb|gltf)$/i.test(file.name)){ if(cb) cb(false); return; }
+  var fmt = file ? _alFormatOf(file.name) : null;
+  if(!asset || !file || !window.THREE || (fmt !== 'glb' && fmt !== 'gltf' && fmt !== 'fbx')){ if(cb) cb(false); return; }
   var reader = new FileReader();
   reader.onload = function(){
-    try {
-      new THREE.GLTFLoader().parse(reader.result, '', function(gltf){
-        var sc = gltf.scene || (gltf.scenes && gltf.scenes[0]) || null;
-        asset._colliderScene = sc;
-        var tris = 0;
-        if(sc) sc.traverse(function(o){
-          if(o.isMesh && o.geometry){ var g = o.geometry, pos = g.attributes && g.attributes.position;
-            if(pos) tris += g.index ? (g.index.count / 3) : (pos.count / 3); }
-        });
-        var c = asset.config || (asset.config = {});
-        c.collider = 'mesh'; c.colliderMesh = file.name; c.colliderTris = Math.round(tris);
-        self._changed();
-        if(cb) cb(true);
-      }, function(){ if(cb) cb(false); });
-    } catch(e){ if(cb) cb(false); }
+    _alParseBuffer(fmt, reader.result, file.name, function(result){
+      var sc = result.scene;
+      asset._colliderScene = sc;
+      var tris = 0;
+      if(sc) sc.traverse(function(o){
+        if(o.isMesh && o.geometry){ var g = o.geometry, pos = g.attributes && g.attributes.position;
+          if(pos) tris += g.index ? (g.index.count / 3) : (pos.count / 3); }
+      });
+      var c = asset.config || (asset.config = {});
+      c.collider = 'mesh'; c.colliderMesh = file.name; c.colliderTris = Math.round(tris);
+      self._changed();
+      if(cb) cb(true);
+    }, function(){ if(cb) cb(false); });
   };
   reader.onerror = function(){ if(cb) cb(false); };
   reader.readAsArrayBuffer(file);
 };
 
-//Parse a mesh file (glb/gltf) just to count its triangles — used to auto-rank uploaded
+//Screen coverage (% of viewport height) at or below which each custom level takes over. The
+//base mesh is level 0 and is implicitly 100. Editable per level in the inspector; these are
+//the starting points.
+ALand.runtime.ObjectLibrary.LOD_SCREEN_DEFAULTS = [45, 18, 7];
+
+//Count the triangles in a parsed scene. Shared by every path that reports a mesh's cost.
+function _alCountTris(scene){
+  var tris = 0;
+  if(scene) scene.traverse(function(o){
+    if(o.isMesh && o.geometry){
+      var g = o.geometry, pos = g.attributes && g.attributes.position;
+      if(pos) tris += g.index ? (g.index.count / 3) : (pos.count / 3);
+    }
+  });
+  return Math.round(tris);
+}
+
+//Attach hand-authored LOD meshes to an asset, KEEPING THEIR GEOMETRY.
+//
+//This is the pattern loadColliderMesh established: parse the file, stash the live scene on the
+//asset under a non-serialized key, and record only descriptive metadata in `config`. The scenes
+//are what ObjectInstancer renders at distance and what save.js exports as per-level GLBs.
+//
+//`fileList` is taken straight from the picker and bucketed here, so the user can select an
+//impostor mesh together with its own billboard atlas in one go — the images become the texture
+//pool for the meshes in the same pick, exactly as on the main import.
+//
+//Levels are ranked by triangle count descending, so the most detailed upload becomes level 1
+//regardless of the order they were picked in. cb(count) once every file has settled.
+ALand.runtime.ObjectLibrary.prototype.loadLodMesh = function(id, fileList, cb){
+  var self = this, asset = null;
+  for(var i = 0; i < this.assets.length; i++){ if(this.assets[i].id === id){ asset = this.assets[i]; break; } }
+  var files = Array.prototype.slice.call(fileList || []);
+  if(!asset || !files.length || !window.THREE){ if(cb) cb(0); return; }
+
+  var meshes = [], imagesByName = {};
+  files.forEach(function(f){
+    var fmt = _alFormatOf(f.name);
+    if(/\.(png|jpe?g|webp|bmp|tga|gif)$/i.test(f.name)){ imagesByName[f.name.toLowerCase()] = f; return; }
+    if(fmt === 'glb' || fmt === 'gltf' || fmt === 'fbx') meshes.push(f);
+  });
+  if(!meshes.length){ if(cb) cb(0); return; }
+
+  asset._lodScenes = asset._lodScenes || [];
+  var cfg = asset.config || (asset.config = {});
+  cfg.customLods = cfg.customLods || [];
+
+  var pending = meshes.length, added = 0;
+  function finish(){
+    if(--pending > 0) return;
+    //Rank by cost, keeping each level's scene beside its metadata through the sort.
+    var pairs = cfg.customLods.map(function(entry, k){ return { entry: entry, scene: asset._lodScenes[k] }; });
+    pairs.sort(function(a, b){ return (b.entry.tris || 0) - (a.entry.tris || 0); });
+    var D = ALand.runtime.ObjectLibrary.LOD_SCREEN_DEFAULTS;
+    cfg.customLods = pairs.map(function(p, k){
+      //Re-seed the threshold from the level's new rank unless the user has edited it.
+      if(!p.entry._screenEdited){
+        p.entry.screen = (k < D.length) ? D[k] : Math.max(1, Math.round(D[D.length - 1] / Math.pow(2, k - D.length + 1)));
+      }
+      p.entry.name = p.entry.name || ('LOD' + (k + 1));
+      return p.entry;
+    });
+    asset._lodScenes = pairs.map(function(p){ return p.scene; });
+    cfg.lodMode = 'custom';
+    cfg.useLOD = true;
+    self._changed();
+    if(cb) cb(added);
+  }
+
+  meshes.forEach(function(file){
+    var fmt = _alFormatOf(file.name);
+    var reader = new FileReader();
+    reader.onload = function(){
+      _alParseBuffer(fmt, reader.result, file.name, function(result){
+        var sc = result.scene;
+        if(!sc){ finish(); return; }
+        //Same normalization the base mesh gets — a LOD that stayed MeshPhong would fall out of
+        //the whole shading pipeline (adopt()'s PBR gate) and shade differently from level 0.
+        if(ALand.runtime.ObjectMaterial) ALand.runtime.ObjectMaterial.normalizeScene(sc);
+        asset._lodScenes.push(sc);
+        cfg.customLods.push({ name: file.name, source: 'custom', tris: _alCountTris(sc), screen: 0, file: null });
+        added++;
+        finish();
+      }, function(err){
+        console.warn('[a-land] ObjectLibrary: LOD parse failed for ' + file.name, err);
+        finish();
+      }, imagesByName, function(){
+        //Textures settled for this level — a cutout LOD needs the same treatment as its base.
+        if(ALand.runtime.ObjectMaterial){
+          var idx = asset._lodScenes.length - 1;
+          if(idx >= 0) ALand.runtime.ObjectMaterial.autoCutoutScene(asset._lodScenes[idx]);
+        }
+        self._changed();
+      });
+    };
+    reader.onerror = function(){ finish(); };
+    reader.readAsArrayBuffer(file);
+  });
+};
+
+//The config a split child inherits from its parent.
+//
+//INHERIT EVERYTHING, THEN DROP WHAT IS GENUINELY PER-ASSET. This used to be an allow-list of
+//named fields, which quietly loses every property added afterwards — "Blocks light", "Walk on
+//it", surface type, albedo tint and alphaTest were all being dropped that way, and ground
+//contact + ground shaping would have been too. An opt-out list fails safe: a new setting
+//propagates unless someone says it shouldn't.
+//
+//`scale` is the important one and it is INHERITED: a child's geometry is carved out in the
+//parent's unit space, so the parent's scale is exactly what gives it the same world size it had
+//inside the whole.
+ALand.runtime.ObjectLibrary.splitChildConfig = function(parentCfg){
+  var c = {}, k;
+  for(k in (parentCfg || {})) if(parentCfg.hasOwnProperty(k)) c[k] = parentCfg[k];
+
+  //The collision hull was authored around the WHOLE object; one piece of it is not a hull for
+  //the piece. Drop it and fall back to a box rather than leaving collider:'mesh' with no mesh,
+  //which is a state nothing downstream expects.
+  if(c.collider === 'mesh') c.collider = 'box';
+  delete c.colliderMesh; delete c.colliderTris;
+
+  //Same argument for LOD levels: the parent's reduced meshes are reductions of the whole, so a
+  //child pointing at them would render every sibling whenever it dropped a level.
+  delete c.customLods;
+  if(c.lodMode === 'custom'){ c.lodMode = 'none'; c.useLOD = false; }
+
+  //Let the child decide for itself — its materials are its own now, and re-running the check
+  //costs one canvas read.
+  delete c._autoCutoutDone;
+  return c;
+};
+
+//Re-attach one saved LOD level at a known index, from already-fetched GLB bytes. The reload
+//counterpart of loadLodMesh: the metadata is already back (it rode in the manifest's config),
+//so this only restores the geometry, in place, without re-ranking anything.
+ALand.runtime.ObjectLibrary.prototype.attachLodScene = function(id, index, buffer, fileName, cb){
+  var self = this, asset = null;
+  for(var i = 0; i < this.assets.length; i++){ if(this.assets[i].id === id){ asset = this.assets[i]; break; } }
+  if(!asset || !buffer || !window.THREE){ if(cb) cb(false); return; }
+  _alParseBuffer(_alFormatOf(fileName) || 'glb', buffer, fileName || '', function(result){
+    if(!result.scene){ if(cb) cb(false); return; }
+    asset._lodScenes = asset._lodScenes || [];
+    asset._lodScenes[index] = result.scene;
+    //Persisted levels are already GLB with MeshStandardMaterial, but normalizing is a no-op
+    //there and keeps this honest if the export ever changes.
+    if(ALand.runtime.ObjectMaterial) ALand.runtime.ObjectMaterial.normalizeScene(result.scene);
+    self._changed();
+    if(cb) cb(true);
+  }, function(){ if(cb) cb(false); });
+};
+
+//Drop every attached LOD level (the inspector's Clear button).
+ALand.runtime.ObjectLibrary.prototype.clearLodMeshes = function(id){
+  for(var i = 0; i < this.assets.length; i++){
+    if(this.assets[i].id !== id) continue;
+    var a = this.assets[i];
+    a._lodScenes = [];
+    if(a.config) a.config.customLods = [];
+    this._changed();
+    return;
+  }
+};
+
+//Parse a mesh file (glb/gltf/fbx) just to count its triangles — used to auto-rank uploaded
 //custom LODs (most tris = LOD1). Doesn't mutate any asset or keep the scene. cb(tris|null).
 ALand.runtime.ObjectLibrary.prototype.countMeshTris = function(file, cb){
-  if(!file || !window.THREE || !THREE.GLTFLoader || !/\.(glb|gltf)$/i.test(file.name)){ if(cb) cb(null); return; }
+  var fmt = file ? _alFormatOf(file.name) : null;
+  if(!file || !window.THREE || (fmt !== 'glb' && fmt !== 'gltf' && fmt !== 'fbx')){ if(cb) cb(null); return; }
   var reader = new FileReader();
   reader.onload = function(){
-    try {
-      new THREE.GLTFLoader().parse(reader.result, '', function(gltf){
-        var sc = gltf.scene || (gltf.scenes && gltf.scenes[0]) || null, tris = 0;
-        if(sc) sc.traverse(function(o){
-          if(o.isMesh && o.geometry){ var g = o.geometry, pos = g.attributes && g.attributes.position;
-            if(pos) tris += g.index ? (g.index.count / 3) : (pos.count / 3); }
-        });
-        if(cb) cb(Math.round(tris));
-      }, function(){ if(cb) cb(null); });
-    } catch(e){ if(cb) cb(null); }
+    _alParseBuffer(fmt, reader.result, file.name, function(result){
+      var sc = result.scene, tris = 0;
+      if(sc) sc.traverse(function(o){
+        if(o.isMesh && o.geometry){ var g = o.geometry, pos = g.attributes && g.attributes.position;
+          if(pos) tris += g.index ? (g.index.count / 3) : (pos.count / 3); }
+      });
+      if(cb) cb(Math.round(tris));
+    }, function(){ if(cb) cb(null); });
   };
   reader.onerror = function(){ if(cb) cb(null); };
   reader.readAsArrayBuffer(file);
@@ -228,6 +434,247 @@ function _alConnectedGroups(items){
   return Object.keys(comps).map(function(key){ return comps[key]; });
 }
 
+//--- format dispatch (glb/gltf/fbx/obj) --------------------------------------------------
+//No shared "bytes → Object3D" abstraction existed before this; each import call site used
+//to instantiate its own THREE.GLTFLoader and sniff only ".glb"/".gltf". These helpers are
+//the one place that knows about every loader, so a future format is one branch, not four.
+
+//Lowercased file extension, or null. 'glb'/'gltf'/'fbx' are single-buffer formats parsed by
+//_alParseBuffer; 'obj' additionally needs its sibling .mtl + textures (see importFiles'
+//grouping pre-pass + _alParseObjWithMaterials) so it is NOT dispatched through here alone.
+function _alFormatOf(filename){
+  var m = /\.([a-z0-9]+)$/i.exec(filename || '');
+  return m ? m[1].toLowerCase() : null;
+}
+
+//Parse one file's raw bytes into a normalized { scene, animations, format } shape,
+//papering over each loader's own calling convention: GLTFLoader.parse is async with
+//success/failure callbacks and animations on gltf.animations; FBXLoader.parse is
+//SYNCHRONOUS, returns the Group directly (animations on group.animations), and throws
+//instead of using an error callback; OBJLoader.parse (no materials) is synchronous too,
+//over decoded text rather than a raw buffer. onLoad(result) / onError(err).
+//A LoadingManager that resolves a loader's texture requests against an in-memory pool of
+//picked Files, keyed by lowercased basename. This is three.js's own recipe for parsing from
+//bytes rather than from a URL, and it is what lets a user multi-select a mesh together with
+//its textures instead of needing them at some particular path on a server.
+//
+//SPLIT ON BOTH SEPARATORS. An FBX stores whatever the authoring machine wrote — the grass
+//pack in for_claub asks for `C:\Users\...\Textures\Kentucky_BaseColor.png`. FBXLoader's own
+//normalization (fbx-loader.js, parseImages) strips BACKSLASHES only, so a Windows path
+//arrives here already reduced to a basename but a forward-slash relative path (`../Textures/
+//foo.png` — what Blender writes on Linux/macOS) arrives intact and still has to match.
+//
+//`report` collects the basenames that never resolved, so the caller can say so out loud
+//instead of leaving a black mesh and a silent 404 (which is exactly how the FBX-with-no-
+//texture bug hid: the material has a real Texture whose image never arrives, and a texture
+//with no image samples BLACK, not white).
+function _alFilePoolManager(imagesByName, report){
+  var manager = new THREE.LoadingManager();
+  var pool = imagesByName || {};
+  var urls = [];
+  manager.setURLModifier(function(url){
+    var base = decodeURIComponent(String(url).split(/[\\/]/).pop() || '').toLowerCase();
+    var f = pool[base];
+    if(f){ var u = URL.createObjectURL(f); urls.push(u); return u; }
+    if(report && base) report.missing.push(base);
+    return url;
+  });
+  manager.revokeAll = function(){
+    for(var i = 0; i < urls.length; i++){ try { URL.revokeObjectURL(urls[i]); } catch(e){} }
+    urls.length = 0;
+  };
+  return manager;
+}
+
+//Parse one file's raw bytes into a normalized { scene, animations, format } shape,
+//papering over each loader's own calling convention. `imagesByName` (optional) is the
+//basename→File texture pool from a multi-file pick; `onTextures` (optional) fires once the
+//loader's asynchronous texture loads have settled, carrying { missing: [...] }.
+function _alParseBuffer(format, buffer, filename, onLoad, onError, imagesByName, onTextures){
+  if(format === 'glb' || format === 'gltf'){
+    if(!window.THREE || !THREE.GLTFLoader){ onError(new Error('GLTFLoader unavailable')); return; }
+    try {
+      new THREE.GLTFLoader().parse(buffer, '', function(gltf){
+        var sc = gltf.scene || (gltf.scenes && gltf.scenes[0]) || null;
+        var fmt = (format === 'glb' ? 'GLB' : 'glTF') + ((gltf.asset && gltf.asset.version) ? ' ' + gltf.asset.version : '');
+        onLoad({ scene: sc, animations: gltf.animations || [], format: fmt });
+      }, onError);
+    } catch(e){ onError(e); }
+    return;
+  }
+  if(format === 'fbx'){
+    if(!window.THREE || !THREE.FBXLoader){ onError(new Error('FBXLoader unavailable')); return; }
+    try {
+      //FBX references its textures as external files, so it needs the same file-pool manager
+      //the OBJ+MTL path uses — without one every texture request resolves against the
+      //editor's own URL and 404s.
+      var report = { missing: [] };
+      var mgr = _alFilePoolManager(imagesByName, report);
+      //parse() is SYNCHRONOUS and returns the Group directly, but the texture loads it kicks
+      //off are not: they land over the next few frames. So the scene is handed back
+      //immediately (geometry is all there) and the caller is told separately when the images
+      //have settled — otherwise the thumbnail, which renders in this same tick, would always
+      //come out untextured.
+      var group = new THREE.FBXLoader(mgr).parse(buffer, '');
+      var settled = false;
+      function settle(){
+        if(settled) return; settled = true;
+        mgr.revokeAll();
+        if(onTextures) onTextures(report);
+      }
+      mgr.onLoad = settle;
+      //onError fires per failed item; the manager still reaches onLoad afterwards, so just
+      //record and keep waiting.
+      mgr.onError = function(url){
+        var base = String(url).split(/[\\/]/).pop();
+        if(base) report.missing.push(base.toLowerCase());
+        console.warn('[a-land] texture not found for ' + filename + ': ' + base);
+      };
+      onLoad({ scene: group, animations: group.animations || [], format: 'FBX' });
+      //Nothing queued (no textures, or all embedded) → onLoad would never fire. Same trap the
+      //MTL path guards against below, and the same cure.
+      if(mgr.itemsTotal === 0) settle();
+    } catch(e){ onError(e); }
+    return;
+  }
+  if(format === 'obj'){
+    if(!window.THREE || !THREE.OBJLoader){ onError(new Error('OBJLoader unavailable')); return; }
+    try {
+      var text = new TextDecoder('utf-8').decode(buffer);
+      onLoad({ scene: new THREE.OBJLoader().parse(text), animations: [], format: 'OBJ' });
+    } catch(e){ onError(e); }
+    return;
+  }
+  onError(new Error('unsupported format: ' + filename));
+}
+
+//Read a File as text. cb(text|null).
+function _alReadText(file, cb){
+  var reader = new FileReader();
+  reader.onload = function(){ cb(reader.result); };
+  reader.onerror = function(){ cb(null); };
+  reader.readAsText(file);
+}
+
+//Parse an OBJ (+ optional sibling MTL, + a shared basename→File texture pool) into the same
+//normalized { scene, animations, format } shape as _alParseBuffer. `mtlFile` may be null —
+//OBJ with no material is a valid degrade path (default material, converted like everything
+//else by ObjectMaterial.normalizeScene downstream).
+//
+//Texture resolution follows three.js's own recipe for in-memory Files: a LoadingManager
+//URL-modifier maps the basename MTLLoader/TextureLoader ask for back to a blob URL. The
+//subtlety is LoadingManager.onLoad only fires once at least one item has STARTED loading
+//(itemStart→itemEnd bookkeeping) — an MTL with zero texture references would hang forever
+//waiting for an onLoad that never comes, so itemsTotal is checked right after preload()
+//(which queues texture loads synchronously, even though the loads themselves are async) and
+//the OBJ is parsed immediately if there was nothing to wait for.
+function _alParseObjWithMaterials(objFile, mtlFile, imagesByName, onLoad, onError){
+  if(!window.THREE || !THREE.OBJLoader){ onError(new Error('OBJLoader unavailable')); return; }
+  _alReadText(objFile, function(objText){
+    if(objText == null){ onError(new Error('failed to read ' + objFile.name)); return; }
+    if(!mtlFile){
+      try { onLoad({ scene: new THREE.OBJLoader().parse(objText), animations: [], format: 'OBJ' }); }
+      catch(e){ onError(e); }
+      return;
+    }
+    if(!THREE.MTLLoader){ onError(new Error('MTLLoader unavailable')); return; }
+    _alReadText(mtlFile, function(mtlText){
+      if(mtlText == null){ onError(new Error('failed to read ' + mtlFile.name)); return; }
+      try {
+        var manager = _alFilePoolManager(imagesByName, null);
+        var done = false;
+        function proceed(){
+          if(done) return; done = true;
+          //Every texture has landed (or failed), so the blob URLs minted for them can go.
+          manager.revokeAll();
+          try {
+            var objLoader = new THREE.OBJLoader();
+            objLoader.setMaterials(materials);
+            onLoad({ scene: objLoader.parse(objText), animations: [], format: 'OBJ' });
+          } catch(e){ onError(e); }
+        }
+        manager.onLoad = proceed;
+        manager.onError = function(){ /* MTLLoader/TextureLoader already warned per-texture; keep waiting for onLoad */ };
+        var mtlLoader = new THREE.MTLLoader(manager);
+        var materials = mtlLoader.parse(mtlText, '');
+        materials.preload();
+        if(manager.itemsTotal === 0) proceed();   //no textures queued — onLoad would never fire
+      } catch(e){ onError(e); }
+    });
+  });
+}
+
+//The shared "finish" routine every import path converges on, regardless of source format:
+//bbox/size, tri/vert/material/skinned/bone walk, animation clips, thumbnail. Runs the
+//material-normalization pass FIRST and unconditionally (a no-op for glTF, which already
+//emits MeshStandardMaterial) so every format is equally eligible for ObjectMaterial.adopt()
+//— see ObjectMaterial.js's normalizeScene for why this matters (FBX/OBJ default to Phong,
+//which would otherwise silently skip the whole shading pipeline).
+function _alFinishImportedAsset(self, asset, result){
+  asset.scene = result.scene || null;
+  if(!asset.scene){ self._changed(); return; }
+  if(ALand.runtime.ObjectMaterial) ALand.runtime.ObjectMaterial.normalizeScene(asset.scene);
+  var box = new THREE.Box3().setFromObject(asset.scene);
+  var size = new THREE.Vector3(); box.getSize(size);
+  asset.size = { x: size.x, y: size.y, z: size.z };
+  var tris = 0, verts = 0, mats = {}, bones = 0, skinned = false;
+  asset.scene.traverse(function(o){
+    if(o.isMesh && o.geometry){
+      var g = o.geometry, pos = g.attributes && g.attributes.position;
+      if(pos){ verts += pos.count; tris += g.index ? (g.index.count / 3) : (pos.count / 3); }
+      var m = o.material;
+      if(m){ (Array.isArray(m) ? m : [m]).forEach(function(mm){ if(mm) mats[mm.uuid] = 1; }); }
+    }
+    if(o.isSkinnedMesh){
+      skinned = true;
+      if(o.skeleton && o.skeleton.bones) bones = Math.max(bones, o.skeleton.bones.length);
+    }
+  });
+  asset.tris = Math.round(tris); asset.verts = verts;
+  asset.materials = Object.keys(mats).length;
+  asset.skinned = skinned; asset.bones = bones;
+  asset._clips = (result.animations && result.animations.length) ? result.animations : null;
+  asset.animations = (result.animations || []).map(function(c){
+    return { name: c.name || 'clip', duration: c.duration || 0 };
+  });
+  if(result.format) asset.format = result.format;
+  //None of glb/gltf/fbx/obj embed usable multi-LOD data for our purposes; expose the base
+  //mesh as LOD0 and let the inspector show auto-LOD placeholders (decimation is deferred).
+  asset.lods = [{ name: 'LOD0', source: 'mesh', tris: asset.tris, screen: 100 }];
+  //glTF and OBJ have their textures in hand by now (GLTFLoader resolves them before its
+  //callback; the OBJ path gates on the manager), so the cutout decision can be made here.
+  //FBX gets a second pass from _alTexturesSettled once its async loads land.
+  if(ALand.runtime.ObjectMaterial) ALand.runtime.ObjectMaterial.autoCutout(asset);
+  _alRenderThumb(self, asset, box);
+  self._changed();
+}
+
+function _alRenderThumb(self, asset, box){
+  try { asset.thumbnail = self._renderThumbnail(asset.scene, box || new THREE.Box3().setFromObject(asset.scene)); }
+  catch(err){ console.warn('[a-land] ObjectLibrary: thumbnail failed for ' + asset.name, err); }
+}
+
+//Called once a format's asynchronous texture loads have settled. Two jobs, both invisible
+//until they're missing: re-render the thumbnail (it was drawn in the same tick as the parse,
+//before any image had decoded, so it is untextured), and decide whether this asset is an
+//alpha-cut card — grass, leaves, a chain-link fence — which is something we can see from the
+//pixels and the user would otherwise have to know to set by hand.
+function _alTexturesSettled(self, asset, report){
+  if(!asset || !asset.scene) return;
+  if(report && report.missing && report.missing.length){
+    //Dedupe — one basename can be requested by several materials.
+    var seen = {}, miss = [];
+    for(var i = 0; i < report.missing.length; i++){
+      var b = report.missing[i];
+      if(!seen[b]){ seen[b] = 1; miss.push(b); }
+    }
+    asset.missingTextures = miss;
+  }
+  if(ALand.runtime.ObjectMaterial) ALand.runtime.ObjectMaterial.autoCutout(asset);
+  _alRenderThumb(self, asset, null);
+  self._changed();
+}
+
 //Report how an asset would decompose under each mode (for the split UI).
 ALand.runtime.ObjectLibrary.prototype.analyzeSplit = function(id){
   var asset = null;
@@ -335,10 +782,9 @@ ALand.runtime.ObjectLibrary.prototype.splitAsset = function(id, spec){
       format: asset.format,
       animations: [], _clips: null, skinned: false, bones: 0,
       folder: asset.folder || null,
-      //Inherit the parent's import config INCLUDING scale — a split child's geometry is in the
-      //parent's unit space, so the parent's scale gives it the same world size it had in the whole.
-      config: { collider: asset.config.collider, pivot: asset.config.pivot, upAxis: asset.config.upAxis, useLOD: asset.config.useLOD, wind: asset.config.wind,
-                scale: asset.config.scale, refType: asset.config.refType, refSize: asset.config.refSize },
+      //Everything the parent was configured as, minus what only made sense for the whole —
+      //see splitChildConfig.
+      config: ALand.runtime.ObjectLibrary.splitChildConfig(asset.config),
       lods: [{ name: 'LOD0', source: 'mesh', tris: Math.round(tris), screen: 100 }],
       thumbnail: null, _failed: false
     };
@@ -351,111 +797,125 @@ ALand.runtime.ObjectLibrary.prototype.splitAsset = function(id, spec){
   return made;
 };
 
-//Import one or more picked files. Accepts .glb (binary, self-contained) and .gltf
-//(JSON; embedded/base64 resources). Returns the count queued; fires onAssetsChanged as
-//each asset's scene parses + thumbnail renders. External-resource .gltf (.bin/textures
-//as separate files) is out of scope for this pass.
+//Import one or more picked files. Accepts .glb/.gltf (embedded/base64 resources only —
+//external-resource .gltf with loose .bin/textures is out of scope), .fbx, and .obj (with
+//an optional sibling .mtl + referenced textures, all picked together in the same multi-file
+//dialog — OBJ text carries no textures of its own). Returns the count of ASSETS queued (an
+//obj+mtl+texture group is one asset, not several); fires onAssetsChanged as each asset's
+//scene parses + thumbnail renders.
 ALand.runtime.ObjectLibrary.prototype.importFiles = function(fileList){
   var self = this;
   var files = Array.prototype.slice.call(fileList || []);
-  var queued = 0;
   if(!window.THREE || !THREE.GLTFLoader){
     console.warn('[a-land] ObjectLibrary: THREE.GLTFLoader unavailable; cannot import objects');
     return 0;
   }
+
+  //Bucket the flat file-picker selection. A folder-less multi-select has no directory
+  //structure, so images are pooled by basename and matched against whatever the .mtl (or
+  //the resulting THREE materials) actually reference — see _alParseObjWithMaterials.
+  var singleFiles = [], objFiles = [], mtlFiles = [], imagesByName = {};
+  var IMAGE_RE = /\.(png|jpe?g|webp|bmp|tga|gif)$/i;
   files.forEach(function(file){
-    if(!/\.(glb|gltf)$/i.test(file.name)) return;
-    queued++;
+    var fmt = _alFormatOf(file.name);
+    if(fmt === 'obj'){ objFiles.push(file); return; }
+    if(fmt === 'mtl'){ mtlFiles.push(file); return; }
+    if(IMAGE_RE.test(file.name)){ imagesByName[file.name.toLowerCase()] = file; return; }
+    if(fmt === 'glb' || fmt === 'gltf' || fmt === 'fbx') singleFiles.push(file);
+  });
+
+  //Pair each .obj with an .mtl: same stem first, else the batch's lone .mtl if there's
+  //exactly one of each. An unpaired .obj still imports (default material, per
+  //_alParseObjWithMaterials's degrade path).
+  var mtlByStem = {};
+  mtlFiles.forEach(function(f){ mtlByStem[f.name.replace(/\.[^.]+$/, '').toLowerCase()] = f; });
+  var objPairs = objFiles.map(function(objFile){
+    var stem = objFile.name.replace(/\.[^.]+$/, '').toLowerCase();
+    var mtl = mtlByStem[stem] || ((objFiles.length === 1 && mtlFiles.length === 1) ? mtlFiles[0] : null);
+    if(!mtl && mtlFiles.length) console.warn('[a-land] ObjectLibrary: no matching .mtl found for ' + objFile.name);
+    return { objFile: objFile, mtlFile: mtl };
+  });
+
+  var FORMAT_LABEL = { glb: 'GLB', gltf: 'glTF', fbx: 'FBX', obj: 'OBJ' };
+  function makeAsset(file, fmt){
     var asset = {
       id: 'obj-' + (++self._seq),
       name: file.name.replace(/\.[^.]+$/, ''),
       kind: 'Imported',
       url: URL.createObjectURL(file),
       file: file,
-      size: null,
-      thumbnail: null,
+      size: null, thumbnail: null,
       tris: null, verts: null, materials: null,
-      format: /\.glb$/i.test(file.name) ? 'GLB' : 'glTF',
+      format: FORMAT_LABEL[fmt] || fmt,
       //Rig/animation metadata (filled on parse). animations = lightweight descriptors for
       //the UI; _clips keeps the live THREE.AnimationClip objects for the preview's mixer.
       animations: [], _clips: null, skinned: false, bones: 0,
       folder: null,
       //One-time import config (the inspector edits these; defaults are sensible). `wind`
       //is foliage-wind intent captured now; the shader hook is a later, user-driven pass.
-      config: { collider: 'box', pivot: 'center', upAxis: 'y', useLOD: true, wind: false },
+      //upAxis defaults to 'z' for FBX (conventionally Z-up) — ObjectInstancer/RouteMeshBuilder
+      //already apply the -90°-about-X correction whenever this is 'z'.
+      config: { collider: 'box', pivot: 'center', upAxis: (fmt === 'fbx' ? 'z' : 'y'), useLOD: true, wind: false },
       _failed: false
     };
     self.assets.push(asset);
     self._changed();
+    return asset;
+  }
+  function onParseError(asset){
+    return function(err){
+      asset._failed = true;
+      console.warn('[a-land] ObjectLibrary: parse failed for ' + asset.name, err);
+      self._changed();
+    };
+  }
 
+  var queued = 0;
+
+  singleFiles.forEach(function(file){
+    var fmt = _alFormatOf(file.name);
+    queued++;
+    var asset = makeAsset(file, fmt);
     var reader = new FileReader();
     reader.onload = function(){
-      try {
-        var loader = new THREE.GLTFLoader();
-        loader.parse(reader.result, '', function(gltf){
-          asset.scene = gltf.scene || (gltf.scenes && gltf.scenes[0]) || null;
-          if(asset.scene){
-            var box = new THREE.Box3().setFromObject(asset.scene);
-            var size = new THREE.Vector3(); box.getSize(size);
-            asset.size = { x: size.x, y: size.y, z: size.z };
-            //Mesh stats for the browse preview / configure inspector.
-            var tris = 0, verts = 0, mats = {}, bones = 0, skinned = false;
-            asset.scene.traverse(function(o){
-              if(o.isMesh && o.geometry){
-                var g = o.geometry, pos = g.attributes && g.attributes.position;
-                if(pos){ verts += pos.count; tris += g.index ? (g.index.count / 3) : (pos.count / 3); }
-                var m = o.material;
-                if(m){ (Array.isArray(m) ? m : [m]).forEach(function(mm){ if(mm) mats[mm.uuid] = 1; }); }
-              }
-              if(o.isSkinnedMesh){
-                skinned = true;
-                if(o.skeleton && o.skeleton.bones) bones = Math.max(bones, o.skeleton.bones.length);
-              }
-            });
-            asset.tris = Math.round(tris); asset.verts = verts;
-            asset.materials = Object.keys(mats).length;
-            asset.skinned = skinned; asset.bones = bones;
-            //Animation clips: keep the live objects for the preview mixer + a light list for UI.
-            asset._clips = (gltf.animations && gltf.animations.length) ? gltf.animations : null;
-            asset.animations = (gltf.animations || []).map(function(c){
-              return { name: c.name || 'clip', duration: c.duration || 0 };
-            });
-            if(gltf.asset && gltf.asset.version) asset.format = (asset.format === 'GLB' ? 'GLB' : 'glTF') + ' ' + gltf.asset.version;
-            //glTF embeds its own LODs rarely; expose the base mesh as LOD0 and let the
-            //inspector show auto-LOD placeholders (decimation itself is deferred).
-            asset.lods = [{ name: 'LOD0', source: 'mesh', tris: asset.tris, screen: 100 }];
-            try { asset.thumbnail = self._renderThumbnail(asset.scene, box); }
-            catch(err){ console.warn('[a-land] ObjectLibrary: thumbnail failed for ' + asset.name, err); }
-          }
-          self._changed();
-        }, function(err){
-          asset._failed = true;
-          console.warn('[a-land] ObjectLibrary: parse failed for ' + asset.name, err);
-          self._changed();
-        });
-      } catch(err){
-        asset._failed = true;
-        console.warn('[a-land] ObjectLibrary: import error for ' + asset.name, err);
-        self._changed();
-      }
+      _alParseBuffer(fmt, reader.result, file.name, function(result){
+        _alFinishImportedAsset(self, asset, result);
+      }, onParseError(asset), imagesByName, function(report){
+        _alTexturesSettled(self, asset, report);
+      });
     };
     reader.onerror = function(){ asset._failed = true; self._changed(); };
-    //GLTFLoader.parse handles both ArrayBuffer (.glb) and JSON-string (.gltf). Reading
-    //as ArrayBuffer works for both: the loader sniffs the binary magic and falls back to
-    //decoding the buffer as text for JSON glTF.
+    //GLTFLoader.parse handles both ArrayBuffer (.glb) and JSON-string (.gltf); FBXLoader.parse
+    //handles both binary and ASCII FBX from the same ArrayBuffer too.
     reader.readAsArrayBuffer(file);
   });
+
+  objPairs.forEach(function(pair){
+    queued++;
+    var asset = makeAsset(pair.objFile, 'obj');
+    _alParseObjWithMaterials(pair.objFile, pair.mtlFile, imagesByName, function(result){
+      _alFinishImportedAsset(self, asset, result);
+    }, onParseError(asset));
+  });
+
   return queued;
 };
 
-//Re-import a previously-saved asset from raw glTF/GLB bytes, KEEPING its original id +
-//import config (so placed instances that reference the id still resolve on project reload).
-//Mirrors importFiles' parse path but takes an ArrayBuffer + a manifest entry instead of a
-//File. Marks the asset persisted (it already lives on disk) so a re-save doesn't rewrite it.
+//Re-import a previously-saved asset from raw bytes, KEEPING its original id + import config
+//(so placed instances that reference the id still resolve on project reload). Mirrors
+//importFiles' parse path but takes an ArrayBuffer + a manifest entry instead of a File.
+//Marks the asset persisted (it already lives on disk) so a re-save doesn't rewrite it.
 //cb(true|false) when the parse completes.
+//
+//Every persisted object asset is a GLB on disk regardless of its original import source
+//(save.js re-exports FBX/OBJ-sourced scenes through GLTFExporter, same trick it already
+//uses for split children) — so meta.file's extension is always 'glb' here in practice, and
+//_alParseBuffer would relabel asset.format back to 'GLB' on every reload. That's overridden
+//below to keep the saved provenance label ('FBX'/'OBJ') instead.
 ALand.runtime.ObjectLibrary.prototype.importBuffer = function(buffer, meta, cb){
   var self = this; meta = meta || {};
-  if(!buffer || !window.THREE || !THREE.GLTFLoader){ if(cb) cb(false); return; }
+  var fmt = _alFormatOf(meta.file || '');
+  if(!buffer || !window.THREE || !fmt){ if(cb) cb(false); return; }
   if(meta.id){ var n = parseInt(String(meta.id).replace(/^obj-/, ''), 10); if(n > self._seq) self._seq = n; }
   var asset = {
     id: meta.id || ('obj-' + (++self._seq)),
@@ -470,35 +930,14 @@ ALand.runtime.ObjectLibrary.prototype.importBuffer = function(buffer, meta, cb){
     _failed: false, _persisted: true, _persistFile: meta.file || null
   };
   self.assets.push(asset);
-  try {
-    new THREE.GLTFLoader().parse(buffer, '', function(gltf){
-      asset.scene = gltf.scene || (gltf.scenes && gltf.scenes[0]) || null;
-      if(asset.scene){
-        var box = new THREE.Box3().setFromObject(asset.scene);
-        var size = new THREE.Vector3(); box.getSize(size);
-        asset.size = { x: size.x, y: size.y, z: size.z };
-        var tris = 0, verts = 0, mats = {}, bones = 0, skinned = false;
-        asset.scene.traverse(function(o){
-          if(o.isMesh && o.geometry){ var g = o.geometry, pos = g.attributes && g.attributes.position;
-            if(pos){ verts += pos.count; tris += g.index ? (g.index.count / 3) : (pos.count / 3); }
-            var m = o.material; if(m){ (Array.isArray(m) ? m : [m]).forEach(function(mm){ if(mm) mats[mm.uuid] = 1; }); } }
-          if(o.isSkinnedMesh){ skinned = true; if(o.skeleton && o.skeleton.bones) bones = Math.max(bones, o.skeleton.bones.length); }
-        });
-        asset.tris = Math.round(tris); asset.verts = verts; asset.materials = Object.keys(mats).length;
-        asset.skinned = skinned; asset.bones = bones;
-        asset._clips = (gltf.animations && gltf.animations.length) ? gltf.animations : null;
-        asset.animations = (gltf.animations || []).map(function(c){ return { name: c.name || 'clip', duration: c.duration || 0 }; });
-        asset.lods = [{ name: 'LOD0', source: 'mesh', tris: asset.tris, screen: 100 }];
-        try { asset.thumbnail = self._renderThumbnail(asset.scene, box); }
-        catch(err){ console.warn('[a-land] ObjectLibrary: reload thumbnail failed for ' + asset.name, err); }
-      }
-      self._changed();
-      if(cb) cb(!!asset.scene);
-    }, function(err){
-      asset._failed = true; console.warn('[a-land] ObjectLibrary: reload parse failed for ' + asset.name, err);
-      self._changed(); if(cb) cb(false);
-    });
-  } catch(err){ asset._failed = true; self._changed(); if(cb) cb(false); }
+  _alParseBuffer(fmt, buffer, meta.file || '', function(result){
+    result.format = asset.format;   //keep the saved provenance label — see comment above
+    _alFinishImportedAsset(self, asset, result);
+    if(cb) cb(!!asset.scene);
+  }, function(err){
+    asset._failed = true; console.warn('[a-land] ObjectLibrary: reload parse failed for ' + asset.name, err);
+    self._changed(); if(cb) cb(false);
+  });
 };
 
 //Lazily build (once) a tiny offscreen renderer + scene used to snapshot thumbnails.

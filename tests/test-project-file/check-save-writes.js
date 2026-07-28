@@ -26,7 +26,7 @@ function loadSave(opts){
   const sandbox = {
     console: opts.quiet ? { log(){}, warn(){}, error(){}, info(){} } : console,
     Promise, JSON, Object, Array, Date, Error, Math, isFinite,
-    Float32Array, Uint8Array,
+    Float32Array, Uint8Array, ArrayBuffer,
     Blob: function(parts){ this.parts = parts; },
     btoa: (s) => Buffer.from(s, 'binary').toString('base64'),
     unescape: (s) => s,
@@ -35,10 +35,19 @@ function loadSave(opts){
       this.readAsDataURL = () => { this.result = 'data:application/octet-stream;base64,AAAA'; this.onload(); };
     },
   };
+  //Minimal GLTFExporter stub so _sceneToGLB's export branch (split children, and now
+  //FBX/OBJ-sourced assets) can be exercised without a real THREE/WebGL context. save.js
+  //checks BOTH `window.THREE` and a bare `THREE`, so both need to resolve to the same object.
+  sandbox.THREE = {
+    GLTFExporter: function(){
+      this.parse = function(scene, onLoad /*, onError, options */){ onLoad(new ArrayBuffer(8)); };
+    },
+  };
   sandbox.window = {
     location: { search: opts.search || '', pathname: '/editor/' },
     sessionStorage: { getItem: () => null, setItem(){}, removeItem(){} },
     localStorage: { getItem: () => null, setItem(){}, removeItem(){} },
+    THREE: sandbox.THREE,
   };
   sandbox.URLSearchParams = URLSearchParams;
   sandbox.fetch = (url, o) => {
@@ -194,8 +203,61 @@ function roundSkip(){
     C.eq(n, 1, 'only the persistable object is listed in the manifest');
     C.check(warnings.some((w) => /could NOT be saved/.test(w) && /split-child-leaf/.test(w)),
       'the unpersistable object is NAMED in a warning, not dropped in silence');
-    return round5();
+    return roundNonGltfExport();
   }, (e) => { console.warn = realWarn; throw e; });
+}
+
+function roundNonGltfExport(){
+  //--- an FBX/OBJ-sourced asset has no glTF-family bytes to copy verbatim; it must go
+  //through the SAME export-to-GLB path as a split child, not get mis-named 'obj-9.fbx'.
+  const B = populate(loadSave({}));
+  B.objects = { getAssets: () => [
+    { id: 'obj-9', name: 'crate', file: { name: 'crate.fbx' }, scene: {}, config: {},
+      folder: '', size: 10, format: 'FBX' },
+  ] };
+  return B.saveObjects().then((n) => {
+    C.eq(n, 1, 'the FBX-sourced asset is listed in the manifest');
+    const p = paths(B);
+    C.check(p.indexOf('test-world/objects/obj-9.glb') >= 0,
+      'an FBX-sourced asset is persisted as GLB, not obj-9.fbx');
+    const objs = JSON.parse(Buffer.from(B._writes['test-world/objects.json'].base64, 'base64').toString());
+    const entry = objs.assets.find((a) => a.id === 'obj-9');
+    C.eq(entry.file, 'obj-9.glb', 'objects.json names the exported GLB');
+    C.eq(entry.format, 'FBX', 'objects.json keeps the FBX provenance label for display');
+    return roundLodExport();
+  });
+}
+
+function roundLodExport(){
+  //--- ATTACHED LOD LEVELS are live scenes with no source file of their own, exactly like a
+  //split child or an FBX import, so each must be exported to its OWN GLB beside the base mesh
+  //and named in the manifest. This is what makes reopening a project honest: without it the
+  //inspector still lists the levels (they ride in config) while only the base mesh renders —
+  //the levels look present and are not.
+  const B = populate(loadSave({}));
+  const cfg = { customLods: [ { name: 'grass_LOD1.fbx', source: 'custom', tris: 104, screen: 45 },
+                              { name: 'grass_LOD2.fbx', source: 'custom', tris: 4, screen: 7 } ] };
+  B.objects = { getAssets: () => [
+    { id: 'obj-7', name: 'grass', file: { name: 'grass.fbx' }, scene: {}, config: cfg,
+      folder: '', size: 1, format: 'FBX', _lodScenes: [{}, {}] },
+  ] };
+  return B.saveObjects().then(() => {
+    const p = paths(B);
+    C.check(p.indexOf('test-world/objects/obj-7.glb') >= 0, 'the base mesh is exported');
+    C.check(p.indexOf('test-world/objects/obj-7-lod1.glb') >= 0, 'LOD1 is exported as its own GLB');
+    C.check(p.indexOf('test-world/objects/obj-7-lod2.glb') >= 0, 'LOD2 is exported as its own GLB');
+    const objs = JSON.parse(Buffer.from(B._writes['test-world/objects.json'].base64, 'base64').toString());
+    const entry = objs.assets.find((a) => a.id === 'obj-7');
+    const lods = entry.config.customLods;
+    //The filenames are written back onto the config SYNCHRONOUSLY during the pass, because the
+    //manifest captured `config` by reference and is only serialized at the end of the chain. If
+    //that ordering ever breaks, the GLBs land on disk with nothing pointing at them.
+    C.eq(lods[0].file, 'obj-7-lod1.glb', 'objects.json names the LOD1 file');
+    C.eq(lods[1].file, 'obj-7-lod2.glb', 'objects.json names the LOD2 file');
+    C.eq(lods[0].screen, 45, 'the switch threshold survives the round trip');
+    C.check(!JSON.stringify(objs).includes('/'), 'no path separator leaks into the LOD filenames');
+    return round5();
+  });
 }
 
 function round5(){

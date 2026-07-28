@@ -179,7 +179,7 @@ const TOOL_OPTS = {
   smudge:  { title: "Blur",    sub: "PAINT·04", fields: ["size","strength","brush"] },
 
   place:    { title: "Place Object", sub: "OBJ·01", fields: ["asset","objScale","scaleVar","tilt","alignNorm"] },
-  scatter:  { title: "Scatter",      sub: "OBJ·02", fields: ["palette","size","brush","density","scaleVar","rotVar","groupScale"], note: "Drag to scatter inside the brush shape. Build a palette of assets (weighted) to mix species; empty palette uses the picked asset. Group Scale resizes the whole mix." },
+  scatter:  { title: "Scatter",      sub: "OBJ·02", fields: ["palette","size","brush","fillMode","density","spacingCm","avoid","scaleVar","rotVar","groupScale"], note: "Drag to scatter inside the brush shape — or hold still and let Fill thicken the patch until it's packed. Density sets the spacing from the asset's own footprint; Spacing overrides it in metres. Avoid: Existing means repainting fills the gaps instead of stacking a second layer. Build a palette of assets (weighted) to mix species; empty palette uses the picked asset." },
   line:     { title: "Line",         sub: "OBJ·03", fields: ["palette","objScale","scaleVar","spacing","jitter","tilt","rotVar","alignPath"], note: "Click-drag a straight run; objects lay along it at the spacing (metres). One palette member = single species; add more to mix. Scale is a master multiplier over the palette." },
   path:     { title: "Path",         sub: "OBJ·04", fields: ["palette","objScale","scaleVar","spacing","jitter","tilt","rotVar","alignPath"], note: "Click to drop points; double-click or Enter to finish, Esc to cancel. Smooth curve through the points; spacing in metres. One palette member = single species; add more to mix." },
   scaleref: { title: "Scale Marker", sub: "OBJ·05", fields: ["refShape","height","width","depth","showLabel","clearRefs"], note: "Click to leave a reference marker; they stack so you can compare. Markers are phantom (never placed objects) and persist across layers — use Clear markers to remove them." },
@@ -1229,6 +1229,17 @@ function ToolOptions({ toolId, state, setState }) {
       case "asset":     return <ObjectPicker key={f} v={v} set={set} />;
       case "palette":   return <ScatterPalette key={f} />;
       case "density":   return <Slider key={f} label="Density"    value={v.density   ?? 45}  onChange={(x) => set("density", x)} unit="%" />;
+      // Scatter's own spacing override, in CENTIMETRES because the slider is integer-only and
+      // grass wants sub-metre spacing. 0 = auto, i.e. derived from the asset footprint + Density.
+      case "spacingCm": return <Slider key={f} label={`Spacing${(v.spacingCm ?? 0) > 0 ? "" : " (auto)"}`}
+                                       value={v.spacingCm ?? 0} min={0} max={600}
+                                       onChange={(x) => set("spacingCm", x)} unit="cm" />;
+      // Fill re-dabs on a timer while the pointer is held, so a clearing thickens as you hover;
+      // Sprinkle is the old one-dab-per-move behaviour.
+      case "fillMode":  return <Seg key={f} label="Paint" options={["Fill", "Sprinkle"]} value={v.fillMode ?? "Fill"} onChange={(x) => set("fillMode", x)} />;
+      // Existing = respect instances already on the ground, so repainting fills gaps instead of
+      // stacking. Stroke only = the old behaviour, for deliberately interleaving two species.
+      case "avoid":     return <Seg key={f} label="Avoid" options={["Existing", "Stroke only"]} value={v.avoid ?? "Existing"} onChange={(x) => set("avoid", x)} />;
       case "scaleVar":  return <Slider key={f} label="Scale Var." value={v.scaleVar  ?? 30}  onChange={(x) => set("scaleVar", x)} unit="%" />;
       case "rotVar":    return <Slider key={f} label="Rotation Var." value={v.rotVar ?? 90}  min={0} max={360} onChange={(x) => set("rotVar", x)} unit="°" />;
       case "jitter":    return <Slider key={f} label="Jitter"     value={v.jitter    ?? 20}  onChange={(x) => set("jitter", x)} unit="%" />;

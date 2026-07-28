@@ -115,18 +115,37 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //shadow of a box, which is exactly the bug the light bake had ([[light-bake-foliage-
   //occlusion]]) — so the caster carries the source material's map and alphaTest and
   //discards, and leaf shadows come out leaf-shaped.
+  //CONFORM: an object whose bottom vertices are bent onto the ground by the vertex shader must
+  //be bent HERE too, or it casts the shadow of the flat-bottomed mesh it no longer is. This
+  //shader builds its own world position, so it can add the displacement straight to world Y —
+  //no conversion back to local space, unlike the passes that go through three's `transformed`.
+  //The math itself comes from ObjectMaterial, which owns the single copy (spliced in below).
   var CASTER_VERT = [
     'void main(){',
     '  #ifdef ALAND_CUTOUT',
     '    vAlandUv = uv;',
     '  #endif',
     '  #ifdef USE_INSTANCING',
-    '    gl_Position = projectionMatrix * viewMatrix * modelMatrix * instanceMatrix * vec4(position, 1.0);',
+    '    mat4 alandCM = modelMatrix * instanceMatrix;',
+    '    vec4 alandWP = alandCM * vec4(position, 1.0);',
+    '    alandWP.y += alandConformDY(alandWP, alandCM);',
+    '    gl_Position = projectionMatrix * viewMatrix * alandWP;',
     '  #else',
     '    gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.0);',
     '  #endif',
     '}'
   ].join('\n');
+
+  //ObjectMaterial's conform declarations + function, or harmless stubs when it hasn't loaded
+  //(headless tests, a trimmed dist). Resolved at material-build time, not at file load, because
+  //script order between runtime/terrain and runtime/shading is not guaranteed.
+  function _conformGlsl(){
+    var OM = ALand.runtime && ALand.runtime.ObjectMaterial;
+    if(OM && OM.CONFORM_FN) return OM.CONFORM_DECL + '\n' + OM.CONFORM_FN;
+    return ['#ifdef USE_INSTANCING',
+            'float alandConformDY(vec4 wp, mat4 m){ return 0.0; }',
+            '#endif'].join('\n');
+  }
 
   var CASTER_FRAG = [
     'precision highp float;',
@@ -279,6 +298,15 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     for(var i = 0; i < this.cascades.length; i++) this.cascades[i].rendered = false;
   };
 
+  //The caster SET is unchanged but the casters MOVED — a terrain sculpt re-drops every object
+  //onto the new ground, and a conformed object's vertices shift with it. The cascades have to be
+  //re-rendered or the shadows stay on the old ground, but the caster list and its materials are
+  //still good, so skip the rebuild (which disposes and re-creates a material per caster and is
+  //far too heavy for the per-pointermove re-drops the erase preview does).
+  SunCSM.prototype.invalidateShadows = function(){
+    for(var i = 0; i < this.cascades.length; i++) this.cascades[i].rendered = false;
+  };
+
   SunCSM.prototype.setEnabled = function(on){
     this.enabled = !!on;
     if(this.enabled) this.invalidateCasters();
@@ -333,7 +361,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     var cutout = !!(tex && (src.alphaTest > 0 || src.transparent));
 
     var uniforms = {u_expC: {value: this.cfg.expC}};
-    var vert = CASTER_VERT, frag = CASTER_FRAG, defines = {};
+    var vert = _conformGlsl() + '\n' + CASTER_VERT, frag = CASTER_FRAG, defines = {};
     if(cutout){
       uniforms.u_alphaMap = {value: tex};
       //A transparent-but-untested material (a glass pane) has alphaTest 0; treat it as a

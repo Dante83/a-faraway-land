@@ -656,8 +656,14 @@ ALand.runtime.director.TerrainDirector.prototype._tickSunShadows = function(){
         if(!inst || !inst._byAsset) return out;
         for(var id in inst._byAsset){
           if(!inst._byAsset.hasOwnProperty(id)) continue;
-          var meshes = inst._byAsset[id].meshes || [];
-          for(var i = 0; i < meshes.length; i++) out.push(meshes[i]);
+          //Every LOD level is a caster: an instance drawn as its impostor must cast its
+          //impostor's shadow, not the full mesh's. A level currently drawing nothing has
+          //count 0, so it costs a bound-and-skipped draw and no rasterization.
+          var levels = inst._byAsset[id].levels || [];
+          for(var L = 0; L < levels.length; L++){
+            var meshes = levels[L].meshes || [];
+            for(var i = 0; i < meshes.length; i++) out.push(meshes[i]);
+          }
         }
         return out;
       }
@@ -698,6 +704,12 @@ ALand.runtime.director.TerrainDirector.prototype._tickSunShadows = function(){
 //after a rebuild — placing one tree re-renders three cascades over the next three frames.
 ALand.runtime.director.TerrainDirector.prototype.invalidateSunShadows = function(){
   if(this.sunCSM) this.sunCSM.invalidateCasters();
+};
+
+//The casters are the same objects, they have just moved (a sculpt re-dropped them onto new
+//ground). Re-render the cascades without rebuilding the caster list — see invalidateShadows.
+ALand.runtime.director.TerrainDirector.prototype.invalidateSunShadowMaps = function(){
+  if(this.sunCSM) this.sunCSM.invalidateShadows();
 };
 
 ALand.runtime.director.TerrainDirector.prototype._applyCsmUniforms = function(material){
@@ -921,6 +933,12 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
     this._motionInitialized = true;
   }
   this._lastCamPos.copy(this._tmpCamPos);
+
+  //Sort placed objects into their LOD levels. Free unless something actually has levels, and
+  //self-throttled on camera translation inside — see ObjectInstancer.tickLod.
+  if(this._objectInstancer && this._objectInstancer.tickLod){
+    this._objectInstancer.tickLod(this._tmpCamPos, this.camera);
+  }
 
   //Impression window uniforms track the avatar every frame while a field is live
   //(cheap value writes; the texture upload only happens on real stamps/relaxation).

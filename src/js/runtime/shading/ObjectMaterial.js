@@ -324,6 +324,91 @@ ALand.runtime = ALand.runtime || {};
     ].join('\n'));
   }
 
+  //--- terrain conform -----------------------------------------------------------------
+  //Bend the BOTTOM of a placed object onto the ground it stands on: a grass tuft welds to a
+  //slope instead of floating on the downhill side and burying on the uphill one, and its tips
+  //still keep the shape the artist modelled.
+  //
+  //ObjectInstancer hands each instance the terrain height at the four corners of the square its
+  //footprint covers, RELATIVE to the ground under its own origin (which its transform already
+  //dropped it to). So a vertex's displacement is a bilinear read of those four numbers at its own
+  //world XZ, faded out over `blendM` metres above the mesh base. Zero cost when off, and nothing
+  //to re-upload but two vec4s per instance when the terrain changes.
+  //
+  //Four numbers, not a height texture: terrain height lives in per-patch CDLOD tiles bound one
+  //patch at a time, so there is no global height texture an object shader could sample — and a
+  //plane through four corners is finer than a 30 cm tuft can resolve anyway.
+  //
+  //THIS IS THE ONLY COPY OF THE MATH, ON PURPOSE. Four passes draw a placed object — the lit
+  //draw, the sun's EVSM caster (TerrainSunCSM), three's depth/distance materials for placed
+  //lights, and the clay viewport override — and every one of them swaps in a different material.
+  //Any pass that misses this displaces nothing, and the object's shadow detaches from the object.
+  //So the function is WORLD-SPACE and shared: callers that build gl_Position by hand just add the
+  //returned metres to world Y, and callers working on three's local-space `transformed` convert
+  //once with CONFORM_APPLY below.
+  //
+  //Guarded by USE_INSTANCING, which three defines from the OBJECT, not the material — so the same
+  //material used by a non-instanced mesh (ObjectPreview's thumbnails, the asset browser) compiles
+  //all of this out for free.
+  var CONFORM_DECL = [
+    '#ifdef USE_INSTANCING',
+    '  attribute vec4 aAlandConformH;',   // terrain height at (−x,−z) (+x,−z) (−x,+z) (+x,+z)
+    '  attribute vec4 aAlandConformP;',   // (on, spanM, blendM, baseOffsetM)
+    '#endif'
+  ].join('\n');
+
+  var CONFORM_FN = [
+    '#ifdef USE_INSTANCING',
+    'float alandConformDY(vec4 wp, mat4 m) {',
+    //.x is the on flag rather than .w because an unbound instanced attribute reads as the
+    //generic default (0,0,0,1) — with the flag in .w that default would mean "on, span 0".
+    '  if (aAlandConformP.x < 0.5) return 0.0;',
+    '  float baseY  = m[3].y + aAlandConformP.w;',      // the mesh's own base, not its origin
+    '  float above  = wp.y - baseY;',
+    '  float blend  = 1.0 - smoothstep(0.0, max(aAlandConformP.z, 1e-4), above);',
+    '  if (blend <= 0.0) return 0.0;',
+    '  vec2  t = clamp((wp.xz - m[3].xz) / aAlandConformP.y + 0.5, 0.0, 1.0);',
+    '  float h = mix(mix(aAlandConformH.x, aAlandConformH.y, t.x),',
+    '                mix(aAlandConformH.z, aAlandConformH.w, t.x), t.y);',
+    '  return h * blend;',
+    '}',
+    '#endif'
+  ].join('\n');
+
+  //Apply the displacement to three's local-space `transformed`.
+  //
+  //`transformed` is in the mesh's own space and gets projected through modelMatrix·instanceMatrix
+  //afterwards, so a world-space +Y offset has to come back through that matrix first — we need
+  //M⁻¹·(0,1,0), the local direction that points world-up.
+  //
+  //M here is rotation × UNIFORM scale, and for those M⁻¹ = Mᵀ/s². Mᵀ·(0,1,0) is just the y
+  //component of each column, which is why this is three swizzles and not a matrix inverse:
+  //GLSL ES 1.00 has neither inverse() NOR transpose() (both arrived in ES 3.00), and
+  //MeshStandardMaterial compiles as GLSL1 — see the PROBE_GLSL note on why forcing GLSL3 onto
+  //every object in the scene is not worth it.
+  var CONFORM_APPLY = [
+    '#ifdef USE_INSTANCING',
+    '{',
+    '  mat4 alandCM = modelMatrix * instanceMatrix;',
+    '  float alandDY = alandConformDY(alandCM * vec4(transformed, 1.0), alandCM);',
+    '  if (alandDY != 0.0) {',
+    '    vec3 alandUpL = vec3(alandCM[0].y, alandCM[1].y, alandCM[2].y);',   // = Mᵀ · (0,1,0)
+    '    float alandS2 = dot(alandCM[1].xyz, alandCM[1].xyz);',              // uniform scale ⇒ s² off any column
+    '    transformed += alandUpL * (alandDY / max(alandS2, 1e-8));',
+    '  }',
+    '}',
+    '#endif'
+  ].join('\n');
+
+  //Patch a shader that displaces three's `transformed` (the stock object material, three's
+  //depth/distance shadow materials, the clay override). Idempotent per shader object.
+  function _injectConform(shader){
+    if(!shader || !shader.vertexShader || shader.vertexShader.indexOf('alandConformDY') >= 0) return;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', ['#include <common>', CONFORM_DECL, CONFORM_FN].join('\n'))
+      .replace('#include <project_vertex>', [CONFORM_APPLY, '#include <project_vertex>'].join('\n'));
+  }
+
   function _chunks(ext, point){
     if(!ext || !ext.getChunksFor) return '';
     var list = ext.getChunksFor(point) || [];
@@ -341,6 +426,30 @@ ALand.runtime = ALand.runtime || {};
             'objectSurface', 'objectIndirect', 'objectPostLight'],
 
     uniforms: _bus,
+
+    //The conform GLSL, for the passes that build gl_Position by hand instead of going through
+    //three's `transformed` (TerrainSunCSM's EVSM caster is the one that matters). Splice DECL +
+    //FN into the declarations and add alandConformDY(worldPos, matrix) straight to world Y.
+    CONFORM_DECL: CONFORM_DECL,
+    CONFORM_FN: CONFORM_FN,
+
+    //Bolt conform onto a material we did NOT adopt — three's depth/distance shadow materials and
+    //the clay viewport override. They must displace identically to the lit draw or the object and
+    //its shadow (or the object and its clay silhouette) come apart.
+    attachConform: function(material){
+      if(!material || material.userData._alandConform) return material;
+      material.userData._alandConform = true;
+      var prev = material.onBeforeCompile;
+      material.onBeforeCompile = function(shader, renderer){
+        if(prev) prev.call(this, shader, renderer);
+        _injectConform(shader);
+      };
+      //Without a distinct cache key three hands every MeshDepthMaterial with the same settings
+      //the same program, and an unpatched one would win the race for the shared entry.
+      material.customProgramCacheKey = function(){ return 'aland-conform-' + _generation; };
+      material.needsUpdate = true;
+      return material;
+    },
 
     //Add (or replace) a shared uniform visible to every adopted material's chunks.
     //Returns the uniform object so the caller can keep writing `.value`.
@@ -360,6 +469,165 @@ ALand.runtime = ALand.runtime || {};
       _generation++;
       for(var i = 0; i < _adopted.length; i++){
         _adopted[i].needsUpdate = true;
+      }
+    },
+
+    //Build a MeshStandardMaterial out of a non-PBR source (MeshPhongMaterial/MeshLambertMaterial,
+    //what FBXLoader/OBJLoader hand back by default) so it can pass adopt()'s PBR gate below.
+    //Carries over what actually maps across; there's no source roughness/metalness to read,
+    //so those get reasonable flat defaults rather than a guess.
+    //A texture slot only carries over if the destination has one — everything a Phong/Lambert
+    //source can hold that MeshStandardMaterial also understands. `bumpMap` earns its place at
+    //the top of the list: Blender's FBX exporter (and plenty of others) write the NORMAL map
+    //into the FBX `Bump` slot, so dropping it loses the normal map on a large fraction of real
+    //imports — silently, since the material still renders.
+    //
+    //`shininess`/`specular`/`reflectivity` are deliberately not mapped: there is no honest
+    //Phong→PBR conversion for them, and a wrong guess is worse than the flat default.
+    coerceStandard: function(src, mesh){
+      var spec = {
+        name: src.name,
+        map: src.map || null,
+        normalMap: src.normalMap || null,
+        bumpMap: src.bumpMap || null,
+        aoMap: src.aoMap || null,
+        roughnessMap: src.roughnessMap || null,
+        metalnessMap: src.metalnessMap || null,
+        displacementMap: src.displacementMap || null,
+        emissiveMap: src.emissiveMap || null,
+        alphaMap: src.alphaMap || null,
+        transparent: !!src.transparent,
+        opacity: (typeof src.opacity === 'number') ? src.opacity : 1,
+        side: src.side,
+        alphaTest: src.alphaTest || 0,
+        flatShading: !!src.flatShading,
+        vertexColors: !!src.vertexColors,
+        roughness: 1,
+        metalness: 0
+      };
+      //Passing an explicit `undefined` makes three warn "has value of undefined" per key, so
+      //optional values are only set when the source actually has them.
+      if(src.color) spec.color = src.color.clone();
+      if(src.emissive) spec.emissive = src.emissive.clone();
+      if(typeof src.bumpScale === 'number') spec.bumpScale = src.bumpScale;
+      if(typeof src.displacementScale === 'number') spec.displacementScale = src.displacementScale;
+      if(typeof src.emissiveIntensity === 'number') spec.emissiveIntensity = src.emissiveIntensity;
+      //NOTE: no `skinning` key. It has been automatic since three r125 and is not a material
+      //property any more — passing it warns once per material on every FBX/OBJ import, which
+      //is exactly the noise that buries the warnings worth reading. `mesh` is kept in the
+      //signature because callers pass it and it costs nothing to accept.
+      var std = new THREE.MeshStandardMaterial(spec);
+      if(src.normalScale && std.normalScale) std.normalScale.copy(src.normalScale);
+      if(src.userData) std.userData = src.userData;
+      return std;
+    },
+
+    //Walk an imported scene and coerce every mesh material that isn't already PBR into one
+    //that is. Called unconditionally on every import (ObjectLibrary._alFinishImportedAsset),
+    //including glTF — a no-op there since GLTFLoader already emits MeshStandardMaterial —
+    //so FBX/OBJ imports get the same ground-conform/bake pipeline as glTF ones instead of
+    //silently falling back to plain built-in lighting (see adopt()'s gate below).
+    //
+    //MATERIALS ARE ROUTINELY SHARED between meshes, so the coercion is memoized by source and
+    //each source disposed exactly once, at the end. Coercing per mesh instead would dispose a
+    //shared source on the first mesh and then build a fresh duplicate from the disposed
+    //original for every other mesh using it — N materials where the file had 1.
+    normalizeScene: function(scene){
+      if(!scene) return;
+      var self = this;
+      var srcs = [], outs = [];
+      function coerced(m, mesh){
+        var i = srcs.indexOf(m);
+        if(i >= 0) return outs[i];
+        var std = self.coerceStandard(m, mesh);
+        srcs.push(m); outs.push(std);
+        return std;
+      }
+      scene.traverse(function(o){
+        if(!o.isMesh || !o.material) return;
+        var arr = Array.isArray(o.material);
+        var mats = arr ? o.material : [o.material];
+        var changed = false;
+        var out = mats.map(function(m){
+          if(!m || m.isMeshStandardMaterial || m.isMeshPhysicalMaterial) return m;
+          changed = true;
+          return coerced(m, o);
+        });
+        if(changed) o.material = arr ? out : out[0];
+      });
+      for(var i = 0; i < srcs.length; i++){ try { srcs[i].dispose(); } catch(e){} }
+    },
+
+    //ALPHA-CUT CARDS. Grass, leaves, a chain-link fence: the base-colour texture carries the
+    //shape in its alpha channel and the geometry is just quads. Rendered as-is they are solid
+    //rectangles, and worse, they CAST solid rectangles.
+    //
+    //Nothing in an FBX or OBJ says "I am a cutout" — the pack Dante is importing has no opacity
+    //map at all, only a BaseColor PNG whose alpha is the blade shape. But the pixels do say it,
+    //so read them: if a meaningful share of the base-colour texture is non-opaque, this is a
+    //cutout, and we set it up as one.
+    //
+    //Setting `occlusion = 'foliage'` is the load-bearing part. That is what makes
+    //ObjectInstancer._foliageCutout engage, which is what gives leaf-shaped rather than
+    //crate-shaped shadows through BOTH shadow paths and what the light bake reads to trace
+    //foliage as a medium. Only ever applied when the user has not chosen for themselves.
+    autoCutout: function(asset){
+      if(!asset || !asset.scene) return false;
+      var cfg = asset.config || (asset.config = {});
+      if(cfg._autoCutoutDone) return false;
+      if(!this.autoCutoutScene(asset.scene)) return false;
+      cfg._autoCutoutDone = true;
+      //Don't override an explicit choice — this only fills in a blank.
+      if(cfg.occlusion == null) cfg.occlusion = 'foliage';
+      return true;
+    },
+
+    //The per-scene half, so an attached LOD level gets the same treatment as its base mesh
+    //(an impostor billboard is nothing BUT alpha). Returns true if anything was converted.
+    autoCutoutScene: function(scene){
+      if(!scene) return false;
+      var hit = false, self = this;
+      scene.traverse(function(o){
+        if(!o.isMesh || !o.material) return;
+        var mats = Array.isArray(o.material) ? o.material : [o.material];
+        for(var i = 0; i < mats.length; i++){
+          var m = mats[i];
+          if(!m || m.alphaTest > 0) continue;
+          var tex = m.alphaMap || m.map;
+          if(!self.textureHasAlpha(tex)) continue;
+          m.alphaTest = 0.5;
+          m.transparent = false;      //cutouts sort correctly as opaque; blending does not
+          m.side = THREE.DoubleSide;  //a leaf card is seen from both faces
+          m.needsUpdate = true;
+          hit = true;
+        }
+      });
+      return hit;
+    },
+
+    //Does this texture's alpha channel carry shape, rather than being uniformly opaque?
+    //Sampled from a small downscale — we want "is there meaningful transparency", not an
+    //exact count, and a 64² draw of a 2K atlas answers that for a fraction of the cost.
+    //Returns false for anything not yet decoded, which is why the FBX path only asks after
+    //its LoadingManager has settled.
+    textureHasAlpha: function(tex){
+      var img = tex && tex.image;
+      if(!img || !img.width || !img.height) return false;
+      if(typeof document === 'undefined') return false;
+      try {
+        var N = 64;
+        var cv = document.createElement('canvas');
+        cv.width = N; cv.height = N;
+        var ctx = cv.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(img, 0, 0, N, N);
+        var d = ctx.getImageData(0, 0, N, N).data;
+        var clear = 0;
+        for(var i = 3; i < d.length; i += 4) if(d[i] < 250) clear++;
+        //A few stray soft pixels are antialiasing, not a cutout; a real foliage card is mostly
+        //empty. 5% is comfortably above JPEG-ish noise and far below any plausible blade mask.
+        return clear > (N * N * 0.05);
+      } catch(e){
+        return false;   //a tainted or undecodable canvas is not a reason to fail an import
       }
     },
 
@@ -408,6 +676,10 @@ ALand.runtime = ALand.runtime || {};
             'varying vec3 vAlandWorldPos;',
             'varying vec3 vAlandWorldNormal;',
             'uniform float u_alandTime;',
+            //Terrain conform is a-land's own, so it goes in ahead of the sibling chunks — and
+            //ahead of the objectVertex hook, so a sibling's wind sway sways the conformed base.
+            CONFORM_DECL,
+            CONFORM_FN,
             _chunks(ext, 'objectVertexPrelude')
           ].join('\n'))
           //project_vertex runs AFTER begin_vertex/skinning/morph/instancing have finished
@@ -416,6 +688,7 @@ ALand.runtime = ALand.runtime || {};
           //per-instance matrix).
           .replace('#include <project_vertex>', [
             //objectVertex displaces `transformed` in LOCAL space, before it is projected.
+            CONFORM_APPLY,
             _chunks(ext, 'objectVertex'),
             '#include <project_vertex>',
             '#ifdef USE_INSTANCING',

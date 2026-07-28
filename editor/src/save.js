@@ -263,21 +263,36 @@ window.ALandEditor = window.ALandEditor || {};
     var assets = B.objects.getAssets(), manifest = [], chain = Promise.resolve(), skipped = [],
         exportFailed = [];
     assets.forEach(function(a){
-      //Filename on disk: fresh import → <id>.<ext> from its File; reloaded asset → its kept name.
-      var fileName = a._persistFile || (a.file ? (a.id + (/\.gltf$/i.test(a.file.name) ? '.gltf' : '.glb')) : null);
-      //A SPLIT CHILD has no file of its own — its geometry was carved out of its parent —
-      //so EXPORT its live scene to a GLB and treat it as a first-class asset from then on.
-      //The split recipe rides along as provenance only; it is deliberately NOT what restores
-      //the child, because the parent is routinely deleted right after a split.
-      if(!fileName && !a.file && a.scene){
-        var childFile = a.id + '.glb';
-        manifest.push({ id: a.id, name: a.name, file: childFile, config: a.config || {},
-                        folder: a.folder || null, size: a.size || null, format: 'GLB',
+      //Already has a final on-disk name (reloaded this session, or persisted by an earlier
+      //saveObjects call) — every persisted object asset is a GLB regardless of its original
+      //import source (see the export branch below), so there's no format-guessing left to
+      //redo; just re-describe it in the manifest and skip re-writing bytes.
+      if(a._persistFile){
+        manifest.push({ id: a.id, name: a.name, file: a._persistFile, config: a.config || {},
+                        folder: a.folder || null, size: a.size || null, format: a.format || null,
                         split: a._split ? { parentId: a.parentId || null, mode: a._split.mode,
                                             rows: a._split.rows, cols: a._split.cols,
                                             index: a._split.index } : undefined });
-        a._persistFile = childFile;
-        if(a._persisted) return;
+        return;
+      }
+
+      var isGltfFamily = a.file && /\.(glb|gltf)$/i.test(a.file.name);
+
+      //No glTF-family source bytes to copy verbatim — either a SPLIT CHILD (no file of its
+      //own; its geometry was carved out of its parent) or a fresh FBX/OBJ import (a.file
+      //exists but isn't glTF). Either way, EXPORT the live scene — already normalized to
+      //MeshStandardMaterial by ObjectMaterial.normalizeScene on import — to a GLB via the
+      //same _sceneToGLB trick, and treat it as a first-class asset from then on. For a split
+      //child the split recipe rides along as provenance only; it is deliberately NOT what
+      //restores the child, because the parent is routinely deleted right after a split.
+      if(!isGltfFamily && a.scene){
+        var childFile = a.id + '.glb';
+        manifest.push({ id: a.id, name: a.name, file: childFile, config: a.config || {},
+                        folder: a.folder || null, size: a.size || null, format: a.format || 'GLB',
+                        split: a._split ? { parentId: a.parentId || null, mode: a._split.mode,
+                                            rows: a._split.rows, cols: a._split.cols,
+                                            index: a._split.index } : undefined });
+        a._persistFile = childFile;   //set synchronously so a rapid second save() doesn't re-export
         (function(asset, name){
           chain = chain.then(function(){
             return _sceneToGLB(asset.scene).then(function(buf){
@@ -290,17 +305,47 @@ window.ALandEditor = window.ALandEditor || {};
         })(a, childFile);
         return;
       }
-      if(!fileName){ skipped.push(a.name || a.id); return; }   //nothing to write and no geometry
+      if(!isGltfFamily){ skipped.push(a.name || a.id); return; }   //nothing to write and no geometry
+
+      //glTF-family fresh import: copy the original bytes verbatim, no re-export needed.
+      var fileName = a.id + (/\.gltf$/i.test(a.file.name) ? '.gltf' : '.glb');
       manifest.push({ id: a.id, name: a.name, file: fileName, config: a.config || {},
                       folder: a.folder || null, size: a.size || null, format: a.format || null });
       a._persistFile = fileName;
-      if(a._persisted || !a.file) return;   //already on disk this session (or reloaded asset)
       chain = chain.then(function(){
         return blobToBase64(a.file)
           .then(function(b64){ return postTile(OBJECTS_DIR + '/' + fileName, b64); })
           .then(function(){ a._persisted = true; });
       });
     });
+    //ATTACHED LOD LEVELS. Each level is a live scene with no source file of its own (the same
+    //situation as a split child), so each is exported to its own GLB beside the base mesh. The
+    //filename is written back onto config.customLods[i] SYNCHRONOUSLY, because `config` went
+    //into the manifest by reference above and the manifest is only serialized at the end of the
+    //chain — so the names are there by the time it is written, without a second pass.
+    assets.forEach(function(a){
+      var lods = a._lodScenes || [];
+      var entries = (a.config && a.config.customLods) || [];
+      if(!lods.length) return;
+      for(var i = 0; i < lods.length; i++){
+        if(!lods[i] || !entries[i]) continue;
+        var name = a.id + '-lod' + (i + 1) + '.glb';
+        var already = entries[i].file === name && entries[i]._persisted;
+        entries[i].file = name;
+        if(already) continue;
+        (function(scene, entry, fileName, label){
+          chain = chain.then(function(){
+            return _sceneToGLB(scene).then(function(buf){
+              if(!buf){ exportFailed.push(label); return; }
+              return blobToBase64(new Blob([buf]))
+                .then(function(b64){ return postTile(OBJECTS_DIR + '/' + fileName, b64); })
+                .then(function(){ entry._persisted = true; });
+            });
+          });
+        })(lods[i], entries[i], name, (a.name || a.id) + ' ' + (entries[i].name || ('LOD' + (i + 1))));
+      }
+    });
+
     //Reusable asset GROUPS persist alongside the assets (lightweight — just id/name/assetIds),
     //and so do the Paths chunk's mesh KITS (id/name/pieces/gapM — piece assetIds resolve
     //against the same reloaded assets).
@@ -310,13 +355,36 @@ window.ALandEditor = window.ALandEditor || {};
     return chain
       .then(function(){
         if(exportFailed.length){
-          console.error('[a-land editor] ' + exportFailed.length + ' split part(s) could not be ' +
+          console.error('[a-land editor] ' + exportFailed.length + ' mesh(es) could not be ' +
             'exported to GLB and will be MISSING when you reopen: ' + exportFailed.join(', '));
         }
       })
       .then(function(){ return postTile(OBJECTS_MANIFEST, jsonToBase64({ version: '1', assets: manifest, groups: groups, pathKits: kits })); })
       .then(function(){ return manifest.length; });
   };
+
+  //Re-attach an asset's saved LOD levels. Each was exported as its own GLB, so this is just a
+  //fetch + parse per level back into `_lodScenes` — the array ObjectInstancer renders from and
+  //saveObjects exports again. Without it a reopened project shows the levels in the inspector
+  //(they're in the manifest's config) while rendering only the base mesh, which is exactly the
+  //kind of half-true state this whole pass exists to remove.
+  function _loadLodLevels(lib, entry){
+    var entries = (entry.config && entry.config.customLods) || [];
+    if(!entries.length || !lib.attachLodScene) return Promise.resolve();
+    var chain = Promise.resolve();
+    entries.forEach(function(e, i){
+      if(!e || !e.file) return;
+      chain = chain.then(function(){
+        return fetch(OBJECTS_DIR_URL + '/' + e.file)
+          .then(function(r){ return r.ok ? r.arrayBuffer() : null; })
+          .then(function(buf){
+            if(!buf) return;
+            return new Promise(function(resolve){ lib.attachLodScene(entry.id, i, buf, e.file, resolve); });
+          })['catch'](function(){ /* a missing level just falls back to the base mesh */ });
+      });
+    });
+    return chain;
+  }
 
   //Reload persisted object assets into the live ObjectLibrary (keeping their ids) so placed
   //instances render after a reopen. Returns Promise<count>. Best-effort: a missing manifest or
@@ -362,7 +430,8 @@ window.ALandEditor = window.ALandEditor || {};
               .then(function(buf){
                 if(!buf) return;
                 return new Promise(function(resolve){ lib.importBuffer(buf, entry, function(ok){ if(ok) n++; resolve(); }); });
-              })['catch'](function(){ /* skip a bad asset */ });
+              })
+              .then(function(){ return _loadLodLevels(lib, entry); })['catch'](function(){ /* skip a bad asset */ });
           });
         });
 

@@ -76,7 +76,9 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     if(op.kind === 'bake'){
       var n = (op.payload && op.payload.resolution) || 0;
       var what = (op.payload && op.payload.noiseUid) ? 'Noise (flattened)'
-               : (op.toolId === 'shore') ? 'Shore bake' : 'Erosion bake';
+               : (op.toolId === 'shore') ? 'Shore bake'
+               : (op.toolId === 'objshape') ? 'Object shaping'
+               : (op.toolId === 'route') ? 'Route carve' : 'Erosion bake';
       return what + (n ? ' · ' + n + '²' : '');
     }
     if(op.kind === 'noise'){
@@ -111,12 +113,16 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   //    the LAST op per noiseUid folds. Undoing the newest op un-supersedes the
   //    previous one automatically (it re-enters this filter).
   //Returns a new array of ops in original order.
+  //  · object shaping: the ground a layer's trees/houses disturb is ONE derived grid per
+  //    objects layer, re-rasterized whenever its instances change and filed with the same
+  //    payload.shapeLayerId — only the LAST one folds, exactly like a route carve.
   L.effectiveOps = function(ops){
-    var lastByRoute = {}, lastByNoise = {}, i, op, p;
+    var lastByRoute = {}, lastByNoise = {}, lastByShape = {}, i, op, p;
     for(i = 0; i < ops.length; i++){
       op = ops[i]; p = op.payload;
       if(op.baked || !p) continue;
       if(op.kind === 'bake' && p.routeId) lastByRoute[p.routeId] = i;
+      if(op.kind === 'bake' && p.shapeLayerId) lastByShape[p.shapeLayerId] = i;
       if((op.kind === 'noise' || op.kind === 'bake') && p.noiseUid) lastByNoise[p.noiseUid] = i;
     }
     var out = [];
@@ -124,6 +130,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       op = ops[i]; p = op.payload;
       if(op.baked) continue;
       if(p && op.kind === 'bake' && p.routeId && lastByRoute[p.routeId] !== i) continue;
+      if(p && op.kind === 'bake' && p.shapeLayerId && lastByShape[p.shapeLayerId] !== i) continue;
       if(p && (op.kind === 'noise' || op.kind === 'bake') && p.noiseUid && lastByNoise[p.noiseUid] !== i) continue;
       out.push(op);
     }

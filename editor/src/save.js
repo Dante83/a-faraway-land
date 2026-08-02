@@ -346,6 +346,27 @@ window.ALandEditor = window.ALandEditor || {};
       }
     });
 
+    //HAND-ASSIGNED MATERIAL TEXTURES, as loose files beside the meshes.
+    //
+    //Deliberately NOT re-baked into the asset's GLB, for two independent reasons. First, the
+    //`a._persistFile` early-return above means an asset's bytes are written exactly once — there
+    //is no dirty flag for object assets — so a texture assigned after the first save would never
+    //reach disk at all. Second, GLTFExporter re-encodes every texture through a canvas, a
+    //premultiplied-alpha round trip, and the alpha is precisely what a foliage cutout is made of.
+    //
+    //Shape mirrors saveCookies: the config already carries the filenames (it went into the
+    //manifest by reference), so this only has to drain the library's pending-File pool.
+    var texPool = (B.objects._get && B.objects._get()._objTextures) || {};
+    Object.keys(texPool).forEach(function(name){
+      var rec = texPool[name];
+      if(!rec || !rec.file || rec.persisted) return;
+      chain = chain.then(function(){
+        return blobToBase64(rec.file)
+          .then(function(b64){ return postTile(OBJECTS_DIR + '/textures/' + name, b64); })
+          .then(function(){ rec.persisted = true; });
+      });
+    });
+
     //Reusable asset GROUPS persist alongside the assets (lightweight — just id/name/assetIds),
     //and so do the Paths chunk's mesh KITS (id/name/pieces/gapM — piece assetIds resolve
     //against the same reloaded assets).
@@ -384,6 +405,36 @@ window.ALandEditor = window.ALandEditor || {};
       });
     });
     return chain;
+  }
+
+  //Re-apply an asset's hand-assigned material textures. The GLB that was just parsed may or may
+  //not carry a copy of them baked in (it depends on whether they were assigned before or after
+  //the asset's first save) — either way the loose files are the authority, so they go on top and
+  //the rendered result is the same. Cleared channels need no file and still have to be applied,
+  //which is why this runs whenever materialTextures exists at all.
+  function _loadMaterialTextures(lib, entry){
+    var cfg = entry.config || {};
+    var lodMt = cfg.lodMaterialTextures || {};
+    var stores = [cfg.materialTextures].concat(Object.keys(lodMt).map(function(k){ return lodMt[k]; }));
+    if(!stores.some(Boolean) || !lib.applyMaterialTextures) return Promise.resolve();
+    //ONLY the map channels are filenames. The same record also holds the channel-routing flags,
+    //the normal Y-flip, the face-sidedness (a STRING — indistinguishable from a filename by type
+    //alone) and the numeric roughness/metalness overrides; fetching any of those would 404 on
+    //every reload.
+    var CH = (ALand.runtime.ObjectMaterial && ALand.runtime.ObjectMaterial.TEX_CHANNELS) || [];
+    var urls = {};
+    stores.forEach(function(mt){
+      if(!mt) return;
+      Object.keys(mt).forEach(function(matKey){
+        var rec = mt[matKey] || {};
+        CH.forEach(function(c){
+          var name = rec[c.key];
+          if(typeof name !== 'string' || !name) return;   //absent, or null = the user cleared it
+          urls[name] = OBJECTS_DIR_URL + '/textures/' + name;
+        });
+      });
+    });
+    return new Promise(function(resolve){ lib.applyMaterialTextures(entry.id, urls, resolve); });
   }
 
   //Reload persisted object assets into the live ObjectLibrary (keeping their ids) so placed
@@ -431,7 +482,8 @@ window.ALandEditor = window.ALandEditor || {};
                 if(!buf) return;
                 return new Promise(function(resolve){ lib.importBuffer(buf, entry, function(ok){ if(ok) n++; resolve(); }); });
               })
-              .then(function(){ return _loadLodLevels(lib, entry); })['catch'](function(){ /* skip a bad asset */ });
+              .then(function(){ return _loadLodLevels(lib, entry); })
+              .then(function(){ return _loadMaterialTextures(lib, entry); })['catch'](function(){ /* skip a bad asset */ });
           });
         });
 

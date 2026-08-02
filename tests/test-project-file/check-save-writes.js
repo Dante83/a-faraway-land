@@ -256,6 +256,78 @@ function roundLodExport(){
     C.eq(lods[1].file, 'obj-7-lod2.glb', 'objects.json names the LOD2 file');
     C.eq(lods[0].screen, 45, 'the switch threshold survives the round trip');
     C.check(!JSON.stringify(objs).includes('/'), 'no path separator leaks into the LOD filenames');
+    return roundMatTextures();
+  });
+}
+
+function roundMatTextures(){
+  //--- HAND-ASSIGNED MATERIAL TEXTURES are the one asset payload that is NOT re-baked into the
+  //mesh's GLB, and that is deliberate. saveObjects returns early for any asset that already has
+  //a _persistFile (there is no dirty flag for object assets), so a map assigned after the first
+  //save would never reach disk if it rode inside the GLB. They go out as loose files instead,
+  //referenced by name from config.materialTextures — which means this round trip has to hold:
+  //bytes in objects/textures/, names in objects.json, and NOTHING ELSE from that record
+  //mistaken for a filename.
+  const B = populate(loadSave({}));
+  const cfg = {
+    materialTextures: {
+      Kentucky: { albedo: 'obj-3_L0_Kentucky_albedo.png', orm: 'obj-3_L0_Kentucky_orm.png',
+                  ormAo: false, ormRough: true, ormMetal: false,
+                  sides: 'double', normalFlipY: true, metalnessValue: 0.9 },
+      Dirt: { albedo: null },   //the user cleared this one — a recorded removal, not a file
+    },
+    //An impostor overriding the base mesh's set with its own atlas. Its files live in the same
+    //directory and must be fetched on reload too — miss this store and every LOD past the first
+    //silently comes back untextured.
+    lodMaterialTextures: {
+      2: { Impostor: { albedo: 'obj-3_L2_Impostor_albedo.png' } },
+    },
+  };
+  const pool = {
+    'obj-3_L0_Kentucky_albedo.png':  { file: { name: 'Kentucky_BaseColor.png' }, persisted: false },
+    'obj-3_L0_Kentucky_orm.png':     { file: { name: 'Kentucky_Roughness.png' }, persisted: false },
+    'obj-3_L2_Impostor_albedo.png':  { file: { name: 'Kentucky1_LOD2.png' },     persisted: false },
+    'obj-4_L0_old_albedo.png':       { file: { name: 'old.png' }, persisted: true },  //already on disk
+  };
+  B.objects = {
+    _get: () => ({ _objTextures: pool }),
+    getAssets: () => [
+      { id: 'obj-3', name: 'kentucky', file: { name: 'kentucky.fbx' }, scene: {}, config: cfg,
+        folder: '', size: 1, format: 'FBX' },
+    ],
+  };
+  return B.saveObjects().then(() => {
+    const p = paths(B);
+    C.check(p.indexOf('test-world/objects/textures/obj-3_L0_Kentucky_albedo.png') >= 0,
+      'an assigned ALBEDO is written into <project>/objects/textures/');
+    C.check(p.indexOf('test-world/objects/textures/obj-3_L0_Kentucky_orm.png') >= 0,
+      'so is the surface map — the channel this FBX could not carry through the importer');
+    C.check(p.indexOf('test-world/objects/textures/obj-3_L2_Impostor_albedo.png') >= 0,
+      "and so is a map assigned to an attached LOD's own material");
+    C.check(p.indexOf('test-world/objects/textures/obj-4_L0_old_albedo.png') < 0,
+      'a texture already on disk is not rewritten');
+    C.check(pool['obj-3_L0_Kentucky_albedo.png'].persisted === true,
+      'a written texture is marked persisted, so the next save skips it');
+
+    const objs = JSON.parse(Buffer.from(B._writes['test-world/objects.json'].base64, 'base64').toString());
+    const entry = objs.assets.find((a) => a.id === 'obj-3');
+    const mt = entry.config.materialTextures;
+    C.eq(mt.Kentucky.albedo, 'obj-3_L0_Kentucky_albedo.png', 'objects.json carries the albedo reference');
+    C.eq(mt.Kentucky.ormRough, true, 'the surface-map channel routing round-trips');
+    C.eq(mt.Kentucky.ormMetal, false, '…including the channels it does NOT supply');
+    C.eq(mt.Kentucky.metalnessValue, 0.9, 'so does the flat value standing in for one of them');
+    C.eq(mt.Kentucky.sides, 'double', 'and the face-sidedness');
+    C.eq(mt.Kentucky.normalFlipY, true, 'and the normal Y-flip');
+    C.eq(entry.config.lodMaterialTextures['2'].Impostor.albedo, 'obj-3_L2_Impostor_albedo.png',
+      "the per-LOD override is stored under its level, not merged into the base mesh's set");
+    //A cleared channel has to persist as an explicit null. Drop it and the map the source file
+    //shipped comes back on the next reopen, undoing a removal the user actually made.
+    C.check('albedo' in mt.Dirt && mt.Dirt.albedo === null,
+      'a cleared channel persists as an explicit null, not as an absent key');
+    //`sides` is a STRING and is indistinguishable from a filename by type alone — the reload path
+    //has to key off the channel list, or every reopen fetches "double" from objects/textures/.
+    C.check(p.every((x) => x.indexOf('/textures/double') < 0),
+      'a non-filename string setting is never mistaken for a texture file');
     return round5();
   });
 }

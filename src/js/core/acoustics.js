@@ -15,9 +15,12 @@
 //               0 = perfectly reflective (bright, hard — stone/water), 1 = dead (moss).
 //  scattering   scalar in [0,1] — how DIFFUSELY the rest reflects. 0 = mirror-specular
 //               (flat cliff wall → distinct slapback echo), 1 = fully diffuse (broken
-//               scree/foliage → the echo smears into a dense reverb tail). One scalar,
-//               not per-band: at our 3-band coarseness macro-roughness is band-agnostic.
-//               Derivable from the material's displacement map (deriveScattering).
+//               scree/foliage → the echo smears into a dense reverb tail). Stored as one
+//               scalar because the bake applies ONE specular/diffuse branch per ray —
+//               but it is no longer DERIVED as one. Macro-roughness is emphatically not
+//               band-agnostic (a 3 cm bump is invisible to a 1.37 m wave), so
+//               deriveScattering estimates it per octave and averages at the end. See
+//               that function; the earlier claim in this comment was simply wrong.
 //  transmission {low,mid,high} in [0,1] — energy passing THROUGH ~1 m of the material
 //               (the bake raises it to the thickness). This is where acoustic IMPEDANCE
 //               lives: a hard dense surface (huge impedance mismatch with air) reflects
@@ -29,6 +32,15 @@
 
 ALand.core = ALand.core || {};
 
+//Octave centres deriveScattering evaluates its Rayleigh gate on. 250 Hz – 4 kHz is ISO
+//11654's rating range, which is also the band set echo-engine's ground absorption was
+//derived on — one band axis serves both halves of the surface model.
+var _AL_SCATTER_BANDS_HZ = [250, 500, 1000, 2000, 4000];
+var _AL_SPEED_OF_SOUND = 343;    //m/s, 20 °C dry air — matches SoundProbeBake's constant
+//Nothing is a laboratory mirror: edge and small-scale diffraction leave a little energy
+//out of the specular lobe even off dead-flat ground.
+var _AL_SCATTER_FLOOR = 0.05;
+
 ALand.core.acoustics = {
 
   //MIRROR of echo-engine Echo.core.medium.MATERIALS — keep values byte-identical.
@@ -37,7 +49,7 @@ ALand.core.acoustics = {
     stone:   {low: 0.02, mid: 0.03, high: 0.05, scattering: 0.15, transmission: {low: 0.00, mid: 0.00, high: 0.00}}, //dressed/flat: the slapback surface
     sand:    {low: 0.15, mid: 0.40, high: 0.60, scattering: 0.35, transmission: {low: 0.00, mid: 0.00, high: 0.00}},
     soil:    {low: 0.15, mid: 0.45, high: 0.65, scattering: 0.40, transmission: {low: 0.00, mid: 0.00, high: 0.00}},
-    grass:   {low: 0.20, mid: 0.55, high: 0.75, scattering: 0.50, transmission: {low: 0.00, mid: 0.00, high: 0.00}},
+    grass:   {low: 0.20, mid: 0.55, high: 0.75, scattering: 0.08, transmission: {low: 0.00, mid: 0.00, high: 0.00}}, //absorbs, does not diffuse — see echo's note
     moss:    {low: 0.35, mid: 0.70, high: 0.90, scattering: 0.55, transmission: {low: 0.00, mid: 0.00, high: 0.00}}, //soft, dark, dead
     snow:    {low: 0.45, mid: 0.75, high: 0.90, scattering: 0.45, transmission: {low: 0.05, mid: 0.02, high: 0.00}},
     wood:    {low: 0.10, mid: 0.10, high: 0.12, scattering: 0.25, transmission: {low: 0.30, mid: 0.20, high: 0.10}}, //the thin-wall bass leak
@@ -99,32 +111,137 @@ ALand.core.acoustics = {
   //"roughness" is the macro relief the voxel grid can't see (sub-metre bumps on a
   //surface the bake treats as one flat voxel face). heightGrid = n×n luminance in [0,1]
   //(row-major), dispScaleM = the material's displacementScale in metres (full white↔black
-  //relief), tileM = the tile's world period in metres. RMS slope of the real-world
-  //surface → a saturating map into [0.05, 0.9]. Pure math (Node-testable); the canvas
-  //sampling that produces heightGrid lives editor-side.
-  deriveScattering: function(heightGrid, n, dispScaleM, tileM){
+  //relief), tileM = the tile's world period in metres. Pure math (Node-testable); the
+  //canvas sampling that produces heightGrid lives editor-side.
+  //
+  //MIRROR of TextureBuilder's derive.scattering_from_height — the two must agree to the
+  //last decimal, which is why every band is rounded to 2dp BEFORE the mean (Math.round
+  //and Python's math.floor(x+0.5) break halves the same way, so the values match).
+  //This is NOT a degraded fallback: a material that never went through TextureBuilder
+  //must get the same answer here, so pass the FULL-resolution grid and let this function
+  //do its own pre-filtering, exactly as the Python does. Handing it a pre-downsampled
+  //grid is the bug described under THE TWO GRIDS below.
+  //
+  //TWO MEASUREMENTS, NOT ONE. The diffuser literature splits it the same way: relief
+  //DEPTH sets the frequency at which scattering switches on, and how much of the surface
+  //is modulated sets how strong it gets there.
+  //
+  //  magnitude  RMS real-world slope → a saturating map into [0.05, 0.9]; past ~0.6
+  //             (≈31°) a surface diffuses everything it does not absorb. This was the
+  //             whole estimate until 2026-07; it is now half of it.
+  //  onset      RMS relief HEIGHT σ against wavelength, via the Rayleigh parameter
+  //             Ra = 2·k·σ at normal incidence (k = 2πf/c). The scattered energy fraction
+  //             off a Gaussian-rough surface is 1 − exp(−Ra²) — the Kirchhoff /
+  //             Beckmann-Spizzichino coherent component, which is EXACTLY the quantity
+  //             ISO 17497-1 defines s to be: the fraction of reflected energy leaving the
+  //             specular direction. Not a tuned curve.
+  //
+  //Why this matters: slope alone is frequency-blind, so a height map full of centimetre
+  //relief with steep local gradients used to saturate to 0.90 "fully diffusing" — but
+  //250 Hz is 1.37 m of wavelength and cannot see a 3 cm bump. The bake spends that number
+  //on every ray (echoDensity → the specular/diffuse branch probability), so the old
+  //estimate manufactured bass scattering that was not physically there. The classic
+  //Rayleigh threshold σ > λ/8 wants 171 mm of RMS relief at 250 Hz and 11 mm at 4 kHz.
+  //
+  //σ is the RMS DEVIATION, not peak-to-trough — a factor of ~5, and the one place this is
+  //easy to get badly wrong. Cross-check: λ/8 at 1 kHz is 43 mm, and the diffuser rule of
+  //thumb is "tens of centimetres of structural depth to scatter at 1 kHz". Those agree,
+  //because structural depth runs 4–6× σ on a natural surface.
+  //
+  //THE TWO GRIDS. The two measurements want OPPOSITE pre-filtering, and sharing one grid
+  //between them was a real bug (fixed 2026-08-01):
+  //
+  //  slope needs it.   RMS slope has no resolution-independent value on a natural surface
+  //                    — differentiate a 2048px grass map at 0.68 mm spacing and it reports
+  //                    RMS slope 20 (≈87°), which is JPEG noise, not terrain. So slope is
+  //                    measured on a grid of `cellM` cells, which is also what makes a
+  //                    1024 and a 2048 build of the same material agree.
+  //  σ must NOT.       Beckmann-Spizzichino puts the wavelength dependence INSIDE
+  //                    1 − exp(−Ra²). Pre-filtering the relief at a fixed cell applies a
+  //                    second, cruder cutoff on top and double-counts it. Symptoms when it
+  //                    was shared: a grass map's σ fell 1.54 cm → 0.34 cm, and σ varied
+  //                    with `tiling` even though the gate depends only on relief HEIGHT.
+  //
+  //`cellM` omitted means no pre-filter — source resolution for both, which the
+  //cross-language conformance cases use so the physics is pinned with no resampling in
+  //between at all.
+  deriveScattering: function(heightGrid, n, dispScaleM, tileM, cellM){
     if(!heightGrid || !n || n < 2 || !(dispScaleM > 0) || !(tileM > 0)) return null;
-    var cellM = tileM / n, sum = 0, sumSq = 0, count = 0;
-    for(var y = 0; y < n; y++){
-      for(var x = 0; x < n; x++){
+
+    //σ at FULL resolution — deviation about the mean, in metres. The mean height of a tile
+    //is a datum, not a feature: shifting it must not change how the surface sounds.
+    var hSum = 0, hSumSq = 0, i, total = n * n;
+    for(i = 0; i < total; i++){ var v = heightGrid[i]; hSum += v; hSumSq += v * v; }
+    var mean = hSum / total;
+    var variance = Math.max(0, hSumSq / total - mean * mean);
+    var sigmaM = Math.sqrt(variance) * dispScaleM;
+
+    //Slope on the acoustic grid instead.
+    var g = _alSlopeGrid(heightGrid, n, tileM, cellM);
+    var sn = g.n, grid = g.grid, cell = tileM / sn, slopeSq = 0, count = 0;
+    for(var y = 0; y < sn; y++){
+      for(var x = 0; x < sn; x++){
         //Forward differences with wrap (tiles repeat, so the seam gradient is real).
-        var h  = heightGrid[y * n + x];
-        var hx = heightGrid[y * n + ((x + 1) % n)];
-        var hy = heightGrid[((y + 1) % n) * n + x];
-        var gx = (hx - h) * dispScaleM / cellM;
-        var gy = (hy - h) * dispScaleM / cellM;
-        var g2 = gx * gx + gy * gy;
-        sum += Math.sqrt(g2); sumSq += g2; count++;
+        var h  = grid[y * sn + x];
+        var hx = grid[y * sn + ((x + 1) % sn)];
+        var hy = grid[((y + 1) % sn) * sn + x];
+        var gx = (hx - h) * dispScaleM / cell;
+        var gy = (hy - h) * dispScaleM / cell;
+        slopeSq += gx * gx + gy * gy;
+        count++;
       }
     }
     if(!count) return null;
-    var rms = Math.sqrt(sumSq / count);
-    //Saturating map: dead-flat ≈ 0.05 (nothing is a laboratory mirror), RMS slope ≥ ~0.6
-    //(≈ 31°) ≈ fully diffusing. k tuned so typical PBR heights land mid-range.
-    var s = 0.05 + 0.85 * Math.min(1, rms / 0.6);
-    return Math.round(s * 100) / 100;
+    var rmsSlope = Math.sqrt(slopeSq / count);
+
+    var magnitude = _AL_SCATTER_FLOOR + 0.85 * Math.min(1, rmsSlope / 0.6);
+    var total = 0;
+    for(var b = 0; b < _AL_SCATTER_BANDS_HZ.length; b++){
+      var ra = 4 * Math.PI * _AL_SCATTER_BANDS_HZ[b] * sigmaM / _AL_SPEED_OF_SOUND;
+      //min() only guards the exponential from underflowing on very rough surfaces.
+      var gate = 1 - Math.exp(-Math.min(ra * ra, 60));
+      total += Math.round(Math.max(_AL_SCATTER_FLOOR, magnitude * gate) * 100) / 100;
+    }
+    //A plain mean over the rating octaves: the bake applies one specular/diffuse split to
+    //all bands at once, so there is no weighting available to it that would justify a
+    //cleverer collapse, and an unweighted mean is the one a reader can redo by hand.
+    return Math.round(total / _AL_SCATTER_BANDS_HZ.length * 100) / 100;
   }
 };
+
+//The grid RMS SLOPE is measured on: one texel per `cellM` real metres. Returns
+//{grid, n} — the source grid untouched when no pre-filter applies.
+//
+//MIRROR of TextureBuilder's derive._slope_grid, and the reason that one box-averages over
+//an integer factor rather than using a good resampler: Pillow's LANCZOS cannot be
+//reimplemented here to the last bit, and an unreproducible pre-filter would make this path
+//quietly disagree with the tool. Averaging an integer block is the same arithmetic in both
+//languages. It also does not ring — LANCZOS overshoots at every edge and so INVENTS slope,
+//the one quantity being measured.
+//
+//Never upsamples: a 32px height map has no more detail at 64px, and interpolating some
+//would invent slope that was never measured.
+function _alSlopeGrid(heightGrid, n, tileM, cellM){
+  if(cellM == null || !(cellM > 0)) return { grid: heightGrid, n: n };
+  //Floor of 8: below that the wrapping forward differences start comparing a texel against
+  //most of the tile, which measures nothing useful.
+  var targetN = Math.max(8, Math.round(tileM / cellM));
+  if(targetN >= n) return { grid: heightGrid, n: n };
+
+  var factor = Math.floor(n / targetN), outN = Math.floor(n / factor);
+  var out = new Float64Array(outN * outN), inv = 1 / (factor * factor);
+  for(var y = 0; y < outN; y++){
+    for(var x = 0; x < outN; x++){
+      var sum = 0;
+      for(var dy = 0; dy < factor; dy++){
+        var row = (y * factor + dy) * n + x * factor;
+        for(var dx = 0; dx < factor; dx++) sum += heightGrid[row + dx];
+      }
+      out[y * outN + x] = sum * inv;
+    }
+  }
+  return { grid: out, n: outN };
+}
 
 function _alAcousticsClamp01(v){ v = +v; if(!(v >= 0)) return 0; return v > 1 ? 1 : v; }
 

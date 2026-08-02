@@ -49,8 +49,15 @@ const THREE_STUB = {
     this.setFromEuler = function(){ return this; };
   },
   Euler: function(){ this.set = function(){ return this; }; },
-  Box3: function(){ this.isEmpty = function(){ return true; }; },
-  DoubleSide: 2, FrontSide: 0, RGBADepthPacking: 3201
+  Box3: function(){
+    this.isEmpty = function(){ return true; };
+    this.setFromObject = function(){ return this; };
+    this.getSize = function(v){ return v; };
+  },
+  DoubleSide: 2, FrontSide: 0, RGBADepthPacking: 3201,
+  //Colour spaces are plain string constants in three — the map-assignment pass reads them to
+  //tag an albedo as sRGB and everything else as linear, so the real values belong here.
+  SRGBColorSpace: 'srgb', NoColorSpace: ''
 };
 
 function loadRuntime(){

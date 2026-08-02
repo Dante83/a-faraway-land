@@ -17,6 +17,64 @@ function matGrad(name) { return MAT_GRAD[name] || "linear-gradient(135deg,#3a5a3
 // runtime substitutes a neutral default. `cs` is the color space chip; `normal` adds a
 // GL/DX Y-flip toggle; `orm` adds R/G/B channel-routing chips; `emissive` is captured for
 // later (the shader doesn't light it yet).
+// Per-map slots in the OBJECT inspector's Materials tab — the channels you can hand-assign to
+// an imported mesh's material slot. Deliberately NOT the same list (or the same renderer) as
+// MAT_SLOTS above: terrain materials are library objects with ORM channel routing and a
+// {current:true} "already saved" state, and folding the two together would mean reworking a
+// working modal for the sake of shared markup. `prop` names the three.js slot(s) this lands in.
+// ONE surface slot, not two. ORM packed and a lone greyscale roughness map are the same thing
+// to three — a texture read for AO in R, roughness in G, metalness in B — so two rows just asked
+// which of two identical-looking slots to drop the same file into. Which channels a given map
+// supplies is a property OF the map (auto-detected on assign, overridable), and anything it does
+// not supply falls back to a flat slider.
+const OBJ_MAT_SLOTS = [
+  { key: "albedo",   label: "Albedo",   hint: "base colour — alpha carries the cutout shape", cs: "sRGB"   },
+  { key: "normal",   label: "Normal",   hint: "tangent-space",                                cs: "Linear", flip: true },
+  { key: "orm",      label: "Surface",  hint: "AO · Roughness · Metalness",                   cs: "Linear", orm: true },
+  { key: "emissive", label: "Emissive", hint: "glow / self-illum",                            cs: "sRGB"   },
+];
+// Which ORM channel each routing chip drives, and the flat fallback it hides when it's on.
+// AO has no scalar in three (only aoMapIntensity), so it is map-or-nothing with no slider.
+const ORM_CHANNELS = [
+  { key: "ormAo",    label: "AO",        src: "R", value: null },
+  { key: "ormRough", label: "Roughness", src: "G", value: "roughnessValue", dflt: 1 },
+  { key: "ormMetal", label: "Metalness", src: "B", value: "metalnessValue", dflt: 0 },
+];
+// No .tga: the importer's file pool accepts it, but TextureLoader hands it to the browser's
+// image decoder, which has no TGA support — it would fail silently at assign time.
+const OBJ_TEX_ACCEPT = ".png,.jpg,.jpeg,.webp,.bmp,.gif";
+
+// Colour-space chip (ImportModal has its own local copy for the terrain slot grid).
+const csChip = (cs) => (
+  <span style={{ fontSize: 9, padding: "1px 5px", borderRadius: 3, color: "var(--text-faint)",
+                 border: "1px solid var(--border)", letterSpacing: ".04em" }}>{cs}</span>
+);
+
+// A 48² preview drawn off whatever texture is actually on the live material, so the row shows
+// the mesh's current state rather than what the config claims. Returns null for an undecoded or
+// canvas-tainted image, which the caller renders as an empty slot.
+//
+// CACHED BY TEXTURE IDENTITY. Dragging the roughness slider re-renders this pane on every tick,
+// and a fresh drawImage + toDataURL per slot per tick (5 slots × N materials) is enough to make
+// the drag stutter. The key is the texture object itself: assigning a new map mints a new
+// Texture, so the cache invalidates exactly when the picture changes. WeakMap so a replaced
+// texture doesn't pin its data URL forever.
+const _objTexThumbs = new WeakMap();
+function objTexThumb(tex) {
+  const img = tex && tex.image;
+  if (!img || !img.width) return null;
+  if (_objTexThumbs.has(tex)) return _objTexThumbs.get(tex);
+  let out = null;
+  try {
+    const cv = document.createElement("canvas");
+    cv.width = 48; cv.height = 48;
+    cv.getContext("2d").drawImage(img, 0, 0, 48, 48);
+    out = cv.toDataURL();
+  } catch (e) { out = null; }
+  _objTexThumbs.set(tex, out);
+  return out;
+}
+
 const MAT_SLOTS = [
   { key: "albedo",       label: "Albedo",       hint: "base color",         cs: "sRGB"   },
   { key: "normal",       label: "Normal",       hint: "tangent-space",      cs: "Linear", flip: true },
@@ -902,6 +960,11 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
   const [playing, setPlaying] = useState(false);
   const [lodMode, setLodMode] = useState("none");  // "none" | "auto" | "custom"
   const [lodBusy, setLodBusy] = useState(false);   // an attach is parsing
+  const [cfgTab, setCfgTab] = useState("setup");   // Configure pane: "setup" | "materials"
+  const [matBusy, setMatBusy] = useState(false);   // a map is decoding
+  const [matLevel, setMatLevel] = useState(0);     // which LOD level the Materials tab is editing
+  const matFileRef = useRef(null);                 // hidden input for a hand-assigned PBR map
+  const matPick = useRef(null);                    // { matKey, channel } the input was opened for
   const fileRef = useRef(null);
   const objPreviewRef = useRef(null);
   const inspectPreviewRef = useRef(null);   // live ObjectPreview canvas mounts here (Configure)
@@ -962,6 +1025,7 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
     // row only renders in "custom".
     setLodMode(c.lodMode || ((c.customLods && c.customLods.length) ? "custom" : "none"));
     setLodBusy(false);
+    setCfgTab("setup"); setMatBusy(false); setMatLevel(0); matPick.current = null;
     setDraftFolder(t.folder || null);
     if (canInspect && lib.analyzeSplit) {
       const info = lib.analyzeSplit(t.id);
@@ -1017,6 +1081,28 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
     });
   };
   const setCfg = (k, v) => setDraftCfg(p => ({ ...p, [k]: v }));
+
+  // MATERIAL MAPS APPLY IMMEDIATELY, not through draftCfg — same as the collision mesh and LOD
+  // uploads above, and for the same reason: the library mutates the live material objects
+  // (which ObjectInstancer and ObjectPreview both hold by reference), so the change is already
+  // on screen. Staging it as "draft" state would be a lie about what has happened.
+  const pickMatTexture = (matKey, channel) => {
+    matPick.current = { matKey, channel };
+    if (matFileRef.current) matFileRef.current.click();
+  };
+  const onMatFile = (e) => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = "";
+    const pick = matPick.current;
+    matPick.current = null;
+    if (!f || !pick || !sel || !lib.setMaterialTexture) return;
+    setMatBusy(true);
+    lib.setMaterialTexture(sel.id, matLevel, pick.matKey, pick.channel, f, (ok) => {
+      setMatBusy(false);
+      if (!ok) window.alert(`Couldn't decode "${f.name}" as an image.`);
+    });
+  };
+  const setMatParam = (matKey, key, value) => lib.setMaterialParam(sel.id, matLevel, matKey, key, value);
   const removeAsset = (a) => {
     if (!a || !lib.remove) return;
     if (!window.confirm(`Delete "${a.name}" from the library?`)) return;
@@ -1344,7 +1430,9 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                             fontSize: 11, color: "var(--text-dim)", lineHeight: 1.5 }}>
                 <strong style={{ color: "var(--text)" }}>{a.missingTextures.length} texture
                 {a.missingTextures.length === 1 ? "" : "s"} not found</strong> — {a.missingTextures.join(", ")}.
-                Re-import the mesh with these files selected alongside it.
+                Assign them in <strong style={{ color: "var(--text)" }}>Materials</strong>, or
+                re-import the mesh with these files selected alongside it. (FBX has no roughness
+                slot at all, so a roughness map can only ever be assigned by hand.)
               </div>
             )}
 
@@ -1358,8 +1446,198 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
             </div>
           </div>
 
-          {/* Import options + LOD table */}
+          {/* Import options + LOD table, or the per-material map assignment. The LEFT column
+              (preview, scale, stats) deliberately stays put across both, so a retexture can be
+              watched live in the same pane it is made from. */}
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            {kind === "object" && (
+              <div style={{ display: "flex", gap: 4, borderBottom: "1px solid var(--border)", paddingBottom: 8 }}>
+                {[["setup", "Import options"], ["materials", "Materials"]].map(([t, label]) => (
+                  <button key={t} onClick={() => setCfgTab(t)}
+                          style={{ ...selStyle, cursor: "pointer", fontSize: 11, padding: "4px 12px",
+                                   background: cfgTab === t ? "var(--accent,#6f8aa6)" : "var(--bg2)" }}>
+                    {label}{t === "materials" && a.materials ? ` · ${a.materials}` : ""}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {kind === "object" && cfgTab === "materials" && (() => {
+              const levels = (lib.levelCount && sel) ? lib.levelCount(sel.id) : 1;
+              const lvl = Math.min(matLevel, Math.max(0, levels - 1));
+              const slots = (lib.materialSlots && sel) ? lib.materialSlots(sel.id, lvl) : [];
+              const lvlName = (i) => i === 0 ? "LOD0" : (((draftCfg.customLods || [])[i - 1] || {}).name || `LOD${i}`);
+              return (
+                <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                  <input type="file" ref={matFileRef} accept={OBJ_TEX_ACCEPT} style={{ display: "none" }} onChange={onMatFile} />
+
+                  {/* PER-LEVEL TABS. Each attached LOD is its own mesh with its own materials, and
+                      an impostor in particular has a completely different atlas. A level with
+                      nothing set of its own INHERITS the level below — LOD0 and LOD1 are normally
+                      the same plant on the same UVs, so assigning that set twice would be
+                      busywork — and the first edit here forks it. */}
+                  {levels > 1 && (
+                    <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                      {Array.from({ length: levels }, (_, i) => (
+                        <button key={i} onClick={() => setMatLevel(i)}
+                                title={i === 0 ? "The imported base mesh" : `Attached level ${i} — ${lvlName(i)}`}
+                                style={{ ...selStyle, cursor: "pointer", fontSize: 10, padding: "3px 10px",
+                                         background: lvl === i ? "var(--accent,#6f8aa6)" : "var(--bg2)" }}>
+                          {i === 0 ? "LOD0" : `LOD${i}`}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {!slots.length ? (
+                    <div style={{ fontSize: 11, color: "var(--text-faint)", lineHeight: 1.6 }}>
+                      This level has no material slots to assign to — its mesh either failed to
+                      import or carries no materials at all.
+                    </div>
+                  ) : (<>
+                  <div style={{ fontSize: 11, color: "var(--text-faint)", lineHeight: 1.5 }}>
+                    One row per material the mesh ships — faces are already grouped into these by
+                    whoever authored it. Maps assigned here are saved with the project and applied
+                    on top of the mesh, and they survive the conversion to GLB, so an FBX ends up
+                    with maps the format it came from could not carry.
+                  </div>
+                  {slots.map((s, si) => {
+                    const mc = s.cfg || {};
+                    const m = s.material;
+                    const hasOrm = !!(m.aoMap || m.roughnessMap || m.metalnessMap);
+                    return (
+                      <div key={s.key} style={{ border: "1px solid var(--border)", borderRadius: 6, padding: 10,
+                                                display: "flex", flexDirection: "column", gap: 7 }}>
+                        <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
+                          <span style={{ fontSize: 12, color: "var(--text)" }}>{s.name || `Material ${si + 1}`}</span>
+                          <span style={{ fontSize: 10, color: "var(--text-faint)" }}>
+                            {s.tris ? `${s.tris.toLocaleString()} tris` : "—"}
+                            {s.meshes.length ? ` · ${s.meshes.slice(0, 3).join(", ")}${s.meshes.length > 3 ? "…" : ""}` : ""}
+                          </span>
+                          {s.inherited && (
+                            <span title={`Using the maps set on ${lvlName(lvl - 1)}. Change anything here and this level gets its own copy.`}
+                                  style={{ fontSize: 9, padding: "1px 6px", borderRadius: 3, color: "var(--text-faint)",
+                                           border: "1px solid var(--border)" }}>inherited</span>
+                          )}
+                        </div>
+
+                        {OBJ_MAT_SLOTS.map(ch => {
+                          // What is ACTUALLY on the material, so a map the file shipped reads the
+                          // same as one assigned here.
+                          const live = ch.key === "albedo" ? m.map
+                                     : ch.key === "normal" ? m.normalMap
+                                     : ch.key === "orm" ? (m.aoMap || m.roughnessMap || m.metalnessMap)
+                                     : m.emissiveMap;
+                          const thumb = live ? objTexThumb(live) : null;
+                          const assigned = typeof mc[ch.key] === "string";
+                          return (
+                            <div key={ch.key}
+                                 style={{ display: "flex", alignItems: "center", gap: 10, padding: 6, borderRadius: 5,
+                                          border: "1px solid var(--border)", background: live ? "var(--bg2)" : "transparent",
+                                          cursor: matBusy ? "wait" : "pointer" }}
+                                 onClick={() => !matBusy && pickMatTexture(s.key, ch.key)}>
+                              <div style={{ width: 36, height: 36, borderRadius: 4, flex: "0 0 auto", border: "1px solid var(--border)",
+                                            background: thumb ? `center/cover no-repeat url(${thumb})` : "#0e1014",
+                                            display: "flex", alignItems: "center", justifyContent: "center",
+                                            color: "var(--text-faint)", fontSize: 14 }}>
+                                {!live && <I.Plus />}
+                                {live && !thumb && "✓"}
+                              </div>
+                              <div style={{ minWidth: 0, flex: 1 }}>
+                                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                                  <span style={{ fontSize: 12, color: "var(--text)" }}>{ch.label}</span>
+                                  {csChip(ch.cs)}
+                                </div>
+                                <div style={{ fontSize: 10, color: "var(--text-faint)", whiteSpace: "nowrap",
+                                              overflow: "hidden", textOverflow: "ellipsis" }}>
+                                  {assigned ? "assigned — click to replace" : live ? "from the imported file — click to replace" : ch.hint}
+                                </div>
+                                {ch.flip && live && (
+                                  <div style={{ marginTop: 4, display: "flex", gap: 4 }} onClick={(e) => e.stopPropagation()}>
+                                    {[["GL +Y", false], ["DX −Y", true]].map(([lbl, val]) => (
+                                      <button key={lbl} onClick={() => setMatParam(s.key, "normalFlipY", val)}
+                                              title="Flip the green channel if the normal map renders inverted (DirectX-authored maps)."
+                                              style={{ fontSize: 9, padding: "2px 7px", borderRadius: 3, cursor: "pointer",
+                                                       border: "1px solid var(--border)", color: "var(--text)",
+                                                       background: !!mc.normalFlipY === val ? "var(--accent,#6f8aa6)" : "transparent" }}>{lbl}</button>
+                                    ))}
+                                  </div>
+                                )}
+                                {/* CHANNEL ROUTING. Auto-set on assign by reading the pixels (a
+                                    greyscale map is a lone roughness map, a colourful one is a real
+                                    ORM pack) — this is the override, and it is also what decides
+                                    which flat sliders appear below. */}
+                                {ch.orm && live && (
+                                  <div style={{ marginTop: 4, display: "flex", gap: 4 }} onClick={(e) => e.stopPropagation()}>
+                                    {ORM_CHANNELS.map(c => (
+                                      <button key={c.key} onClick={() => setMatParam(s.key, c.key, mc[c.key] === false)}
+                                              title={`Take ${c.label.toLowerCase()} from this map's ${c.src} channel`}
+                                              style={{ fontSize: 9, padding: "2px 7px", borderRadius: 3, cursor: "pointer",
+                                                       border: "1px solid var(--border)", color: "var(--text)",
+                                                       background: mc[c.key] !== false ? "var(--accent,#6f8aa6)" : "transparent" }}>
+                                        {c.src} · {c.label}
+                                      </button>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                              {live && (
+                                <button className="x" title="Remove this map" style={{ flex: "0 0 auto" }}
+                                        onClick={(e) => { e.stopPropagation(); lib.clearMaterialTexture(sel.id, lvl, s.key, ch.key); }}>
+                                  <I.Close />
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
+
+                        {/* FLAT VALUES for whatever the surface map does not supply. A channel
+                            that IS coming from the map has no slider, because in three the factor
+                            MULTIPLIES the map — leaving a control there would only let you darken
+                            a map you just assigned and wonder why. */}
+                        {(() => {
+                          const rows = ORM_CHANNELS.filter(c => c.value && (!hasOrm || mc[c.key] === false));
+                          if (!rows.length) return null;
+                          return (
+                            <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+                              {rows.map(c => {
+                                const v = c.key === "ormRough" ? s.roughness : s.metalness;
+                                return (
+                                  <label key={c.key} style={{ flex: 1, minWidth: 130, fontSize: 10, color: "var(--text-dim)",
+                                                              display: "flex", flexDirection: "column", gap: 2 }}>
+                                    <span>{c.label} · {v.toFixed(2)}</span>
+                                    <input type="range" min={0} max={1} step={0.01} value={v}
+                                           onChange={(e) => setMatParam(s.key, c.value, +e.target.value)} />
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          );
+                        })()}
+
+                        {/* A leaf, a blade or a petal is a flat card seen from both faces. The
+                            cutout detector already flips a mesh whose albedo alpha it can read,
+                            but one whose textures arrived late — or whose mask lives somewhere it
+                            cannot see — renders half its cards invisible until told. */}
+                        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                          <span style={{ fontSize: 10, color: "var(--text-dim)" }}>Faces</span>
+                          {[["auto", `Auto (${s.doubleSided ? "both" : "front"})`], ["front", "Front only"], ["double", "Both"]].map(([v, lbl]) => (
+                            <button key={v} onClick={() => setMatParam(s.key, "sides", v)}
+                                    title="Cards (grass, leaves, petals) must draw both faces or half of them vanish depending on which way you look."
+                                    style={{ fontSize: 9.5, padding: "3px 9px", borderRadius: 3, cursor: "pointer",
+                                             border: "1px solid var(--border)", color: "var(--text)",
+                                             background: (mc.sides || "auto") === v ? "var(--accent,#6f8aa6)" : "transparent" }}>{lbl}</button>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
+                  </>)}
+                </div>
+              );
+            })()}
+
+            {(kind !== "object" || cfgTab === "setup") && <>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
               {aField("Collider", (
                 <select style={selStyle} value={draftCfg.collider || "box"} onChange={(e) => setCfg("collider", e.target.value)}>
@@ -1653,6 +1931,7 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                 )}
               </div>
             )}
+            </>}
           </div>
         </div>
       </div>

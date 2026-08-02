@@ -213,6 +213,16 @@ ALand.runtime.ObjectPreview.prototype.resume = function(){
   if(this._action){ this._action.paused = false; this._playing = true; this._clock.getDelta(); this._dirty = true; }
 };
 
+//Force the next frame to actually render.
+//
+//THE PREVIEW IS ON-DEMAND, not a continuous loop: the tick below returns early unless `_dirty`
+//is set, so it costs nothing while you sit and look at a static object. Every INPUT sets the
+//flag (orbit, zoom, up-axis, setObject), which covers everything the preview can cause itself —
+//but NOT a change made to the borrowed scene from outside. Assigning a texture mutates the
+//asset's material in place, which the preview has no way to notice, so without this it keeps
+//showing the last frame it drew and the new map looks like it did nothing at all.
+ALand.runtime.ObjectPreview.prototype.invalidate = function(){ this._dirty = true; };
+
 ALand.runtime.ObjectPreview.prototype._start = function(){
   if(this._raf) return;
   var self = this;

@@ -139,6 +139,68 @@ eq(manifest.materialAbsorption['plain-dirt'], absOnly(echoMaterials.MATERIALS.de
   const sBumpy = ALand.core.acoustics.deriveScattering(bumpy, n, 0.15, 0.25);
   ok(sFlat === 0.05, 'flat displacement → scattering floor (got ' + sFlat + ')');
   ok(sBumpy > sFlat + 0.3, 'strong relief → high scattering (got ' + sBumpy + ')');
+  //The Rayleigh gate: relief DEPTH must matter on its own, not just slope. Doubling both
+  //dispScale and tile leaves RMS slope identical (9.6 in each case) and doubles RMS
+  //relief — so the band-blind formula this replaced returned 0.90 for both. If these two
+  //ever come out equal again, the frequency gate has been lost.
+  const shallow = ALand.core.acoustics.deriveScattering(bumpy, n, 0.15, 0.25);
+  const deep    = ALand.core.acoustics.deriveScattering(bumpy, n, 0.30, 0.50);
+  ok(deep > shallow,
+     'same slope, deeper relief → more scattering (' + shallow + ' vs ' + deep + ')');
+  //And the gate must actually bite at the bottom of the range rather than rounding away:
+  //7.5 cm of relief is well under λ/8 = 17 cm at 250 Hz, so the mean over the rating
+  //octaves has to land clear of the saturated 0.90 that slope alone would give.
+  ok(shallow < 0.85,
+     'centimetre relief cannot fully diffuse the low bands (got ' + shallow + ')');
+  //Lockstep with TextureBuilder's derive.scattering_from_height, which mirrors this math
+  //(see its docstring). Both round each band to 2dp before averaging, so these are exact.
+  //These four cases pass NO cellM, so they pin the physics with no pre-filter in between.
+  ok(sFlat === 0.05 && shallow === 0.76 && deep === 0.87,
+     'scattering matches TextureBuilder to the last decimal');
+
+  //--- THE TWO GRIDS -------------------------------------------------------------------
+  //σ is measured at full resolution and slope on a `cellM` grid. Sharing one grid between
+  //them was a real bug: it discarded most of the relief before the Rayleigh gate saw it,
+  //and made σ vary with `tiling` — which is nonsense, since the gate depends only on
+  //relief HEIGHT and knows nothing about lateral layout. Same LCG as TextureBuilder's
+  //cross-language harness, so these numbers are checked against Python, not just pinned.
+  const N = 64;
+  const lcg = (function(){
+    const f = new Float64Array(N * N);
+    let s = 12345 >>> 0;
+    for(let i = 0; i < N * N; i++){
+      s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+      f[i] = s / 4294967296;
+    }
+    for(let y = 0; y < N; y++)
+      for(let x = 0; x < N; x++)
+        f[y * N + x] = 0.5 * f[y * N + x]
+                     + 0.5 * (0.5 + 0.5 * Math.sin(2 * Math.PI * x / N)
+                                         * Math.cos(2 * Math.PI * y / N));
+    return f;
+  })();
+
+  //The bug's signature: with the grids shared, these three came out DIFFERENT because the
+  //pre-filter cell was derived from `tiling`. σ is a height; tiling is a layout.
+  const t2  = ALand.core.acoustics.deriveScattering(lcg, N, 0.15, 2.0, 0.125);
+  const t8  = ALand.core.acoustics.deriveScattering(lcg, N, 0.15, 8.0, 0.125);
+  //Doubling the CELL must move slope (coarser measurement) but must not touch σ. If the
+  //grids are ever re-shared, the ratio between these two changes and this fails.
+  const c05 = ALand.core.acoustics.deriveScattering(lcg, N, 0.15, 2.0, 0.5);
+  ok(c05 < t2, 'a coarser slope cell lowers scattering (' + c05 + ' vs ' + t2 + ')');
+  ok(t8 > t2, 'the same relief over a bigger tile is a gentler slope (' + t8 + ' vs ' + t2 + ')');
+
+  //Verified equal to TextureBuilder's Python to the last decimal, WITH the pre-filter
+  //engaged — which is the case that matters, because it is the one the editor actually
+  //runs. It is exact only because both sides box-average over an integer factor rather
+  //than using a good resampler; see acoustics.js _alSlopeGrid for why that was chosen.
+  ok(t2 === 0.14 && t8 === 0.32 && c05 === 0.11,
+     'pre-filtered scattering matches TextureBuilder exactly (' + t2 + '/' + t8 + '/' + c05 + ')');
+
+  //No cellM → no pre-filter at all, and a much steeper slope survives.
+  const raw = ALand.core.acoustics.deriveScattering(lcg, N, 0.15, 2.0, null);
+  ok(raw === 0.53, 'unfiltered slope is the source-resolution answer (got ' + raw + ')');
+  ok(raw > t2 * 2, 'the slope pre-filter is doing real work (' + raw + ' vs ' + t2 + ')');
 }
 
 //No biome tags → biomeMap omitted (ecotope seam stays clean).

@@ -93,4 +93,30 @@ C.check(chosen.config.occlusion === 'solid', 'an explicitly chosen occlusion is 
 var noScene = { scene: null, config: {} };
 C.check(OM.autoCutout(noScene) === false, 'an asset that failed to parse is not a cutout');
 
+//--- 5. hand-assigned maps must still be able to trigger the cutout ---------------------------------
+//The once-only rule above is right at import time and would be wrong afterwards: assigning an
+//albedo by hand in the Materials tab is precisely the moment an alpha channel first becomes
+//readable on an asset that imported with none. Two things make that work.
+//
+//First, the latch only closes on a SUCCESSFUL conversion — a check that found nothing leaves the
+//asset open to being checked again. That covers the common case exactly: an FBX whose textures
+//never resolved has its dead maps swept, converts nothing, and stays eligible.
+var lateMat = { map: null, alphaTest: 0, transparent: true, side: 0 };
+var late = { scene: fakeScene([lateMat]), config: {} };
+C.check(OM.autoCutout(late) === false, 'an asset that imported with no usable map is not a cutout');
+C.check(!late.config._autoCutoutDone, '…and is NOT latched — there was no decision to remember');
+lateMat.map = tex(0.7);                    //the user assigns a real grass albedo
+C.check(OM.autoCutout(late) === true, 'a later hand-assigned albedo is recognised');
+C.check(late.config.occlusion === 'foliage', "…and the asset picks up 'foliage' occlusion from it");
+
+//Second, for an asset that DID latch, ObjectLibrary clears the flag before re-running — otherwise
+//replacing the albedo on an already-converted asset could never be re-evaluated.
+var relatch = { scene: fakeScene([{ map: tex(0.6), alphaTest: 0, transparent: true, side: 0 }]),
+                config: {} };
+OM.autoCutout(relatch);
+C.check(relatch.config._autoCutoutDone === true, 'a successful conversion DOES latch');
+relatch.config._autoCutoutDone = false;    //what setMaterialTexture does before re-running
+C.check(OM.autoCutout(relatch) === false,
+        'clearing the latch re-opens the check (nothing left to convert here — alphaTest is already set)');
+
 C.finish();

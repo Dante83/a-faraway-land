@@ -17,6 +17,10 @@ ALand.runtime.ObjectLibrary = function(){
   this.onAssetsChanged = null;
   this._seq = 0;
   this._thumb = null;        //lazily-created { renderer, scene, camera, key, hemi, dir }
+  //Hand-assigned material textures awaiting a save: persistName -> { file, persisted }.
+  //Not serialized; save.js drains it into <project>/objects/textures/ and the REFERENCES
+  //(filenames) live in each asset's config.materialTextures, which rides objects.json.
+  this._objTextures = {};
 };
 
 ALand.runtime.ObjectLibrary.prototype._changed = function(){
@@ -104,6 +108,244 @@ ALand.runtime.ObjectLibrary.prototype.setConfig = function(id, patch){
       return;
     }
   }
+};
+
+function _alAsset(self, id){
+  for(var i = 0; i < self.assets.length; i++){ if(self.assets[i].id === id) return self.assets[i]; }
+  return null;
+}
+
+//--- hand-assigned material textures ------------------------------------------
+//An imported mesh routinely arrives with no usable maps: an FBX names its textures by the
+//authoring machine's absolute path, and a map bound to a slot three.js has no equivalent for
+//(the grass pack writes ROUGHNESS into FBX's glossiness slot) is dropped outright. These
+//methods are the after-the-fact assignment path the Configure modal drives. Everything
+//assigned here survives the conversion to GLB, so an FBX/OBJ ends up with a PBR set the
+//format it came from could not have carried.
+//
+//Assignment is applied to the live material immediately (ObjectInstancer's protos and
+//ObjectPreview both hold the scene's materials by reference, so the viewport, the preview and
+//the thumbnail all follow) and RECORDED AS A FILENAME in config. The pixels persist as loose
+//files under objects/textures/ rather than being re-baked into the asset's GLB, for two
+//reasons: saveObjects skips an asset that already has a _persistFile, so a later edit would
+//never reach disk; and GLTFExporter re-encodes every texture through a canvas, a premultiplied-
+//alpha round trip that damages exactly the cutout alpha foliage needs.
+//
+//PER LEVEL. Level 0 is the base mesh; levels 1..N are the attached LOD meshes, each a scene of
+//its own with its own materials. A level with nothing set INHERITS the level below it — LOD0
+//and LOD1 are normally the same plant sharing one texture set, so assigning it twice would be
+//busywork — while an impostor, which has its own billboard atlas, simply overrides. Inheritance
+//is BY SLOT INDEX, not by key: a LOD mesh's materials are different objects with different
+//names, so there is no key to match on, and "the nth material of the nth level" is the only
+//correspondence the data actually supports.
+
+function _alTexExt(name){
+  var m = /\.(png|jpe?g|webp|bmp|gif)$/i.exec(name || '');
+  return m ? m[0].toLowerCase() : '.png';
+}
+
+//Deterministic and collision-free, so a re-save overwrites in place instead of accumulating
+//orphans (object assets have no GC pass).
+function _alTexPersistName(assetId, level, matKey, channel, fileName){
+  var slug = String(matKey || 'mat').replace(/[^a-z0-9_-]+/gi, '-').replace(/^-+|-+$/g, '') || 'mat';
+  return assetId + '_L' + (level | 0) + '_' + slug + '_' + channel + _alTexExt(fileName);
+}
+
+//The scene for one level: 0 = the base mesh, N = the Nth attached LOD.
+function _alLevelScene(asset, level){
+  if(!asset) return null;
+  if(!level) return asset.scene || null;
+  return (asset._lodScenes || [])[level - 1] || null;
+}
+
+ALand.runtime.ObjectLibrary.prototype.levelCount = function(id){
+  var a = _alAsset(this, id);
+  return a ? 1 + ((a._lodScenes || []).length) : 0;
+};
+
+//The stored record for one level, creating it on demand. Level 0 keeps the flat
+//`materialTextures` key it has always had; the rest hang off `lodMaterialTextures`.
+function _alLevelStore(cfg, level, create){
+  if(!level){
+    if(!cfg.materialTextures && !create) return null;
+    return cfg.materialTextures || (cfg.materialTextures = {});
+  }
+  var all = cfg.lodMaterialTextures;
+  if(!all){ if(!create) return null; all = cfg.lodMaterialTextures = {}; }
+  if(!all[level] && !create) return null;
+  return all[level] || (all[level] = {});
+}
+
+//The config to APPLY to a level: its own records where it has them, the nearest lower level's
+//where it does not. Returned keyed by THIS level's material keys, which is what
+//applyMaterialConfig matches against.
+function _alResolvedMatCfg(asset, level){
+  var OM = ALand.runtime.ObjectMaterial, out = {};
+  var scene = _alLevelScene(asset, level);
+  if(!OM || !scene) return out;
+  var cfg = asset.config || {};
+  var slots = OM.materialSlots(scene);
+  //Every level's key list, so index i at this level can find index i further down.
+  var keys = [];
+  for(var L = 0; L <= level; L++){
+    var sc = _alLevelScene(asset, L);
+    keys[L] = sc ? OM.materialSlots(sc).map(function(s){ return s.key; }) : [];
+  }
+  for(var i = 0; i < slots.length; i++){
+    for(var lv = level; lv >= 0; lv--){
+      var store = _alLevelStore(cfg, lv, false);
+      var k = keys[lv] && keys[lv][i];
+      if(store && k && store[k]){ out[slots[i].key] = store[k]; break; }
+    }
+  }
+  return out;
+}
+
+//The record to WRITE for one material on one level, forking an inherited one on first touch.
+//
+//A level that is borrowing its maps from the level below has no record of its own. Editing one
+//field of it has to copy the whole borrowed set down first — create a bare record instead and
+//changing a single slider silently strips every map that level was rendering with.
+//
+//RESOLVE BEFORE CREATING. Writing the empty record first makes this level its own nearest match,
+//so the resolver hands back that empty object rather than what the level was actually using.
+function _alForkRecord(asset, level, matKey){
+  var cfg = asset.config || (asset.config = {});
+  var slot = _alLevelStore(cfg, level | 0, true);
+  var rec = slot[matKey];
+  if(rec) return rec;
+  var inherited = _alResolvedMatCfg(asset, level | 0)[matKey];
+  rec = slot[matKey] = {};
+  if(inherited) for(var k in inherited) if(inherited.hasOwnProperty(k)) rec[k] = inherited[k];
+  return rec;
+}
+
+//Re-apply the whole material config across EVERY level, then redo the downstream decisions that
+//depend on what the maps contain. Every level is done on every change because inheritance means
+//an edit at level 0 can change what level 2 renders.
+function _alApplyMatCfg(self, asset){
+  var OM = ALand.runtime.ObjectMaterial;
+  if(!OM || !asset) return;
+  var cfg = asset.config || (asset.config = {});
+  var cache = self._objTexCache || (self._objTexCache = {});
+  var resolve = function(name){ return cache[name] || null; };
+  var levels = 1 + ((asset._lodScenes || []).length);
+  for(var L = 0; L < levels; L++){
+    var sc = _alLevelScene(asset, L);
+    if(!sc) continue;
+    OM.applyMaterialConfig(sc, _alResolvedMatCfg(asset, L), resolve);
+    if(L) OM.autoCutoutScene(sc);
+  }
+  //THE CUTOUT LATCH HAS TO BE RELEASED. autoCutout only ever runs once per asset
+  //(config._autoCutoutDone), which is right at import time — but an albedo assigned by hand
+  //afterwards is precisely the case where the alpha channel first becomes readable, and
+  //without re-running it the asset keeps crate-shaped shadows forever.
+  cfg._autoCutoutDone = false;
+  OM.autoCutout(asset);
+  _alRenderThumb(self, asset, null);
+  self._changed();
+}
+
+//The material slots the inspector lists for one level, one row per slot. See
+//ObjectMaterial.materialSlots for why the key is stamped into userData rather than re-derived.
+//Each slot also reports the record in force (`cfg`) and whether that record is this level's own
+//or inherited from below (`inherited`), so the UI can say which.
+ALand.runtime.ObjectLibrary.prototype.materialSlots = function(id, level){
+  var asset = _alAsset(this, id);
+  var OM = ALand.runtime.ObjectMaterial;
+  level = level | 0;
+  var scene = _alLevelScene(asset, level);
+  if(!asset || !scene || !OM) return [];
+  var slots = OM.materialSlots(scene);
+  var resolved = _alResolvedMatCfg(asset, level);
+  var own = _alLevelStore(asset.config || {}, level, false) || {};
+  for(var i = 0; i < slots.length; i++){
+    slots[i].cfg = resolved[slots[i].key] || {};
+    slots[i].inherited = !own[slots[i].key] && !!resolved[slots[i].key];
+  }
+  return slots;
+};
+
+//Assign one image File to one channel ('albedo'|'normal'|'orm'|'emissive') of one material slot
+//on one level. cb(true|false).
+ALand.runtime.ObjectLibrary.prototype.setMaterialTexture = function(id, level, matKey, channel, file, cb){
+  var self = this, asset = _alAsset(this, id), OM = ALand.runtime.ObjectMaterial;
+  level = level | 0;
+  if(!asset || !file || !matKey || !OM || !window.THREE || !THREE.TextureLoader){ if(cb) cb(false); return; }
+  var ok = false, CH = OM.TEX_CHANNELS || [];
+  for(var i = 0; i < CH.length; i++) if(CH[i].key === channel) ok = true;
+  if(!ok){ if(cb) cb(false); return; }
+
+  var name = _alTexPersistName(id, level, matKey, channel, file.name);
+  var url = URL.createObjectURL(file);
+  new THREE.TextureLoader().load(url, function(tex){
+    self._objTextures[name] = { file: file, persisted: false };
+    (self._objTexCache || (self._objTexCache = {}))[name] = tex;
+    var rec = _alForkRecord(asset, level, matKey);
+    rec[channel] = name;
+    //A packed ORM and a lone greyscale roughness map look identical in a file picker, and
+    //routing the second one into metalness would make every blade of grass chrome. Read the
+    //pixels and pick the routing; the user can override either way afterwards.
+    if(channel === 'orm'){
+      var d = OM.defaultOrmChannels(tex);
+      rec.ormAo = d.ormAo; rec.ormRough = d.ormRough; rec.ormMetal = d.ormMetal;
+    }
+    _alApplyMatCfg(self, asset);
+    try { URL.revokeObjectURL(url); } catch(e){}   //the image is decoded by now
+    if(cb) cb(true);
+  }, undefined, function(){
+    try { URL.revokeObjectURL(url); } catch(e){}
+    console.warn('[a-land] could not decode texture ' + (file && file.name));
+    if(cb) cb(false);
+  });
+};
+
+//Clear one channel. The null is RECORDED, not deleted: "the user removed this map" has to
+//outlive a reload — and on an inheriting level it is also what says "no, not the one below".
+ALand.runtime.ObjectLibrary.prototype.clearMaterialTexture = function(id, level, matKey, channel){
+  var asset = _alAsset(this, id);
+  if(!asset) return;
+  _alForkRecord(asset, level, matKey)[channel] = null;
+  _alApplyMatCfg(this, asset);
+};
+
+ALand.runtime.ObjectLibrary.MAT_PARAMS = ['ormAo', 'ormRough', 'ormMetal',
+                                          'roughnessValue', 'metalnessValue', 'normalFlipY', 'sides'];
+
+//Flag/scalar overrides on a material slot: which channels the surface map supplies, the flat
+//values standing in for the ones it does not, the normal Y-flip, and the face-sidedness.
+ALand.runtime.ObjectLibrary.prototype.setMaterialParam = function(id, level, matKey, key, value){
+  var asset = _alAsset(this, id);
+  if(!asset) return;
+  if(ALand.runtime.ObjectLibrary.MAT_PARAMS.indexOf(key) < 0) return;
+  _alForkRecord(asset, level, matKey)[key] = value;
+  _alApplyMatCfg(this, asset);
+};
+
+//Reload entry point: hand back every persisted texture this asset references, as
+//{ persistName: url }, and the whole config is re-applied across every level in one pass. cb()
+//on done.
+ALand.runtime.ObjectLibrary.prototype.applyMaterialTextures = function(id, urlsByName, cb){
+  var self = this, asset = _alAsset(this, id);
+  var done = function(){ if(cb) cb(); };
+  if(!asset || !asset.scene || !window.THREE || !THREE.TextureLoader){ done(); return; }
+  var cache = self._objTexCache || (self._objTexCache = {});
+  var names = Object.keys(urlsByName || {});
+  if(!names.length){
+    //Still worth a pass — sliders, channel routing and cleared channels need no pixels at all.
+    _alApplyMatCfg(self, asset);
+    done(); return;
+  }
+  var left = names.length, loader = new THREE.TextureLoader();
+  names.forEach(function(n){
+    loader.load(urlsByName[n], function(t){
+      cache[n] = t;
+      if(--left === 0){ _alApplyMatCfg(self, asset); done(); }
+    }, undefined, function(){
+      console.warn('[a-land] missing object texture ' + n);
+      if(--left === 0){ _alApplyMatCfg(self, asset); done(); }
+    });
+  });
 };
 
 //Parse a separate collision-mesh file (glb/gltf) and stash its parsed scene on the asset as
@@ -222,10 +464,14 @@ ALand.runtime.ObjectLibrary.prototype.loadLodMesh = function(id, fileList, cb){
         console.warn('[a-land] ObjectLibrary: LOD parse failed for ' + file.name, err);
         finish();
       }, imagesByName, function(){
-        //Textures settled for this level — a cutout LOD needs the same treatment as its base.
+        //Textures settled for this level — a cutout LOD needs the same treatment as its base,
+        //and so does the dead-map sweep (an impostor whose atlas never resolved is a black card).
         if(ALand.runtime.ObjectMaterial){
           var idx = asset._lodScenes.length - 1;
-          if(idx >= 0) ALand.runtime.ObjectMaterial.autoCutoutScene(asset._lodScenes[idx]);
+          if(idx >= 0){
+            ALand.runtime.ObjectMaterial.dropDeadTextures(asset._lodScenes[idx]);
+            ALand.runtime.ObjectMaterial.autoCutoutScene(asset._lodScenes[idx]);
+          }
         }
         self._changed();
       });
@@ -259,6 +505,9 @@ ALand.runtime.ObjectLibrary.splitChildConfig = function(parentCfg){
   //Same argument for LOD levels: the parent's reduced meshes are reductions of the whole, so a
   //child pointing at them would render every sibling whenever it dropped a level.
   delete c.customLods;
+  //…and with the levels goes their per-level material config, which is keyed by level index and
+  //would otherwise be orphaned records pointing at meshes the child does not have.
+  delete c.lodMaterialTextures;
   if(c.lodMode === 'custom'){ c.lodMode = 'none'; c.useLOD = false; }
 
   //Let the child decide for itself — its materials are its own now, and re-running the check
@@ -613,7 +862,13 @@ function _alParseObjWithMaterials(objFile, mtlFile, imagesByName, onLoad, onErro
 function _alFinishImportedAsset(self, asset, result){
   asset.scene = result.scene || null;
   if(!asset.scene){ self._changed(); return; }
-  if(ALand.runtime.ObjectMaterial) ALand.runtime.ObjectMaterial.normalizeScene(asset.scene);
+  if(ALand.runtime.ObjectMaterial){
+    ALand.runtime.ObjectMaterial.normalizeScene(asset.scene);
+    //Stamp each material's stable slot key NOW, before save.js can re-export this scene to GLB.
+    //The stamp lives in userData, which the exporter serializes — so a hand-assigned texture
+    //still finds its material after a reload has replaced every material object.
+    ALand.runtime.ObjectMaterial.materialSlots(asset.scene);
+  }
   var box = new THREE.Box3().setFromObject(asset.scene);
   var size = new THREE.Vector3(); box.getSize(size);
   asset.size = { x: size.x, y: size.y, z: size.z };
@@ -642,9 +897,13 @@ function _alFinishImportedAsset(self, asset, result){
   //mesh as LOD0 and let the inspector show auto-LOD placeholders (decimation is deferred).
   asset.lods = [{ name: 'LOD0', source: 'mesh', tris: asset.tris, screen: 100 }];
   //glTF and OBJ have their textures in hand by now (GLTFLoader resolves them before its
-  //callback; the OBJ path gates on the manager), so the cutout decision can be made here.
-  //FBX gets a second pass from _alTexturesSettled once its async loads land.
-  if(ALand.runtime.ObjectMaterial) ALand.runtime.ObjectMaterial.autoCutout(asset);
+  //callback; the OBJ path gates on the manager), so the cutout decision can be made here —
+  //and so can the dead-map sweep, which needs settled loads to tell "never arrived" from
+  //"not decoded yet". FBX gets both from _alTexturesSettled once its async loads land.
+  if(ALand.runtime.ObjectMaterial){
+    if(asset.format !== 'FBX') ALand.runtime.ObjectMaterial.dropDeadTextures(asset.scene);
+    ALand.runtime.ObjectMaterial.autoCutout(asset);
+  }
   _alRenderThumb(self, asset, box);
   self._changed();
 }
@@ -670,7 +929,13 @@ function _alTexturesSettled(self, asset, report){
     }
     asset.missingTextures = miss;
   }
-  if(ALand.runtime.ObjectMaterial) ALand.runtime.ObjectMaterial.autoCutout(asset);
+  if(ALand.runtime.ObjectMaterial){
+    //Now, and only now, an image-less texture is provably dead rather than merely in flight.
+    //Left in place it would sample BLACK — the whole reason an FBX with unresolvable maps looks
+    //broken rather than untextured.
+    ALand.runtime.ObjectMaterial.dropDeadTextures(asset.scene);
+    ALand.runtime.ObjectMaterial.autoCutout(asset);
+  }
   _alRenderThumb(self, asset, null);
   self._changed();
 }

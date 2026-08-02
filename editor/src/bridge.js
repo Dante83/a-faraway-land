@@ -1062,9 +1062,18 @@ window.ALandEditor = window.ALandEditor || {};
   //Derive a material's acoustic SCATTERING from its displacement map (the ABRDF roughness:
   //sub-voxel relief the probe bake's grid can't see). opts: { file } = a freshly-picked
   //displacement File (Configure pane, pre-save) OR { index } = existing material (retained
-  //height source). displacementScale (m) / tiling (repeats per metre → period = 1/tiling)
-  //override the material's stored values when given. Resolves to a scattering value in
-  //[0.05, 0.9], or null (no image / decode failed). Pure math in ALand.core.acoustics.
+  //height source). displacementScale (m) / tiling override the material's stored values
+  //when given. Resolves to a scattering value in [0.05, 0.9], or null (no image / decode
+  //failed). Pure math in ALand.core.acoustics.
+  //
+  //`tiling` is WORLD UNITS PER REPEAT — metres of ground covered by one tile — exactly as
+  //map.json stores it and as MaterialLibrary documents it ("the shader wants the inverse
+  //of map.json tiling", so the shader is the one that inverts, not us). This comment used
+  //to say "repeats per metre" and the code below duly passed 1/tiling, which handed
+  //deriveScattering a 0.25 m tile where the material declared 4 m: cells 16× too small,
+  //RMS slope 16× too large, and the estimate pinned at the 0.90 ceiling for almost any
+  //input. The same confusion is on record one file over — MaterialLibrary._TILING_DEFAULT
+  //carries a note about 4.0-vs-8.0 drift across this exact field.
   B.deriveMaterialScattering = function(opts){
     opts = opts || {};
     var AC = ALand.core && ALand.core.acoustics;
@@ -1079,11 +1088,26 @@ window.ALandEditor = window.ALandEditor || {};
                : (mat && mat.tiling != null) ? mat.tiling : 4.0;
     return imgP.then(function(img){
       if(!img) return null;
-      var n = 64, grid = _heightGridFromImage(img, n);
+      var tileM = Math.max(tiling, 1e-6);
+      //Sample at FULL resolution and hand ACOUSTIC_CELL_M alongside. The pre-filter is
+      //deriveScattering's own business now: slope is measured on the acoustic grid, σ is
+      //NOT, and only that function knows which is which. Downsampling here — as this used
+      //to — filtered the relief before the Rayleigh gate could see it, throwing away most
+      //of σ and making it vary with `tiling`. See acoustics.js, THE TWO GRIDS.
+      var sourceN = Math.min(img.width || 0, img.height || 0);
+      if(!(sourceN >= 2)) return null;
+      var grid = _heightGridFromImage(img, sourceN);
       if(!grid) return null;
-      return AC.deriveScattering(grid, n, disp, 1 / Math.max(tiling, 1e-6));
+      return AC.deriveScattering(grid, sourceN, disp, tileM, ACOUSTIC_CELL_M);
     })['catch'](function(){ return null; });
   };
+  //One acoustic sampling cell, in metres. MIRRORS TextureBuilder's `acoustic_cell_meters`
+  //(config.py), duplicated rather than shared because the two tools ship independently and
+  //a-land cannot read TextureBuilder's config. Safe to duplicate in a way the absorption
+  //TABLE is not: this is a SAMPLING choice, not a physical coefficient, so drift here
+  //nudges a derived estimate instead of making two engines disagree about what grass
+  //sounds like.
+  var ACOUSTIC_CELL_M = 0.125;
   //Downsample a displacement image to an n×n [0,1] luminance grid (height maps are
   //grayscale, so the R channel suffices).
   function _heightGridFromImage(img, n){
@@ -1418,6 +1442,19 @@ window.ALandEditor = window.ALandEditor || {};
   //Lazily constructs an ObjectLibrary on first use (it owns its own offscreen thumbnail
   //renderer, so it needs no director). React reads getAssets() + sets onAssetsChanged to
   //re-render the Asset Browser. Placement/scatter rendering is a later pass.
+  //After any material edit: re-sync placed instances (assigning an albedo with alpha re-runs the
+  //cutout check, which can flip `occlusion` to foliage) AND kick the Configure preview.
+  //
+  //THE PREVIEW IS ON-DEMAND — it only redraws when its own `_dirty` flag is set, which nothing
+  //outside it can trip. Mutating the borrowed scene's materials is invisible to it, so without
+  //this the preview keeps showing the frame it drew before the texture landed and assigning a
+  //map looks like it did nothing at all.
+  function _afterMaterialEdit(){
+    if(B._refreshObjects) B._refreshObjects();
+    var p = B.objectPreview;
+    if(p && p.invalidate) p.invalidate();
+  }
+
   B.objects = {
     _lib: null,
     _subs: [],
@@ -1457,6 +1494,28 @@ window.ALandEditor = window.ALandEditor || {};
       });
     },
     clearLodMeshes: function(id){ var r = this._get().clearLodMeshes(id); if(B._refreshObjects) B._refreshObjects(); return r; },
+    //Hand-assigned PBR maps per material slot. The materials themselves are shared by reference
+    //with ObjectInstancer's protos, so the assignment is already visible in the viewport by the
+    //time these return — the re-sync is for the knock-on config changes (assigning an albedo with
+    //alpha re-runs the cutout check, which can flip `occlusion` to foliage).
+    materialSlots: function(id, level){ return this._get().materialSlots(id, level); },
+    levelCount: function(id){ return this._get().levelCount(id); },
+    setMaterialTexture: function(id, level, matKey, channel, file, cb){
+      return this._get().setMaterialTexture(id, level, matKey, channel, file, function(ok){
+        _afterMaterialEdit();
+        if(cb) cb(ok);
+      });
+    },
+    clearMaterialTexture: function(id, level, matKey, channel){
+      var r = this._get().clearMaterialTexture(id, level, matKey, channel);
+      _afterMaterialEdit();
+      return r;
+    },
+    setMaterialParam: function(id, level, matKey, key, value){
+      var r = this._get().setMaterialParam(id, level, matKey, key, value);
+      _afterMaterialEdit();
+      return r;
+    },
     //Remove an asset AND clean up references: drop it from every group's members and from any
     //single-asset palette entries (group-resolution already skips dead ids at draw time, but the
     //UI shouldn't show ghosts). Then re-sync so placed instances of it disappear.
@@ -1779,7 +1838,11 @@ window.ALandEditor = window.ALandEditor || {};
     clips:     function(id){ var a = this._asset(id); return (a && a.animations) || []; },
     playClip:  function(i){ if(this._inst) this._inst.playClip(i); },
     pause:     function(){ if(this._inst) this._inst.pause(); },
-    resume:    function(){ if(this._inst) this._inst.resume(); }
+    resume:    function(){ if(this._inst) this._inst.resume(); },
+    //Redraw once. Needed by anything that changes the BORROWED scene from outside the preview
+    //(hand-assigned material maps), which the preview's on-demand tick cannot notice by itself.
+    //No-op before the preview is constructed — there is nothing showing a stale frame yet.
+    invalidate: function(){ if(this._inst && this._inst.invalidate) this._inst.invalidate(); }
   };
 
   //--- Heightmap asset library (browse + import) ------------------------------

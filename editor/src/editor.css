@@ -47,4 +47,22 @@
   border-radius: 3px;
 }
 
+/* Live value readout that follows the cursor through a gizmo drag ("X: 12.40 m",
+   "45.0°", "1.35×"). Appended to <body>, not the viewport, so it can track the
+   pointer past the canvas edge during a captured drag. */
+.aland-gizmo-note {
+  position: fixed;
+  display: none;
+  pointer-events: none;
+  z-index: 9999;
+  padding: 3px 7px;
+  border-radius: 3px;
+  font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: #eef4ff;
+  background: rgba(16, 20, 28, 0.88);
+  border: 1px solid rgba(120, 160, 220, 0.35);
+  white-space: nowrap;
+  transform: translate(14px, -50%);
+}
+
 .a-enter-vr { display: none !important; }

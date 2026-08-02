@@ -172,29 +172,60 @@ ALand.runtime.ObjectInstancer = function(director){
   //is applied HERE rather than in the conform shader on purpose: the transform is what every CPU
   //consumer of an object's height reads (picking, nav boxes, light boxes, the bake), so a sunk
   //object has to be sunk for all of them, not just for the pixels.
-  function _instanceXform(inst, director, minY, baseScale, sinkM, out){
-    var s = (inst.scale != null ? inst.scale : 1) * (baseScale || 1);
-    var x = inst.x, z = inst.z;
-    var gy = director.getHeightAt(x, z);
-    _q.identity();
-    if(inst.alignNormal){
-      _surfaceNormal(director, x, z, _nrm);
-      _q.setFromUnitVectors(_UP, _nrm);
+  //The instance's ORIENTATION alone (align-to-normal · yaw · tilt), written into `out`.
+  //
+  //Split out of _instanceXform so the editor's transform gizmo can draw its handles in exactly
+  //the frame the renderer uses. That matters because the matrix below is composed T · R · S:
+  //scale is applied BEFORE rotation, i.e. in the object's LOCAL axes. A scale handle drawn on
+  //the world axes would stretch a yawed object along a visibly different direction than the one
+  //the arrow points down. One definition, so the two cannot disagree.
+  function _instanceQuat(inst, director, out, withoutTilt){
+    out.identity();
+    if(inst.alignNormal && director){
+      _surfaceNormal(director, inst.x, inst.z, _nrm);
+      out.setFromUnitVectors(_UP, _nrm);
     }
     _yaw.setFromAxisAngle(_UP, inst.rotationY || 0);
+    if(withoutTilt){ out.multiply(_yaw); return out; }
     if(inst.tiltX || inst.tiltZ){
       _eul.set(inst.tiltX || 0, 0, inst.tiltZ || 0, 'XYZ');
       _tilt.setFromEuler(_eul);
       //World space: tilt the upright object in world axes (tilt · yaw); object space: tilt in the
       //object's own frame after it has yawed (yaw · tilt).
-      if(inst.tiltSpace === 'world'){ _q.multiply(_tilt); _q.multiply(_yaw); }
-      else { _q.multiply(_yaw); _q.multiply(_tilt); }
+      if(inst.tiltSpace === 'world'){ out.multiply(_tilt); out.multiply(_yaw); }
+      else { out.multiply(_yaw); out.multiply(_tilt); }
     } else {
-      _q.multiply(_yaw);
+      out.multiply(_yaw);
     }
+    return out;
+  }
+  //Static accessor for consumers outside the instancer (the editor gizmo). Allocates, so it is
+  //for one-off queries — the render path keeps using the scratch-quaternion form above.
+  //
+  //`withoutTilt` returns align·yaw, stopping short of the tilt. The gizmo needs both, because
+  //different handles live at different points in the composition:
+  //  · SCALE is applied before all rotation (T·R·S), so its axes are the FULL frame align·yaw·tilt.
+  //  · tiltX/tiltZ rotate within the align·yaw frame (see the object-space branch below), so a
+  //    tilt ARC belongs on align·yaw — putting it on the full frame would tilt the tilt.
+  ALand.runtime.ObjectInstancer.instanceQuat = function(inst, director, withoutTilt){
+    return inst ? _instanceQuat(inst, director, new THREE.Quaternion(), !!withoutTilt)
+                : new THREE.Quaternion();
+  };
+
+  function _instanceXform(inst, director, minY, baseScale, sinkM, out){
+    var s = (inst.scale != null ? inst.scale : 1) * (baseScale || 1);
+    var x = inst.x, z = inst.z;
+    var gy = director.getHeightAt(x, z);
+    _instanceQuat(inst, director, _q);
+    //Optional per-axis stretch on top of the uniform scalar (see ObjectCompositor.applyXform).
+    //Absent on almost every instance, so the common path stays a plain uniform scale.
+    var sx = s, sy = s, sz = s;
+    if(inst.scaleXYZ){ sx = s * inst.scaleXYZ[0]; sy = s * inst.scaleXYZ[1]; sz = s * inst.scaleXYZ[2]; }
     var yRef = (inst.yMode === 'absolute' && inst.yAbs != null) ? inst.yAbs : gy + (inst.yOffset || 0);
-    _pos.set(x, yRef - minY * s - (sinkM || 0), z);
-    _scl.set(s, s, s);
+    //The ground drop is a VERTICAL measurement, so it follows the vertical scale — using the
+    //uniform `s` here would float or bury a squashed object by however much it was squashed.
+    _pos.set(x, yRef - minY * sy - (sinkM || 0), z);
+    _scl.set(sx, sy, sz);
     return out.compose(_pos, _q, _scl);
   }
 
@@ -413,12 +444,22 @@ ALand.runtime.ObjectInstancer = function(director){
       //zero-scale matrix, and it keeps the slot→instance map honest for picking.
       if(this._hidden && this._hidden[inst.id]) continue;
       var s = (inst.scale != null ? inst.scale : 1) * (entry.baseScale || 1);
+      //Per-axis stretch (inst.scaleXYZ) makes "how big is this" ambiguous, and the two callers
+      //below want different answers. LOD binning is about apparent HEIGHT (spanY), so it takes
+      //the vertical factor; the conform footprint is a ground QUAD (spanXZ), so it takes the
+      //larger horizontal one. Using the uniform scalar for both would under-LOD a stretched
+      //object and under-cover a widened one.
+      var sY = s, sXZ = s;
+      if(inst.scaleXYZ){
+        sY = s * inst.scaleXYZ[1];
+        sXZ = s * Math.max(inst.scaleXYZ[0], inst.scaleXYZ[2]);
+      }
       _instanceXform(inst, this.director, entry.minY, entry.baseScale, entry.conform.sinkM, _wx);
 
       var lvl = 0;
       if(multi){
         var dx = _wx.elements[12] - camPos.x, dy = _wx.elements[13] - camPos.y, dz = _wx.elements[14] - camPos.z;
-        lvl = _pickLevel(levels, _coverage(entry.spanY * s, Math.sqrt(dx * dx + dy * dy + dz * dz), k));
+        lvl = _pickLevel(levels, _coverage(entry.spanY * sY, Math.sqrt(dx * dx + dy * dy + dz * dz), k));
       }
       lv = levels[lvl];
       if(!lv.meshes.length) lv = levels[0];
@@ -428,7 +469,7 @@ ALand.runtime.ObjectInstancer = function(director){
         _m.multiplyMatrices(_wx, lv.protos[pi].cl);
         lv.meshes[pi].setMatrixAt(slot, _m);
       }
-      if(lv.attrH) this._writeConformAt(entry, lv, slot, inst, s);
+      if(lv.attrH) this._writeConformAt(entry, lv, slot, inst, sXZ);
     }
     this._applyCounts(entry);
     entry._binPos = camPos ? { x: camPos.x, y: camPos.y, z: camPos.z } : null;

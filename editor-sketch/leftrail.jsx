@@ -1111,7 +1111,7 @@ const INST_SEL_MODES = { objects: 1, sound: 1, lighting: 1 };
 const INST_SEL_OPTS = {
   select:    { title: "Pick",    fields: ["mode"] },
   marquee:   { title: "Marquee", fields: ["mode"] },
-  move:      { title: "Move",    fields: ["axis", "snap", "gridSize", "gridOffset"] },
+  move:      { title: "Move",    fields: ["axis", "space", "snap", "gridSize", "gridOffset"] },
   rotate:    { title: "Rotate",  fields: ["rotAxis", "angleSnap", "angle", "angleStart"] },
   scale:     { title: "Scale",   fields: ["scaleMode"] },
 };
@@ -1256,6 +1256,13 @@ function ToolOptions({ toolId, state, setState }) {
       case "angleSnap": return <Seg key={f} label="Snap to Angle" options={["Off", "On"]} value={v.angleSnap ?? "Off"} onChange={(x) => set("angleSnap", x)} />;
       case "angleStart":return v.angleSnap === "On" ? <Slider key={f} label="Angle Start" value={v.angleStart ?? 0} min={0} max={359} onChange={(x) => set("angleStart", x)} unit="°" /> : null;
       case "scaleMode": return <Seg key={f} label="Scale" options={["In place", "Group"]} value={v.scaleMode ?? "In place"} onChange={(x) => set("scaleMode", x)} />;
+      // World = the gizmo's arrows lie on the world axes; Local = they lie on the object's own
+      // axes. Only MOVE offers the choice: dx/dz/dy are world deltas, so either frame can be
+      // expressed. Rotate arcs follow the object's own Space (Object/World, in the Transform
+      // panel below) because that is where tiltX/tiltZ actually compose, and scale is always
+      // local because a world-axis stretch of a rotated object is a shear the instance matrix
+      // (T·R·S) cannot hold. A multi-selection has no single local frame, so it stays world.
+      case "space": return <Seg key={f} label="Space" options={["World", "Local"]} value={v.space ?? "World"} onChange={(x) => set("space", x)} />;
       case "angle":     return (instMode && v.angleSnap !== "On") ? null : <Slider key={f} label="Angle Step" value={v.angle ?? 15} min={1} max={90} onChange={(x) => set("angle", x)} unit="°" />;
       // Which axis the Rotate drag spins about. Objects/emitters have a yaw + an off-vertical
       // Euler tilt; a LIGHT instead has an aim (yaw + pitch) and a panel roll about that aim —
@@ -1423,13 +1430,19 @@ function TransformInspector({ tool }) {
   if (!insts.length) return null;
 
   let sx = 0, sz = 0, sy = 0, sr = 0, stx = 0, stz = 0, ss = 0, nAbs = 0;
+  //Per-axis stretch (inst.scaleXYZ) is an optional multiplier ON TOP of the uniform scalar and
+  //is absent on anything nobody has stretched, so it reads as [1,1,1] when missing.
+  let sxx = 0, sxy = 0, sxz = 0;
   for (const it of insts) {
     sx += it.x; sz += it.z; sy += (it.yMode === "absolute" && it.yAbs != null ? it.yAbs : (it.yOffset || 0));
     sr += (it.rotationY || 0); stx += (it.tiltX || 0); stz += (it.tiltZ || 0);
     ss += (it.scale != null ? it.scale : 1); if (it.yMode === "absolute") nAbs++;
+    const m = it.scaleXYZ || [1, 1, 1];
+    sxx += m[0]; sxy += m[1]; sxz += m[2];
   }
   const n = insts.length, mx = sx / n, mz = sz / n, my = sy / n;
   const mrot = (sr / n) * 180 / Math.PI, mtx = (stx / n) * 180 / Math.PI, mtz = (stz / n) * 180 / Math.PI, mscale = ss / n;
+  const mstx = sxx / n, msty = sxy / n, mstz = sxz / n;
   const piv = B.objSelection.pivot || { x: mx, z: mz };
   const size = (B.getWorldSize && B.getWorldSize()) || [1024, 1024];
   const deg = (a) => ((a % 360) + 360) % 360;
@@ -1491,10 +1504,25 @@ function TransformInspector({ tool }) {
   );
   // In place (default) scales each object about its own centre; Group spreads about the pivot.
   const scaleInPlace = !(B.ui && B.ui.toolValues && B.ui.toolValues.scaleMode === "Group");
+  // Uniform scale, then the three per-axis STRETCH multipliers. They're deliberately separate
+  // numbers rather than three absolute sizes: "Scale" is the one figure every other system
+  // reads (acoustic boxes, nav boxes, the bake — see ObjectLibrary.scaleAxesOf), and Stretch is
+  // an optional multiplier on top that stays absent until someone actually uses it. A stretch
+  // is always in place; only the uniform scale honours the Group setting.
+  const stretch = (label, axis, cur) => (
+    <Slider label={label} value={Math.round(cur * 100)} min={10} max={400} unit="%"
+            onChange={(x) => preview({ [axis]: (x / 100) / (cur || 1) })}
+            onCommit={(x) => file({ [axis]: (x / 100) / (cur || 1) })} />
+  );
   const fScale = (
-    <Slider label="Scale" value={Math.round(mscale * 100)} min={10} max={400} unit="%"
-            onChange={(x) => preview({ dScale: (x / 100) / (mscale || 1), scaleInPlace })}
-            onCommit={(x) => file({ dScale: (x / 100) / (mscale || 1), scaleInPlace })} />
+    <React.Fragment>
+      <Slider label="Scale" value={Math.round(mscale * 100)} min={10} max={400} unit="%"
+              onChange={(x) => preview({ dScale: (x / 100) / (mscale || 1), scaleInPlace })}
+              onCommit={(x) => file({ dScale: (x / 100) / (mscale || 1), scaleInPlace })} />
+      {stretch("Stretch X", "dScaleX", mstx)}
+      {stretch("Stretch Y", "dScaleY", msty)}
+      {stretch("Stretch Z", "dScaleZ", mstz)}
+    </React.Fragment>
   );
   const fPivot = (
     <React.Fragment>

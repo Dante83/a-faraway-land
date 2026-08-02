@@ -90,8 +90,8 @@ ALand.runtime.layers = ALand.runtime.layers || {};
 
     //Apply one xform DELTA (about a pivot) to an instance, returning a fresh clone — the
     //single source of truth shared by fold (committed ops) and the editor's live drag preview.
-    //  xp = { dx, dz, dy, dAngle, dScale, pivotX, pivotY, pivotZ, dTiltX, dTiltZ, dPitch, dRoll,
-    //         keepFacing, scaleInPlace }
+    //  xp = { dx, dz, dy, dAngle, dScale, dScaleX, dScaleY, dScaleZ, pivotX, pivotY, pivotZ,
+    //         dTiltX, dTiltZ, dPitch, dRoll, keepFacing, scaleInPlace }
     //`dAngle` orbits the instance about the pivot (the group "turntable"). By default it ALSO
     //turns the instance's own facing (rotationY += dAngle) so a single object spins in place;
     //`keepFacing` (set for multi-select orbit) skips that, so objects swing around the hotspot
@@ -123,6 +123,23 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       }
       if(xp.dRoll) nu.roll = (inst.roll || 0) + xp.dRoll;
       nu.scale = (inst.scale != null ? inst.scale : 1) * sc;
+      //PER-AXIS scale rides alongside the uniform scalar rather than replacing it: `scale` stays
+      //the one number every existing reader (acoustic boxes, nav boxes, the bake, the scatter
+      //jitter) already understands, and `scaleXYZ` is an optional [sx, sy, sz] MULTIPLIER on top,
+      //absent by default. An instance without it behaves exactly as before, and an op log
+      //recorded before per-axis existed replays byte-identically — which matters because this
+      //whole system is event-sourced and replays on boot.
+      if(xp.dScaleX != null || xp.dScaleY != null || xp.dScaleZ != null){
+        var cur = inst.scaleXYZ || [1, 1, 1];
+        var nx = cur[0] * (xp.dScaleX != null ? xp.dScaleX : 1);
+        var ny = cur[1] * (xp.dScaleY != null ? xp.dScaleY : 1);
+        var nz = cur[2] * (xp.dScaleZ != null ? xp.dScaleZ : 1);
+        //Drop back to the absent form when a drag lands on uniform again, so an object that was
+        //stretched and then un-stretched serializes identically to one that never was.
+        var UNI = 1e-6;
+        if(Math.abs(nx - 1) < UNI && Math.abs(ny - 1) < UNI && Math.abs(nz - 1) < UNI) delete nu.scaleXYZ;
+        else nu.scaleXYZ = [nx, ny, nz];
+      }
       if(inst.yMode === 'absolute') nu.yAbs = (inst.yAbs || 0) + (xp.dy || 0);
       else nu.yOffset = (inst.yOffset || 0) + (xp.dy || 0);
       //3D orbit: the X/Z rotation axes swing the instance's POSITION about the full 3D pivot

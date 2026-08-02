@@ -43,6 +43,22 @@ ALand.runtime.ObjectLibrary.occlusionOf = function(cfg){
   return c.wind ? 'foliage' : 'solid';
 };
 
+//An instance's effective scale on each world axis, [sx, sy, sz]. Same one-definition rule as
+//occlusionOf: an instance's SIZE is read by the renderer (ObjectInstancer), the acoustic boxes,
+//the navmesh boxes, the light-bake occluders and the ground shaping, and if any of them
+//disagrees the object collides with, occludes or sounds like something a different size than
+//the one you can see.
+//
+//`scale` is the uniform scalar every one of those readers already understood; `scaleXYZ` is an
+//OPTIONAL [sx, sy, sz] multiplier on top, absent unless someone actually stretched the object.
+//Absent => the three factors are equal and behaviour is exactly what it was before per-axis
+//scale existed, which is what keeps old op logs replaying byte-identically.
+ALand.runtime.ObjectLibrary.scaleAxesOf = function(inst, baseScale){
+  var s = ((inst && inst.scale != null) ? inst.scale : 1) * (baseScale != null ? baseScale : 1);
+  var m = inst && inst.scaleXYZ;
+  return m ? [s * m[0], s * m[1], s * m[2]] : [s, s, s];
+};
+
 //What the NAVMESH bake lets an avatar stand on — the same one-definition rule as
 //occlusionOf. 'none' = obstacle only; 'top' = the bounding box's flat top (platforms,
 //flat roofs); 'collider' = the uploaded collision hull's upward faces (pitched roofs).

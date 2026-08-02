@@ -3662,13 +3662,13 @@
         var inst = insts[i];
         var a = (B.objects && B.objects.getAsset) ? B.objects.getAsset(inst.assetId) : null;
         if(!a || !a.size) continue;
-        var s = inst.scale != null ? inst.scale : 1;
+        var sA = ALand.runtime.ObjectLibrary.scaleAxesOf(inst);
         var cfg = a.config || {};
         out.push({
           x: inst.x, z: inst.z,
           y: (d && d.getHeightAt) ? d.getHeightAt(inst.x, inst.z) + (inst.yOffset || 0) : null,
           yaw: inst.rotationY || 0,
-          sx: a.size.x * s, sy: a.size.y * s, sz: a.size.z * s,
+          sx: a.size.x * sA[0], sy: a.size.y * sA[1], sz: a.size.z * sA[2],
           acoustics: (AC && AC.resolveAcoustics)
             ? AC.resolveAcoustics({ surfaceType: cfg.surfaceType, acoustic: cfg.acoustic }) : null
         });
@@ -3925,7 +3925,7 @@
         var inst = insts[i];
         var a = (B.objects && B.objects.getAsset) ? B.objects.getAsset(inst.assetId) : null;
         if(!a || !a.size) continue;
-        var s = inst.scale != null ? inst.scale : 1;
+        var sA = ALand.runtime.ObjectLibrary.scaleAxesOf(inst);
         var cfg = a.config || {};
         //An asset's bounding box is what the bake gets to trace, and a tree's box is mostly
         //air — bake it as an opaque brick and a scattered wood turns the ground under it into
@@ -3937,7 +3937,7 @@
           x: inst.x, z: inst.z,
           y: (d && d.getHeightAt) ? d.getHeightAt(inst.x, inst.z) + (inst.yOffset || 0) : null,
           yaw: inst.rotationY || 0,
-          sx: a.size.x * s, sy: a.size.y * s, sz: a.size.z * s,
+          sx: a.size.x * sA[0], sy: a.size.y * sA[1], sz: a.size.z * sA[2],
           albedo: _hex01(cfg.albedoColor || null),
           occlusion: occ
         };
@@ -4758,7 +4758,10 @@
       if(!sh || sh.kind === 'none') continue;
       //A bigger instance disturbs more ground — scale the reach with it, not the depth (a
       //sapling and an oak of the same species differ in spread more than in mound height).
-      var s = (it.scale != null ? it.scale : 1);
+      //Reach is a HORIZONTAL measure, so a stretched instance spreads by its widest ground
+      //axis; heightM stays put (see the sapling/oak note above).
+      var sA = ALand.runtime.ObjectLibrary.scaleAxesOf(it);
+      var s = Math.max(sA[0], sA[2]);
       out.push({ x: it.x, z: it.z, kind: sh.kind, radiusM: sh.radiusM * s,
                  heightM: sh.heightM, innerM: sh.innerM * s });
     }
@@ -5113,14 +5116,14 @@
         if(!a || !a.size) continue;
         var cfg = a.config || {};
         if(ALand.runtime.ObjectLibrary.occlusionOf(cfg) !== 'solid') continue;
-        var s = inst.scale != null ? inst.scale : 1;
+        var sA = ALand.runtime.ObjectLibrary.scaleAxesOf(inst);
         var wk = ALand.runtime.ObjectLibrary.walkableOf(cfg);
         if(wk === 'collider' && !a._colliderScene) wk = 'top';   //degrade without a hull
         out.push({
           id: inst.id, x: inst.x, z: inst.z,
           y: (d && d.getHeightAt) ? d.getHeightAt(inst.x, inst.z) + (inst.yOffset || 0) : null,
           yaw: inst.rotationY || 0,
-          sx: a.size.x * s, sy: a.size.y * s, sz: a.size.z * s,
+          sx: a.size.x * sA[0], sy: a.size.y * sA[1], sz: a.size.z * sA[2],
           walkable: wk === 'top' ? 'top' : 'none',
           tag: cfg.surfaceType || 'default'
         });
@@ -5147,16 +5150,21 @@
         if(!a || !a._colliderScene) continue;
         var cfg = a.config || {};
         if(ALand.runtime.ObjectLibrary.walkableOf(cfg) !== 'collider') continue;
-        var s = inst.scale != null ? inst.scale : 1;
+        //Per-axis scale is applied in the ASSET-LOCAL frame and then yawed, matching
+        //ObjectInstancer's M = T · Ry(yaw) · S — scale first, spin second. (`sy` below is
+        //sin(yaw), which is why the scale factors are sAx/sAy/sAz.)
+        var sA = ALand.runtime.ObjectLibrary.scaleAxesOf(inst);
+        var sAx = sA[0], sAy = sA[1], sAz = sA[2];
         var yaw = inst.rotationY || 0, cy = Math.cos(yaw), sy = Math.sin(yaw);
         //Ground the hull the way the instancer grounds the render mesh: lowest point
-        //of the RENDER scene sits on the terrain (yRef − minY·s).
+        //of the RENDER scene sits on the terrain (yRef − minY·s) — a VERTICAL measure,
+        //so it follows the vertical factor.
         if(a._navMinY == null){
           try { a._navMinY = new THREE.Box3().setFromObject(a.scene || a._colliderScene).min.y; }
           catch(e){ a._navMinY = 0; }
         }
         var baseY = ((d && d.getHeightAt) ? d.getHeightAt(inst.x, inst.z) : 0)
-                  + (inst.yOffset || 0) - a._navMinY * s;
+                  + (inst.yOffset || 0) - a._navMinY * sAy;
         var tris = [];
         a._colliderScene.updateMatrixWorld(true);
         a._colliderScene.traverse(function(node){
@@ -5172,9 +5180,9 @@
             vb.fromBufferAttribute(pos, ib).applyMatrix4(mw);
             vc.fromBufferAttribute(pos, ic).applyMatrix4(mw);
             //asset-local → world: scale, yaw about Y, translate to the instance.
-            var axw = inst.x + (va.x * cy + va.z * sy) * s, ayw = baseY + va.y * s, azw = inst.z + (-va.x * sy + va.z * cy) * s;
-            var bxw = inst.x + (vb.x * cy + vb.z * sy) * s, byw = baseY + vb.y * s, bzw = inst.z + (-vb.x * sy + vb.z * cy) * s;
-            var cxw = inst.x + (vc.x * cy + vc.z * sy) * s, cyw = baseY + vc.y * s, czw = inst.z + (-vc.x * sy + vc.z * cy) * s;
+            var axw = inst.x + (va.x * sAx * cy + va.z * sAz * sy), ayw = baseY + va.y * sAy, azw = inst.z + (-va.x * sAx * sy + va.z * sAz * cy);
+            var bxw = inst.x + (vb.x * sAx * cy + vb.z * sAz * sy), byw = baseY + vb.y * sAy, bzw = inst.z + (-vb.x * sAx * sy + vb.z * sAz * cy);
+            var cxw = inst.x + (vc.x * sAx * cy + vc.z * sAz * sy), cyw = baseY + vc.y * sAy, czw = inst.z + (-vc.x * sAx * sy + vc.z * sAz * cy);
             var ux = bxw - axw, uy = byw - ayw, uz = bzw - azw;
             var vx = cxw - axw, vyy = cyw - ayw, vz = czw - azw;
             var nx = uy * vz - uz * vyy, ny = uz * vx - ux * vz, nz = ux * vyy - uy * vx;

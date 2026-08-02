@@ -12,6 +12,9 @@ const path = require('path');
 
 const ROOT = path.resolve(__dirname, '../..');
 const FILES = [
+  //Core first: tile-math is what getHeightAt walks on every object drop, and check-tile-math
+  //pins the allocation-free forms against the allocating ones.
+  'src/js/core/tile-math.js',
   'src/js/runtime/layers/ObjectScatter.js',
   'src/js/runtime/terrain/ObjectShaping.js',
   'src/js/runtime/objects/ObjectLibrary.js',
@@ -35,15 +38,36 @@ function _vecStub(n){
 }
 const THREE_STUB = {
   Vector2: _vecStub(2), Vector3: _vecStub(3), Vector4: _vecStub(4),
+  //Real enough to be exercised: check-bin-pack drives the actual _rebin, which moves cached
+  //matrices out of a Float32Array and into instance buffers, so from/toArray have to move real
+  //numbers. multiplyMatrices is NOT real matrix maths — the bin's invariants are about WHICH
+  //slot each instance lands in, not what the product is — but it must carry the left operand
+  //through, because that is what identifies the instance in the output.
   Matrix4: function(){
     this.elements = new Array(16).fill(0);
     this.clone = function(){ return this; };
     this.multiply = function(){ return this; };
     this.makeRotationFromQuaternion = function(){ return this; };
+    this.fromArray = function(a, o){
+      o = o || 0;
+      for(var i = 0; i < 16; i++) this.elements[i] = a[o + i];
+      return this;
+    };
+    this.toArray = function(a, o){
+      o = o || 0;
+      for(var i = 0; i < 16; i++) a[o + i] = this.elements[i];
+      return a;
+    };
+    this.multiplyMatrices = function(a){
+      for(var i = 0; i < 16; i++) this.elements[i] = a.elements[i];
+      return this;
+    };
   },
   Quaternion: function(){
     this.identity = function(){ return this; };
     this.multiply = function(){ return this; };
+    this.copy = function(){ return this; };
+    this.clone = function(){ return this; };
     this.setFromAxisAngle = function(){ return this; };
     this.setFromUnitVectors = function(){ return this; };
     this.setFromEuler = function(){ return this; };
@@ -57,8 +81,63 @@ const THREE_STUB = {
   DoubleSide: 2, FrontSide: 0, RGBADepthPacking: 3201,
   //Colour spaces are plain string constants in three — the map-assignment pass reads them to
   //tag an albedo as sRGB and everything else as linear, so the real values belong here.
-  SRGBColorSpace: 'srgb', NoColorSpace: ''
+  SRGBColorSpace: 'srgb', NoColorSpace: '',
+
+  //--- scene-graph stubs, for explodeMultiMaterial ------------------------------------------
+  //These four are REAL enough to be exercised, not just to load: the explode pass builds
+  //geometry views and sibling meshes and re-parents them, and the whole point of the test is
+  //that the resulting tree and its index slices are correct. So `add` really links parent and
+  //child, `traverse` really walks, and BufferGeometry really holds an attribute table.
+  BufferAttribute: function(array, itemSize){
+    this.array = array; this.itemSize = itemSize;
+    this.count = array.length / itemSize;
+  },
+  BufferGeometry: function(){
+    this.attributes = {}; this.index = null; this.groups = [];
+    this.morphAttributes = null; this.morphTargetsRelative = false;
+    this.boundingBox = null; this.boundingSphere = null;
+    this.setAttribute = function(n, a){ this.attributes[n] = a; return this; };
+    this.setIndex = function(a){ this.index = a; return this; };
+  },
+  Object3D: _obj3dStub(),
+  Mesh: _meshStub(),
+  Group: _obj3dStub()
 };
+
+//The minimum Object3D that can hold a tree and be walked. `_vecStub` is not enough for the
+//explode pass, which copies a mesh's local transform onto its new siblings.
+function _obj3dStub(){
+  return function(){
+    this.children = []; this.parent = null; this.userData = {};
+    this.name = ''; this.visible = true;
+    this.position = new THREE_STUB.Vector3();
+    this.quaternion = new THREE_STUB.Quaternion();
+    this.scale = new THREE_STUB.Vector3();
+    this.add = function(o){ if(o.parent) o.parent.remove(o); o.parent = this; this.children.push(o); return this; };
+    this.remove = function(o){
+      var i = this.children.indexOf(o);
+      if(i >= 0){ this.children.splice(i, 1); o.parent = null; }
+      return this;
+    };
+    this.traverse = function(fn){
+      fn(this);
+      //Snapshot: the explode pass adds siblings while a caller may still be walking.
+      var kids = this.children.slice();
+      for(var i = 0; i < kids.length; i++) kids[i].traverse(fn);
+    };
+  };
+}
+
+function _meshStub(){
+  var Base = _obj3dStub();
+  return function(geometry, material){
+    Base.call(this);
+    this.isMesh = true;
+    this.geometry = geometry || null;
+    this.material = material || null;
+    this.castShadow = false; this.receiveShadow = false;
+  };
+}
 
 function loadRuntime(){
   const ALand = { VERSION: '0.1.0' };
@@ -119,4 +198,7 @@ function finish(){
   console.log('\nall checks passed');
 }
 
-module.exports = { ROOT, loadRuntime, rng, conformDY, smoothstepInv, check, near, finish };
+//THREE is exported so a check can build fixtures with the SAME constructors the runtime was
+//loaded against — a scene assembled from a different stub would not be the tree the code walks.
+module.exports = { ROOT, loadRuntime, rng, conformDY, smoothstepInv, check, near, finish,
+                   THREE: THREE_STUB };

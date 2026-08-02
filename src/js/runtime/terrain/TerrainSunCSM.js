@@ -335,11 +335,23 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //for the 2 m rock it does — near noon that shows as a blocky contact shadow. setFromObject
     //gives the world-space box (instances and transforms included), so this can't under-reach
     //a real caster; +2 m of slack, and the fallback if we somehow measured nothing.
+    //ObjectInstancer stamps the height it already knows (the asset's vertical span times its
+    //tallest instance's scale) onto every mesh it builds. Prefer that: Box3.setFromObject on an
+    //InstancedMesh triggers computeBoundingBox, which walks and decomposes EVERY instance matrix
+    //in the buffer — so on a scattered field this loop cost more than the shadow pass it sizes.
+    //Anything not built by the instancer (RouteMeshBuilder's bent kit pieces) still gets measured.
     var pad = 0, box = this._tmpBox || (this._tmpBox = new THREE.Box3());
     for(i = 0; i < this._casters.length; i++){
-      box.setFromObject(this._casters[i].mesh);
-      if(box.isEmpty()) continue;
-      var h = box.max.y - box.min.y;
+      var mesh = this._casters[i].mesh;
+      var known = mesh.userData && mesh.userData._alandCasterHeight;
+      var h;
+      if(known > 0){
+        h = known;
+      } else {
+        box.setFromObject(mesh);
+        if(box.isEmpty()) continue;
+        h = box.max.y - box.min.y;
+      }
       if(isFinite(h) && h > pad) pad = h;
     }
     this._casterPad = pad > 0 ? pad + 2.0 : this.cfg.slabPad;
@@ -350,6 +362,11 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //One EVSM caster material per caster mesh, carrying that mesh's cutout so foliage casts
   //foliage-shaped shadows. Built once per mesh (a rebuild disposes them).
   SunCSM.prototype._casterMaterial = function(src){
+    //ObjectLibrary.explodeMultiMaterial means nothing the instancer builds carries an array
+    //material any more, but a caster can also arrive from RouteMeshBuilder or an embedder. An
+    //array here used to fall straight through: `src.alphaMap` on an Array is undefined, so
+    //`cutout` came out false and a multi-material tree cast a SOLID BOX into every cascade.
+    if(Array.isArray(src)) src = src[0];
     //Where the alpha lives, in three's order of precedence: an alphaMap (read from its GREEN
     //channel — three's convention, and reading .a there discards the whole leaf) beats the
     //diffuse map's alpha. ObjectInstancer's _foliageCutout sets up either, depending on what
@@ -469,8 +486,19 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
 
     var prevTarget = renderer.getRenderTarget();
     //Rendering a scene while three is mid-shadow-pass would recurse into its own shadow map.
+    //
+    //BOTH flags, not just autoUpdate. Three's shadow pass runs unless `autoUpdate === false AND
+    //needsUpdate === false`, so clearing autoUpdate alone was only ever sufficient because the
+    //editor left autoUpdate ON and never touched needsUpdate. Now that placed-light shadows are
+    //rendered ON DEMAND (TerrainDirector.invalidateLightShadows), a pending needsUpdate would be
+    //consumed by one of the renderer.render() calls below — and those run with every caster's
+    //material swapped to the EVSM caster shader, so three would build its depth materials from a
+    //ShaderMaterial that carries no map/alphaTest and every foliage asset would cast a solid
+    //crate into the point-light maps for that frame. Restore it and let the real pass have it.
     var prevAuto = renderer.shadowMap.autoUpdate;
+    var prevNeeds = renderer.shadowMap.needsUpdate;
     renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = false;
 
     //DROP THE SCENE BACKGROUND FOR THE PASS. renderer.render() asks WebGLBackground to paint
     //scene.background into whatever target is bound — and a Color background FORCE-clears,
@@ -537,6 +565,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     this.scene.background = prevBg;
     renderer.autoClear = prevAutoClear;
     renderer.shadowMap.autoUpdate = prevAuto;
+    renderer.shadowMap.needsUpdate = prevNeeds;
     renderer.setRenderTarget(prevTarget);
     for(i = 0; i < this._casters.length; i++) this._casters[i].mesh.material = prevMats[i];
   };

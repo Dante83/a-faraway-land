@@ -1749,6 +1749,45 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
               );
             })()}
 
+            {/* TRANSPARENCY — how this asset's alpha channel is read.
+
+                Import guesses this from the pixels, and the guess is load-bearing: a foliage
+                atlas stores its leaf SHAPE in alpha, and cutting it at a threshold is what makes
+                a leaf card a leaf instead of a rectangle. But pixels lie in both directions. A
+                garbage 4th channel (common out of TGA and older PNG exporters) looks like a mask
+                and gets the material cut away to nothing; a mask whose blades are finer than the
+                sample grid looks like solid colour and never gets cut at all. Both failures show
+                up as "part of my model isn't rendering", so the guess needs an override. */}
+            {kind === "object" && (() => {
+              const mode = draftCfg.alphaMode || "auto";
+              const at = draftCfg.alphaTest != null ? +draftCfg.alphaTest : 0.5;
+              return (
+                <div style={{ display: "flex", flexDirection: "column", gap: 7, padding: 8, border: "1px solid var(--border)", borderRadius: 6 }}>
+                  <div style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".06em" }}>Transparency</div>
+                  <select style={selStyle} value={mode} onChange={(e) => setCfg("alphaMode", e.target.value)}
+                          title="How this asset's alpha channel is read. Auto decides from the texture. Cut-out treats alpha as a SHAPE (leaves, grass, chain-link) — use it when foliage imports as solid rectangles. Blend treats alpha as see-through-ness (glass, smoke). Opaque ignores the alpha channel — use it when parts of the model vanish for no reason.">
+                    <option value="auto">Auto — decide from the texture</option>
+                    <option value="cutout">Cut-out — alpha is a shape (leaves, grass)</option>
+                    <option value="blend">Blend — alpha is see-through (glass, smoke)</option>
+                    <option value="opaque">Opaque — ignore the alpha channel</option>
+                  </select>
+                  {(mode === "auto" || mode === "cutout") && (
+                    <label style={{ fontSize: 10, color: "var(--text-dim)", display: "flex", flexDirection: "column", gap: 3 }}>
+                      {/* Also the coverage target the mip chain is built against, so moving it
+                          rebuilds how the mask thins out with distance — not just where the
+                          cut falls up close. */}
+                      <span>Cut-off · {at.toFixed(2)}</span>
+                      <input type="range" min={5} max={95} step={1} value={Math.round(Math.min(0.95, Math.max(0.05, at)) * 100)}
+                             onChange={(e) => setCfg("alphaTest", +e.target.value / 100)} />
+                      <span style={{ fontSize: 9, color: "var(--text-faint)" }}>
+                        Lower keeps more of a faint mask; higher trims soft edges.
+                      </span>
+                    </label>
+                  )}
+                </div>
+              );
+            })()}
+
             {/* GROUND SHAPING — the earth this object disturbs. Real terrain data, not a decal:
                 it's rasterized into a terrain op, so the navmesh, water, erosion and the exported
                 tiles all see it. Leave it None for anything you scatter in bulk. */}

@@ -575,8 +575,21 @@ ALand.runtime = ALand.runtime || {};
       if(!asset || !asset.scene) return false;
       var cfg = asset.config || (asset.config = {});
       if(cfg._autoCutoutDone) return false;
-      if(!this.autoCutoutScene(asset.scene)) return false;
+      //A cutout DELETES the faces whose alpha falls below the test, so when this fires it has to
+      //leave a trail. There is a manual override for both halves of the decision — `occlusion`
+      //('solid' opts out entirely) and `alphaTest` — and without a line in the console naming the
+      //asset there is nothing to connect "part of my model is missing" to the knob that fixes it.
+      var report = [];
+      var policy = ALand.runtime.ObjectLibrary.alphaOf(cfg);
+      if(!this.autoCutoutScene(asset.scene, report, policy)) return false;
       cfg._autoCutoutDone = true;
+      if(typeof console !== 'undefined' && console.info && report.length){
+        console.info('[a-land] ' + (asset.name || asset.id) + ': ' + report.length +
+          ' material(s) auto-detected as alpha CUTOUT (alphaTest ' + policy.alphaTest +
+          ', double-sided, coverage-preserving mipmaps) — ' + report.join('; ') +
+          '. If faces are missing, or foliage looks solid, set Transparency in the object ' +
+          'inspector — Auto / Cut-out / Blend / Opaque, plus the cut-off.');
+      }
       //Don't override an explicit choice — this only fills in a blank.
       if(cfg.occlusion == null) cfg.occlusion = 'foliage';
       return true;
@@ -584,25 +597,133 @@ ALand.runtime = ALand.runtime || {};
 
     //The per-scene half, so an attached LOD level gets the same treatment as its base mesh
     //(an impostor billboard is nothing BUT alpha). Returns true if anything was converted.
-    autoCutoutScene: function(scene){
+    //`report`, if supplied, collects a one-line human description of each conversion for the
+    //caller to log — the COUNT lives there, not in the return value, which callers compare
+    //against `true` directly.
+    //`policy` is ObjectLibrary.alphaOf(cfg) — the user's override, which the heuristic must yield
+    //to. Omitted (the LOD-attach and split paths, and the tests) means plain auto-detection, the
+    //behaviour this had before the setting existed.
+    //
+    //  auto    — read the pixels, as documented above.
+    //  cutout  — force it: every material carrying an alpha source becomes a cutout, histogram
+    //            or no histogram. This is the escape hatch for a mask the sampler can't read
+    //            (an atlas whose blades are thinner than the sample grid) and it is why the
+    //            heuristic is allowed to be conservative.
+    //  blend   — the alpha is TRANSLUCENCY. Never cut; and undo a previous auto-detection,
+    //            or changing the setting would do nothing on an already-imported asset.
+    //  opaque  — ignore the alpha channel entirely. The junk-4th-channel case, stated by hand.
+    autoCutoutScene: function(scene, report, policy){
       if(!scene) return false;
-      var hit = false, self = this;
+      var mode = (policy && policy.mode) || 'auto';
+      var at = (policy && policy.alphaTest > 0) ? policy.alphaTest : 0.5;
+      var hits = 0, self = this;
       scene.traverse(function(o){
         if(!o.isMesh || !o.material) return;
         var mats = Array.isArray(o.material) ? o.material : [o.material];
         for(var i = 0; i < mats.length; i++){
           var m = mats[i];
-          if(!m || m.alphaTest > 0) continue;
-          var tex = m.alphaMap || m.map;
-          if(!self.textureHasAlpha(tex)) continue;
-          m.alphaTest = 0.5;
-          m.transparent = false;      //cutouts sort correctly as opaque; blending does not
-          m.side = THREE.DoubleSide;  //a leaf card is seen from both faces
-          m.needsUpdate = true;
-          hit = true;
+          if(!m) continue;
+          if(mode === 'blend' || mode === 'opaque'){
+            //Only walk back a cut WE made. A material the asset author shipped with an alphaTest
+            //is their decision, not the heuristic's, and this setting is not aimed at it.
+            if(m.userData && m.userData._alandCutout){ self.clearCutout(m, mode === 'blend'); hits++; }
+            continue;
+          }
+          //An alphaTest the ASSET AUTHOR shipped is their decision and is left alone. One WE set
+          //is ours to move when the inspector's slider moves — otherwise the cutoff would be
+          //write-once and the control would appear dead after the first import.
+          var ours = !!(m.userData && m.userData._alandCutout);
+          if(m.alphaTest > 0 && !ours) continue;
+          if(ours && m.alphaTest === at) continue;   //already exactly this; nothing to report
+          if(mode === 'cutout'){
+            if(!m.alphaMap && !m.map) continue;
+            self.applyCutout(m, at);
+            hits++;
+            if(report) report.push('"' + (m.name || 'material ' + i) + '" (forced by the asset setting)');
+            continue;
+          }
+          var hist = self._alphaHistogram(m.alphaMap || m.map);
+          if(!hist || !self.alphaIsCutout(hist)) continue;
+          self.applyCutout(m, at);
+          hits++;
+          if(report){
+            var t = hist.total;
+            report.push('"' + (m.name || 'material ' + i) + '" (' +
+              Math.round(hist.opaque / t * 100) + '% opaque / ' +
+              Math.round(hist.clear / t * 100) + '% clear / ' +
+              Math.round(hist.mid / t * 100) + '% soft)');
+          }
         }
       });
-      return hit;
+      return hits > 0;
+    },
+
+    //PUT A MATERIAL INTO CUTOUT STATE. One definition, because there are two independent entry
+    //points — autoCutoutScene above (at import) and ObjectInstancer._foliageCutout (at the
+    //moment of placement) — and they used to disagree about two properties:
+    //
+    //  · autoCutoutScene set `side` but not `shadowSide`, so a leaf card detected at import cast
+    //    half its canopy away (three's default shadowSide for a FrontSide material is BackSide).
+    //  · _foliageCutout set `shadowSide` but not `side`, so an asset that reached cutout state
+    //    only at placement time kept single-sided cards — half the blades vanish when you walk
+    //    round them. That is exactly the "bits of the mesh are missing the moment I place it"
+    //    symptom, and it is why these two are now one function.
+    //
+    //DEPTH WRITE IS THE THIRD, AND IT IS THE ONE THAT COST THE MOST TO FIND. Symptom: a bush's
+    //leaves are visible against the SKY and gone wherever the terrain is behind them, and whole
+    //patches flick back as the camera turns.
+    //
+    //three's GLTFLoader turns `alphaMode: "BLEND"` — which is how every foliage glTF ships its
+    //leaves — into `transparent: true, depthWrite: FALSE`. Blended surfaces must not write depth
+    //or they occlude each other, so that is correct for what it was. But a cutout is OPAQUE:
+    //flipping `transparent` to false moves the material into the opaque pass, and an opaque
+    //material that writes no depth leaves nothing behind for the depth test to compare against.
+    //The terrain draws afterwards, passes, and paints straight over the leaves. Against the sky
+    //nothing draws afterwards, so there the leaves survive — hence the split, exactly along the
+    //skyline. And the opaque pass is distance-SORTED, so which terrain tiles land after the
+    //bushes changes as you rotate: that is the "they all pop when I turn" report.
+    //
+    //So `transparent = false` and `depthWrite = true` are ONE decision, not two, and must never
+    //be separated again.
+    //
+    //Idempotent: `_alandCutout` is the latch both callers already test against.
+    applyCutout: function(m, alphaTest){
+      if(!m) return m;
+      m.alphaTest = (alphaTest > 0) ? alphaTest : 0.5;
+      m.transparent = false;          //cutouts sort correctly as opaque; blending does not
+      m.depthWrite = true;            //…and being opaque MEANS writing depth. See above.
+      m.depthTest = true;
+      m.side = THREE.DoubleSide;      //a leaf card is seen from both faces…
+      m.shadowSide = THREE.DoubleSide;//…and casts from both, or half the canopy drops out
+      m.userData = m.userData || {};
+      m.userData._alandCutout = true;
+      m.userData._alandNoCoverageMips = false;   //clearCutout may have set it; this un-sets it
+      m.needsUpdate = true;           //alphaTest/transparent are program keys, not just uniforms
+      //Setting alphaTest is only half of making a cutout work — see ensureCutoutMips for the
+      //other half, which is what stops the cut eating the whole card at distance and at angle.
+      this.ensureCutoutMips(m);
+      return m;
+    },
+
+    //THE OPPOSITE OF applyCutout, so the inspector's "Blend" and "Opaque" settings can undo an
+    //auto-detection rather than only ever adding to it. Deliberately does NOT restore `side`:
+    //a two-sided leaf card that the heuristic got right about being two-sided is still two-sided
+    //when the user decides it should blend instead of cut.
+    clearCutout: function(m, transparent){
+      if(!m) return m;
+      m.alphaTest = 0;
+      m.transparent = !!transparent;
+      //The other half of the pair applyCutout sets together. A blended surface must NOT write
+      //depth (leaves would occlude the leaves behind them and the canopy would tear); an opaque
+      //one must. Getting this back the wrong way round reintroduces the bug in mirror image.
+      m.depthWrite = !transparent;
+      m.userData = m.userData || {};
+      m.userData._alandCutout = false;
+      //Coverage-preserving mips are wrong for a blended material — there is no cut to preserve
+      //coverage against, and the rescale would brighten its falloff. Hand it back to the driver.
+      m.userData._alandNoCoverageMips = true;
+      m.needsUpdate = true;
+      return m;
     },
 
     //Does this texture's alpha channel carry shape, rather than being uniformly opaque?
@@ -611,24 +732,275 @@ ALand.runtime = ALand.runtime || {};
     //Returns false for anything not yet decoded, which is why the FBX path only asks after
     //its LoadingManager has settled.
     textureHasAlpha: function(tex){
+      var hist = this._alphaHistogram(tex);
+      return hist ? this.alphaIsCutout(hist) : false;
+    },
+
+    //The impure half: point-sample the texture's alpha into three buckets. Null when the image
+    //isn't decoded yet, when there's no DOM, or when the canvas is tainted — none of which are
+    //a reason to fail an import.
+    //
+    //TWO THINGS HERE ARE LOAD-BEARING, and both exist because the decision below reads SHAPE out
+    //of the histogram, not just "is there transparency":
+    //
+    //  · imageSmoothingEnabled = false. A smoothed downscale of a 2K blade mask to a thumbnail
+    //    turns nearly every texel into a blend of blade and gap — the alpha comes back as one
+    //    big mid-tone smear, and a mask becomes indistinguishable from a gradient. Point sampling
+    //    returns a true SUBSAMPLE of the original alpha distribution, so a binary mask still
+    //    reads as binary. (The old code only asked "how much is < 250", which the smear happened
+    //    not to disturb — that is why this never mattered before.)
+    //  · N = 128, not 64. Point sampling can miss thin structures, and grass blades are thin.
+    //    16 384 samples is still nothing to draw and gives a sparse card a fair hearing.
+    _alphaHistogram: function(tex){
       var img = tex && tex.image;
-      if(!img || !img.width || !img.height) return false;
-      if(typeof document === 'undefined') return false;
+      if(!img || !img.width || !img.height) return null;
+      if(typeof document === 'undefined') return null;
       try {
-        var N = 64;
+        var N = 128;
         var cv = document.createElement('canvas');
         cv.width = N; cv.height = N;
         var ctx = cv.getContext('2d', { willReadFrequently: true });
+        ctx.imageSmoothingEnabled = false;
         ctx.drawImage(img, 0, 0, N, N);
         var d = ctx.getImageData(0, 0, N, N).data;
-        var clear = 0;
-        for(var i = 3; i < d.length; i += 4) if(d[i] < 250) clear++;
-        //A few stray soft pixels are antialiasing, not a cutout; a real foliage card is mostly
-        //empty. 5% is comfortably above JPEG-ish noise and far below any plausible blade mask.
-        return clear > (N * N * 0.05);
+        var opaque = 0, clear = 0, mid = 0;
+        for(var i = 3; i < d.length; i += 4){
+          var a = d[i];
+          if(a >= 250) opaque++;
+          else if(a <= 8) clear++;
+          else mid++;
+        }
+        return { opaque: opaque, clear: clear, mid: mid, total: N * N };
       } catch(e){
-        return false;   //a tainted or undecodable canvas is not a reason to fail an import
+        return null;
       }
+    },
+
+    //THE DECISION, pure so it can be pinned from Node. Three tests, and each one exists because
+    //getting it wrong DELETES GEOMETRY: a false positive sets alphaTest = 0.5 on a material whose
+    //alpha never reaches 0.5, and every face wearing it disappears — silently, and only for that
+    //one material, so the model comes back with holes in it rather than missing outright.
+    //
+    //  clear  > 5%  — there is real transparency at all. The original test in spirit: comfortably
+    //                 above JPEG-ish noise and far below any plausible blade mask.
+    //  opaque > 2%  — SOMETHING SURVIVES THE CUT. This is the test that was missing. A junk or
+    //                 near-empty alpha channel (very common out of TGA/PNG exporters that write a
+    //                 garbage 4th channel) is almost uniformly transparent, so `opaque` collapses
+    //                 and it is rejected instead of erasing the material. The bar is deliberately
+    //                 LOW: a sparse grass card can honestly be 90% gap, and demanding a big opaque
+    //                 fraction would throw out exactly the assets this feature exists for. It only
+    //                 has to separate "a few blades" from "nothing at all".
+    //  mid    < 35% — it is a MASK, not a gradient. A soft falloff is translucency — glass, a
+    //                 smoke card, a fading decal — and cutting that at 0.5 destroys it. This test
+    //                 only means anything because the histogram point-samples; see above.
+    alphaIsCutout: function(hist){
+      if(!hist || !(hist.total > 0)) return false;
+      var t = hist.total;
+      return (hist.clear / t) > 0.05 && (hist.opaque / t) > 0.02 && (hist.mid / t) < 0.35;
+    },
+
+    //--- KEEPING AN ALPHA MASK ALIVE DOWN THE MIP CHAIN ------------------------------------
+    //THE BUG THIS EXISTS FOR: a bush renders its branches but not its leaves, and turning the
+    //camera makes the leaves pop back in.
+    //
+    //A leaf card is one quad wearing a texture that is mostly gap. Averaging that texture down a
+    //mip level averages its ALPHA too, so a level-0 texel block that was 30% opaque leaf and 70%
+    //empty becomes one texel at alpha 0.3 — and `alphaTest = 0.5` discards it. Two more levels
+    //and the whole card is below the cut and vanishes completely. The branches survive because
+    //their texture is solid, which is exactly the "some parts of the mesh are missing" split.
+    //
+    //Why turning the camera brings them back: the mip level is chosen from the UV DERIVATIVES,
+    //which depend on how obliquely you are looking at the surface, not just how far away it is.
+    //Face a card and it samples a fine mip and lives; skew it and the derivative blows up, the
+    //GPU jumps two or three levels coarser, and it dies. So the leaves flick in and out on
+    //rotation while the trunk never moves — which is precisely what was reported.
+    //
+    //THE FIX is the one every engine ships (Unity calls it "Mip Maps Preserve Coverage", NVIDIA's
+    //texture tools call it alpha coverage): build the mip chain ourselves and, at each level,
+    //scale the alpha channel until the FRACTION OF TEXELS THAT SURVIVE THE CUT matches level 0.
+    //The mask thins out honestly instead of dissolving. GPU-generated mipmaps cannot do this —
+    //they know nothing about alphaTest — which is why it has to happen on the CPU at import.
+    //
+    //Everything down to prepareCutoutTexture is pure so it can be pinned from Node; only the
+    //canvas I/O at the bottom needs a browser.
+
+    //What share of these texels would be DRAWN at this cutoff, if alpha were multiplied by `scale`?
+    //This is the quantity being conserved down the chain.
+    alphaCoverage: function(data, cutoff, scale){
+      if(!data || !data.length) return 0;
+      var k = (scale != null) ? scale : 1;
+      var n = 0, hit = 0;
+      for(var i = 3; i < data.length; i += 4){
+        n++;
+        if(data[i] * k >= cutoff) hit++;
+      }
+      return n ? hit / n : 0;
+    },
+
+    //The multiplier that makes this level cover as much as level 0 did. Coverage is monotone
+    //non-decreasing in `scale` (raising every alpha can only push more texels over the line), so a
+    //bisection is exact to the precision we need and needs no derivative.
+    //
+    //The search is bounded rather than open: a level whose alpha has collapsed so far that even
+    //8× cannot restore coverage is a card that has genuinely stopped existing at that size, and
+    //multiplying harder would only turn its faint fringe into a solid blob.
+    //NEVER BELOW 1. Correcting a level DOWNWARDS would erode a mask that is already covering
+    //enough, and for a solid texture — bark, masonry, every opaque thing in the library — the
+    //"smallest scale that still covers everything" is about 0.5, which would take a fully opaque
+    //texture down to exactly the cut and make it flicker. Only ever thicken, never thin.
+    //
+    //`hi` is returned rather than the midpoint because `hi` is the invariant side of the
+    //bisection: it is always a scale KNOWN to meet the target, where the midpoint may sit a
+    //hair under it and restore nothing.
+    coverageScale: function(data, cutoff, target){
+      if(!(target > 0)) return 1;
+      if(this.alphaCoverage(data, cutoff, 1) >= target) return 1;
+      var lo = 1, hi = 8;
+      if(this.alphaCoverage(data, cutoff, hi) < target) return hi;
+      for(var it = 0; it < 20; it++){
+        var mid = 0.5 * (lo + hi);
+        if(this.alphaCoverage(data, cutoff, mid) < target) lo = mid; else hi = mid;
+      }
+      return hi;
+    },
+
+    //One 2×2 box step. RGB is averaged WEIGHTED BY ALPHA, which matters as much as the coverage
+    //rescale does: foliage atlases store black (or garbage) in their fully-transparent texels, so
+    //a plain average drags the colour of every edge texel toward black — and the rescale above
+    //then RAISES those texels above the cut, making the dark halo visible. Weighting by alpha
+    //means a texel's colour comes only from the parts of it that were actually leaf.
+    //(This is the same thing an offline "alpha bleed"/dilation pass buys, done for free here
+    //because we are writing the filter anyway.)
+    downsampleRGBA: function(src, w, h){
+      var w2 = w > 1 ? (w >> 1) : 1, h2 = h > 1 ? (h >> 1) : 1;
+      var out = new Uint8ClampedArray(w2 * h2 * 4);
+      for(var y = 0; y < h2; y++){
+        var y0 = Math.min(y * 2, h - 1), y1 = Math.min(y * 2 + 1, h - 1);
+        for(var x = 0; x < w2; x++){
+          var x0 = Math.min(x * 2, w - 1), x1 = Math.min(x * 2 + 1, w - 1);
+          var i00 = (y0 * w + x0) * 4, i10 = (y0 * w + x1) * 4,
+              i01 = (y1 * w + x0) * 4, i11 = (y1 * w + x1) * 4;
+          var a00 = src[i00 + 3], a10 = src[i10 + 3], a01 = src[i01 + 3], a11 = src[i11 + 3];
+          var aw = a00 + a10 + a01 + a11;
+          var o = (y * w2 + x) * 4, c;
+          if(aw > 0){
+            for(c = 0; c < 3; c++){
+              out[o + c] = (src[i00 + c] * a00 + src[i10 + c] * a10 +
+                            src[i01 + c] * a01 + src[i11 + c] * a11) / aw;
+            }
+          } else {
+            //Nothing here was opaque at all — no weighting to be had, so fall back to the plain
+            //average rather than dividing by zero.
+            for(c = 0; c < 3; c++){
+              out[o + c] = (src[i00 + c] + src[i10 + c] + src[i01 + c] + src[i11 + c]) * 0.25;
+            }
+          }
+          out[o + 3] = aw * 0.25;
+        }
+      }
+      return { data: out, width: w2, height: h2 };
+    },
+
+    //The full chain, levels 1..1×1, each rescaled to level 0's coverage. Level 0 is deliberately
+    //NOT included: it is never resampled, so the caller uploads the original image for it and the
+    //texture keeps its exact authored pixels at full resolution.
+    mipChain: function(data, w, h, cutoff){
+      var out = [];
+      var target = this.alphaCoverage(data, cutoff, 1);
+      var cur = { data: data, width: w, height: h };
+      var guard = 0;
+      while((cur.width > 1 || cur.height > 1) && guard++ < 24){
+        cur = this.downsampleRGBA(cur.data, cur.width, cur.height);
+        var lvl = cur;
+        if(target > 0){
+          var k = this.coverageScale(cur.data, cutoff, target);
+          if(k > 1){
+            //ON A COPY. The next level down has to be filtered from the UNBOOSTED alpha: feed it
+            //the corrected one and the correction compounds level over level, so a sparse mask
+            //inflates into a solid blob three levels down instead of thinning out.
+            var d = new Uint8ClampedArray(cur.data);
+            for(var i = 3; i < d.length; i += 4) d[i] = d[i] * k;   //Uint8Clamped clamps for us
+            lvl = { data: d, width: cur.width, height: cur.height };
+          }
+        }
+        out.push(lvl);
+      }
+      return out;
+    },
+
+    //The impure wrapper: read the decoded image once, build the chain, hand it to three as an
+    //explicit mipmap array. Latched ON THE TEXTURE (imports share one texture across several
+    //materials) and safe to call at any point — it simply answers false when there is nothing
+    //decoded to read yet, and the placement path calls it again later.
+    prepareCutoutTexture: function(tex, alphaTest){
+      if(!tex) return false;
+      var ud = tex.userData || (tex.userData = {});
+      var want = alphaTest > 0 ? alphaTest : 0.5;
+      //Built already AND built against this cutoff. The cutoff is the coverage TARGET, so moving
+      //the inspector's slider genuinely changes the chain — it is not only where the cut falls up
+      //close but how the mask thins out with distance. Rebuilding is safe because `tex.image` is
+      //never overwritten: level 0 is always the original decoded image.
+      if(ud._alandCoverageMips && Math.abs((ud._alandCoverageCutoff || 0.5) - want) < 0.02) return true;
+      var img = tex.image;
+      if(!img || !img.width || !img.height) return false;
+      if(typeof document === 'undefined' || typeof ImageData === 'undefined') return false;
+      //A 4K mask is 16M texels and the chain costs roughly two passes over it. That is tens of
+      //milliseconds ONCE, at import, which is fine; beyond that it starts being felt, and a mask
+      //that large is not what the cut is failing on anyway.
+      if(img.width * img.height > 4096 * 4096) return false;
+      try {
+        var W = img.width, H = img.height;
+        var cv = document.createElement('canvas');
+        cv.width = W; cv.height = H;
+        var ctx = cv.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(img, 0, 0);
+        var lvl0 = ctx.getImageData(0, 0, W, H).data;
+        var cutoff = Math.round(Math.max(0.01, Math.min(0.99, alphaTest > 0 ? alphaTest : 0.5)) * 255);
+        var chain = this.mipChain(lvl0, W, H, cutoff);
+        //Level 0 is the ORIGINAL image object, not the canvas we just read through: a canvas
+        //round trip is premultiply-lossy, and there is no reason to pay it for the one level
+        //that carries the authored detail.
+        var mips = [img];
+        for(var i = 0; i < chain.length; i++){
+          var c = chain[i];
+          var mc = document.createElement('canvas');
+          mc.width = c.width; mc.height = c.height;
+          mc.getContext('2d').putImageData(new ImageData(c.data, c.width, c.height), 0, 0);
+          mips.push(mc);
+        }
+        tex.mipmaps = mips;
+        tex.generateMipmaps = false;      //ours, not the driver's — that is the whole point
+        tex.minFilter = THREE.LinearMipmapLinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+        //ANISOTROPY IS THE SECOND HALF OF THE SAME BUG. Coverage-preserving mips stop a card
+        //dissolving; anisotropic filtering stops it jumping three levels coarser the moment you
+        //look at it obliquely, which is what made the loss camera-angle dependent. Nothing was
+        //setting this on object textures at all — the land's materials have had it since
+        //MaterialLibrary was written, which is why terrain never showed the problem.
+        var ML = ALand.runtime.MaterialLibrary;
+        tex.anisotropy = Math.max(tex.anisotropy || 1, (ML && ML._maxAnisotropy) || 8);
+        tex.needsUpdate = true;
+        ud._alandCoverageMips = true;
+        ud._alandCoverageCutoff = cutoff / 255;
+        return true;
+      } catch(e){
+        //A tainted canvas (a texture served cross-origin) is not a reason to fail an import —
+        //it just means this asset keeps driver mipmaps and may still thin out.
+        return false;
+      }
+    },
+
+    //Both cutout entry points funnel here, and it is safe to re-run: the work is latched on the
+    //texture. Called separately from applyCutout as well, because a material can already BE in
+    //cutout state (latched) while its image only decoded afterwards — the FBX path, and any
+    //map assigned by hand in the Materials tab.
+    ensureCutoutMips: function(m){
+      if(!m || m.userData && m.userData._alandNoCoverageMips) return false;
+      var at = m.alphaTest > 0 ? m.alphaTest : 0.5;
+      var done = false;
+      if(m.alphaMap) done = this.prepareCutoutTexture(m.alphaMap, at) || done;
+      if(m.map) done = this.prepareCutoutTexture(m.map, at) || done;
+      return done;
     },
 
     //--- hand-assigned texture maps ---------------------------------------------

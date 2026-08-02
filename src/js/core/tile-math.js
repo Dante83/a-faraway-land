@@ -33,23 +33,36 @@ ALand.core.tileMath = {
   },
 
   //World XZ → tile coord at a given LOD.
-  worldToTile: function(worldX, worldZ, lod, tileSize){
+  //
+  //The *Into forms write into a caller-owned object and are the ones hot loops use. getHeightAt
+  //is called five to ten times per placed object per re-drop and four more per navmesh ground
+  //query, and each call used to mint two short-lived objects — a few hundred thousand allocations
+  //to re-seat one scattered hillside. The allocating forms below are the SAME arithmetic and stay
+  //the public shape, because the streaming and replay paths pass these objects around.
+  worldToTileInto: function(worldX, worldZ, lod, tileSize, out){
     var lodSize = tileSize * ALand.core.tileMath.lodScale(lod);
-    return {
-      x: Math.floor(worldX / lodSize),
-      y: Math.floor(worldZ / lodSize)
-    };
+    out.x = Math.floor(worldX / lodSize);
+    out.y = Math.floor(worldZ / lodSize);
+    return out;
+  },
+
+  worldToTile: function(worldX, worldZ, lod, tileSize){
+    return ALand.core.tileMath.worldToTileInto(worldX, worldZ, lod, tileSize, { x: 0, y: 0 });
   },
 
   //Tile coord → world-space bounds of that tile.
-  tileBounds: function(tileX, tileY, lod, tileSize){
+  tileBoundsInto: function(tileX, tileY, lod, tileSize, out){
     var lodSize = tileSize * ALand.core.tileMath.lodScale(lod);
-    return {
-      minX: tileX * lodSize,
-      minZ: tileY * lodSize,
-      maxX: (tileX + 1) * lodSize,
-      maxZ: (tileY + 1) * lodSize
-    };
+    out.minX = tileX * lodSize;
+    out.minZ = tileY * lodSize;
+    out.maxX = (tileX + 1) * lodSize;
+    out.maxZ = (tileY + 1) * lodSize;
+    return out;
+  },
+
+  tileBounds: function(tileX, tileY, lod, tileSize){
+    return ALand.core.tileMath.tileBoundsInto(tileX, tileY, lod, tileSize,
+      { minX: 0, minZ: 0, maxX: 0, maxZ: 0 });
   },
 
   //Shortest XZ distance from camera to the tile's axis-aligned footprint.

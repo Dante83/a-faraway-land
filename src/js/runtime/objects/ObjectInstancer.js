@@ -77,12 +77,23 @@ ALand.runtime.ObjectInstancer = function(director){
   //Pull the renderable prototypes out of one scene: geometry (plus a view over it that can
   //carry instanced attributes), material, and the mesh's own world matrix pre-multiplied by
   //the up-axis correction so an instance matrix is a single mul.
-  function _protosOf(scene, cMat){
+  //
+  //`dropped` (optional) counts what this scene contained that will NOT be drawn, so the caller
+  //can say so once. Two kinds, and neither is a bug to fix here:
+  //  · Line / LineSegments / Points / Sprite — there is no instanced line primitive, and drawing
+  //    them one-per-instance would put back exactly the per-object draw call explosion this
+  //    class exists to avoid. FBXLoader emits Line for NURBS curves; OBJLoader emits Line and
+  //    Points for `l` and `p` records. They show up in the inspector preview (which draws the
+  //    scene directly) and then vanish on placement, which is baffling unless it is stated.
+  //  · Geometry with no vertices — costs a bind and a draw and contributes nothing.
+  function _protosOf(scene, cMat, dropped){
     var protos = [];
     if(!scene) return protos;
     scene.updateMatrixWorld(true);
     scene.traverse(function(o){
       if(o.isMesh && o.geometry){
+        var pos = o.geometry.attributes && o.geometry.attributes.position;
+        if(!pos || !pos.count){ if(dropped) dropped.empty++; return; }
         o.updateWorldMatrix(true, false);
         protos.push({
           geometry: o.geometry,
@@ -92,32 +103,53 @@ ALand.runtime.ObjectInstancer = function(director){
           material: o.material,
           cl: cMat.clone().multiply(o.matrixWorld)
         });
+      } else if(dropped && (o.isLine || o.isPoints || o.isSprite)){
+        dropped.curves++;
       }
     });
     return protos;
   }
 
+  //Say once, per asset, what the instancer is not going to draw. Latched on the asset's config
+  //so a scatter stroke of 20 000 tufts does not file 20 000 identical lines.
+  function _warnDropped(asset, dropped){
+    if(!asset || typeof console === 'undefined' || !console.warn) return;
+    var cfg = asset.config || (asset.config = {});
+    var name = asset.name || asset.id || 'asset';
+    if(dropped.curves && !cfg._warnedCurves){
+      cfg._warnedCurves = true;
+      console.warn('[a-land] ' + name + ': ' + dropped.curves + ' Line/Points object(s) are not ' +
+        'rendered by the object instancer (there is no instanced line primitive). They appear in ' +
+        'the inspector preview but not in the scene — convert them to meshes in your DCC tool if ' +
+        'they are meant to be visible.');
+    }
+    if(dropped.empty && !cfg._warnedEmpty){
+      cfg._warnedEmpty = true;
+      console.warn('[a-land] ' + name + ': ' + dropped.empty + ' mesh(es) have no vertices and ' +
+        'were skipped.');
+    }
+    //A SkinnedMesh is drawn through an InstancedMesh, so three never defines USE_SKINNING and
+    //the instance renders at BIND POSE. That is the right call for static scenery — a rigged
+    //tree placed 500 times must not run 500 skinning passes — but it has to be said, or the
+    //model simply looks wrong (collapsed, or splayed at the origin) with nothing pointing at why.
+    if(asset.skinned && !cfg._warnedSkinned){
+      cfg._warnedSkinned = true;
+      console.warn('[a-land] ' + name + ' is a skinned mesh; placed instances draw at BIND POSE ' +
+        '(instanced meshes are not skinned). Export it posed if the bind pose is not what you want.');
+    }
+  }
+
   //A geometry that SHARES its source's vertex buffers but owns its own attribute list, so we can
   //hang per-entry instanced attributes on it without touching the asset's geometry (which the
-  //ghost previews and the thumbnail renderer also draw). No vertex data is copied — the same
-  //BufferAttribute objects go in, so it is the same GPU buffer.
+  //ghost previews and the thumbnail renderer also draw). No vertex data is copied.
   //
-  //NEVER dispose() the result. Its attributes ARE the asset's, so disposing it would free the
-  //asset's buffers out from under every other user of that mesh. Dropping the reference is the
-  //whole cleanup; the wrapper object itself is a few dozen bytes.
+  //ONE definition, in ObjectLibrary, because explodeMultiMaterial needs exactly the same wrapper
+  //(with a sliced index) and two copies of "share the buffers but not the attribute list" would
+  //be two places to forget morphTargetsRelative. See ObjectLibrary.viewGeometry for the
+  //never-dispose warning that goes with it.
   function _viewGeometry(src){
-    if(typeof THREE === 'undefined' || !src) return src;
-    var g = new THREE.BufferGeometry();
-    for(var name in src.attributes){
-      if(src.attributes.hasOwnProperty(name)) g.setAttribute(name, src.attributes[name]);
-    }
-    if(src.index) g.setIndex(src.index);
-    if(src.groups && src.groups.length) g.groups = src.groups.slice();
-    if(src.morphAttributes) g.morphAttributes = src.morphAttributes;
-    g.morphTargetsRelative = src.morphTargetsRelative;
-    g.boundingBox = src.boundingBox;
-    g.boundingSphere = src.boundingSphere;
-    return g;
+    var OL = ALand.runtime.ObjectLibrary;
+    return (OL && OL.viewGeometry) ? OL.viewGeometry(src) : src;
   }
 
   //Make a foliage material cast the shadow of its LEAVES rather than of its quads.
@@ -136,20 +168,62 @@ ALand.runtime.ObjectInstancer = function(director){
   //Only assets that DECLARE themselves foliage are touched, and only if they carry an alpha
   //source: a genuinely translucent thing (glass, a water decal) must keep its blending.
   //Idempotent — the instancer re-adopts on every rebuild.
+  //
+  //The state itself is ObjectMaterial.applyCutout's, NOT this function's. This path and the
+  //import-time autoCutout used to write slightly different states — this one set `shadowSide`
+  //but left `side` alone, so a foliage asset that only reached cutout here kept single-sided
+  //cards and lost half its blades the moment it was placed. One definition, so they cannot
+  //drift apart again.
   function _foliageCutout(material, cfg){
     if(Array.isArray(material)){
       for(var i = 0; i < material.length; i++) _foliageCutout(material[i], cfg);
       return;
     }
     var m = material;
-    if(!m || m.userData._alandCutout) return;
-    if(ALand.runtime.ObjectLibrary.occlusionOf(cfg) !== 'foliage') return;
-    if(!m.alphaMap && !(m.map && m.transparent) && !(m.alphaTest > 0)) return;
-    m.userData._alandCutout = true;
-    if(!(m.alphaTest > 0)) m.alphaTest = (cfg && +cfg.alphaTest) || 0.5;
-    m.transparent = false;
-    m.shadowSide = THREE.DoubleSide;
-    m.needsUpdate = true;   //alphaTest/transparent are program keys, not just uniforms
+    if(!m) return;
+    var OM = ALand.runtime.ObjectMaterial;
+    if(m.userData && m.userData._alandCutout){
+      //ALREADY A CUTOUT — but the coverage-preserving mip chain may still be missing. An FBX's
+      //images land after parse() returns, and a map assigned by hand in the Materials tab lands
+      //later still, so the texture can decode long after the material reached cutout state.
+      //Without this, the leaves cut correctly up close and dissolve at distance and at any
+      //oblique angle, which is the "the leaves pop in when I turn the camera" report.
+      if(OM && OM.ensureCutoutMips) OM.ensureCutoutMips(m);
+      return;
+    }
+    var policy = ALand.runtime.ObjectLibrary.alphaOf(cfg);
+    //The user's explicit "this alpha is translucency / is junk" wins over everything below.
+    if(policy.mode === 'blend' || policy.mode === 'opaque') return;
+    //'cutout' is the override for a mask the import-time histogram could not see; 'auto' still
+    //requires the asset to have declared itself foliage, which is what it has always required.
+    if(policy.mode !== 'cutout' && ALand.runtime.ObjectLibrary.occlusionOf(cfg) !== 'foliage') return;
+    //Auto needs a POSITIVE SIGN that the alpha is meant to be read (a dedicated alphaMap, or a
+    //diffuse map on a material the exporter already flagged transparent). Forced cutout needs
+    //only a texture to read it from — that is the whole point of the override.
+    if(policy.mode === 'cutout'){
+      if(!m.alphaMap && !m.map) return;
+    } else if(!m.alphaMap && !(m.map && m.transparent) && !(m.alphaTest > 0)) return;
+    var at = (m.alphaTest > 0) ? m.alphaTest : policy.alphaTest;
+    if(OM && OM.applyCutout) OM.applyCutout(m, at);
+  }
+
+  //Upload only the slice of a buffer that actually changed. `needsUpdate` alone re-uploads the
+  //WHOLE attribute — and these buffers are allocated at capacity, not at the count being drawn,
+  //so an append of twenty grass tufts would otherwise push the entire stroke to the GPU again.
+  //
+  //addUpdateRange arrived in three r159; A-Frame 1.7.0 ships r173, but dist/ can be pinned to
+  //whatever a consumer already had, so both spellings are here and the last resort is simply the
+  //old full upload — correct, just not cheap.
+  function _markRange(attr, offset, count){
+    if(!attr) return;
+    if(attr.clearUpdateRanges && attr.addUpdateRange){
+      attr.clearUpdateRanges();
+      attr.addUpdateRange(offset, count);
+    } else if(attr.updateRange){
+      attr.updateRange.offset = offset;
+      attr.updateRange.count = count;
+    }
+    attr.needsUpdate = true;
   }
 
   //Terrain surface normal at (x,z) via central differences on getHeightAt.
@@ -273,17 +347,19 @@ ALand.runtime.ObjectInstancer = function(director){
     //minY / spanXZ / spanY come from LEVEL 0 for every level, deliberately. A reduced mesh has
     //slightly different bounds, and re-deriving them per level would make an instance hop and
     //re-conform at the moment it swapped — the one thing a LOD system must never do.
-    var levels = [{ protos: _protosOf(asset && asset.scene, cMat), screen: 100,
+    var dropped = { curves: 0, empty: 0 };
+    var levels = [{ protos: _protosOf(asset && asset.scene, cMat, dropped), screen: 100,
                     meshes: [], attrH: null, attrP: null, count: 0, slotInst: [] }];
     var lodScenes = (asset && asset._lodScenes) || [];
     var lodCfg = (asset && asset.config && asset.config.customLods) || [];
     for(var li = 0; li < lodScenes.length; li++){
       if(!lodScenes[li]) continue;
       var e = lodCfg[li] || {};
-      levels.push({ protos: _protosOf(lodScenes[li], cMat),
+      levels.push({ protos: _protosOf(lodScenes[li], cMat, dropped),
                     screen: (typeof e.screen === 'number' && e.screen > 0) ? e.screen : Math.max(1, 45 >> li),
                     meshes: [], attrH: null, attrP: null, count: 0, slotInst: [] });
     }
+    _warnDropped(asset, dropped);
 
     entry = this._byAsset[assetId] = { assetRef: asset, levels: levels,
                                        minY: minY, spanXZ: spanXZ, spanY: spanY,
@@ -332,6 +408,7 @@ ALand.runtime.ObjectInstancer = function(director){
       lv.count = 0;
       lv.slotInst.length = 0;
     }
+    entry.meshCap = 0;   //no buffers left to reuse
     //Deleting objects invalidates the sun cascades exactly as placing them does — otherwise
     //the shadow of a deleted tree stays on the ground until something else re-renders it.
     if(this.director && this.director.invalidateSunShadows) this.director.invalidateSunShadows();
@@ -343,15 +420,40 @@ ALand.runtime.ObjectInstancer = function(director){
   //current binning filled (`InstancedMesh.count`). That trades a few MB of matrix buffer for
   //never reallocating as the camera moves — the alternative is a GPU buffer resize on every
   //re-bin, which is exactly the kind of hitch a LOD system is supposed to remove.
+  //
+  //REUSE WHEN THE SHAPE HAS NOT CHANGED. Placing one tree in a wood of five thousand used to
+  //dispose every InstancedMesh in the asset, reallocate every buffer at the new count, re-adopt
+  //every material, and then tell the sun its entire caster list was stale — which costs a
+  //ShaderMaterial per caster mesh and a full cascade re-render. Editing is a stream of
+  //single-instance ops, so that ran on essentially every frame of a placement drag.
+  //
+  //Capacity therefore grows with HEADROOM and in power-of-two steps, so a stroke of individual
+  //placements reallocates a handful of times rather than once per op. When the buffers already
+  //fit and the prototype set is unchanged, this degrades to "point at the new list, refresh the
+  //transforms that moved, repack" — and the caster SET is untouched, so the sun only needs the
+  //lighter of its two signals.
   P._build = function(entry, insts){
-    this._disposeMeshes(entry);
-    entry.insts = insts;
     var n = insts.length;
+    var reuse = this._canReuse(entry, n);
+    if(!reuse) this._disposeMeshes(entry);
+    entry.insts = insts;
     if(!n || !entry.levels[0].protos.length) return;
+
+    if(reuse){
+      entry._binPos = null;
+      this._refreshTransforms(entry);
+      _stampCasterHeight(entry);
+      this._rebin(entry);
+      //Same meshes, same list of casters — only where they are and how many of them draw.
+      if(this.director && this.director.invalidateSunShadowMaps) this.director.invalidateSunShadowMaps();
+      return;
+    }
+
+    var cap = _meshCapacity(n);
     for(var L = 0; L < entry.levels.length; L++){
       var lv = entry.levels[L];
       if(!lv.protos.length) continue;
-      this._ensureConformAttrs(entry, lv, n);
+      this._ensureConformAttrs(entry, lv, cap);
       for(var pi = 0; pi < lv.protos.length; pi++){
         var p = lv.protos[pi];
         //Adopt the imported material into a-land's object pipeline: baked probe irradiance
@@ -367,7 +469,7 @@ ALand.runtime.ObjectInstancer = function(director){
           p.geo.setAttribute('aAlandConformH', lv.attrH);
           p.geo.setAttribute('aAlandConformP', lv.attrP);
         }
-        var im = new THREE.InstancedMesh(lv.attrH ? p.geo : p.geometry, p.material, n);
+        var im = new THREE.InstancedMesh(lv.attrH ? p.geo : p.geometry, p.material, cap);
         im.frustumCulled = false;
         //Placed objects are the shadow CASTERS for placed lights (terrain can't cast:
         //its heights are vertex-shader displacement the depth pass doesn't run).
@@ -380,17 +482,73 @@ ALand.runtime.ObjectInstancer = function(director){
         if(entry.conform.on) this._shadowMaterials(im, p.material);
         im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
         im.count = 0;                //filled by the bin below
+        //How tall this asset stands, so TerrainSunCSM can size its depth slab without running
+        //Box3.setFromObject over us — which decomposes every instance matrix in the buffer.
+        im.userData._alandCasterHeight = entry.spanY * (entry._maxScale || 1);
         this.group.add(im);
         lv.meshes.push(im);
       }
     }
+    entry.meshCap = cap;
     entry._binPos = null;
+    this._refreshTransforms(entry);
+    //The pad is only known after the transforms are refreshed, and the caster height above was
+    //stamped before it. Restate it now that the tallest instance is actually known.
+    _stampCasterHeight(entry);
     this._rebin(entry);
     //These meshes ARE the sun's shadow casters (TerrainSunCSM rasterizes them into its
     //cascades). New meshes = a stale caster list and stale cascades; say so, or a tree you
     //just planted casts nothing until the camera happens to move a cascade's worth.
     if(this.director && this.director.invalidateSunShadows) this.director.invalidateSunShadows();
   };
+
+  //Can this entry's existing meshes take `n` instances as they stand? Everything about the DRAW
+  //has to be unchanged — one mesh per prototype at every level, and enough room — because the
+  //cheap path skips material adoption and attribute binding entirely.
+  P._canReuse = function(entry, n){
+    if(!n || !entry.meshCap || entry.meshCap < n) return false;
+    if(!entry.levels[0].meshes.length) return false;
+    for(var L = 0; L < entry.levels.length; L++){
+      var lv = entry.levels[L];
+      if(lv.meshes.length !== lv.protos.length) return false;
+      //Ground contact is an inspector toggle, and _entryFor refreshes `conform` on a cache hit
+      //without rebuilding anything. Turning it ON needs the instanced attributes created and
+      //bound to the geometry; turning it OFF needs the meshes rebuilt against the plain geometry,
+      //or they keep drawing through the conform attribute set with whatever was last in it.
+      //Neither is something the cheap path does, so hand those back to the full build.
+      if(!lv.protos.length) continue;
+      var wantsConform = entry.conform.on && entry.spanXZ > 0;
+      if(!!lv.attrH !== !!wantsConform) return false;
+    }
+    return true;
+  };
+
+  //The entry-level numbers that feed every instance's transform. They live on the ASSET, not on
+  //the instance records, so a change to any of them moves every object without touching a single
+  //record — and _xformEqual, which only ever looks at records, would report the whole cache clean.
+  //Import scale and sink are both inspector sliders, so this is not a theoretical case.
+  function _paramSig(entry){
+    var c = entry.conform;
+    return entry.baseScale + '|' + entry.minY + '|' + entry.spanXZ + '|' + entry.spanY + '|' +
+           (c.on ? 1 : 0) + '|' + c.blendM + '|' + c.sinkM;
+  }
+
+  //Buffer size for `n` instances, with headroom. Power-of-two steps above a floor, so a stroke
+  //of single placements crosses a boundary a handful of times instead of reallocating per op.
+  function _meshCapacity(n){
+    var cap = 64;
+    while(cap < n) cap *= 2;
+    return cap;
+  }
+  ALand.runtime.ObjectInstancer.meshCapacity = _meshCapacity;
+
+  function _stampCasterHeight(entry){
+    var h = entry.spanY * (entry._maxScale || 1);
+    for(var L = 0; L < entry.levels.length; L++){
+      var ms = entry.levels[L].meshes;
+      for(var i = 0; i < ms.length; i++) ms[i].userData._alandCasterHeight = h;
+    }
+  }
 
   //--- LOD binning -------------------------------------------------------------------------
   //How much of the viewport's HEIGHT this instance covers, as a percentage. `k` folds in the
@@ -410,6 +568,55 @@ ALand.runtime.ObjectInstancer = function(director){
     return (worldHeightM / dist) * k * 100;
   }
 
+  //--- culling ------------------------------------------------------------------------------
+  //IS THIS INSTANCE WORTH DRAWING? Placed objects had no culling of any kind: `frustumCulled` is
+  //deliberately false on every InstancedMesh (an InstancedMesh's own bounds cover the whole
+  //scattered field, so three's test would answer "yes" for all of them anyway and cost a bounds
+  //recompute to do it). LOD binning only ever swapped WHICH mesh drew, never dropped an instance.
+  //So a hillside of grass rasterized in full, every frame, whichever way the camera faced — and
+  //again into each of the sun's three shadow cascades.
+  //
+  //THE PAD IS THE WHOLE DESIGN. These meshes are also the sun's shadow casters, and `count` is
+  //shared between the camera pass and the cascade pass — so culling to the camera frustum alone
+  //would make off-screen trees stop casting shadows INTO the view, which is far more obvious than
+  //the cost it saves. Widening the frustum by the caster's own shadow reach fixes it with the
+  //right shape: grass a third of a metre tall pads by about a metre and gets essentially full
+  //culling — which is exactly where the instance counts are — while a twenty-metre tree pads by
+  //the clamp and barely culls, which is fine, because scenes have few of those.
+  //
+  //`planes` is a flat [nx,ny,nz,d]×6 array so this stays free of THREE and Node-testable; the
+  //convention is three's own, where a point is inside when nx·x + ny·y + nz·z + d >= 0.
+  function _instanceVisible(planes, cx, cy, cz, r, pad, maxDist2, camX, camY, camZ){
+    var dx = cx - camX, dy = cy - camY, dz = cz - camZ;
+    var d2 = dx * dx + dy * dy + dz * dz;
+    //Distance first: it is two multiplies and it is the test that fires most often on a big field.
+    //A caster past the farthest cascade contributes to nothing, shadow or otherwise.
+    if(maxDist2 > 0 && d2 > maxDist2) return false;
+    if(!planes) return true;
+    var reach = r + pad;
+    for(var i = 0; i < 6; i++){
+      var o = i * 4;
+      if(planes[o] * cx + planes[o + 1] * cy + planes[o + 2] * cz + planes[o + 3] < -reach) return false;
+    }
+    return true;
+  }
+
+  //How far this asset's shadow can reach past its own footprint, in metres — the amount the
+  //frustum is widened by before culling its instances (see _instanceVisible). Derived from the
+  //TALLEST instance in the entry, because one oversized scaled-up copy has to stay a caster too.
+  //
+  //Factor 3 is a sun about 18° above the horizon: lower than that and a-land's own horizon map
+  //has already put the whole area in terrain shadow, so a missing object shadow is invisible.
+  //The clamp stops a genuinely huge asset from disabling culling for the entire world.
+  var SHADOW_REACH_FACTOR = 3;
+  var SHADOW_REACH_CLAMP = 60;
+  function _shadowPad(entry){
+    var h = entry.spanY * (entry._maxScale || 1);
+    if(!(h > 0)) return 0;
+    var p = h * SHADOW_REACH_FACTOR;
+    return p > SHADOW_REACH_CLAMP ? SHADOW_REACH_CLAMP : p;
+  }
+
   //Which level draws at this coverage. Levels are ordered most-detailed-first with DESCENDING
   //thresholds, so the answer is the last one whose threshold still covers it — and the walk
   //stops at the first that doesn't, since nothing further down can qualify either.
@@ -423,92 +630,300 @@ ALand.runtime.ObjectInstancer = function(director){
     return lvl;
   }
 
-  //Sort every instance into the level it should draw at, and write its matrix (and conform
-  //quad) into that level's next free slot. One pass over the instances, and the per-instance
-  //transform — the expensive part, since it samples the terrain — is computed ONCE and reused
-  //across the level's prototypes rather than recomputed per mesh.
+  //--- the transform cache -----------------------------------------------------------------
+  //THE SPLIT THAT MAKES EVERYTHING ELSE AFFORDABLE. `_rebin` used to do two unrelated jobs in one
+  //pass: WORK OUT where each instance is (which samples the terrain — one getHeightAt for the
+  //ground drop, four more if the instance aligns to the surface normal, five more for the conform
+  //quad, so six to ten per instance) and PACK those answers into the level buffers.
   //
-  //Screen coverage is the metric, not raw distance: a sequoia and a grass tuft at the same
-  //distance are not the same amount of pixels, and the inspector's thresholds are in % of
-  //viewport height, so this is the number the user is actually setting.
-  P._rebin = function(entry, camPos, covK){
-    var levels = entry.levels, insts = entry.insts, L, lv;
-    for(L = 0; L < levels.length; L++){ levels[L].count = 0; levels[L].slotInst.length = 0; }
-    if(!insts.length) { this._applyCounts(entry); return; }
+  //Only the first depends on the ground. The second depends on the camera. They were run together
+  //because they used to be triggered together, but they are not: hiding an instance under the
+  //erase brush, swapping LOD levels as you walk, and (below) culling as you turn all need a repack
+  //and none of them move anything. Sampling the terrain 150 000 times because the camera rotated
+  //two degrees is the whole reason this got slow.
+  //
+  //So the positions live here, in flat typed arrays indexed by position in `entry.insts`, and are
+  //recomputed only for instances that actually changed. A repack is then a memcpy.
+  function _ensureXformCache(entry, n){
+    if(entry.xfCap >= n && entry.xf) return;
+    var cap = Math.max(n, 64);
+    var xf = new Float32Array(cap * 16), sph = new Float32Array(cap * 4), hgt = new Float32Array(cap);
+    var cq = new Float32Array(cap * 8);
+    if(entry.xf){
+      xf.set(entry.xf); sph.set(entry.sph); hgt.set(entry.hgt); cq.set(entry.cq);
+    }
+    entry.xf = xf; entry.sph = sph; entry.hgt = hgt; entry.cq = cq;
+    entry.xfCap = cap;
+    if(!entry._xfSrc) entry._xfSrc = [];
+  }
 
-    var multi = levels.length > 1 && camPos;
-    var k = (typeof covK === 'number' && covK > 0) ? covK : 1;
-    for(var i = 0; i < insts.length; i++){
+  //Do these two records place their object in the same spot, at the same size, facing the same
+  //way? FIELD comparison, never object identity — ObjectCompositor.applyXform returns a FRESH
+  //CLONE of every affected instance on every fold, so identity would mark an entire layer dirty
+  //the moment it carried one xform op, which is exactly the case (a gizmo drag) that most needs
+  //to stay cheap.
+  function _xformEqual(a, b){
+    if(!a || !b) return false;
+    if(a === b) return true;
+    if(a.x !== b.x || a.z !== b.z) return false;
+    if((a.scale != null ? a.scale : 1) !== (b.scale != null ? b.scale : 1)) return false;
+    if((a.rotationY || 0) !== (b.rotationY || 0)) return false;
+    if((a.tiltX || 0) !== (b.tiltX || 0) || (a.tiltZ || 0) !== (b.tiltZ || 0)) return false;
+    if(a.tiltSpace !== b.tiltSpace) return false;
+    if(!a.alignNormal !== !b.alignNormal) return false;
+    if(a.yMode !== b.yMode) return false;
+    if((a.yOffset || 0) !== (b.yOffset || 0)) return false;
+    if((a.yAbs || 0) !== (b.yAbs || 0)) return false;
+    var ma = a.scaleXYZ, mb = b.scaleXYZ;
+    if(!ma !== !mb) return false;
+    if(ma && (ma[0] !== mb[0] || ma[1] !== mb[1] || ma[2] !== mb[2])) return false;
+    return true;
+  }
+
+  //Recompute the cached world transform of every instance whose record has changed. This is the
+  //ONLY place that touches the terrain. `force` throws the whole cache away first, which is what
+  //a re-drop wants: the records did not change, the GROUND did.
+  P._refreshTransforms = function(entry, force){
+    var insts = entry.insts, n = insts.length;
+    _ensureXformCache(entry, n);
+    //An asset-level change (import scale, sink, conform band) moves every instance without
+    //altering any record, so the per-record comparison below would find nothing to do.
+    var sig = _paramSig(entry);
+    if(entry._paramSig !== sig){ entry._paramSig = sig; force = true; }
+    if(force) entry._xfSrc.length = 0;
+    var src = entry._xfSrc, xf = entry.xf, sph = entry.sph, hgt = entry.hgt;
+    //Recomputed from scratch, not accumulated: an instance that WAS the tallest can be scaled
+    //back down or deleted, and a shadow pad that only ever grows would quietly stop culling.
+    var maxS = 0;
+    for(var i = 0; i < n; i++){
       var inst = insts[i];
-      //A hidden instance (the live erase preview) simply takes no slot — cheaper than the old
-      //zero-scale matrix, and it keeps the slot→instance map honest for picking.
-      if(this._hidden && this._hidden[inst.id]) continue;
+      var vs = (inst.scale != null ? inst.scale : 1) * (entry.baseScale || 1) *
+               ((inst.scaleXYZ && inst.scaleXYZ[1]) || 1);
+      if(vs > maxS) maxS = vs;
+      if(_xformEqual(src[i], inst)) continue;
+      src[i] = inst;
+
       var s = (inst.scale != null ? inst.scale : 1) * (entry.baseScale || 1);
-      //Per-axis stretch (inst.scaleXYZ) makes "how big is this" ambiguous, and the two callers
-      //below want different answers. LOD binning is about apparent HEIGHT (spanY), so it takes
-      //the vertical factor; the conform footprint is a ground QUAD (spanXZ), so it takes the
-      //larger horizontal one. Using the uniform scalar for both would under-LOD a stretched
-      //object and under-cover a widened one.
+      //Per-axis stretch (inst.scaleXYZ) makes "how big is this" ambiguous, and the readers below
+      //want different answers. LOD binning is about apparent HEIGHT (spanY), so it takes the
+      //vertical factor; the conform footprint is a ground QUAD (spanXZ), so it takes the larger
+      //horizontal one. Using the uniform scalar for both would under-LOD a stretched object and
+      //under-cover a widened one.
       var sY = s, sXZ = s;
       if(inst.scaleXYZ){
         sY = s * inst.scaleXYZ[1];
         sXZ = s * Math.max(inst.scaleXYZ[0], inst.scaleXYZ[2]);
       }
       _instanceXform(inst, this.director, entry.minY, entry.baseScale, entry.conform.sinkM, _wx);
+      _wx.toArray(xf, i * 16);
+
+      //A world bounding sphere, for LOD distance and for culling. The footprint is a spanXZ-sided
+      //square in world space (spanXZ is already the WIDER horizontal extent, so it covers the mesh
+      //at any yaw), hence the half-diagonal rather than the half-width.
+      var hY = entry.spanY * sY;
+      var baseY = _wx.elements[13] + entry.minY * sY;
+      var halfXZ = entry.spanXZ * sXZ * 0.70710678;   //(span/2)·√2
+      sph[i * 4]     = _wx.elements[12];
+      sph[i * 4 + 1] = baseY + hY * 0.5;
+      sph[i * 4 + 2] = _wx.elements[14];
+      sph[i * 4 + 3] = Math.sqrt(halfXZ * halfXZ + hY * hY * 0.25);
+      hgt[i] = hY;
+
+      if(entry.conform.on) this._writeConformCache(entry, i, inst, sXZ);
+    }
+    if(src.length > n) src.length = n;
+    entry._maxScale = maxS || 1;
+  };
+
+  //--- LOD binning + packing ---------------------------------------------------------------
+  //Sort every instance into the level it should draw at and copy its cached matrix (and conform
+  //quad) into that level's next free slot. NO terrain sampling and no matrix composition happens
+  //here any more — see _refreshTransforms. What is left is one 4×4 multiply per prototype and a
+  //pair of memcpys, so a repack of 20 000 instances is well under a millisecond, which is what
+  //makes it reasonable to do on camera rotation.
+  //
+  //Screen coverage is the metric, not raw distance: a sequoia and a grass tuft at the same
+  //distance are not the same amount of pixels, and the inspector's thresholds are in % of
+  //viewport height, so this is the number the user is actually setting.
+  //
+  //SLOT ASSIGNMENT IS A FULL DETERMINISTIC LINEAR PASS, and must stay one. pickInstance maps a
+  //raycast's instanceId straight through lv.slotInst, so any clever partial or reordered packing
+  //turns "click a tree, select a different tree" into a heisenbug. The incrementality belongs in
+  //the cache above, not here.
+  P._rebin = function(entry, camPos, covK){
+    var levels = entry.levels, insts = entry.insts, L, lv;
+    for(L = 0; L < levels.length; L++){ levels[L].count = 0; levels[L].slotInst.length = 0; }
+    if(!insts.length) { this._applyCounts(entry); return; }
+    if(!entry.xf || entry._xfSrc.length < insts.length) this._refreshTransforms(entry);
+
+    var multi = levels.length > 1 && camPos;
+    var k = (typeof covK === 'number' && covK > 0) ? covK : 1;
+    var xf = entry.xf, sph = entry.sph, hgt = entry.hgt, cq = entry.cq;
+    //Cull only when we actually know where the camera is looking. Without a frustum (the initial
+    //build, a re-drop before the first tick) every instance is kept, which is the safe answer.
+    var planes = camPos ? this._planes : null;
+    var pad = planes ? _shadowPad(entry) : 0;
+    var maxD = planes ? this._maxDrawM : 0;
+    var maxD2 = maxD > 0 ? maxD * maxD : 0;
+    for(var i = 0; i < insts.length; i++){
+      var inst = insts[i];
+      //A hidden instance (the live erase preview) simply takes no slot — cheaper than the old
+      //zero-scale matrix, and it keeps the slot→instance map honest for picking.
+      if(this._hidden && this._hidden[inst.id]) continue;
+      if(planes && !_instanceVisible(planes, sph[i * 4], sph[i * 4 + 1], sph[i * 4 + 2],
+                                     sph[i * 4 + 3], pad, maxD2, camPos.x, camPos.y, camPos.z)) continue;
 
       var lvl = 0;
       if(multi){
-        var dx = _wx.elements[12] - camPos.x, dy = _wx.elements[13] - camPos.y, dz = _wx.elements[14] - camPos.z;
-        lvl = _pickLevel(levels, _coverage(entry.spanY * sY, Math.sqrt(dx * dx + dy * dy + dz * dz), k));
+        var dx = sph[i * 4] - camPos.x, dy = sph[i * 4 + 1] - camPos.y, dz = sph[i * 4 + 2] - camPos.z;
+        lvl = _pickLevel(levels, _coverage(hgt[i], Math.sqrt(dx * dx + dy * dy + dz * dz), k));
       }
       lv = levels[lvl];
       if(!lv.meshes.length) lv = levels[0];
       var slot = lv.count++;
       lv.slotInst.push(inst);
+      _wx.fromArray(xf, i * 16);
       for(var pi = 0; pi < lv.meshes.length; pi++){
         _m.multiplyMatrices(_wx, lv.protos[pi].cl);
         lv.meshes[pi].setMatrixAt(slot, _m);
       }
-      if(lv.attrH) this._writeConformAt(entry, lv, slot, inst, sXZ);
+      if(lv.attrH){
+        var so = slot * 4, co = i * 8;
+        lv.attrH.array[so]     = cq[co];
+        lv.attrH.array[so + 1] = cq[co + 1];
+        lv.attrH.array[so + 2] = cq[co + 2];
+        lv.attrH.array[so + 3] = cq[co + 3];
+        lv.attrP.array[so]     = cq[co + 4];
+        lv.attrP.array[so + 1] = cq[co + 5];
+        lv.attrP.array[so + 2] = cq[co + 6];
+        lv.attrP.array[so + 3] = cq[co + 7];
+      }
     }
     this._applyCounts(entry);
     entry._binPos = camPos ? { x: camPos.x, y: camPos.y, z: camPos.z } : null;
     entry._binK = k;
   };
 
-  //Publish the bin: each level draws exactly the slots it filled.
+  //Publish the bin: each level draws exactly the slots it filled, and uploads only those.
+  //
+  //Two things here are about cost, not correctness. A level whose bin came out empty is made
+  //INVISIBLE rather than left at count 0 — three still binds the program and its uniforms for a
+  //zero-instance draw, and with several LOD levels per asset most of them are empty most of the
+  //time. And the upload is bounded to the slots actually written: these buffers are allocated at
+  //full instance capacity, so a bare `needsUpdate` re-uploads every matrix in the asset (megabytes
+  //per repack) rather than the handful the camera just moved between levels.
   P._applyCounts = function(entry){
     for(var L = 0; L < entry.levels.length; L++){
       var lv = entry.levels[L];
       for(var i = 0; i < lv.meshes.length; i++){
         var im = lv.meshes[i];
         im.count = lv.count;
-        im.instanceMatrix.needsUpdate = true;
+        im.visible = lv.count > 0;
+        if(lv.count) _markRange(im.instanceMatrix, 0, lv.count * 16);
       }
-      if(lv.attrH){ lv.attrH.needsUpdate = true; lv.attrP.needsUpdate = true; }
+      if(lv.attrH && lv.count){
+        _markRange(lv.attrH, 0, lv.count * 4);
+        _markRange(lv.attrP, 0, lv.count * 4);
+      }
     }
   };
 
-  //Per-frame entry point (TerrainDirector.tick). Cheap to call always: it returns immediately
-  //unless something actually has levels to swap between, and then only re-bins once the camera
-  //has moved far enough to change anyone's answer — coverage depends on DISTANCE, so turning
-  //on the spot cannot restratify anything.
+  //Per-frame entry point (TerrainDirector.tick). Re-sorts instances into LOD levels AND applies
+  //the frustum/distance cull, both of which are now the same linear repack.
+  //
+  //THE GATE CHANGED WHEN CULLING ARRIVED, and it is worth saying why. It used to skip everything
+  //unless an asset had two or more levels and the camera had TRANSLATED 1.5 m — sound, because
+  //LOD depends only on distance, so turning on the spot could not restratify anything. Culling
+  //depends on where the camera is POINTED, and applies to single-level assets too. So the gate is
+  //now translation OR rotation, over every entry with instances.
+  //
+  //That is affordable only because _rebin no longer samples the terrain (see _refreshTransforms).
+  //On the old code path this gate would have been catastrophic — six to ten getHeightAt per
+  //instance every time you nudged the mouse.
   P.tickLod = function(camPos, camera){
     if(!camPos) return;
     var k = 1;
     if(camera && camera.isPerspectiveCamera && camera.fov) k = 1 / (2 * Math.tan(camera.fov * Math.PI / 360));
+    this._updateFrustum(camera);
+    var q = camera && camera.quaternion;
     for(var id in this._byAsset){
       if(!this._byAsset.hasOwnProperty(id)) continue;
       var entry = this._byAsset[id];
-      if(entry.levels.length < 2 || !entry.insts.length) continue;
+      if(!entry.insts.length || !entry.levels[0].meshes.length) continue;
       var prev = entry._binPos;
       if(prev){
         var dx = camPos.x - prev.x, dy = camPos.y - prev.y, dz = camPos.z - prev.z;
-        if(dx * dx + dy * dy + dz * dz < LOD_REBIN_M * LOD_REBIN_M) continue;
+        var moved = (dx * dx + dy * dy + dz * dz) >= LOD_REBIN_M * LOD_REBIN_M;
+        //|dot| of two unit quaternions is cos(half-angle); 1 − |dot| > 3e-4 is about 2°, which is
+        //well inside the margin the shadow pad already buys us at the frustum edge.
+        var turned = false;
+        if(q && entry._binQ){
+          var d = q.x * entry._binQ.x + q.y * entry._binQ.y + q.z * entry._binQ.z + q.w * entry._binQ.w;
+          if(d < 0) d = -d;
+          turned = (1 - d) > 3e-4;
+        } else if(q){
+          turned = true;
+        }
+        if(!moved && !turned) continue;
       }
+      //Which levels drew last time, so a shadow re-render is only asked for when it changed.
+      var before = _levelCounts(entry);
       this._rebin(entry, camPos, k);
-      //The caster SET is the same objects, but which mesh each draws with just changed.
-      if(this.director && this.director.invalidateSunShadowMaps) this.director.invalidateSunShadowMaps();
+      if(q) entry._binQ = { x: q.x, y: q.y, z: q.z, w: q.w };
+      //The caster SET is the same objects, but which mesh each draws — or whether it draws at
+      //all — may have changed. Only then: with rotation in the gate, an unconditional signal
+      //would restage a 4096²/8192² EVSM cascade every time the mouse moved.
+      if(_countsDiffer(before, entry) && this.director && this.director.invalidateSunShadowMaps){
+        this.director.invalidateSunShadowMaps();
+      }
+    }
+  };
+
+  function _levelCounts(entry){
+    var out = [];
+    for(var L = 0; L < entry.levels.length; L++) out.push(entry.levels[L].count);
+    return out;
+  }
+  function _countsDiffer(before, entry){
+    for(var L = 0; L < entry.levels.length; L++) if(before[L] !== entry.levels[L].count) return true;
+    return false;
+  }
+
+  //Extract the camera frustum into the flat plane array _instanceVisible wants, ONCE per tick
+  //rather than once per entry.
+  //
+  //THE TRAP: the instancer's group hangs off the director's parentObject3D, which is ORIGIN
+  //SPACE — it can be translated relative to the world. The cached sphere centres are in that
+  //space, so the frustum has to be pulled into it too, or culling silently mis-registers by the
+  //origin offset and objects vanish in a band. Subtracting the group's world translation from
+  //each plane's distance is the whole correction (the group is never rotated or scaled).
+  P._updateFrustum = function(camera){
+    if(!camera || typeof THREE === 'undefined' || !THREE.Frustum){ this._planes = null; return; }
+    if(!this._frustum){
+      this._frustum = new THREE.Frustum();
+      this._pm = new THREE.Matrix4();
+      this._planes = new Float32Array(24);
+      this._groupPos = new THREE.Vector3();
+    }
+    camera.updateMatrixWorld();
+    this._pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    this._frustum.setFromProjectionMatrix(this._pm);
+    this.group.getWorldPosition(this._groupPos);
+    var gx = this._groupPos.x, gy = this._groupPos.y, gz = this._groupPos.z;
+    var pl = this._frustum.planes, out = this._planes;
+    for(var i = 0; i < 6; i++){
+      var p = pl[i], n = p.normal, o = i * 4;
+      out[o] = n.x; out[o + 1] = n.y; out[o + 2] = n.z;
+      //plane(worldPoint) == plane(localPoint + groupPos), so shift the constant by n·groupPos.
+      out[o + 3] = p.constant + (n.x * gx + n.y * gy + n.z * gz);
+    }
+    //Nothing past the farthest sun cascade can contribute to the picture or to a shadow in it.
+    if(this._maxDrawM == null){
+      var C = ALand.core && ALand.core.csm;
+      var cc = C && C.DEFAULTS && C.DEFAULTS.cascades;
+      var far = 1024;
+      if(cc && cc.length) far = cc[cc.length - 1].extent;
+      this._maxDrawM = far;
     }
   };
 
@@ -539,31 +954,38 @@ ALand.runtime.ObjectInstancer = function(director){
     }
   };
 
-  //Sample one instance's conform quad into a level's buffers at `slot`. `s` is the already
-  //resolved instance scale (instance scale x the asset's import scale).
-  P._writeConformAt = function(entry, lv, slot, inst, s){
-    var d = this.director, H = lv.attrH.array, Pa = lv.attrP.array, o = slot * 4;
+  //Sample one instance's conform quad into the entry's CACHE at instance index `i`. `s` is the
+  //already resolved horizontal scale (instance scale × the asset's import scale).
+  //
+  //Cached per instance rather than written straight into a level buffer, because an instance sits
+  //at a different slot in every level and the slots are reassigned whenever the camera moves —
+  //but the five terrain samples below do not change when the camera moves. The bin copies these
+  //eight numbers into whichever slot the instance landed in.
+  //
+  //Layout: [0..3] the four corner heights, [4..7] the (on, spanM, blendM, baseOffsetM) params.
+  P._writeConformCache = function(entry, i, inst, s){
+    var d = this.director, cq = entry.cq, o = i * 8;
     var blendM = entry.conform.blendM;
     //An absolute-Y instance deliberately ignores the ground (it was parked mid-air off a
     //cliff), so bending it toward terrain it isn't standing on would be wrong.
     var on = (inst && inst.yMode !== 'absolute') ? 1 : 0;
     var span = entry.spanXZ * s;
     if(!on || !(span > 0)){
-      H[o] = H[o + 1] = H[o + 2] = H[o + 3] = 0;
-      Pa[o] = 0; Pa[o + 1] = 1; Pa[o + 2] = blendM; Pa[o + 3] = 0;
+      cq[o] = cq[o + 1] = cq[o + 2] = cq[o + 3] = 0;
+      cq[o + 4] = 0; cq[o + 5] = 1; cq[o + 6] = blendM; cq[o + 7] = 0;
       return;
     }
     var h = span * 0.5, x = inst.x, z = inst.z;
     var gy = d.getHeightAt(x, z);
     //Corner order matches the shader's bilinear: (-x,-z) (+x,-z) (-x,+z) (+x,+z).
-    H[o]     = d.getHeightAt(x - h, z - h) - gy;
-    H[o + 1] = d.getHeightAt(x + h, z - h) - gy;
-    H[o + 2] = d.getHeightAt(x - h, z + h) - gy;
-    H[o + 3] = d.getHeightAt(x + h, z + h) - gy;
-    Pa[o]     = 1;                    //on
-    Pa[o + 1] = span;                 //world metres the quad spans
-    Pa[o + 2] = blendM;               //metres above the base over which conform fades out
-    Pa[o + 3] = entry.minY * s;       //base offset: baseY = instanceMatrix[3].y + this
+    cq[o]     = d.getHeightAt(x - h, z - h) - gy;
+    cq[o + 1] = d.getHeightAt(x + h, z - h) - gy;
+    cq[o + 2] = d.getHeightAt(x - h, z + h) - gy;
+    cq[o + 3] = d.getHeightAt(x + h, z + h) - gy;
+    cq[o + 4] = 1;                    //on
+    cq[o + 5] = span;                 //world metres the quad spans
+    cq[o + 6] = blendM;               //metres above the base over which conform fades out
+    cq[o + 7] = entry.minY * s;       //base offset: baseY = instanceMatrix[3].y + this
   };
 
   //The shadow-pass twins of a conformed object's material. three would otherwise build its own
@@ -596,9 +1018,20 @@ ALand.runtime.ObjectInstancer = function(director){
 
   //Transient preview: hide a set of instance ids (map {id:1}) without rebuilding meshes, so an
   //in-progress Erase drag shows instances vanishing live. The next authoritative sync clears it.
+  //REPACK ONLY. Hiding an instance does not move anything, so there is nothing for the transform
+  //cache to recompute — and this runs on every pointermove of an erase drag, which used to mean a
+  //full re-drop (six to ten terrain samples per instance in the layer) per mouse event.
   P.setHiddenIds = function(idMap){
     this._hidden = idMap || null;
-    this.redrop();
+    for(var id in this._byAsset){
+      if(!this._byAsset.hasOwnProperty(id)) continue;
+      var entry = this._byAsset[id];
+      if(!entry.levels[0].meshes.length) continue;
+      this._rebin(entry, entry._binPos, entry._binK);
+    }
+    //Instances appearing/disappearing changes what the sun's cascades see, but not where
+    //anything is — the lighter of the two signals.
+    if(this.director && this.director.invalidateSunShadowMaps) this.director.invalidateSunShadowMaps();
   };
 
   //Shared ghost material for previews: the mesh you're about to place, drawn translucent red so
@@ -616,27 +1049,102 @@ ALand.runtime.ObjectInstancer = function(director){
   //Ghost-preview a flat list of instances (Place hover / Line / Path before commit), in the
   //preview subgroup so committed instances are untouched. Drawn with the translucent-red ghost
   //material (the asset's real materials are only used once placed). Replaces any prior preview.
+  //
+  //This is the REPLACE form, which is what Place hover and Line/Path want — they recompute their
+  //whole run from two endpoints every time the pointer moves, so there is nothing to keep. Scatter
+  //is the opposite (it only ever ADDS) and must use appendPreviewInstances; see there for why the
+  //difference is worth a second method.
   P.setPreviewInstances = function(list, resolveAsset){
     this.clearPreview();
+    this.appendPreviewInstances(list, resolveAsset);
+  };
+
+  //How big to make a preview buffer that has to hold `need` instances, given it currently holds
+  //`cur`. GEOMETRIC, because the caller appends: a scatter stroke lays down a few instances per
+  //pointermove and the old code rebuilt the entire accumulated stroke each time, which is
+  //quadratic in the stroke length and is why painting a hillside of grass ground to a halt long
+  //before the op was even filed. Doubling means the buffer is rebuilt O(log n) times over a
+  //stroke and the total copying is O(n) — amortised O(1) per append.
+  //
+  //Pure and exported so the growth policy can be pinned from Node without a GL context.
+  function _previewCapacity(need, cur){
+    var cap = (cur > 0) ? cur : 256;
+    while(cap < need) cap *= 2;
+    return cap;
+  }
+  ALand.runtime.ObjectInstancer.previewCapacity = _previewCapacity;
+
+  //ADD instances to the ghost preview without touching the ones already drawn. The scatter brush
+  //calls this once per dab (and once per hold-to-fill tick) with only the points that just landed,
+  //so the cost is proportional to what arrived, not to what has accumulated.
+  P.appendPreviewInstances = function(list, resolveAsset){
+    if(!list || !list.length) return;
+    this._previewByAsset = this._previewByAsset || {};
     var ghost = this._ghostMaterial();
     var byAsset = {}, i;
-    for(i = 0; i < list.length; i++){ var inst = list[i]; if(inst && inst.assetId) (byAsset[inst.assetId] = byAsset[inst.assetId] || []).push(inst); }
+    for(i = 0; i < list.length; i++){
+      var inst = list[i];
+      if(inst && inst.assetId) (byAsset[inst.assetId] = byAsset[inst.assetId] || []).push(inst);
+    }
     for(var aid in byAsset){
       if(!byAsset.hasOwnProperty(aid)) continue;
       var asset = resolveAsset ? resolveAsset(aid) : null;
       if(!asset || !asset.scene) continue;
       var entry = this._entryFor(aid, asset), insts = byAsset[aid];
-      for(var pi = 0; pi < entry.protos.length; pi++){
-        var p = entry.protos[pi];
-        var im = new THREE.InstancedMesh(p.geometry, ghost, insts.length);
-        im.renderOrder = 995;
-        im.frustumCulled = false; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-        for(var k = 0; k < insts.length; k++){ _instanceXform(insts[k], this.director, entry.minY, entry.baseScale, entry.conform.sinkM, _wx); _m.multiplyMatrices(_wx, p.cl); im.setMatrixAt(k, _m); }
-        im.instanceMatrix.needsUpdate = true;
-        this.previewGroup.add(im); this._previewMeshes.push(im);
+      var st = this._previewByAsset[aid];
+      if(!st) st = this._previewByAsset[aid] = { meshes: [], cap: 0, count: 0 };
+
+      var need = st.count + insts.length;
+      if(need > st.cap || st.meshes.length !== entry.protos.length) this._growPreview(st, entry, need, ghost);
+
+      //The per-instance transform is computed ONCE and reused across the asset's prototypes —
+      //it samples the terrain, which is the expensive part.
+      var base = st.count;
+      for(var k = 0; k < insts.length; k++){
+        _instanceXform(insts[k], this.director, entry.minY, entry.baseScale, entry.conform.sinkM, _wx);
+        for(var pi = 0; pi < st.meshes.length; pi++){
+          _m.multiplyMatrices(_wx, entry.protos[pi].cl);
+          st.meshes[pi].setMatrixAt(base + k, _m);
+        }
+      }
+      st.count = need;
+      for(var mi = 0; mi < st.meshes.length; mi++){
+        var im = st.meshes[mi];
+        im.count = st.count;
+        _markRange(im.instanceMatrix, base * 16, insts.length * 16);
       }
     }
   };
+
+  //(Re)allocate one asset's preview meshes at `need` capacity, carrying the matrices already
+  //written across. Rare by construction — see _previewCapacity.
+  P._growPreview = function(st, entry, need, ghost){
+    var cap = _previewCapacity(need, st.cap);
+    var old = st.meshes, i;
+    st.meshes = [];
+    for(var pi = 0; pi < entry.protos.length; pi++){
+      var p = entry.protos[pi];
+      var im = new THREE.InstancedMesh(p.geometry, ghost, cap);
+      im.renderOrder = 995;
+      im.frustumCulled = false;
+      im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      //Carry the stroke so far. Same proto index, same slot, so nothing shifts under the user.
+      if(old[pi] && st.count) im.instanceMatrix.array.set(old[pi].instanceMatrix.array.subarray(0, st.count * 16));
+      im.count = st.count;
+      im.instanceMatrix.needsUpdate = true;
+      this.previewGroup.add(im);
+      st.meshes.push(im);
+    }
+    for(i = 0; i < old.length; i++){
+      if(old[i].parent) old[i].parent.remove(old[i]);
+      if(old[i].dispose) old[i].dispose();
+      var pm = this._previewMeshes.indexOf(old[i]);
+      if(pm >= 0) this._previewMeshes.splice(pm, 1);
+    }
+    for(i = 0; i < st.meshes.length; i++) this._previewMeshes.push(st.meshes[i]);
+    st.cap = cap;
+  };
+
   P.clearPreview = function(){
     for(var i = 0; i < this._previewMeshes.length; i++){
       var im = this._previewMeshes[i];
@@ -644,6 +1152,7 @@ ALand.runtime.ObjectInstancer = function(director){
       if(im.dispose) im.dispose();
     }
     this._previewMeshes.length = 0;
+    this._previewByAsset = {};
   };
 
   //Reconcile the rendered instances with `plan` ([{layerId, instances}]). resolveAsset(id)
@@ -715,6 +1224,10 @@ ALand.runtime.ObjectInstancer = function(director){
       if(!this._byAsset.hasOwnProperty(id)) continue;
       var entry = this._byAsset[id];
       if(!entry.levels[0].meshes.length) continue;
+      //The records did not change — the GROUND did — so identity/field comparison would find
+      //nothing dirty. Force the whole cache instead: this is the one caller that has to
+      //re-sample the terrain for every instance whether or not anything about them moved.
+      this._refreshTransforms(entry, true);
       //Keep the camera the last bin used: a re-drop is about the GROUND changing, not the
       //viewer, so instances must not jump levels underneath a sculpt.
       this._rebin(entry, entry._binPos, entry._binK);
@@ -730,4 +1243,6 @@ ALand.runtime.ObjectInstancer = function(director){
   //functions the binner calls — not a reimplementation of them.
   ALand.runtime.ObjectInstancer.coverage = _coverage;
   ALand.runtime.ObjectInstancer.pickLevel = _pickLevel;
+  ALand.runtime.ObjectInstancer.instanceVisible = _instanceVisible;
+  ALand.runtime.ObjectInstancer.shadowPad = _shadowPad;
 })();

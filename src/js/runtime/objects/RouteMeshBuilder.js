@@ -123,6 +123,61 @@ ALand.runtime = ALand.runtime || {};
   //  xz  = frame(s) + right(s) · local.x
   //  y   = base(s) + (local.y − minY) − sink   (base = real ground, or the chord on bridges)
   //Normals rotate by the frame yaw (pitch shear is small at road grades and ignored).
+  //Every attribute this builder knows how to carry across the bend, beyond position/normal/uv,
+  //which are transformed by hand above. These are copied VERBATIM per placement — they are
+  //per-vertex data that a change of shape does not invalidate.
+  //
+  //`tangent` is deliberately absent: bending invalidates it, and three's derivative-based
+  //fallback is correct where a stale tangent is not. `skinIndex`/`skinWeight` are absent because
+  //a bent skinned mesh is not a thing — both are reported once per asset instead of dropped in
+  //silence.
+  var COPY_ATTRS = ['uv1', 'uv2', 'uv3', 'color', 'aAlandMatSlot'];
+  var SKIP_ATTRS = { position: 1, normal: 1, uv: 1, tangent: 1, skinIndex: 1, skinWeight: 1 };
+
+  //Pack the index buffer MATERIAL-MAJOR: all of material 0's triangles across every placement,
+  //then all of material 1's, and so on, with one group per material.
+  //
+  //Two bugs die here. The builder used to emit no groups at ALL while still handing an ARRAY
+  //material to THREE.Mesh — and three renders an array material by walking geometry.groups, so
+  //zero groups means zero draw calls and the kit piece was simply invisible, with nothing in the
+  //console. And grouping per placement rather than per material would give a thirty-piece route
+  //sixty draws where two will do.
+  //
+  //Pure (plain arrays in, plain arrays out) so it can be pinned from Node.
+  function _packIndicesByMaterial(srcIdx, srcGroups, nPlace, vertsPer){
+    var i, p, k, n = srcIdx ? srcIdx.length : vertsPer;
+    //A non-indexed source: groups address vertices directly, so the identity index is the
+    //faithful stand-in and everything below is unchanged.
+    var idx = srcIdx;
+    if(!idx){ idx = new Array(vertsPer); for(i = 0; i < vertsPer; i++) idx[i] = i; }
+
+    var groups = (srcGroups && srcGroups.length) ? srcGroups : [{ start: 0, count: n, materialIndex: 0 }];
+    //Distinct material indices, in first-seen order — the order the material array is in.
+    var mats = [], seen = {};
+    for(i = 0; i < groups.length; i++){
+      var mi = groups[i].materialIndex || 0;
+      if(!seen[mi]){ seen[mi] = 1; mats.push(mi); }
+    }
+
+    var total = n * nPlace;
+    var out = (vertsPer * nPlace > 65535) ? new Uint32Array(total) : new Uint16Array(total);
+    var outGroups = [], o = 0;
+    for(var m = 0; m < mats.length; m++){
+      var start = o;
+      for(p = 0; p < nPlace; p++){
+        var base = p * vertsPer;
+        for(i = 0; i < groups.length; i++){
+          var g = groups[i];
+          if((g.materialIndex || 0) !== mats[m]) continue;
+          var gs = g.start || 0, gc = (g.count == null || g.count === Infinity) ? (n - gs) : g.count;
+          for(k = 0; k < gc; k++) out[o++] = idx[gs + k] + base;
+        }
+      }
+      if(o > start) outGroups.push({ start: start, count: o - start, materialIndex: mats[m] });
+    }
+    return { index: out, groups: outGroups, count: o };
+  }
+
   function _bendProto(solve, proto, placements, scale, minY, sink, groundAtS){
     var PS = ALand.runtime.terrain.PathSolve;
     var src = proto.geometry;
@@ -135,9 +190,19 @@ ALand.runtime = ALand.runtime || {};
     var outPos = new Float32Array(vertsPer * nPlace * 3);
     var outNrm = nrm ? new Float32Array(vertsPer * nPlace * 3) : null;
     var outUV = uv ? new Float32Array(vertsPer * nPlace * 2) : null;
-    var outIdx = idx ? new (vertsPer * nPlace > 65535 ? Uint32Array : Uint16Array)(idx.count * nPlace) : null;
+
+    //Everything else the source carries — a lightmap UV set, vertex colours, our own material
+    //slot stamp. Dropping these used to be silent, and "the road lost its vertex-colour grime"
+    //is not something anyone traces back to a geometry builder.
+    var extras = [];
+    for(var ai = 0; ai < COPY_ATTRS.length; ai++){
+      var a = src.getAttribute(COPY_ATTRS[ai]);
+      if(a) extras.push({ name: COPY_ATTRS[ai], src: a, itemSize: a.itemSize,
+                          out: new Float32Array(a.itemSize * vertsPer * nPlace), o: 0 });
+    }
+
     var v = new THREE.Vector3();
-    var o3 = 0, o2 = 0, oi = 0;
+    var o3 = 0, o2 = 0;
     for(var p = 0; p < nPlace; p++){
       var s0 = placements[p].s;
       var zScale = placements[p].scaleZ || 1;
@@ -157,19 +222,54 @@ ALand.runtime = ALand.runtime || {};
         }
         o3 += 3;
         if(outUV){ outUV[o2] = uv.getX(i); outUV[o2 + 1] = uv.getY(i); o2 += 2; }
-      }
-      if(outIdx){
-        var base = p * vertsPer;
-        for(var k = 0; k < idx.count; k++) outIdx[oi++] = idx.getX(k) + base;
+        for(var e = 0; e < extras.length; e++){
+          var ex = extras[e];
+          for(var c = 0; c < ex.itemSize; c++) ex.out[ex.o++] = ex.src.array[i * ex.itemSize + c];
+        }
       }
     }
+
     var geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(outPos, 3));
     if(outNrm) geo.setAttribute('normal', new THREE.BufferAttribute(outNrm, 3));
     if(outUV) geo.setAttribute('uv', new THREE.BufferAttribute(outUV, 2));
-    if(outIdx) geo.setIndex(new THREE.BufferAttribute(outIdx, 1));
+    for(var e2 = 0; e2 < extras.length; e2++){
+      geo.setAttribute(extras[e2].name, new THREE.BufferAttribute(extras[e2].out, extras[e2].itemSize));
+    }
+
+    var packed = _packIndicesByMaterial(idx ? idx.array : null, src.groups, nPlace, vertsPer);
+    geo.setIndex(new THREE.BufferAttribute(packed.index, 1));
+    //Only claim groups when there is more than one material to distinguish — a single-group
+    //geometry with a scalar material is the common case and wants no group table at all.
+    if(packed.groups.length > 1){
+      for(var gi = 0; gi < packed.groups.length; gi++){
+        geo.addGroup(packed.groups[gi].start, packed.groups[gi].count, packed.groups[gi].materialIndex);
+      }
+    }
     if(!outNrm) geo.computeVertexNormals();
+    _warnDroppedAttrs(src, proto);
     return geo;
+  }
+
+  //Say once per source geometry what the bend could not carry.
+  function _warnDroppedAttrs(src, proto){
+    if(src.userData && src.userData._alandBendWarned) return;
+    var lost = [];
+    for(var name in src.attributes){
+      if(!src.attributes.hasOwnProperty(name)) continue;
+      if(SKIP_ATTRS[name] || COPY_ATTRS.indexOf(name) >= 0) continue;
+      lost.push(name);
+    }
+    if(src.attributes.tangent) lost.push('tangent (bending invalidates it; normal-map detail falls back to derivatives)');
+    if(src.attributes.skinWeight) lost.push('skinning (a bent skinned mesh is not meaningful)');
+    if(!lost.length) return;
+    src.userData = src.userData || {};
+    src.userData._alandBendWarned = true;
+    if(typeof console !== 'undefined' && console.warn){
+      console.warn('[a-land] route kit piece: these vertex attributes are not carried through the ' +
+        'path bend and will be missing on the placed mesh — ' + lost.join(', ') + '.');
+    }
+    void proto;
   }
   //Normal matrix of the proto's baked transform (rotation part; our transforms carry no
   //non-uniform scale worth correcting for).
@@ -273,6 +373,15 @@ ALand.runtime = ALand.runtime || {};
             for(var q = 0; q < entry.protos.length; q++){
               var geo = _bendProto(route.solve, entry.protos[q], byAsset[aid], scale, entry.minY, sink, groundAtS);
               if(!geo) continue;
+              //ADOPT, exactly as ObjectInstancer._build does. Without this a kit piece is lit by
+              //three's stock standard material — no baked probe irradiance, no sun EVSM, no
+              //horizon term — so the same asset laid along a road and placed by hand next to it
+              //visibly disagree. Idempotent, and the cutout gives a foliage kit piece leaf-shaped
+              //shadows instead of crate-shaped ones.
+              if(ALand.runtime.ObjectMaterial){
+                ALand.runtime.ObjectMaterial.adopt(entry.protos[q].material,
+                  director && director.materialExtensions);
+              }
               var mesh = new THREE.Mesh(geo, entry.protos[q].material);
               mesh.castShadow = true;
               mesh.receiveShadow = true;
@@ -295,6 +404,9 @@ ALand.runtime = ALand.runtime || {};
         grp.remove(m);
         if(m.geometry) m.geometry.dispose();
       }
-    }
+    },
+
+    //Pure, so the index packing can be pinned from Node. This IS the function _bendProto calls.
+    packIndicesByMaterial: _packIndicesByMaterial
   };
 })();

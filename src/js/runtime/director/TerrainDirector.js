@@ -704,12 +704,28 @@ ALand.runtime.director.TerrainDirector.prototype._tickSunShadows = function(){
 //after a rebuild — placing one tree re-renders three cascades over the next three frames.
 ALand.runtime.director.TerrainDirector.prototype.invalidateSunShadows = function(){
   if(this.sunCSM) this.sunCSM.invalidateCasters();
+  //Every reason the cascades are stale — a caster appeared, moved, or went away — is the same
+  //reason three's own shadow map is stale. Folding it in here rather than at the five call sites
+  //means a future invalidation can never remember one and forget the other.
+  this._lightShadowsDirty = true;
 };
 
 //The casters are the same objects, they have just moved (a sculpt re-dropped them onto new
 //ground). Re-render the cascades without rebuilding the caster list — see invalidateShadows.
 ALand.runtime.director.TerrainDirector.prototype.invalidateSunShadowMaps = function(){
   if(this.sunCSM) this.sunCSM.invalidateShadows();
+  this._lightShadowsDirty = true;   //same reasoning as invalidateSunShadows above
+};
+
+//THE SAME SIGNAL, for three's own shadow map — the one placed point/spot lights render into.
+//The editor runs it with autoUpdate OFF (see bridge.js _enableShadowMaps): with it on, every
+//placed object is re-rasterized into every shadow-map face every frame forever, which on a
+//scattered hillside is the entire frame budget spent re-deriving a picture that did not change.
+//
+//Consumed ONCE, in tick, because three clears needsUpdate itself after the pass it triggers —
+//so this only has to survive from the edit that caused it to the next frame.
+ALand.runtime.director.TerrainDirector.prototype.invalidateLightShadows = function(){
+  this._lightShadowsDirty = true;
 };
 
 ALand.runtime.director.TerrainDirector.prototype._applyCsmUniforms = function(material){
@@ -938,6 +954,15 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
   //self-throttled on camera translation inside — see ObjectInstancer.tickLod.
   if(this._objectInstancer && this._objectInstancer.tickLod){
     this._objectInstancer.tickLod(this._tmpCamPos, this.camera);
+  }
+
+  //Spend a shadow-map pass only when something asked for one (invalidateLightShadows). Three
+  //clears needsUpdate itself once it has rendered, so setting it is the whole handoff — but do
+  //it AFTER tickLod, which is one of the things that can dirty it.
+  if(this._lightShadowsDirty){
+    this._lightShadowsDirty = false;
+    var rend = this.sceneEl && this.sceneEl.renderer;
+    if(rend && rend.shadowMap && rend.shadowMap.enabled) rend.shadowMap.needsUpdate = true;
   }
 
   //Impression window uniforms track the avatar every frame while a field is live
@@ -1395,33 +1420,86 @@ ALand.runtime.director.TerrainDirector.prototype.raycastTerrain = function(ndcX,
 //band-limited (box-filtered) derivation of the same edits over the decimated disk
 //base, so a residency change shifts the answer by at most the sub-texel detail the
 //coarse lod cannot represent — never by a divergent edit path.
+//
+//ALLOCATION-FREE, AND MEMOISED ON THE LAST TILE. This is the single hottest read in the runtime —
+//the object instancer takes five to ten samples per placed instance whenever the ground moves, the
+//navmesh ground query takes four, and the CSM relief provider takes up to 81 per frame — and it
+//used to mint two objects per call and re-walk the map's vertical range each time.
+//
+//The memo is the bigger win of the two. Every one of those callers samples a TIGHT CLUSTER: four
+//corners of one object's footprint, four neighbours of one point, a grid inside one cascade. Those
+//land in the same tile essentially always, so remembering the last resolved tile turns the LOD
+//walk, the tile-id hash and the cache lookup into one integer compare. It is a pure cache: on a
+//hit it runs the identical bilinear arithmetic over the identical buffer, so the answer is
+//bit-for-bit what the cold path returns. `_heightMemo` is cleared whenever residency changes
+//(see _invalidateHeightMemo), because a finer tile arriving legitimately sharpens the answer.
 ALand.runtime.director.TerrainDirector.prototype.getHeightAt = function(worldX, worldZ){
   if(!this._ready) return 0;
   var src = this.heightSource;
   var tileMath = ALand.core.tileMath;
+  var tp = this._htp || (this._htp = { x: 0, y: 0 });
+  var b = this._hb || (this._hb = { minX: 0, minZ: 0, maxX: 0, maxZ: 0 });
+  var memo = this._heightMemo;
+
+  //NOT cached. It looks like an obvious per-sample saving, but heightEncoding is three property
+  //reads and allocates nothing in the common case, while the encoding is routinely edited IN
+  //PLACE on the same mapJson object — so any cache keyed on mapJson identity goes stale and every
+  //height in the world comes back decoded against the old span.
+  var vr = ALand.core.heightEncoding(this.mapJson);
+
+  //The memo is only safe over a cache that REPORTS residency changes, because it holds a direct
+  //reference to a tile's decoded buffer. A cache without a numeric `version` (a test double, an
+  //embedder's own) gets the cold path every time — slower, never wrong.
+  var ver = this.heightCache.version;
+  var canMemo = typeof ver === 'number';
+
+  //Fast path: the previous sample's tile still covers this point AND nothing has streamed in or
+  //been evicted since.
+  if(canMemo && memo && memo.version === ver &&
+     worldX >= memo.minX && worldX < memo.maxX && worldZ >= memo.minZ && worldZ < memo.maxZ){
+    return _alSampleTile(memo.tile, worldX, worldZ, memo.minX, memo.minZ, memo.maxX, memo.maxZ, vr);
+  }
+
   for(var lod = 0; lod <= src.maxLod; lod++){
-    var tp = tileMath.worldToTile(worldX, worldZ, lod, src.tileSize);
+    tileMath.worldToTileInto(worldX, worldZ, lod, src.tileSize, tp);
     var id = tileMath.tileId(lod, tp.x, tp.y);
     var tile = this.heightCache.get(id);
     if(tile){
-      var b = tileMath.tileBounds(tp.x, tp.y, lod, src.tileSize);
-      var fx = (worldX - b.minX) / (b.maxX - b.minX) * (tile.width - 1);
-      var fy = (worldZ - b.minZ) / (b.maxZ - b.minZ) * (tile.height - 1);
-      if(fx < 0) fx = 0; else if(fx > tile.width - 1) fx = tile.width - 1;
-      if(fy < 0) fy = 0; else if(fy > tile.height - 1) fy = tile.height - 1;
-      var x0 = fx | 0, y0 = fy | 0;
-      var x1 = x0 < tile.width - 1 ? x0 + 1 : x0;
-      var y1 = y0 < tile.height - 1 ? y0 + 1 : y0;
-      var tx = fx - x0, ty = fy - y0, W = tile.width, g = tile.data;
-      //tile.data is the decoded height already normalised to [0,1]
-      //(HeightmapDecoder upgraded from Uint8 0..255 to Float32 0..1).
-      var raw = g[y0 * W + x0] * (1 - tx) * (1 - ty) + g[y0 * W + x1] * tx * (1 - ty)
-              + g[y1 * W + x0] * (1 - tx) * ty       + g[y1 * W + x1] * tx * ty;
-      var vr = ALand.core.heightEncoding(this.mapJson);
-      return vr[0] + raw * (vr[1] - vr[0]);
+      tileMath.tileBoundsInto(tp.x, tp.y, lod, src.tileSize, b);
+      //Remember it ONLY at the finest lod that answered. A coarse fallback is a legitimate answer
+      //for this point but a bad memo: the next sample a metre away might have a lod-0 tile
+      //resident, and serving it the coarse one would make the two disagree for no visible reason.
+      if(lod === 0 && canMemo){
+        this._heightMemo = { tile: tile, version: ver,
+                             minX: b.minX, minZ: b.minZ, maxX: b.maxX, maxZ: b.maxZ };
+      }
+      return _alSampleTile(tile, worldX, worldZ, b.minX, b.minZ, b.maxX, b.maxZ, vr);
     }
   }
   return 0;
+};
+
+//The bilinear fetch itself, shared by the memo and the cold path so the two cannot drift.
+function _alSampleTile(tile, worldX, worldZ, minX, minZ, maxX, maxZ, vr){
+  var fx = (worldX - minX) / (maxX - minX) * (tile.width - 1);
+  var fy = (worldZ - minZ) / (maxZ - minZ) * (tile.height - 1);
+  if(fx < 0) fx = 0; else if(fx > tile.width - 1) fx = tile.width - 1;
+  if(fy < 0) fy = 0; else if(fy > tile.height - 1) fy = tile.height - 1;
+  var x0 = fx | 0, y0 = fy | 0;
+  var x1 = x0 < tile.width - 1 ? x0 + 1 : x0;
+  var y1 = y0 < tile.height - 1 ? y0 + 1 : y0;
+  var tx = fx - x0, ty = fy - y0, W = tile.width, g = tile.data;
+  //tile.data is the decoded height already normalised to [0,1]
+  //(HeightmapDecoder upgraded from Uint8 0..255 to Float32 0..1).
+  var raw = g[y0 * W + x0] * (1 - tx) * (1 - ty) + g[y0 * W + x1] * tx * (1 - ty)
+          + g[y1 * W + x0] * (1 - tx) * ty       + g[y1 * W + x1] * tx * ty;
+  return vr[0] + raw * (vr[1] - vr[0]);
+}
+
+//Drop the memoised tile by hand. Residency changes are caught automatically via
+//TileCache.version, so this is only for a caller that knows something the cache does not.
+ALand.runtime.director.TerrainDirector.prototype._invalidateHeightMemo = function(){
+  this._heightMemo = null;
 };
 
 //CPU surface normal: central differences over getHeightAt at fixed 1 m spacing —

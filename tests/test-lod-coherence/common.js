@@ -59,8 +59,18 @@ function makeWorld(ALand, pristineFn){
   const tileSize = 128, maxLod = 2;
   const tm = ALand.core.tileMath;
   const TD = ALand.runtime.director.TerrainDirector.prototype;
+  //`version` is part of the TileCache contract, not decoration: getHeightAt memoises the last
+  //tile it resolved (every caller samples tight clusters) and watches this number to know the
+  //memo still points at a live buffer. A double without it would silently get the cold path,
+  //which would make any test of residency-dependent behaviour pass for the wrong reason.
+  //Tests that reach past `set`/`del` into `map` directly must bump it themselves.
   const map = new Map();
-  const cache = { map, get(id){ const e = map.get(id); return e ? e.tile : null; } };
+  const cache = {
+    map, version: 0,
+    get(id){ const e = map.get(id); return e ? e.tile : null; },
+    set(id, e){ map.set(id, e); cache.version++; },
+    del(id){ map.delete(id); cache.version++; }
+  };
   const director = {
     _ready: true,
     heightSource: { tileSize, maxLod },
@@ -88,7 +98,7 @@ function makeWorld(ALand, pristineFn){
     return { data, width: tileSize, height: tileSize, x: tx, y: ty, lod, texture: {} };
   }
   function addTile(lod, tx, ty){
-    map.set(tm.tileId(lod, tx, ty), { tile: buildTile(lod, tx, ty), lastUsed: 0 });
+    cache.set(tm.tileId(lod, tx, ty), { tile: buildTile(lod, tx, ty), lastUsed: 0 });
   }
   addTile(0, 0, 0); addTile(0, 1, 0); addTile(0, 0, 1); addTile(0, 1, 1);
   addTile(1, 0, 0);
@@ -96,7 +106,7 @@ function makeWorld(ALand, pristineFn){
   const engine = new ALand.runtime.tools.BrushEngine(director);
   director.getBrushEngine = () => engine;
   const field = new ALand.runtime.tools.HeightField(director);
-  return { ALand, director, engine, field, tileSize, maxLod, map, tm, buildTile, worldSize: 256 };
+  return { ALand, director, engine, field, tileSize, maxLod, map, cache, tm, buildTile, worldSize: 256 };
 }
 
 //Assert the LOD-coherence invariant: every texel of every lod>=1 tile equals the

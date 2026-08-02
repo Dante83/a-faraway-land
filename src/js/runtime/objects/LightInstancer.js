@@ -185,6 +185,16 @@ ALand.runtime = ALand.runtime || {};
     delete st.byId[id];
   }
 
+  //The editor renders three's shadow map ON DEMAND (renderer.shadowMap.autoUpdate is off — see
+  //bridge.js _enableShadowMaps for why: with it on, every scattered object is re-rasterized into
+  //every shadow face every frame). So anything that moves a light, changes what it illuminates,
+  //or changes WHICH lights cast at all has to ask for a pass, or the map keeps showing the old
+  //arrangement indefinitely. The object side already funnels through the director's sun
+  //invalidators; lights need to say so themselves.
+  function _shadowsStale(director){
+    if(director && director.invalidateLightShadows) director.invalidateLightShadows();
+  }
+
   //Re-run the pure budget picker and flip .visible/.castShadow accordingly.
   function _applyBudget(director, st, cam){
     var L = _L(), entries = [], id, rec, i;
@@ -198,11 +208,18 @@ ALand.runtime = ALand.runtime || {};
       });
     }
     st.budget = L.pickActiveLights(entries, cam || { x: 0, y: 0, z: 0 }, st.opts.caps || L.DEFAULT_CAPS, st.budget);
+    var changed = false;
     for(id in st.byId){
       rec = st.byId[id];
-      rec.light.visible = !!st.budget.visibleIds[id];
-      rec.light.castShadow = !!(rec.wantsShadow && st.budget.shadowIds[id]);
+      var vis = !!st.budget.visibleIds[id];
+      var cast = !!(rec.wantsShadow && st.budget.shadowIds[id]);
+      if(rec.light.visible !== vis || rec.light.castShadow !== cast) changed = true;
+      rec.light.visible = vis;
+      rec.light.castShadow = cast;
     }
+    //Only when the arrangement actually moved. _applyBudget runs off a camera-motion timer, and
+    //asking for a shadow pass on every tick would put back most of what autoUpdate cost.
+    if(changed) _shadowsStale(director);
   }
 
   function _budgetTick(director, st){
@@ -238,6 +255,9 @@ ALand.runtime = ALand.runtime || {};
     for(var id in st.byId){ if(!live[id]) _disposeRec(st, id); }
     var getCam = st.opts.getCamera;
     _applyBudget(director, st, getCam ? getCam() : st._lastCam);
+    //A sync placed, moved or removed lights — always a reason to redraw the map, whether or not
+    //_applyBudget happened to change anyone's visibility.
+    _shadowsStale(director);
   }
 
   R.LightInstancer = {
@@ -269,6 +289,7 @@ ALand.runtime = ALand.runtime || {};
           rec.light.target.updateMatrixWorld();
         }
       }
+      _shadowsStale(director);   //the lights rode the ground up; their shadows must follow
     },
     dispose: function(director){
       var st = director && director._lightInstancer;
@@ -277,6 +298,7 @@ ALand.runtime = ALand.runtime || {};
       for(var id in st.byId) _disposeRec(st, id);
       if(director.parentObject3D) director.parentObject3D.remove(st.group);
       director._lightInstancer = null;
+      _shadowsStale(director);   //the maps still hold shadows cast by lights that are now gone
     }
   };
 })();

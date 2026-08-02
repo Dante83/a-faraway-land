@@ -119,4 +119,118 @@ relatch.config._autoCutoutDone = false;    //what setMaterialTexture does before
 C.check(OM.autoCutout(relatch) === false,
         'clearing the latch re-opens the check (nothing left to convert here — alphaTest is already set)');
 
+//--- 6. THE DECISION ITSELF, against a histogram ------------------------------------------------
+//A false positive here DELETES GEOMETRY: alphaTest 0.5 on a material whose alpha never reaches
+//0.5 discards every face wearing it, silently, and only that one material — so the model comes
+//back with holes rather than missing outright. That is the "part of my imported mesh isn't
+//rendered" report this section exists for.
+function hist(opaquePct, clearPct, midPct){
+  const total = 10000;
+  return { opaque: Math.round(total * opaquePct), clear: Math.round(total * clearPct),
+           mid: Math.round(total * midPct), total: total };
+}
+C.check(OM.alphaIsCutout(hist(1.00, 0, 0)) === false, 'a fully opaque texture is not a cutout');
+C.check(OM.alphaIsCutout(hist(0.98, 0, 0.02)) === false,
+        'an opaque texture with a 2% antialiased fringe is not a cutout');
+
+//THE REGRESSION. A junk / near-empty alpha channel — very common out of TGA and PNG exporters
+//that write a garbage 4th channel — used to satisfy "more than 5% is non-opaque" and take the
+//whole material with it.
+C.check(OM.alphaIsCutout(hist(0, 1.00, 0)) === false,
+        'REGRESSION: a uniformly transparent junk alpha channel is NOT a cutout — nothing would survive the cut');
+C.check(OM.alphaIsCutout(hist(0.005, 0.99, 0.005)) === false,
+        '…nor is one with a few stray opaque pixels');
+
+//A soft gradient is TRANSLUCENCY (glass, a smoke card, a fading decal). Cutting it at 0.5
+//destroys it, so it has to be told apart from a mask.
+C.check(OM.alphaIsCutout(hist(0.05, 0.05, 0.90)) === false,
+        'a smooth alpha gradient is translucency, not a cutout');
+
+//And the things that genuinely ARE cutouts, including the sparse case — a grass card is mostly
+//gap, so the "something survives" bar has to stay low enough to let it through.
+C.check(OM.alphaIsCutout(hist(0.60, 0.40, 0)) === true, 'a bimodal 60/40 mask is a cutout');
+C.check(OM.alphaIsCutout(hist(0.13, 0.85, 0.02)) === true,
+        'a SPARSE grass mask (13% opaque) is still a cutout — the bar must not throw out real foliage');
+C.check(OM.alphaIsCutout(hist(0.03, 0.95, 0.02)) === true, 'and so is a very fine chain-link fence');
+
+C.check(OM.alphaIsCutout(null) === false, 'no histogram → not a cutout');
+C.check(OM.alphaIsCutout({ opaque: 0, clear: 0, mid: 0, total: 0 }) === false,
+        'an empty histogram → not a cutout');
+
+//--- 7. one cutout state, written once ------------------------------------------------------------
+//There are two entry points — autoCutoutScene at import and ObjectInstancer._foliageCutout at the
+//moment of placement — and they used to write DIFFERENT states. The placement one set shadowSide
+//but not side, so an asset that only reached cutout there kept single-sided cards and lost half
+//its blades the instant it was placed. Both now go through applyCutout.
+//
+//THE THIRD DIVERGENCE, and the expensive one. three's GLTFLoader turns `alphaMode: "BLEND"` —
+//how every foliage glTF ships its leaves — into `transparent: true, depthWrite: FALSE`. Correct
+//for a blended surface; catastrophic once we flip `transparent` off, because the material is then
+//in the OPAQUE pass writing no depth, so the terrain drawn afterwards paints straight over it.
+//The reported symptom was leaves visible against the SKY and missing wherever the ground was
+//behind them, with whole patches flicking back as the camera turned (the opaque pass is
+//distance-sorted, so which terrain tiles land after the bushes changes with the view).
+{
+  //Exactly what GLTFLoader hands us for a leaf material.
+  const m = { alphaTest: 0, transparent: true, depthWrite: false, side: 0,
+              shadowSide: undefined, userData: {} };
+  OM.applyCutout(m, 0.5);
+  C.check(m.alphaTest === 0.5, 'applyCutout sets the test that punches the holes');
+  C.check(m.transparent === false, '…clears blending, so cutouts sort as opaque');
+  C.check(m.depthWrite === true,
+    'REGRESSION: …and RESTORES depthWrite, or an opaque leaf card is overpainted by the terrain ' +
+    'behind it and survives only against the sky');
+  C.check(m.side === 2 /* DoubleSide */, '…draws both faces of a leaf card');
+  C.check(m.shadowSide === 2, '…AND casts from both, which is the half-a-canopy bug');
+  C.check(m.userData._alandCutout === true, '…and latches, so re-adopting is free');
+  OM.applyCutout(m, 0.25);
+  C.check(m.alphaTest === 0.25, 'an explicit cutoff is honoured');
+}
+
+//--- 8. the user's override beats the heuristic ---------------------------------------------------
+//The detector reads pixels, and pixels lie in both directions: a garbage 4th channel out of a TGA
+//exporter looks like a mask, and a mask whose blades are finer than the sample grid looks like
+//nothing. BOTH failures delete geometry silently, so there has to be a knob — and the knob has to
+//be able to UNDO a decision, not only add to one, or it would appear dead on an already-imported
+//asset. ObjectLibrary.alphaOf is the one definition; check-mip-coverage pins its parsing.
+{
+  //'cutout' forces the conversion on a texture the histogram would have rejected — the escape
+  //hatch for a mask too fine to sample.
+  const fine = { map: tex(0), alphaTest: 0, transparent: false, side: 0, userData: {} };
+  C.check(OM.autoCutoutScene(fakeScene([fine]), null, { mode: 'auto', alphaTest: 0.5 }) === false,
+          'auto leaves a texture that reads as opaque alone…');
+  C.check(OM.autoCutoutScene(fakeScene([fine]), null, { mode: 'cutout', alphaTest: 0.5 }) === true,
+          '…and "cutout" overrides that, because the sampler can miss a fine mask');
+  C.check(fine.alphaTest === 0.5 && fine.side === 2, '…applying the same state as a detection would');
+
+  //'blend' walks a detection BACK — this is the case that would otherwise be one-way.
+  const glass = { map: tex(0.6), alphaTest: 0, transparent: true, side: 0, userData: {} };
+  OM.autoCutoutScene(fakeScene([glass]));
+  C.check(glass.alphaTest === 0.5, 'a gradient-ish map is auto-detected as a cutout…');
+  OM.autoCutoutScene(fakeScene([glass]), null, { mode: 'blend', alphaTest: 0.5 });
+  C.check(glass.alphaTest === 0 && glass.transparent === true,
+          '…and switching the asset to "blend" undoes it — the setting is not one-way');
+  C.check(glass.depthWrite === false,
+          '…including depthWrite, which goes back OFF for a blended surface — the mirror image ' +
+          'of the bug above, and just as wrong the other way round');
+
+  //'opaque' is the junk-alpha-channel answer: no cut, and no blending either.
+  const junk = { map: tex(0.6), alphaTest: 0, transparent: true, side: 0, userData: {} };
+  OM.autoCutoutScene(fakeScene([junk]));
+  OM.autoCutoutScene(fakeScene([junk]), null, { mode: 'opaque', alphaTest: 0.5 });
+  C.check(junk.alphaTest === 0 && junk.transparent === false && junk.depthWrite === true,
+          '"opaque" ignores the alpha channel entirely — and writes depth, being opaque');
+
+  //An alphaTest the ASSET AUTHOR shipped is their decision and none of these modes touch it.
+  const authored = { map: tex(0.6), alphaTest: 0.3, transparent: false, side: 0, userData: {} };
+  OM.autoCutoutScene(fakeScene([authored]), null, { mode: 'blend', alphaTest: 0.5 });
+  C.check(authored.alphaTest === 0.3, "an author's own alphaTest is never walked back");
+
+  //But one WE set moves with the slider, or the cutoff would be write-once.
+  const ours = { map: tex(0.6), alphaTest: 0, transparent: true, side: 0, userData: {} };
+  OM.autoCutoutScene(fakeScene([ours]));
+  OM.autoCutoutScene(fakeScene([ours]), null, { mode: 'auto', alphaTest: 0.2 });
+  C.check(ours.alphaTest === 0.2, 'a cutoff WE chose follows the asset setting when it changes');
+}
+
 C.finish();

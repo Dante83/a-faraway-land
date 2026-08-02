@@ -18,8 +18,29 @@ echo
 echo "=== check-lod-select ==="
 node check-lod-select.js
 echo
+echo "=== check-bin-pack ==="
+node check-bin-pack.js
+echo
+echo "=== check-route-groups ==="
+node check-route-groups.js
+echo
+echo "=== check-tile-math ==="
+node check-tile-math.js
+echo
+echo "=== check-instance-cull ==="
+node check-instance-cull.js
+echo
+echo "=== check-preview-append ==="
+node check-preview-append.js
+echo
+echo "=== check-material-explode ==="
+node check-material-explode.js
+echo
 echo "=== check-alpha-detect ==="
 node check-alpha-detect.js
+echo
+echo "=== check-mip-coverage ==="
+node check-mip-coverage.js
 echo
 echo "=== check-split-inherit ==="
 node check-split-inherit.js

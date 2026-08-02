@@ -56,6 +56,13 @@ ALand.runtime.streaming.TileCache.prototype.set = function(tileId, tile){
     _releaseSplatRT(prev.tile);
   }
   this.map.set(tileId, {tile: tile, lastUsed: ++this._tick});
+  //RESIDENCY VERSION. Bumped whenever the id→tile mapping changes — a tile arriving, replacing a
+  //placeholder, or being evicted. Readers that memoise a tile REFERENCE (TerrainDirector's
+  //getHeightAt keeps the last one it resolved, because every caller samples tight clusters) watch
+  //this instead of trying to hook every writer, so a stale memo cannot outlive the tile it points
+  //at. In-place edits to a resident tile's data deliberately do NOT bump it: the memo holds the
+  //same buffer the editor just wrote into, so it is already current.
+  this.version = (this.version || 0) + 1;
   this._evictIfNeeded();
 };
 
@@ -81,6 +88,7 @@ ALand.runtime.streaming.TileCache.prototype._evictIfNeeded = function(){
     //snapshots) alongside the tile itself.
     if(this.onEvict) this.onEvict(oldestKey, entry.tile);
     this.map.delete(oldestKey);
+    this.version = (this.version || 0) + 1;   //see set(): residency changed
   }
 };
 
@@ -92,6 +100,7 @@ ALand.runtime.streaming.TileCache.prototype.clear = function(){
     _releaseSplatRT(entry.tile);
   });
   this.map.clear();
+  this.version = (this.version || 0) + 1;   //see set(): residency changed
 };
 
 ALand.runtime.streaming.TileCache.prototype.size = function(){

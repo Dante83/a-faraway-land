@@ -4844,6 +4844,13 @@
     if(!B.director || !B.director._objectInstancer) return;
     B.director._objectInstancer.setPreviewInstances(instances || [], _objectReplayCtx().resolveAsset);
   };
+  //ADD to the ghost preview instead of replacing it. Scatter is the only caller and the only
+  //tool that needs it: it accumulates a stroke a few instances at a time, so replacing the whole
+  //preview per dab made the brush quadratic in the number of tufts painted.
+  B._previewObjectsAppend = function(instances){
+    if(!B.director || !B.director._objectInstancer || !instances || !instances.length) return;
+    B.director._objectInstancer.appendPreviewInstances(instances, _objectReplayCtx().resolveAsset);
+  };
   B._clearObjectPreview = function(){ if(B.director && B.director._objectInstancer) B.director._objectInstancer.clearPreview(); };
 
   //Binary test: is (ix,iz) inside the brush footprint at a dab? Honors the brush SHAPE — an

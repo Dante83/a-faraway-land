@@ -43,6 +43,31 @@ ALand.runtime.ObjectLibrary.occlusionOf = function(cfg){
   return c.wind ? 'foliage' : 'solid';
 };
 
+//HOW THIS ASSET'S ALPHA CHANNEL SHOULD BE READ. Same one-definition rule as occlusionOf, and
+//for the same reason: the import-time detector (ObjectMaterial.autoCutoutScene) and the
+//placement-time one (ObjectInstancer's _foliageCutout) both consult it, and if they disagree an
+//object changes appearance at the moment you put it down.
+//
+//The heuristic that fills in 'auto' reads pixels, and pixels can lie — a garbage 4th channel out
+//of a TGA exporter looks like a mask, and a mask whose blades are thinner than the sample grid
+//looks like nothing at all. Both failures DELETE GEOMETRY silently, so there has to be a knob:
+//
+//  auto    — decide from the alpha histogram (alphaIsCutout). The default.
+//  cutout  — it IS a mask. Cut it at `alphaTest` whatever the pixels appear to say.
+//  blend   — it is TRANSLUCENCY (glass, smoke, a fading decal). Never cut it.
+//  opaque  — the alpha channel is junk. Ignore it entirely.
+//
+//`alphaTest` is where the cut falls, and it is also the coverage target the mip chain is built
+//against (ObjectMaterial.prepareCutoutTexture), so the two cannot drift apart.
+ALand.runtime.ObjectLibrary.alphaOf = function(cfg){
+  var c = cfg || {};
+  var mode = (c.alphaMode === 'cutout' || c.alphaMode === 'blend' || c.alphaMode === 'opaque')
+    ? c.alphaMode : 'auto';
+  var at = +c.alphaTest;
+  if(!(at > 0 && at < 1)) at = 0.5;
+  return { mode: mode, alphaTest: at };
+};
+
 //An instance's effective scale on each world axis, [sx, sy, sz]. Same one-definition rule as
 //occlusionOf: an instance's SIZE is read by the renderer (ObjectInstancer), the acoustic boxes,
 //the navmesh boxes, the light-bake occluders and the ground shaping, and if any of them
@@ -114,12 +139,182 @@ ALand.runtime.ObjectLibrary.shapeOf = function(cfg){
   };
 };
 
+//A geometry that SHARES its source's vertex buffers but owns its own attribute list, so a caller
+//can hang extra attributes on it (the instancer's per-entry conform quads) or give it a different
+//index (explodeMultiMaterial below) without touching the asset's geometry — which the ghost
+//previews, the thumbnail renderer and the inspector preview all draw from.
+//
+//NEVER dispose() the result. Its attributes ARE the source's, so disposing it would free the
+//asset's buffers out from under every other user of that mesh. Dropping the reference is the
+//whole cleanup; the wrapper object itself is a few dozen bytes.
+//
+//`index` (optional) replaces the source index — pass null/undefined to inherit it.
+ALand.runtime.ObjectLibrary.viewGeometry = function(src, index){
+  if(typeof THREE === 'undefined' || !src) return src;
+  var g = new THREE.BufferGeometry();
+  for(var name in src.attributes){
+    if(src.attributes.hasOwnProperty(name)) g.setAttribute(name, src.attributes[name]);
+  }
+  var idx = (index !== undefined && index !== null) ? index : src.index;
+  if(idx) g.setIndex(idx);
+  if(index === undefined && src.groups && src.groups.length) g.groups = src.groups.slice();
+  if(src.morphAttributes) g.morphAttributes = src.morphAttributes;
+  g.morphTargetsRelative = src.morphTargetsRelative;
+  //Only inherit cached bounds when the geometry really is the same draw. A sliced index covers a
+  //sub-range, so the parent's box would be too big — leave it null and let three compute.
+  if(index === undefined){
+    g.boundingBox = src.boundingBox;
+    g.boundingSphere = src.boundingSphere;
+  }
+  return g;
+};
+
+//--- multi-material explosion -----------------------------------------------------------
+//TURN EVERY ARRAY MATERIAL INTO A TREE OF SINGLE-MATERIAL MESHES. This runs once per imported
+//scene and it is the single most load-bearing repair in the object pipeline, because FOUR
+//separate defects all reduce to "somebody read a property off a material array":
+//
+//  · GLTFExporter drops a multi-material mesh whose geometry has NO groups outright
+//    (vendor/gltf-exporter.js: `if (isMultiMaterial && geometry.groups.length === 0) return null`).
+//    Every FBX/OBJ import, split child and LOD level round-trips through that exporter, so the
+//    mesh is present all session and missing when the project is reopened.
+//  · three itself draws NOTHING for an array material with no groups — it emits one render item
+//    per group, and zero groups means zero items. RouteMeshBuilder hits this with bent kit pieces.
+//  · ObjectInstancer._shadowMaterials read only material[0]'s cutout, so a multi-material tree
+//    cast the shadow of whichever slot happened to be first.
+//  · TerrainSunCSM._casterMaterial read `.map`/`.alphaMap` off the ARRAY (undefined), so
+//    multi-material foliage cast a solid box into the sun cascades.
+//
+//Patching those four sites individually would leave the class of bug alive. Removing array
+//materials from the pipeline entirely makes all four correct BY CONSTRUCTION.
+//
+//WHAT IT COSTS: nothing measurable. The group slices PARTITION the original index buffer, so the
+//exploded total index count equals the original exactly; vertex attributes are shared by
+//reference through viewGeometry, so not one vertex is copied. (Slicing the index rather than
+//using drawRange is deliberate: GLTFExporter ignores drawRange, so a drawRange split would be
+//undone by the very round trip this exists to survive.)
+//
+//Returns { exploded, collapsed, dropped } for the caller to report. Idempotent.
+ALand.runtime.ObjectLibrary.explodeMultiMaterial = function(scene){
+  var out = { exploded: 0, collapsed: 0, dropped: 0 };
+  if(!scene || typeof THREE === 'undefined') return out;
+  scene.userData = scene.userData || {};
+  if(scene.userData._alandExploded) return out;
+  scene.userData._alandExploded = true;
+
+  //Collect first: we add children while walking, and traversing a tree you are mutating is a
+  //good way to visit your own output.
+  var targets = [];
+  scene.traverse(function(o){
+    if(o.isMesh && o.geometry && Array.isArray(o.material)) targets.push(o);
+  });
+
+  for(var t = 0; t < targets.length; t++){
+    var mesh = targets[t], mats = mesh.material, geom = mesh.geometry;
+    var groups = geom.groups || [];
+
+    if(!groups.length){
+      //No groups: three renders nothing for this mesh today, so nothing below is a regression.
+      //One material is simply an array that never needed to be one. Several materials means the
+      //extra slots are unreachable — there is no information anywhere saying which faces they
+      //belong to — so slot 0 is the only honest answer, and it is genuinely lossy.
+      mesh.material = mats[0] || null;
+      out.collapsed++;
+      if(mats.length > 1){
+        out.dropped += mats.length - 1;
+      }
+      continue;
+    }
+
+    var srcIdx = geom.index;
+    for(var gi = 0; gi < groups.length; gi++){
+      var g = groups[gi];
+      var count = (g.count === Infinity || g.count == null) ? _alGroupTail(geom, g.start) : g.count;
+      if(!(count > 0)) continue;
+      var slice = _alSliceIndex(srcIdx, g.start, count);
+      var mi = g.materialIndex || 0;
+      if(mi < 0) mi = 0; else if(mi > mats.length - 1) mi = mats.length - 1;
+      var mat = mats[mi] || null;
+
+      if(gi === 0){
+        //The FIRST group stays on the original node. Node identity, name, transform and userData
+        //all matter downstream — _meshItems groups by top-level ancestor, splitAsset clones these
+        //nodes, and materialSlots stamps keys into userData — so the tree must keep its shape.
+        mesh.geometry = ALand.runtime.ObjectLibrary.viewGeometry(geom, slice);
+        mesh.material = mat;
+      } else {
+        //The rest become TRUE SIBLINGS — same parent, same local transform — not children of the
+        //original. That distinction matters more than it looks: splitAsset clones member meshes
+        //with the recursive Object3D.clone(), and _meshItems already collects every mesh in the
+        //tree separately, so a mesh with mesh children gets its subtree cloned AND each child
+        //cloned again on its own. Parenting the slices under the original would hand that
+        //duplication bug to every multi-material asset anyone ever splits. As siblings they also
+        //share the original's top-level ancestor, so node-split still groups them as one part.
+        var sib = new THREE.Mesh(ALand.runtime.ObjectLibrary.viewGeometry(geom, slice), mat);
+        sib.name = (mesh.name || 'mesh') + '_mat' + mi;
+        sib.castShadow = mesh.castShadow;
+        sib.receiveShadow = mesh.receiveShadow;
+        sib.position.copy(mesh.position);
+        sib.quaternion.copy(mesh.quaternion);
+        sib.scale.copy(mesh.scale);
+        sib.visible = mesh.visible;
+        if(mesh.parent) mesh.parent.add(sib); else mesh.add(sib);
+      }
+      out.exploded++;
+    }
+  }
+  return out;
+};
+
+//How many indices are left from `start` — for the open-ended group three writes when a loader
+//does not know the count up front.
+function _alGroupTail(geom, start){
+  var n = geom.index ? geom.index.count
+                     : (geom.attributes.position ? geom.attributes.position.count : 0);
+  return Math.max(0, n - (start || 0));
+}
+
+//One group's slice of the index, as its own BufferAttribute. The VALUES are unchanged — they
+//still address the shared vertex arrays — so this is a renumbering of nothing, just a window.
+//A non-indexed source has no index to slice, so groups address vertices directly and we
+//synthesize the range they name.
+function _alSliceIndex(srcIdx, start, count){
+  var i;
+  if(srcIdx){
+    var src = srcIdx.array;
+    var arr = new src.constructor(count);
+    for(i = 0; i < count; i++) arr[i] = src[start + i];
+    return new THREE.BufferAttribute(arr, 1);
+  }
+  var big = (start + count) > 65535;
+  var gen = big ? new Uint32Array(count) : new Uint16Array(count);
+  for(i = 0; i < count; i++) gen[i] = start + i;
+  return new THREE.BufferAttribute(gen, 1);
+}
+
 //Merge one-time import config (collider/pivot/upAxis/useLOD) onto an asset.
 ALand.runtime.ObjectLibrary.prototype.setConfig = function(id, patch){
   for(var i = 0; i < this.assets.length; i++){
     if(this.assets[i].id === id){
-      var c = this.assets[i].config || (this.assets[i].config = {});
+      var asset = this.assets[i];
+      var c = asset.config || (asset.config = {});
+      //An alpha change has to REACH THE MATERIALS, not just sit in the config. The materials are
+      //shared by reference with ObjectInstancer's prototypes, ObjectPreview and the thumbnail
+      //renderer, so re-running the policy here is what makes the setting visible everywhere at
+      //once — and clearing the latch is what lets a decision already made be un-made.
+      var alphaTouched = patch && (patch.alphaMode !== undefined || patch.alphaTest !== undefined);
       for(var k in patch){ if(patch.hasOwnProperty(k)) c[k] = patch[k]; }
+      if(alphaTouched){
+        c._autoCutoutDone = false;
+        var OM = ALand.runtime.ObjectMaterial;
+        if(OM){
+          var policy = ALand.runtime.ObjectLibrary.alphaOf(c);
+          var scenes = [asset.scene].concat(asset._lodScenes || []);
+          for(var s = 0; s < scenes.length; s++){
+            if(scenes[s]) OM.autoCutoutScene(scenes[s], null, policy);
+          }
+        }
+      }
       this._changed();
       return;
     }
@@ -250,7 +445,10 @@ function _alApplyMatCfg(self, asset){
     var sc = _alLevelScene(asset, L);
     if(!sc) continue;
     OM.applyMaterialConfig(sc, _alResolvedMatCfg(asset, L), resolve);
-    if(L) OM.autoCutoutScene(sc);
+    //LOD levels take the SAME alpha policy as the base mesh. An impostor billboard is nothing
+    //but alpha, so a level that auto-detected differently from its base would be the one thing
+    //most likely to be noticed — the leaves changing at the exact distance the level swaps.
+    if(L) OM.autoCutoutScene(sc, null, ALand.runtime.ObjectLibrary.alphaOf(cfg));
   }
   //THE CUTOUT LATCH HAS TO BE RELEASED. autoCutout only ever runs once per asset
   //(config._autoCutoutDone), which is right at import time — but an albedo assigned by hand
@@ -469,8 +667,11 @@ ALand.runtime.ObjectLibrary.prototype.loadLodMesh = function(id, fileList, cb){
       _alParseBuffer(fmt, reader.result, file.name, function(result){
         var sc = result.scene;
         if(!sc){ finish(); return; }
-        //Same normalization the base mesh gets — a LOD that stayed MeshPhong would fall out of
-        //the whole shading pipeline (adopt()'s PBR gate) and shade differently from level 0.
+        //Same treatment the base mesh gets, and for the same reasons: no array materials past
+        //here (the level is re-exported to its own GLB, which would drop them), and a LOD that
+        //stayed MeshPhong would fall out of the whole shading pipeline (adopt()'s PBR gate) and
+        //shade differently from level 0.
+        ALand.runtime.ObjectLibrary.explodeMultiMaterial(sc);
         if(ALand.runtime.ObjectMaterial) ALand.runtime.ObjectMaterial.normalizeScene(sc);
         asset._lodScenes.push(sc);
         cfg.customLods.push({ name: file.name, source: 'custom', tris: _alCountTris(sc), screen: 0, file: null });
@@ -486,7 +687,8 @@ ALand.runtime.ObjectLibrary.prototype.loadLodMesh = function(id, fileList, cb){
           var idx = asset._lodScenes.length - 1;
           if(idx >= 0){
             ALand.runtime.ObjectMaterial.dropDeadTextures(asset._lodScenes[idx]);
-            ALand.runtime.ObjectMaterial.autoCutoutScene(asset._lodScenes[idx]);
+            ALand.runtime.ObjectMaterial.autoCutoutScene(asset._lodScenes[idx], null,
+              ALand.runtime.ObjectLibrary.alphaOf(asset.config));
           }
         }
         self._changed();
@@ -543,6 +745,10 @@ ALand.runtime.ObjectLibrary.prototype.attachLodScene = function(id, index, buffe
     if(!result.scene){ if(cb) cb(false); return; }
     asset._lodScenes = asset._lodScenes || [];
     asset._lodScenes[index] = result.scene;
+    //Same rule as the base mesh: no array materials past this line. A level is re-exported to
+    //its own GLB by save.js, so an un-exploded multi-material level would be dropped by the
+    //exporter and come back as a hole at that LOD distance.
+    ALand.runtime.ObjectLibrary.explodeMultiMaterial(result.scene);
     //Persisted levels are already GLB with MeshStandardMaterial, but normalizing is a no-op
     //there and keeps this honest if the export ever changes.
     if(ALand.runtime.ObjectMaterial) ALand.runtime.ObjectMaterial.normalizeScene(result.scene);
@@ -628,12 +834,22 @@ ALand.runtime.ObjectLibrary.prototype._meshItems = function(asset){
     while(cur && cur.parent && cur.parent !== root) cur = cur.parent;
     return (cur && topIndex.hasOwnProperty(cur.uuid)) ? topIndex[cur.uuid] : 0;
   };
+  var dropped = [];
   root.traverse(function(o){
     if(o.isMesh && o.geometry){
       var box = new THREE.Box3().setFromObject(o);
+      //An empty box means a zero-count or NaN-positioned geometry (a flat decal gives min===max,
+      //which isEmpty reports false for, so real geometry is not caught here). Such a mesh has to
+      //stay out — it would poison the grid and connected-component grouping below — but it is
+      //then in NO child, so the split quietly loses it unless we say so.
       if(!box.isEmpty()) items.push({ mesh: o, box: box, topId: topOf(o) });
+      else dropped.push(o.name || 'unnamed mesh');
     }
   });
+  if(dropped.length && typeof console !== 'undefined' && console.warn){
+    console.warn('[a-land] ' + dropped.length + ' mesh(es) have no measurable bounds and are ' +
+      'excluded from splitting (they will not appear in any split part): ' + dropped.join(', '));
+  }
   return items;
 };
 
@@ -761,6 +977,14 @@ function _alParseBuffer(format, buffer, filename, onLoad, onError, imagesByName,
     try {
       new THREE.GLTFLoader().parse(buffer, '', function(gltf){
         var sc = gltf.scene || (gltf.scenes && gltf.scenes[0]) || null;
+        //glTF's `scene` is the DEFAULT scene and the others are alternatives, not more of the
+        //same model — merging them would be wrong as often as it was right. Taking the default
+        //is correct; taking it in silence is not, because from the outside it looks exactly like
+        //an importer that lost half the file.
+        if(gltf.scenes && gltf.scenes.length > 1 && typeof console !== 'undefined' && console.warn){
+          console.warn('[a-land] this glTF contains ' + gltf.scenes.length + ' scenes; only the ' +
+            'default one is imported. Export the parts you want as one scene if something is missing.');
+        }
         var fmt = (format === 'glb' ? 'GLB' : 'glTF') + ((gltf.asset && gltf.asset.version) ? ' ' + gltf.asset.version : '');
         onLoad({ scene: sc, animations: gltf.animations || [], format: fmt });
       }, onError);
@@ -878,6 +1102,15 @@ function _alParseObjWithMaterials(objFile, mtlFile, imagesByName, onLoad, onErro
 function _alFinishImportedAsset(self, asset, result){
   asset.scene = result.scene || null;
   if(!asset.scene){ self._changed(); return; }
+  //BEFORE anything else touches the materials: no mesh downstream of this line has an array
+  //material. See explodeMultiMaterial for the four bugs that fact removes.
+  var ex = ALand.runtime.ObjectLibrary.explodeMultiMaterial(asset.scene);
+  if(ex.dropped && typeof console !== 'undefined' && console.warn){
+    console.warn('[a-land] ' + (asset.name || asset.id) + ': ' + ex.dropped + ' material slot(s) ' +
+      'could not be recovered — the mesh carries several materials but no face groups saying ' +
+      'which faces use which, so only the first is kept. Re-export it with per-material groups ' +
+      'if parts are missing.');
+  }
   if(ALand.runtime.ObjectMaterial){
     ALand.runtime.ObjectMaterial.normalizeScene(asset.scene);
     //Stamp each material's stable slot key NOW, before save.js can re-export this scene to GLB.
@@ -1020,11 +1253,19 @@ ALand.runtime.ObjectLibrary.prototype.splitAsset = function(id, spec){
     members.forEach(function(it){
       var m = it.mesh;
       m.updateWorldMatrix(true, false);
-      var clone = m.clone();
+      //clone(false) — NOT the default recursive clone. _meshItems already collected every mesh
+      //in the tree as its own item, so a mesh that has mesh children would be cloned once WITH
+      //its subtree here and again on its own when its children come round as members — the same
+      //geometry appearing twice in one child, or split across two. Each item contributes exactly
+      //itself, and applyMatrix4(matrixWorld) places it correctly whatever its parentage was.
+      var clone = m.clone(false);
       clone.position.set(0, 0, 0); clone.quaternion.identity(); clone.scale.set(1, 1, 1);
       clone.applyMatrix4(m.matrixWorld);   //bake world transform into the clone's local
       grp.add(clone);
     });
+    //The parent was exploded at import, so its clones are already single-material and this is a
+    //no-op — it is here so the invariant holds for the child scene too, whatever path made it.
+    ALand.runtime.ObjectLibrary.explodeMultiMaterial(grp);
     var box = new THREE.Box3().setFromObject(grp);
     var size = new THREE.Vector3(); box.getSize(size);
 

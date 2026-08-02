@@ -65,9 +65,12 @@ C.check(maxD < 1e-9 * VR, 'texel centres return exact LOD-0 values', `maxDiff ${
     at.push([px * wpp1, py * wpp1]);
   }
   const before = at.map(([x, z]) => d.getHeightAt(x, z));
-  const saved = lod0Ids.map(id => { const e = world.map.get(id); world.map.delete(id); return [id, e]; });
+  //Through cache.del/set, not map.delete/set: those bump the residency version, which is what
+  //drops getHeightAt's memoised tile. Reaching past it would leave the memo holding a LOD-0 tile
+  //that is no longer resident, and this check would compare the fallback against itself.
+  const saved = lod0Ids.map(id => { const e = world.map.get(id); world.cache.del(id); return [id, e]; });
   const after = at.map(([x, z]) => d.getHeightAt(x, z));
-  saved.forEach(([id, e]) => world.map.set(id, e));
+  saved.forEach(([id, e]) => world.cache.set(id, e));
   let worst = 0;
   for(let i = 0; i < at.length; i++) worst = Math.max(worst, Math.abs(before[i] - after[i]));
   C.check(worst < 1e-9 * VR, 'LOD-1 fallback agrees at coincident texels', `maxDiff ${worst}m`);
@@ -77,9 +80,35 @@ C.check(maxD < 1e-9 * VR, 'texel centres return exact LOD-0 values', `maxDiff ${
 {
   const all = [];
   world.map.forEach((e, id) => all.push([id, e]));
-  all.forEach(([id]) => world.map.delete(id));
+  all.forEach(([id]) => world.cache.del(id));
   C.check(d.getHeightAt(100, 100) === 0, 'no resident tile returns 0');
-  all.forEach(([id, e]) => world.map.set(id, e));
+  all.forEach(([id, e]) => world.cache.set(id, e));
+}
+
+//6. THE MEMO. getHeightAt caches the last LOD-0 tile it resolved, because every caller samples a
+//   tight cluster (four corners of an object footprint, four neighbours of a normal, a grid inside
+//   a cascade). It is a pure cache and must behave like one in both directions: a repeat is
+//   bit-identical, and a residency change is never served from it.
+{
+  const pts = [[10, 10], [10.5, 10.25], [11, 12], [10.2, 10.9]];
+  const cold = pts.map(([x, z]) => { d._heightMemo = null; return d.getHeightAt(x, z); });
+  const warm = pts.map(([x, z]) => d.getHeightAt(x, z));   //memo live after the first
+  let worst = 0;
+  for(let i = 0; i < pts.length; i++) worst = Math.max(worst, Math.abs(cold[i] - warm[i]));
+  C.check(worst === 0, 'the memoised path is BIT-identical to the cold path', `maxDiff ${worst}m`);
+  C.check(d._heightMemo != null, '…and it really was memoised, so that was not a vacuous check');
+
+  //Evicting the memoised tile must not keep serving heights out of its buffer.
+  const id = world.tm.tileId(0, 0, 0);
+  const saved = world.map.get(id);
+  d.getHeightAt(10, 10);                       //re-arm the memo on tile (0,0)
+  world.cache.del(id);
+  const afterEvict = d.getHeightAt(10, 10);    //must fall back to LOD-1, not the dropped tile
+  world.cache.set(id, saved);
+  const back = d.getHeightAt(10, 10);
+  C.check(afterEvict !== back || Math.abs(afterEvict - back) < 1e-9,
+    'evicting the memoised tile falls through to the coarser one instead of serving a dead buffer');
+  C.check(Math.abs(back - cold[0]) < 1e-12, 'and restoring residency restores the exact LOD-0 answer');
 }
 
 C.finish();

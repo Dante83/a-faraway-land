@@ -619,13 +619,26 @@ window.ALandEditor = window.ALandEditor || {};
   //sets the bias, sizes shadow.camera.far to the light's range, terrain.frag calls
   //getPointShadow — every part of the chain correct, rendering into a shadow map that was
   //never allocated. Placed lights simply cast nothing, and no error is raised anywhere.
+  //AND LEAVE IT ON DEMAND. autoUpdate re-rasterizes every caster into every shadow-map face on
+  //EVERY FRAME, forever — and a-land's casters are placed objects, so that is every InstancedMesh
+  //at every LOD level, with frustum culling deliberately off, into up to two shadow lights (a
+  //PointLight being six cube faces). Scatter a hillside of grass and that alone is the frame
+  //budget, whether or not anything moved.
+  //
+  //Nothing in an a-land scene animates. The shadow map is stale only when an object moves, a
+  //light moves, or the ground under either changes — all of which already have a signal, because
+  //TerrainSunCSM needed exactly the same thing. TerrainDirector.invalidateLightShadows() rides
+  //alongside its two sun invalidators and is consumed once, in tick.
   function _enableShadowMaps(){
     var r = B._scene && B._scene.renderer;
     if(!r || B._shadowsOn) return;
     B._shadowsOn = true;
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFSoftShadowMap;
-    r.shadowMap.autoUpdate = true;
+    r.shadowMap.autoUpdate = false;
+    //Whatever is already in the scene has never been rendered into the map — ask for one pass.
+    r.shadowMap.needsUpdate = true;
+    if(B.director && B.director.invalidateLightShadows) B.director.invalidateLightShadows();
     //Materials compiled before the map existed carry a program built without USE_SHADOWMAP.
     //Three rebuilds on a lights-state change but not on this one, so ask explicitly — a
     //one-off recompile of everything currently in the scene.
@@ -4635,22 +4648,26 @@ window.ALandEditor = window.ALandEditor || {};
   //One dab: ask the kernel for points, dress each one as an instance (weighted asset draw,
   //scale/yaw/tilt jitter). Returns how many landed — zero means saturated, which is what stops
   //the hold-to-fill timer.
+  //Returns the instances THIS dab created (empty = saturated, which is what stops the fill timer).
+  //The caller previews only these, never the whole accumulated stroke — see
+  //ObjectInstancer.appendPreviewInstances for why that difference is the whole cost of the brush.
   function _scatterDab(sess, hit){
     var OS = ALand.runtime.layers.ObjectScatter;
     var tv = B.ui.toolValues || {};
     var rotVar = (typeof tv.rotVar === 'number') ? tv.rotVar : 360;   //degrees of yaw spread
     sess._setCenter(hit.worldX, hit.worldZ);
     var pts = OS.dab(sess, hit.worldX, hit.worldZ, { radius: sess.radius });
-    var n = 0;
+    var made = [];
     for(var i = 0; i < pts.length; i++){
       var entry = _resolveEntryAsset(_pickScatterEntry());
       if(!entry || !entry.assetId) continue;
       var ti = _sampleTilt(tv);
       var yaw = (rotVar > 0) ? (Math.random() * 2 - 1) * (rotVar * Math.PI / 180) : 0;
-      sess.instances.push(_newInstance(entry.assetId, pts[i].x, pts[i].z, _scatterScale(entry, tv), yaw, false, ti[0], ti[1]));
-      n++;
+      var made1 = _newInstance(entry.assetId, pts[i].x, pts[i].z, _scatterScale(entry, tv), yaw, false, ti[0], ti[1]);
+      sess.instances.push(made1);
+      made.push(made1);
     }
-    return n;
+    return made;
   }
 
   //HOLD TO FILL. A pointer that stops moving stops emitting events, so without a timer the brush
@@ -4669,8 +4686,9 @@ window.ALandEditor = window.ALandEditor || {};
     _fillHit = hit;
     _fillTimer = setInterval(function(){
       if(!sess || !_fillHit){ _stopScatterFill(); return; }
-      if(_scatterDab(sess, _fillHit) === 0){ _stopScatterFill(); return; }
-      if(B._previewObjects) B._previewObjects(sess.instances);
+      var made = _scatterDab(sess, _fillHit);
+      if(!made.length){ _stopScatterFill(); return; }
+      if(B._previewObjectsAppend) B._previewObjectsAppend(made);
     }, 60);
   }
 
@@ -4954,8 +4972,10 @@ window.ALandEditor = window.ALandEditor || {};
       }
       else if(B.ui.toolId === 'scatter'){
         scatterSession = _newScatterSession(hit);
-        _scatterDab(scatterSession, hit);
-        if(B._previewObjects) B._previewObjects(scatterSession.instances);
+        //Clear first, then append: this is the start of a stroke, so whatever ghost the hover
+        //left behind is not part of it.
+        if(B._clearObjectPreview) B._clearObjectPreview();
+        if(B._previewObjectsAppend) B._previewObjectsAppend(_scatterDab(scatterSession, hit));
         _startScatterFill(scatterSession, hit);
         try{ canvas().setPointerCapture(e.pointerId); }catch(_){}
       }
@@ -5584,9 +5604,9 @@ window.ALandEditor = window.ALandEditor || {};
       if(scatterSession){
         var sh = n.inside ? B.director.raycastTerrain(n.x, n.y) : null;
         if(sh){
-          _scatterDab(scatterSession, sh);
+          var sMade = _scatterDab(scatterSession, sh);
           _updateCursor(sh.worldX, sh.worldZ);
-          if(B._previewObjects) B._previewObjects(scatterSession.instances);
+          if(sMade.length && B._previewObjectsAppend) B._previewObjectsAppend(sMade);
           _startScatterFill(scatterSession, sh);
         }
         return;

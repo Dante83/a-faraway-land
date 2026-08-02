@@ -586,12 +586,19 @@ window.ALandEditor = window.ALandEditor || {};
     return new Promise(function(resolve){
       if(!scene || !window.THREE || !THREE.GLTFExporter){ resolve(null); return; }
       try {
+        //onlyVisible:false is NOT optional here, and it must not be "tidied" back to the default.
+        //GLTFExporter defaults it to true (vendor/gltf-exporter.js:564) and enforces it at :2355
+        //and :2409, so any node the source file happened to mark invisible is simply absent from
+        //the GLB. Every FBX/OBJ import, every split child and every attached LOD level round-trips
+        //through here, and ObjectInstancer._protosOf never checks `.visible` — so such a mesh
+        //draws all session and is GONE when the project is reopened. glTF has no visibility flag
+        //at all, so writing the node is the faithful record of what was on screen.
         new THREE.GLTFExporter().parse(scene, function(buf){
           resolve(buf instanceof ArrayBuffer ? buf : null);
         }, function(err){
           console.warn('[a-land editor] GLB export failed:', err);
           resolve(null);
-        }, { binary: true });
+        }, { binary: true, onlyVisible: false });
       } catch(err){
         console.warn('[a-land editor] GLB export threw:', err);
         resolve(null);

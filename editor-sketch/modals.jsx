@@ -1276,6 +1276,38 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                       title={assets.length ? "Build a group from selected objects" : "Import objects first"} onClick={enterSelectCreate}><I.Plus /> Group</button>
             </>
           ))}
+          {/* A live stream is a clip whose "file" is a URL — an internet radio station, an
+              Icecast/HLS endpoint. Any emitter (point, line, ambient bed) can reference it,
+              because the stream-ness lives on the ASSET, not the emitter. */}
+          {kind === "sound" && (
+            <button className="btn sm" style={{ whiteSpace: "nowrap", flexShrink: 0 }}
+                    title="Add an internet radio / streaming URL as a clip. Plays live instead of being loaded into memory — the endpoint must allow cross-origin access (CORS) or it will be silent."
+                    onClick={() => {
+                      let url = (window.prompt("Stream URL (internet radio, Icecast, HLS…)") || "").trim();
+                      if (!url) return;
+                      // An .m3u/.pls is a PLAYLIST FILE, not audio — a text file naming the
+                      // real stream. Feeding one to an <audio> element mostly doesn't work,
+                      // and "I pasted the URL off their site and got nothing" is the obvious
+                      // first stumble, so strip it rather than let it fail silently.
+                      const wasPlaylist = /\.(m3u8?|pls)$/i.test(url);
+                      if (/\.m3u$/i.test(url) || /\.pls$/i.test(url)) url = url.replace(/\.(m3u|pls)$/i, "");
+                      if (!lib || !lib.addStream) return;
+                      const a = lib.addStream({ url });
+                      if (!a) return;
+                      if (wasPlaylist && !/\.m3u8$/i.test(url)) {
+                        console.info("[a-land] stripped a playlist extension — using the stream directly:", url);
+                      }
+                      // Report shippability up front. The editor relays through the dev
+                      // server so authoring works regardless; a compiled build cannot.
+                      const A = window.ALandEditor && window.ALandEditor.audition;
+                      if (A && A.checkStream) A.checkStream(url).then((r) => {
+                        if (!r.ok) console.warn("[a-land] stream unreachable:", url, r);
+                        else if (!r.corsOk) console.warn(
+                          "[a-land] '" + a.name + "' plays in the editor (relayed) but sends no CORS " +
+                          "header, so it will be SILENT in a compiled build unless you proxy it yourself:", url);
+                      });
+                    }}><I.Plus /> Stream URL</button>
+          )}
           <button className="btn sm" style={{ whiteSpace: "nowrap", flexShrink: 0 }} onClick={() => fileRef.current && fileRef.current.click()}><I.Plus /> Import</button>
         </div>
         {selectMode && (
@@ -1709,6 +1741,29 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                   <option value="collider">Collision mesh — walk its surfaces</option>
                 </select>
               ))}
+              {/* HOW IT SOUNDS. The acoustic probe bake voxelizes this asset's box and reads
+                  the surface off these fields; until now nothing wrote them, so every object
+                  in every project baked as the neutral 'default' row — a stone wall and a
+                  hedge sounded the same. Transparent is the honest answer for small foliage:
+                  a fern is geometry you walk through, and it should block sound no more than
+                  it blocks a breeze. */}
+              {aField("Sounds like", (
+                <select style={selStyle}
+                        value={draftCfg.acousticMode === "none" ? "none" : (draftCfg.surfaceType || "")}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          if (v === "none") { setCfg("acousticMode", "none"); }
+                          else { setCfg("acousticMode", "surface"); setCfg("surfaceType", v || null); }
+                        }}
+                        title="What the acoustic bake treats this asset as. A surface type gives it that material's absorption, scattering and transmission (Wood leaks bass through a thin wall; Foliage barely blocks anything). Transparent removes it from the bake entirely — nothing to reflect off, nothing to hide behind.">
+                  <option value="">Default — neutral surface</option>
+                  {(((typeof ALand !== "undefined") && ALand.core && ALand.core.acoustics && ALand.core.acoustics.SURFACE_TYPES) ||
+                    ["rock", "stone", "sand", "soil", "grass", "moss", "snow", "wood", "foliage", "water"])
+                    .filter(t => t !== "default")
+                    .map(t => <option key={t} value={t}>{t[0].toUpperCase() + t.slice(1)}</option>)}
+                  <option value="none">Transparent — not an acoustic obstacle</option>
+                </select>
+              ))}
             </div>
 
             {/* GROUND CONTACT — how the object meets the terrain it stands on. Off, an object is
@@ -2046,11 +2101,34 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                 </select>
               ))}
             </div>
+            {/* Relay — only meaningful for live streams. A station that doesn't send CORS
+                headers is SILENT through Web Audio, and virtually none do, so shipping a
+                radio realistically means bouncing it off a server you control. Configured
+                here so it travels with the project and lands in the exported manifest,
+                rather than being retyped per build. */}
+            {draftCfg.stream && aField("Relay through (optional)", (
+              <input type="text" style={{ ...selStyle, fontFamily: "var(--font-mono)", fontSize: 11 }}
+                     placeholder="/radio?url={url}  or  https://you.example/relay/"
+                     value={draftCfg.proxy || ""}
+                     onChange={(e) => setCfg("proxy", e.target.value.trim() || null)} />
+            ))}
             <div style={{ fontSize: 11, color: "var(--text-faint)", lineHeight: 1.5 }}>
-              Ref distance is where the clip plays at full loudness; beyond it the distance model
-              rolls it off, capped at Max distance. The viewport's ground ring around each emitter
-              shows the resulting audible range (≈ where it drops below a quiet room). Placed
-              emitters using this clip update on Save.
+              {draftCfg.stream ? (
+                <>
+                  Live stream. Most stations don’t allow cross-origin playback, which makes them
+                  silent in a built game — give a Relay on your own server and the export will
+                  point at that instead. <code>{"{url}"}</code> is replaced with the station
+                  address; a relay ending in <code>/</code> or <code>=</code> gets it appended;
+                  anything else is used as-is. While editing, the dev server relays for you.
+                </>
+              ) : (
+                <>
+                  Ref distance is where the clip plays at full loudness; beyond it the distance model
+                  rolls it off, capped at Max distance. The viewport's ground ring around each emitter
+                  shows the resulting audible range (≈ where it drops below a quiet room). Placed
+                  emitters using this clip update on Save.
+                </>
+              )}
             </div>
           </div>
         </div>

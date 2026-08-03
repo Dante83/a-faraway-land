@@ -1920,6 +1920,9 @@
     if(!B.director || !B.director._ready) return;
     ALand.runtime.layers.ObjectCompositor.recompute(B.director, _buildObjectPlan(), _objectReplayCtx());
     _scheduleRouteMeshes();   //kit assets may have (re)loaded with the objects
+    //Objects are line-of-sight blockers, so a live audition needs the new box list. Unlike
+    //the probe field this costs no bake — move a wall, hear it move.
+    if(B.audition && B.audition.active && B.audition._worldChanged) B.audition._worldChanged();
     if(B.onChange) B.onChange();
   }
   function _scheduleObjectRecompute(){
@@ -2279,29 +2282,11 @@
   //Rasterize paint ops into a wq×hq bitmap over the rect [ox, oz, spanX, spanZ] in
   //world metres (1 = painted). Whole-world callers pass 0,0,worldX,worldZ; the lake
   //preview passes its 480 m window. Returns null when nothing is painted.
+  //Delegates to runtime/tools/PaintRaster — same geometry, now shared with sound beds (and
+  //later painted acoustic zones) and covered by a Node test that asserts this path stays
+  //byte-identical, because water's dry zones and the navmesh grids ride it.
   function _rasterPaintOps(ops, eraseId, wq, hq, ox, oz, spanX, spanZ){
-    if(!ops.length) return null;
-    var mask = new Uint8Array(wq * hq);
-    for(var o = 0; o < ops.length; o++){
-      var op = ops[o];
-      var v = op.toolId === eraseId ? 0 : 1;
-      var p = op.payload || {};
-      var dabs = p.dabs || [];
-      var r = Math.max(0.5, (p.radius || 10) / (spanX / wq));    //radius in mask cells
-      var r2 = r * r;
-      for(var d = 0; d < dabs.length; d++){
-        var cx = (dabs[d].worldX - ox) / spanX * wq - 0.5, cy = (dabs[d].worldZ - oz) / spanZ * hq - 0.5;
-        var x0 = Math.max(0, Math.round(cx - r)), x1 = Math.min(wq - 1, Math.round(cx + r));
-        var y0 = Math.max(0, Math.round(cy - r)), y1 = Math.min(hq - 1, Math.round(cy + r));
-        for(var y = y0; y <= y1; y++){
-          for(var x = x0; x <= x1; x++){
-            var ddx = x - cx, ddy = y - cy;
-            if(ddx * ddx + ddy * ddy <= r2) mask[y * wq + x] = v;
-          }
-        }
-      }
-    }
-    return mask;
+    return ALand.runtime.tools.PaintRaster.rasterU8(ops, eraseId, wq, hq, ox, oz, spanX, spanZ);
   }
   function _rasterDryMask(wq, hq, ox, oz, spanX, spanZ){
     return _rasterPaintOps(_dryZoneOps(), 'dryZoneErase', wq, hq, ox, oz, spanX, spanZ);
@@ -3650,11 +3635,12 @@
     };
   }
 
-  //Every visible placed object as a solid acoustic box: asset bounds × instance scale,
-  //yaw-rotated, resting on the live surface (+ yOffset). Acoustics come from the asset's
-  //(optional) surfaceType/acoustic config — unset imports read as 'default'.
+  //Every visible placed object as an acoustic box: asset bounds × instance scale, yaw-rotated,
+  //resting on the live surface (+ yOffset). Acoustics come from ObjectLibrary.acousticsOf —
+  //the ONE definition of how an asset sounds — and an asset that resolves to null is
+  //acoustically TRANSPARENT and contributes no box at all, so a fern doesn't wall off a room.
   function _gatherAcousticBoxes(){
-    var d = B.director, AC = ALand.core && ALand.core.acoustics, out = [];
+    var d = B.director, OL = ALand.runtime.ObjectLibrary, out = [];
     var plan = _buildObjectPlan();
     for(var p = 0; p < plan.length; p++){
       var insts = plan[p].instances || [];
@@ -3662,20 +3648,219 @@
         var inst = insts[i];
         var a = (B.objects && B.objects.getAsset) ? B.objects.getAsset(inst.assetId) : null;
         if(!a || !a.size) continue;
-        var sA = ALand.runtime.ObjectLibrary.scaleAxesOf(inst);
-        var cfg = a.config || {};
+        var ac = OL.acousticsOf(a.config);
+        if(!ac) continue;                       //acoustically transparent — not an occluder
+        var sA = OL.scaleAxesOf(inst);
         out.push({
           x: inst.x, z: inst.z,
           y: (d && d.getHeightAt) ? d.getHeightAt(inst.x, inst.z) + (inst.yOffset || 0) : null,
           yaw: inst.rotationY || 0,
           sx: a.size.x * sA[0], sy: a.size.y * sA[1], sz: a.size.z * sA[2],
-          acoustics: (AC && AC.resolveAcoustics)
-            ? AC.resolveAcoustics({ surfaceType: cfg.surfaceType, acoustic: cfg.acoustic }) : null
+          acoustics: ac
         });
       }
     }
     return out;
   }
+
+  //Exposed for the live audition's line-of-sight: the same boxes the bake voxelizes, so a
+  //wall you can see between you and a source is the same wall echo tests against.
+  B.getAcousticBoxes = _gatherAcousticBoxes;
+
+  //--- painted ambient-bed regions ------------------------------------------------------
+  //Beds ride the SAME op log as emitters (ObjectCompositor ignores op kinds it doesn't know),
+  //so a painted region gets undo, history and save for free — the water dry-zone and navmesh
+  //idiom, third time out. The bed's id travels in the payload as `regionId`, which is what
+  //lets one sound layer hold several independently-painted beds.
+  B._fileSoundPaintStroke = function(regionId, dabs, radiusM, erase){
+    if(!dabs || !dabs.length || !regionId) return false;
+    var layerId = _targetSoundLayerId();
+    if(layerId == null) return false;
+    var op = L.Operation({
+      layerId: layerId, kind: 'paint',
+      toolId: erase ? 'bedPaintErase' : 'bedPaint',
+      payload: { radius: radiusM, dabs: dabs, regionId: regionId }
+    });
+    B.layers.recordStroke(layerId, op);
+    if(B.layers._bump) B.layers._bump();
+    if(B._updateBedPaintOverlay) B._updateBedPaintOverlay();
+    _scheduleSoundRecompute();
+    if(B.onChange) B.onChange();
+    return true;
+  };
+
+  //Every visible bed-paint op for one region, oldest first (order matters — a later erase
+  //must win). Visibility-gated like every other painted layer.
+  function _bedPaintOps(regionId){
+    var stack = B.layers._stack, layers = stack.layers, out = [];
+    for(var i = 0; i < layers.length; i++){
+      var l = layers[i];
+      if(l.kind !== 'sound' || !l.visible || !_ancestorsVisible(stack, l) || !l.opLog) continue;
+      var ops = l.opLog.ops;
+      for(var j = 0; j < ops.length; j++){
+        var op = ops[j], p = op.payload;
+        if(op.kind !== 'paint') continue;
+        if(op.toolId !== 'bedPaint' && op.toolId !== 'bedPaintErase') continue;
+        if(!p || p.regionId !== regionId) continue;
+        out.push(op);
+      }
+    }
+    return out;
+  }
+
+  //Every placed bed across the visible sound layers.
+  function _bedInstances(){
+    var plan = _buildSoundPlan(), out = [];
+    for(var i = 0; i < plan.length; i++){
+      var insts = plan[i].instances || [];
+      for(var j = 0; j < insts.length; j++){
+        if(insts[j].emitterKind === 'bed') out.push(insts[j]);
+      }
+    }
+    return out;
+  }
+  B._bedInstances = _bedInstances;
+
+  //Pack every painted bed into the coverage atlas echo reads (Echo.core.masks). Returns
+  //{ header, bytes } or null when nothing is painted. 256² per plane — see PaintRaster's
+  //header for why one plane per bed is the right non-optimisation.
+  //--- bed paint overlay (you cannot paint what you cannot see) --------------------------
+  //Same recipe as the navmesh paint sheet: fold the ops into a canvas, drape it on a coarse
+  //ground-following mesh. Each bed gets its own hue from its maskId so overlapping regions
+  //stay tellable apart.
+  var BEDPAINT_N = 512;
+  var _bedPaintCanvas = null, _bedPaintTex = null, _bedPaintMesh = null;
+
+  function _bedHue(maskId){ return ((maskId | 0) * 67) % 360; }
+
+  B._updateBedPaintOverlay = function(){
+    var d = B.director;
+    if(!d || !d.parentObject3D || typeof THREE === 'undefined') return;
+    var show = !!(B.ui && B.ui.mode === 'sound' &&
+                  (B.ui.toolId === 'bed' || B.ui.toolId === 'bedPaint'));
+    if(!show){ if(_bedPaintMesh) _bedPaintMesh.visible = false; return; }
+    var size = B.getWorldSize(); if(!size) return;
+    //Re-drape on re-entry (heights may have moved); while visible, commits only re-texture.
+    if(_bedPaintMesh && !_bedPaintMesh.visible){
+      d.parentObject3D.remove(_bedPaintMesh);
+      _bedPaintMesh.geometry.dispose(); _bedPaintMesh.material.dispose();
+      _bedPaintMesh = null;
+    }
+    if(!_bedPaintCanvas){
+      _bedPaintCanvas = document.createElement('canvas');
+      _bedPaintCanvas.width = BEDPAINT_N; _bedPaintCanvas.height = BEDPAINT_N;
+    }
+    var c2 = _bedPaintCanvas.getContext('2d');
+    c2.clearRect(0, 0, BEDPAINT_N, BEDPAINT_N);
+    var beds = _bedInstances(), PR = ALand.runtime.tools.PaintRaster;
+    var selId = (B.soundSelection && B.soundSelection.id) || null;
+    for(var b = 0; b < beds.length; b++){
+      var bed = beds[b];
+      var g = PR.rasterF32(_bedPaintOps(bed.id), 'bedPaintErase', BEDPAINT_N, BEDPAINT_N,
+                           0, 0, size[0], size[1], bed.featherM != null ? bed.featherM : 12);
+      if(!g) continue;
+      var hue = _bedHue(bed.maskId);
+      //The selected bed is drawn brighter, so painting into a crowded map is legible.
+      var strong = (selId === bed.id) ? 1 : 0.55;
+      var img = c2.getImageData(0, 0, BEDPAINT_N, BEDPAINT_N), px = img.data;
+      var rgb = _hsvToRgb(hue / 360, 0.65, 1);
+      for(var i = 0; i < g.length; i++){
+        var cov = g[i]; if(cov <= 0.002) continue;
+        var a = Math.min(200, cov * 190 * strong);
+        var o = i * 4;
+        if(a <= px[o + 3]) continue;             //keep whichever bed covers this texel most
+        px[o] = rgb[0]; px[o + 1] = rgb[1]; px[o + 2] = rgb[2]; px[o + 3] = a;
+      }
+      c2.putImageData(img, 0, 0);
+    }
+    if(!_bedPaintTex) _bedPaintTex = new THREE.CanvasTexture(_bedPaintCanvas);
+    _bedPaintTex.needsUpdate = true;
+    if(!_bedPaintMesh){
+      _bedPaintMesh = _makeDrapedSheet(d, size, _bedPaintTex, 0.5, 891);
+      if(!_bedPaintMesh) return;
+    }
+    _bedPaintMesh.visible = true;
+  };
+
+  //Mid-drag feedback: stamp straight onto the canvas so the brush doesn't lag the pointer.
+  //The commit rebuild corrects it a moment later.
+  B._bedPaintDab = function(maskId, worldX, worldZ, radiusM, erase){
+    if(!_bedPaintCanvas || !B.ui || B.ui.mode !== 'sound') return;
+    var size = B.getWorldSize(); if(!size) return;
+    var c2 = _bedPaintCanvas.getContext('2d');
+    var px = worldX / size[0] * BEDPAINT_N, pz = worldZ / size[1] * BEDPAINT_N;
+    var pr = Math.max(1, radiusM / size[0] * BEDPAINT_N);
+    var rgb = _hsvToRgb(_bedHue(maskId) / 360, 0.65, 1);
+    c2.save();
+    if(erase) c2.globalCompositeOperation = 'destination-out';
+    c2.fillStyle = erase ? 'rgba(0,0,0,1)' : 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',0.72)';
+    c2.beginPath(); c2.arc(px, pz, pr, 0, Math.PI * 2); c2.fill();
+    c2.restore();
+    if(_bedPaintTex) _bedPaintTex.needsUpdate = true;
+  };
+
+  function _hsvToRgb(h, s, v){
+    var i = Math.floor(h * 6), f = h * 6 - i;
+    var p = v * (1 - s), q = v * (1 - f * s), t = v * (1 - (1 - f) * s), r, g, b;
+    switch(i % 6){
+      case 0: r = v; g = t; b = p; break;
+      case 1: r = q; g = v; b = p; break;
+      case 2: r = p; g = v; b = t; break;
+      case 3: r = p; g = q; b = v; break;
+      case 4: r = t; g = p; b = v; break;
+      default: r = v; g = p; b = q;
+    }
+    return [Math.round(r * 255), Math.round(g * 255), Math.round(b * 255)];
+  }
+
+  //A coarse ground-following sheet carrying `tex` — shared by any painted-region overlay.
+  function _makeDrapedSheet(d, size, tex, lift, order){
+    var g = 192;
+    var cs = size[0] / (g - 1), cz = size[1] / (g - 1), span = Math.max(cs, cz);
+    var pos = new Float32Array(g * g * 3), uv = new Float32Array(g * g * 2), k = 0;
+    for(var gy = 0; gy < g; gy++){
+      for(var gx = 0; gx < g; gx++){
+        var wx = gx * cs, wz = gy * cz;
+        pos[k * 3] = wx; pos[k * 3 + 1] = _drapeY(d, wx, wz, span) + lift; pos[k * 3 + 2] = wz;
+        uv[k * 2] = wx / size[0]; uv[k * 2 + 1] = wz / size[1];
+        k++;
+      }
+    }
+    var idx = [];
+    for(gy = 0; gy < g - 1; gy++){
+      for(gx = 0; gx < g - 1; gx++){
+        var a0 = gy * g + gx;
+        idx.push(a0, a0 + g, a0 + 1, a0 + 1, a0 + g, a0 + g + 1);
+      }
+    }
+    var geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    geo.setIndex(idx);
+    var mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+      map: tex, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+    mesh.renderOrder = order;
+    mesh.frustumCulled = false;
+    d.parentObject3D.add(mesh);
+    return mesh;
+  }
+
+  B.buildSoundMasks = function(url){
+    var size = B.getWorldSize();
+    if(!size) return null;
+    var beds = _bedInstances(), regions = [];
+    for(var i = 0; i < beds.length; i++){
+      var b = beds[i];
+      if(b.maskId == null) continue;
+      regions.push({
+        maskId: b.maskId,
+        ops: _bedPaintOps(b.id),
+        eraseId: 'bedPaintErase',
+        featherM: b.featherM != null ? b.featherM : 12
+      });
+    }
+    return ALand.runtime.tools.PaintRaster.packRegions(regions, 256, size[0], size[1], url);
+  };
 
   //Cheap fingerprint of every acoustics-RELEVANT input: non-sound layer edits (terrain/
   //objects/paint reshape the voxel + absorption world), material acoustic properties, and
@@ -3694,6 +3879,16 @@
       var mt = mats[m] || {};
       parts.push(mt.name + '|' + (mt.surfaceType || '') + '|' + JSON.stringify(mt.acoustic || null));
     }
+    //Object ASSET acoustics, for the same reason materials are here: retagging a tree from
+    //'solid' to 'foliage' (or to acoustically transparent) changes what the bake voxelizes
+    //without touching a single op log, so without this the world would silently disagree
+    //with its bake.
+    var objs = (B.objects && B.objects.getAssets) ? B.objects.getAssets() : [];
+    for(var o = 0; o < objs.length; o++){
+      var oc = (objs[o] && objs[o].config) || {};
+      parts.push(objs[o].id + '|' + (oc.acousticMode || '') + '|' + (oc.surfaceType || '') +
+                 '|' + JSON.stringify(oc.acoustic || null));
+    }
     var size = B.getWorldSize && B.getWorldSize();
     if(size) parts.push('w' + size[0] + 'x' + size[1]);
     return parts.join(';');
@@ -3707,23 +3902,113 @@
   //Run the acoustic probe bake against the LIVE world. params → SoundProbeBake params +
   //optional { resolution } (height-grid input size; default 512). Returns Promise<result
   //|null> and stashes the result on B._acousticBake for Bake & Export to write.
+  //Every early exit below used to `return Promise.resolve(null)` with nothing said, so four
+  //different failures ("terrain hasn't streamed", "this project's bounds are malformed",
+  //"the module didn't load", "no height came back") all reached the author as the same
+  //silence: press Bake, watch the progress bar, still read "no acoustic bake". The reason is
+  //now recorded on B._acousticBakeError and shown in the Listen panel.
+  //`why` is what the AUTHOR reads — short, plain, and about what to do next. `detail` is the
+  //engineering truth, which goes to the console where it belongs. Mixing the two gives you a
+  //panel full of field names nobody can act on.
+  function _bakeFail(why, detail){
+    B._acousticBakeError = why;
+    console.warn('[a-land editor] acoustic bake skipped: ' + (detail || why));
+    return Promise.resolve(null);
+  }
+
+  //Chosen bake quality (a SoundProbeBake.QUALITY key) plus any per-knob overrides on top.
+  //Session state — deliberately not persisted into map.json, which is the SHIPPED map; the
+  //quality you baked at is recorded on the bake result itself instead.
+  B.acousticQuality = 'normal';
+  B.acousticParamOverrides = null;
+
+  //The effective params for a given quality name (+ overrides). One place, so the cost
+  //preview and the bake itself can't drift.
+  B.acousticBakeParams = function(quality, overrides){
+    var Bake = ALand.runtime.terrain && ALand.runtime.terrain.SoundProbeBake;
+    if(!Bake) return {};
+    var q = Bake.QUALITY[quality || B.acousticQuality] || Bake.QUALITY.normal;
+    var out = {};
+    for(var k in q) out[k] = q[k];
+    var ov = overrides !== undefined ? overrides : B.acousticParamOverrides;
+    if(ov) for(var j in ov) if(ov[j] != null) out[j] = ov[j];
+    return out;
+  };
+
+  //ACTUAL vertical relief of the terrain — highest point minus lowest — cached.
+  //
+  //The cost preview used mapJson's authoring verticalRange for this, which is the envelope
+  //heights are CLAMPED to, not what the world contains: a project allowed to build from
+  //−947 m to 1989 m reported a ~3 km span even when the terrain is a few gentle hills. That
+  //made the preview claim probe layers hundreds of metres apart and warn about caves smaller
+  //than 384 m, which is nonsense. The bake itself has always measured the real grid; this
+  //makes the preview agree with it.
+  //
+  //Coarse 24×24 sample — the answer only needs to be right to a few metres, and the panel
+  //re-renders on a timer, so it is cached and refreshed lazily.
+  var _reliefCache = null;
+  function _terrainRelief(){
+    var d = B.director, size = B.getWorldSize();
+    if(!d || !d.getHeightAt || !size) return 0;
+    var now = Date.now();
+    if(_reliefCache && _reliefCache.w === size[0] && _reliefCache.h === size[1] &&
+       (now - _reliefCache.at) < 3000) return _reliefCache.span;
+    var N = 24, lo = Infinity, hi = -Infinity;
+    for(var iz = 0; iz <= N; iz++){
+      for(var ix = 0; ix <= N; ix++){
+        var y = d.getHeightAt(ix / N * size[0], iz / N * size[1]);
+        if(y == null || y !== y) continue;
+        if(y < lo) lo = y;
+        if(y > hi) hi = y;
+      }
+    }
+    var span = (hi > lo) ? (hi - lo) : 0;
+    _reliefCache = { w: size[0], h: size[1], span: span, at: now };
+    return span;
+  }
+  B._terrainRelief = _terrainRelief;
+
+  //What a setting would actually COST, before spending the time. Returns planGrid's answer
+  //(true spacing, probe count, shipped bytes, whether a cap overrode the request) plus a
+  //time estimate derived from the LAST REAL BAKE on this machine — the only honest source
+  //for that number. Null estimate until one has been run.
+  B.planAcousticBake = function(quality, overrides){
+    var Bake = ALand.runtime.terrain && ALand.runtime.terrain.SoundProbeBake;
+    var size = B.getWorldSize();
+    if(!Bake || !size) return null;
+    var P = B.acousticBakeParams(quality, overrides);
+    var span = Math.max(16, _terrainRelief() + (P.headroom || 24));
+    var plan = Bake.planGrid(size[0], size[1], span, P);
+    plan.cost = Bake.costOf(plan);
+    plan.estimateMs = null;
+    var ref = B._acousticBakeRate;   //{ cost, ms } from the last completed bake
+    if(ref && ref.cost > 0 && ref.ms > 0) plan.estimateMs = plan.cost * (ref.ms / ref.cost);
+    return plan;
+  };
+
   B.generateAcousticBake = function(params, onProgress){
     if(B._acousticBakePromise) return B._acousticBakePromise;   //idempotent re-entry
     var d = B.director;
-    if(!d || !B._heightReady || !B._heightReady()) return Promise.resolve(null);
-    var size = B.getWorldSize(); if(!size) return Promise.resolve(null);
+    B._acousticBakeError = null;
+    if(!d) return _bakeFail('the world isn\'t open yet', 'no terrain director');
+    if(!B._heightReady || !B._heightReady()) return _bakeFail('the terrain hasn\'t loaded yet — move around the world, then bake', 'height not ready');
+    var size = B.getWorldSize();
+    if(!size) return _bakeFail('this world has no valid size set', 'map.json bounds.size missing or malformed (expected [width, depth])');
     //Fingerprint the inputs NOW (bake start) — edits landing mid-bake must read as stale.
     var bakeFp = _acousticFingerprint();
-    params = params || {};
+    //No explicit params ⇒ the chosen quality preset (+ overrides). Passing params directly
+    //still wins, so callers and tests can drive the bake without touching editor state.
+    params = params || B.acousticBakeParams();
     var n = (params.resolution | 0) || 512;
+    var bakeStart = (typeof performance !== 'undefined' ? performance.now() : Date.now());
     var vr = ALand.core.heightEncoding(d.mapJson);
     var Bake = ALand.runtime.terrain && ALand.runtime.terrain.SoundProbeBake;
-    if(!Bake){ console.warn('[a-land editor] SoundProbeBake not loaded'); return Promise.resolve(null); }
+    if(!Bake) return _bakeFail('the sound baker didn\'t load — try reloading the editor', 'SoundProbeBake module missing');
 
     var simProgress = onProgress ? function(frac, phase){ onProgress(0.15 + 0.85 * frac, phase); } : null;
     var p = B.sampleHeightGridUniform(n, onProgress ? function(frac){ onProgress(frac * 0.15, 'sampling'); } : null)
       .then(function(grid){
-        if(!grid){ console.warn('[a-land editor] acoustic bake: no height sampled (terrain not streamed?)'); return null; }
+        if(!grid){ _bakeFail('couldn\'t read the terrain — move around the world, then bake again', 'sampleHeightGridUniform returned null'); return null; }
         //Thread-bound inputs, sampled main-side: painted surface acoustics + object boxes.
         var acGrid = Bake.sampleAcousticGrid(_surfaceAcousticsAt, 128, size[0], size[1]);
         var objects = _gatherAcousticBoxes();
@@ -3731,7 +4016,18 @@
       })
       .then(function(res){
         if(res){
-          B._acousticBake = { result: res, bakedAt: Date.now(), fingerprint: bakeFp };
+          //Record what this machine actually managed, so the next cost preview can turn a
+          //relative cost into real seconds instead of guessing at hardware.
+          var ms = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - bakeStart;
+          var dims = res.dims;
+          if(dims){
+            B._acousticBakeRate = {
+              cost: dims.nx * dims.ny * dims.nz * (params.rayCount || 48) * Math.max(1, params.maxBounces || 1),
+              ms: ms
+            };
+          }
+          B._acousticBake = { result: res, bakedAt: Date.now(), fingerprint: bakeFp,
+                              quality: B.acousticQuality, durationMs: ms };
           //A live audition adopts the fresh field immediately (walk into the cave, hear it).
           if(B.audition && B.audition._onBake) B.audition._onBake();
           if(B.onChange) B.onChange();
@@ -3752,10 +4048,10 @@
         worker.onmessage = function(ev){
           var m = ev.data || {};
           if(m.type === 'progress'){ if(simProgress) simProgress(m.frac, m.phase); return; }
-          if(m.type === 'error'){ console.error('[a-land editor] acoustic bake failed:', m.message); worker.terminate(); resolve(null); return; }
+          if(m.type === 'error'){ _bakeFail('the bake ran into a problem — see the console', 'worker: ' + m.message); worker.terminate(); resolve(null); return; }
           if(m.type === 'done'){ worker.terminate(); resolve(m.result || null); }
         };
-        worker.onerror = function(err){ console.error('[a-land editor] sound-probe worker error:', err.message); worker.terminate(); resolve(null); };
+        worker.onerror = function(err){ _bakeFail('the bake stopped unexpectedly — see the console', 'worker crashed: ' + (err && err.message)); worker.terminate(); resolve(null); };
         worker.postMessage(
           { cmd: 'bake', grid: grid, w: n, h: n, worldX: size[0], worldZ: size[1],
             verticalRange: vr, objects: objects, acousticGrid: acGrid, params: params },

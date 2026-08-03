@@ -314,5 +314,229 @@ const ring = AR(cfg);
 ok(Math.abs(cfg.gain * echoMath.distanceGain('inverse', ring, 2, 10000, 1) - EPS) < 1e-9,
    'ring radius lands where echo\'s distanceGain hits the audibility threshold');
 
+//--- 5: the truth pass — things that were authored but never reached the runtime ---------
+const SE = ALand.runtime.SoundscapeExport;
+
+//5a. normalizeCondition: an untouched ConditionEditor must serialise to NOTHING, because
+//echo reads a missing category as unconstrained. Emitting empty arrays would be noise.
+const UNTOUCHED = { timeOfDay: [], weather: [], waterZone: [], windEnabled: false, windMin: 0, windMax: 40 };
+ok(SE.normalizeCondition(UNTOUCHED) === null, 'condition: untouched editor → null (nothing constrained)');
+ok(SE.normalizeCondition(null) === null, 'condition: absent → null');
+eq(SE.normalizeCondition({ timeOfDay: ['Night'], weather: [] }), { timeOfDay: ['night'] },
+   'condition: display strings lowercase to echo\'s vocabulary; empty categories drop');
+eq(SE.normalizeCondition({ waterZone: ['Below water'] }), { waterZone: ['below'] },
+   'condition: "Below water" → the "below" token');
+eq(SE.normalizeCondition({ timeOfDay: [], windEnabled: true, windMin: 5, windMax: 30 }),
+   { windEnabled: true, windMin: 5, windMax: 30 }, 'condition: enabled wind range survives alone');
+
+//5b. …and echo's REAL matcher agrees with what we exported. This is the whole point of the
+//pass: the block was authored, saved and undoable for months while meaning nothing.
+const echoConditions = require(path.join(ECHO, 'src/js/core/conditions/Conditions.js'));
+const nightOnly = SE.normalizeCondition({ timeOfDay: ['Night'] });
+ok(echoConditions.matches(nightOnly, { timeOfDay: 'night' }) === true, 'echo: night-only matches at night');
+ok(echoConditions.matches(nightOnly, { timeOfDay: 'day' }) === false, 'echo: night-only silent by day');
+ok(echoConditions.matches(nightOnly, {}) === true, 'echo: unknown time is permissive (default)');
+ok(echoConditions.matches(nightOnly, {}, { requireContext: true }) === false,
+   'echo: requireContext makes an unreported category fail instead');
+ok(echoConditions.matches(null, { timeOfDay: 'day' }) === true, 'echo: no condition → always audible');
+
+//5c. dry: head-locked sources opt out of baked room acoustics, and it is stated in the
+//manifest rather than left to a constructor default.
+const dryClip = [{ id: 'c1', url: 'c1.ogg', config: { gain: 1, loop: true } }];
+const dryMan = SE.build({
+  bounds: { size: [128, 128] }, soundAssets: dryClip,
+  emitters: [
+    { id: 'e-l', assetId: 'c1', emitterKind: 'listener', x: 0, z: 0 },
+    { id: 'e-p', assetId: 'c1', emitterKind: 'point', x: 1, z: 1 },
+    { id: 'e-d', assetId: 'c1', emitterKind: 'point', x: 2, z: 2, dry: true }
+  ]
+});
+const byIdM = {}; dryMan.emitters.forEach(e => { byIdM[e.id] = e; });
+ok(byIdM['e-l'].dry === true, 'dry: listener emitters export dry');
+ok(byIdM['e-p'].dry === undefined, 'dry: a plain point source stays wet (key absent)');
+ok(byIdM['e-d'].dry === true, 'dry: an authored opt-out on a point source is carried');
+
+//…and echo's REAL flag/exemption path honours it end to end.
+const echoThread = require(path.join(ECHO, 'src/js/core/thread/schema.js'));
+require(path.join(ECHO, 'src/js/core/emitters/PointEmitter.js'));
+require(path.join(ECHO, 'src/js/core/emitters/ListenerAttachedEmitter.js'));
+ok((echoEmitters.fromEntry(byIdM['e-l']).flags() & echoThread.FLAG_DRY) !== 0,
+   'echo: exported listener entry sets FLAG_DRY');
+ok((echoEmitters.fromEntry(byIdM['e-p']).flags() & echoThread.FLAG_DRY) === 0,
+   'echo: exported point entry does not');
+
+//5d. assets[].gain: written by us, and now actually READ by echo (it was silently dropped,
+//while the editor's audition folded it locally — so editor and game disagreed on loudness).
+const gainAssets = [{ id: 'g1', url: 'g.ogg', config: { gain: 0.25 } }];
+const gainMan = SE.build({ bounds: { size: [64, 64] }, soundAssets: gainAssets,
+  emitters: [{ id: 'e1', assetId: 'g1', emitterKind: 'point', x: 0, z: 0, volume: 0.5 }] });
+eq(gainMan.assets[0].gain, 0.25, 'gain: per-clip loudness reaches the manifest');
+const gIndex = echoStreaming.indexAssets(gainMan);
+ok(Math.abs(echoStreaming.assetVolume(gainMan.emitters[0], gIndex) - 0.125) < 1e-9,
+   'echo: emitter trim × clip gain (0.5 × 0.25) — one definition, both consumers');
+ok(echoStreaming.assetVolume({ assetId: 'nope' }, gIndex) === 1, 'echo: unknown asset → unity, not NaN');
+
+//5e. selectActive gates on conditions, so a non-matching emitter never even spawns.
+const condMan = SE.build({ bounds: { size: [64, 64] }, soundAssets: dryClip, emitters: [
+  { id: 'day', assetId: 'c1', emitterKind: 'point', x: 0, z: 0, condition: { timeOfDay: ['Day'] } },
+  { id: 'any', assetId: 'c1', emitterKind: 'point', x: 0, z: 0 }
+] });
+const at = { x: 0, y: 0, z: 0 };
+eq(echoStreaming.selectActive(condMan.emitters, at, 100, { timeOfDay: 'night' }).map(e => e.id),
+   ['any'], 'echo: a day-only emitter is not active at night');
+eq(echoStreaming.selectActive(condMan.emitters, at, 100, { timeOfDay: 'day' }).map(e => e.id).sort(),
+   ['any', 'day'], 'echo: …and is active by day');
+eq(echoStreaming.selectActive(condMan.emitters, at, 100).map(e => e.id).sort(),
+   ['any', 'day'], 'echo: no ctx → conditions ignored entirely (back-compat)');
+
+//--- 6: object acoustics — every object used to bake as the neutral default -------------
+const OL = {}; OL.core = ALand.core;
+new Function('ALand', fs.readFileSync(path.resolve(ROOT, 'src/js/runtime/objects/ObjectLibrary.js'), 'utf8'))(ALand);
+const acousticsOf = ALand.runtime.ObjectLibrary.acousticsOf;
+const DEFAULT_ABS = ALand.core.acoustics.TABLE['default'];
+eq(acousticsOf({}).absorption, ALand.core.acoustics.resolve({}),
+   'objects: unset config resolves to the default row — existing bakes unchanged');
+eq(acousticsOf(undefined).absorption.mid, DEFAULT_ABS.mid, 'objects: missing config is safe');
+ok(acousticsOf({ acousticMode: 'none' }) === null,
+   'objects: transparent returns null — the caller must not voxelize it at all');
+ok(acousticsOf({ acousticMode: 'surface', surfaceType: 'wood' }).transmission.low > 0.2,
+   'objects: a wooden asset leaks bass (the thin-wall case)');
+ok(acousticsOf({ acousticMode: 'surface', surfaceType: 'stone' }).transmission.low === 0,
+   'objects: a stone asset does not');
+ok(acousticsOf({ surfaceType: 'foliage' }).scattering > 0.7,
+   'objects: foliage diffuses (mode defaults to surface)');
+ok(acousticsOf({ acousticMode: 'custom', acoustic: { scattering: 0.9 } }).scattering === 0.9,
+   'objects: custom mode honours an explicit override');
+
+//--- 7: trigger fan-out — periodic emitters become ecotope pools, not emitters ------------
+{
+  const clip = [{ id: 'chirp', url: 'chirp.ogg', config: { gain: 1, loop: true } }];
+  const man = SE.build({
+    bounds: { size: [512, 512] }, soundAssets: clip,
+    heightAt: () => 12,
+    emitters: [
+      { id: 'steady', assetId: 'chirp', emitterKind: 'point', x: 10, z: 10 },
+      { id: 'bird', assetId: 'chirp', emitterKind: 'point', x: 200, z: 300,
+        trigger: { mode: 'interval', minInterval: 3, maxInterval: 9, probability: 0.8,
+                   jitterR: [2, 7], jitterY: [0, 20], pitchVar: [0.9, 1.1] } }
+    ]
+  });
+
+  //THE FAN-OUT: one authored thing, two destinations.
+  eq(man.emitters.map(e => e.id), ['steady'], 'fan-out: only the continuous emitter is in emitters[]');
+  ok(Array.isArray(man.ecotope) && man.ecotope.length === 1, 'fan-out: the periodic one became a pool');
+  ok(SE.isIntervalEmitter({ trigger: { mode: 'interval' } }) === true, 'isIntervalEmitter detects it');
+  ok(SE.isIntervalEmitter({ trigger: { mode: 'loop' } }) === false, '…and a continuous one is not');
+
+  const pool = man.ecotope[0];
+  eq(pool.position, [200, 12, 300], 'pool sits at the authored position, on the ground');
+  eq(pool.spawn.anchor, 'point', 'pool scatters around ITSELF, not the listener');
+  eq(pool.spawn.minInterval, 3, 'interval carried');
+  eq(pool.spawn.maxInterval, 9, '…both ends');
+  eq(pool.spawn.probability, 0.8, 'probability carried');
+  eq(pool.spawn.scatter, [2, 7], 'jitter radius → spawn.scatter');
+  eq(pool.spawn.elevation, [0, 20], 'height jitter → spawn.elevation');
+  eq(pool.entries[0].pitch, [0.9, 1.1], 'pitch variation → entry.pitch');
+  eq(pool.entries[0].assetId, 'chirp', 'pool plays the authored clip');
+
+  //Still a manifest echo accepts.
+  const v = echoStreaming.validateManifest(man);
+  ok(v.ok, 'manifest with an ecotope block still validates: ' + (v.error || ''));
+
+  //CROSS-VALIDATION: drive the exported pool through echo's REAL EcotopeEngine and assert
+  //the spawns land where the author said they would. This is the assertion that would catch
+  //a field-name drift between the two repos — the pattern the validateManifest check uses.
+  const echoEcotope = require(path.join(ECHO, 'src/js/core/ecotope/EcotopeEngine.js'));
+  const eng = new echoEcotope.EcotopeEngine({ rng: () => 0 });
+  eng.addPool(JSON.parse(JSON.stringify(pool)));   //exactly what would ship
+  const spawns = eng.tick(10, { listener: { position: { x: 0, y: 0, z: 0 } } });
+  ok(spawns.length === 1, 'echo fires the exported pool');
+  const d = Math.hypot(spawns[0].position.x - 200, spawns[0].position.z - 300);
+  ok(d >= 2 - 1e-6 && d <= 7 + 1e-6,
+     'echo scatters it within the AUTHORED jitter ring (got ' + d.toFixed(2) + 'm, wanted 2–7m)');
+  ok(Math.hypot(spawns[0].position.x, spawns[0].position.z) > 100,
+     '…around the emitter, not around the listener at the origin');
+  eq(spawns[0].assetId, 'chirp', 'and plays the right clip');
+
+  //A periodic emitter with conditions puts them where the pool schema expects them.
+  const nightMan = SE.build({
+    bounds: { size: [512, 512] }, soundAssets: clip, heightAt: () => 0,
+    emitters: [{ id: 'owl', assetId: 'chirp', emitterKind: 'point', x: 0, z: 0,
+                 condition: { timeOfDay: ['Night'] },
+                 trigger: { mode: 'interval', minInterval: 5, maxInterval: 20 } }]
+  });
+  eq(nightMan.ecotope[0].timeOfDay, ['night'], 'pool conditions ride the top level, lowercased');
+}
+
+//--- 8: live streams (internet radio) as clips --------------------------------------------
+{
+  const SL = ALand.runtime.SoundLibrary;
+  const lib = new SL();
+
+  const s = lib.addStream({ url: 'https://example.org/radio/stream.mp3' });
+  ok(!!s, 'addStream creates a clip');
+  eq(s.kind, 'Stream', 'marked as a stream, not an import');
+  eq(s.config.stream, true, 'the stream flag lives on the CONFIG (i.e. the asset)');
+  eq(s.config.loop, false, 'a broadcast does not loop — it just continues');
+  ok(s.file === null && s.duration === null, 'no file, no duration: a broadcast has no length');
+  eq(s.name, 'stream', 'a readable default name is derived from the URL');
+  ok(lib.addStream({ url: '   ' }) === null, 'a blank URL is rejected');
+
+  //The range ring still works — it is derived from config, never from decoded audio.
+  ok(SL.audibleRadius(s.config) > 0, 'a stream still has an audible range ring');
+
+  //It exports as an ordinary asset PLUS the flag, so any emitter kind can reference it with
+  //no emitter-schema change at all. That is the whole design.
+  const man = SE.build({
+    bounds: { size: [256, 256] }, soundAssets: [s], heightAt: () => 0,
+    emitters: [
+      { id: 'radio', assetId: s.id, emitterKind: 'point', x: 10, z: 10 },
+      { id: 'wire',  assetId: s.id, emitterKind: 'line', x: 0, z: 0, points: [[0, 0, 0], [50, 0, 0]] }
+    ]
+  });
+  eq(man.assets[0].stream, true, 'the manifest carries stream:true');
+  ok(man.assets[0].url.indexOf('http') === 0, 'and the URL, not a file name');
+  eq(man.emitters.map(e => e.kind).sort(), ['line', 'point'],
+     'a point AND a line source can both point at a radio — no emitter change needed');
+  ok(man.emitters.every(e => e.stream === undefined),
+     'the flag is NOT duplicated onto emitters — one place, on the asset');
+  ok(echoStreaming.validateManifest(man).ok, 'a manifest with a stream asset still validates');
+
+  //A non-stream clip must not gain the flag.
+  const plain = SE.build({ bounds: { size: [64, 64] },
+    soundAssets: [{ id: 'c', url: 'c.ogg', config: { gain: 1 } }], emitters: [] });
+  ok(plain.assets[0].stream === undefined, 'ordinary clips are unaffected');
+
+  //--- relaying a station through your own server ------------------------------------------
+  //Public radio endpoints essentially never send Access-Control-Allow-Origin, so Web Audio
+  //taints them and renders SILENCE. The durable answer is a relay you control; it has to
+  //travel WITH the project, or a build ships the station's own address and is quiet.
+  const RAW = 'http://ocrstream.rainwave.cc:8000/ocremix.mp3';
+  const S = SL.streamUrlFor;
+  eq(S(RAW, null), RAW, 'no relay configured → the raw url, unchanged');
+  eq(S(RAW, '/radio?url={url}'), '/radio?url=' + encodeURIComponent(RAW),
+     '{url} template substitutes, URI-encoded');
+  eq(S(RAW, 'https://game.example/relay/'), 'https://game.example/relay/' + encodeURIComponent(RAW),
+     'a trailing-slash prefix appends the encoded url');
+  eq(S(RAW, 'https://game.example/relay?u='), 'https://game.example/relay?u=' + encodeURIComponent(RAW),
+     '…as does a trailing = ');
+  eq(S(RAW, '/radio/ocremix'), '/radio/ocremix',
+     'a relay with no separator IS the endpoint — nothing is appended');
+  eq(S('', '/radio/{url}'), '', 'no url → nothing to relay');
+
+  //And the configured relay is what SHIPS, which is the whole point.
+  const relayed = lib.addStream({ url: RAW, proxy: '/radio?url={url}' });
+  eq(relayed.config.proxy, '/radio?url={url}', 'the relay is stored on the clip');
+  const shipped = SE.build({
+    bounds: { size: [64, 64] }, soundAssets: [relayed], emitters: [],
+    //Mirrors save.js's exportSoundscape: streams resolve through their relay.
+    assetUrl: (a) => (a.config && a.config.stream)
+      ? SL.streamUrlFor(a.url, a.config.proxy) : (a.url || a.id)
+  });
+  eq(shipped.assets[0].url, '/radio?url=' + encodeURIComponent(RAW),
+     'the manifest carries YOUR relay, not the station — otherwise the build is silent');
+  eq(shipped.assets[0].stream, true, 'still flagged as a stream');
+}
+
 console.log((fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

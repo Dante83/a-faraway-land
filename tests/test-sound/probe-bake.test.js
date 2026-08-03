@@ -221,5 +221,63 @@ const roomRough  = bake(flatGrid(0.10), room(roughAc));
   ok(sampleAt(noBounce, canyonPt, 'rt60Mid') > 0.1, 'no-bounce canyon still reverberates');
 }
 
+//--- planGrid: the cost preview, and the clamp that used to lie silently ------------------
+{
+  const Bake = ALand.runtime.terrain.SoundProbeBake;
+
+  //Small world, shallow relief: the requested spacing is honoured exactly, no cap in sight.
+  //(Note the vertical cap is TIGHT — only 12 layers by default — so even a 128m-tall world
+  //at 8m spacing is already clamped. That is itself worth knowing.)
+  const small = Bake.planGrid(512, 512, 64, { probeSpacing: 16, probeSpacingY: 8 });
+  ok(small.nx === 33, 'planGrid: 512m at 16m spacing → 33 probes per axis');
+  ok(Math.abs(small.spacingX - 16) < 1e-6, 'planGrid: small world gets the spacing it asked for');
+  ok(!small.clampedXZ && !small.clampedY, 'planGrid: nothing clamped');
+  //…and the vertical cap bites far sooner than anyone would guess.
+  const tall = Bake.planGrid(512, 512, 128, { probeSpacing: 16, probeSpacingY: 8 });
+  ok(tall.clampedY, 'planGrid: 12 layers is not many — a 128m-tall world already clamps');
+
+  //Large world: THE BUG. probeSpacing is advisory — the cap wins and the real gap is far
+  //wider than requested, which is why turning spacing down appeared to do nothing.
+  const big = Bake.planGrid(8192, 4096, 900, { probeSpacing: 8, probeSpacingY: 8,
+                                               maxProbesPerAxis: 160, maxProbeLayers: 12 });
+  ok(big.clampedXZ, 'planGrid: a big world reports that the XZ cap overrode the request');
+  ok(big.clampedY, 'planGrid: …and the vertical cap too');
+  ok(big.nx === 160, 'planGrid: clamped to maxProbesPerAxis');
+  ok(big.spacingX > 50, 'planGrid: REAL spacing is ~51m, not the 8m requested (got ' +
+     big.spacingX.toFixed(1) + 'm)');
+  //Asking for an even finer spacing changes nothing once clamped — the honest signal.
+  const finer = Bake.planGrid(8192, 4096, 900, { probeSpacing: 2, probeSpacingY: 8,
+                                                 maxProbesPerAxis: 160, maxProbeLayers: 12 });
+  ok(finer.nx === big.nx, 'planGrid: past the cap, a finer request buys literally nothing');
+
+  //Bytes are what the caps defend: probe count is cubic and every probe ships.
+  ok(big.bytes === big.count * Bake.STRIDE * 4, 'planGrid: bytes = probes × stride × 4');
+  ok(big.bytes > 10e6, 'planGrid: the default grid is already a ~15MB download');
+
+  //Rays cost TIME, not BYTES — the distinction the quality presets are built on.
+  const fewRays = Bake.planGrid(1024, 1024, 128, { rayCount: 48 });
+  const manyRays = Bake.planGrid(1024, 1024, 128, { rayCount: 4096 });
+  ok(fewRays.bytes === manyRays.bytes, 'planGrid: 85× the rays ships the SAME number of bytes');
+  ok(Bake.costOf(manyRays) > Bake.costOf(fewRays), '…but costs more bake time');
+
+  //Every preset must stay inside a downloadable artifact on a big world.
+  for(const name of Object.keys(Bake.QUALITY)){
+    const p = Bake.planGrid(8192, 8192, 1200, Bake.QUALITY[name]);
+    ok(p.bytes < 40e6, 'preset ' + name + ' stays under 40MB shipped (' +
+       (p.bytes / 1e6).toFixed(1) + 'MB)');
+  }
+
+  //planGrid must agree with what run() actually produced — they literally share the code,
+  //and this pins that they keep sharing it. A cost preview that disagrees with the bake is
+  //worse than no preview.
+  const real = bake(flatGrid(0.2));
+  const span = real.bounds.max.y - real.bounds.min.y;
+  const planned = Bake.planGrid(WORLD, WORLD, span, PARAMS);
+  ok(planned.nx === real.dims.nx, 'planGrid agrees with the real bake (nx)');
+  ok(planned.nz === real.dims.nz, 'planGrid agrees with the real bake (nz)');
+  ok(planned.ny === real.dims.ny, 'planGrid agrees with the real bake (ny)');
+  ok(planned.bytes === real.probes.length * 4, 'planGrid predicts the real payload size');
+}
+
 console.log((fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

@@ -352,11 +352,70 @@ function echoEnginePlugin() {
   };
 }
 
+//DEV-ONLY relay for live audio streams, so internet radio can be AUDITIONED in the editor.
+//
+//Web Audio cannot touch a cross-origin stream that doesn't send Access-Control-Allow-Origin:
+//the element plays but the graph renders silence ("tainted"). Almost no public radio station
+//sends CORS headers — OCRemix/Rainwave, for one, sends none — so without this, pointing an
+//emitter at a station would be silent for a reason nothing on screen explains.
+//
+//This relays the bytes and adds the header. Two things it deliberately is NOT:
+//  · It is not a shipping solution. A COMPILED build has no vite server, so a stream that
+//    lacks CORS will still be silent in the game. `corsOk` below is what the editor uses to
+//    tell you that up front rather than letting you discover it after export.
+//  · It is not general-purpose. http/https only, and it never follows the request anywhere
+//    but the URL you asked for — this is a local dev server, but an unrestricted relay is
+//    still not something to leave lying around.
+function streamProxyPlugin() {
+  return {
+    name: 'a-land-stream-proxy',
+    configureServer(server) {
+      server.middlewares.use('/stream-proxy', async (req, res) => {
+        const q = new URL(req.url || '', 'http://localhost').searchParams;
+        const raw = q.get('url') || '';
+        let target;
+        try { target = new URL(raw); } catch { res.statusCode = 400; return res.end('bad url'); }
+        if (target.protocol !== 'http:' && target.protocol !== 'https:') {
+          res.statusCode = 400; return res.end('only http/https');
+        }
+        //HEAD is used by the editor's "will this work when shipped?" check: we report the
+        //UPSTREAM's CORS state rather than our own, since ours is the thing being faked.
+        const probeOnly = req.method === 'HEAD';
+        try {
+          const upstream = await fetch(target.href, { headers: { 'Origin': 'http://localhost' } });
+          const corsOk = !!upstream.headers.get('access-control-allow-origin');
+          res.setHeader('Access-Control-Allow-Origin', '*');
+          res.setHeader('X-Upstream-Cors', corsOk ? '1' : '0');
+          res.setHeader('Content-Type', upstream.headers.get('content-type') || 'audio/mpeg');
+          if (probeOnly) { res.statusCode = upstream.ok ? 200 : upstream.status; return res.end(); }
+          if (!upstream.ok || !upstream.body) { res.statusCode = upstream.status || 502; return res.end('upstream error'); }
+          res.statusCode = 200;
+          //Pipe the live body through. A radio stream never ends, so this stays open until
+          //the client disconnects — which is exactly what we want.
+          const reader = upstream.body.getReader();
+          req.on('close', () => { try { reader.cancel(); } catch {} });
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (!res.write(Buffer.from(value))) {
+              await new Promise((r) => res.once('drain', r));
+            }
+          }
+          res.end();
+        } catch (err) {
+          if (!res.headersSent) res.statusCode = 502;
+          res.end(String((err && err.message) || err));
+        }
+      });
+    }
+  };
+}
+
 export default defineConfig({
   root: projectRoot,
   publicDir: false,
   appType: 'mpa',
-  plugins: [editorApiPlugin(), echoEnginePlugin()],
+  plugins: [editorApiPlugin(), echoEnginePlugin(), streamProxyPlugin()],
   server: {
     port: 5173,
     open: '/editor/',

@@ -571,6 +571,10 @@ window.ALandEditor = window.ALandEditor || {};
   //grid header (bounds/dims/stride/fields) + this file's name (manifest-relative).
   var PROBES_FILE = 'soundscape-probes.bin';
   var PROBES_PATH = P(PROBES_FILE);
+  //Painted ambient-bed regions: a Uint8 coverage atlas, one 256² plane per bed, plane-major.
+  //The manifest's `masks` key carries the header (dims/planes/bounds) + this file's name.
+  var MASKS_FILE = 'soundscape-masks.bin';
+  var MASKS_PATH = P(MASKS_FILE);
 
   //Serialize a live THREE scene to a binary GLB.
   //
@@ -626,6 +630,14 @@ window.ALandEditor = window.ALandEditor || {};
     if(!B.sounds || !B.sounds.getAssets) return Promise.resolve(0);
     var assets = B.sounds.getAssets(), manifest = [], chain = Promise.resolve(), skipped = [];
     assets.forEach(function(a){
+      //THIRD BRANCH: a live stream has no bytes to write — its url IS the asset. Without
+      //this it falls through _soundFileName's null and gets reported as "could not be
+      //saved", which is both wrong and alarming.
+      if(a.config && a.config.stream){
+        manifest.push({ id: a.id, name: a.name, url: a.url, stream: true,
+                        config: a.config || {}, folder: a.folder || null, format: 'stream' });
+        return;
+      }
       var fileName = _soundFileName(a);
       if(!fileName){ skipped.push(a.name || a.id); return; }
       manifest.push({ id: a.id, name: a.name, file: fileName, config: a.config || {},
@@ -655,6 +667,13 @@ window.ALandEditor = window.ALandEditor || {};
         var chain = Promise.resolve(), n = 0;
         doc.assets.forEach(function(entry){
           if(existing[entry.id]) return;
+          //Streams revive from their URL with no fetch at all — there is nothing on disk to
+          //read, and hitting a radio endpoint just to reopen a project would be rude.
+          if(entry.stream && entry.url){
+            var s = lib.addStream({ name: entry.name, url: entry.url, folder: entry.folder });
+            if(s){ s.id = entry.id; if(entry.config) s.config = entry.config; n++; }
+            return;
+          }
           chain = chain.then(function(){
             return fetch(SOUNDS_DIR_URL + '/' + entry.file)
               .then(function(r){ return r.ok ? r.arrayBuffer() : null; })
@@ -746,22 +765,41 @@ window.ALandEditor = window.ALandEditor || {};
     //Baked acoustic probes ride along when a bake has run (refreshAcousticsForBake at ⌘B):
     //the manifest carries the grid header, the raw floats land in a sibling .bin.
     var bakeRes = B._acousticBake && B._acousticBake.result;
+    var masks = B.buildSoundMasks ? B.buildSoundMasks(MASKS_FILE) : null;
     var manifest = ALand.runtime.SoundscapeExport.build({
       bounds: mapJson.bounds,
       emitters: emitters,
       soundAssets: (B.sounds && B.sounds.getAssets) ? B.sounds.getAssets() : [],
       materials: mapJson.materials || [],
       heightAt: function(x, z){ return director.getHeightAt(x, z); },
-      assetUrl: function(a){ var f = _soundFileName(a); return f ? ('sounds/' + f) : (a.url || a.id); },
+      //Streams have no file: what ships is the URL the GAME should fetch, which is the
+      //configured relay when there is one (see SoundLibrary.streamUrlFor). Without this a
+      //build would carry the station's own address and be silent on any endpoint that
+      //doesn't send CORS — i.e. nearly all of them.
+      assetUrl: function(a){
+        var f = _soundFileName(a);
+        if(f) return 'sounds/' + f;
+        if(a.config && a.config.stream){
+          return ALand.runtime.SoundLibrary.streamUrlFor(a.url, a.config.proxy) || a.id;
+        }
+        return a.url || a.id;
+      },
       probeField: bakeRes ? {
         url: PROBES_FILE, version: bakeRes.version, bounds: bakeRes.bounds,
         dims: bakeRes.dims, stride: bakeRes.stride, fields: bakeRes.fields
-      } : null
+      } : null,
+      masks: masks ? masks.header : null
     });
     var writeProbes = bakeRes
       ? blobToBase64(new Blob([bakeRes.probes])).then(function(b64){ return postTile(PROBES_PATH, b64); })
       : Promise.resolve();
+    //The bed masks must ship or every painted bed is silent with nothing to explain it —
+    //the emitters are in the manifest, they just sample a region that isn't there.
+    var writeMasks = masks
+      ? blobToBase64(new Blob([masks.bytes])).then(function(b64){ return postTile(MASKS_PATH, b64); })
+      : Promise.resolve();
     return writeProbes
+      .then(function(){ return writeMasks; })
       .then(function(){ return postTile(SOUNDSCAPE_PATH, jsonToBase64(manifest)); })
       .then(function(){ return manifest.emitters.length; });
   };

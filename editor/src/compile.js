@@ -220,7 +220,10 @@
 
     //Loose sidecars — only the ones a RUNTIME reads. objects.json/sounds.json/cookies.json
     //are authoring manifests; soundscape.json is the frozen product echo-engine loads.
-    var loose = ['soundscape.json', 'soundscape-probes.bin', 'navmesh.json',
+    //soundscape-masks.bin carries the painted ambient-bed regions. Omit it and the manifest
+    //still lists every bed emitter — they just sample a region that isn't there and are
+    //silent, with nothing on screen to explain why. It ships with the probes or not at all.
+    var loose = ['soundscape.json', 'soundscape-probes.bin', 'soundscape-masks.bin', 'navmesh.json',
                  'navmesh-surfaces.bin', 'lighting-probes.bin', 'lights.json'];
     phases.push({name: 'sidecars', files: loose, optional: true, dense: false});
 

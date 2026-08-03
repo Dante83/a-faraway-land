@@ -79,10 +79,25 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     transmission: { low: 0.10, mid: 0.05, high: 0.02 }
   };
 
+  //TWO KINDS OF KNOB, and the difference is the whole story when tuning a bake:
+  //
+  //  TIME-ONLY (rayCount, maxBounces, voxelSize, maxRayDist, energyCutoff, absGridN)
+  //    Cost is bake seconds. They do NOT change the size of what ships — the artifact is a
+  //    fixed grid of 12 floats per probe no matter how carefully each probe was measured.
+  //    Raise these freely: more rays is a better-integrated answer at the same file size.
+  //
+  //  BYTES (probeSpacing, probeSpacingY, maxProbesPerAxis, maxProbeLayers)
+  //    Probe COUNT is cubic and every probe is 48 bytes in soundscape-probes.bin, which the
+  //    browser downloads. The default grid is already ~14.7 MB. This is what the caps are
+  //    defending, and why they can't simply be lifted.
+  //
+  //The caps also mean probeSpacing is ADVISORY, not a promise: on a world wider than
+  //maxProbesPerAxis × probeSpacing the clamp wins and the real spacing is worldX/(nx−1).
+  //planGrid() reports what you actually get — always show that, never the requested value.
   var DEFAULTS = {
-    probeSpacing:   16,     //m between probes horizontally
-    probeSpacingY:  8,      //m between probe layers vertically
-    maxProbesPerAxis: 160,  //hard cap on nx/nz (memory/time guard)
+    probeSpacing:   16,     //m between probes horizontally (ADVISORY — see planGrid)
+    probeSpacingY:  8,      //m between probe layers vertically (ADVISORY)
+    maxProbesPerAxis: 160,  //hard cap on nx/nz (SHIPPED-SIZE guard, not a time guard)
     maxProbeLayers: 12,     //hard cap on ny
     headroom:       24,     //m of probed air above the highest terrain/object
     voxelSize:      3,      //m — solid/air resolution the rays march through
@@ -98,6 +113,49 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //--- small pure helpers ------------------------------------------------------
 
   function _clamp(v, lo, hi){ return v < lo ? lo : (v > hi ? hi : v); }
+
+  //Merge caller params over DEFAULTS. One place, so run() and planGrid() can never disagree
+  //about what a given params object means.
+  function _mergeParams(params){
+    var P = {};
+    for(var k in DEFAULTS) P[k] = (params && params[k] != null) ? params[k] : DEFAULTS[k];
+    return P;
+  }
+
+  //THE probe-grid sizing rule, extracted so the editor can show the true cost of a setting
+  //BEFORE spending minutes on a bake — and, more importantly, so the number it shows is
+  //produced by the same code the bake runs. run() calls this too.
+  //
+  //  worldX/worldZ  world footprint (m)
+  //  spanY          vertical extent the probes must cover (m)
+  //Returns the real grid, the SPACING YOU ACTUALLY GET (which is not what you asked for once
+  //a cap bites), the shipped byte size, and which axes were clamped.
+  ALand.runtime.terrain = ALand.runtime.terrain || {};
+  function planGrid(worldX, worldZ, spanY, params){
+    var P = _mergeParams(params);
+    var wantX = Math.round(worldX / P.probeSpacing) + 1;
+    var wantZ = Math.round(worldZ / P.probeSpacing) + 1;
+    var wantY = Math.round(spanY / P.probeSpacingY) + 1;
+    var nx = _clamp(wantX, 2, P.maxProbesPerAxis) | 0;
+    var nz = _clamp(wantZ, 2, P.maxProbesPerAxis) | 0;
+    var ny = _clamp(wantY, 2, P.maxProbeLayers) | 0;
+    var count = nx * ny * nz;
+    return {
+      nx: nx, ny: ny, nz: nz,
+      count: count,
+      bytes: count * STRIDE * 4,
+      //What the world actually gets between probes — trilerp happens across THIS, so a
+      //feature smaller than it cannot be represented at all.
+      spacingX: nx > 1 ? worldX / (nx - 1) : worldX,
+      spacingZ: nz > 1 ? worldZ / (nz - 1) : worldZ,
+      spacingY: ny > 1 ? spanY / (ny - 1) : spanY,
+      //True when a cap overrode the requested spacing — the editor must say so, because
+      //otherwise turning probeSpacing down appears to do nothing.
+      clampedXZ: wantX > P.maxProbesPerAxis || wantZ > P.maxProbesPerAxis,
+      clampedY: wantY > P.maxProbeLayers,
+      rayCount: P.rayCount, maxBounces: P.maxBounces
+    };
+  }
 
   //Evenly-distributed unit directions (Fibonacci sphere) — the primary ray fan.
   function _fibonacciSphere(n){
@@ -159,6 +217,44 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     PROBE_FIELDS: PROBE_FIELDS,
     STRIDE: STRIDE,
     VERSION: VERSION,
+    DEFAULTS: DEFAULTS,
+    planGrid: planGrid,
+
+    //Named quality settings. The two axes are deliberately kept apart, because they are paid
+    //for in different currencies (see the DEFAULTS header):
+    //
+    //  rays/bounces  → BAKE TIME. Free at runtime; the artifact is identical in size, just
+    //                  measured better. This is the cheap dial — 1024 rays ships the same
+    //                  bytes as 48.
+    //  spacing/caps  → SHIPPED BYTES, cubically. This is the dial that decides whether a
+    //                  hill or a cave can be REPRESENTED at all, and the one to spend
+    //                  carefully.
+    //
+    //Ray counts are Monte-Carlo samples of a sphere, so error falls as 1/√N: 48→192 halves
+    //the noise, 48→1024 quarters it. Past ~1024 the remaining error is the voxel grid and
+    //the probe spacing, not the rays — which is why the top preset also spends on both.
+    //Presets therefore ramp RAYS hard and probe density gently — the opposite of the naive
+    //"turn everything up" — so even the top preset stays inside a downloadable artifact.
+    //Probe caps here keep the worst case near ~28 MB; going further is a deliberate act via
+    //custom params, not something a preset should do to you by accident.
+    QUALITY: {
+      draft:    { rayCount: 48,   maxBounces: 1, probeSpacing: 24, probeSpacingY: 12,
+                  maxProbesPerAxis: 96,  maxProbeLayers: 8,  voxelSize: 4 },
+      normal:   { rayCount: 256,  maxBounces: 3, probeSpacing: 16, probeSpacingY: 8,
+                  maxProbesPerAxis: 160, maxProbeLayers: 12, voxelSize: 3 },
+      high:     { rayCount: 1024, maxBounces: 4, probeSpacing: 12, probeSpacingY: 6,
+                  maxProbesPerAxis: 176, maxProbeLayers: 14, voxelSize: 2.5 },
+      ultra:    { rayCount: 4096, maxBounces: 6, probeSpacing: 8,  probeSpacingY: 5,
+                  maxProbesPerAxis: 192, maxProbeLayers: 16, voxelSize: 2 }
+    },
+
+    //Rough relative bake cost of a plan, in "primary ray launches × bounce depth". Only
+    //meaningful as a RATIO (the editor turns it into a time estimate by dividing the last
+    //real bake's duration by its own cost), which is the only honest way to predict this —
+    //it depends entirely on the machine.
+    costOf: function(plan){
+      return plan.count * plan.rayCount * Math.max(1, plan.maxBounces);
+    },
 
     run: function(opts){
       opts = opts || {};
@@ -168,7 +264,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       if(!(worldX > 0) || !(worldZ > 0)) return null;
       var vr = opts.verticalRange || [0, 1];
       var yLo = +vr[0], yScale = (+vr[1] - yLo) || 1;
-      var P = {}; for(var k in DEFAULTS) P[k] = (opts.params && opts.params[k] != null) ? opts.params[k] : DEFAULTS[k];
+      var P = _mergeParams(opts.params);
       var progress = typeof opts.onProgress === 'function' ? opts.onProgress : function(){};
       var objects = _normObjects(opts.objects, grid, w, h, worldX, worldZ, yLo, yScale);
 
@@ -181,9 +277,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       maxY += P.headroom;
 
       //--- probe grid dims (regular, contract frame) -----------------------------------
-      var nx = _clamp(Math.round(worldX / P.probeSpacing) + 1, 2, P.maxProbesPerAxis) | 0;
-      var nz = _clamp(Math.round(worldZ / P.probeSpacing) + 1, 2, P.maxProbesPerAxis) | 0;
-      var ny = _clamp(Math.round((maxY - minY) / P.probeSpacingY) + 1, 2, P.maxProbeLayers) | 0;
+      //Same planGrid() the editor's cost readout calls, so the two can never disagree.
+      var plan = planGrid(worldX, worldZ, maxY - minY, P);
+      var nx = plan.nx, nz = plan.nz, ny = plan.ny;
       var bounds = { min: { x: 0, y: minY, z: 0 }, max: { x: worldX, y: maxY, z: worldZ } };
 
       //--- voxelize (grow voxelSize to the budget) --------------------------------------

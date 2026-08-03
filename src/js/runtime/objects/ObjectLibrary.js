@@ -84,6 +84,31 @@ ALand.runtime.ObjectLibrary.scaleAxesOf = function(inst, baseScale){
   return m ? [s * m[0], s * m[1], s * m[2]] : [s, s, s];
 };
 
+//HOW THIS ASSET SOUNDS — its surface acoustics for the probe bake. Same one-definition rule
+//as occlusionOf, and it closes a real hole: the bake has always READ cfg.surfaceType/
+//cfg.acoustic (layer-bridge._gatherAcousticBoxes) and nothing ever WROTE them, so every
+//placed object in every project baked as the neutral 'default' row — a stone wall and a
+//hedge were acoustically identical.
+//
+//Three modes, because "solid box" is the wrong answer for half the object library:
+//  surface — resolve from surfaceType (+ optional custom `acoustic` overrides), exactly as a
+//            painted material does. THE DEFAULT: with surfaceType unset it resolves to the
+//            same 'default' row the bake already used, so existing bakes are unchanged.
+//  none    — acoustically TRANSPARENT. Returns null, and the caller must skip the object
+//            entirely rather than voxelize it. This is what a fern, a flower or a hanging
+//            vine should be: geometry you can see and walk through, that no more blocks
+//            sound than the air does.
+//  custom  — surfaceType is ignored; the `acoustic` struct is authoritative.
+//
+//Returns the ABRDF-lite struct ({absorption, scattering, transmission}) or null.
+ALand.runtime.ObjectLibrary.acousticsOf = function(cfg){
+  var c = cfg || {}, AC = ALand.core && ALand.core.acoustics;
+  if(c.acousticMode === 'none') return null;
+  if(!AC || !AC.resolveAcoustics) return null;
+  if(c.acousticMode === 'custom') return AC.resolveAcoustics({ acoustic: c.acoustic });
+  return AC.resolveAcoustics({ surfaceType: c.surfaceType, acoustic: c.acoustic });
+};
+
 //What the NAVMESH bake lets an avatar stand on — the same one-definition rule as
 //occlusionOf. 'none' = obstacle only; 'top' = the bounding box's flat top (platforms,
 //flat roofs); 'collider' = the uploaded collision hull's upward faces (pitched roofs).

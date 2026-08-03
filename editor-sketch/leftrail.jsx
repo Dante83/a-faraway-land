@@ -73,6 +73,13 @@ const MODES = [
         { id: "lineEmit", icon: "Line",      label: "Line / Spline" },
         { id: "listener", icon: "Listener",  label: "Global / Listener" },
       ]},
+      // Ambient beds: a painted region carrying one or more looping layers (+ an optional
+      // scatter pool). The AreaEmit/Biome icons were drawn for exactly this back in v0.1
+      // and sat unreferenced until the mask pipeline existed to make them work.
+      { id: "beds", label: "Ambient Beds", tools: [
+        { id: "bed",      icon: "AreaEmit",  label: "Ambient Bed" },
+        { id: "bedPaint", icon: "Biome",     label: "Paint Region" },
+      ]},
       // Same gesture engine as Objects ▸ Selection (shared SEL providers in the bridge);
       // no Scale — a point emitter has no size, lines reshape by node drags.
       { id: "xf", label: "Selection", tools: [
@@ -208,12 +215,16 @@ const TOOL_OPTS = {
   // ── Sound — emitters (echo-engine). Click places; click an existing marker to select +
   // drag it. Loudness/range are the CLIP's config (Sound Library ▸ Configure); Volume is a
   // per-emitter trim on top. The ground ring previews how far the sound carries.
-  point:     { title: "Point Emitter",   sub: "SND·01", fields: ["clip","volume","condition"],
+  point:     { title: "Point Emitter",   sub: "SND·01", fields: ["clip","volume","trigger","condition"],
                note: "Click to place. Click a placed marker to select it; drag to move. The ring shows its audible range." },
-  lineEmit:  { title: "Line / Spline",    sub: "SND·02", fields: ["clip","lineKind","volume","condition"],
+  lineEmit:  { title: "Line / Spline",    sub: "SND·02", fields: ["clip","lineKind","volume","trigger","condition"],
                note: "Click to drop points along a sounding line (shore, river, wind edge); double-click or Enter to finish, Esc to cancel. Curve lays a smooth spline through the points — echo-engine plays it from the nearest point. Drag a node to reshape." },
   listener:  { title: "Global / Listener",sub: "SND·03", fields: ["clip","volume","condition"],
                note: "An ambient bed that follows the listener everywhere, gated by Conditions (no range ring)." },
+  bed:       { title: "Ambient Bed",      sub: "SND·04", fields: ["clip","condition"],
+               note: "Click to drop a bed, then use Paint Region to brush where it can be heard. Its sounds fade in with how deep inside the painted area you are — beds play near-field, surrounding you rather than coming from a point." },
+  bedPaint:  { title: "Paint Region",     sub: "SND·05", fields: ["size"],
+               note: "Paint where the selected bed is audible. Alt-drag erases. Each bed gets its own colour; the selected one is drawn brightest. Select a bed first (or have exactly one) — painting has to know which region it belongs to." },
 
   // ── Water — author parameters for a-water ─────────────────────────────
   seaLevel:  { title: "Sea Level",        sub: "WTR·01", fields: ["seaLevelV"],
@@ -472,17 +483,74 @@ const COND_WATER_OPTS   = ["Above water", "Below water"];
 const DEFAULT_CONDITION = {
   timeOfDay: [], weather: [], waterZone: [],   // [] = unconstrained/"always matches"
   windEnabled: false, windMin: 0,  windMax: 40,
-  distEnabled: false, distMin: 0,  distMax: 50, // metres from listener/camera
 };
+// NOTE: a "Distance from listener" gate used to live here and was REMOVED. Audible distance
+// is already authored once, on the clip (refDistance/maxDistance/distanceModel), and drawn
+// in the viewport as the emitter's range ring — a second, independent distance gate could
+// only ever disagree with the ring the author is looking at. Old projects carrying
+// distEnabled/distMin/distMax still load; the keys are simply ignored and never exported.
 
 // Shared "simple programming" block for Sound emitters AND Light sources — one editor, one
-// data shape, so both tool families get identical condition semantics. Semantics (documented
-// here since nothing else enforces them yet — bake-time consumption is future work):
+// data shape, so both tool families get identical condition semantics. These semantics are
+// no longer aspirational: for SOUND they are enforced at runtime by echo's core/conditions,
+// which SoundscapeExport.normalizeCondition feeds. (Lights still ride the same shape without
+// a consumer yet.)
 //   • within a category (timeOfDay / weather / waterZone), checked options OR together —
 //     matches if the current situation is ANY checked value.
 //   • a category with nothing checked is unconstrained — always matches.
-//   • windEnabled/distEnabled gate their own min/max range independently; disabled = ignored.
+//   • windEnabled gates its own min/max range independently; disabled = ignored. Wind needs
+//     the HOST to report a speed (echo-soundscape.setContext); hosts that don't are permissive.
 //   • all enabled categories/ranges AND together for the final "is this active right now" test.
+//   • the world situation comes from the game at runtime; in the editor it's the Listen
+//     panel's "Preview as" selectors (see ListenBlock).
+// How often a source sounds, and how much it varies. Everything here maps straight onto
+// echo's ecotope pool machinery — intervals, probability, position scatter, volume/pitch
+// ranges have all shipped for a while; a-land just never authored a pool.
+//
+// Default is Continuous, which is exactly the old behaviour with no key written at all.
+const DEFAULT_TRIGGER = {
+  mode: "loop",
+  minInterval: 4, maxInterval: 12,   // seconds between firings
+  probability: 1,                    // chance it actually fires when due (rests)
+  jitterR: [0, 6],                   // metres of horizontal scatter around the marker
+  jitterY: [0, 0],                   // degrees of elevation scatter
+  volumeVar: null, pitchVar: null,   // null = no variation
+};
+
+function TriggerEditor({ value, onChange }) {
+  const t = { ...DEFAULT_TRIGGER, ...(value || {}) };
+  const patch = (p) => onChange({ ...t, ...p });
+  const interval = t.mode === "interval";
+  return (
+    <>
+      <Seg label="Plays" options={["Continuous", "Every so often"]}
+           value={interval ? "Every so often" : "Continuous"}
+           onChange={(x) => patch({ mode: x === "Every so often" ? "interval" : "loop" })} />
+      {interval && (
+        <>
+          <div className="opt-note" style={{ marginTop: 6, opacity: .7, fontSize: 10, lineHeight: 1.4 }}>
+            Fires once every {t.minInterval}–{t.maxInterval}s, somewhere within {t.jitterR[1]}m
+            of the marker.
+          </div>
+          <Slider label="Gap — shortest" value={t.minInterval} min={0} max={120} unit="s"
+                  onChange={(x) => patch({ minInterval: x, maxInterval: Math.max(x, t.maxInterval) })} />
+          <Slider label="Gap — longest" value={t.maxInterval} min={0} max={120} unit="s"
+                  onChange={(x) => patch({ maxInterval: x, minInterval: Math.min(x, t.minInterval) })} />
+          <Slider label="Chance it plays" value={Math.round(t.probability * 100)} min={0} max={100} unit="%"
+                  onChange={(x) => patch({ probability: x / 100 })} />
+          <Slider label="Wander" value={t.jitterR[1]} min={0} max={60} unit="m"
+                  onChange={(x) => patch({ jitterR: [Math.min(t.jitterR[0], x), x] })} />
+          <Slider label="Height wander" value={t.jitterY[1]} min={0} max={80} unit="°"
+                  onChange={(x) => patch({ jitterY: [0, x] })} />
+          <Slider label="Pitch variation" value={t.pitchVar ? Math.round((t.pitchVar[1] - 1) * 100) : 0}
+                  min={0} max={50} unit="%"
+                  onChange={(x) => patch({ pitchVar: x > 0 ? [1 - x / 100, 1 + x / 100] : null })} />
+        </>
+      )}
+    </>
+  );
+}
+
 function ConditionEditor({ value, onChange }) {
   const c = { ...DEFAULT_CONDITION, ...(value || {}) };
   const patch = (p) => onChange({ ...c, ...p });
@@ -497,9 +565,6 @@ function ConditionEditor({ value, onChange }) {
       <RangeCond label="Wind velocity" enabled={c.windEnabled} onToggle={(b) => patch({ windEnabled: b })}
                  min={c.windMin} max={c.windMax} lo={0} hi={120} unit=" km/h"
                  onMinChange={(x) => patch({ windMin: x })} onMaxChange={(x) => patch({ windMax: x })} />
-      <RangeCond label="Distance from listener" enabled={c.distEnabled} onToggle={(b) => patch({ distEnabled: b })}
-                 min={c.distMin} max={c.distMax} lo={0} hi={500} unit="m"
-                 onMinChange={(x) => patch({ distMin: x })} onMaxChange={(x) => patch({ distMax: x })} />
     </>
   );
 }
@@ -1306,6 +1371,10 @@ function ToolOptions({ toolId, state, setState }) {
       // Situational conditions — a small extensible block pinned to the bottom. Key ones shown
       // inline; the full set (cloud cover, snow, wind level, sunlight, …) grows here later, and
       // could graduate into its own condition-graph section. Replaces the old Medium Zone tool.
+      // How OFTEN the source sounds. "Continuous" is the loop everyone starts with; "Every
+      // so often" turns it into a one-shot that fires on a random interval and lands a little
+      // differently each time — the difference between a droning bird and a bird.
+      case "trigger":   return <TriggerEditor key={f} value={v.trigger} onChange={(t) => set("trigger", t)} />;
       case "condition": return <ConditionEditor key={f} value={v.condition} onChange={(c) => set("condition", c)} />;
 
       // ── Water ────────────────────────────────────────────────────────
@@ -1569,6 +1638,65 @@ const SND_XF_TOOLS = { select: 1, marquee: 1, move: 1, rotate: 1, duplicate: 1 }
 // sliders and the viewport gizmo file identical ops) and Emitter (clip reassign, volume trim,
 // line curve mode, conditions — all per-instance edits via _patchSoundInstances = one undo
 // step each). Selection may span sound layers; commits scope ops per layer.
+// A bed's sounds: N continuous loop layers over one painted region, plus the toggle that
+// decides whether the room's acoustics colour them. "React to environment acoustics" is the
+// FLAG_DRY switch — off (the default) a bed is near-field and stays out of the reverb, which
+// is what you want for wind or a river; on, it picks up the cave you carried it into.
+function BedInspector({ bed, patchAll }) {
+  const B = window.ALandEditor;
+  const clips = (B.sounds && B.sounds.getAssets && B.sounds.getAssets()) || [];
+  const layers = bed.layers || [];
+  const setLayers = (fn) => patchAll((c) => {
+    if (c.emitterKind !== "bed") return;
+    const next = (c.layers || []).slice();
+    fn(next);
+    c.layers = next;
+  });
+  return (
+    <>
+      <div className="opt-note" style={{ marginTop: 8, opacity: .7, textTransform: "uppercase", letterSpacing: ".08em", fontSize: 10 }}>
+        Sounds in this bed
+      </div>
+      {layers.length === 0 && (
+        <div style={{ fontSize: 10, color: "var(--text-faint)", padding: "4px 0" }}>
+          None yet — add a clip below.
+        </div>
+      )}
+      {layers.map((L, i) => (
+        <div key={i} style={{ display: "flex", gap: 4, alignItems: "center", marginTop: 4 }}>
+          <select className="inp sm" style={{ flex: 1, minWidth: 0 }} value={L.assetId || ""}
+                  onChange={(e) => setLayers((n) => { n[i] = { ...n[i], assetId: e.target.value }; })}>
+            {clips.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+          </select>
+          <input type="range" min={0} max={200} value={Math.round((L.volume ?? 1) * 100)}
+                 title="Layer volume"
+                 style={{ width: 70 }}
+                 onChange={(e) => setLayers((n) => { n[i] = { ...n[i], volume: +e.target.value / 100 }; })} />
+          <button type="button" className="btn sm" title="Remove this layer"
+                  onClick={() => setLayers((n) => { n.splice(i, 1); })}>×</button>
+        </div>
+      ))}
+      {clips.length > 0 && (
+        <button type="button" className="btn sm" style={{ marginTop: 6, width: "100%", justifyContent: "center" }}
+                onClick={() => setLayers((n) => { n.push({ assetId: clips[0].id, volume: 1 }); })}>
+          + Add sound
+        </button>
+      )}
+      <Slider label="Edge softness" value={bed.featherM ?? 12} min={0} max={80} unit="m"
+              onChange={(x) => patchAll((c) => { if (c.emitterKind === "bed") c.featherM = x; })} />
+      <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, marginTop: 8, cursor: "pointer" }}>
+        <input type="checkbox" checked={bed.dry === false}
+               onChange={(e) => patchAll((c) => { if (c.emitterKind === "bed") c.dry = !e.target.checked; })} />
+        <span>React to environment acoustics</span>
+      </label>
+      <div className="opt-note" style={{ fontSize: 10, opacity: .7, lineHeight: 1.4, marginTop: 2 }}>
+        Off, the bed surrounds you unchanged wherever you are. On, it picks up the room —
+        a forest bed heard from inside a cave gets the cave.
+      </div>
+    </>
+  );
+}
+
 function SoundInspector({ tool }) {
   const B = window.ALandEditor;
   const [, force] = React.useReducer((x) => x + 1, 0);
@@ -1655,6 +1783,23 @@ function SoundInspector({ tool }) {
              onChange={(m) => patchAll((c) => { if (c.emitterKind === "line") c.curve = (m === "Curve" ? "curve" : "line"); })} />
       )}
       <SoundClipPicker v={{ clip: commonClip }} set={(k, id) => patchAll((c) => { c.assetId = id; })} />
+      {/* Listener beds have no position to scatter around, so periodicity only makes sense
+          for placed sources. Setting it back to Continuous DELETES the key rather than
+          writing mode:"loop", so an emitter that was never made periodic stays byte-identical
+          to one that was and got reverted. */}
+      {/* AMBIENT BED: its clips live in layers[], not on the marker, because a bed is
+          several sounds sharing one painted region. Editing them is a patch like any other,
+          so undo/history come free. */}
+      {insts.length === 1 && insts[0].emitterKind === "bed" && (
+        <BedInspector bed={insts[0]} patchAll={patchAll} />
+      )}
+      {insts.some((c) => c.emitterKind !== "listener" && c.emitterKind !== "bed") && (
+        <TriggerEditor value={insts[0].trigger}
+                       onChange={(t) => patchAll((c) => {
+                         if (c.emitterKind === "listener") return;
+                         if (t && t.mode === "interval") c.trigger = t; else delete c.trigger;
+                       })} />
+      )}
       <ConditionEditor value={insts[0].condition} onChange={(cond) => patchAll((c) => { c.condition = cond; })} />
       <button type="button" className="btn sm" style={{ marginTop: 8, width: "100%", justifyContent: "center" }}
               title="Delete the selected emitters (one undoable erase per layer) — same as Delete/Backspace"
@@ -1986,6 +2131,102 @@ function LightInspector({ tool }) {
 // gesture that unlocks the AudioContext. Shows live voice count + whether baked acoustics
 // drive the reverb, a bake button with progress, and an amber "stale" chip when the world
 // has drifted from what the last probe bake saw (emitter edits hot-reload — never stale).
+// The world situation emitter Conditions are auditioned against. At runtime the GAME owns
+// this (echo-soundscape.setContext); the editor has no game, so the author picks it here.
+// "Any" leaves a category unconstrained, which is exactly how echo reads a missing value —
+// so the default preview hears everything, and narrowing is an explicit act.
+const PREVIEW_CATS = [
+  { key: "timeOfDay", label: "Time",    opts: [["dawn", "Dawn"], ["day", "Day"], ["dusk", "Dusk"], ["night", "Night"]] },
+  { key: "weather",   label: "Weather", opts: [["clear", "Clear"], ["cloudy", "Cloudy"], ["rain", "Rain"], ["snow", "Snow"]] },
+  { key: "waterZone", label: "Water",   opts: [["above", "Above"], ["below", "Below"]] },
+];
+
+function PreviewContext({ A, onChange }) {
+  const ctx = A.previewCtx || {};
+  const set = (k, v) => { A.setPreviewContext({ [k]: v || null }); if (onChange) onChange(); };
+  return (
+    <div style={{ marginTop: 10 }}>
+      <div className="opt-note" style={{ opacity: .7, textTransform: "uppercase", letterSpacing: ".08em", fontSize: 10 }}>
+        Preview as
+      </div>
+      <div style={{ display: "flex", gap: 6, marginTop: 4 }}>
+        {PREVIEW_CATS.map((c) => (
+          <select key={c.key} className="inp sm" title={`Audition emitters as if it were ${c.label.toLowerCase()}: …`}
+                  style={{ flex: 1, minWidth: 0 }}
+                  value={ctx[c.key] || ""} onChange={(e) => set(c.key, e.target.value)}>
+            <option value="">{c.label}: any</option>
+            {c.opts.map(([v, lbl]) => <option key={v} value={v}>{lbl}</option>)}
+          </select>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// Bake quality. The two dials cost completely different things and the UI says so, because
+// the intuition "turn everything up" is wrong here: rays are paid in BAKE SECONDS and the
+// artifact is byte-identical however many you cast, while probe density is paid in SHIPPED
+// MEGABYTES, cubically, in a file the player downloads.
+const QUALITY_ORDER = [
+  ["draft",  "Draft",  "Fast, coarse — for checking a bake lands at all"],
+  ["normal", "Normal", "The default balance"],
+  ["high",   "High",   "4× the rays; finer probes"],
+  ["ultra",  "Ultra",  "16× the rays and 6 bounces — slow, but the artifact stays sane"],
+];
+
+function fmtBytes(b) {
+  if (b == null) return "—";
+  return b >= 1e6 ? (b / 1e6).toFixed(1) + " MB" : (b / 1e3).toFixed(0) + " kB";
+}
+function fmtDur(ms) {
+  if (ms == null) return null;
+  if (ms < 1000) return Math.round(ms) + " ms";
+  if (ms < 90000) return (ms / 1000).toFixed(1) + " s";
+  return (ms / 60000).toFixed(1) + " min";
+}
+
+function BakeQuality({ onChange }) {
+  const B = window.ALandEditor;
+  const q = B.acousticQuality || "normal";
+  const plan = B.planAcousticBake ? B.planAcousticBake(q) : null;
+  const set = (k) => { B.acousticQuality = k; if (onChange) onChange(); };
+  return (
+    <div style={{ marginTop: 10 }}>
+      <div className="opt-note" style={{ opacity: .7, textTransform: "uppercase", letterSpacing: ".08em", fontSize: 10 }}>
+        Bake quality
+      </div>
+      <div style={{ display: "flex", gap: 4, marginTop: 4 }}>
+        {QUALITY_ORDER.map(([k, label, tip]) => (
+          <button key={k} type="button" className={`btn sm ${q === k ? "active" : ""}`} title={tip}
+                  style={{ flex: 1, minWidth: 0, justifyContent: "center", padding: "4px 2px", fontSize: 10 }}
+                  onClick={() => set(k)}>{label}</button>
+        ))}
+      </div>
+      {plan && (
+        <div style={{ marginTop: 6, fontSize: 10, color: "var(--text-faint)", fontFamily: "var(--font-mono)", lineHeight: 1.5 }}>
+          <div>{plan.rayCount} rays · {plan.maxBounces} bounces — bake time only</div>
+          <div>{plan.nx}×{plan.ny}×{plan.nz} probes · {fmtBytes(plan.bytes)} shipped</div>
+          <div>{plan.spacingX.toFixed(1)}m apart, {plan.spacingY.toFixed(1)}m vertically</div>
+          {plan.estimateMs != null && <div>≈ {fmtDur(plan.estimateMs)} on this machine</div>}
+        </div>
+      )}
+      {plan && plan.clampedXZ && (
+        // Say the CONSEQUENCE first, in something the author can picture, then the reason.
+        // The trap being surfaced is that probeSpacing is advisory — on a big world, asking
+        // for finer spacing changes nothing, which otherwise reads as a broken setting.
+        // Only the HORIZONTAL cap is worth a warning: vertical layers are coarse by design
+        // (acoustics change far less with height than across ground), and mentioning both
+        // produced a scary number that described nothing the author would ever paint.
+        <div style={{ marginTop: 5, fontSize: 10, color: "#e8b04a", lineHeight: 1.45 }}>
+          Caves or dips narrower than {Math.round(plan.spacingX)}m won’t be heard — this world
+          is too wide to sample any finer without a huge download, so finer settings won’t
+          change it.
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ListenBlock() {
   const B = window.ALandEditor;
   const [, force] = React.useReducer((x) => x + 1, 0);
@@ -2003,9 +2244,13 @@ function ListenBlock() {
     B.generateAcousticBake(null, (frac) => setBakeProg(Math.max(0.01, Math.min(1, frac))))
       .then(() => setBakeProg(0), () => setBakeProg(0));
   };
+  // A failed bake used to look identical to a bake never attempted. Show the reason.
+  const bakeErr = B._acousticBakeError || null;
   const status = A.state === "error" ? (A.error || "audio unavailable")
     : A.active ? `${d.voices} playing · ${d.baked ? "baked acoustics" : "distance only"}`
-    : hasBake ? "ready · bake loaded" : "no acoustic bake — distance preview only";
+    : hasBake ? "ready · bake loaded"
+    : bakeErr ? `bake failed — ${bakeErr}`
+    : "no acoustic bake — distance preview only";
   return (
     <div className="tool-section">
       <div className="head">
@@ -2020,13 +2265,15 @@ function ListenBlock() {
                 onClick={toggle}>
           {A.active ? "■ Stop listening" : "▶ Listen"}
         </button>
-        <div style={{ marginTop: 6, fontSize: 10, color: A.state === "error" ? "#e07a6a" : "var(--text-faint)", fontFamily: "var(--font-mono)" }}>
+        <div style={{ marginTop: 6, fontSize: 10, color: (A.state === "error" || bakeErr) ? "#e07a6a" : "var(--text-faint)", fontFamily: "var(--font-mono)" }}>
           {status}
         </div>
         {A.active && (
           <Slider label="Volume" value={Math.round((A.volume ?? 1) * 100)} min={0} max={200} unit="%"
                   onChange={(x) => { A.setVolume(x / 100); }} />
         )}
+        <PreviewContext A={A} onChange={force} />
+        <BakeQuality onChange={force} />
         <button type="button" className="btn sm" disabled={!!bakeProg}
                 title="Voxelize the world + cast the acoustic probe rays (runs in a worker; feeds reverb/occlusion here and in soundscape.json)"
                 style={{ marginTop: 8, width: "100%", justifyContent: "center", opacity: bakeProg ? 0.7 : 1 }}

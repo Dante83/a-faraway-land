@@ -279,7 +279,7 @@ window.ALandEditor = window.ALandEditor || {};
   //Scale-marker reference gizmos persist across mode/layer changes (they're a global size
   //reference) — only the explicit "Clear markers" button removes them. The in-progress Path and
   //hover preview ARE mode-transient, so those still clear here.
-  B.setMode = function(mode){ B.ui.mode = mode; if(B._cancelObjectPath) B._cancelObjectPath(); if(B._cancelSoundLine) B._cancelSoundLine(); if(B._cancelRoute) B._cancelRoute(); if(B._clearObjectPreview) B._clearObjectPreview(); if(B._updateSelectionOverlay) B._updateSelectionOverlay(); if(B._updateObjSelOverlay) B._updateObjSelOverlay(); if(B._updateObjGizmo) B._updateObjGizmo(); if(mode !== 'sound' && B._clearSoundSelection) B._clearSoundSelection(); if(mode !== 'lighting' && B._clearLightSelection) B._clearLightSelection(); if(mode !== 'paths' && B._clearRouteSelection) B._clearRouteSelection(); if(mode !== 'sound' && B.audition && B.audition.active) B.audition.stop(); if(B._updateNavPaintOverlay) B._updateNavPaintOverlay(); _syncCameraControls(); };
+  B.setMode = function(mode){ B.ui.mode = mode; if(B._cancelObjectPath) B._cancelObjectPath(); if(B._cancelSoundLine) B._cancelSoundLine(); if(B._cancelRoute) B._cancelRoute(); if(B._clearObjectPreview) B._clearObjectPreview(); if(B._updateSelectionOverlay) B._updateSelectionOverlay(); if(B._updateObjSelOverlay) B._updateObjSelOverlay(); if(B._updateObjGizmo) B._updateObjGizmo(); if(mode !== 'sound' && B._clearSoundSelection) B._clearSoundSelection(); if(mode !== 'lighting' && B._clearLightSelection) B._clearLightSelection(); if(mode !== 'paths' && B._clearRouteSelection) B._clearRouteSelection(); if(mode !== 'sound' && B.audition && B.audition.active) B.audition.stop(); if(B._updateNavPaintOverlay) B._updateNavPaintOverlay(); if(B._updateBedPaintOverlay) B._updateBedPaintOverlay(); _syncCameraControls(); };
   B.setTool = function(toolId){
     B.ui.toolId = toolId;
     //Switching tools clears the clone source (the next Clone session starts fresh), any
@@ -291,6 +291,9 @@ window.ALandEditor = window.ALandEditor || {};
     if(B._cancelSoundLine) B._cancelSoundLine();
     if(B._cancelRoute) B._cancelRoute();
     if(B._clearObjectPreview) B._clearObjectPreview();
+    //The bed overlay only draws for the bed tools, so it has to be refreshed when you pick
+    //one — otherwise the painted regions stay invisible until the first stroke commits.
+    if(B._updateBedPaintOverlay) B._updateBedPaintOverlay();
     if(B._updateSelectionOverlay) B._updateSelectionOverlay();
     if(B._updateObjSelOverlay) B._updateObjSelOverlay();
     if(B._updateObjGizmo) B._updateObjGizmo();
@@ -808,9 +811,17 @@ window.ALandEditor = window.ALandEditor || {};
   //instances. Everything reads the live director caches; nothing is mutated.
 
   //World footprint [w, h] in metres (origin 0,0), or null until the map loads.
+  //VALIDATES THE SHAPE, doesn't just pass it through. Callers universally treat a truthy
+  //return as "safe to index" — `if(!size) return;` then `size[0]`/`size[1]` — so a malformed
+  //bounds.size (an empty array, an object, a scalar) sailed past every guard and became
+  //`undefined` metres downstream: a HUD reading "undefined × undefined m", and an acoustic
+  //bake quietly sampling a degenerate grid. Anything that isn't [finite, finite] is null.
   B.getWorldSize = function(){
     var d = B.director;
-    return (d && d.mapJson && d.mapJson.bounds && d.mapJson.bounds.size) || null;
+    var s = d && d.mapJson && d.mapJson.bounds && d.mapJson.bounds.size;
+    if(!Array.isArray(s) || s.length !== 2) return null;
+    if(!isFinite(s[0]) || !isFinite(s[1]) || !(s[0] > 0) || !(s[1] > 0)) return null;
+    return s;
   };
 
   //Has any height data streamed in yet? isReady() flips true the instant map.json parses —
@@ -1581,6 +1592,13 @@ window.ALandEditor = window.ALandEditor || {};
     //Audition: play a clip once through a plain <audio> element (stops any prior preview).
     preview:     function(id, onEnd){ return this._get().preview(id, onEnd); },
     stopPreview: function(){ return this._get().stopPreview(); },
+    //Add a live stream (internet radio / any open-ended URL) as a clip. Point, line and
+    //listener emitters can all reference it — the stream-ness lives on the ASSET.
+    addStream: function(spec){
+      var a = this._get().addStream(spec);
+      if(a && B._refreshSounds) B._refreshSounds();
+      return a;
+    },
     //Range-ring calibration (pure; see SoundLibrary.audibleRadius).
     audibleRadius: function(id, volumeTrim){
       var a = this._get().getAsset(id);
@@ -3581,7 +3599,7 @@ window.ALandEditor = window.ALandEditor || {};
   //Sound-mode placement tools handled here (emitter = object with a position). point/listener
   //drop one emitter per click; lineEmit click-drags a straight source (thunder/shore/river).
   //area/biomeBrush/autoEco are deferred (see the sound plan), so they're intentionally absent.
-  var SOUND_TOOLS = { point: 1, listener: 1, lineEmit: 1 };
+  var SOUND_TOOLS = { point: 1, listener: 1, lineEmit: 1, bed: 1, bedPaint: 1 };
   //Water intent placements (Solve Water inputs). seaLevel is panel-only (a global, not a
   //marker); river spline hints and the look/flow paints are later passes.
   var WATER_TOOLS = { lake: 1, waterSource: 1, waterSink: 1, dryZone: 1, lakePaint: 1 };
@@ -3671,6 +3689,18 @@ window.ALandEditor = window.ALandEditor || {};
       id: 'emit-' + (B._emitSeq = (B._emitSeq || 0) + 1) + '-' + ((Math.random() * 1e6) | 0),
       assetId: assetId, emitterKind: kind, x: x, z: z, yOffset: 0
     };
+    //A BED is a painted region, not a point: the marker records where you dropped it (so it
+    //stays selectable/undoable like any instance), but its extent lives entirely in the paint
+    //ops keyed by `maskId`. Layers are the continuous loops; the scatter pool is optional.
+    if(kind === 'bed'){
+      e.maskId = (B._maskSeq = (B._maskSeq || 0) + 1);
+      e.dry = true;                       //near-field bed: no world position to occlude against
+      e.bedRadius = 3;
+      e.featherM = 12;
+      e.layers = assetId != null ? [{ assetId: assetId, volume: 1 }] : [];
+      delete e.assetId;                   //a bed's clips live in layers[], not on the marker
+      return e;
+    }
     if(kind === 'line' && points){
       e.points = points;
       //Seg toggle on the lineEmit tool: Curve stores curve:'curve' (Catmull-Rom densified at
@@ -3679,6 +3709,11 @@ window.ALandEditor = window.ALandEditor || {};
     }
     if(tv.volume != null && tv.volume !== 100) e.volume = tv.volume / 100;
     if(tv.condition) e.condition = tv.condition;
+    //Periodicity/jitter. Only stored when it actually differs from a continuous loop, so an
+    //untouched tool writes exactly the instance it always did and old op logs replay
+    //byte-identically. On export an interval emitter becomes an ecotope pool, not an
+    //emitters[] entry — see SoundscapeExport's header.
+    if(tv.trigger && tv.trigger.mode === 'interval') e.trigger = tv.trigger;
     return e;
   }
   function _placeEmitterAt(hit, kind){
@@ -3686,6 +3721,58 @@ window.ALandEditor = window.ALandEditor || {};
     if(!assetId){ if(B._debug) console.warn('[a-land editor] Sound: import a clip first (Sound Library).'); return; }
     if(B._placeEmitter) B._placeEmitter(_newEmitter(assetId, kind, hit.worldX, hit.worldZ));
   }
+
+  //--- bed painting -------------------------------------------------------------------------
+  //A drag collects dabs and files ONE 'paint' op on release, tagged with the bed's id — the
+  //water/navmesh idiom. Which bed you're painting is the SELECTED one; if none is selected we
+  //take the only bed there is, and refuse rather than guess when there are several.
+  var _bedPaint = null;
+
+  function _activeBedId(){
+    var sel = B.soundSelection && B.soundSelection.id;
+    var beds = B._bedInstances ? B._bedInstances() : [];
+    if(sel){ for(var i = 0; i < beds.length; i++) if(beds[i].id === sel) return beds[i]; }
+    if(beds.length === 1) return beds[0];
+    return null;
+  }
+
+  function _startBedPaint(hit, e){
+    var bed = _activeBedId();
+    if(!bed){
+      if(B._debug || true) console.warn('[a-land editor] Bed paint: select a bed first (or place one with the Bed tool).');
+      return;
+    }
+    var tv = B.ui.toolValues || {};
+    _bedPaint = {
+      bed: bed,
+      radius: tv.size != null ? tv.size : 64,   //the shared 'size' brush field, in metres
+      erase: !!(e && (e.altKey || e.button === 2)),
+      dabs: []
+    };
+    _bedPaintTo(hit.worldX, hit.worldZ);
+  }
+
+  function _bedPaintTo(wx, wz){
+    if(!_bedPaint) return;
+    var d = _bedPaint.dabs, last = d[d.length - 1];
+    //Space dabs at ~1/3 radius so a fast drag doesn't leave a dotted line.
+    if(last){
+      var dx = wx - last.worldX, dz = wz - last.worldZ;
+      if(Math.sqrt(dx * dx + dz * dz) < _bedPaint.radius / 3) return;
+    }
+    d.push({ worldX: wx, worldZ: wz });
+    if(B._bedPaintDab) B._bedPaintDab(_bedPaint.bed.maskId, wx, wz, _bedPaint.radius, _bedPaint.erase);
+  }
+
+  function _endBedPaint(){
+    if(!_bedPaint) return;
+    var s = _bedPaint; _bedPaint = null;
+    if(!s.dabs.length) return;
+    if(B._fileSoundPaintStroke) B._fileSoundPaintStroke(s.bed.id, s.dabs, s.radius, s.erase);
+  }
+  B._bedPaintActive = function(){ return !!_bedPaint; };
+  B._bedPaintMove = _bedPaintTo;
+  B._bedPaintEnd = _endBedPaint;
 
   //--- lights (light = object with a position; rides the placement/fold/save path) ------------
   //Build one light instance from the active tool's options. All physical fields are stored in
@@ -5026,6 +5113,8 @@ window.ALandEditor = window.ALandEditor || {};
       var t = B.ui.toolId;
       if(t === 'point'){ hit.worldX = B.snapWorld(hit.worldX); hit.worldZ = B.snapWorld(hit.worldZ); _placeEmitterAt(hit, 'point'); }
       else if(t === 'listener'){ _placeEmitterAt(hit, 'listener'); }
+      else if(t === 'bed'){ _placeEmitterAt(hit, 'bed'); }
+      else if(t === 'bedPaint'){ _startBedPaint(hit, e); }
       else if(t === 'lineEmit'){
         //Click-to-drop (mirrors the objects Path tool): each click appends a control point;
         //double-click / Enter commits, Escape cancels. Skip a point on top of the previous
@@ -5696,6 +5785,13 @@ window.ALandEditor = window.ALandEditor || {};
         }
         return;
       }
+      //Bed paint drag: same dab accumulation, live-stamped onto the bed overlay so the
+      //region grows under the cursor instead of appearing on release.
+      if(B._bedPaintActive && B._bedPaintActive()){
+        var bph = n.inside ? B.director.raycastTerrain(n.x, n.y) : null;
+        if(bph){ B._bedPaintMove(bph.worldX, bph.worldZ); _updateCursor(bph.worldX, bph.worldZ); }
+        return;
+      }
       //Navmesh paint drag: same dab accumulation as Dry Zone below, plus a live stamp
       //on the paint-preview canvas so the stroke is visible as it happens.
       if(navPaintSession){
@@ -5991,6 +6087,9 @@ window.ALandEditor = window.ALandEditor || {};
         if(B._fileWaterPaintStroke) B._fileWaterPaintStroke(dz2.baseId, dz2.dabs, dz2.radius, dz2.erase);
         return;
       }
+      //Finish a bed paint stroke: ONE undoable 'paint' op on the sound layer, tagged with
+      //the bed's id.
+      if(B._bedPaintActive && B._bedPaintActive()){ B._bedPaintEnd(); return; }
       //Finish a navmesh paint stroke: ONE undoable op on the navmesh layer.
       if(navPaintSession){
         var np2 = navPaintSession; navPaintSession = null;

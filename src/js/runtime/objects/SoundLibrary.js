@@ -102,6 +102,78 @@ ALand.runtime.SoundLibrary.prototype._ensureAudioCtx = function(){
   return this._actx;
 };
 
+//WHERE A STREAM IS ACTUALLY FETCHED FROM — one definition, used by the export (what ships)
+//and by the editor's audition (what you hear), so the two cannot disagree about a station.
+//
+//Almost no public radio endpoint sends Access-Control-Allow-Origin, and without it Web Audio
+//renders silence. The durable fix is to relay the stream through a server you control; this
+//is where that relay is expressed, so it travels with the project instead of living in
+//someone's memory.
+//
+//`proxy` is either a TEMPLATE containing {url} (substituted, URI-encoded) or a plain PREFIX
+//(the encoded URL is appended). Both forms cover the usual shapes:
+//    /radio?url={url}                → same-origin relay with a query parameter
+//    https://mygame.example/relay/   → absolute relay that takes the URL as a suffix
+//    /radio/ocremix                  → a FIXED endpoint: no {url}, nothing appended, because
+//                                      a prefix with no separator is treated as the whole
+//                                      address when it has no trailing / or ?
+//Returns the raw url when no proxy is configured.
+ALand.runtime.SoundLibrary.streamUrlFor = function(url, proxy){
+  if(!url) return url;
+  if(!proxy) return url;
+  if(proxy.indexOf('{url}') >= 0) return proxy.replace('{url}', encodeURIComponent(url));
+  //A prefix only appends when it looks like one; otherwise it IS the endpoint.
+  var last = proxy.charAt(proxy.length - 1);
+  if(last === '/' || last === '?' || last === '&' || last === '=') return proxy + encodeURIComponent(url);
+  return proxy;
+};
+
+//Add a LIVE STREAM as a clip — an internet radio station, an Icecast/HLS endpoint, any URL
+//that keeps producing audio. It is a clip like any other, so a point emitter, a line emitter
+//or an ambient bed can all point at it with no schema change: what differs is only that the
+//runtime plays it through a MediaElement instead of decoding it into memory.
+//
+//No file, no waveform, no duration — a broadcast has no length. The range ring still works,
+//because that is derived from the config, not from the audio.
+ALand.runtime.SoundLibrary.prototype.addStream = function(spec){
+  spec = spec || {};
+  var url = (spec.url || '').trim();
+  if(!url) return null;
+  var cfg = ALand.runtime.SoundLibrary.defaultConfig();
+  cfg.stream = true;
+  cfg.loop = false;                      //a broadcast doesn't loop; it just continues
+  //Optional relay this station is fetched through — see streamUrlFor. Travels with the
+  //project and ships in the manifest, so a build points at your server, not the station's.
+  if(spec.proxy) cfg.proxy = spec.proxy;
+  var asset = {
+    id: 'snd-' + (++this._seq),
+    name: spec.name || _alStreamName(url),
+    kind: 'Stream',
+    url: url,
+    file: null,
+    format: 'stream',
+    duration: null,
+    thumbnail: null,
+    folder: spec.folder || null,
+    config: cfg,
+    _failed: false
+  };
+  this.assets.push(asset);
+  this._changed();
+  return asset;
+};
+
+//A readable default name from a URL, so the library doesn't fill up with "stream", "stream".
+function _alStreamName(url){
+  try {
+    var u = url.replace(/^[a-z]+:\/\//i, '').split(/[?#]/)[0];
+    var host = u.split('/')[0].replace(/^www\./, '');
+    var last = u.split('/').filter(Boolean).pop() || '';
+    if(last && last !== host && !/^\d+$/.test(last)) return last.replace(/\.[^.]+$/, '');
+    return host;
+  } catch(e){ return 'stream'; }
+}
+
 //Import one or more picked audio files. Accepts common web-audio containers. Returns the
 //count queued; fires onAssetsChanged immediately (so the tile shows) and again once each
 //clip decodes (duration + waveform). Decode failures leave the clip usable (URL plays),

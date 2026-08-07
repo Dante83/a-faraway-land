@@ -173,6 +173,8 @@ window.ALandEditor = window.ALandEditor || {};
       var parentId = this._activeGroupId();
       var kind = this.activeChunk();           // content kind == chunk name
       var spec = { kind: kind, parentId: parentId };
+      //Ambience: a bed needs a mask id from birth, since that id names its tiles on disk.
+      if(kind === 'bed') spec.bed = { params: { maskId: this.nextMaskId() } };
       if(kind === 'texture') spec.texture = { materialId: null, tiling: 8 };
       if(kind === 'objects') spec.objects = { scatter: null, instances: [] };
       //Next-wave chunks seed an empty placement payload (factory normalizes it anyway).
@@ -181,6 +183,35 @@ window.ALandEditor = window.ALandEditor || {};
       this._stack.add(l); this._activeId = l.id; this._bump();
       return l.id;
     },
+    //Patch a bed layer's params (tracks, playback mode, acoustics, colour…). Re-normalised
+    //through the factory so a partial patch can't leave a half-shaped payload, and bumped +
+    //recomposed so the paint overlay, minimap and thumbnail all repaint.
+    //
+    //Deliberately NOT an op-log entry: like a texture layer's materialId or tiling, this is
+    //layer CONFIGURATION, not a stroke. Undo scoping stays about painting.
+    setBedParams: function(id, patch){
+      var l = this._stack.find(id || this._activeId);
+      if(!l || l.kind !== 'bed') return false;
+      var next = {}, k;
+      for(k in l.bed.params) if(l.bed.params.hasOwnProperty(k)) next[k] = l.bed.params[k];
+      for(k in patch) if(patch.hasOwnProperty(k)) next[k] = patch[k];
+      l.bed.params = NS.normalizeBedParams(next);
+      this._bump(); this._recompose(l);
+      return true;
+    },
+
+    //Mask ids name a plane in the soundscape mask tile set and must never be reused — a
+    //recycled id would inherit the deleted bed's shipped tiles. Always one past the highest
+    //id the stack has ever held, so deleting the newest bed still doesn't hand its id on.
+    nextMaskId: function(){
+      var ls = this._stack.layers, max = 0;
+      for(var i = 0; i < ls.length; i++){
+        var p = ls[i].kind === 'bed' && ls[i].bed && ls[i].bed.params;
+        if(p && p.maskId != null && p.maskId >= max) max = p.maskId + 1;
+      }
+      return max;
+    },
+
     //New SUBGROUP under the active chunk/group (inherits the chunk; never a new root).
     addGroup: function(){
       var parentId = this._activeGroupId();
@@ -377,6 +408,11 @@ window.ALandEditor = window.ALandEditor || {};
       //ops are replayed onto the streamed terrain to reconstruct the working state
       //(see layer-bridge.onDirectorReady). Nothing is marked baked.
       this._stack = NS.LayerStack.fromJSON(doc.layers);
+      this._migrateBedInstances();
+      //NOT _migrateBedPlaylists — that one runs LATER, from save.js's loadAmbience(), once
+      //ambience.json has had its chance to restore the library. Running it here would mint
+      //playlists into an empty B.ambience that the subsequent ambience.json load then
+      //replaced wholesale, leaving every bed pointing at an id that no longer exists.
       //Drop redo entries for layers that no longer exist (a layer deleted after the
       //undo would otherwise leave an unreachable stack that _referencedAssetIds still
       //pins assets for).
@@ -401,6 +437,138 @@ window.ALandEditor = window.ALandEditor || {};
         var f = this._firstContent(); this._activeId = f ? f.id : null;
       }
       this._bump();
+    },
+
+    //Beds used to be INSTANCES on a sound layer: a dropped marker owning a `maskId`, with
+    //its paint strokes tagged `payload.regionId`. One bed is now one LAYER, so on load each
+    //legacy bed becomes a `bed` layer beside its old host and takes its paint ops with it.
+    //
+    //Idempotent: worlds saved after this change hold no bed instances, so the scan finds
+    //nothing and returns. Old `regionId` payloads are left ON the moved ops rather than
+    //stripped — the op log is authoring truth, and rewriting a payload we don't have to
+    //rewrite would break any undo entry already holding that op by reference. The reader
+    //(_bedPaintOps) simply stops consulting the field.
+    _migrateBedInstances: function(){
+      var ls = this._stack.layers, i, j, found = false;
+      for(i = 0; i < ls.length && !found; i++){
+        var pl = ls[i].kind === 'sound' && ls[i].sound;
+        var insts = (pl && pl.instances) || [];
+        for(j = 0; j < insts.length; j++) if(insts[j] && insts[j].emitterKind === 'bed'){ found = true; break; }
+      }
+      if(!found) return false;
+
+      //Beds are their own CHUNK now, so a migrated bed belongs under the Ambience root, not
+      //beside the sound layer it came from. An older project has no such root (it predates
+      //the chunk), so create one — otherwise the layers would exist with no chunk, no
+      //left-rail mode, and no way to reach them.
+      var ambienceId = null, ls0 = this._stack.layers, q;
+      for(q = 0; q < ls0.length; q++) if(ls0[q].chunk === 'bed' && ls0[q].root){ ambienceId = ls0[q].id; break; }
+      if(ambienceId == null){
+        var root = NS.Layer({ kind: 'group', name: 'Ambience', root: true, chunk: 'bed' });
+        this._stack.add(root);
+        ambienceId = root.id;
+      }
+
+      var nextMask = this.nextMaskId();
+      for(i = 0; i < ls.length; i++){
+        var host = ls[i];
+        if(host.kind !== 'sound' || !host.sound) continue;
+        var keep = [], beds = [], all = host.sound.instances || [];
+        for(j = 0; j < all.length; j++){
+          if(all[j] && all[j].emitterKind === 'bed') beds.push(all[j]); else keep.push(all[j]);
+        }
+        if(!beds.length) continue;
+        host.sound.instances = keep;
+
+        for(var b = 0; b < beds.length; b++){
+          var bed = beds[b];
+          var tracks = [], src = bed.layers || [];
+          for(var t = 0; t < src.length; t++){
+            if(src[t] && src[t].assetId != null) tracks.push({ assetId: src[t].assetId, volume: src[t].volume });
+          }
+          var maskId = (bed.maskId != null) ? (bed.maskId | 0) : nextMask++;
+          var layer = NS.Layer({
+            kind: 'bed', parentId: ambienceId, name: bed.name || 'Ambient Bed',
+            bed: { params: {
+              maskId:    maskId,
+              //`dry` inverted: the old flag meant "ignore the room", the new one means "use it".
+              acoustics: bed.dry === false,
+              playback:  'mix',            //a legacy bed layered its clips; that IS mix.
+              tracks:    tracks,
+              bedRadius: bed.bedRadius,
+              featherM:  bed.featherM,
+              condition: bed.condition || null,
+              pool:      bed.pool || null
+            } }
+          });
+          //Move this bed's paint ops across, re-stamping layerId so per-layer undo, the
+          //History panel and visibility gating all follow the ops to their new home.
+          var stay = [], ops = (host.opLog && host.opLog.ops) || [];
+          for(var o = 0; o < ops.length; o++){
+            var op = ops[o], p = op.payload;
+            var isBedPaint = op.kind === 'paint' && (op.toolId === 'bedPaint' || op.toolId === 'bedPaintErase');
+            if(isBedPaint && p && p.regionId === bed.id){ op.layerId = layer.id; layer.opLog.ops.push(op); }
+            else stay.push(op);
+          }
+          host.opLog.ops = stay;
+          this._stack.add(layer);
+        }
+      }
+      this._bump();
+      return true;
+    },
+
+    //A bed used to own its track list inline. A PLAYLIST is a first-class reusable asset now,
+    //so on load each bed's inline list becomes a real playlist named after the layer and the
+    //bed keeps only a reference to it.
+    //
+    //Run from loadAmbience(), NOT from load() — see the note there. Idempotent twice over: a
+    //bed that already carries a playlistId is skipped, and a bed with no tracks at all is
+    //left unassigned rather than given an empty playlist nobody asked for.
+    //
+    //The legacy `hue` is converted to the playlist's colour so a migrated world's map looks
+    //exactly as it did, and the hue itself is LEFT ON THE LAYER — it costs nothing, and it
+    //is still the fallback if the playlist is later deleted.
+    _migrateBedPlaylists: function(){
+      var B2 = window.ALandEditor;
+      if(!B2 || !B2.ambience || !this._stack) return false;
+      var LNS = NS, ls = this._stack.layers, made = 0;
+      for(var i = 0; i < ls.length; i++){
+        var l = ls[i];
+        if(l.kind !== 'bed' || !l.bed) continue;
+        var p = l.bed.params;
+        if(!p || p.playlistId || p.streamId) continue;      //already assigned
+        var tracks = p.tracks || [];
+        if(!tracks.length) continue;                        //nothing to lift
+        var pl = B2.ambience.createPlaylist({
+          name:  l.name || 'Ambient Bed',
+          color: LNS.hslHex(LNS.bedHue(p), 0.68, 0.55),
+          //The one field that changes vocabulary: a LAYER said mix/sequence, a PLAYLIST says
+          //together/through. Same two behaviours, named for what the author hears.
+          mode:  p.playback === 'sequence' ? 'through' : 'together',
+          order: p.order,
+          crossfadeSec: p.crossfadeSec,
+          gapSec: p.gapSec,
+          acoustics: p.acoustics,
+          condition: p.condition,
+          //A legacy track's `pitch` was a PLAYBACK RATE (the frozen manifest unit); the
+          //panel authors semitones. Converting here rather than storing the rate is what
+          //keeps the two units from ever being confused again.
+          tracks: tracks.map(function(t){
+            var A2 = ALand.runtime.AmbienceLibrary;
+            return { assetId: t.assetId, volume: t.volume,
+                     semitones: t.pitch != null ? A2.semitonesFromRate(t.pitch) : 0,
+                     advanceAfterSec: t.advanceAfterSec, synth: 'none' };
+          })
+        });
+        if(!pl) continue;
+        //Clear the inline fields in the same write that assigns the reference, so the two can
+        //never disagree about what this bed plays.
+        this.setBedParams(l.id, { playlistId: pl.id, tracks: [], condition: null });
+        made++;
+      }
+      if(made) this._bump();
+      return made > 0;
     },
 
     //Compositor hook — set by layer-bridge.js. No-op until the runtime is wired. `op` (when

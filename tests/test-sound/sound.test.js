@@ -538,5 +538,138 @@ ok(acousticsOf({ acousticMode: 'custom', acoustic: { scattering: 0.9 } }).scatte
   eq(shipped.assets[0].stream, true, 'still flagged as a stream');
 }
 
+//--- BED LAYERS: mix vs sequence -------------------------------------------------------------
+//One bed is one LAYER now (it used to be an instance sharing a `sound` layer). `playback`
+//is the whole ambience/music split: 'mix' plays every track at once, 'sequence' plays them
+//one at a time.
+{
+  const clips = [
+    { id: 'wind',  url: 'wind.ogg',  config: { gain: 1, loop: true } },
+    { id: 'birds', url: 'birds.ogg', config: { gain: 1, loop: true } }
+  ];
+  const bedLayer = (params) => ({ id: 'bed-1', name: 'Forest', params: Object.assign({
+    maskId: 4, acoustics: false, playback: 'mix', bedRadius: 3, featherM: 12,
+    tracks: [{ assetId: 'wind' }, { assetId: 'birds' }]
+  }, params || {}) });
+
+  //THE REGRESSION GUARD. A migrated world must export byte-identically to the bed INSTANCE it
+  //came from, or every existing bake drifts under the restructure. This is the exact manifest
+  //the old `_alBedEntries(inst, …)` produced for the equivalent bed.
+  {
+    const m = SE.build({ bounds: { size: [512, 512] }, soundAssets: clips, emitters: [], beds: [bedLayer()] });
+    eq(m.emitters, [
+      { id: 'bed-1:0', kind: 'area', assetId: 'wind',  maskId: 4, bedRadius: 3, loop: true, dry: true },
+      { id: 'bed-1:1', kind: 'area', assetId: 'birds', maskId: 4, bedRadius: 3, loop: true, dry: true }
+    ], 'a mix bed is still N area emitters on one mask, unchanged');
+    ok(m.playlists === undefined, 'a mix bed emits no playlists[] entry');
+  }
+
+  //A MIX BED ALWAYS LOOPS, whatever the clip says. `playback:'mix'` is defined as "every
+  //track plays at once, looping"; the clip's own loop flag answers a different question (how
+  //a PLACED emitter uses it — a one-shot bird call vs a looping river). Folding that in meant
+  //a clip marked one-shot turned a painted region into a single play-through and then silence
+  //forever, while coverage, gain, voice and master all read perfectly healthy — because it
+  //really had played. Found by ear, invisible in review; hence this guard.
+  {
+    const oneShot = [{ id: 'wind', url: 'wind.ogg', config: { gain: 1, loop: false } }];
+    const m = SE.build({ bounds: { size: [512, 512] }, soundAssets: oneShot, emitters: [],
+                         beds: [bedLayer({ tracks: [{ assetId: 'wind' }] })] });
+    eq(m.emitters[0].loop, true, 'a one-shot clip still loops as a bed');
+  }
+
+  //"Those with acoustics might want directionality" — the toggle is the ONLY difference.
+  {
+    const m = SE.build({ bounds: { size: [512, 512] }, soundAssets: clips, emitters: [],
+                         beds: [bedLayer({ acoustics: true })] });
+    ok(m.emitters.every(e => e.dry === false), 'acoustics:true makes the bed wet (room + arrival)');
+  }
+
+  //Music: one track at a time, following the listener, fading between.
+  {
+    const m = SE.build({ bounds: { size: [512, 512] }, soundAssets: clips, emitters: [],
+                         beds: [bedLayer({ playback: 'sequence', order: 'shuffle', crossfadeSec: 4 })] });
+    ok(m.emitters.length === 0, 'a sequenced bed produces NO area emitters');
+    ok(m.playlists.length === 1, '…it produces one playlists[] entry instead');
+    const p = m.playlists[0];
+    eq([p.maskId, p.order, p.crossfadeSec, p.dry], [4, 'shuffle', 4, true], 'playlist carries its authoring');
+    eq(p.tracks.map(t => t.assetId), ['wind', 'birds'], 'tracks in authored order');
+  }
+
+  //A stream track needs advanceAfterSec or the playlist pins on it forever — the field must
+  //survive export or echo can never advance past a radio.
+  {
+    const withRadio = bedLayer({ playback: 'sequence',
+      tracks: [{ assetId: 'wind', advanceAfterSec: 30 }, { assetId: 'birds' }] });
+    const m = SE.build({ bounds: { size: [512, 512] }, soundAssets: clips, emitters: [], beds: [withRadio] });
+    eq(m.playlists[0].tracks[0].advanceAfterSec, 30, 'advanceAfterSec rides the track');
+    ok(m.playlists[0].tracks[1].advanceAfterSec === undefined, 'and is omitted when unset');
+  }
+
+  //Unresolved clips are skipped in both modes, exactly as they always were for emitters.
+  {
+    const ghost = bedLayer({ tracks: [{ assetId: 'wind' }, { assetId: 'missing' }] });
+    const mix = SE.build({ bounds: { size: [512, 512] }, soundAssets: clips, emitters: [], beds: [ghost] });
+    eq(mix.emitters.length, 1, 'mix: an unresolved clip is skipped, not exported broken');
+    const seq = SE.build({ bounds: { size: [512, 512] }, soundAssets: clips, emitters: [],
+                           beds: [Object.assign({}, ghost, { params: Object.assign({}, ghost.params, { playback: 'sequence' }) })] });
+    eq(seq.playlists[0].tracks.length, 1, 'sequence: likewise');
+  }
+
+  //An empty bed is silent, never a malformed manifest.
+  {
+    const m = SE.build({ bounds: { size: [512, 512] }, soundAssets: clips, emitters: [],
+                         beds: [bedLayer({ tracks: [] })] });
+    eq(m.emitters.length, 0, 'no tracks ⇒ nothing to play');
+    ok(m.playlists === undefined, 'and no empty playlist entry');
+    ok(echoStreaming.validateManifest(m).ok, 'still a manifest echo accepts');
+  }
+
+  //A bed with no maskId is unpainted and must not reach the manifest at all — it would
+  //sample a region that does not exist.
+  {
+    const m = SE.build({ bounds: { size: [512, 512] }, soundAssets: clips, emitters: [],
+                         beds: [{ id: 'x', params: { playback: 'mix', tracks: [{ assetId: 'wind' }] } }] });
+    eq(m.emitters.length, 0, 'a bed with no mask is skipped');
+  }
+
+  //The whole manifest still passes echo's REAL validator with playlists present (additive).
+  {
+    const m = SE.build({ bounds: { size: [512, 512] }, soundAssets: clips, emitters: [],
+                         beds: [bedLayer({ playback: 'sequence' })] });
+    ok(echoStreaming.validateManifest(m).ok, 'playlists[] is additive — an older reader still accepts the manifest');
+  }
+
+  //ENDLESS AUDIO. `synth` names how a track is made to run forever without repeating. It is
+  //written ONLY when asked for, because a bed that synthesises nothing has to keep exporting
+  //the exact bytes it always did — that is the migration guarantee at the top of this block.
+  {
+    const plain = SE.build({ bounds: { size: [512, 512] }, soundAssets: clips, emitters: [], beds: [bedLayer()] });
+    ok(plain.emitters.every(e => e.synth === undefined), 'no synth key on an ordinary bed');
+
+    const syn = SE.build({ bounds: { size: [512, 512] }, soundAssets: clips, emitters: [],
+                           beds: [bedLayer({ tracks: [{ assetId: 'wind', synth: 'grain' },
+                                                      { assetId: 'birds' }] })] });
+    eq(syn.emitters[0].synth, 'grain', 'a synthesised track carries its mode');
+    ok(syn.emitters[1].synth === undefined, 'and its neighbour is untouched');
+
+    const seqSyn = SE.build({ bounds: { size: [512, 512] }, soundAssets: clips, emitters: [],
+                              beds: [bedLayer({ playback: 'sequence',
+                                                tracks: [{ assetId: 'wind', synth: 'stat' }] })] });
+    eq(seqSyn.playlists[0].tracks[0].synth, 'stat', 'and it survives the sequence path too');
+  }
+
+  //textures[]: the descriptors themselves live in sidecars; the manifest only points at them.
+  //Additive, and absent entirely when nothing asked to synthesise.
+  {
+    const none = SE.build({ bounds: { size: [512, 512] }, soundAssets: clips, emitters: [], beds: [bedLayer()] });
+    ok(none.textures === undefined, 'no textures[] when nothing synthesises');
+
+    const m = SE.build({ bounds: { size: [512, 512] }, soundAssets: clips, emitters: [], beds: [bedLayer()],
+                         textures: [{ assetId: 'wind', kind: 'grain', url: 'soundscape-textures/wind.grain.json' }] });
+    eq(m.textures.length, 1, 'textures[] carries one entry per analysed clip');
+    ok(echoStreaming.validateManifest(m).ok, 'and is additive — an older reader still accepts the manifest');
+  }
+}
+
 console.log((fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

@@ -183,6 +183,50 @@ function reliefImage(ctx, grid, N) {
   return img;
 }
 
+// Paint bed-layer coverage into ImageData in each layer's own colour, TOP LAYER WINS — the
+// same order the layers actually read, so what you see is what you hear. `regions` comes from
+// B.sampleBedRegions (bottom-to-top); unpainted ground stays transparent so the caller can
+// composite this over relief. `onlyId` isolates a single layer (Layer minimap mode).
+// Shared by the minimap and the per-layer thumbnails so their colours can never disagree.
+//
+// A bed's colour comes from its PLAYLIST, as a hex. `hue` is the fallback for a bed with
+// nothing assigned yet (and for a project saved before playlists existed) — it cannot express
+// the desaturated half of the ambience palette, which is why the hex is preferred.
+function bedRegionImage(ctx, regions, N, onlyId) {
+  const img = ctx.createImageData(N, N);
+  const d = img.data;
+  for (const r of regions || []) {
+    if (onlyId && r.id !== onlyId) continue;
+    const [cr, cg, cb] = /^#[0-9a-fA-F]{6}$/.test(r.color || "")
+      ? [parseInt(r.color.slice(1, 3), 16), parseInt(r.color.slice(3, 5), 16), parseInt(r.color.slice(5, 7), 16)]
+      : hsvToRgb(r.hue / 360, 0.68, 1);
+    const cov = r.coverage;
+    for (let k = 0; k < N * N; k++) {
+      const c = cov[k];
+      if (c <= 0.004) continue;
+      const o = k * 4;
+      // Later layers overwrite earlier ones wherever they actually cover.
+      d[o] = cr; d[o + 1] = cg; d[o + 2] = cb; d[o + 3] = Math.min(255, c * 235);
+    }
+  }
+  return img;
+}
+
+function hsvToRgb(h, s, v) {
+  const i = Math.floor(h * 6), f = h * 6 - i;
+  const p = v * (1 - s), q = v * (1 - f * s), t = v * (1 - (1 - f) * s);
+  let r, g, b;
+  switch (i % 6) {
+    case 0: r = v; g = t; b = p; break;
+    case 1: r = q; g = v; b = p; break;
+    case 2: r = p; g = v; b = t; break;
+    case 3: r = p; g = q; b = v; break;
+    case 4: r = t; g = p; b = v; break;
+    default: r = v; g = p; b = q;
+  }
+  return [Math.round(r * 255), Math.round(g * 255), Math.round(b * 255)];
+}
+
 function MiniMap({ inline }) {
   const canvasRef = useRef(null);
   const [mode, setMode] = useState("all");   // "layer" | "all"
@@ -253,6 +297,28 @@ function MiniMap({ inline }) {
           : (B.sampleHeightGrid && B.sampleHeightGrid(MM_N));
         if (!grid) { ctx.clearRect(0, 0, MM_N, MM_N); }
         else ctx.putImageData(reliefImage(ctx, grid, MM_N), 0, 0);
+
+        // The Ambience chunk composites painted beds OVER that relief, so a region reads
+        // against the terrain it belongs to instead of floating on a flat field. It follows
+        // the SAME Layer/All rule as every other chunk — Layer isolates the active bed, All
+        // shows every one in its own colour — so there is no third mode to learn.
+        if (activeChunk === "bed" && B.sampleBedRegions) {
+          const regions = B.sampleBedRegions(MM_N);
+          if (regions && regions.length) {
+            const only = (showLayer && active && active.kind === "bed") ? active.id : null;
+            const overlay = bedRegionImage(ctx, regions, MM_N, only);
+            // Alpha-composite by hand: putImageData REPLACES, it does not blend.
+            const base = ctx.getImageData(0, 0, MM_N, MM_N);
+            for (let k = 0; k < MM_N * MM_N; k++) {
+              const o = k * 4, a = overlay.data[o + 3] / 255;
+              if (a <= 0) continue;
+              base.data[o] = base.data[o] * (1 - a) + overlay.data[o] * a;
+              base.data[o + 1] = base.data[o + 1] * (1 - a) + overlay.data[o + 1] * a;
+              base.data[o + 2] = base.data[o + 2] * (1 - a) + overlay.data[o + 2] * a;
+            }
+            ctx.putImageData(base, 0, 0);
+          }
+        }
       }
 
       // Camera marker (% of pane), drawn as a DOM dot over the canvas.
@@ -307,11 +373,15 @@ function VPopover({ onClose, children }) {
   return <div className="vt-pop panel-mini" ref={ref} onMouseDown={(e) => e.stopPropagation()}>{children}</div>;
 }
 
+// Ambience is a DATA view, not a shading one: it shades as Texture but pins the painted
+// bed overlay on, which otherwise only appears while a bed tool is held. That's what makes
+// it useful for painting — you can see every region while sculpting or placing objects.
 const VIEW_MODES = [
-  { id: "wire",    label: "Wireframe", hint: "All mesh edges" },
-  { id: "solid",   label: "Solid",     hint: "Clay — untextured" },
-  { id: "texture", label: "Texture",   hint: "Materials, flat lit" },
-  { id: "preview", label: "Preview",   hint: "Full lighting + sky" },
+  { id: "wire",     label: "Wireframe", hint: "All mesh edges" },
+  { id: "solid",    label: "Solid",     hint: "Clay — untextured" },
+  { id: "texture",  label: "Texture",   hint: "Materials, flat lit" },
+  { id: "preview",  label: "Preview",   hint: "Full lighting + sky" },
+  { id: "ambience", label: "Ambience",  hint: "Painted sound beds" },
 ];
 const SNAP_PRESETS = [0, 0.5, 1, 5, 10];   // 0 = Free
 

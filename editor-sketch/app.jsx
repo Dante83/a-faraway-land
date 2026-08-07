@@ -87,6 +87,7 @@ function App() {
   const [state, setState] = useState({ ...DEFAULT_STATE, toolValues: {} });
   const [modal, setModal] = useState(null); // "import" | "bake" | "history" | "undoLimit" | null
   const [materialTarget, setMaterialTarget] = useState(null); // texture layerId the import modal assigns to
+  const [ambienceTarget, setAmbienceTarget] = useState(null); // bed layerId the playlist library assigns to
 
   // Boot gate: Start Page → (New Project wizard) → Loading → the editor shell above.
   // The shell (and its Viewport, which mounts the real scene) renders unconditionally the
@@ -164,7 +165,7 @@ function App() {
   useEffect(() => {
     if (!activeChunk || activeChunk === lastChunk.current) return;
     lastChunk.current = activeChunk;
-    const mode = { terrain: "geom", texture: "paint", objects: "objects", sound: "sound", water: "water", paths: "paths", lighting: "lighting", navmesh: "navmesh" }[activeChunk];
+    const mode = { terrain: "geom", texture: "paint", objects: "objects", sound: "sound", bed: "ambience", water: "water", paths: "paths", lighting: "lighting", navmesh: "navmesh" }[activeChunk];
     if (!mode) return;
     setState(s => {
       if (s.mode === mode) return s;
@@ -214,6 +215,11 @@ function App() {
     const openCke = () => setModal("cookie");
     const openHm = () => setModal("heightmap");
     const openInsol = () => setModal("insolation");
+    // The ambience library carries WHICH LAYER opened it, because "Use for Deep Woods" has to
+    // name the layer it will assign to. Double-clicking a bed layer in the stack is the main
+    // way in; the bed inspector's button is the other.
+    const openAmb = (e) => { setAmbienceTarget((e.detail && e.detail.layerId) || null); setModal("ambience"); };
+    window.addEventListener("aland:open-ambience", openAmb);
     window.addEventListener("aland:open-import", openImp);
     window.addEventListener("aland:open-objects", openObj);
     window.addEventListener("aland:open-sounds", openSnd);
@@ -221,6 +227,7 @@ function App() {
     window.addEventListener("aland:open-heightmap", openHm);
     window.addEventListener("aland:open-insolation", openInsol);
     return () => {
+      window.removeEventListener("aland:open-ambience", openAmb);
       window.removeEventListener("aland:open-import", openImp);
       window.removeEventListener("aland:open-objects", openObj);
       window.removeEventListener("aland:open-sounds", openSnd);
@@ -349,6 +356,7 @@ function App() {
       {modal === "object"    && <AssetBrowseModal kind="object"    onClose={() => setModal(null)} onSelect={useObjectAsset} />}
       {modal === "sound"     && <AssetBrowseModal kind="sound"     onClose={() => setModal(null)} onSelect={useSoundClip} />}
       {modal === "cookie"    && <AssetBrowseModal kind="cookie"    onClose={() => setModal(null)} onSelect={useCookie} />}
+      {modal === "ambience"  && <AmbienceLibraryModal layerId={ambienceTarget} onClose={() => { setModal(null); setAmbienceTarget(null); }} />}
       {modal === "heightmap" && <AssetBrowseModal kind="heightmap" onClose={() => setModal(null)} onSelect={() => {}} />}
       {modal === "bake"      && <BakePopover    onClose={() => setModal(null)} />}
       {modal === "compile"   && <CompilePopover onClose={() => setModal(null)} />}

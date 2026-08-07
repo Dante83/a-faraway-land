@@ -37,6 +37,16 @@ window.ALandEditor = window.ALandEditor || {};
   var SPLATIDX_PATH  = P('tiles/splat-idx');
   var SPLATIDX2_PATH = P('tiles/splat-idx2');
   var LAYERS_PATH = P('layers.json');
+  //Playlists + streams + their folders. A sidecar rather than a key inside layers.json
+  //because it is a LIBRARY, not stack state: several layers reference one playlist, and a
+  //playlist outlives every layer that ever used it.
+  var AMBIENCE_PATH = P('ambience.json');
+  var AMBIENCE_URL  = U('ambience.json');
+  //Endless-audio descriptors. Its own file because a grain table is two orders of magnitude
+  //bigger than everything else in ambience.json, and it is derived data — losing it costs a
+  //re-analysis, not authored work.
+  var TEXTURES_PATH = P('textures.json');
+  var TEXTURES_URL  = U('textures.json');
 
   function blobToBase64(blob){
     return new Promise(function(resolve, reject){
@@ -130,6 +140,10 @@ window.ALandEditor = window.ALandEditor || {};
       B._manifest.session.activeLayerId = active ? active.id : undefined;
     }
     return postTile(LAYERS_PATH, jsonToBase64(B.layers.serialize()))
+      //Immediately after layers.json: a bed layer carries only a playlistId, so a save that
+      //wrote the stack and then died would leave every ambience layer pointing at nothing.
+      .then(function(){ return B.saveAmbience ? B.saveAmbience() : 0; })
+      .then(function(){ return B.saveTextures ? B.saveTextures() : 0; })
       .then(function(){ return B.saveObjects ? B.saveObjects() : 0; })
       .then(function(){ return B.saveSounds ? B.saveSounds() : 0; })
       .then(function(){ return B.saveCookies ? B.saveCookies() : 0; })
@@ -571,10 +585,57 @@ window.ALandEditor = window.ALandEditor || {};
   //grid header (bounds/dims/stride/fields) + this file's name (manifest-relative).
   var PROBES_FILE = 'soundscape-probes.bin';
   var PROBES_PATH = P(PROBES_FILE);
-  //Painted ambient-bed regions: a Uint8 coverage atlas, one 256² plane per bed, plane-major.
-  //The manifest's `masks` key carries the header (dims/planes/bounds) + this file's name.
-  var MASKS_FILE = 'soundscape-masks.bin';
-  var MASKS_PATH = P(MASKS_FILE);
+  //Painted ambient-bed regions: grayscale PNG tiles, 256 m per tile at 1 texel/m, under
+  //soundscape-masks/<maskId>/<tx>_<tz>.png. The manifest's `masks` key carries the header
+  //(tile size, resolution, bounds, and per-bed empty/full/partial tile index).
+  //
+  //Only PARTIAL tiles are ever written: a bed's interior is a `full` flag and its exterior is
+  //absence, so what ships is the region's BOUNDARY. That's what lets the resolution be metric
+  //(1 m) instead of a fraction of the world — a 1 km² bed on an 8192 m world is ~38 kB total,
+  //smaller than the single 32 m/texel whole-world plane this replaced.
+  var TEXTURES_DIR_NAME = 'soundscape-textures';
+  var MASKS_DIR = 'soundscape-masks';
+  var MASKS_URL_TEMPLATE = MASKS_DIR + '/{maskId}/{x}_{y}.png';
+
+  //Encode one raw coverage tile (Uint8, n²) as a PNG and post it.
+  //
+  //PaintRaster stays pure and hands us BYTES; the canvas lives here because encoding needs
+  //the DOM. Coverage is a single channel, but canvas PNG is always RGBA — so we write the
+  //value into RGB *and* A. Alpha alone would be lossy: the browser premultiplies, and a
+  //getImageData round trip through alpha 0 destroys the colour underneath it. RGB carries the
+  //truth and the read side takes the R channel.
+  function _encodeMaskTilePNG(px, n){
+    var cv = document.createElement('canvas');
+    cv.width = n; cv.height = n;
+    var ctx = cv.getContext('2d');
+    var img = ctx.createImageData(n, n), d = img.data;
+    for(var i = 0; i < px.length; i++){
+      var v = px[i], o = i * 4;
+      d[o] = v; d[o + 1] = v; d[o + 2] = v; d[o + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+    return new Promise(function(res, rej){
+      cv.toBlob(function(b){ b ? res(b) : rej(new Error('mask tile PNG encode failed')); }, 'image/png');
+    });
+  }
+
+  //Write every PARTIAL tile. Sequential rather than Promise.all: a big world can produce a
+  //few hundred tiles and firing every canvas encode + POST at once starves the editor.
+  function _writeMaskTiles(masks){
+    var tiles = masks.tiles || [];
+    var i = 0;
+    function step(){
+      if(i >= tiles.length) return Promise.resolve();
+      var t = tiles[i++];
+      return _encodeMaskTilePNG(t.pixels, t.n)
+        .then(blobToBase64)
+        .then(function(b64){
+          return postTile(P(MASKS_DIR + '/' + t.maskId + '/' + t.tx + '_' + t.tz + '.png'), b64);
+        })
+        .then(step);
+    }
+    return step();
+  }
 
   //Serialize a live THREE scene to a binary GLB.
   //
@@ -687,6 +748,61 @@ window.ALandEditor = window.ALandEditor || {};
       })['catch'](function(){ return 0; });
   };
 
+  //--- ambience library persistence ---------------------------------------------
+  //Playlists, streams and their folders. Plain JSON — a playlist is references and numbers,
+  //with no bytes of its own: its tracks name SoundLibrary clips that sounds.json already
+  //persists, and a stream is a URL.
+  window.ALandEditor.saveAmbience = function(){
+    var B = window.ALandEditor;
+    if(!B.ambience || !B.ambience.serialize) return Promise.resolve(0);
+    var doc = B.ambience.serialize();
+    return postTile(AMBIENCE_PATH, jsonToBase64(doc))
+      .then(function(){ return (doc.playlists || []).length + (doc.streams || []).length; });
+  };
+
+  //Restore the library, THEN lift any pre-playlist bed's inline track list into a real
+  //playlist. That order is the whole point of doing the migration here rather than in
+  //layer-store.load: migrating first would mint playlists into an empty library that this
+  //load then replaced wholesale, and every migrated bed would point at a dead id.
+  //
+  //A project with no ambience.json is the legacy case and lands here with an empty library,
+  //which is exactly what the migration wants.
+  window.ALandEditor.loadAmbience = function(){
+    var B = window.ALandEditor;
+    function migrate(){
+      if(B.layers && B.layers._migrateBedPlaylists) B.layers._migrateBedPlaylists();
+    }
+    if(!B.ambience || !B.ambience.load){ migrate(); return Promise.resolve(0); }
+    return loadManifestJson(AMBIENCE_URL, 'ambience.json')
+      .then(function(doc){
+        if(doc) B.ambience.load(doc);
+        migrate();
+        return doc ? ((doc.playlists || []).length + (doc.streams || []).length) : 0;
+      })['catch'](function(){ migrate(); return 0; });
+  };
+
+  //Endless-audio descriptors (grain tables / texture statistics). Derived from the clips, so
+  //a project that loses this file simply re-analyses on next use — which is why it is written
+  //separately rather than folded into ambience.json, where a large derived blob would be
+  //re-uploaded on every save of an unrelated playlist rename.
+  window.ALandEditor.saveTextures = function(){
+    var B = window.ALandEditor;
+    if(!B.textures || !B.textures.serialize) return Promise.resolve(0);
+    var doc = B.textures.serialize();
+    if(!doc.textures.length) return Promise.resolve(0);
+    return postTile(TEXTURES_PATH, jsonToBase64(doc)).then(function(){ return doc.textures.length; });
+  };
+
+  window.ALandEditor.loadTextures = function(){
+    var B = window.ALandEditor;
+    if(!B.textures || !B.textures.load) return Promise.resolve(0);
+    return loadManifestJson(TEXTURES_URL, 'textures.json')
+      .then(function(doc){
+        if(doc) B.textures.load(doc);
+        return doc ? (doc.textures || []).length : 0;
+      })['catch'](function(){ return 0; });
+  };
+
   //--- spot-cookie persistence -------------------------------------------------
   //Spot lights reference projection textures by cookie id (spot.cookieId in the lighting
   //op log); the images must live on disk to resolve on reload (mirrors sound clips).
@@ -765,10 +881,23 @@ window.ALandEditor = window.ALandEditor || {};
     //Baked acoustic probes ride along when a bake has run (refreshAcousticsForBake at ⌘B):
     //the manifest carries the grid header, the raw floats land in a sibling .bin.
     var bakeRes = B._acousticBake && B._acousticBake.result;
-    var masks = B.buildSoundMasks ? B.buildSoundMasks(MASKS_FILE) : null;
+    var masks = B.buildSoundMasks ? B.buildSoundMasks(MASKS_URL_TEMPLATE) : null;
+    //Endless-audio descriptors for the clips some track asked to synthesise. Only the ones
+    //ACTUALLY analysed are listed: a track set to Grain whose analysis has not finished (or
+    //failed) exports without a descriptor and plays as an ordinary loop, which is the right
+    //degradation — better a repeating bed than a silent one.
+    var textures = [];
+    if(B.ambience && B.ambience.synthRefs && B.textures){
+      B.ambience.synthRefs().forEach(function(r){
+        if(!B.textures.get(r.assetId, r.kind)) return;
+        textures.push({ assetId: r.assetId, kind: r.kind,
+                        url: TEXTURES_DIR_NAME + '/' + r.assetId + '.' + r.kind + '.json' });
+      });
+    }
     var manifest = ALand.runtime.SoundscapeExport.build({
       bounds: mapJson.bounds,
       emitters: emitters,
+      beds: B.buildBedPlan ? B.buildBedPlan() : [],
       soundAssets: (B.sounds && B.sounds.getAssets) ? B.sounds.getAssets() : [],
       materials: mapJson.materials || [],
       heightAt: function(x, z){ return director.getHeightAt(x, z); },
@@ -788,18 +917,29 @@ window.ALandEditor = window.ALandEditor || {};
         url: PROBES_FILE, version: bakeRes.version, bounds: bakeRes.bounds,
         dims: bakeRes.dims, stride: bakeRes.stride, fields: bakeRes.fields
       } : null,
-      masks: masks ? masks.header : null
+      masks: masks ? masks.header : null,
+      textures: textures
     });
     var writeProbes = bakeRes
       ? blobToBase64(new Blob([bakeRes.probes])).then(function(b64){ return postTile(PROBES_PATH, b64); })
       : Promise.resolve();
     //The bed masks must ship or every painted bed is silent with nothing to explain it —
     //the emitters are in the manifest, they just sample a region that isn't there.
-    var writeMasks = masks
-      ? blobToBase64(new Blob([masks.bytes])).then(function(b64){ return postTile(MASKS_PATH, b64); })
-      : Promise.resolve();
+    var writeMasks = masks ? _writeMaskTiles(masks) : Promise.resolve();
+    //One JSON per descriptor, beside the mask tiles. Separate files rather than inline in
+    //soundscape.json because a grain table dwarfs the rest of the manifest, and the runtime
+    //only needs one once a bed using it actually comes into range.
+    var TA = ALand.runtime.TextureAnalysis;
+    var writeTextures = textures.reduce(function(chain, t){
+      return chain.then(function(){
+        var desc = B.textures.get(t.assetId, t.kind);
+        if(!desc) return;
+        return postTile(P(t.url), jsonToBase64(TA.serialize(desc)));
+      });
+    }, Promise.resolve());
     return writeProbes
       .then(function(){ return writeMasks; })
+      .then(function(){ return writeTextures; })
       .then(function(){ return postTile(SOUNDSCAPE_PATH, jsonToBase64(manifest)); })
       .then(function(){ return manifest.emitters.length; });
   };

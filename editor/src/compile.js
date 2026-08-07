@@ -218,12 +218,37 @@
     });
     if(cks.length) phases.push({name: 'cookies', files: cks, dense: true});
 
+    //Painted ambient-bed regions ship as PNG TILES, enumerated from the index their exporter
+    //wrote — soundscape.json's `masks.layers[].partial` is the authority on which tiles exist
+    //(`full`/`empty` tiles are flags and have no file). Omit these and the manifest still
+    //lists every bed — they just sample a region that isn't there and are silent, with
+    //nothing on screen to explain why. Dense, for exactly that reason.
+    var mk = (sidecars.soundscape && sidecars.soundscape.masks) || null;
+    if(mk && mk.layers){
+      var tpl = mk.url || 'soundscape-masks/{maskId}/{x}_{y}.png';
+      var gw = (mk.grid && mk.grid[0]) || 1, mtiles = [];
+      mk.layers.forEach(function(L){
+        (L.partial || []).forEach(function(idx){
+          mtiles.push(tpl.replace('{maskId}', L.maskId)
+                         .replace('{x}', idx % gw).replace('{y}', Math.floor(idx / gw)));
+        });
+      });
+      if(mtiles.length) phases.push({name: 'soundscape-masks', files: mtiles, dense: true});
+    }
+
+    //Endless-audio descriptors (grain tables / texture statistics), enumerated from the
+    //manifest's own `textures[]`. Omit them and every synthesised track degrades to plain
+    //looping — audible, but not broken, so this is NOT dense.
+    var tex = (sidecars.soundscape && sidecars.soundscape.textures) || null;
+    if(tex && tex.length){
+      phases.push({ name: 'soundscape-textures',
+                    files: tex.map(function(t){ return t.url; }).filter(Boolean),
+                    dense: false });
+    }
+
     //Loose sidecars — only the ones a RUNTIME reads. objects.json/sounds.json/cookies.json
     //are authoring manifests; soundscape.json is the frozen product echo-engine loads.
-    //soundscape-masks.bin carries the painted ambient-bed regions. Omit it and the manifest
-    //still lists every bed emitter — they just sample a region that isn't there and are
-    //silent, with nothing on screen to explain why. It ships with the probes or not at all.
-    var loose = ['soundscape.json', 'soundscape-probes.bin', 'soundscape-masks.bin', 'navmesh.json',
+    var loose = ['soundscape.json', 'soundscape-probes.bin', 'navmesh.json',
                  'navmesh-surfaces.bin', 'lighting-probes.bin', 'lights.json'];
     phases.push({name: 'sidecars', files: loose, optional: true, dense: false});
 
@@ -315,9 +340,10 @@
     //Sidecars name the assets to copy; navmesh.json carries its own tile index.
     return Promise.all([
       loadJson('objects.json'), loadJson('sounds.json'),
-      loadJson('cookies.json'), loadJson('navmesh.json')
+      loadJson('cookies.json'), loadJson('navmesh.json'),
+      loadJson('soundscape.json')
     ]).then(function(side){
-      var sidecars = {objects: side[0], sounds: side[1], cookies: side[2]};
+      var sidecars = {objects: side[0], sounds: side[1], cookies: side[2], soundscape: side[4]};
       B._distNavIndex = (side[3] && side[3].tiles && side[3].tiles.wrote) || null;
       phases = planFiles(mapJson, sidecars);
 

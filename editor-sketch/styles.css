@@ -1006,11 +1006,27 @@ canvas.thumb { display: block; }   /* live layer-preview thumbnails (no inline b
   background: rgba(0,0,0,0.45); color: var(--accent-text);
   border: 1px solid var(--accent);
 }
+/* Sits left of the delete button, which claims the top-right corner on hover. */
 .modal .gallery .gcard .dot {
-  position: absolute; top: 5px; right: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--good);
+  position: absolute; top: 5px; right: 29px; width: 8px; height: 8px; border-radius: 50%; background: var(--good);
   opacity: 0;
 }
 .modal .gallery .gcard.active .dot { opacity: 1; }
+/* Delete-from-library. The button has been in the JSX since the asset browser landed, but it
+   had no rule of its own — so it inherited the global bare-button reset (line 74: transparent,
+   no border, no padding) and rendered as a 16 px dark glyph on a near-black thumbnail with no
+   hit target. Present in the DOM, invisible on screen, which is indistinguishable from "you
+   can't delete imported assets". Revealed on hover rather than always-on: one per card is
+   noise, and a permanently armed ✕ next to a click-to-select card is easy to hit by accident. */
+.modal .gallery .gcard .x {
+  position: absolute; width: 20px; height: 20px; display: grid; place-items: center;
+  border-radius: 2px; color: var(--text-dim);
+  background: rgba(0, 0, 0, .6); border: 1px solid var(--border);
+  opacity: 0; transition: opacity .1s ease;
+}
+.modal .gallery .gcard:hover .x,
+.modal .gallery .gcard.active .x { opacity: 1; }
+.modal .gallery .gcard .x:hover { color: #fff; background: var(--danger); border-color: var(--danger); }
 
 .modal .preview {
   border-left: 1px solid var(--border-soft);
@@ -1070,6 +1086,26 @@ canvas.thumb { display: block; }   /* live layer-preview thumbnails (no inline b
 .btn.ghost { background: transparent; border-color: transparent; color: var(--text-dim); }
 .btn.ghost:hover { color: var(--text); }
 .btn.sm { height: 20px; padding: 0 8px; font-size: 10.5px; }
+/* Latched state, for a button acting as a toggle (Mix/Sequence, In order/Shuffle, the
+   playlist transport). This was used in the JSX long before it was defined here, so those
+   toggles rendered with no visible active state at all — you could not see which half of a
+   two-button pair was on. Same treatment `.seg .opt.active` gets, so they read as siblings. */
+.btn.on { color: var(--accent-text); background: var(--accent-soft); border-color: var(--accent); }
+.btn.on:hover:not(:disabled) { background: var(--accent-soft); filter: brightness(1.15); }
+
+/* Text/number/select inputs inside panels. Also used before it existed — the bed inspector's
+   clip dropdowns were browser-default chrome sitting in a dark panel. */
+.inp {
+  height: 24px; padding: 0 6px;
+  border-radius: 2px;
+  font: inherit; font-size: 11px;
+  background: var(--bg-app); color: var(--text);
+  border: 1px solid var(--border);
+  outline: none;
+}
+.inp:focus { border-color: var(--accent); }
+.inp.sm { height: 20px; font-size: 10.5px; }
+.inp::placeholder { color: var(--text-faint); }
 
 /* ---------- bake popover ---------- */
 .bake-pop {

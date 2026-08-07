@@ -101,6 +101,17 @@ ALand.runtime.TerrainMaterial = function(opts){
       u_impressionExtent:   {value: new THREE.Vector2(1, 1)},
       u_impressionOn:       {value: 0.0},
 
+      //--- ambience bed regions (editor overlay; null outside the editor) -------
+      //The painted soundscape map, composited by this material so it tracks the DISPLACED,
+      //CDLOD-morphed surface exactly — a separate draped mesh cannot, because that surface
+      //only exists in the vertex shader. 0 = off, 1 = composite over, 2 = replace with a
+      //neutral soundscape map view. Like u_impression* above, harmless to a pre-regen
+      //shader: the editor writes them only when it finds them.
+      u_bedTex:             {value: null},
+      u_bedOrigin:          {value: new THREE.Vector2(0, 0)},
+      u_bedExtent:          {value: new THREE.Vector2(1, 1)},
+      u_bedOn:              {value: 0.0},
+
       //--- sun shadows: the horizon map (HorizonShadow; null until baked) -------
       //Per-texel skyline angles (K azimuth bins, packed as slices of one atlas).
       //The terrain shadows ITSELF from these analytically — the sun is occluded

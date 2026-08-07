@@ -136,6 +136,21 @@ uniform vec2 u_impressionOrigin;
 uniform vec2 u_impressionExtent;
 uniform float u_impressionOn;
 
+// Ambience bed regions (editor authoring overlay). Same whole-world, world-XZ-addressed
+// shape as the impression field above. This lives in the TERRAIN material rather than on a
+// draped sheet because the surface you see is displaced and CDLOD-morphed in terrain.vert:
+// any CPU-built mesh sampling authored heights disagrees with the rendered ground by exactly
+// that morph, which is what made the old overlay read as a coarser surface floating above
+// the terrain. Sampled here it is not near the ground, it IS the ground.
+//   u_bedOn 0 — off, compiles out to a dead compare.
+//   u_bedOn 1 — composite over whatever the terrain currently looks like (painting).
+//   u_bedOn 2 — REPLACE it with a neutral clay base tinted by the regions, so the world
+//               reads as a soundscape map with nothing else competing for attention.
+uniform sampler2D u_bedTex;
+uniform vec2 u_bedOrigin;
+uniform vec2 u_bedExtent;
+uniform float u_bedOn;
+
 uniform sampler2D u_lightTex;
 uniform sampler2D u_lightGI;
 uniform vec2 u_lightOrigin;
@@ -1607,5 +1622,26 @@ void main() {
       dbg = linearToOutputTexel(vec4(albedo, 1.0)).rgb;
     }
     fragColor = vec4(dbg, 1.0);
+  }
+
+  // ----- ambience bed overlay ------------------------------------------
+  // LAST, deliberately after the diagnostic block: a soundscape region has to stay legible
+  // whatever the terrain is being shaded as, and an author flipping to clay or fullbright is
+  // not asking to lose the regions they are painting. Both branches write display-space
+  // colour, matching what the debug overrides above already do.
+  if (u_bedOn > 0.5) {
+    vec2 bedUV = (v_worldXZ - u_bedOrigin) / u_bedExtent;
+    if (all(greaterThan(bedUV, vec2(0.0))) && all(lessThan(bedUV, vec2(1.0)))) {
+      vec4 bed = texture(u_bedTex, bedUV);
+      if (u_bedOn > 1.5) {
+        // Map view: the same fixed key light the clay view uses (u_debugView == 9), so the
+        // relief still reads, over a neutral grey wherever nothing is painted.
+        vec3 Ld = normalize(vec3(0.4, 0.85, 0.45));
+        float nl = max(dot(macroN, Ld), 0.0) * 0.8 + 0.22;
+        fragColor.rgb = mix(vec3(0.17, 0.18, 0.20), bed.rgb, bed.a) * nl;
+      } else {
+        fragColor.rgb = mix(fragColor.rgb, bed.rgb, bed.a);
+      }
+    }
   }
 }

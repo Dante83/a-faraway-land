@@ -7,7 +7,7 @@
 const BLEND_LABEL = {
   add: "Add", replace: "Replace", raise: "Raise only", lower: "Lower only",
 };
-const CHUNK_ICON = { terrain: "Mountain", texture: "Paint", objects: "Tree", sound: "Sound", water: "Water", paths: "Paths", lighting: "Lighting", navmesh: "Navmesh" };
+const CHUNK_ICON = { terrain: "Mountain", texture: "Paint", objects: "Tree", sound: "Sound", bed: "AreaEmit", water: "Water", paths: "Paths", lighting: "Lighting", navmesh: "Navmesh" };
 
 // Live per-layer thumbnail: renders what the layer actually holds, the same way the PREVIEW
 // pane does — terrain relief, texture coverage, or object-density dots. Reuses the bridge
@@ -64,6 +64,23 @@ function LayerThumb({ layer }) {
               ctx.fillRect(insts[k].x / size[0] * THUMB_N - 0.5, insts[k].z / size[1] * THUMB_N - 0.5, 1.4, 1.4);
           }
         }
+      } else if (layer.kind === "bed") {
+        // A bed layer's content IS its painted region, drawn in the layer's own colour —
+        // the same hue the minimap and the viewport overlay use.
+        ctx.fillStyle = "#16202c"; ctx.fillRect(0, 0, THUMB_N, THUMB_N);
+        const regions = B.sampleBedRegions && B.sampleBedRegions(THUMB_N);
+        if (regions && regions.length) {
+          const img = bedRegionImage(ctx, regions, THUMB_N, layer.id);
+          const base = ctx.getImageData(0, 0, THUMB_N, THUMB_N);
+          for (let k = 0; k < THUMB_N * THUMB_N; k++) {
+            const o = k * 4, a = img.data[o + 3] / 255;
+            if (a <= 0) continue;
+            base.data[o] = base.data[o] * (1 - a) + img.data[o] * a;
+            base.data[o + 1] = base.data[o + 1] * (1 - a) + img.data[o + 1] * a;
+            base.data[o + 2] = base.data[o + 2] * (1 - a) + img.data[o + 2] * a;
+          }
+          ctx.putImageData(base, 0, 0);
+        }
       } else {
         const grid = B.sampleTerrainIsolation && B.sampleTerrainIsolation(ids, THUMB_N, tmode);
         if (grid) ctx.putImageData(reliefImage(ctx, grid, THUMB_N), 0, 0);
@@ -96,6 +113,18 @@ function layerSubtitle(layer) {
   if (layer.kind === "objects") {
     const n = (layer.objects && layer.objects.instances && layer.objects.instances.length) || 0;
     return n ? `Scatter · ${n}` : "Scatter";
+  }
+  // A bed layer plays a PLAYLIST, so the subtitle names it and answers "what will I hear
+  // here?" — how many tracks and whether they play together or in turn. An unassigned bed
+  // says so plainly: a painted region that plays nothing is silent with nothing to explain it.
+  if (layer.kind === "bed") {
+    const B = window.ALandEditor;
+    const entry = (B && B.ambience && B.ambience.forLayer) ? B.ambience.forLayer(layer) : null;
+    if (!entry) return `no playlist · ${op}%`;
+    if (entry.url !== undefined) return `${entry.name} · stream · ${op}%`;   // a stream has a url, a playlist has tracks
+    const n = entry.tracks.length;
+    const mode = entry.mode === "through" ? (entry.order === "shuffle" ? "shuffle" : "in order") : "together";
+    return `${entry.name} · ${n} track${n === 1 ? "" : "s"} · ${mode} · ${op}%`;
   }
   // Next-wave chunks share a placement payload (instances/paths); show the count or the kind.
   if (layer.sound || layer.water || layer.paths || layer.lighting || layer.navmesh) {
@@ -797,10 +826,19 @@ function StackNode({ node, depth, active, isGroup, chunk, onSelect, onToggleVis,
   const pad = 6 + depth * 14;
   const rootIcon = (isGroup && node.root) ? I[CHUNK_ICON[chunk]] || I.Folder : null;
 
+  // An Ambience layer opens its playlist library on double-click — anywhere on the row, not
+  // just the thumbnail, because "what does this region play?" is the first question you have
+  // about a bed and it should not need aim. Dispatched as an event rather than prop-drilled,
+  // matching the other aland:open-* entry points.
   return (
     <div className={`stack-node ${isGroup ? "is-group" : "is-layer"} ${active ? "active" : ""} ${node.root ? "is-root" : ""}`}
          style={{ paddingLeft: pad }}
          onClick={() => onSelect(node.id)}
+         onDoubleClick={node.kind === "bed" ? (e) => {
+           e.stopPropagation();
+           onSelect(node.id);
+           window.dispatchEvent(new CustomEvent("aland:open-ambience", { detail: { layerId: node.id } }));
+         } : undefined}
          onDragOver={(e) => { e.preventDefault(); }}
          onDrop={(e) => { e.preventDefault(); onDrop(node.id); }}>
       {isGroup ? (

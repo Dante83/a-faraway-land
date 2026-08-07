@@ -72,46 +72,68 @@ function _alIsInterval(inst){
   return !!(inst && inst.trigger && inst.trigger.mode === 'interval');
 }
 
-function _alIsBed(inst){ return !!(inst && inst.emitterKind === 'bed'); }
-
-//An ambient BED → N `area` emitters (one per continuous loop layer, all sharing the bed's
-//maskId) plus, optionally, one ecotope pool anchored to that same mask.
+//An ambient BED LAYER → N `area` emitters (one per track, all sharing the layer's maskId)
+//plus, optionally, one ecotope pool anchored to that same mask.
 //
 //"Several sounds in one painted region" needs no new manifest object: it IS N area emitters
 //on one mask. Resisting a bed-group type here is deliberate — echo already expresses this,
 //and a parallel container would be a second thing to keep in sync for no expressive gain.
 //
-//Beds are DRY by default (near-field, no world position to occlude against); the inspector's
-//"React to environment acoustics" toggle is what sets dry:false.
-function _alBedEntries(inst, byId, out, pools){
-  var layers = inst.layers || [];
-  for(var i = 0; i < layers.length; i++){
-    var L = layers[i] || {};
-    if(L.assetId == null || !byId[L.assetId]) continue;      //unresolved clip: skip
-    var cfg = byId[L.assetId].config || {};
+//This is the `playback:'mix'` path, and it is deliberately UNCHANGED from when a bed was an
+//instance: a migrated world must export byte-identically or every existing bake drifts.
+//`playback:'sequence'` goes to _alBedPlaylist instead.
+//
+//Beds are DRY unless the layer opts into acoustics (`params.acoustics`) — near-field beds
+//have no world position to occlude against, which is also exactly what music wants.
+function _alBedEntries(bed, byId, out, pools){
+  var p = bed.params || {}, tracks = p.tracks || [];
+  for(var i = 0; i < tracks.length; i++){
+    var T = tracks[i] || {};
+    if(T.assetId == null || !byId[T.assetId]) continue;      //unresolved clip: skip
     var e = {
-      id: inst.id + ':' + i,
+      id: bed.id + ':' + i,
       kind: 'area',
-      assetId: L.assetId,
-      maskId: inst.maskId,
-      bedRadius: inst.bedRadius != null ? inst.bedRadius : 3,
-      loop: cfg.loop !== false,
-      dry: inst.dry !== false
+      assetId: T.assetId,
+      maskId: p.maskId,
+      bedRadius: p.bedRadius != null ? p.bedRadius : 3,
+      //ALWAYS looping, deliberately ignoring the clip's own `loop` flag.
+      //
+      //`playback:'mix'` IS "every track plays at once, looping, for as long as you are inside
+      //the region" — that is the definition of the mode, not a default. The clip-level flag
+      //answers a different question: how a PLACED emitter uses the sound (a one-shot bird
+      //call versus a looping river). Folding it in here meant importing a clip marked
+      //one-shot turned a painted region into a single play-through and then permanent
+      //silence, with every diagnostic — coverage, gain, voice, master — reading perfectly
+      //healthy, because it had genuinely played.
+      //
+      //One-shots scattered over a region are a real thing and already have a mechanism: the
+      //bed's POOL (_alBedPool). `playback:'sequence'` is likewise unaffected — those tracks
+      //must end so the playlist can advance, which is why _alBedPlaylist emits no loop at all.
+      loop: true,
+      dry: !p.acoustics
     };
-    if(L.volume != null) e.volume = L.volume;
-    if(L.pitch != null) e.playbackRate = L.pitch;
-    var cond = _alNormalizeCondition(inst.condition);
+    if(T.volume != null) e.volume = T.volume;
+    if(T.pitch != null) e.playbackRate = T.pitch;
+    //Endless audio. Absent unless the author asked for it, so a plain bed's bytes are
+    //unchanged — echo falls back to ordinary looping for any mode it doesn't know.
+    if(T.synth) e.synth = T.synth;
+    var cond = _alNormalizeCondition(p.condition);
     if(cond) e.condition = cond;
     out.push(e);
   }
-  //The bed's scatter pool: same machinery as a periodic point emitter, anchored to the
-  //painted region instead of to a point.
-  var p = inst.pool;
+  _alBedPool(bed, byId, pools);
+}
+
+//The bed's scatter pool: same machinery as a periodic point emitter, anchored to the painted
+//region instead of to a point. Shared by both playback modes — a music playlist can still
+//scatter one-shots over its region.
+function _alBedPool(bed, byId, pools){
+  var params = bed.params || {}, p = params.pool;
   if(p && p.entries && p.entries.length){
     var sp = p.spawn || {};
     var pool = {
-      id: 'pool-' + inst.id,
-      maskId: inst.maskId,
+      id: 'pool-' + bed.id,
+      maskId: params.maskId,
       entries: p.entries.filter(function(en){ return en && en.assetId != null && byId[en.assetId]; }),
       spawn: {
         anchor: 'mask',
@@ -123,13 +145,51 @@ function _alBedEntries(inst, byId, out, pools){
     };
     if(sp.elevation) pool.spawn.elevation = sp.elevation;
     if(sp.maskThreshold != null) pool.spawn.maskThreshold = sp.maskThreshold;
-    var bcond = _alNormalizeCondition(inst.condition);
+    var bcond = _alNormalizeCondition(params.condition);
     if(bcond){
       if(bcond.timeOfDay) pool.timeOfDay = bcond.timeOfDay;
       if(bcond.weather) pool.weather = bcond.weather;
     }
     if(pool.entries.length) pools.push(pool);
   }
+}
+
+//A bed layer in `playback:'sequence'` → ONE playlists[] entry: tracks played one at a time,
+//crossfaded, over the layer's painted region. echo's Playlist scheduler owns the ordering
+//and the two crossfade voice slots; this is purely the authored description.
+//
+//⚠ A STREAM TRACK HAS NO END. A radio endpoint reports no duration and never fires `ended`,
+//so a stream in a sequence needs `advanceAfterSec` or the playlist pins on it forever. We
+//pass the field through and let echo enforce it — the editor surfaces it as "Play for N
+//seconds" — but a stream WITHOUT it is authored intent ("just leave the radio on"), not an
+//error, so it is not defaulted here.
+function _alBedPlaylist(bed, byId){
+  var p = bed.params || {}, src = p.tracks || [], tracks = [];
+  for(var i = 0; i < src.length; i++){
+    var T = src[i] || {};
+    if(T.assetId == null || !byId[T.assetId]) continue;      //unresolved clip: skip
+    var t = { assetId: T.assetId };
+    if(T.volume != null) t.volume = T.volume;
+    if(T.pitch != null) t.playbackRate = T.pitch;
+    if(T.advanceAfterSec != null) t.advanceAfterSec = T.advanceAfterSec;
+    if(T.synth) t.synth = T.synth;
+    tracks.push(t);
+  }
+  if(!tracks.length) return null;
+  var out = {
+    id: 'playlist-' + bed.id,
+    maskId: p.maskId,
+    bedRadius: p.bedRadius != null ? p.bedRadius : 3,
+    dry: !p.acoustics,
+    order: p.order === 'shuffle' ? 'shuffle' : 'ordered',
+    crossfadeSec: p.crossfadeSec != null ? p.crossfadeSec : 3,
+    tracks: tracks
+  };
+  var gap = p.gapSec;
+  if(gap && (gap[0] || gap[1])) out.gapSec = [gap[0] || 0, gap[1] || 0];
+  var cond = _alNormalizeCondition(p.condition);
+  if(cond) out.condition = cond;
+  return out;
 }
 
 //An interval-triggered emitter → an echo ecotope POOL anchored at its own position.
@@ -219,10 +279,23 @@ ALand.runtime.SoundscapeExport = {
     //Each placed emitter goes to ONE of two places (see the header's fan-out note):
     //continuous ones become emitters[] entries; interval-triggered ones become ecotope[]
     //pools anchored at their own position. Unresolved clips are skipped either way.
-    var emitters = [], pools = [], src = opts.emitters || [];
+    var emitters = [], pools = [], playlists = [], src = opts.emitters || [];
+    //Bed LAYERS are a separate input from emitters now (one bed = one layer). A `mix` bed
+    //fans out to N area emitters, a `sequence` bed becomes one playlists[] entry; both may
+    //also contribute a scatter pool.
+    var beds = opts.beds || [];
+    for(var b = 0; b < beds.length; b++){
+      var bed = beds[b];
+      if(!bed || !bed.params || bed.params.maskId == null) continue;
+      if(bed.params.playback === 'sequence'){
+        var pl = _alBedPlaylist(bed, byId);
+        if(pl) playlists.push(pl);
+        _alBedPool(bed, byId, pools);
+      } else {
+        _alBedEntries(bed, byId, emitters, pools);
+      }
+    }
     for(var k = 0; k < src.length; k++){
-      //An ambient bed fans out to N area emitters (+ maybe a pool) — see _alBedEntries.
-      if(_alIsBed(src[k])){ _alBedEntries(src[k], byId, emitters, pools); continue; }
       if(_alIsInterval(src[k])){
         var pool = _alEmitterPool(src[k], byId, heightAt);
         if(pool) pools.push(pool);
@@ -255,9 +328,17 @@ ALand.runtime.SoundscapeExport = {
       emitters: emitters
     };
     if(pools.length) out.ecotope = pools;   //periodic/jittered sources (additive)
-    //Painted-region atlas header. The planes themselves live in the sibling .bin `url` names
-    //(same shape as probeField), and Echo.core.masks.fromPacked reads this back.
+    if(playlists.length) out.playlists = playlists;  //sequenced beds / music (additive)
+    //Painted-region tile-set header. The tiles themselves are PNGs under the `url` template
+    //(same idea as probeField, but streamed), and Echo.core.masks reads this back.
     if(opts.masks) out.masks = opts.masks;
+    //Endless-audio descriptors, one per clip that some track asked to synthesise.
+    //  [{ assetId, kind:'grain'|'stat', url }]
+    //Additive and OPTIONAL by design: a reader that does not know about `textures` plays the
+    //clip as an ordinary loop, which is exactly the right degradation. Only the clips
+    //actually referenced by a `synth` track are listed — analysing something and then not
+    //using it should cost nothing at runtime.
+    if(opts.textures && opts.textures.length) out.textures = opts.textures;
     if(opts.baseUrl) out.baseUrl = opts.baseUrl;
     if(hasAbs) out.materialAbsorption = materialAbsorption;
     if(hasAbs && AC && AC.resolveAcoustics) out.materialAcoustics = materialAcoustics;

@@ -148,6 +148,22 @@ const I = {
   Walk: () => <Icon><circle cx="9" cy="3" r="1.3"/><path d="M9 5 L7 9 L9 9 L8 14" /><path d="M9 6.5 L12 8" /><path d="M7 9 L5 13" /></Icon>,
   Pin: () => <Icon><path d="M8 14 C8 14 12 9 12 6 A4 4 0 0 0 4 6 C4 9 8 14 8 14 Z"/><circle cx="8" cy="6" r="1.4"/></Icon>,
   Link: () => <Icon><path d="M6.5 9.5 L9.5 6.5" /><path d="M7 5 L8.5 3.5 A2.5 2.5 0 0 1 12.5 7.5 L11 9" /><path d="M9 11 L7.5 12.5 A2.5 2.5 0 0 1 3.5 8.5 L5 7" /></Icon>,
+
+  // ── Transport (Ambience playlists) ─────────────────────────────────
+  // Filled, unlike the rest of the set: a play button reads as a control to press, and a
+  // hairline outline at 16px reads as a diagram. Before these existed the code used literal
+  // "▶"/"■"/"❚❚" characters, which render at whatever size and weight the font decides.
+  Play:  () => <Icon><path d="M5 3 L12.5 8 L5 13 Z" fill="currentColor" strokeWidth="1" strokeLinejoin="round"/></Icon>,
+  Pause: () => <Icon><rect x="4.5" y="3.5" width="2.5" height="9" rx=".5" fill="currentColor" strokeWidth="0"/><rect x="9" y="3.5" width="2.5" height="9" rx=".5" fill="currentColor" strokeWidth="0"/></Icon>,
+  Stop:  () => <Icon><rect x="4" y="4" width="8" height="8" rx="1" fill="currentColor" strokeWidth="0"/></Icon>,
+  Prev:  () => <Icon><path d="M11.5 3.5 L5 8 L11.5 12.5 Z" fill="currentColor" strokeWidth="1" strokeLinejoin="round"/><rect x="3.5" y="3.5" width="1.6" height="9" rx=".5" fill="currentColor" strokeWidth="0"/></Icon>,
+  Next:  () => <Icon><path d="M4.5 3.5 L11 8 L4.5 12.5 Z" fill="currentColor" strokeWidth="1" strokeLinejoin="round"/><rect x="10.9" y="3.5" width="1.6" height="9" rx=".5" fill="currentColor" strokeWidth="0"/></Icon>,
+  Shuffle: () => <Icon><path d="M2 4 L5 4 C7 4 9 12 11 12 L14 12"/><path d="M12.2 10.2 L14 12 L12.2 13.8"/><path d="M2 12 L5 12 C6 12 7 10 7.6 8.4" opacity=".75"/><path d="M12.2 2.2 L14 4 L12.2 5.8"/><path d="M10.4 7.6 C11 6 12 4 13 4 L14 4" opacity=".75"/></Icon>,
+  Repeat: () => <Icon><path d="M3 7 A4 4 0 0 1 7 3 L13 3"/><path d="M11.2 1.2 L13 3 L11.2 4.8"/><path d="M13 9 A4 4 0 0 1 9 13 L3 13"/><path d="M4.8 11.2 L3 13 L4.8 14.8"/></Icon>,
+  // Drag handle. Six dots, the universal "grab me" — matches the layer stack's own handle.
+  Grip:  () => <Icon><circle cx="6" cy="4" r="1" fill="currentColor" strokeWidth="0"/><circle cx="10" cy="4" r="1" fill="currentColor" strokeWidth="0"/><circle cx="6" cy="8" r="1" fill="currentColor" strokeWidth="0"/><circle cx="10" cy="8" r="1" fill="currentColor" strokeWidth="0"/><circle cx="6" cy="12" r="1" fill="currentColor" strokeWidth="0"/><circle cx="10" cy="12" r="1" fill="currentColor" strokeWidth="0"/></Icon>,
+  // Two overlapping loops — a bed's several sounds running together.
+  Together: () => <Icon><path d="M9.5 5 A3.5 3.5 0 1 1 9.5 11" /><path d="M6.5 11 A3.5 3.5 0 1 0 6.5 5" opacity=".7"/></Icon>,
 };
 
 window.I = I;

@@ -119,6 +119,8 @@
     <script src="/src/js/runtime/objects/ObjectLibrary.js"></script>
     <script src="/src/js/runtime/objects/RouteMeshBuilder.js"></script>
     <script src="/src/js/runtime/objects/SoundLibrary.js"></script>
+    <script src="/src/js/runtime/objects/AmbienceLibrary.js"></script>
+    <script src="/src/js/runtime/objects/TextureAnalysis.js"></script>
     <script src="/src/js/runtime/objects/ObjectInstancer.js"></script>
     <script src="/src/js/runtime/objects/EmitterGizmos.js"></script>
     <script src="/src/js/runtime/objects/LightGizmos.js"></script>
@@ -152,6 +154,10 @@
     <script src="/echo-engine/src/js/core/medium/underwater.js"></script>
     <script src="/echo-engine/src/js/core/conditions/Conditions.js"></script>
     <script src="/echo-engine/src/js/core/los/LineOfSight.js"></script>
+    <!-- Painted bed regions. WAS MISSING: without it Echo.core.masks is undefined, so
+         audition._pushMasks quietly bound no sampler and every painted bed was silent in the
+         editor while working fine in a shipped build. -->
+    <script src="/echo-engine/src/js/core/masks/CoverageMask.js"></script>
     <script src="/echo-engine/src/js/core/emitters/Emitter.js"></script>
     <script src="/echo-engine/src/js/core/emitters/PointEmitter.js"></script>
     <script src="/echo-engine/src/js/core/emitters/ConeEmitter.js"></script>
@@ -159,6 +165,19 @@
     <script src="/echo-engine/src/js/core/emitters/LineEmitter.js"></script>
     <script src="/echo-engine/src/js/core/emitters/ListenerAttachedEmitter.js"></script>
     <script src="/echo-engine/src/js/core/ecotope/EcotopeEngine.js"></script>
+    <!-- Ecotope + playlist HOSTS. Both turn a pure rules engine's descriptors into voices,
+         and both must be present HERE: the editor drives ThreadedEngine directly and never
+         touches SceneAdapter, so anything wired only adapter-side is inaudible while
+         authoring. EcotopeHost was missing entirely — setEcotope would have thrown. -->
+    <script src="/echo-engine/src/js/runtime/EcotopeHost.js"></script>
+    <script src="/echo-engine/src/js/core/playlist/Playlist.js"></script>
+    <script src="/echo-engine/src/js/runtime/PlaylistHost.js"></script>
+    <!-- Endless audio (grain graph / statistical texture). Pure rules + DSP; the analysis
+         that feeds them lives on the a-land side (TextureAnalysis.js). Both MUST be listed
+         here as well as in make-combined.py — a missing tag here is exactly why every
+         painted bed was once silent in the editor and fine in a build. -->
+    <script src="/echo-engine/src/js/core/texture/GrainGraph.js"></script>
+    <script src="/echo-engine/src/js/core/texture/TextureStats.js"></script>
     <script src="/echo-engine/src/js/core/bake/probe-contract.js"></script>
     <script src="/echo-engine/src/js/core/bake/probe-field.js"></script>
     <script src="/echo-engine/src/js/core/worker/PhysicsResolver.js"></script>
@@ -176,6 +195,9 @@
     <!-- compile.js after save.js: it writes through ALandEditor._postFile. -->
     <script src="/editor/src/compile.js"></script>
     <script src="/editor/src/bridge.js"></script>
+    <!-- Playlist/stream library. After bridge.js: a stream entry mints its clip through
+         B.sounds, and assignment writes through B.layers.setBedParams. -->
+    <script src="/editor/src/ambience-store.js"></script>
     <!-- Layer store (UI truth) + layer-aware bridge extensions. After bridge.js so
          they can hook B.layers ↔ the runtime compositor/replay. -->
     <script src="/editor/src/layer-store.js"></script>
@@ -202,6 +224,9 @@
     <script type="text/babel" src="/editor-sketch/viewport.jsx"></script>
     <script type="text/babel" src="/editor-sketch/rightpanel.jsx"></script>
     <script type="text/babel" src="/editor-sketch/modals.jsx"></script>
+    <!-- Ambience playlist library. After leftrail.jsx (reuses Slider/CheckSet/RangeCond and
+         the COND_* option lists) and icons.jsx; before app.jsx, which hosts it. -->
+    <script type="text/babel" src="/editor-sketch/ambience.jsx"></script>
     <script type="text/babel" src="/editor-sketch/historypanel.jsx"></script>
     <script type="text/babel" src="/editor-sketch/startpage.jsx"></script>
     <script type="text/babel" src="/editor-sketch/app.jsx"></script>

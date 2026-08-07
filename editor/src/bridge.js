@@ -279,7 +279,7 @@ window.ALandEditor = window.ALandEditor || {};
   //Scale-marker reference gizmos persist across mode/layer changes (they're a global size
   //reference) — only the explicit "Clear markers" button removes them. The in-progress Path and
   //hover preview ARE mode-transient, so those still clear here.
-  B.setMode = function(mode){ B.ui.mode = mode; if(B._cancelObjectPath) B._cancelObjectPath(); if(B._cancelSoundLine) B._cancelSoundLine(); if(B._cancelRoute) B._cancelRoute(); if(B._clearObjectPreview) B._clearObjectPreview(); if(B._updateSelectionOverlay) B._updateSelectionOverlay(); if(B._updateObjSelOverlay) B._updateObjSelOverlay(); if(B._updateObjGizmo) B._updateObjGizmo(); if(mode !== 'sound' && B._clearSoundSelection) B._clearSoundSelection(); if(mode !== 'lighting' && B._clearLightSelection) B._clearLightSelection(); if(mode !== 'paths' && B._clearRouteSelection) B._clearRouteSelection(); if(mode !== 'sound' && B.audition && B.audition.active) B.audition.stop(); if(B._updateNavPaintOverlay) B._updateNavPaintOverlay(); if(B._updateBedPaintOverlay) B._updateBedPaintOverlay(); _syncCameraControls(); };
+  B.setMode = function(mode){ B.ui.mode = mode; if(B._cancelObjectPath) B._cancelObjectPath(); if(B._cancelSoundLine) B._cancelSoundLine(); if(B._cancelRoute) B._cancelRoute(); if(B._clearObjectPreview) B._clearObjectPreview(); if(B._updateSelectionOverlay) B._updateSelectionOverlay(); if(B._updateObjSelOverlay) B._updateObjSelOverlay(); if(B._updateObjGizmo) B._updateObjGizmo(); if(mode !== 'sound' && B._clearSoundSelection) B._clearSoundSelection(); if(mode !== 'lighting' && B._clearLightSelection) B._clearLightSelection(); if(mode !== 'paths' && B._clearRouteSelection) B._clearRouteSelection(); if(mode !== 'sound' && mode !== 'ambience' && B.audition && B.audition.active) B.audition.stop(); if(B._updateNavPaintOverlay) B._updateNavPaintOverlay(); if(B._updateBedPaintOverlay) B._updateBedPaintOverlay(); _syncCameraControls(); };
   B.setTool = function(toolId){
     B.ui.toolId = toolId;
     //Switching tools clears the clone source (the next Clone session starts fresh), any
@@ -388,7 +388,10 @@ window.ALandEditor = window.ALandEditor || {};
   B._viewMode = 'preview';
   //Terrain diagnostic channel per view mode: 0 = full shaded (preview/wire),
   //10 = fullbright sRGB albedo (texture), 9 = dull-red clay off the base normal.
-  var VIEW_DEBUG = { preview: 0, texture: 10, solid: 9, wire: 0 };
+  //'ambience' is a DATA view rather than a shading one: it borrows Texture's flat-lit albedo
+  //and pins the painted bed overlay on (see setViewMode), so you can see every soundscape
+  //region while doing something else entirely.
+  var VIEW_DEBUG = { preview: 0, texture: 10, solid: 9, wire: 0, ambience: 10 };
   //Apply the current view mode to ONE terrain patch's material. Pulled out so a patch can
   //inherit the mode the instant it streams in (see the _acquirePatch hook) instead of
   //flashing the default look until the slow re-apply catches it.
@@ -401,9 +404,54 @@ window.ALandEditor = window.ALandEditor || {};
     //Collapse the LOD-crack skirts onto the surface in wireframe so the chunk borders
     //don't draw as a fringe of vertical lines dropping into the ground.
     if(m.uniforms && m.uniforms.u_skirtDepth) m.uniforms.u_skirtDepth.value = wire ? 0 : 1.5;
+    //A patch that streams in mid-session must inherit the bed overlay too, or the regions
+    //stop at the edge of whatever was already resident.
+    _applyBedToPatch(p);
   }
   B._applyViewToPatch = _applyViewToPatch;
-  B.setViewMode = function(m){ B._viewMode = m || 'preview'; B.applyViewMode(); };
+
+  //--- ambience bed overlay (terrain-material path) ---------------------------------------
+  //Set by layer-bridge's _updateBedPaintOverlay: the whole-world canvas texture, the world
+  //rect it covers, and the mode. Kept here rather than there because this is the file that
+  //owns "reach every terrain patch material", including patches that arrive later.
+  B._bedOverlay = { tex: null, origin: [0, 0], extent: [1, 1], mode: 0 };
+
+  function _applyBedToPatch(p){
+    var m = p && p.mesh && p.mesh.material, u = m && m.uniforms;
+    if(!u || !u.u_bedOn) return false;          //pre-regen shader: no bed uniforms yet
+    var o = B._bedOverlay;
+    u.u_bedTex.value = o.tex;
+    u.u_bedOrigin.value.set(o.origin[0], o.origin[1]);
+    u.u_bedExtent.value.set(o.extent[0], o.extent[1]);
+    u.u_bedOn.value = o.tex ? o.mode : 0;
+    return true;
+  }
+
+  //Push the current overlay to every resident patch. Returns false when the terrain shader
+  //predates the regen that carries the sampling code — that is the signal for layer-bridge
+  //to keep drawing its draped fallback sheet instead, so the overlay never simply vanishes.
+  B._pushBedOverlay = function(tex, origin, extent, mode){
+    B._bedOverlay = { tex: tex || null, origin: origin || [0, 0], extent: extent || [1, 1], mode: mode || 0 };
+    var d = B.director;
+    if(!d || !d.patches) return false;
+    var any = false;
+    for(var i = 0; i < d.patches.length; i++) if(_applyBedToPatch(d.patches[i])) any = true;
+    //No patches resident yet ⇒ unknowable from the materials, so ask the shader SOURCE. The
+    //generated bundle is the authority on whether the regen carrying this block has landed.
+    if(!d.patches.length){
+      var src = ALand.runtime.shaders && ALand.runtime.shaders.terrainFrag;
+      return !!(src && src.indexOf('u_bedOn') >= 0);
+    }
+    return any;
+  };
+  B.setViewMode = function(m){
+    B._viewMode = m || 'preview';
+    //The bed overlay reads B.ui.viewMode, and the React shell owns B.ui — mirror it here so
+    //the overlay can't disagree with the dropdown that set it.
+    if(B.ui) B.ui.viewMode = B._viewMode;
+    B.applyViewMode();
+    if(B._updateBedPaintOverlay) B._updateBedPaintOverlay();
+  };
   B.applyViewMode = function(){
     var d = B.director; if(!d) return;
     var wire = (B._viewMode === 'wire');
@@ -1615,6 +1663,10 @@ window.ALandEditor = window.ALandEditor || {};
         });
         if(touched && B.layers._bump) B.layers._bump();
       }
+      //…and from any PLAYLIST that names it. A dangling assetId is not a loud failure: the
+      //export just skips the track, so a playlist quietly gets shorter and the region it
+      //plays over quietly changes character, with nothing anywhere saying a clip was deleted.
+      if(B.ambience && B.ambience.dropAsset) B.ambience.dropAsset(id);
       if(B._refreshSounds) B._refreshSounds();
       return r;
     }
@@ -2146,7 +2198,10 @@ window.ALandEditor = window.ALandEditor || {};
     //…and so are the navmesh paints (spawn is a point drop — crosshair, no ring).
     var isNavBrush = B.ui.mode === 'navmesh' &&
       (B.ui.toolId === 'walkPaint' || B.ui.toolId === 'blockPaint' || B.ui.toolId === 'sinkPaint');
-    B._cursor.visible = (_strokeActive() || _isObjectTool() || isWaterBrush || isNavBrush) && !isPointTool;
+    //…and the Ambience bed paints, which are brushes in every sense but what they deposit.
+    //Bucket is excluded: it has no radius, so a ring would be lying about its footprint.
+    var isBedBrush = _isBedTool() && B.ui.toolId !== 'bedFill';
+    B._cursor.visible = (_strokeActive() || _isObjectTool() || isWaterBrush || isNavBrush || isBedBrush) && !isPointTool;
     _updateCursorFill(worldX, worldZ, r);
     _updatePointMarker(worldX, worldZ, isPointTool);
     _updatePathOverlay();   //show stored vector paths while the Line/Path tool is active
@@ -3599,7 +3654,9 @@ window.ALandEditor = window.ALandEditor || {};
   //Sound-mode placement tools handled here (emitter = object with a position). point/listener
   //drop one emitter per click; lineEmit click-drags a straight source (thunder/shore/river).
   //area/biomeBrush/autoEco are deferred (see the sound plan), so they're intentionally absent.
-  var SOUND_TOOLS = { point: 1, listener: 1, lineEmit: 1, bed: 1, bedPaint: 1 };
+  var SOUND_TOOLS = { point: 1, lineEmit: 1 };
+  //Ambience is its own chunk/mode: paint tools that paint SOUND instead of texture.
+  var BED_TOOLS = { bedPaint: 1, bedErase: 1, bedFill: 1 };
   //Water intent placements (Solve Water inputs). seaLevel is panel-only (a global, not a
   //marker); river spline hints and the look/flow paints are later passes.
   var WATER_TOOLS = { lake: 1, waterSource: 1, waterSink: 1, dryZone: 1, lakePaint: 1 };
@@ -3622,6 +3679,7 @@ window.ALandEditor = window.ALandEditor || {};
   function _isPathSelectTool(){ return B.ui.mode === 'paths' && !!PATH_SELECT_TOOLS[B.ui.toolId]; }
   function _isObjectTool(){ return B.ui.mode === 'objects' && !!OBJECT_TOOLS[B.ui.toolId]; }
   function _isSoundTool(){ return B.ui.mode === 'sound' && !!SOUND_TOOLS[B.ui.toolId]; }
+  function _isBedTool(){ return B.ui.mode === 'ambience' && !!BED_TOOLS[B.ui.toolId]; }
   function _isPathsTool(){ return B.ui.mode === 'paths' && !!PATHS_TOOLS[B.ui.toolId]; }
   function _isWaterTool(){ return B.ui.mode === 'water' && !!WATER_TOOLS[B.ui.toolId]; }
   var NAV_TOOLS = { walkPaint: 1, blockPaint: 1, sinkPaint: 1, spawn: 1 };
@@ -3689,18 +3747,8 @@ window.ALandEditor = window.ALandEditor || {};
       id: 'emit-' + (B._emitSeq = (B._emitSeq || 0) + 1) + '-' + ((Math.random() * 1e6) | 0),
       assetId: assetId, emitterKind: kind, x: x, z: z, yOffset: 0
     };
-    //A BED is a painted region, not a point: the marker records where you dropped it (so it
-    //stays selectable/undoable like any instance), but its extent lives entirely in the paint
-    //ops keyed by `maskId`. Layers are the continuous loops; the scatter pool is optional.
-    if(kind === 'bed'){
-      e.maskId = (B._maskSeq = (B._maskSeq || 0) + 1);
-      e.dry = true;                       //near-field bed: no world position to occlude against
-      e.bedRadius = 3;
-      e.featherM = 12;
-      e.layers = assetId != null ? [{ assetId: assetId, volume: 1 }] : [];
-      delete e.assetId;                   //a bed's clips live in layers[], not on the marker
-      return e;
-    }
+    //(A bed is no longer an emitter instance at all — one bed is one `bed` LAYER, with its
+    //tracks and extent on the layer. See layer-store._migrateBedInstances for the old shape.)
     if(kind === 'line' && points){
       e.points = points;
       //Seg toggle on the lineEmit tool: Curve stores curve:'curve' (Catmull-Rom densified at
@@ -3723,30 +3771,43 @@ window.ALandEditor = window.ALandEditor || {};
   }
 
   //--- bed painting -------------------------------------------------------------------------
-  //A drag collects dabs and files ONE 'paint' op on release, tagged with the bed's id — the
-  //water/navmesh idiom. Which bed you're painting is the SELECTED one; if none is selected we
-  //take the only bed there is, and refuse rather than guess when there are several.
+  //A drag collects dabs and files ONE 'paint' op on release — the water/navmesh idiom.
+  //Which bed you're painting is THE ACTIVE LAYER, the same answer every other brush in the
+  //editor gives. (Beds used to be instances sharing a layer, which forced this tool to
+  //invent its own answer and then refuse when it couldn't guess. One bed = one layer.)
   var _bedPaint = null;
 
-  function _activeBedId(){
-    var sel = B.soundSelection && B.soundSelection.id;
-    var beds = B._bedInstances ? B._bedInstances() : [];
-    if(sel){ for(var i = 0; i < beds.length; i++) if(beds[i].id === sel) return beds[i]; }
-    if(beds.length === 1) return beds[0];
-    return null;
+  function _activeBedLayer(){
+    var l = B.layers && B.layers.getActiveLayer && B.layers.getActiveLayer();
+    return (l && l.kind === 'bed') ? l : null;
   }
 
   function _startBedPaint(hit, e){
-    var bed = _activeBedId();
+    var bed = _activeBedLayer();
     if(!bed){
-      if(B._debug || true) console.warn('[a-land editor] Bed paint: select a bed first (or place one with the Bed tool).');
+      if(B._debug) console.warn('[a-land editor] Ambience: select a bed layer first.');
       return;
     }
     var tv = B.ui.toolValues || {};
+    var desc = _activeTipDesc();
     _bedPaint = {
       bed: bed,
-      radius: tv.size != null ? tv.size : 64,   //the shared 'size' brush field, in metres
-      erase: !!(e && (e.altKey || e.button === 2)),
+      //B.paramMap.radius, NOT tv.size — `size` is a DIAMETER and the shared radius helper
+      //halves it. Reading it raw painted a region twice the size of the cursor ring, which
+      //went unnoticed while the ring was hidden in this mode. (Old op logs carry their own
+      //radius in the payload, so nothing already painted moves.)
+      radius: B.paramMap.radius(tv),
+      //The stroke's own brush. Resolved the SAME way the terrain/texture brushes resolve it,
+      //so the tip picker, the hardness slider and the cursor ring all agree with what lands.
+      brush: {
+        hardness:   (typeof tv.hardness === 'number') ? (tv.hardness / 100) : (desc.hardness || 0),
+        squareness: (typeof tv.square === 'number') ? (tv.square / 100) : 0,
+        tipId:      (desc.kind === 'Imported') ? desc.id : null,
+        strength:   B.paramMap.strength(tv)
+      },
+      //Erase either by holding the modifier on the Paint tool or by picking Erase outright —
+      //the same two ways every other brush in the editor offers.
+      erase: B.ui.toolId === 'bedErase' || !!(e && (e.altKey || e.button === 2)),
       dabs: []
     };
     _bedPaintTo(hit.worldX, hit.worldZ);
@@ -3761,14 +3822,14 @@ window.ALandEditor = window.ALandEditor || {};
       if(Math.sqrt(dx * dx + dz * dz) < _bedPaint.radius / 3) return;
     }
     d.push({ worldX: wx, worldZ: wz });
-    if(B._bedPaintDab) B._bedPaintDab(_bedPaint.bed.maskId, wx, wz, _bedPaint.radius, _bedPaint.erase);
+    if(B._bedPaintDab) B._bedPaintDab(_bedPaint.bed, wx, wz, _bedPaint.radius, _bedPaint.erase);
   }
 
   function _endBedPaint(){
     if(!_bedPaint) return;
     var s = _bedPaint; _bedPaint = null;
     if(!s.dabs.length) return;
-    if(B._fileSoundPaintStroke) B._fileSoundPaintStroke(s.bed.id, s.dabs, s.radius, s.erase);
+    if(B._fileSoundPaintStroke) B._fileSoundPaintStroke(s.bed.id, s.dabs, s.radius, s.erase, s.brush);
   }
   B._bedPaintActive = function(){ return !!_bedPaint; };
   B._bedPaintMove = _bedPaintTo;
@@ -5094,6 +5155,26 @@ window.ALandEditor = window.ALandEditor || {};
       try{ c && c.setPointerCapture(e.pointerId); }catch(_){}
     }
 
+    //Ambience mode: pure brush, no selection and nothing to place — the bed is the active
+    //layer, so a drag is unambiguously "paint this layer's region".
+    function bedDown(e){
+      var c = canvas(); if(!c) return;
+      var n = _ndc(c, e); if(!n.inside) return;
+      //Bucket is a CLICK, not a drag — it needs no terrain hit at all, so it fires before the
+      //raycast (clicking past the horizon should still fill).
+      if(B.ui.toolId === 'bedFill'){
+        var bed = _activeBedLayer();
+        if(!bed){ if(B._debug) console.warn('[a-land editor] Ambience: select a bed layer first.'); return; }
+        var tv = B.ui.toolValues || {};
+        if(B._fileSoundFill) B._fileSoundFill(bed.id, !!(e && (e.altKey || e.button === 2)), B.paramMap.strength(tv));
+        return;
+      }
+      var hit = B.director.raycastTerrain(n.x, n.y);
+      if(!hit) return;
+      _updateCursor(hit.worldX, hit.worldZ);
+      _startBedPaint(hit, e);
+    }
+
     //Sound mode: emitters are placed objects. point/listener drop on click; lineEmit
     //click-drags a straight source (committed on release). Selection/transform tools route
     //through the shared SEL gesture engine (selDown) — this handles PLACEMENT clicks only,
@@ -5112,9 +5193,6 @@ window.ALandEditor = window.ALandEditor || {};
       _updateCursor(hit.worldX, hit.worldZ);
       var t = B.ui.toolId;
       if(t === 'point'){ hit.worldX = B.snapWorld(hit.worldX); hit.worldZ = B.snapWorld(hit.worldZ); _placeEmitterAt(hit, 'point'); }
-      else if(t === 'listener'){ _placeEmitterAt(hit, 'listener'); }
-      else if(t === 'bed'){ _placeEmitterAt(hit, 'bed'); }
-      else if(t === 'bedPaint'){ _startBedPaint(hit, e); }
       else if(t === 'lineEmit'){
         //Click-to-drop (mirrors the objects Path tool): each click appends a control point;
         //double-click / Enter commits, Escape cancels. Skip a point on top of the previous
@@ -5631,6 +5709,8 @@ window.ALandEditor = window.ALandEditor || {};
       if(e.button === 0 && B.director && _isObjectTool()){ e.preventDefault(); objectDown(e); return; }
       //Sound-mode emitter placement (emitter = object with a position).
       if(e.button === 0 && B.director && _isSoundTool()){ e.preventDefault(); soundDown(e); return; }
+      //Ambience-mode bed painting (paint tools that paint sound instead of texture).
+      if(e.button === 0 && B.director && _isBedTool()){ e.preventDefault(); bedDown(e); return; }
       //Light-mode placement (light = object with a position; grab-beats-place).
       if(e.button === 0 && B.director && _isLightTool()){ e.preventDefault(); lightDown(e); return; }
       if(e.button === 0 && B.director && _isWaterTool()){ e.preventDefault(); waterDown(e); return; }

@@ -12,11 +12,16 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '../..');
 
 const ALand = {};
+//BrushEngine FIRST: PaintRaster's per-stroke brush path calls tools.proceduralWeightN, the
+//one definition of the brush footprint (shared with the 3D cursor ring). Legacy ops never
+//reach it, which is why water/navmesh can still load PaintRaster alone.
+new Function('ALand', fs.readFileSync(path.resolve(ROOT, 'src/js/runtime/tools/BrushEngine.js'), 'utf8'))(ALand);
 new Function('ALand', fs.readFileSync(path.resolve(ROOT, 'src/js/runtime/tools/PaintRaster.js'), 'utf8'))(ALand);
 const PR = ALand.runtime.tools.PaintRaster;
 
 let pass = 0, fail = 0;
 function ok(cond, msg){ if(cond){ pass++; } else { fail++; console.error('  ✗ ' + msg); } }
+function eq(a, b, msg){ ok(a === b, msg + ' (got ' + JSON.stringify(a) + ', want ' + JSON.stringify(b) + ')'); }
 
 //The ORIGINAL implementation, copied verbatim from layer-bridge.js before extraction. This
 //is the reference the shared module must still match exactly.
@@ -131,6 +136,112 @@ const eraseA  = { toolId: 'paintErase', payload: { radius: 15, dabs: [dab(100, 9
   ok(PR.sampleAt(null, N, N, 0, 0, SPAN, SPAN, 128, 128) === 0, 'null grid → 0, not a throw');
 }
 
+//--- 6b: GRID ORIENTATION — row is Z, column is X -----------------------------------------
+//Everything that DISPLAYS a painted region (the draped viewport overlay, the minimap, the
+//layer thumbnails) writes this grid into a canvas row-by-row, so the convention here decides
+//which way up those end up. It is pinned because getting it wrong is nearly invisible in code
+//review and glaring in the world: the bed overlay shipped mirrored about the world's Z centre
+//line, because a THREE.CanvasTexture defaults to flipY:true and re-mirrors v. If this test
+//ever flips, `flipY = false` on those textures has to flip with it.
+{
+  const N = 32, SPAN = 320;
+  const one = [{ toolId: 'bedPaint', payload: { radius: 20, dabs: [dab(40, 280)] } }];  //low X, HIGH Z
+  const g = PR.rasterF32(one, 'e', N, N, 0, 0, SPAN, SPAN, 0);
+  let bestRow = -1, bestCol = -1, best = 0;
+  for(let r = 0; r < N; r++) for(let c = 0; c < N; c++){
+    if(g[r * N + c] > best){ best = g[r * N + c]; bestRow = r; bestCol = c; }
+  }
+  ok(best > 0.5, 'the dab rasterized');
+  ok(bestRow > N * 0.75, 'high world Z lands in a HIGH row index (row = z), got row ' + bestRow);
+  ok(bestCol < N * 0.25, 'low world X lands in a LOW column index (col = x), got col ' + bestCol);
+  //And the read-back agrees with the write, so a consumer sampling by world position can't
+  //disagree with a consumer walking the grid.
+  ok(PR.sampleAt(g, N, N, 0, 0, SPAN, SPAN, 40, 280) > 0.5, 'sampleAt agrees at the same point');
+  ok(PR.sampleAt(g, N, N, 0, 0, SPAN, SPAN, 280, 40) === 0, 'and the MIRRORED point is empty');
+}
+
+//--- 6c: PER-STROKE BRUSH — softness belongs to the stroke, not the layer ------------------
+//Edge softness used to be a LAYER setting, so re-feathering it re-shaped every stroke on that
+//layer at once and a hard cave mouth could not coexist with a soft forest fringe. Strokes now
+//carry their own hardness/squareness/tip. The load-bearing part is that ops WITHOUT those
+//fields must render exactly as before — water dry-zones and navmesh ride the same rasterizer.
+{
+  const N = 64, SPAN = 640, C = 320;
+  const stroke = (extra) => [{ toolId: 'bedPaint', payload: Object.assign({ radius: 120, dabs: [dab(C, C)] }, extra) }];
+  const at = (g, x, z) => PR.sampleAt(g, N, N, 0, 0, SPAN, SPAN, x, z);
+
+  //Two strokes, two softnesses, ONE raster — the thing the layer-wide setting made impossible.
+  const soft = PR.rasterF32(stroke({ hardness: 0 }), 'e', N, N, 0, 0, SPAN, SPAN, 0);
+  const hard = PR.rasterF32(stroke({ hardness: 0.95 }), 'e', N, N, 0, 0, SPAN, SPAN, 0);
+  ok(at(soft, C, C) > 0.95 && at(hard, C, C) > 0.95, 'both are solid at the centre');
+  const edgeX = C + 90;   //3/4 of the way out
+  ok(at(hard, edgeX, C) > at(soft, edgeX, C),
+     'a hard brush is still opaque where a soft one has faded (hard ' + at(hard, edgeX, C).toFixed(2) +
+     ' vs soft ' + at(soft, edgeX, C).toFixed(2) + ')');
+  ok(at(soft, edgeX, C) > 0 && at(soft, edgeX, C) < 1, 'and the soft one is genuinely mid-fade');
+
+  //Neither brush may reach past its own radius — the circular clip runs first in both paths.
+  ok(at(hard, C + 130, C) === 0, 'a hard brush stops at its radius');
+
+  //Squareness reaches the corners a circle cannot.
+  const round = PR.rasterF32(stroke({ hardness: 0.9, squareness: 0 }), 'e', N, N, 0, 0, SPAN, SPAN, 0);
+  const square = PR.rasterF32(stroke({ hardness: 0.9, squareness: 1 }), 'e', N, N, 0, 0, SPAN, SPAN, 0);
+  const dgn = 120 * 0.72;   //along the diagonal, inside the square but outside the circle
+  ok(at(square, C + dgn, C + dgn) > at(round, C + dgn, C + dgn), 'squareness fills the corners');
+
+  //Strength paints PARTIAL coverage — for a bed that means "quieter here", not "smaller".
+  const half = PR.rasterF32(stroke({ hardness: 1, strength: 0.5 }), 'e', N, N, 0, 0, SPAN, SPAN, 0);
+  ok(Math.abs(at(half, C, C) - 0.5) < 0.02, 'strength 0.5 → half coverage (got ' + at(half, C, C).toFixed(2) + ')');
+
+  //LEGACY: an op with no brush fields still uses the caller's feather band, unchanged.
+  const legacy = PR.rasterF32(stroke({}), 'e', N, N, 0, 0, SPAN, SPAN, 60);
+  ok(at(legacy, C, C) > 0.95 && at(legacy, C + 110, C) < 0.6,
+     'a brushless op still takes the layer feather path');
+
+  //An imported TIP overrides the procedural shape. PaintRaster is pure, so the tip is injected.
+  const flatTip = { weight: () => 0.25 };
+  const tipped = PR.rasterF32(stroke({ tipId: 't1' }), 'e', N, N, 0, 0, SPAN, SPAN, 0,
+                              { resolveTip: (id) => (id === 't1' ? flatTip : null) });
+  ok(Math.abs(at(tipped, C, C) - 0.25) < 0.02, 'the tip decides the weight (got ' + at(tipped, C, C).toFixed(2) + ')');
+  //…and with no resolver it degrades to its procedural shape rather than vanishing.
+  const noResolver = PR.rasterF32(stroke({ tipId: 't1' }), 'e', N, N, 0, 0, SPAN, SPAN, 0);
+  ok(at(noResolver, C, C) > 0.5, 'an unresolvable tip falls back to procedural, never to silence');
+}
+
+//--- 6d: FILL (the bucket) ------------------------------------------------------------------
+//"Audible everywhere" — a title theme, or a global bed. Filed as an OP rather than a layer
+//flag precisely so it orders against the strokes around it.
+{
+  const N = 32, SPAN = 320;
+  const fill = { toolId: 'bedPaint', payload: { fill: true } };
+  const g = PR.rasterF32([fill], 'e', N, N, 0, 0, SPAN, SPAN, 0);
+  let min = 1; for(let i = 0; i < g.length; i++) if(g[i] < min) min = g[i];
+  ok(min === 1, 'a fill covers every texel');
+
+  //A later erase still cuts a hole in it — the whole reason it is an op.
+  const holed = PR.rasterF32([fill, { toolId: 'e', payload: { radius: 60, dabs: [dab(160, 160)], hardness: 1 } }],
+                             'e', N, N, 0, 0, SPAN, SPAN, 0);
+  ok(PR.sampleAt(holed, N, N, 0, 0, SPAN, SPAN, 160, 160) === 0, 'an erase after a fill cuts through');
+  ok(PR.sampleAt(holed, N, N, 0, 0, SPAN, SPAN, 20, 20) === 1, '…and leaves the rest covered');
+
+  //Order matters the other way too: a fill AFTER an erase wins.
+  const refilled = PR.rasterF32([{ toolId: 'e', payload: { radius: 60, dabs: [dab(160, 160)] } }, fill],
+                                'e', N, N, 0, 0, SPAN, SPAN, 0);
+  ok(PR.sampleAt(refilled, N, N, 0, 0, SPAN, SPAN, 160, 160) === 1, 'a fill after an erase covers it again');
+
+  //Partial fill = a quieter bed everywhere.
+  const halfFill = PR.rasterF32([{ toolId: 'bedPaint', payload: { fill: true, strength: 0.4 } }],
+                                'e', N, N, 0, 0, SPAN, SPAN, 0);
+  ok(Math.abs(halfFill[0] - 0.4) < 0.01, 'fill honours strength');
+
+  //And through the tiler: a filled world is almost all FULL tiles, which cost no bytes.
+  const packed = PR.packRegionTiles([{ maskId: 1, ops: [fill], eraseId: 'e', featherM: 0 }],
+                                    { worldX: 1024, worldZ: 1024 });
+  const L = packed.header.layers[0];
+  eq(L.full.length, 16, 'every tile of a 1024 m world classifies FULL');
+  eq(packed.tiles.length, 0, '…so a world-covering bed ships ZERO tile bytes');
+}
+
 //--- 7: CROSS-REPO — a painted region reaches echo and reads back as coverage --------------
 //The whole point of the mask artifact, asserted through echo's REAL reader rather than a copy
 //of it. If the packing and the parsing ever disagree, beds go silent for no visible reason.
@@ -139,16 +250,30 @@ const eraseA  = { toolId: 'paintErase', payload: { radius: 15, dabs: [dab(100, 9
   const MK = require('/home/david/Documents/webland/echo-engine/src/js/core/masks/CoverageMask.js');
   const WORLD = 4096;
   const ops = [{ toolId: 'bedPaint', payload: { radius: 120, dabs: [dab(1000, 1000)] } }];
-  const packed = PR.packRegions([{ maskId: 7, ops, eraseId: 'bedPaintErase', featherM: 40 }],
-                                256, WORLD, WORLD);
+  const packed = PR.packRegionTiles([{ maskId: 7, ops, eraseId: 'bedPaintErase', featherM: 40 }],
+                                    { worldX: WORLD, worldZ: WORLD });
 
-  ok(!!packed, 'packRegions produces an artifact');
-  ok(JSON.stringify(packed.header.planes) === '[7]', 'the header names the region it packed');
-  ok(packed.bytes.length === 256 * 256, 'one 256² plane for one region (66kB — see the header note)');
-  ok(packed.header.encoding === 'u8' && packed.header.dims[0] === 256, 'header shape matches the contract');
+  ok(!!packed, 'packRegionTiles produces an artifact');
+  ok(packed.header.layers.length === 1 && packed.header.layers[0].maskId === 7,
+     'the header names the region it packed');
+  ok(packed.header.encoding === 'png-u8' && packed.header.dims[0] === 258,
+     'header shape matches the contract (256 m at 1 texel/m + a 1-texel apron)');
+  ok(packed.header.texelsPerMetre === 1,
+     'resolution is METRIC, not a fraction of world size');
 
-  const set = MK.fromPacked(packed.header, packed.bytes);
-  ok(!!set, "echo's REAL fromPacked accepts what a-land packs");
+  //RESOLUTION IS THE POINT. The old whole-world 256² plane made one texel worldSize/256 —
+  //16 m here, 32 m on an 8192 m world — so a bed could never follow a riverbank.
+  ok(WORLD / 256 === 16 && 1 / packed.header.texelsPerMetre === 1,
+     'a texel is 1 m where the old plane would have made it 16 m');
+
+  //Only the region's BOUNDARY costs bytes: its interior is a `full` flag, its exterior absent.
+  const L0 = packed.header.layers[0];
+  ok(packed.tiles.length === L0.partial.length, 'exactly the partial tiles are written');
+  ok(L0.partial.length + L0.full.length < (WORLD / 256) * (WORLD / 256),
+     'most of the world costs nothing at all');
+
+  const set = MK.fromTiles(packed.header, packed.tiles);
+  ok(!!set, "echo's REAL reader accepts what a-land packs");
   const at = (x, z) => MK.sampleAt(set, 7, x, z);
   ok(at(1000, 1000) > 0.95, 'deep inside the painted region');
   ok(at(3000, 3000) === 0, 'outside it');
@@ -156,13 +281,52 @@ const eraseA  = { toolId: 'paintErase', payload: { radius: 15, dabs: [dab(100, 9
   ok(edge > 0.05 && edge < 0.95, 'and a SOFT edge survives the round trip (got ' + edge.toFixed(2) + ')');
   ok(MK.sampleAt(set, 99, 1000, 1000) === 0, 'an unpainted region id reads 0');
 
-  //Regions with nothing painted are dropped rather than shipping empty planes.
-  const sparse = PR.packRegions([
+  //TILE SEAMS. A dab straddling a tile boundary must read continuously across it — the apron
+  //is what makes that true, and without it coverage would depend on which tile loaded.
+  {
+    const seamOps = [{ toolId: 'bedPaint', payload: { radius: 200, dabs: [dab(1024, 1024)] } }];
+    const p2 = PR.packRegionTiles([{ maskId: 1, ops: seamOps, eraseId: 'e', featherM: 40 }],
+                                  { worldX: WORLD, worldZ: WORLD });
+    const s2 = MK.fromTiles(p2.header, p2.tiles);
+    let prev = -1, maxJump = 0;
+    for(let x = 1000; x <= 1048; x += 1){
+      const v = MK.sampleAt(s2, 1, x, 1024);
+      if(prev >= 0) maxJump = Math.max(maxJump, Math.abs(v - prev));
+      prev = v;
+    }
+    //x = 1024 is exactly a tile boundary (1024 / 256 = 4).
+    ok(maxJump < 0.05, 'no step at the tile seam (max ' + maxJump.toFixed(4) + ')');
+  }
+
+  //A saturated tile classifies `full` and ships NO bytes.
+  {
+    const wide = [{ toolId: 'bedPaint', payload: { radius: 1200, dabs: [dab(2048, 2048)] } }];
+    const p3 = PR.packRegionTiles([{ maskId: 2, ops: wide, eraseId: 'e', featherM: 4 }],
+                                  { worldX: WORLD, worldZ: WORLD });
+    const L = p3.header.layers[0];
+    ok(L.full.length > 0, 'the middle of a big region is a flag, not pixels');
+    ok(p3.tiles.every(t => L.full.indexOf(t.idx) < 0), 'and no full tile is written');
+    const s3 = MK.fromTiles(p3.header, p3.tiles);
+    ok(MK.sampleAt(s3, 2, 2048, 2048) === 1, 'a full tile samples 1 with nothing resident');
+  }
+
+  //Regions with nothing painted are dropped rather than shipping empty tiles.
+  const sparse = PR.packRegionTiles([
     { maskId: 1, ops, eraseId: 'e', featherM: 10 },
     { maskId: 2, ops: [], eraseId: 'e', featherM: 10 }
-  ], 128, WORLD, WORLD);
-  ok(JSON.stringify(sparse.header.planes) === '[1]', 'an unpainted bed costs no bytes');
-  ok(PR.packRegions([], 128, WORLD, WORLD) === null, 'no regions at all → no artifact');
+  ], { worldX: WORLD, worldZ: WORLD });
+  ok(sparse.header.layers.length === 1 && sparse.header.layers[0].maskId === 1,
+     'an unpainted bed costs no bytes');
+  ok(PR.packRegionTiles([], { worldX: WORLD, worldZ: WORLD }) === null, 'no regions at all → no artifact');
+
+  //Layer OPACITY multiplies coverage — the free win that falls out of beds being layers.
+  const faded = PR.packRegionTiles([{ maskId: 7, ops, eraseId: 'e', featherM: 40, opacity: 0.5 }],
+                                   { worldX: WORLD, worldZ: WORLD });
+  const fset = MK.fromTiles(faded.header, faded.tiles);
+  const full = MK.sampleAt(set, 7, 1000, 1000), half = MK.sampleAt(fset, 7, 1000, 1000);
+  ok(Math.abs(half - full * 0.5) < 0.02, 'opacity 0.5 halves coverage (got ' + half.toFixed(2) + ')');
+  ok(PR.packRegionTiles([{ maskId: 7, ops, eraseId: 'e', featherM: 40, opacity: 0 }],
+                        { worldX: WORLD, worldZ: WORLD }) === null, 'a hidden layer ships nothing');
 }
 
 console.log((fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');

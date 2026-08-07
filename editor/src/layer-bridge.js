@@ -2026,6 +2026,16 @@
   B._scheduleSoundRecompute = _scheduleSoundRecompute;
   B._refreshSounds = function(){ _scheduleSoundRecompute(); };
 
+  //A bed's APPEARANCE changed without a stroke: a playlist was assigned, recoloured, or
+  //deleted out from under a layer. The draped overlay bakes the colour into its canvas, so
+  //nothing short of re-rasterizing it moves — and until this existed, ambience-store called a
+  //hook that was never defined, which is why a region kept the colour it had when you last
+  //painted it and a newly-assigned bed stayed in the fallback hue.
+  B._refreshAmbience = function(){
+    if(B._updateBedPaintOverlay) B._updateBedPaintOverlay();
+    if(B.onChange) B.onChange();               //minimap + layer thumbnails read the same colour
+  };
+
   var _sndRedropPending = false;
   function _scheduleSoundRedrop(){
     if(_sndRedropPending) return; _sndRedropPending = true;
@@ -3672,14 +3682,29 @@
   //so a painted region gets undo, history and save for free — the water dry-zone and navmesh
   //idiom, third time out. The bed's id travels in the payload as `regionId`, which is what
   //lets one sound layer hold several independently-painted beds.
-  B._fileSoundPaintStroke = function(regionId, dabs, radiusM, erase){
-    if(!dabs || !dabs.length || !regionId) return false;
-    var layerId = _targetSoundLayerId();
-    if(layerId == null) return false;
+  //`brush` carries the stroke's own shape — hardness, squareness, tip, strength. SOFTNESS IS
+  //PER STROKE, not per layer: the old layer-wide "edge softness" re-feathered every stroke on
+  //the layer at once, so a hard cave mouth and a soft forest fringe could never coexist.
+  //Layer OPACITY is the layer-level control, and it always was the right one — it sets how
+  //strongly the bed sits in the mix against the layers under it.
+  B._fileSoundPaintStroke = function(layerId, dabs, radiusM, erase, brush){
+    if(!dabs || !dabs.length || layerId == null) return false;
+    var payload = { radius: radiusM, dabs: dabs };
+    if(brush){
+      //Only write what differs from the default, so an untouched brush files exactly the
+      //stroke it always did and old op logs stay comparable.
+      if(brush.hardness) payload.hardness = brush.hardness;
+      if(brush.squareness) payload.squareness = brush.squareness;
+      if(brush.tipId) payload.tipId = brush.tipId;
+      if(brush.strength != null && brush.strength !== 1) payload.strength = brush.strength;
+      //A brush-shaped stroke must SAY so, or it falls back to the legacy feather band and the
+      //cursor ring stops telling the truth about a fully-soft (hardness 0) brush.
+      if(payload.hardness == null && !payload.tipId) payload.hardness = 0;
+    }
     var op = L.Operation({
       layerId: layerId, kind: 'paint',
       toolId: erase ? 'bedPaintErase' : 'bedPaint',
-      payload: { radius: radiusM, dabs: dabs, regionId: regionId }
+      payload: payload
     });
     B.layers.recordStroke(layerId, op);
     if(B.layers._bump) B.layers._bump();
@@ -3689,56 +3714,202 @@
     return true;
   };
 
-  //Every visible bed-paint op for one region, oldest first (order matters — a later erase
-  //must win). Visibility-gated like every other painted layer.
-  function _bedPaintOps(regionId){
+  //Every bed-paint op on ONE bed layer, oldest first (order matters — a later erase must
+  //win). "Which bed am I painting?" is now answered the way every other tool answers it:
+  //the layer. That's the whole point of the restructure, and it's why the op no longer
+  //carries a regionId.
+  function _bedPaintOps(layerId){
+    var l = B.layers._stack.find(layerId);
+    if(!l || !l.opLog) return [];
+    var ops = l.opLog.ops, out = [];
+    for(var j = 0; j < ops.length; j++){
+      var op = ops[j];
+      if(op.kind !== 'paint') continue;
+      if(op.toolId !== 'bedPaint' && op.toolId !== 'bedPaintErase') continue;
+      out.push(op);
+    }
+    return out;
+  }
+
+  //Bucket: cover the whole layer in one undoable op. Filed as a normal paint op with `fill`
+  //instead of dabs, so it orders against the strokes around it — a later erase still cuts a
+  //hole in it, which a layer-level "audible everywhere" flag could never express.
+  B._fileSoundFill = function(layerId, erase, strength){
+    if(layerId == null) return false;
+    var payload = { fill: true };
+    if(strength != null && strength !== 1) payload.strength = strength;
+    var op = L.Operation({
+      layerId: layerId, kind: 'paint',
+      toolId: erase ? 'bedPaintErase' : 'bedPaint',
+      payload: payload
+    });
+    B.layers.recordStroke(layerId, op);
+    if(B.layers._bump) B.layers._bump();
+    if(B._updateBedPaintOverlay) B._updateBedPaintOverlay();
+    _scheduleSoundRecompute();
+    if(B.onChange) B.onChange();
+    return true;
+  };
+
+  //Imported brush tips for the bed rasterizer. PaintRaster is pure (no DOM), so a decoded tip
+  //has to be handed in; the editor already owns the decode cache for terrain/texture tips and
+  //this is the same resolver, so a tip painted with is the tip replayed with.
+  function _bedTipOpts(){
+    return B._resolveTip ? { resolveTip: B._resolveTip } : null;
+  }
+
+  //Every visible bed LAYER, bottom-to-top (stack order is reversed: layers[0] is topmost).
+  //Visibility-gated like every other painted layer, so hiding a bed silences it.
+  function _bedLayers(){
     var stack = B.layers._stack, layers = stack.layers, out = [];
-    for(var i = 0; i < layers.length; i++){
+    for(var i = layers.length - 1; i >= 0; i--){
       var l = layers[i];
-      if(l.kind !== 'sound' || !l.visible || !_ancestorsVisible(stack, l) || !l.opLog) continue;
-      var ops = l.opLog.ops;
-      for(var j = 0; j < ops.length; j++){
-        var op = ops[j], p = op.payload;
-        if(op.kind !== 'paint') continue;
-        if(op.toolId !== 'bedPaint' && op.toolId !== 'bedPaintErase') continue;
-        if(!p || p.regionId !== regionId) continue;
-        out.push(op);
-      }
+      if(l.kind !== 'bed' || !l.visible || !_ancestorsVisible(stack, l)) continue;
+      if(!l.bed || !l.bed.params || l.bed.params.maskId == null) continue;
+      out.push(l);
     }
     return out;
   }
+  B._bedLayers = _bedLayers;
 
-  //Every placed bed across the visible sound layers.
-  function _bedInstances(){
-    var plan = _buildSoundPlan(), out = [];
-    for(var i = 0; i < plan.length; i++){
-      var insts = plan[i].instances || [];
-      for(var j = 0; j < insts.length; j++){
-        if(insts[j].emitterKind === 'bed') out.push(insts[j]);
-      }
+  //The resolved playlist/stream a bed layer plays, or null. One helper so the overlay, the
+  //minimap, the layer subtitle and the export all agree about what a bed IS.
+  function _bedEntry(layer){
+    return (B.ambience && B.ambience.forLayer) ? B.ambience.forLayer(layer) : null;
+  }
+  B._bedEntry = _bedEntry;
+
+  //The colour a bed paints in, as '#rrggbb' — from its playlist, falling back to the legacy
+  //hue wheel for a bed with nothing assigned yet.
+  function _bedColor(layer){
+    var p = layer && layer.bed && layer.bed.params;
+    return ALand.runtime.layers.bedColor(p, _bedEntry(layer));
+  }
+  B._bedColor = _bedColor;
+
+  //…and as [r,g,b] 0-255, for the canvas overlays. Hex rather than hue because the curated
+  //palette is deliberately desaturated in places — Cave is a near-grey — and a hue-only
+  //encoding forces every swatch back to full saturation, so a cave region would paint blue.
+  function _bedRgb(layer){
+    var hex = _bedColor(layer);
+    return [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
+  }
+  B._bedRgb = _bedRgb;
+
+  //Bed layers in SoundscapeExport shape. Deliberately the same _bedLayers() set that
+  //buildSoundMasks packs, so the manifest and the mask tiles can never disagree about which
+  //beds exist — a bed listed without its mask is silent with nothing on screen to explain it.
+  //
+  //THIS IS THE RESOLUTION SEAM. A layer stores only a playlistId (or a streamId); the export
+  //wants the flat bed params it has always wanted. Resolving here — rather than teaching
+  //SoundscapeExport about playlists — is what keeps the manifest shape frozen, and with it
+  //the byte-identity guarantee that a migrated world exports exactly as it did before.
+  B.buildBedPlan = function(){
+    var beds = _bedLayers(), out = [];
+    for(var i = 0; i < beds.length; i++){
+      var l = beds[i], params = _resolveBedParams(l);
+      if(params) out.push({ id: l.id, name: l.name, params: params });
     }
     return out;
-  }
-  B._bedInstances = _bedInstances;
+  };
 
-  //Pack every painted bed into the coverage atlas echo reads (Echo.core.masks). Returns
-  //{ header, bytes } or null when nothing is painted. 256² per plane — see PaintRaster's
-  //header for why one plane per bed is the right non-optimisation.
+  //A bed layer's params with its playlist/stream folded in. Returns null for a bed with
+  //nothing assigned — an unassigned bed is a painted region that plays nothing, which is a
+  //legitimate work-in-progress state, not an error.
+  function _resolveBedParams(layer){
+    var p = layer.bed.params, entry = _bedEntry(layer);
+    //Everything the LAYER owns: where it is, how big, how the region is shaped.
+    var base = {
+      maskId: p.maskId, hue: p.hue, bedRadius: p.bedRadius, featherM: p.featherM, pool: p.pool
+    };
+    if(!entry) return null;
+
+    //A STREAM resolves to a one-track `mix` bed: one area emitter pointing at the clip the
+    //stream entry owns. A radio needs none of the sequence machinery — there is nothing to
+    //order, crossfade or advance past — and this way it exports through a path echo has
+    //played since streams landed, with no new manifest surface at all.
+    if(entry.url !== undefined){
+      if(!entry.assetId) return null;                       //no clip minted yet (empty URL)
+      base.playback  = 'mix';
+      base.tracks    = [{ assetId: entry.assetId, volume: entry.volume }];
+      base.acoustics = !!entry.acoustics;
+      base.condition = _condOrNull(entry.condition);
+      base.order = 'ordered'; base.crossfadeSec = 0; base.gapSec = [0, 0];
+      return ALand.runtime.layers.normalizeBedParams(base);
+    }
+
+    //A PLAYLIST. `together`/`through` is the same split `mix`/`sequence` always was — the
+    //vocabulary changed at the authoring boundary, not in the manifest.
+    base.playback     = entry.mode === 'through' ? 'sequence' : 'mix';
+    base.order        = entry.order;
+    base.crossfadeSec = entry.crossfadeSec;
+    base.gapSec       = entry.gapSec;
+    base.acoustics    = !!entry.acoustics;
+    base.condition    = _condOrNull(entry.condition);
+    base.tracks       = entry.tracks.map(_exportTrack);
+    return ALand.runtime.layers.normalizeBedParams(base);
+  }
+
+  //Author units → manifest units. The panel edits SEMITONES because that is what a musician
+  //(or anyone) can reason about; the manifest's `pitch` has always been a PLAYBACK RATE, and
+  //that meaning is frozen. Zero semitones must produce no key at all, or every existing bed's
+  //bytes change the moment it is re-exported.
+  function _exportTrack(t){
+    var out = { assetId: t.assetId };
+    if(t.volume != null && t.volume !== 1) out.volume = t.volume;
+    if(t.semitones) out.pitch = ALand.runtime.AmbienceLibrary.rateFromSemitones(t.semitones);
+    if(t.advanceAfterSec != null) out.advanceAfterSec = t.advanceAfterSec;
+    if(t.synth && t.synth !== 'none') out.synth = t.synth;
+    return out;
+  }
+  B._resolveBedParams = _resolveBedParams;
+
+  //A gate that constrains nothing must not be written into the manifest — an empty condition
+  //block and no condition block mean the same thing to echo, and emitting one would churn
+  //the export bytes for every playlist that simply plays always.
+  function _condOrNull(c){
+    var A = ALand.runtime.AmbienceLibrary;
+    return (!c || (A && A.conditionIsEmpty(c))) ? null : c;
+  }
+
   //--- bed paint overlay (you cannot paint what you cannot see) --------------------------
   //Same recipe as the navmesh paint sheet: fold the ops into a canvas, drape it on a coarse
-  //ground-following mesh. Each bed gets its own hue from its maskId so overlapping regions
-  //stay tellable apart.
-  var BEDPAINT_N = 512;
-  var _bedPaintCanvas = null, _bedPaintTex = null, _bedPaintMesh = null;
+  //ground-following mesh. Each bed layer carries its own hue so overlapping regions stay
+  //tellable apart, and that SAME hue drives the minimap and the Ambience view mode.
+  //
+  //This is a preview, so it rasterizes one whole-world sheet — it only has to be legible on
+  //screen, not audible, and it is deliberately independent of the shipped tile resolution.
+  //
+  //It IS sized in metres, though (≈1 texel per 2 m, power-of-two, 512…1024). A fixed 512²
+  //meant 8 m per texel on a 4 km world: a 5 m brush stamped a single blocky square, which is
+  //part of why the overlay read as "a different LOD" from the terrain under it.
+  //
+  //The 1024 ceiling is a cost decision, not a quality one: the whole sheet is re-rasterized
+  //per bed layer on every stroke commit, and each doubling quadruples that. 1024² is 4 MB of
+  //coverage + one image round trip per layer, which stays imperceptible; 2048² does not.
+  var BEDPAINT_MIN = 512, BEDPAINT_MAX = 1024, BEDPAINT_METRES_PER_TEXEL = 2;
+  var _bedPaintCanvas = null, _bedPaintTex = null, _bedPaintMesh = null, _bedPaintN = BEDPAINT_MIN;
 
-  function _bedHue(maskId){ return ((maskId | 0) * 67) % 360; }
+  function _bedPaintRes(size){
+    var want = Math.max(size[0], size[1]) / BEDPAINT_METRES_PER_TEXEL;
+    var n = BEDPAINT_MIN;
+    while(n < want && n < BEDPAINT_MAX) n *= 2;
+    return n;
+  }
 
   B._updateBedPaintOverlay = function(){
     var d = B.director;
     if(!d || !d.parentObject3D || typeof THREE === 'undefined') return;
-    var show = !!(B.ui && B.ui.mode === 'sound' &&
-                  (B.ui.toolId === 'bed' || B.ui.toolId === 'bedPaint'));
-    if(!show){ if(_bedPaintMesh) _bedPaintMesh.visible = false; return; }
+    //Shown while a bed tool is up, and pinned on by the Ambience view mode so you can see
+    //every region without holding a brush.
+    var show = !!(B.ui && (B.ui.mode === 'ambience' || B.ui.viewMode === 'ambience'));
+    if(!show){
+      if(_bedPaintMesh) _bedPaintMesh.visible = false;
+      //Clear the material path too, or leaving Ambience leaves the regions painted on the
+      //ground — the sheet has a `visible` flag, a uniform does not.
+      if(B._pushBedOverlay) B._pushBedOverlay(null, [0, 0], [1, 1], 0);
+      return;
+    }
     var size = B.getWorldSize(); if(!size) return;
     //Re-drape on re-entry (heights may have moved); while visible, commits only re-texture.
     if(_bedPaintMesh && !_bedPaintMesh.visible){
@@ -3746,37 +3917,75 @@
       _bedPaintMesh.geometry.dispose(); _bedPaintMesh.material.dispose();
       _bedPaintMesh = null;
     }
-    if(!_bedPaintCanvas){
+    //Resolution follows the world, so opening a bigger project rebuilds the sheet rather
+    //than stretching the old one over it.
+    var N = _bedPaintRes(size);
+    if(!_bedPaintCanvas || _bedPaintN !== N){
       _bedPaintCanvas = document.createElement('canvas');
-      _bedPaintCanvas.width = BEDPAINT_N; _bedPaintCanvas.height = BEDPAINT_N;
+      _bedPaintCanvas.width = N; _bedPaintCanvas.height = N;
+      _bedPaintN = N;
+      if(_bedPaintTex){ _bedPaintTex.dispose(); _bedPaintTex = null; }
+      //The sheet holds the old texture; drop it too or it renders a disposed map.
+      if(_bedPaintMesh){
+        d.parentObject3D.remove(_bedPaintMesh);
+        _bedPaintMesh.geometry.dispose(); _bedPaintMesh.material.dispose();
+        _bedPaintMesh = null;
+      }
     }
     var c2 = _bedPaintCanvas.getContext('2d');
-    c2.clearRect(0, 0, BEDPAINT_N, BEDPAINT_N);
-    var beds = _bedInstances(), PR = ALand.runtime.tools.PaintRaster;
-    var selId = (B.soundSelection && B.soundSelection.id) || null;
+    c2.clearRect(0, 0, N, N);
+    var beds = _bedLayers(), PR = ALand.runtime.tools.PaintRaster;
+    var selId = B.layers._activeId || null;
     for(var b = 0; b < beds.length; b++){
-      var bed = beds[b];
-      var g = PR.rasterF32(_bedPaintOps(bed.id), 'bedPaintErase', BEDPAINT_N, BEDPAINT_N,
-                           0, 0, size[0], size[1], bed.featherM != null ? bed.featherM : 12);
+      var bed = beds[b], bp = bed.bed.params;
+      var g = PR.rasterF32(_bedPaintOps(bed.id), 'bedPaintErase', N, N,
+                           0, 0, size[0], size[1], bp.featherM, _bedTipOpts());
       if(!g) continue;
-      var hue = _bedHue(bed.maskId);
-      //The selected bed is drawn brighter, so painting into a crowded map is legible.
+      //The active bed layer is drawn brighter, so painting into a crowded map is legible.
       var strong = (selId === bed.id) ? 1 : 0.55;
-      var img = c2.getImageData(0, 0, BEDPAINT_N, BEDPAINT_N), px = img.data;
-      var rgb = _hsvToRgb(hue / 360, 0.65, 1);
+      var img = c2.getImageData(0, 0, N, N), px = img.data;
+      var rgb = _bedRgb(bed);
       for(var i = 0; i < g.length; i++){
         var cov = g[i]; if(cov <= 0.002) continue;
         var a = Math.min(200, cov * 190 * strong);
         var o = i * 4;
-        if(a <= px[o + 3]) continue;             //keep whichever bed covers this texel most
+        //STRONGEST wins here, unlike the minimap where the TOP layer wins. Deliberate: the
+        //active bed is drawn brighter, so this rule keeps what you're painting visible even
+        //under a layer stacked above it. Top-wins is right for the overview, wrong for a brush.
+        if(a <= px[o + 3]) continue;
         px[o] = rgb[0]; px[o + 1] = rgb[1]; px[o + 2] = rgb[2]; px[o + 3] = a;
       }
       c2.putImageData(img, 0, 0);
     }
-    if(!_bedPaintTex) _bedPaintTex = new THREE.CanvasTexture(_bedPaintCanvas);
+    //flipY MUST be false. The canvas is written in FIELD order (row 0 = world z 0, matching
+    //rasterF32's z*wq+x), and the sheet's uv.v is wz/size — so the two already agree. THREE's
+    //default flipY:true then mirrors the texture in v and the overlay lands mirrored about the
+    //world's Z centre line: you paint in one place and the colour appears in another. The
+    //strokes were always filed correctly; only the display was wrong.
+    if(!_bedPaintTex){
+      _bedPaintTex = new THREE.CanvasTexture(_bedPaintCanvas);
+      _bedPaintTex.flipY = false;
+    }
     _bedPaintTex.needsUpdate = true;
+
+    //PREFERRED PATH: hand the canvas to the terrain's own material, which composites it onto
+    //the displaced, CDLOD-morphed surface — the only place that surface actually exists. The
+    //dedicated Ambience view mode asks for mode 2, which REPLACES the terrain look with a
+    //neutral soundscape map; painting with any other view up asks for mode 1, a composite.
+    var mapView = !!(B.ui && B.ui.viewMode === 'ambience');
+    if(B._pushBedOverlay && B._pushBedOverlay(_bedPaintTex, [0, 0], [size[0], size[1]], mapView ? 2 : 1)){
+      if(_bedPaintMesh) _bedPaintMesh.visible = false;
+      return;
+    }
+
+    //FALLBACK: the shader regen carrying the u_bedOn block has not landed yet (create-shader.py
+    //is the author's to run). A draped sheet cannot match the morphed surface — that mismatch
+    //is the whole reason for the path above — but a slightly-off overlay beats no overlay while
+    //the regen is pending.
+    //0.08 m of lift, not 0.5: the sheet hugs the terrain now, and half a metre is visible
+    //parallax at a walking-height camera — the region slides against the ground as you move.
     if(!_bedPaintMesh){
-      _bedPaintMesh = _makeDrapedSheet(d, size, _bedPaintTex, 0.5, 891);
+      _bedPaintMesh = _makeDrapedSheet(d, size, _bedPaintTex, 0.08, 891);
       if(!_bedPaintMesh) return;
     }
     _bedPaintMesh.visible = true;
@@ -3784,13 +3993,13 @@
 
   //Mid-drag feedback: stamp straight onto the canvas so the brush doesn't lag the pointer.
   //The commit rebuild corrects it a moment later.
-  B._bedPaintDab = function(maskId, worldX, worldZ, radiusM, erase){
-    if(!_bedPaintCanvas || !B.ui || B.ui.mode !== 'sound') return;
+  B._bedPaintDab = function(layer, worldX, worldZ, radiusM, erase){
+    if(!_bedPaintCanvas || !B.ui || B.ui.mode !== 'ambience') return;
     var size = B.getWorldSize(); if(!size) return;
     var c2 = _bedPaintCanvas.getContext('2d');
-    var px = worldX / size[0] * BEDPAINT_N, pz = worldZ / size[1] * BEDPAINT_N;
-    var pr = Math.max(1, radiusM / size[0] * BEDPAINT_N);
-    var rgb = _hsvToRgb(_bedHue(maskId) / 360, 0.65, 1);
+    var px = worldX / size[0] * _bedPaintN, pz = worldZ / size[1] * _bedPaintN;
+    var pr = Math.max(1, radiusM / size[0] * _bedPaintN);
+    var rgb = _bedRgb(layer);
     c2.save();
     if(erase) c2.globalCompositeOperation = 'destination-out';
     c2.fillStyle = erase ? 'rgba(0,0,0,1)' : 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',0.72)';
@@ -3799,29 +4008,35 @@
     if(_bedPaintTex) _bedPaintTex.needsUpdate = true;
   };
 
-  function _hsvToRgb(h, s, v){
-    var i = Math.floor(h * 6), f = h * 6 - i;
-    var p = v * (1 - s), q = v * (1 - f * s), t = v * (1 - (1 - f) * s), r, g, b;
-    switch(i % 6){
-      case 0: r = v; g = t; b = p; break;
-      case 1: r = q; g = v; b = p; break;
-      case 2: r = p; g = v; b = t; break;
-      case 3: r = p; g = q; b = v; break;
-      case 4: r = t; g = p; b = v; break;
-      default: r = v; g = p; b = q;
-    }
-    return [Math.round(r * 255), Math.round(g * 255), Math.round(b * 255)];
-  }
+  //(_hsvToRgb lived here to turn a bed's hue into overlay pixels. Bed colour is a hex on the
+  //playlist now — see _bedRgb — and nothing else needed it.)
 
-  //A coarse ground-following sheet carrying `tex` — shared by any painted-region overlay.
+  //A ground-HUGGING sheet carrying `tex` — the paint you see lying on the terrain.
+  //
+  //⚠ This is deliberately NOT _drapeY. That helper takes the MAX of a 3×3 neighbourhood and
+  //adds up to 6 m of relief bias, which is right for the navmesh overlay (a walkability sheet
+  //must clear the geometry it describes) and wrong here: it lifted the bed colour metres off
+  //the ground, so on any slope the region visibly detached from the land and read as a second,
+  //coarser surface hovering above the terrain. Painted regions are a DECAL — they belong on
+  //the ground, at the resolution the ground is drawn at.
+  //
+  //Three things together make that hold up:
+  //  · the exact terrain height, with only a token lift;
+  //  · a cell size in METRES rather than a fixed 192², so a 4 km world isn't sampled 20× more
+  //    coarsely than a 1 km one (that is the "different LOD" tell — the sheet's silhouette
+  //    stepped where the terrain's didn't);
+  //  · polygonOffset, so the remaining sub-cell error resolves toward the camera instead of
+  //    z-fighting. Without it a hugging sheet stipples along every ridge.
+  var DRAPE_CELL_M = 6, DRAPE_MIN = 192, DRAPE_MAX = 385;
   function _makeDrapedSheet(d, size, tex, lift, order){
-    var g = 192;
-    var cs = size[0] / (g - 1), cz = size[1] / (g - 1), span = Math.max(cs, cz);
+    var want = Math.round(Math.max(size[0], size[1]) / DRAPE_CELL_M) + 1;
+    var g = Math.max(DRAPE_MIN, Math.min(DRAPE_MAX, want));
+    var cs = size[0] / (g - 1), cz = size[1] / (g - 1);
     var pos = new Float32Array(g * g * 3), uv = new Float32Array(g * g * 2), k = 0;
     for(var gy = 0; gy < g; gy++){
       for(var gx = 0; gx < g; gx++){
         var wx = gx * cs, wz = gy * cz;
-        pos[k * 3] = wx; pos[k * 3 + 1] = _drapeY(d, wx, wz, span) + lift; pos[k * 3 + 2] = wz;
+        pos[k * 3] = wx; pos[k * 3 + 1] = d.getHeightAt(wx, wz) + lift; pos[k * 3 + 2] = wz;
         uv[k * 2] = wx / size[0]; uv[k * 2 + 1] = wz / size[1];
         k++;
       }
@@ -3838,28 +4053,69 @@
     geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     geo.setIndex(idx);
     var mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
-      map: tex, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+      map: tex, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
     mesh.renderOrder = order;
     mesh.frustumCulled = false;
     d.parentObject3D.add(mesh);
     return mesh;
   }
 
+  //Every visible bed layer → the streamed mask tile set (see PaintRaster.packRegionTiles).
+  //Returns { header, tiles } with RAW tile pixels; save.js PNG-encodes them, the live
+  //audition feeds them to echo as-is. Layer OPACITY multiplies coverage — the free win that
+  //falls out of beds being layers, and it means fading a bed out is just the opacity slider.
   B.buildSoundMasks = function(url){
     var size = B.getWorldSize();
     if(!size) return null;
-    var beds = _bedInstances(), regions = [];
+    var beds = _bedLayers(), regions = [];
     for(var i = 0; i < beds.length; i++){
-      var b = beds[i];
-      if(b.maskId == null) continue;
+      var b = beds[i], p = b.bed.params;
       regions.push({
-        maskId: b.maskId,
+        maskId: p.maskId,
+        //Both, deliberately: `hue` is what every shipped mask header has carried, and `color`
+        //is the authored truth. Metadata either way — nothing samples them — so writing both
+        //costs a few bytes and keeps an older reader working.
+        hue: L.bedHue(p),
+        color: _bedColor(b),
         ops: _bedPaintOps(b.id),
         eraseId: 'bedPaintErase',
-        featherM: b.featherM != null ? b.featherM : 12
+        featherM: p.featherM,
+        tipOpts: _bedTipOpts(),
+        opacity: (typeof b.opacity === 'number') ? b.opacity : 1
       });
     }
-    return ALand.runtime.tools.PaintRaster.packRegions(regions, 256, size[0], size[1], url);
+    return ALand.runtime.tools.PaintRaster.packRegionTiles(regions, {
+      worldX: size[0], worldZ: size[1],
+      texelsPerMetre: B.soundMaskTexelsPerMetre(),
+      url: url
+    });
+  };
+
+  //Authorable, because the right answer scales with the world: 1 texel/m is right for a
+  //hand-painted 1-4 km world, and a 16 km world may want 0.5. It is NOT pegged to world
+  //size — that was the bug in the old whole-world plane.
+  B.soundMaskTexelsPerMetre = function(){
+    var mj = B.director && B.director.mapJson;
+    var v = mj && mj.soundscape && mj.soundscape.maskTexelsPerMetre;
+    return (typeof v === 'number' && v > 0) ? v : 1;
+  };
+
+  //Minimap / Ambience-map source: each visible bed layer's coverage at N², with its hue.
+  //Top layer wins (the stack's own order), matching how the layers actually read.
+  B.sampleBedRegions = function(n){
+    var size = B.getWorldSize(); if(!size) return null;
+    n = n | 0 || 144;
+    var beds = _bedLayers(), PR = ALand.runtime.tools.PaintRaster, out = [];
+    for(var i = 0; i < beds.length; i++){
+      var b = beds[i], p = b.bed.params;
+      var g = PR.rasterF32(_bedPaintOps(b.id), 'bedPaintErase', n, n, 0, 0, size[0], size[1], p.featherM, _bedTipOpts());
+      if(!g) continue;
+      var op = (typeof b.opacity === 'number') ? b.opacity : 1;
+      if(op !== 1) for(var k = 0; k < g.length; k++) g[k] *= op;
+      out.push({ id: b.id, name: b.name, hue: L.bedHue(p), color: _bedColor(b), coverage: g });
+    }
+    return out;
   };
 
   //Cheap fingerprint of every acoustics-RELEVANT input: non-sound layer edits (terrain/
@@ -5227,6 +5483,12 @@
     var chunk = layer ? B.layers._stack.chunkOf(layer) : null;
     if(chunk === 'objects'){ _scheduleObjectRecompute(); return; }
     if(chunk === 'sound'){ _scheduleSoundRecompute(); return; }
+    //Ambience beds. Without this branch a bed fell through to the catch-all below and every
+    //visibility toggle, opacity nudge and playlist assignment kicked a FULL terrain + texture
+    //+ object + lighting recompute — seconds of work to change which clip a region plays, and
+    //very visible mid-paint. A bed touches exactly two things: its painted overlay and the
+    //soundscape.
+    if(chunk === 'bed'){ _scheduleSoundRecompute(); if(B._refreshAmbience) B._refreshAmbience(); return; }
     if(chunk === 'lighting'){ _scheduleLightingRecompute(); return; }
     if(chunk === 'water'){ _scheduleWaterRecompute(); return; }
     if(chunk === 'texture'){
@@ -5751,15 +6013,36 @@
   //vertices, and material vertex displacement rises above getHeightAt entirely — both
   //poked dashes through the first heatmap. Each vertex rides the HIGHEST ground in its
   //cell neighbourhood instead of the point sample.
+  //Height for one vertex of a draped overlay sheet.
+  //
+  //THE GHOST-OUTLINE BUG THIS FIXES: a draped sheet is a COARSE proxy (192² across the whole
+  //world — 43 m cells on an 8192 m world) for a surface with metre-scale detail. Place each
+  //vertex at its own ground height and the sheet's triangles cut straight through every ridge
+  //between vertices, so you see a thin scribble of overlay wherever it surfaces — an outline
+  //traced over the terrain that looks like a low-res heightmap ghost. Two defences:
+  //
+  //  · MAX over a neighbourhood, not the point height, so the sheet is an upper ENVELOPE.
+  //    The radius is a full `span` (not span/2) so adjacent vertices' samples OVERLAP — both
+  //    ends of an edge see the peak between them, so the chord clears it too. Sampling only
+  //    its own cell lets a peak be caught by one endpoint and missed by the other, and the
+  //    interpolated edge still dives under the ridge.
+  //  · A margin proportional to the cell's RELIEF, because the sheet interpolates linearly
+  //    while the ground curves. Flat ground gets ~0 and keeps hugging the surface; broken
+  //    ground gets enough clearance to stay above it. Capped so a cliff doesn't launch the
+  //    overlay into the sky.
   function _drapeY(d, wx, wz, span){
-    var s = span / 2;
-    var y = d.getHeightAt(wx, wz);
-    var y2 = Math.max(
-      d.getHeightAt(wx - s, wz), d.getHeightAt(wx + s, wz),
-      d.getHeightAt(wx, wz - s), d.getHeightAt(wx, wz + s),
-      d.getHeightAt(wx - s, wz - s), d.getHeightAt(wx + s, wz + s),
-      d.getHeightAt(wx - s, wz + s), d.getHeightAt(wx + s, wz - s));
-    return Math.max(y, y2);
+    var s = span;
+    var hi = -Infinity, lo = Infinity;
+    for(var j = -1; j <= 1; j++){
+      for(var i = -1; i <= 1; i++){
+        var h = d.getHeightAt(wx + i * s, wz + j * s);
+        if(h > hi) hi = h;
+        if(h < lo) lo = h;
+      }
+    }
+    if(hi === -Infinity) return 0;
+    var relief = hi - lo;
+    return hi + (relief < 12 ? relief * 0.5 : 6);
   }
 
   B._updateNavOverlays = function(){
@@ -6019,7 +6302,15 @@
       }
       c2.putImageData(img, 0, 0);
     }
-    if(!_navPaintTex) _navPaintTex = new THREE.CanvasTexture(_navPaintCanvas);
+    //Same flipY story as the bed overlay (see _updateBedPaintOverlay): canvas row 0 is world
+    //z 0 and uv.v is wz/size, so the default flipY:true mirrors this sheet about the world's
+    //Z centre. Navmesh paint has had this since it was written — the walk/block/sink colours
+    //have been drawing on the wrong side of the world, while the bake used the ops directly
+    //and was right all along.
+    if(!_navPaintTex){
+      _navPaintTex = new THREE.CanvasTexture(_navPaintCanvas);
+      _navPaintTex.flipY = false;
+    }
     _navPaintTex.needsUpdate = true;
     if(!_navPaintMesh){
       var g = 192;
@@ -6378,7 +6669,11 @@
             if(!active || waited > 20000){ clearInterval(poll); _bootStep('recompute', 'done'); }
           }, 150);
         };
-        var afterSounds = function(){ if(B.loadCookies) B.loadCookies().then(done, done); else done(); };
+        var afterTextures = function(){ if(B.loadCookies) B.loadCookies().then(done, done); else done(); };
+        var afterAmbience = function(){ if(B.loadTextures) B.loadTextures().then(afterTextures, afterTextures); else afterTextures(); };
+        //Ambience AFTER sounds: a stream entry re-points at the SoundLibrary clip that
+        //loadSounds just revived, and the bed→playlist migration reads track assetIds.
+        var afterSounds = function(){ if(B.loadAmbience) B.loadAmbience().then(afterAmbience, afterAmbience); else afterAmbience(); };
         var afterObjects = function(){ if(B.loadSounds) B.loadSounds().then(afterSounds, afterSounds); else afterSounds(); };
         if(B.loadObjects) B.loadObjects().then(afterObjects, afterObjects); else afterObjects();
       });

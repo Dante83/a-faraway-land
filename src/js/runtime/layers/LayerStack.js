@@ -219,7 +219,10 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     //Next-wave chunk roots: locked, undeletable, fixed icon — same as the original three.
     var gSound = g('Sound', 'sound'), gWater = g('Water', 'water'),
         gPaths = g('Paths', 'paths'), gLighting = g('Lighting', 'lighting'),
-        gNavmesh = g('Navmesh', 'navmesh');
+        gNavmesh = g('Navmesh', 'navmesh'),
+        //Ambience is its own chunk, not a corner of Sound: painted beds and placed emitters
+        //are different verbs (paint a region vs drop a source), so they want different tools.
+        gAmbience = g('Ambience', 'bed');
     var layers = [
       gTerrain,
         t('Sculpt',         { parent: gTerrain.id }),
@@ -234,6 +237,10 @@ ALand.runtime.layers = ALand.runtime.layers || {};
         ob('Scatter', { parent: gObjects.id }),
       gSound,
         pc('sound', 'Emitters', { parent: gSound.id }),
+      gAmbience,
+        //Seeded with maskId 0 so a fresh world can be painted immediately — an unpainted bed
+        //ships nothing, so an unused default costs no bytes.
+        L.Layer({ kind: 'bed', name: 'Ambient Bed', parentId: gAmbience.id, bed: { params: { maskId: 0 } } }),
       gWater,
         pc('water', 'Bodies', { parent: gWater.id }),
       gPaths,

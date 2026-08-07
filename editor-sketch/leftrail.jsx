@@ -71,15 +71,14 @@ const MODES = [
       { id: "emit", label: "Emitters", tools: [
         { id: "point",    icon: "PointEmit", label: "Point Emitter" },
         { id: "lineEmit", icon: "Line",      label: "Line / Spline" },
-        { id: "listener", icon: "Listener",  label: "Global / Listener" },
+        // Global / Listener is RETIRED. It was "an ambient bed that follows the listener
+        // everywhere" — which is now an Ambience layer with Fill, and that version has real
+        // regions, a playlist, layer opacity and visibility. Keeping both would have been a
+        // third way to do the same thing. Existing `kind:'listener'` emitters still export
+        // and still play; there is just no longer a tool that creates new ones.
       ]},
-      // Ambient beds: a painted region carrying one or more looping layers (+ an optional
-      // scatter pool). The AreaEmit/Biome icons were drawn for exactly this back in v0.1
-      // and sat unreferenced until the mask pipeline existed to make them work.
-      { id: "beds", label: "Ambient Beds", tools: [
-        { id: "bed",      icon: "AreaEmit",  label: "Ambient Bed" },
-        { id: "bedPaint", icon: "Biome",     label: "Paint Region" },
-      ]},
+      // (Ambient beds moved OUT of Sound and became their own chunk — see the Ambience mode
+      // below. Sound places sources; Ambience paints regions. Different verbs, different tools.)
       // Same gesture engine as Objects ▸ Selection (shared SEL providers in the bridge);
       // no Scale — a point emitter has no size, lines reshape by node drags.
       { id: "xf", label: "Selection", tools: [
@@ -88,6 +87,18 @@ const MODES = [
         { id: "move",      icon: "Move",      label: "Move" },
         { id: "rotate",    icon: "Rotate",    label: "Rotate" },
         { id: "duplicate", icon: "Duplicate", label: "Duplicate" },
+      ]},
+    ],
+  },
+  // ── Ambience ── the Texture chunk's shape, for sound. A layer is one ambient bed or music
+  // playlist; the tools PAINT WHERE IT IS AUDIBLE exactly the way texture tools paint where a
+  // material shows. There is deliberately no "place a bed" tool: the bed is the layer.
+  { id: "ambience", label: "Ambience", icon: "AreaEmit",
+    sections: [
+      { id: "paintbeds", label: "Brushes", tools: [
+        { id: "bedPaint",  icon: "Brush",  label: "Paint" },
+        { id: "bedFill",   icon: "Bucket", label: "Fill" },
+        { id: "bedErase",  icon: "Eraser", label: "Erase" },
       ]},
     ],
   },
@@ -219,12 +230,20 @@ const TOOL_OPTS = {
                note: "Click to place. Click a placed marker to select it; drag to move. The ring shows its audible range." },
   lineEmit:  { title: "Line / Spline",    sub: "SND·02", fields: ["clip","lineKind","volume","trigger","condition"],
                note: "Click to drop points along a sounding line (shore, river, wind edge); double-click or Enter to finish, Esc to cancel. Curve lays a smooth spline through the points — echo-engine plays it from the nearest point. Drag a node to reshape." },
-  listener:  { title: "Global / Listener",sub: "SND·03", fields: ["clip","volume","condition"],
-               note: "An ambient bed that follows the listener everywhere, gated by Conditions (no range ring)." },
-  bed:       { title: "Ambient Bed",      sub: "SND·04", fields: ["clip","condition"],
-               note: "Click to drop a bed, then use Paint Region to brush where it can be heard. Its sounds fade in with how deep inside the painted area you are — beds play near-field, surrounding you rather than coming from a point." },
-  bedPaint:  { title: "Paint Region",     sub: "SND·05", fields: ["size"],
-               note: "Paint where the selected bed is audible. Alt-drag erases. Each bed gets its own colour; the selected one is drawn brightest. Select a bed first (or have exactly one) — painting has to know which region it belongs to." },
+  // (Global / Listener retired — see the Sound MODES entry. Kept out of TOOL_OPTS too so it
+  // can't be reached by a stale saved tool id; the inspector still edits existing ones.)
+  // ── Ambience — paint where a bed / playlist can be heard ──────────────
+  // Same brush fields as texture paint, so the tip picker + Hardness/Squareness are the SAME
+  // component doing the same thing. Hardness IS the edge softness (it used to be a layer-wide
+  // setting, which re-feathered every stroke at once); Strength paints partial coverage, which
+  // for a bed means it is quieter there. No Flow: coverage is MAX-blended, so repeated passes
+  // reinforce rather than accumulate, and a flow slider would promise a build-up that can't happen.
+  bedPaint:  { title: "Paint",            sub: "AMB·01", fields: ["size","strength","brush"],
+               note: "Paint where this layer's sounds are audible. Alt-drag erases. Each bed layer has its own colour; the active one is drawn brightest. Sounds fade in with how deep inside the painted area you are — beds play near-field, surrounding you rather than coming from a point." },
+  bedFill:   { title: "Fill",             sub: "AMB·02", fields: ["strength"],
+               note: "Click to make this layer audible EVERYWHERE — the \"plays wherever you are\" case, like a title theme. Alt-click clears it instead. You can still erase holes in it afterwards. Costs almost nothing to ship: fully-covered ground is stored as a flag, not as pixels." },
+  bedErase:  { title: "Erase",            sub: "AMB·03", fields: ["size","strength","brush"],
+               note: "Cut this layer's region back. An erase always wins over paint, so you can carve a clearing out of a forest bed." },
 
   // ── Water — author parameters for a-water ─────────────────────────────
   seaLevel:  { title: "Sea Level",        sub: "WTR·01", fields: ["seaLevelV"],
@@ -1638,60 +1657,81 @@ const SND_XF_TOOLS = { select: 1, marquee: 1, move: 1, rotate: 1, duplicate: 1 }
 // sliders and the viewport gizmo file identical ops) and Emitter (clip reassign, volume trim,
 // line curve mode, conditions — all per-instance edits via _patchSoundInstances = one undo
 // step each). Selection may span sound layers; commits scope ops per layer.
-// A bed's sounds: N continuous loop layers over one painted region, plus the toggle that
-// decides whether the room's acoustics colour them. "React to environment acoustics" is the
-// FLAG_DRY switch — off (the default) a bed is near-field and stays out of the reverb, which
-// is what you want for wind or a river; on, it picks up the cave you carried it into.
-function BedInspector({ bed, patchAll }) {
+// The bed inspector. Reads the ACTIVE LAYER, because one bed is one layer now — there is no
+// bed marker to select. Shown under the Ambience paint tools.
+//
+// This used to BE the playlist editor: a stack of <select> dropdowns, a Mix/Sequence toggle,
+// a raw hue slider and an "↑ move up" button. All of that has moved into the Playlist Library
+// (ambience.jsx), because a playlist is a reusable asset now — a layer references one rather
+// than owning a loose pile of clips, and a 184px rail is the wrong place to reorder a dozen
+// tracks or audition a crossfade.
+//
+// What is left is the one thing that genuinely belongs beside the brush: which playlist this
+// painted region plays, and a way to get at it.
+function BedInspector() {
   const B = window.ALandEditor;
-  const clips = (B.sounds && B.sounds.getAssets && B.sounds.getAssets()) || [];
-  const layers = bed.layers || [];
-  const setLayers = (fn) => patchAll((c) => {
-    if (c.emitterKind !== "bed") return;
-    const next = (c.layers || []).slice();
-    fn(next);
-    c.layers = next;
-  });
+  const snap = useStore();
+  const A = B && B.layers;
+  const active = (A && A.getActiveLayer && A.getActiveLayer()) || null;
+  if (!active || active.kind !== "bed") {
+    return (
+      <div className="opt-note" style={{ fontSize: 10, opacity: .7, lineHeight: 1.4, marginTop: 8 }}>
+        Select a bed layer to paint, or add one with <b>+</b> in the Ambience layers.
+      </div>
+    );
+  }
+  const p = (active.bed && active.bed.params) || {};
+  const entry = (B.ambience && B.ambience.forLayer) ? B.ambience.forLayer(active) : null;
+  // A stream entry has a url where a playlist has tracks. Tested inline rather than through
+  // ambience.jsx's helper: this file loads BEFORE that one, and a two-line predicate is not
+  // worth a backwards load-order dependency.
+  const isStream = !!(entry && entry.url !== undefined);
+  const color = (window.ALand && ALand.runtime && ALand.runtime.layers.bedColor)
+    ? ALand.runtime.layers.bedColor(p, entry) : "#7d8a99";
+  const open = () => window.dispatchEvent(new CustomEvent("aland:open-ambience", { detail: { layerId: active.id } }));
+
   return (
     <>
-      <div className="opt-note" style={{ marginTop: 8, opacity: .7, textTransform: "uppercase", letterSpacing: ".08em", fontSize: 10 }}>
-        Sounds in this bed
+      <div className="opt-note" style={{ marginTop: 10, opacity: .7, textTransform: "uppercase", letterSpacing: ".08em", fontSize: 10 }}>
+        Plays
       </div>
-      {layers.length === 0 && (
-        <div style={{ fontSize: 10, color: "var(--text-faint)", padding: "4px 0" }}>
-          None yet — add a clip below.
+
+      {entry ? (
+        <div onDoubleClick={open} title="Double-click to edit"
+             style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 4, padding: "6px 8px",
+                      borderRadius: 3, background: "var(--bg-panel-2)", border: "1px solid var(--border)",
+                      cursor: "pointer" }}>
+          <span style={{ width: 10, height: 10, borderRadius: 2, flex: "0 0 auto", background: color }} />
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 11, color: "var(--text)", whiteSpace: "nowrap",
+                          overflow: "hidden", textOverflow: "ellipsis" }}>{entry.name}</div>
+            <div style={{ fontSize: 9.5, color: "var(--text-faint)", fontFamily: "var(--font-mono)" }}>
+              {isStream
+                ? "live stream"
+                : `${entry.tracks.length} track${entry.tracks.length === 1 ? "" : "s"} · ${entry.mode === "through" ? "through" : "together"}${entry.acoustics ? " · acoustic" : ""}`}
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div style={{ fontSize: 10, color: "var(--text-faint)", padding: "6px 0", lineHeight: 1.4 }}>
+          Nothing yet — this region is painted but silent.
         </div>
       )}
-      {layers.map((L, i) => (
-        <div key={i} style={{ display: "flex", gap: 4, alignItems: "center", marginTop: 4 }}>
-          <select className="inp sm" style={{ flex: 1, minWidth: 0 }} value={L.assetId || ""}
-                  onChange={(e) => setLayers((n) => { n[i] = { ...n[i], assetId: e.target.value }; })}>
-            {clips.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-          </select>
-          <input type="range" min={0} max={200} value={Math.round((L.volume ?? 1) * 100)}
-                 title="Layer volume"
-                 style={{ width: 70 }}
-                 onChange={(e) => setLayers((n) => { n[i] = { ...n[i], volume: +e.target.value / 100 }; })} />
-          <button type="button" className="btn sm" title="Remove this layer"
-                  onClick={() => setLayers((n) => { n.splice(i, 1); })}>×</button>
-        </div>
-      ))}
-      {clips.length > 0 && (
-        <button type="button" className="btn sm" style={{ marginTop: 6, width: "100%", justifyContent: "center" }}
-                onClick={() => setLayers((n) => { n.push({ assetId: clips[0].id, volume: 1 }); })}>
-          + Add sound
-        </button>
-      )}
-      <Slider label="Edge softness" value={bed.featherM ?? 12} min={0} max={80} unit="m"
-              onChange={(x) => patchAll((c) => { if (c.emitterKind === "bed") c.featherM = x; })} />
-      <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, marginTop: 8, cursor: "pointer" }}>
-        <input type="checkbox" checked={bed.dry === false}
-               onChange={(e) => patchAll((c) => { if (c.emitterKind === "bed") c.dry = !e.target.checked; })} />
-        <span>React to environment acoustics</span>
-      </label>
-      <div className="opt-note" style={{ fontSize: 10, opacity: .7, lineHeight: 1.4, marginTop: 2 }}>
-        Off, the bed surrounds you unchanged wherever you are. On, it picks up the room —
-        a forest bed heard from inside a cave gets the cave.
+
+      <button type="button" className="btn sm" style={{ marginTop: 6, width: "100%", justifyContent: "center" }}
+              onClick={open}>
+        {entry ? "Edit playlist…" : "Choose a playlist…"}
+      </button>
+
+      {/* No "Edge softness" here any more. It was a LAYER setting that re-feathered every
+          stroke on the layer at once, so a hard cave mouth and a soft forest fringe could not
+          coexist. Softness is the brush's Hardness now, per stroke; the layer-level control
+          that actually makes sense is Opacity, which is already in the Layers panel.
+          Colour, playback mode, acoustics and the situations gate have all moved onto the
+          PLAYLIST, so that two layers painting the same bed cannot describe it differently. */}
+      <div className="opt-note" style={{ fontSize: 10, opacity: .6, lineHeight: 1.4, marginTop: 8 }}>
+        Paint where this can be heard. Strength paints partial coverage — quieter there.
+        Opacity, in the Layers panel, sets the whole bed's level.
       </div>
     </>
   );
@@ -1787,13 +1827,9 @@ function SoundInspector({ tool }) {
           for placed sources. Setting it back to Continuous DELETES the key rather than
           writing mode:"loop", so an emitter that was never made periodic stays byte-identical
           to one that was and got reverted. */}
-      {/* AMBIENT BED: its clips live in layers[], not on the marker, because a bed is
-          several sounds sharing one painted region. Editing them is a patch like any other,
-          so undo/history come free. */}
-      {insts.length === 1 && insts[0].emitterKind === "bed" && (
-        <BedInspector bed={insts[0]} patchAll={patchAll} />
-      )}
-      {insts.some((c) => c.emitterKind !== "listener" && c.emitterKind !== "bed") && (
+      {/* (Beds are no longer emitter instances — one bed is one LAYER, edited by BedInspector
+          under the Paint Region tool.) */}
+      {insts.some((c) => c.emitterKind !== "listener") && (
         <TriggerEditor value={insts[0].trigger}
                        onChange={(t) => patchAll((c) => {
                          if (c.emitterKind === "listener") return;
@@ -2227,6 +2263,35 @@ function BakeQuality({ onChange }) {
   );
 }
 
+// One line per painted bed, saying whether it is audible and — when it is not — why.
+// A silent region looks identical whether nothing is assigned to it, its playlist is empty,
+// its clips have gone missing or you are simply standing outside it. Guessing between those
+// is the whole of the "ambience doesn't work" experience, so name the cause instead.
+function BedAudibility({ A }) {
+  const beds = (A && A.describeBeds) ? A.describeBeds() : [];
+  if (!beds.length) return null;
+  return (
+    <div style={{ marginTop: 8, paddingTop: 8, borderTop: "1px solid var(--border-soft)" }}>
+      <div style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase",
+                    letterSpacing: ".06em", marginBottom: 4 }}>
+        Ambience · {beds.length} bed{beds.length === 1 ? "" : "s"}
+      </div>
+      {beds.map(b => (
+        <div key={b.id} style={{ display: "flex", alignItems: "baseline", gap: 6, fontSize: 10, lineHeight: 1.6 }}>
+          <span style={{ width: 6, height: 6, borderRadius: 3, flex: "0 0 auto",
+                         background: b.live ? "var(--good, #7fae8c)" : (b.why === "loading…" ? "var(--warn, #c9a86a)" : "var(--text-faint)") }} />
+          <span style={{ flex: "0 1 auto", minWidth: 0, color: "var(--text-dim)",
+                         whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{b.name}</span>
+          <span style={{ flex: 1, textAlign: "right", color: b.live ? "var(--text-dim)" : "var(--text-faint)",
+                         fontFamily: "var(--font-mono)", whiteSpace: "nowrap" }}>
+            {b.why ? b.why : (b.coverage != null ? `audible · ${Math.round(b.coverage * 100)}%` : "audible")}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function ListenBlock() {
   const B = window.ALandEditor;
   const [, force] = React.useReducer((x) => x + 1, 0);
@@ -2272,6 +2337,7 @@ function ListenBlock() {
           <Slider label="Volume" value={Math.round((A.volume ?? 1) * 100)} min={0} max={200} unit="%"
                   onChange={(x) => { A.setVolume(x / 100); }} />
         )}
+        <BedAudibility A={A} />
         <PreviewContext A={A} onChange={force} />
         <BakeQuality onChange={force} />
         <button type="button" className="btn sm" disabled={!!bakeProg}
@@ -2310,7 +2376,12 @@ function LeftRail({ state, setState }) {
         })}
       </div>
 
-      {state.mode === "sound" && <ListenBlock />}
+      {/* Listen + the acoustic bake belong to BOTH sound chunks. Ambience beds are spatialized
+          by the same engine, ride the same probe field when `acoustics` is on, and are exactly
+          the thing you most want to walk around inside while painting — gating this on `sound`
+          meant you had to switch chunks to hear the region you were painting, and switching
+          chunks means selecting a different layer. */}
+      {(state.mode === "sound" || state.mode === "ambience") && <ListenBlock />}
 
       {mode.sections.map(sec => {
         const key = state.mode + '.' + sec.id;
@@ -2348,6 +2419,9 @@ function LeftRail({ state, setState }) {
         <ToolOptions toolId={state.tool} state={state} setState={setState} />
         {state.mode === "objects" && OBJ_XF_TOOLS[state.tool] && <TransformInspector tool={state.tool} />}
         {state.mode === "sound" && SND_XF_TOOLS[state.tool] && <SoundInspector tool={state.tool} />}
+        {/* Ambience has no selection: the bed IS the active layer, so its inspector is always
+            up in this mode rather than gated on a transform tool. */}
+        {state.mode === "ambience" && <BedInspector />}
         {state.mode === "lighting" && LGT_XF_TOOLS[state.tool] && <LightInspector tool={state.tool} />}
         {state.mode === "paths" && PTH_XF_TOOLS[state.tool] && <RouteInspector />}
       </div>

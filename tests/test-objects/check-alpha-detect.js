@@ -233,4 +233,48 @@ C.check(OM.alphaIsCutout({ opaque: 0, clear: 0, mid: 0, total: 0 }) === false,
   C.check(ours.alphaTest === 0.2, 'a cutoff WE chose follows the asset setting when it changes');
 }
 
+//--- 9. the EDGE: where the cut falls vs how it is resolved ---------------------------------------
+//A cut is a binary test, so on a near-binary mask the silhouette aliases hard and crawls as the
+//camera moves. The grass pack's albedos measure ~94% fully transparent with a 0.2-0.9% author
+//fringe — exactly that case. `alphaEdge` hands the fringe to three's alpha-to-coverage, which
+//spends the framebuffer's MSAA samples on it while the material stays in the OPAQUE pass, so it
+//buys the edge WITHOUT the sort-order failure that makes `blend` unusable for foliage.
+{
+  const OL = ALand.runtime.ObjectLibrary;
+
+  //Absent means coverage, and that is deliberate: every asset imported before this key existed is
+  //exactly the kind that wants it, and there is no migration to run.
+  C.check(OL.alphaOf({}).alphaEdge === 'coverage', 'no alphaEdge set → antialiased edges');
+  C.check(OL.alphaOf({ alphaEdge: 'hard' }).alphaEdge === 'hard', "'hard' opts back out");
+  C.check(OL.alphaOf({ alphaEdge: 'wobble' }).alphaEdge === 'coverage',
+          'an unrecognised value falls back to the default rather than disabling the edge');
+
+  //applyCutout carries it, and the three properties the depthWrite bug taught us to keep together
+  //must survive alongside it — this is a FOURTH property, not a replacement for any of them.
+  const leaf = { alphaTest: 0, transparent: true, depthWrite: false, side: 0, userData: {} };
+  OM.applyCutout(leaf, 0.5);
+  C.check(leaf.alphaToCoverage === true, 'applyCutout defaults to the antialiased edge');
+  C.check(leaf.transparent === false && leaf.depthWrite === true && leaf.side === 2,
+          'REGRESSION: …without disturbing transparent/depthWrite/side, which stay one decision');
+  OM.applyCutout(leaf, 0.5, false);
+  C.check(leaf.alphaToCoverage === false, '…and honours an explicit "hard"');
+
+  //It goes back off with the cut. three only reads ALPHA_TO_COVERAGE under USE_ALPHATEST so a
+  //stale flag is inert, but it would still enable SAMPLE_ALPHA_TO_COVERAGE on a blended material.
+  OM.applyCutout(leaf, 0.5, true);
+  OM.clearCutout(leaf, true);
+  C.check(leaf.alphaToCoverage === false && leaf.alphaTest === 0,
+          'clearCutout drops alphaToCoverage along with the cut');
+
+  //THE SKIP GUARD. autoCutoutScene short-circuits a material that is already at this alphaTest —
+  //so flipping ONLY the edge has to be part of "already this", or the control reads as dead.
+  const blade = { map: tex(0.6), alphaTest: 0, transparent: true, side: 0, userData: {} };
+  OM.autoCutoutScene(fakeScene([blade]), null, OL.alphaOf({ alphaMode: 'cutout', alphaTest: 0.5 }));
+  C.check(blade.alphaToCoverage === true, 'a detected cutout gets the antialiased edge');
+  C.check(OM.autoCutoutScene(fakeScene([blade]), null,
+            OL.alphaOf({ alphaMode: 'cutout', alphaTest: 0.5, alphaEdge: 'hard' })) === true,
+          'changing ONLY the edge is not skipped as a no-op…');
+  C.check(blade.alphaToCoverage === false, '…and actually reaches the material');
+}
+
 C.finish();

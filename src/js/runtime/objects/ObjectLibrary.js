@@ -59,13 +59,31 @@ ALand.runtime.ObjectLibrary.occlusionOf = function(cfg){
 //
 //`alphaTest` is where the cut falls, and it is also the coverage target the mip chain is built
 //against (ObjectMaterial.prepareCutoutTexture), so the two cannot drift apart.
+//
+//`alphaEdge` is how the cut is RESOLVED, and it is a separate axis from where it falls:
+//
+//  coverage — alpha-to-coverage. The default, and it should stay the default. A cut is a
+//             binary test, so on a near-binary mask (the grass atlases are 94% transparent
+//             with a 0.2-0.9% author fringe) the silhouette is hard-aliased and crawls as
+//             the camera moves. three turns `material.alphaToCoverage` into the
+//             ALPHA_TO_COVERAGE define, which replaces the discard with
+//             `a = smoothstep(alphaTest, alphaTest + fwidth(a), a)` and enables
+//             SAMPLE_ALPHA_TO_COVERAGE, spending the MSAA samples the framebuffer already
+//             has on the edge. The material stays OPAQUE, so unlike `blend` this costs
+//             nothing in sort order.
+//  hard     — the old binary discard. An escape hatch: with no MSAA the coverage path is
+//             already identical to this, so `hard` is only for when the dithered edge
+//             itself is unwanted.
 ALand.runtime.ObjectLibrary.alphaOf = function(cfg){
   var c = cfg || {};
   var mode = (c.alphaMode === 'cutout' || c.alphaMode === 'blend' || c.alphaMode === 'opaque')
     ? c.alphaMode : 'auto';
   var at = +c.alphaTest;
   if(!(at > 0 && at < 1)) at = 0.5;
-  return { mode: mode, alphaTest: at };
+  //ABSENT MEANS COVERAGE, deliberately: every asset imported before this existed has no
+  //`alphaEdge` key, and they are exactly the ones that want it. Only an explicit 'hard' opts out.
+  var edge = (c.alphaEdge === 'hard') ? 'hard' : 'coverage';
+  return { mode: mode, alphaTest: at, alphaEdge: edge };
 };
 
 //An instance's effective scale on each world axis, [sx, sy, sz]. Same one-definition rule as
@@ -327,7 +345,8 @@ ALand.runtime.ObjectLibrary.prototype.setConfig = function(id, patch){
       //shared by reference with ObjectInstancer's prototypes, ObjectPreview and the thumbnail
       //renderer, so re-running the policy here is what makes the setting visible everywhere at
       //once — and clearing the latch is what lets a decision already made be un-made.
-      var alphaTouched = patch && (patch.alphaMode !== undefined || patch.alphaTest !== undefined);
+      var alphaTouched = patch && (patch.alphaMode !== undefined || patch.alphaTest !== undefined ||
+                                   patch.alphaEdge !== undefined);
       for(var k in patch){ if(patch.hasOwnProperty(k)) c[k] = patch[k]; }
       if(alphaTouched){
         c._autoCutoutDone = false;

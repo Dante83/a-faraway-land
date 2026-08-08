@@ -616,6 +616,9 @@ ALand.runtime = ALand.runtime || {};
       if(!scene) return false;
       var mode = (policy && policy.mode) || 'auto';
       var at = (policy && policy.alphaTest > 0) ? policy.alphaTest : 0.5;
+      //Absent means coverage — same default as ObjectLibrary.alphaOf, restated here because this
+      //function is also called with a hand-built policy from the tests.
+      var a2c = !(policy && policy.alphaEdge === 'hard');
       var hits = 0, self = this;
       scene.traverse(function(o){
         if(!o.isMesh || !o.material) return;
@@ -634,17 +637,20 @@ ALand.runtime = ALand.runtime || {};
           //write-once and the control would appear dead after the first import.
           var ours = !!(m.userData && m.userData._alandCutout);
           if(m.alphaTest > 0 && !ours) continue;
-          if(ours && m.alphaTest === at) continue;   //already exactly this; nothing to report
+          //Already exactly this; nothing to report. THE EDGE IS PART OF "EXACTLY THIS" — compare
+          //it too, or flipping Antialiased/Hard on its own would land on a material whose
+          //alphaTest hasn't moved and get skipped, and the control would look dead.
+          if(ours && m.alphaTest === at && !!m.alphaToCoverage === a2c) continue;
           if(mode === 'cutout'){
             if(!m.alphaMap && !m.map) continue;
-            self.applyCutout(m, at);
+            self.applyCutout(m, at, a2c);
             hits++;
             if(report) report.push('"' + (m.name || 'material ' + i) + '" (forced by the asset setting)');
             continue;
           }
           var hist = self._alphaHistogram(m.alphaMap || m.map);
           if(!hist || !self.alphaIsCutout(hist)) continue;
-          self.applyCutout(m, at);
+          self.applyCutout(m, at, a2c);
           hits++;
           if(report){
             var t = hist.total;
@@ -686,8 +692,26 @@ ALand.runtime = ALand.runtime || {};
     //So `transparent = false` and `depthWrite = true` are ONE decision, not two, and must never
     //be separated again.
     //
+    //ALPHA-TO-COVERAGE IS THE FOURTH PROPERTY, and it is what makes the cut look like an edge
+    //rather than a staircase. A cut is a binary test, so on a near-binary mask — the grass
+    //atlases are ~94% fully transparent with only a 0.2-0.9% author-antialiased fringe — the
+    //silhouette aliases hard and crawls as the camera moves. three answers this natively: with
+    //`alphaToCoverage` set it defines ALPHA_TO_COVERAGE, which replaces the discard with
+    //
+    //    a = smoothstep( alphaTest, alphaTest + fwidth( a ), a );  if ( a == 0.0 ) discard;
+    //
+    //and enables SAMPLE_ALPHA_TO_COVERAGE, so the fringe is spent on the MSAA samples the
+    //framebuffer already has. Three things make this the right answer rather than `blend`:
+    //  · the material stays transparent:false / depthWrite:true, so it is still in the OPAQUE
+    //    pass and the sort-order problem that makes blended foliage unusable never arises;
+    //  · with no MSAA the shader still discards everything at or below alphaTest, which is
+    //    byte-for-byte the old behaviour — it degrades to `hard`, it does not break;
+    //  · it composes with the coverage-preserving mip chain below rather than replacing it.
+    //Not applied to the shadow/depth twins: shadow render targets are not multisampled, so it
+    //would buy nothing there and cost a program variant.
+    //
     //Idempotent: `_alandCutout` is the latch both callers already test against.
-    applyCutout: function(m, alphaTest){
+    applyCutout: function(m, alphaTest, alphaToCoverage){
       if(!m) return m;
       m.alphaTest = (alphaTest > 0) ? alphaTest : 0.5;
       m.transparent = false;          //cutouts sort correctly as opaque; blending does not
@@ -695,6 +719,9 @@ ALand.runtime = ALand.runtime || {};
       m.depthTest = true;
       m.side = THREE.DoubleSide;      //a leaf card is seen from both faces…
       m.shadowSide = THREE.DoubleSide;//…and casts from both, or half the canopy drops out
+      //Undefined means yes: every caller that predates the setting wants the antialiased edge,
+      //and so does every asset imported before it existed.
+      m.alphaToCoverage = (alphaToCoverage !== false);
       m.userData = m.userData || {};
       m.userData._alandCutout = true;
       m.userData._alandNoCoverageMips = false;   //clearCutout may have set it; this un-sets it
@@ -713,6 +740,10 @@ ALand.runtime = ALand.runtime || {};
       if(!m) return m;
       m.alphaTest = 0;
       m.transparent = !!transparent;
+      //Goes with alphaTest. three only reads ALPHA_TO_COVERAGE inside `#ifdef USE_ALPHATEST`, so
+      //leaving it latched here is inert — but it would still enable SAMPLE_ALPHA_TO_COVERAGE on a
+      //blended material, and it would make the next reader think this material is still a cutout.
+      m.alphaToCoverage = false;
       //The other half of the pair applyCutout sets together. A blended surface must NOT write
       //depth (leaves would occlude the leaves behind them and the canopy would tear); an opaque
       //one must. Getting this back the wrong way round reintroduces the bug in mirror image.

@@ -1014,12 +1014,26 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
   const use = () => { if (sel && onSelect) onSelect(sel.id, sel); onClose(); };
   // Open the Configure inspector for an asset (defaults to the current selection). Accepts a
   // target so a double-click can configure that card directly without a prior single-click.
+  // Declared above openInspect because that is where they are first USED — see the block below
+  // setCfg for why the alpha group commits live and why the commit is debounced.
+  const alphaTimer = useRef(null);
+  const alphaOrig = useRef(null);   // what the alpha keys were when Configure opened; Back restores it
+  const flushAlpha = () => { if (alphaTimer.current) { clearTimeout(alphaTimer.current); alphaTimer.current = null; } };
   const openInspect = (a) => {
     const t = a || sel;
     if (!t) return;
     setActiveId(t.id);
     const c = t.config || {};
     setDraftCfg({ ...c });
+    // Snapshot for Back. The defaults are RESOLVED here rather than at revert time so the restore
+    // patch never writes `undefined` into asset.config — setConfig assigns every key it is given,
+    // and those keys ride straight out to objects.json.
+    flushAlpha();
+    alphaOrig.current = {
+      alphaMode: c.alphaMode || "auto",
+      alphaTest: c.alphaTest != null ? +c.alphaTest : 0.5,
+      alphaEdge: c.alphaEdge === "hard" ? "hard" : "coverage",
+    };
     // Seed from what the asset actually has. Defaulting to "auto" (as this used to) hid the
     // upload control behind a dropdown change for every asset ever imported, since the upload
     // row only renders in "custom".
@@ -1081,6 +1095,27 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
     });
   };
   const setCfg = (k, v) => setDraftCfg(p => ({ ...p, [k]: v }));
+
+  // THE ALPHA CONTROLS APPLY LIVE. They are the one group in this tab whose whole purpose is to
+  // change how the asset LOOKS, and staging them in draftCfg meant you could not see what you
+  // were choosing until you left the pane — the cut-off slider in particular appeared dead.
+  // `lib.setConfig` re-runs the cutout policy over asset.scene + _lodScenes, and those materials
+  // are the same objects the preview has reparented, so the change lands on screen.
+  //
+  // DEBOUNCED, and that is load-bearing rather than polish: each commit runs through
+  // ObjectMaterial.prepareCutoutTexture, which rebuilds a full CPU mip chain over (for the grass
+  // pack) a 2048² image. The rebuild is guarded against moves under 0.02 and the slider steps
+  // 0.01, so an undebounced drag across the range would still fire ~45 chain rebuilds.
+  const setAlphaCfg = (k, v) => {
+    setDraftCfg(p => ({ ...p, [k]: v }));
+    if (!sel || !lib.setConfig) return;
+    const id = sel.id;
+    flushAlpha();
+    alphaTimer.current = setTimeout(() => { alphaTimer.current = null; lib.setConfig(id, { [k]: v }); }, 120);
+  };
+  // Leaving the pane by any route must not let a queued commit land afterwards — on Back that
+  // would re-apply the very edit the revert just undid.
+  useEffect(() => flushAlpha, []);
 
   // MATERIAL MAPS APPLY IMMEDIATELY, not through draftCfg — same as the collision mesh and LOD
   // uploads above, and for the same reason: the library mutates the live material objects
@@ -1163,12 +1198,22 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
   // original size, one resize per child to undo.
   const commitDraft = () => {
     if (!sel || !lib.setConfig) return;
+    flushAlpha();   //draftCfg already carries the alpha keys; a queued commit would only repeat it
     lib.setConfig(sel.id, kind === "object"
       ? { ...draftCfg, lodMode, useLOD: lodMode !== "none" }
       : { ...draftCfg });
     if (lib.setFolder) lib.setFolder(sel.id, draftFolder);
   };
   const saveInspect = () => { commitDraft(); setView("browse"); };
+  // Back discards the draft — and the alpha group is the one part of it that has ALREADY been
+  // applied to the live materials, so discarding it means actively putting it back. Everything
+  // else in this pane that applies immediately (collider uploads, LOD attaches, material maps)
+  // deliberately survives Back; alpha does not, because it is a look you were trying out.
+  const cancelInspect = () => {
+    flushAlpha();
+    if (sel && lib.setConfig && alphaOrig.current) lib.setConfig(sel.id, alphaOrig.current);
+    setView("browse");
+  };
   const doSplit = () => {
     if (!sel || !lib.splitAsset) return;
     commitDraft();   //setConfig merges synchronously, so the split below sees the new values
@@ -1816,10 +1861,11 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
             {kind === "object" && (() => {
               const mode = draftCfg.alphaMode || "auto";
               const at = draftCfg.alphaTest != null ? +draftCfg.alphaTest : 0.5;
+              const edge = draftCfg.alphaEdge === "hard" ? "hard" : "coverage";
               return (
                 <div style={{ display: "flex", flexDirection: "column", gap: 7, padding: 8, border: "1px solid var(--border)", borderRadius: 6 }}>
                   <div style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".06em" }}>Transparency</div>
-                  <select style={selStyle} value={mode} onChange={(e) => setCfg("alphaMode", e.target.value)}
+                  <select style={selStyle} value={mode} onChange={(e) => setAlphaCfg("alphaMode", e.target.value)}
                           title="How this asset's alpha channel is read. Auto decides from the texture. Cut-out treats alpha as a SHAPE (leaves, grass, chain-link) — use it when foliage imports as solid rectangles. Blend treats alpha as see-through-ness (glass, smoke). Opaque ignores the alpha channel — use it when parts of the model vanish for no reason.">
                     <option value="auto">Auto — decide from the texture</option>
                     <option value="cutout">Cut-out — alpha is a shape (leaves, grass)</option>
@@ -1833,9 +1879,35 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                           cut falls up close. */}
                       <span>Cut-off · {at.toFixed(2)}</span>
                       <input type="range" min={5} max={95} step={1} value={Math.round(Math.min(0.95, Math.max(0.05, at)) * 100)}
-                             onChange={(e) => setCfg("alphaTest", +e.target.value / 100)} />
+                             onChange={(e) => setAlphaCfg("alphaTest", +e.target.value / 100)} />
                       <span style={{ fontSize: 9, color: "var(--text-faint)" }}>
                         Lower keeps more of a faint mask; higher trims soft edges.
+                      </span>
+                    </label>
+                  )}
+                  {/* EDGES — where the cut falls (above) and how it is RESOLVED are two different
+                      questions. A cut is a binary test, so on the near-binary masks foliage packs
+                      ship it aliases hard and the silhouette crawls as the camera moves.
+                      Antialiased hands the fringe to alpha-to-coverage, which spends the MSAA
+                      samples the framebuffer already has on it. It stays in the OPAQUE pass, so
+                      unlike Blend it costs nothing in sort order — and with no MSAA available the
+                      shader falls back to exactly the Hard behaviour, so it cannot make anything
+                      worse. Hard is here for when the dithered edge itself is unwanted. */}
+                  {(mode === "auto" || mode === "cutout") && (
+                    <label style={{ fontSize: 10, color: "var(--text-dim)", display: "flex", flexDirection: "column", gap: 3 }}>
+                      <span>Edges</span>
+                      <div style={{ display: "flex", gap: 4 }}>
+                        {[["coverage", "Antialiased"], ["hard", "Hard"]].map(([v, lbl]) => (
+                          <button key={v} onClick={() => setAlphaCfg("alphaEdge", v)}
+                                  title={v === "coverage"
+                                    ? "Alpha-to-coverage: the mask's edge is antialiased against the multisampled framebuffer. Still draws opaque, so nothing sorts wrong."
+                                    : "Binary cut — every pixel is fully in or fully out. Stair-steps on a hard-edged mask."}
+                                  style={{ ...selStyle, cursor: "pointer", flex: 1, padding: "4px 6px",
+                                           background: edge === v ? "var(--accent,#6f8aa6)" : "var(--bg2)" }}>{lbl}</button>
+                        ))}
+                      </div>
+                      <span style={{ fontSize: 9, color: "var(--text-faint)" }}>
+                        Antialiased needs a multisampled canvas; without one it behaves as Hard.
                       </span>
                     </label>
                   )}
@@ -2155,7 +2227,7 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
             <>
               <button className="btn" onClick={() => removeAsset(sel)}><I.Close /> Delete</button>
               <div className="grow" />
-              <button className="btn" onClick={() => setView("browse")}><I.Chev dir="left" /> Back</button>
+              <button className="btn" onClick={cancelInspect}><I.Chev dir="left" /> Back</button>
               <button className="btn primary" onClick={saveInspect}><I.Check /> Save</button>
             </>
           ) : canInspect ? (

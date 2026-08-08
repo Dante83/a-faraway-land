@@ -189,6 +189,12 @@ ALand.runtime.ObjectInstancer = function(director){
       //Without this, the leaves cut correctly up close and dissolve at distance and at any
       //oblique angle, which is the "the leaves pop in when I turn the camera" report.
       if(OM && OM.ensureCutoutMips) OM.ensureCutoutMips(m);
+      //The EDGE still has to be re-read. A material can reach cutout state at import (or at an
+      //earlier placement) and only afterwards have the asset's Antialiased/Hard setting changed;
+      //without this the two entry points disagree again, which is the one thing this function
+      //exists to prevent.
+      var want = ALand.runtime.ObjectLibrary.alphaOf(cfg).alphaEdge !== 'hard';
+      if(!!m.alphaToCoverage !== want){ m.alphaToCoverage = want; m.needsUpdate = true; }
       return;
     }
     var policy = ALand.runtime.ObjectLibrary.alphaOf(cfg);
@@ -204,7 +210,7 @@ ALand.runtime.ObjectInstancer = function(director){
       if(!m.alphaMap && !m.map) return;
     } else if(!m.alphaMap && !(m.map && m.transparent) && !(m.alphaTest > 0)) return;
     var at = (m.alphaTest > 0) ? m.alphaTest : policy.alphaTest;
-    if(OM && OM.applyCutout) OM.applyCutout(m, at);
+    if(OM && OM.applyCutout) OM.applyCutout(m, at, policy.alphaEdge !== 'hard');
   }
 
   //Upload only the slice of a buffer that actually changed. `needsUpdate` alone re-uploads the

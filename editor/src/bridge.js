@@ -631,6 +631,12 @@ window.ALandEditor = window.ALandEditor || {};
     //placed light actually casts (LightInstancer flips castShadow per its budget).
     stageEl.insertAdjacentHTML('beforeend',
       '<a-scene embedded vr-mode-ui="enabled: false" background="color: #87ceeb" ' +
+        //antialias EXPLICITLY, not A-Frame's default of 'auto' (which resolves to !isMobile).
+        //Foliage cutouts ask for alpha-to-coverage (ObjectMaterial.applyCutout), and that spends
+        //MSAA samples on the mask's edge — with a single-sample framebuffer the shader falls back
+        //to the old binary discard and the setting silently does nothing. The compiled runtime
+        //already pins it the same way (compile.js).
+        'renderer="antialias: true" ' +
         'shadow="type: pcfsoft" ' +
         'fog="type: exponential; color: #87ceeb; density: 0.0005">' +
         '<a-land-terrain src="' + B.projectUrl('map.json') + '"></a-land-terrain>' +
@@ -1559,7 +1565,12 @@ window.ALandEditor = window.ALandEditor || {};
     //Resolve one asset by id (placement/rendering looks assets up by the id stored on instances).
     getAsset:    function(id){ var a = this._get().getAssets(); for(var i = 0; i < a.length; i++) if(a[i].id === id) return a[i]; return null; },
     importFiles: function(fileList){ return this._get().importFiles(fileList); },
-    setConfig:   function(id, patch){ var r = this._get().setConfig(id, patch); if(B._refreshObjects) B._refreshObjects(); return r; },
+    //Goes through _afterMaterialEdit for the same reason the Materials tab does: setConfig can
+    //REACH THE MATERIALS (an alpha change re-runs the cutout policy over the asset's scenes), and
+    //the materials are shared by reference with the preview's borrowed scene. Without the
+    //invalidate the preview keeps showing its last frame and the Transparency controls look dead
+    //— which is exactly how they behaved before they applied live at all.
+    setConfig:   function(id, patch){ var r = this._get().setConfig(id, patch); _afterMaterialEdit(); return r; },
     setFolder:   function(id, folderId){ return this._get().setFolder(id, folderId); },
     analyzeSplit:function(id){ return this._get().analyzeSplit(id); },
     splitAsset:  function(id, spec){ return this._get().splitAsset(id, spec); },

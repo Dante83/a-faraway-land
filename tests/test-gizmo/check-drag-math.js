@@ -210,4 +210,46 @@ console.log('\n--- gizmo size stays in the paraxial region ---');
     'got ' + arcFrac.toFixed(3));
 }
 
+console.log('\n--- snap config + the held-Ctrl bypass ---');
+//Snapping used to be ON at 1m by default with no working way out: the Snap popover's "Free"
+//chip never committed, so every object drag was quantized to a metre. The default is now free,
+//and a configured grid can be bypassed for one drag by holding Ctrl (session.noSnap).
+{
+  const tv = G.B.ui.toolValues;
+  const restore = () => { G.B.snap = { step: 0, offset: 0 }; G.B.ui.toolValues = {}; };
+  restore();
+
+  ok(G._gzSnapCfg() === null, 'no grid configured = no snapping');
+  ok(G._gzSnapCfg({}) === null, 'a session without noSnap does not invent a grid');
+
+  //Global grid from the viewport Snap control.
+  G.B.snap = { step: 5, offset: 0 };
+  const g = G._gzSnapCfg();
+  ok(g !== null, 'global snap step produces a config');
+  near(g.g, 5, TOL, 'global grid size is the snap step');
+  //A 5m grid turns a 12m drag from the origin into 10m.
+  near(G._gzSnapDelta(0, 12, g), 10, TOL, 'world delta lands on the absolute lattice');
+  near(G._gzSnapStep(12, g), 10, TOL, 'local delta rounds to whole grid steps');
+
+  //THE bypass. Same grid, same drag — Ctrl held.
+  ok(G._gzSnapCfg({ noSnap: true }) === null, 'held Ctrl defeats the global grid');
+  near(G._gzSnapDelta(0, 12, G._gzSnapCfg({ noSnap: true })), 12, TOL,
+    'bypassed drag keeps its exact 12m');
+
+  //Grid offset shifts where things land, and the bypass ignores that too.
+  G.B.snap = { step: 5, offset: 1 };
+  near(G._gzSnapDelta(0, 12, G._gzSnapCfg()), 11, TOL, 'offset shifts the lattice to 1 + n·5');
+
+  //The per-tool Grid option is a separate source, and Ctrl must beat it as well — otherwise
+  //the bypass would work in the viewport but silently fail once a tool set its own grid.
+  G.B.snap = { step: 0, offset: 0 };
+  G.B.ui.toolValues = { snap: 'Grid', gridSize: 4, gridOffset: 0 };
+  const t = G._gzSnapCfg();
+  ok(t !== null && t.g === 4, 'per-tool Grid wins when the global snap is off', t && t.g);
+  ok(G._gzSnapCfg({ noSnap: true }) === null, 'held Ctrl defeats the per-tool grid too');
+
+  G.B.ui.toolValues = tv;
+  restore();
+}
+
 done('check-drag-math');

@@ -18,6 +18,9 @@ echo
 echo "=== check-undo-cursor ==="
 node check-undo-cursor.js
 echo
+echo "=== check-group-undo ==="
+node check-group-undo.js
+echo
 echo "=== check-save-writes ==="
 node check-save-writes.js
 
@@ -28,6 +31,10 @@ node check-materials.js
 echo
 echo "=== check-split-children ==="
 node check-split-children.js
+
+echo
+echo "=== check-object-folders ==="
+node check-object-folders.js
 
 echo
 echo "=== check-compile ==="

@@ -354,9 +354,13 @@ window.ALandEditor = window.ALandEditor || {};
   B.setNavMode = function(m){ B._navMode = m || 'orbit'; };
 
   //Global snap: discrete placements/transforms land on a world grid of `step` metres
-  //(0 = free), phase-shifted by `offset`. Brush strokes ALSO snap now (user wants the
-  //circle/preview to "bounce from point to point") — see _snapBrushHit.
-  B.snap = { step: 1, offset: 0 };
+  //(0 = free), phase-shifted by `offset`. Brush strokes snap too — see _snapBrushHit, which
+  //makes the circle/preview "bounce from point to point".
+  //DEFAULT IS FREE. This used to default to 1 m, which quantized every object drag to a metre
+  //with no obvious way out (the Snap popover's Free chip silently failed to commit). Snapping
+  //of any kind — objects, placements, brush bounce — is now something you opt into via the
+  //viewport Snap control. Hold Ctrl while dragging the gizmo to bypass it for one drag.
+  B.snap = { step: 0, offset: 0 };
   B.setSnap = function(s){
     if(!s) return;
     if(s.step != null)   B.snap.step   = Math.max(0, +s.step || 0);
@@ -1800,8 +1804,10 @@ window.ALandEditor = window.ALandEditor || {};
     }
   };
 
-  //Session-only object folders (parity with B.materialFolders). Deleting a folder unfiles
-  //its objects rather than deleting them. Persistence to project.json is a later pass.
+  //Object folders (parity with B.materialFolders). Deleting a folder unfiles its objects
+  //rather than deleting them. Persisted in objects.json alongside groups and pathKits —
+  //see save.js — because each asset already stored its `folder` id, so a session-only list
+  //left every foldered asset pointing at nothing after a reopen.
   B.objectFolders = {
     list: [],
     _seq: 1,
@@ -3456,7 +3462,11 @@ window.ALandEditor = window.ALandEditor || {};
   //Grid snap config: the per-tool Grid option wins when explicitly set, else the global
   //center-strip Snap. Factored out of the ground-drag branch so the new axis/plane HANDLES
   //snap identically — a handle drag that ignored the grid would be a nasty surprise.
-  function _gzSnapCfg(){
+  //`session.noSnap` is the held-Ctrl bypass (set per pointermove, so it can be pressed or
+  //released mid-drag): one free drag without having to go turn the grid off and back on.
+  //Ctrl rather than Alt — Alt+drag is claimed by the window manager on Linux.
+  function _gzSnapCfg(session){
+    if(session && session.noSnap) return null;
     var tv = B.ui.toolValues || {};
     var perTool = (tv.snap === 'Grid'), gSnap = !!(B.snap && B.snap.step > 0);
     if(!perTool && !gSnap) return null;
@@ -3511,7 +3521,7 @@ window.ALandEditor = window.ALandEditor || {};
     if(session.kind === 'axisT'){
       var ap = _gzRayPlane(n, session.plane); if(!ap) return;
       var d = _gzProject(ap, session.startPoint, session.axisDir);
-      var pA = _gzPayload(session), cfgA = _gzSnapCfg();
+      var pA = _gzPayload(session), cfgA = _gzSnapCfg(session);
       var axA = session.axis;
       if(session.local){
         //A LOCAL axis sits at an angle to the world grid, so "land on the absolute lattice" is
@@ -3530,7 +3540,7 @@ window.ALandEditor = window.ALandEditor || {};
     else if(session.kind === 'planeT'){
       var pp = _gzRayPlane(n, session.plane); if(!pp) return;
       var off = pp.clone().sub(session.startPoint);
-      var pP = _gzPayload(session), cfgP = _gzSnapCfg(), ax2 = session.axis;
+      var pP = _gzPayload(session), cfgP = _gzSnapCfg(session), ax2 = session.axis;
       if(session.local){
         //Same rule as the local axis drag, once per in-plane direction.
         var du = _gzSnapStep(off.dot(session.uDir), cfgP), dv = _gzSnapStep(off.dot(session.vDir), cfgP);
@@ -3603,7 +3613,7 @@ window.ALandEditor = window.ALandEditor || {};
         var ax = tv.axis || 'Free';
         if(ax === 'X') p.dz = 0; else if(ax === 'Z') p.dx = 0;
         //Only the unlocked axis is snapped, so an X/Z axis lock still holds.
-        var cfg = _gzSnapCfg();
+        var cfg = _gzSnapCfg(session);
         if(ax !== 'Z') p.dx = _gzSnapDelta(session.pivot.x, p.dx, cfg);
         if(ax !== 'X') p.dz = _gzSnapDelta(session.pivot.z, p.dz, cfg);
         session.note = 'Δ ' + Math.sqrt(p.dx * p.dx + p.dz * p.dz).toFixed(2) + ' m';
@@ -5987,6 +5997,9 @@ window.ALandEditor = window.ALandEditor || {};
       //Objects/sound transform drag: recompute the delta + drive the live preview, and float
       //the value readout by the cursor (the snapped number is otherwise invisible mid-drag).
       if(objXfSession){
+        //Held Ctrl bypasses the grid for this drag — read every move so it can be pressed or
+        //released mid-drag and the motion responds immediately.
+        objXfSession.noSnap = !!(e && (e.ctrlKey || e.metaKey));
         _selXfMove(objXfSession, n);
         if(objXfSession.note) _gzNoteShow(objXfSession.note, e);
         return;

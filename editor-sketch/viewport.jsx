@@ -361,11 +361,17 @@ function MiniMap({ inline }) {
 }
 
 // Small dismiss-on-outside-click popover anchored under a viewport-tool button.
-function VPopover({ onClose, children }) {
+// `onClose` fires on an outside click; `onCancel` (falling back to onClose) on Escape. The two
+// differ for Snap, where clicking away KEEPS what you set and only Escape throws it away.
+// The handlers live in a ref because the listeners bind once: onClose closes over the Snap
+// draft, and a stale closure there would commit the value the popover opened with.
+function VPopover({ onClose, onCancel, children }) {
   const ref = useRef(null);
+  const cbs = useRef(null);
+  cbs.current = { onClose, onCancel };
   useEffect(() => {
-    const off = (e) => { if (ref.current && !ref.current.contains(e.target)) onClose(); };
-    const esc = (e) => { if (e.key === "Escape") onClose(); };
+    const off = (e) => { if (ref.current && !ref.current.contains(e.target)) cbs.current.onClose(); };
+    const esc = (e) => { if (e.key === "Escape") (cbs.current.onCancel || cbs.current.onClose)(); };
     window.addEventListener("mousedown", off);
     window.addEventListener("keydown", esc, true);
     return () => { window.removeEventListener("mousedown", off); window.removeEventListener("keydown", esc, true); };
@@ -396,10 +402,15 @@ function ViewportToolStrip({ state, setState }) {
   const snapLabel = (state.snapStep > 0) ? state.snapStep + "m" : "Free";
   const camLabel = (state.camType === "ortho") ? "Ortho" : ("Persp · " + state.focal + "mm");
 
-  // Snap popover keeps a draft so Escape can cancel; Enter / Save commits.
+  // Snap popover keeps a draft so Escape / Cancel can back out. Everything ELSE commits: the
+  // preset chips apply on click (a chip is a decision, not a draft edit) and dismissing by
+  // clicking the viewport keeps what you set. It used to discard on dismiss, which meant
+  // clicking "Free" and going back to work silently left you on the old grid.
   const [draft, setDraft] = useState({ step: state.snapStep, offset: state.snapOffset });
   useEffect(() => { if (open === "snap") setDraft({ step: state.snapStep, offset: state.snapOffset }); }, [open]);
-  const commitSnap = () => { setState(s => ({ ...s, snapStep: +draft.step || 0, snapOffset: +draft.offset || 0 })); setOpen(null); };
+  const applySnap = (d) => setState(s => ({ ...s, snapStep: +d.step || 0, snapOffset: +d.offset || 0 }));
+  const commitSnap = () => { applySnap(draft); setOpen(null); };
+  const pickPreset = (p) => { const d = { ...draft, step: p }; setDraft(d); applySnap(d); setOpen(null); };
 
   return (
     <div className="overlay viewport-tools">
@@ -428,12 +439,12 @@ function ViewportToolStrip({ state, setState }) {
           <I.Snap /><span>Snap: <span className="v">{snapLabel}</span></span>
         </button>
         {open === "snap" && (
-          <VPopover onClose={() => setOpen(null)}>
+          <VPopover onClose={commitSnap} onCancel={() => setOpen(null)}>
             <div className="vt-pop-h">Snap to Grid</div>
             <div className="vt-chips">
               {SNAP_PRESETS.map(p => (
                 <button key={p} className={`chip ${(+draft.step === p) ? "on" : ""}`}
-                        onClick={() => setDraft(d => ({ ...d, step: p }))}>{p === 0 ? "Free" : p + "m"}</button>
+                        onClick={() => pickPreset(p)}>{p === 0 ? "Free" : p + "m"}</button>
               ))}
             </div>
             <label className="vt-field">

@@ -386,6 +386,10 @@ window.ALandEditor = window.ALandEditor || {};
     //against the same reloaded assets).
     var groups = (B.objectGroups && B.objectGroups.getGroups) ? B.objectGroups.getGroups() : [];
     var kits = (B.pathKits && B.pathKits.getKits) ? B.pathKits.getKits() : [];
+    //FOLDERS too. Each asset's `folder` id was already being written, but the folder LIST was
+    //not — so a reopened project had every foldered asset pointing at a folder that no longer
+    //existed, and they all read as unfiled.
+    var folders = (B.objectFolders && B.objectFolders.getFolders) ? B.objectFolders.getFolders() : [];
     _warnSkipped('objects', skipped, assets.length);
     return chain
       .then(function(){
@@ -394,7 +398,7 @@ window.ALandEditor = window.ALandEditor || {};
             'exported to GLB and will be MISSING when you reopen: ' + exportFailed.join(', '));
         }
       })
-      .then(function(){ return postTile(OBJECTS_MANIFEST, jsonToBase64({ version: '1', assets: manifest, groups: groups, pathKits: kits })); })
+      .then(function(){ return postTile(OBJECTS_MANIFEST, jsonToBase64({ version: '1', assets: manifest, groups: groups, folders: folders, pathKits: kits })); })
       .then(function(){ return manifest.length; });
   };
 
@@ -467,6 +471,15 @@ window.ALandEditor = window.ALandEditor || {};
           var mx = 0; B.objectGroups.list.forEach(function(g){ var m = /(\d+)$/.exec(g.id || ''); if(m) mx = Math.max(mx, +m[1]); });
           B.objectGroups._seq = mx + 1;
           B.objectGroups._emit();
+        }
+        //Restore object folders (mirrors groups: ids kept so each asset's saved `folder` keeps
+        //resolving). Must land BEFORE the assets below, so the first _emit they trigger already
+        //sees the folder list and the pickers render filed rather than unfiled.
+        if(doc.folders && B.objectFolders){
+          B.objectFolders.list = doc.folders.map(function(f){ return { id: f.id, name: f.name }; });
+          var fx = 0; B.objectFolders.list.forEach(function(f){ var m = /(\d+)$/.exec(f.id || ''); if(m) fx = Math.max(fx, +m[1]); });
+          B.objectFolders._seq = fx + 1;
+          B.objectFolders._emit();
         }
         //Restore path kits (mirrors groups: ids kept so route defs' kitId keeps resolving).
         if(doc.pathKits && B.pathKits){

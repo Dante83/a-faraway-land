@@ -6,7 +6,7 @@ const DEFAULT_STATE = /*EDITMODE-BEGIN*/{
   "tool": "raise",
   "navMode": "orbit",
   "viewMode": "preview",
-  "snapStep": 1,
+  "snapStep": 0,
   "snapOffset": 0,
   "camType": "persp",
   "focal": 50,

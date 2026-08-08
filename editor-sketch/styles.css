@@ -383,6 +383,31 @@ input, select { font: inherit; color: inherit; }
   padding: 2px;
   background: var(--bg-panel);
 }
+
+/* Asset grids in the rail: a folder/search header over a capped scroller, so a project with
+   200 objects doesn't push the rest of the rail (and the Object Library button) off-screen.
+   Same box as .brush-strip, sized for thumbnails rather than one-line rows. */
+.asset-strip-head {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-top: 6px;
+}
+.asset-strip-head select,
+.asset-strip-head input {
+  width: 100%; min-width: 0;
+  background: var(--bg-panel); color: var(--text);
+  border: 1px solid var(--border-soft); border-radius: 2px;
+  padding: 3px 4px; font-size: 11px; font-family: inherit;
+  outline: none;
+}
+.asset-strip-head select:focus,
+.asset-strip-head input:focus { border-color: var(--accent, #6b8aff); }
+.asset-strip-head input::placeholder { color: var(--text-faint); }
+.asset-strip {
+  margin-top: 6px;
+  overflow-y: auto;
+  border: 1px solid var(--border-soft); border-radius: 2px;
+  padding: 4px;
+  background: var(--bg-panel);
+}
 .brush-strip .b {
   display: grid; grid-template-columns: 24px 1fr auto; gap: 6px; align-items: center;
   padding: 2px 4px 2px 2px;

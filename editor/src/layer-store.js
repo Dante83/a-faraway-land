@@ -292,12 +292,23 @@ window.ALandEditor = window.ALandEditor || {};
       if(l && this.onOpFiled) this.onOpFiled(l, op);   //bridge keeps its fast-undo stack honest
       this._bump();
     },
+    //The group id an op belongs to. A cross-layer action is named by its PRIMARY op's
+    //action number: the primary carries no `group` of its own (it IS the group), the
+    //derived halves carry `group = primary.action`. Reading the id off `action` when
+    //`group` is null is what makes undo work from the primary end — without it a place
+    //op looked standalone and the ground it shaped stayed behind on Ctrl+Z.
+    _groupIdOf: function(op){ return op ? (op.group != null ? op.group : op.action) : null; },
+
     //Remove every op sharing `group` from all OTHER layers' logs (into their redo stacks
     //when `toRedo`), recomposing each. Group members are cross-layer halves of one user
     //action (a geometry cut/paste files the coverage ops it carried on their texture
-    //layers, tagged with the primary op's action) — undo/redo/delete treat them as a unit.
+    //layers; a tree placement files the mound it pushed into the terrain) — undo, redo
+    //and history-delete treat them as a unit.
+    //Returns the number of members popped, so the caller can tell a standalone op (which
+    //may take the fast byte-revert path) from one that just moved another layer.
     _popGroup: function(group, exceptLayerId, toRedo){
-      if(group == null || !this._stack) return;
+      var n = 0;
+      if(group == null || !this._stack) return n;
       var layers = this._stack.layers;
       for(var i = 0; i < layers.length; i++){
         var l = layers[i];
@@ -308,19 +319,21 @@ window.ALandEditor = window.ALandEditor || {};
           l.opLog.deleteByAction(op.action);
           if(toRedo) (this._redo[l.id] = this._redo[l.id] || []).push(op);
           this._recompose(l, op);
+          n++;
         }
       }
+      return n;
     },
     //Layer-scoped Ctrl+Z: move the active layer's last op to its redo stack + recompute.
     undoActive: function(){
       var l = this.getActiveLayer(); if(!l || !l.opLog) return false;
       var op = l.opLog.pop(); if(!op) return false;
       (this._redo[l.id] = this._redo[l.id] || []).push(op);
-      if(op.group != null) this._popGroup(op.group, l.id, true);
+      var members = this._popGroup(this._groupIdOf(op), l.id, true);
       //Fast byte-revert (layer-bridge hook): when the popped op is the freshest live
       //stroke, its recorded patches revert tiles + journal exactly and the recompute is
       //skipped entirely (the Ctrl+Z full-replay freeze). Groups always recompose.
-      var fast = (op.group == null && this.onFastRevert) ? this.onFastRevert('undo', l, op) : false;
+      var fast = (!members && this.onFastRevert) ? this.onFastRevert('undo', l, op) : false;
       if(!fast) this._recompose(l, op);       //op → bridge scopes the recompute to its footprint
       this._bump();
       return true;
@@ -332,21 +345,23 @@ window.ALandEditor = window.ALandEditor || {};
       l.opLog.append(op);
       //Re-append the group's members from their own layers' redo stacks (re-appending at
       //the tail — ordering drift vs interleaved later ops is accepted).
-      if(op.group != null){
+      var gid = this._groupIdOf(op), restored = 0;
+      if(gid != null){
         var layers = this._stack.layers;
         for(var i = 0; i < layers.length; i++){
           var ol = layers[i];
           if(ol.id === l.id || !ol.opLog) continue;
           var rs = this._redo[ol.id]; if(!rs || !rs.length) continue;
           for(var j = rs.length - 1; j >= 0; j--){
-            if(!rs[j] || rs[j].group !== op.group) continue;
+            if(!rs[j] || rs[j].group !== gid) continue;
             var g = rs.splice(j, 1)[0];
             ol.opLog.append(g);
             this._recompose(ol, g);
+            restored++;
           }
         }
       }
-      var fast = (op.group == null && this.onFastRevert) ? this.onFastRevert('redo', l, op) : false;
+      var fast = (!restored && this.onFastRevert) ? this.onFastRevert('redo', l, op) : false;
       if(!fast) this._recompose(l, op);
       this._bump();
       return true;
@@ -364,7 +379,7 @@ window.ALandEditor = window.ALandEditor || {};
       var _idx = target.opLog.indexOfAction(action);
       var op = _idx >= 0 ? target.opLog.ops[_idx] : null;
       target.opLog.deleteByAction(action);
-      if(op && op.group != null) this._popGroup(op.group, target.id, false);
+      this._popGroup(this._groupIdOf(op), target.id, false);
       this._recompose(target, op);   //op → bridge scopes the recompute to its footprint
       this._bump();
     },

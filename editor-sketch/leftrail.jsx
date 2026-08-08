@@ -290,18 +290,28 @@ const TOOL_OPTS = {
 // while dragging but ONE undoable result (the Objects transform inspector) wire onChange→
 // preview and onCommit→file. Omitting onCommit keeps the original behaviour for every other
 // caller (a harmless extra onChange on release).
-function Slider({ label, value, onChange, onCommit, min = 0, max = 100, unit = "" }) {
+// `step` is the value quantum (default 1 = the whole-number behaviour every existing caller
+// relies on). Pass a fractional step where sub-unit values are meaningful — the Objects
+// transform inspector uses 0.01 m, because whole-metre-only Position/Height fields meant an
+// object could never be typed to a fractional coordinate no matter what the snap grid said.
+// Dragging one of those sliders still won't be precise (they span the entire world), so the
+// gizmo remains the precision instrument; this is what makes TYPED entry honest.
+function Slider({ label, value, onChange, onCommit, min = 0, max = 100, unit = "", step = 1 }) {
   const ref = useRef(null);
   const [editing, setEditing] = useState(false);
   const live = onChange || (() => {});
   const done = onCommit || onChange || (() => {});
+  //Quantize to the step, then strip the float dust a division/multiplication leaves behind
+  //(0.1 steps otherwise produce 12.300000000000001 in the readout).
+  const decimals = (step < 1) ? Math.min(6, Math.ceil(-Math.log10(step))) : 0;
+  const quant = (n) => +(Math.round(n / step) * step).toFixed(decimals);
   const onDown = (e) => {
     if (editing) return;
     let last = value;
     const upd = (ev) => {
       const r = ref.current.getBoundingClientRect();
       const x = Math.max(0, Math.min(r.width, ev.clientX - r.left));
-      last = Math.round((x / r.width) * (max - min) + min);
+      last = quant((x / r.width) * (max - min) + min);
       live(last);
     };
     upd(e);
@@ -311,9 +321,10 @@ function Slider({ label, value, onChange, onCommit, min = 0, max = 100, unit = "
   };
   const commit = (e) => {
     const n = parseFloat(e.target.value);
-    if (!Number.isNaN(n)) done(Math.max(min, Math.min(max, Math.round(n))));
+    if (!Number.isNaN(n)) done(Math.max(min, Math.min(max, quant(n))));
     setEditing(false);
   };
+  const shown = quant(value);
   const pct = ((value - min) / (max - min)) * 100;
   return (
     <div className="field">
@@ -321,11 +332,11 @@ function Slider({ label, value, onChange, onCommit, min = 0, max = 100, unit = "
         <span>{label}</span>
         {editing ? (
           <input className="v-input" autoFocus
-                 defaultValue={value}
+                 defaultValue={shown}
                  onBlur={commit}
                  onKeyDown={(e) => { if (e.key === "Enter") e.target.blur(); if (e.key === "Escape") setEditing(false); }} />
         ) : (
-          <span className="v" title="Click to edit" onClick={() => setEditing(true)}>{value}{unit}</span>
+          <span className="v" title="Click to edit" onClick={() => setEditing(true)}>{shown}{unit}</span>
         )}
       </div>
       <div className="slider" ref={ref} onMouseDown={onDown}>
@@ -792,6 +803,86 @@ function PathKitField({ v, set }) {
   );
 }
 
+// Shared chrome for the rail's asset grids: a folder/group filter, a search box, and a CAPPED
+// scroller. Both rail pickers used to render every asset in one uncapped grid, which pushed the
+// rest of the rail off-screen once a project had more than a couple of dozen objects — and
+// ignored the folders the Object Library modal already lets you build.
+//
+// The filter rule is lifted from that modal (modals.jsx, `visible`) so the two agree: a group
+// filter takes precedence, else the folder, but a SEARCH QUERY GOES GLOBAL across both. Callers
+// pass the full asset list and render their own tiles from the filtered one.
+function AssetStrip({ assets, children, maxHeight = 240 }) {
+  const B = window.ALandEditor;
+  const [, force] = React.useReducer((x) => x + 1, 0);
+  const [pick, setPick] = useState("all");   // "all" | "f:<folderId>" | "g:<groupId>"
+  const [query, setQuery] = useState("");
+  React.useEffect(() => {
+    const subs = [];
+    if (B && B.objectFolders && B.objectFolders.subscribe) subs.push(B.objectFolders.subscribe(force));
+    if (B && B.objectGroups && B.objectGroups.subscribe) subs.push(B.objectGroups.subscribe(force));
+    return () => subs.forEach((u) => u && u());
+  }, []);
+  const folders = (B && B.objectFolders && B.objectFolders.getFolders) ? B.objectFolders.getFolders() : [];
+  const groups = (B && B.objectGroups && B.objectGroups.getGroups) ? B.objectGroups.getGroups() : [];
+
+  // A folder or group deleted from the modal must not leave the strip filtering on a ghost —
+  // fall back to All rather than silently showing an empty grid.
+  // "f:" with an empty id is the Unfiled bucket, which is always valid.
+  const known = pick === "all"
+    || (pick.startsWith("f:") && (pick === "f:" || folders.some((f) => f.id === pick.slice(2))))
+    || (pick.startsWith("g:") && groups.some((g) => g.id === pick.slice(2)));
+  const sel = known ? pick : "all";
+
+  const q = query.trim().toLowerCase();
+  const visible = assets.filter((a) => {
+    if (q) return (a.name || "").toLowerCase().includes(q);
+    if (sel.startsWith("g:")) {
+      const g = groups.find((x) => x.id === sel.slice(2));
+      return !!g && (g.assetIds || []).indexOf(a.id) >= 0;
+    }
+    if (sel.startsWith("f:")) return (a.folder || null) === (sel.slice(2) || null);
+    return true;
+  });
+  const countIn = (fn) => assets.filter(fn).length;
+
+  return (
+    <React.Fragment>
+      {(folders.length > 0 || groups.length > 0 || assets.length > 12) && (
+        <div className="asset-strip-head">
+          <select value={sel} onChange={(e) => setPick(e.target.value)} title="Filter by folder or group">
+            <option value="all">All ({assets.length})</option>
+            {folders.length > 0 && (
+              <optgroup label="Folders">
+                {folders.map((f) => (
+                  <option key={f.id} value={"f:" + f.id}>{f.name} ({countIn((a) => (a.folder || null) === f.id)})</option>
+                ))}
+                <option value="f:">Unfiled ({countIn((a) => !a.folder)})</option>
+              </optgroup>
+            )}
+            {groups.length > 0 && (
+              <optgroup label="Groups">
+                {groups.map((g) => (
+                  <option key={g.id} value={"g:" + g.id}>{g.name} ({(g.assetIds || []).length})</option>
+                ))}
+              </optgroup>
+            )}
+          </select>
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search…"
+                 title="Search every folder" />
+        </div>
+      )}
+      <div className="asset-strip" style={{ maxHeight: maxHeight }}>
+        {children(visible)}
+        {visible.length === 0 && assets.length > 0 && (
+          <div style={{ padding: "10px 6px", fontSize: 11, color: "var(--text-faint)", textAlign: "center" }}>
+            {q ? "No matches." : "Nothing here yet."}
+          </div>
+        )}
+      </div>
+    </React.Fragment>
+  );
+}
+
 // Object asset picker — thumbnail grid of imported GLB/GLTF models + an Import button.
 // Reads the real ObjectLibrary via the bridge; selecting sets the tool's asset id.
 // (Placement/scatter rendering is a later pass — this is the browse + import surface.)
@@ -818,18 +909,22 @@ function ObjectPicker({ v, set }) {
         <span>Asset</span>
         <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{assets.length}</span>
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6 }}>
-        {assets.map(a => (
-          <div key={a.id} style={tile(a.id === activeId)} title={a.name} onClick={() => set("asset", a.id)}>
-            {a.thumbnail
-              ? <img src={a.thumbnail} alt={a.name} style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }} />
-              : <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-faint)", fontSize: 9 }}>{a._failed ? "✕" : "…"}</div>}
-            <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, padding: "2px 4px", fontSize: 9,
-                          background: "rgba(0,0,0,.55)", color: "var(--text)", whiteSpace: "nowrap",
-                          overflow: "hidden", textOverflow: "ellipsis" }}>{a.name}</div>
+      <AssetStrip assets={assets}>
+        {(visible) => (
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6 }}>
+            {visible.map(a => (
+              <div key={a.id} style={tile(a.id === activeId)} title={a.name} onClick={() => set("asset", a.id)}>
+                {a.thumbnail
+                  ? <img src={a.thumbnail} alt={a.name} style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }} />
+                  : <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-faint)", fontSize: 9 }}>{a._failed ? "✕" : "…"}</div>}
+                <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, padding: "2px 4px", fontSize: 9,
+                              background: "rgba(0,0,0,.55)", color: "var(--text)", whiteSpace: "nowrap",
+                              overflow: "hidden", textOverflow: "ellipsis" }}>{a.name}</div>
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
+        )}
+      </AssetStrip>
       <button type="button" className="btn sm" onClick={openBrowser}
               title="Open the object library to browse, import, configure and split objects"
               style={{ marginTop: 8, width: "100%", display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
@@ -1037,18 +1132,22 @@ function ScatterPalette() {
       {assets.length > 0 && groups.length > 0 && (
         <div style={{ fontSize: 10, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".06em", margin: "2px 0 4px" }}>Objects</div>
       )}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6 }}>
-        {assets.map((a) => (
-          <div key={a.id} style={tile(inPal(a.id))} title={`${a.name}${inPal(a.id) ? " — in palette" : ""}`} onClick={() => toggle(a.id)}>
-            {a.thumbnail
-              ? <img src={a.thumbnail} alt={a.name} style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }} />
-              : <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-faint)", fontSize: 9 }}>{a._failed ? "✕" : "…"}</div>}
-            {inPal(a.id) && badge}
+      <AssetStrip assets={assets}>
+        {(visible) => (
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6 }}>
+            {visible.map((a) => (
+              <div key={a.id} style={tile(inPal(a.id))} title={`${a.name}${inPal(a.id) ? " — in palette" : ""}`} onClick={() => toggle(a.id)}>
+                {a.thumbnail
+                  ? <img src={a.thumbnail} alt={a.name} style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }} />
+                  : <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-faint)", fontSize: 9 }}>{a._failed ? "✕" : "…"}</div>}
+                {inPal(a.id) && badge}
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
+        )}
+      </AssetStrip>
       {palette.length > 0 && (
-        <div style={{ marginTop: 8 }}>
+        <div className="asset-strip" style={{ marginTop: 8, maxHeight: 200 }}>
           {palette.map((e) => {
             const key = e.assetId || e.groupId;
             const g = e.groupId ? groupOf(e.groupId) : null;
@@ -1576,9 +1675,9 @@ function TransformInspector({ tool }) {
   // The reusable field blocks, picked per active tool below.
   const fPos = (
     <React.Fragment>
-      <Slider label="Position X" value={Math.round(mx)} min={0} max={Math.round(size[0])} unit="m"
+      <Slider label="Position X" value={mx} min={0} max={Math.round(size[0])} unit="m" step={0.01}
               onChange={(x) => preview({ dx: x - mx })} onCommit={(x) => file({ dx: x - mx })} />
-      <Slider label="Position Z" value={Math.round(mz)} min={0} max={Math.round(size[1])} unit="m"
+      <Slider label="Position Z" value={mz} min={0} max={Math.round(size[1])} unit="m" step={0.01}
               onChange={(x) => preview({ dz: x - mz })} onCommit={(x) => file({ dz: x - mz })} />
     </React.Fragment>
   );
@@ -1590,7 +1689,7 @@ function TransformInspector({ tool }) {
           The Drop-to-ground button re-seats a relative object flush (yOffset→0) — a rescue if a
           stray lift sent it flying. */}
       {yMode === "Absolute" ? (
-        <Slider label="Height (world)" value={Math.round(my)} min={-200} max={400} unit="m"
+        <Slider label="Height (world)" value={my} min={-200} max={400} unit="m" step={0.01}
                 onChange={(x) => preview({ dy: x - my })} onCommit={(x) => file({ dy: x - my })} />
       ) : (
         <button type="button" className="btn sm" style={{ marginTop: 6, width: "100%", justifyContent: "center" }}
@@ -1810,11 +1909,11 @@ function SoundInspector({ tool }) {
 
   const fPos = (
     <React.Fragment>
-      <Slider label="Position X" value={Math.round(mx)} min={0} max={Math.round(size[0])} unit="m"
+      <Slider label="Position X" value={mx} min={0} max={Math.round(size[0])} unit="m" step={0.01}
               onChange={(x) => preview({ dx: x - mx })} onCommit={(x) => file({ dx: x - mx })} />
-      <Slider label="Position Z" value={Math.round(mz)} min={0} max={Math.round(size[1])} unit="m"
+      <Slider label="Position Z" value={mz} min={0} max={Math.round(size[1])} unit="m" step={0.01}
               onChange={(x) => preview({ dz: x - mz })} onCommit={(x) => file({ dz: x - mz })} />
-      <Slider label="Height offset" value={Math.round(myo)} min={-10} max={60} unit="m"
+      <Slider label="Height offset" value={myo} min={-10} max={60} unit="m" step={0.01}
               onChange={(x) => preview({ dy: x - myo })} onCommit={(x) => file({ dy: x - myo })} />
     </React.Fragment>
   );
@@ -2053,11 +2152,11 @@ function LightInspector({ tool }) {
 
   const fPos = (
     <React.Fragment>
-      <Slider label="Position X" value={Math.round(mx)} min={0} max={Math.round(size[0])} unit="m"
+      <Slider label="Position X" value={mx} min={0} max={Math.round(size[0])} unit="m" step={0.01}
               onChange={(x) => preview({ dx: x - mx })} onCommit={(x) => file({ dx: x - mx })} />
-      <Slider label="Position Z" value={Math.round(mz)} min={0} max={Math.round(size[1])} unit="m"
+      <Slider label="Position Z" value={mz} min={0} max={Math.round(size[1])} unit="m" step={0.01}
               onChange={(x) => preview({ dz: x - mz })} onCommit={(x) => file({ dz: x - mz })} />
-      <Slider label="Height offset" value={Math.round(myo)} min={-10} max={120} unit="m"
+      <Slider label="Height offset" value={myo} min={-10} max={120} unit="m" step={0.01}
               onChange={(x) => preview({ dy: x - myo })} onCommit={(x) => file({ dy: x - myo })} />
     </React.Fragment>
   );

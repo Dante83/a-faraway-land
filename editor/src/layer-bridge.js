@@ -206,12 +206,18 @@
   };
 
   //Layer-scoped undo/redo (keyboard + Edit menu both call these).
-  B.undo = function(){ if(B.layers.undoActive() && B.onChange) B.onChange();
+  //
+  //Settle any debounced ground shaping FIRST. A Ctrl+Z inside that 250 ms window would
+  //otherwise pop the placement op and then let the timer file the mound it owed under a group
+  //id that no longer names anything — the tree gone, its mound left standing.
+  B.undo = function(){ if(B._flushObjectShaping) B._flushObjectShaping();
+    if(B.layers.undoActive() && B.onChange) B.onChange();
     if(B.ui && B.ui.mode === 'navmesh'){
       if(B._updateNavPaintOverlay) B._updateNavPaintOverlay();
       if(B._scheduleNavAutoRebake) B._scheduleNavAutoRebake();
     } };
-  B.redo = function(){ if(B.layers.redoActive() && B.onChange) B.onChange();
+  B.redo = function(){ if(B._flushObjectShaping) B._flushObjectShaping();
+    if(B.layers.redoActive() && B.onChange) B.onChange();
     if(B.ui && B.ui.mode === 'navmesh'){
       if(B._updateNavPaintOverlay) B._updateNavPaintOverlay();
       if(B._scheduleNavAutoRebake) B._scheduleNavAutoRebake();
@@ -219,7 +225,8 @@
 
   //History-panel entry points.
   B.openHistory = function(){ if(B.onOpenHistory) B.onOpenHistory(); };
-  B.deleteOp = function(action){ B.layers.deleteOp(action); if(B.onChange) B.onChange(); };
+  B.deleteOp = function(action){ if(B._flushObjectShaping) B._flushObjectShaping();
+    B.layers.deleteOp(action); if(B.onChange) B.onChange(); };
 
   //--- compositor: recompute the terrain from the op logs --------------------
   //The displayed terrain is the replay of every VISIBLE terrain op in action order.
@@ -1982,6 +1989,7 @@
   B._placeObjects = function(instances, toolId){
     var layerId = _targetObjectLayerId();
     if(layerId == null || !instances || !instances.length) return false;
+    _flushObjectShaping();       //the previous action's mound, filed under the previous action
     var op = L.Operation({ layerId: layerId, kind: 'place', toolId: toolId || 'place', payload: { instances: instances } });
     B.layers.recordStroke(layerId, op);
     L.ObjectCompositor.fold(B.layers._stack.find(layerId));   //refresh the cached instance list now
@@ -4773,6 +4781,7 @@
   B._fileObjectTransform = function(payload){
     var layerId = _targetObjectLayerId();
     if(layerId == null || !payload || !payload.ids || !payload.ids.length) return false;
+    _flushObjectShaping();       //the previous action's mound, filed under the previous action
     var op = L.Operation({ layerId: layerId, kind: 'xform', toolId: 'transform', payload: payload });
     B.layers.recordStroke(layerId, op);
     L.ObjectCompositor.fold(B.layers._stack.find(layerId));
@@ -5418,7 +5427,19 @@
   //NOTE the loop this closes: shaping raises the ground → _afterDeltaCommit re-drops the objects
   //→ the tree rides up on its own mound. It converges only because the sampler above measures the
   //PRE-shape ground, so the mound is always the same height above the original surface.
+  //
+  //A pending grid belongs to exactly ONE user action — that is what makes the undo group exact —
+  //so anything about to file a SECOND action must flush the first through
+  //`_flushObjectShaping()` BEFORE it mutates the layer. Flushed AFTER the mutation instead, the
+  //pending grid would rasterize the NEW instance list while still carrying the OLD action's
+  //group — and undoing that older action would take the newer object's mound away with it.
   var _shapeTimer = null, _shapePending = {}, _shapeGroup = null;
+  function _flushObjectShaping(){
+    if(_shapeTimer){ clearTimeout(_shapeTimer); _shapeTimer = null; }
+    var pending = _shapePending, g = _shapeGroup, id;
+    _shapePending = {}; _shapeGroup = null;
+    for(id in pending){ if(pending.hasOwnProperty(id)) _commitObjectShaping(id, g); }
+  }
   function _scheduleObjectShaping(objectsLayerId, group){
     if(objectsLayerId) _shapePending[objectsLayerId] = 1;
     else {   //null = "whatever is out there" (an asset's shape config changed under us)
@@ -5427,14 +5448,10 @@
     }
     if(group != null) _shapeGroup = group;
     if(_shapeTimer) clearTimeout(_shapeTimer);
-    _shapeTimer = setTimeout(function(){
-      _shapeTimer = null;
-      var pending = _shapePending, g = _shapeGroup;
-      _shapePending = {}; _shapeGroup = null;
-      for(var id in pending){ if(pending.hasOwnProperty(id)) _commitObjectShaping(id, g); }
-    }, 250);
+    _shapeTimer = setTimeout(_flushObjectShaping, 250);
   }
   B._scheduleObjectShaping = _scheduleObjectShaping;
+  B._flushObjectShaping = _flushObjectShaping;
 
   //The active objects layer's procedural mask spec (or null when inactive). bridge.js scatter/
   //line/path gate each candidate point by it, so placement respects height/slope/aspect/curvature/insolation/wind.
@@ -5503,6 +5520,7 @@
       if(B.director && B.director._objectInstancer) B.director._objectInstancer.setHiddenIds(null);
       return 0;
     }
+    _flushObjectShaping();       //the previous action's mound, filed under the previous action
     var op = L.Operation({ layerId: layerId, kind: 'erase', toolId: 'erase', payload: { removedIds: removed } });
     B.layers.recordStroke(layerId, op);
     L.ObjectCompositor.fold(layer);
@@ -5520,6 +5538,7 @@
     var layerId = _targetObjectLayerId();
     if(layerId == null || !ids || !ids.length) return 0;
     var layer = B.layers._stack.find(layerId);
+    _flushObjectShaping();       //the previous action's mound, filed under the previous action
     var op = L.Operation({ layerId: layerId, kind: 'erase', toolId: 'delete', payload: { removedIds: ids.slice() } });
     B.layers.recordStroke(layerId, op);
     L.ObjectCompositor.fold(layer);

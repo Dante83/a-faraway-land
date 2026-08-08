@@ -1714,6 +1714,24 @@
         return;   // _texPending stays true → _arm() is a no-op while we wait
       }
     }
+    //A terrain fold in flight (or armed) is about to MOVE the ground this fold's masks
+    //read. Height/slope masks sample the height tile, so authoring first paints
+    //rock-on-slope and dirt-in-valleys against the PRE-fold surface — and nothing re-runs
+    //the texture fold afterwards (the terrain fold's completion hook re-bends route meshes
+    //but has never re-authored textures). A route edit is the visible case: it commits a
+    //carve and a texture refold together, the texture one won the race, and the shoulder
+    //dirt stayed painted along where the groove USED to be — one ghost per edit, until any
+    //unrelated toggle folded the textures again over correct ground.
+    //Deferring rather than re-authoring afterwards keeps it to ONE fold: these are ~1 s on
+    //a big world, and re-running every one of them after every sculpt stroke would be
+    //worse than the bug.
+    if(_textureDependsOnHeight() && (_foldRunning || _pending)){
+      if(!_texDeferStart) _texDeferStart = _now();
+      if(_now() - _texDeferStart < TEX_DEFER_MAX){
+        (window.setTimeout)(_runTextureRecompute, 60);
+        return;   // _texPending stays true → _arm() is a no-op while we wait
+      }
+    }
     _texDeferStart = 0;
     var full = _texFull, dirty = _texDirty;
     _syncSeaLevelN();                            //shoreline/water masks read the waterline

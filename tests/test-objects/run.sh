@@ -1,8 +1,9 @@
 #!/bin/bash
 # run.sh — Node checks for the object-authoring chunk: terrain conform (the CPU mirror of the
 # vertex-shader displacement), the Scatter brush's packing kernel, the ground shaping a placed
-# object presses into the terrain, LOD level selection, alpha-cutout detection on import, and
-# the material-slot identity + dead-map sweep behind hand-assigned PBR textures.
+# object presses into the terrain, LOD level selection, alpha-cutout detection on import, the
+# material-slot identity + dead-map sweep behind hand-assigned PBR textures, and the two ends of
+# a route's wiring into the sun (adopted to receive, offered to the cascades to cast).
 # Pure compute, no deps.
 set -e
 cd "$(dirname "$0")"
@@ -23,6 +24,9 @@ node check-bin-pack.js
 echo
 echo "=== check-route-groups ==="
 node check-route-groups.js
+echo
+echo "=== check-route-shadows ==="
+node check-route-shadows.js
 echo
 echo "=== check-tile-math ==="
 node check-tile-math.js

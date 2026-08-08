@@ -652,18 +652,27 @@ ALand.runtime.director.TerrainDirector.prototype._tickSunShadows = function(){
         return Math.min(Math.abs(vr[1] - vr[0]), Math.max(hi - pivot, pivot - lo) + 1.0);
       },
       casterProvider: function(){
-        var out = [], inst = self._objectInstancer;
-        if(!inst || !inst._byAsset) return out;
-        for(var id in inst._byAsset){
-          if(!inst._byAsset.hasOwnProperty(id)) continue;
-          //Every LOD level is a caster: an instance drawn as its impostor must cast its
-          //impostor's shadow, not the full mesh's. A level currently drawing nothing has
-          //count 0, so it costs a bound-and-skipped draw and no rasterization.
-          var levels = inst._byAsset[id].levels || [];
-          for(var L = 0; L < levels.length; L++){
-            var meshes = levels[L].meshes || [];
-            for(var i = 0; i < meshes.length; i++) out.push(meshes[i]);
+        var out = [], i, inst = self._objectInstancer;
+        if(inst && inst._byAsset){
+          for(var id in inst._byAsset){
+            if(!inst._byAsset.hasOwnProperty(id)) continue;
+            //Every LOD level is a caster: an instance drawn as its impostor must cast its
+            //impostor's shadow, not the full mesh's. A level currently drawing nothing has
+            //count 0, so it costs a bound-and-skipped draw and no rasterization.
+            var levels = inst._byAsset[id].levels || [];
+            for(var L = 0; L < levels.length; L++){
+              var meshes = levels[L].meshes || [];
+              for(i = 0; i < meshes.length; i++) out.push(meshes[i]);
+            }
           }
+        }
+        //THE INSTANCER IS NOT THE ONLY THING THAT PUTS GEOMETRY IN THE WORLD. Routes lay bent
+        //kit pieces — a bridge deck, a railing, a fence run — and those were casting nothing.
+        //RouteMeshBuilder decides which of its own meshes cast (see its `casters`).
+        var RMB = ALand.runtime.RouteMeshBuilder;
+        if(RMB && RMB.casters){
+          var routeCasters = RMB.casters(self);
+          for(i = 0; i < routeCasters.length; i++) out.push(routeCasters[i]);
         }
         return out;
       }

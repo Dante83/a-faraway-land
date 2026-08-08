@@ -326,7 +326,16 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var mesh = meshes[i];
       if(!mesh || !mesh.isMesh) continue;
       mesh.layers.enable(CASTER_LAYER);
-      this._casters.push({mesh: mesh, mat: this._casterMaterial(mesh.material)});
+      //WHAT THE MESH IS CURRENTLY WEARING IS NOT ALWAYS WHAT IT LOOKS LIKE. A viewport view
+      //mode can swap a whole different material onto a caster — the editor's Solid/clay
+      //override is the one that exists today — and _casterMaterial reads the SILHOUETTE out of
+      //that material (its alphaMap/map and alphaTest). Clay carries no maps, so a rebuild that
+      //happened to land while Solid was active gave every tree a crate-shaped shadow, and it
+      //stayed wrong after switching back, because nothing invalidates the casters on a view
+      //change. `_alandShadowSourceMat` is the swapper's way of saying "this is the material
+      //that describes my shape" — see bridge.js applyViewMode, the other half of this pair.
+      var ud = mesh.userData;
+      this._casters.push({mesh: mesh, mat: this._casterMaterial((ud && ud._alandShadowSourceMat) || mesh.material)});
     }
 
     //SIZE THE DEPTH PAD TO THE TALLEST CASTER THAT ACTUALLY EXISTS, not the 64 m worst case

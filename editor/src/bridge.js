@@ -480,8 +480,16 @@ window.ALandEditor = window.ALandEditor || {};
             if(ALand.runtime.ObjectMaterial) ALand.runtime.ObjectMaterial.attachConform(o.userData._clayMat);
           }
           o.material = o.userData._clayMat; o.material.wireframe = false;
+          //Clay is deliberately unlit-looking, but it must not LIE ABOUT THE OBJECT'S SHAPE to
+          //anything else. TerrainSunCSM reads each caster's cutout (alphaMap/map + alphaTest)
+          //off whatever material the mesh is wearing, and clay carries no maps — so a cascade
+          //rebuild while Solid is up gave every tree a crate-shaped shadow, which then survived
+          //the switch back to Preview. Point the CSM at the real material instead. (Other half
+          //of this pair: TerrainSunCSM._rebuildCasters.)
+          o.userData._alandShadowSourceMat = o.userData._origMat;
         } else {
           o.material = o.userData._origMat;     //shared materials are fine — view state is global
+          o.userData._alandShadowSourceMat = null;
           setWire(o.material, wire);
         }
       });

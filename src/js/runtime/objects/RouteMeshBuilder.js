@@ -350,10 +350,24 @@ ALand.runtime = ALand.runtime || {};
         var groundAtS = _baseSampler(route.solve, groundAt);
         //Texture strip.
         if(route.surface){
+          //ADOPT THE STRIP TOO, for the same reason the kit pieces below are adopted — and
+          //because `receiveShadow` alone does NOT get a mesh the sun's shadow in this engine.
+          //The sun is two custom terms (TerrainSunCSM's EVSM cascades + the baked horizon map),
+          //both injected by ObjectMaterial.adopt; three's own shadow map only ever carries the
+          //PLACED point/spot lights. So an unadopted road ribbon is lit as if no tree above it
+          //existed, and the canopy shadow crossing it stops dead at its edge — which is exactly
+          //how the bug was reported. (receiveShadow stays: it is what the placed lights use.)
+          if(ALand.runtime.ObjectMaterial){
+            ALand.runtime.ObjectMaterial.adopt(route.surface, director && director.materialExtensions);
+          }
           var dispLift = (route.surface._dispM != null ? route.surface._dispM : 0.15) * 0.5;
           var sgeo = _buildStrip(route.solve, route.params || {}, route.surface._tilingM || 8, groundAtS, dispLift);
           var smesh = new THREE.Mesh(sgeo, route.surface);
           smesh.receiveShadow = true;
+          //Deliberately NOT a caster (no castShadow): the strip rides 2 cm over the bed it is
+          //carved into, so rasterizing it into the cascades buys nothing and only invites acne
+          //against the terrain directly under it. `castShadow` is also exactly what `casters()`
+          //below filters this group on — leaving it off is how the strip opts out.
           smesh.userData = { pathId: route.pathId, routeSurface: 'strip' };
           grp.add(smesh);
         }
@@ -392,6 +406,30 @@ ALand.runtime = ALand.runtime || {};
         }
       }
       if(director.invalidateSunShadows) director.invalidateSunShadows();
+    },
+
+    //THE ROUTES' CONTRIBUTION TO THE SUN'S CASCADES — the meshes TerrainSunCSM should rasterize
+    //(TerrainDirector's casterProvider folds this in beside the object instancer's).
+    //
+    //Routes lay real geometry into the world — a bridge deck, a railing, a fence run — and it was
+    //casting NOTHING: the builder sets `castShadow`, which is inert for a-land's sun (that is
+    //TerrainSunCSM's EVSM cascades, not three's shadow map), and nothing ever offered these
+    //meshes to the cascades. TerrainSunCSM was already written expecting them — its caster-height
+    //fallback and its array-material guard both name RouteMeshBuilder by hand — so this is the
+    //end of the wire that was missing, not a new capability.
+    //
+    //It lives here, not in the director, because the group and the cast/no-cast split are both
+    //ours: `castShadow` IS the kit-vs-strip distinction sync() encodes above (kit pieces set it,
+    //the ground-hugging texture strip deliberately does not). Children only — the group is flat
+    //by construction, so a deep traverse would just be a slower way to reach the same meshes.
+    casters: function(director){
+      var out = [], grp = director && director._routeMeshGroup;
+      if(!grp) return out;
+      for(var i = 0; i < grp.children.length; i++){
+        var c = grp.children[i];
+        if(c && c.isMesh && c.castShadow) out.push(c);
+      }
+      return out;
     },
 
     //Drop every built mesh (geometries are ours to free; materials are shared — the

@@ -183,18 +183,23 @@ ALand.runtime.ObjectInstancer = function(director){
     if(!m) return;
     var OM = ALand.runtime.ObjectMaterial;
     if(m.userData && m.userData._alandCutout){
-      //ALREADY A CUTOUT — but the coverage-preserving mip chain may still be missing. An FBX's
-      //images land after parse() returns, and a map assigned by hand in the Materials tab lands
-      //later still, so the texture can decode long after the material reached cutout state.
-      //Without this, the leaves cut correctly up close and dissolve at distance and at any
-      //oblique angle, which is the "the leaves pop in when I turn the camera" report.
-      if(OM && OM.ensureCutoutMips) OM.ensureCutoutMips(m);
-      //The EDGE still has to be re-read. A material can reach cutout state at import (or at an
-      //earlier placement) and only afterwards have the asset's Antialiased/Hard setting changed;
-      //without this the two entry points disagree again, which is the one thing this function
-      //exists to prevent.
+      //ALREADY A CUTOUT — but the EDGE has to be re-read. A material can reach cutout state at
+      //import (or at an earlier placement) and only afterwards have the asset's Antialiased/Hard
+      //setting changed; without this the two entry points disagree again, which is the one thing
+      //this function exists to prevent.
+      //
+      //THIS RUNS FIRST, BEFORE THE MIPS. The edge selects which coverage the chain conserves, and
+      //the chain is latched on the texture — build it against the stale edge and the latch keeps
+      //it, so a hard→coverage flip would leave the mask aiming at a target the shader no longer
+      //reads and the foliage would still thin out at distance.
       var want = ALand.runtime.ObjectLibrary.alphaOf(cfg).alphaEdge !== 'hard';
       if(!!m.alphaToCoverage !== want){ m.alphaToCoverage = want; m.needsUpdate = true; }
+      //The coverage-preserving mip chain may still be missing. An FBX's images land after parse()
+      //returns, and a map assigned by hand in the Materials tab lands later still, so the texture
+      //can decode long after the material reached cutout state. Without this, the leaves cut
+      //correctly up close and dissolve at distance and at any oblique angle, which is the "the
+      //leaves pop in when I turn the camera" report.
+      if(OM && OM.ensureCutoutMips) OM.ensureCutoutMips(m);
       return;
     }
     var policy = ALand.runtime.ObjectLibrary.alphaOf(cfg);

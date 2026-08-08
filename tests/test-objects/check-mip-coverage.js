@@ -228,4 +228,185 @@ const CUT = 128;   //alphaTest 0.5, in 0..255
   C.check(A({ alphaTest: 'x' }).alphaTest === 0.5, 'an unparseable cutoff falls back to the default');
 }
 
+//--- 8. THE ALPHA-TO-COVERAGE CHAIN ------------------------------------------------------------------
+//THE SECOND BUG, and the mirror image of the first: with `alphaEdge: 'coverage'` — the default —
+//trees and grass STILL went thin with distance, even though section 3's invariant held perfectly.
+//The reason is that section 3 conserves the wrong quantity for this edge. A2C does not discard;
+//three swaps in `a = smoothstep(alphaTest, alphaTest + fwidth(a), a)`, so what reaches the
+//framebuffer is the smoothstepped alpha — and a texel the boost parks at `cutoff + ε` scores a
+//full 1 for the count section 3 conserves and very nearly 0 for the ink actually drawn.
+//Measured on the real grass atlases, the shipped chain held its texel count at every level while
+//the ink fell to 64% by mip 4, 42% by mip 5 and ~0 past mip 7 — which is exactly the band a card
+//is sampled at from across a field.
+{
+  //Same fixture as section 3, and for the same two reasons: irregular, and antialiased.
+  const W = 64;
+  const rnd = C.rng(20260802);
+  const blades = (function(){
+    const centres = [];
+    for(let i = 0; i < 110; i++) centres.push([rnd() * W, rnd() * W]);
+    return img(W, W, (x, y) => {
+      let a = 0;
+      for(let i = 0; i < centres.length; i++){
+        const dx = x - centres[i][0], dy = y - centres[i][1];
+        const v = 1 - Math.sqrt(dx * dx + dy * dy) / 2.2;
+        if(v > a) a = v;
+      }
+      return Math.round(Math.max(0, Math.min(1, a * 1.6)) * 255);
+    });
+  })();
+  const ink = (d, w, h) => OM.alphaCoverageAA(d, OM.alphaEdgeSamples(d, w, h), CUT, 1);
+  const binTarget = OM.alphaCoverage(blades, CUT);
+  const inkTarget = ink(blades, W, W);
+
+  //The two measures agree where there is no fringe to disagree about: a hard-edged mask draws
+  //exactly the texels that survive the cut. They only part company on blurred alpha, which is
+  //what a mip level is.
+  const hard = img(16, 16, (x) => x < 8 ? 255 : 0);
+  C.check(C.near(ink(hard, 16, 16), OM.alphaCoverage(hard, CUT), 0.08),
+    'on a hard-edged mask the A2C measure agrees with the plain count — they differ only on ' +
+    'blurred alpha');
+  C.check(inkTarget > 0 && inkTarget < binTarget,
+    'and on the soft fixture the ink is already below the count at level 0 (' +
+    Math.round(inkTarget * 100) + '% vs ' + Math.round(binTarget * 100) + '%)');
+
+  //THE HARD PATH IS UNTOUCHED. This is the safety net under everything else here: an asset set to
+  //'hard' — and every non-foliage texture in the library, which never reaches this code with an
+  //edge at all — must come out byte-for-byte as before.
+  const omitted = OM.mipChain(blades, W, W, CUT);
+  const asHard  = OM.mipChain(blades, W, W, CUT, 'hard');
+  let identical = omitted.length === asHard.length;
+  for(let i = 0; identical && i < omitted.length; i++){
+    if(omitted[i].data.length !== asHard[i].data.length){ identical = false; break; }
+    for(let j = 0; j < omitted[i].data.length; j++){
+      if(omitted[i].data[j] !== asHard[i].data[j]){ identical = false; break; }
+    }
+  }
+  C.check(identical, "'hard' is byte-identical to omitting the argument — the shipped chain is " +
+    'not disturbed by any of this');
+
+  const chain = OM.mipChain(blades, W, W, CUT, 'coverage');
+  C.check(chain.length === omitted.length, 'the coverage chain runs to the same depth');
+
+  //THE INVARIANT, and the one this section exists for. Levels 1–2 for the same reason section 3
+  //stops there: below 16² a texel covers an 8×8 block of the source, the level goes very nearly
+  //uniform, and no rescale can land part-way.
+  let worstInk = 1, worstLv = -1;
+  for(let i = 0; i < 2; i++){
+    const frac = ink(chain[i].data, chain[i].width, chain[i].height) / inkTarget;
+    if(frac < worstInk){ worstInk = frac; worstLv = i + 1; }
+  }
+  C.check(worstInk >= 0.9, 'THE INVARIANT: the sampled mip levels still DRAW what level 0 drew ' +
+    '(worst ' + Math.round(worstInk * 100) + '% at level ' + worstLv + ')');
+
+  //The control, and the measurement that named the bug: the same levels off the shipped chain.
+  const hardInk = [];
+  for(let i = 0; i < 2; i++){
+    hardInk.push(ink(asHard[i].data, asHard[i].width, asHard[i].height) / inkTarget);
+  }
+  C.check(hardInk[0] < 0.75 && hardInk[1] < 0.4,
+    'CONTROL: conserving the texel COUNT instead lets the ink bleed away — ' +
+    hardInk.map(v => Math.round(v * 100) + '%').join(' → ') + ' against ' +
+    Math.round(worstInk * 100) + '%+ above. That gap is the thin-at-distance report');
+
+  //THE CAP, the other half of the bargain. Restoring ink means multiplying the fringe up, which
+  //fattens the blade as well as darkening it; unbounded, a distant tuft reaches 3× its close-up
+  //footprint and reads as a lozenge.
+  const ceiling = OM.MAX_SILHOUETTE_INFLATE * binTarget;
+  let overCap = [];
+  for(let i = 0; i < chain.length; i++){
+    const lv = chain[i], cov = OM.alphaCoverage(lv.data, CUT);
+    //Against the HARD chain's own coverage, not against the ceiling alone: on a 2×2 or a 1×1,
+    //coverage is quantised so coarsely that the only option under the ceiling can be zero, and
+    //the floor rule deliberately lets the cap lose there rather than punch a hole. Nothing the
+    //coverage chain does may be thinner OR fatter than what shipped at such a level.
+    const hardCov = OM.alphaCoverage(asHard[i].data, CUT);
+    if(cov > ceiling && cov > hardCov) overCap.push('L' + (i + 1));
+  }
+  C.check(overCap.length === 0, 'the silhouette never grows past ' + OM.MAX_SILHOUETTE_INFLATE +
+    '× level 0 — except where the hard chain already did' +
+    (overCap.length ? ' (broken at ' + overCap.join(', ') + ')' : ''));
+
+  //THE FLOOR. "A card fades to a smudge, never to a hole" is section 3's rule and the cap must
+  //not be allowed to overturn it.
+  let thinner = [];
+  for(let i = 0; i < chain.length; i++){
+    if(OM.alphaCoverage(chain[i].data, CUT) < OM.alphaCoverage(asHard[i].data, CUT) - 1e-9){
+      thinner.push('L' + (i + 1));
+    }
+  }
+  C.check(thinner.length === 0, 'and no level is ever THINNER than the hard chain — the cap ' +
+    'yields to the no-holes rule, so this can only add ink, never remove it' +
+    (thinner.length ? ' (broken at ' + thinner.join(', ') + ')' : ''));
+
+  //The floor holds on the EARLY-OUT path too, which is the one a dense atlas and every solid
+  //texture take. An ink target already met returns immediately, and if it returned a flat 1 there
+  //a level whose ink was fine while its texel count had thinned would come back thinner than the
+  //shipped chain. Provoked with a target the level trivially meets against a count it does not.
+  {
+    const faded = img(16, 16, () => 100);          //just under the cut, as a filtered level is
+    const e = OM.alphaEdgeSamples(faded, 16, 16);
+    const kFloor = OM.coverageScaleAA(faded, e, CUT, 1e-6, 1.0, OM.MAX_SILHOUETTE_INFLATE);
+    C.check(C.near(kFloor, OM.coverageScale(faded, CUT, 1.0), 0.01),
+      'an ink target that is already met still returns the hard cut\'s scale, not 1 (' +
+      kFloor.toFixed(2) + ')');
+  }
+
+  //Solid textures are still left alone. Bark and masonry go through the identical code path.
+  const solid = img(16, 16, () => 255);
+  const solidChain = OM.mipChain(solid, 16, 16, CUT, 'coverage');
+  let allOpaque = true;
+  for(const lv of solidChain){
+    for(let i = 3; i < lv.data.length; i += 4) if(lv.data[i] !== 255) allOpaque = false;
+  }
+  C.check(allOpaque, 'an opaque texture is untouched by the coverage chain too');
+  C.check(OM.coverageScaleAA(solid, OM.alphaEdgeSamples(solid, 16, 16), CUT,
+                             ink(solid, 16, 16), 1, OM.MAX_SILHOUETTE_INFLATE) === 1,
+    '…and asks for a scale of exactly 1, never below (only ever thicken)');
+
+  //THE CACHED-NEIGHBOUR SHORTCUT. The search evaluates ~20 scales against ONE pass of
+  //alphaEdgeSamples rather than re-gathering neighbours each time, which is only legitimate if it
+  //gives the same answer as measuring the boosted level directly. It is exact — the neighbours
+  //are scaled and CLAMPED alongside the texel, so saturation flattens the width the way it really
+  //does. Caching `fwidth` as a single pre-scaled difference instead drifts 0.05 by k=4.
+  const lvl1 = OM.downsampleRGBA(blades, W, W);
+  const cached = OM.alphaEdgeSamples(lvl1.data, lvl1.width, lvl1.height);
+  let worstDrift = 0;
+  for(const k of [1.5, 2.5, 4, 8]){
+    const boosted = new Uint8ClampedArray(lvl1.data);
+    for(let i = 3; i < boosted.length; i += 4) boosted[i] = boosted[i] * k;
+    const direct = ink(boosted, lvl1.width, lvl1.height);
+    const fast = OM.alphaCoverageAA(lvl1.data, cached, CUT, k);
+    worstDrift = Math.max(worstDrift, Math.abs(direct - fast));
+  }
+  C.check(worstDrift < 0.005, 'the cached neighbours answer what a direct remeasure of the ' +
+    'boosted level would (worst drift ' + worstDrift.toFixed(4) + ')');
+
+  //AND THE SAMPLED SEARCH. Above SEARCH_SAMPLE_BUDGET texels the search stops visiting all of
+  //them, because a pass of this evaluator costs eight times a pass of the plain count. What it is
+  //estimating is a MEAN, so this is sampling error and nothing else, falling off as 1/√samples:
+  //on the real 2048² grass atlas (250k samples of a 1M-texel level) the sampled scale lands within
+  //0.25% of the exhaustive one. Forced here by dropping the budget instead of building a texture
+  //big enough to trip it — a couple of thousand samples is the fewest that still behaves like the
+  //shipped case, and the fixture is run against a target it does not already meet so that the
+  //search actually has to bisect rather than early-out at 1.
+  const budget = OM.SEARCH_SAMPLE_BUDGET;
+  const edges0 = OM.alphaEdgeSamples(blades, W, W);
+  const stretched = inkTarget * 1.35;
+  try {
+    const exhaustive = OM.coverageScaleAA(blades, edges0, CUT, stretched, binTarget,
+                                          OM.MAX_SILHOUETTE_INFLATE);
+    OM.SEARCH_SAMPLE_BUDGET = 2048;   //4096 texels in the fixture → a stride of 3
+    const sampled = OM.coverageScaleAA(blades, edges0, CUT, stretched, binTarget,
+                                       OM.MAX_SILHOUETTE_INFLATE);
+    C.check(exhaustive > 1.05, 'the sampling check is measuring a search that really ran (k ' +
+      exhaustive.toFixed(3) + ')');
+    C.check(Math.abs(sampled - exhaustive) / exhaustive < 0.02,
+      'a sampled search finds the same scale as an exhaustive one (' + sampled.toFixed(3) +
+      ' vs ' + exhaustive.toFixed(3) + ')');
+  } finally {
+    OM.SEARCH_SAMPLE_BUDGET = budget;
+  }
+}
+
 C.finish();

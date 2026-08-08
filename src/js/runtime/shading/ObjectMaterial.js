@@ -854,9 +854,49 @@ ALand.runtime = ALand.runtime || {};
     //
     //Everything down to prepareCutoutTexture is pure so it can be pinned from Node; only the
     //canvas I/O at the bottom needs a browser.
+    //
+    //…AND THE SECOND BUG, WHICH IS THE FIRST ONE'S MIRROR IMAGE: with alpha-to-coverage on (the
+    //default edge since `alphaEdge` landed), the trees and grass went thin with distance ANYWAY,
+    //even though the chain below was doing exactly what it says. The reason is that the quantity
+    //it conserves — the COUNT of texels at or above the cut — is the right one for a hard
+    //`discard` and the WRONG one for A2C. three replaces the discard with
+    //
+    //    a = smoothstep( alphaTest, alphaTest + fwidth( a ), a );
+    //
+    //so what reaches the framebuffer is the smoothstepped alpha, and a texel the boost parks at
+    //`cutoff + ε` scores a full 1 for the conserved count and very nearly 0 for the ink actually
+    //drawn. Replaying the shipped chain over the real grass atlases at cutoff 0.5:
+    //
+    //    level (2048² src) │ binary coverage (conserved) │ A2C ink drawn
+    //      L0              │ 0.0572                      │ 100%
+    //      L3 (256²)       │ 0.0573  ✔                   │  83%
+    //      L4 (128²)       │ 0.0572  ✔                   │  64%
+    //      L5  (64²)       │ 0.0574  ✔                   │  42%
+    //      L6  (32²)       │ 0.0576  ✔                   │  21%
+    //      L7+             │ 0.0586  ✔                   │  ~0
+    //
+    //L5–L7 of a 2048² card is precisely the "from a distance" band. So the chain now conserves
+    //A2C INK when the material's edge is `coverage`, and the old count when it is `hard`. Both
+    //targets are read off level 0; see coverageScaleAA for the cap that keeps this honest.
+
+    //How far the silhouette may grow while the ink is being restored. Conserving ink means
+    //multiplying the fringe up, which fattens the blade as well as darkening it — unbounded, a
+    //distant grass tuft reaches 3× its close-up footprint by L7 and reads as a green lozenge.
+    //Measured with this cap: sparse grass keeps 100% of its ink through L5 and 50-65% beyond,
+    //against 21%/0% uncapped-and-unfixed; dense leaf/clover atlases hit 100% at every level and
+    //never reach the cap at all (1.0-1.5× growth).
+    MAX_SILHOUETTE_INFLATE: 1.75,
+
+    //How many texels of a level the A2C search looks at before it starts sampling. See
+    //alphaCoverageAA. Measured on a 2048² grass mask, the whole chain: 77 ms for the hard cut,
+    //~300 ms for the coverage one unsampled, ~250 with this. It is worth having — the inspector's
+    //cut-off slider rebuilds the chain on every commit — but the coverage chain is inherently the
+    //dearer of the two, and this is the one texture size where that is felt.
+    SEARCH_SAMPLE_BUDGET: 250000,
 
     //What share of these texels would be DRAWN at this cutoff, if alpha were multiplied by `scale`?
-    //This is the quantity being conserved down the chain.
+    //This is the quantity being conserved down the chain FOR A HARD CUT. See alphaCoverageAA for
+    //the alpha-to-coverage twin.
     alphaCoverage: function(data, cutoff, scale){
       if(!data || !data.length) return 0;
       var k = (scale != null) ? scale : 1;
@@ -893,6 +933,154 @@ ALand.runtime = ALand.runtime || {};
         if(this.alphaCoverage(data, cutoff, mid) < target) lo = mid; else hi = mid;
       }
       return hi;
+    },
+
+    //The two samples `fwidth` compares each texel against — its right and its lower neighbour, as
+    //raw alpha in the same 0-255 units as the data. three's A2C expression is a smoothstep whose
+    //width is the screen-space derivative of the sampled alpha, and at the level the GPU is
+    //actually sampling one texel is about one pixel, so the texel-to-texel difference IS that
+    //derivative. (GLSL's fwidth is a forward difference too, over a 2×2 quad.)
+    //
+    //THE NEIGHBOURS ARE KEPT RATHER THAN THE DIFFERENCE so the search below can re-use one pass
+    //for all ~20 of its bisection steps and still be EXACT. Scaling alpha scales its derivative —
+    //`fwidth(a·k) = k·fwidth(a)` — but only until texels saturate: a boosted level clamps at 255,
+    //which flattens the gradient wherever it clipped, and a cached `k·grad` keeps a width the
+    //level no longer has. Measured, that reaches 0.05 of coverage by k=4 — small, and in the safe
+    //direction (it under-reads ink, so the search over-boosts), but there is no reason to accept
+    //it when re-clamping three cached samples costs the same as scaling one cached difference.
+    //
+    //The last row and column difference BACKWARDS, against the neighbour they do have. Comparing
+    //them against themselves would give a zero width, i.e. a hard step along two edges of every
+    //level, which is exactly what this is here to avoid.
+    //`a` comes back alongside them: the search re-reads every texel's own alpha ~40 times, and
+    //pulling it out of the interleaved RGBA once turns a strided Uint8ClampedArray read into a
+    //sequential Float32Array one for all of those passes. Worth about a third of the search.
+    alphaEdgeSamples: function(data, w, h){
+      var n = w * h;
+      var out = { a: new Float32Array(n), x: new Float32Array(n), y: new Float32Array(n) };
+      if(!data || !data.length) return out;
+      for(var y = 0; y < h; y++){
+        for(var x = 0; x < w; x++){
+          var i = y * w + x;
+          var xs = (x + 1 < w) ? (x + 1) : (w > 1 ? x - 1 : x);
+          var ys = (y + 1 < h) ? (y + 1) : (h > 1 ? y - 1 : y);
+          out.a[i] = data[i * 4 + 3];
+          out.x[i] = data[(y * w + xs) * 4 + 3];
+          out.y[i] = data[(ys * w + x) * 4 + 3];
+        }
+      }
+      return out;
+    },
+
+    //THE ALPHA-TO-COVERAGE TWIN OF alphaCoverage: not how many texels survive, but how much ink
+    //they actually put on the screen. Evaluates three's own expression per texel —
+    //`smoothstep(cutoff, cutoff + fwidth(a), a)` — and averages it. `edges` is alphaEdgeSamples
+    //over the SAME level, unscaled; alpha and its neighbours are scaled and clamped here together,
+    //which is what the GPU would sample from the level this chain is about to upload.
+    //`step` visits every nth texel instead of all of them. The result is a MEAN, so a subset is an
+    //estimate of it with a standard error that falls off as 1/√samples — a quarter of a million
+    //samples pins it to a few parts in ten thousand, which is far finer than the byte the level is
+    //about to be stored in. Only the SEARCH strides; nothing is written from a strided pass.
+    alphaCoverageAA: function(data, edges, cutoff, scale, step){
+      if(!data || !data.length || !edges) return 0;
+      var k = (scale != null) ? scale : 1;
+      var st = (step > 1) ? (step | 0) : 1;
+      //A flat region has a zero derivative, where GLSL's smoothstep divides by zero and collapses
+      //to a step. Any floor this far below one byte level reproduces that.
+      var EPS = 0.03;
+      var ex = edges.x, ey = edges.y, ea = edges.a;
+      var n = ex.length, sum = 0, seen = 0;
+      for(var i = 0; i < n; i += st){
+        var a = (ea ? ea[i] : data[i * 4 + 3]) * k;   if(a > 255) a = 255;
+        var ax = ex[i] * k;            if(ax > 255) ax = 255;
+        var ay = ey[i] * k;            if(ay > 255) ay = 255;
+        var w = Math.abs(ax - a) + Math.abs(ay - a);
+        if(w < EPS) w = EPS;
+        var t = (a - cutoff) / w;
+        if(t <= 0) t = 0; else if(t >= 1) t = 1; else t = t * t * (3 - 2 * t);
+        sum += t;
+        seen++;
+      }
+      return seen ? sum / seen : 0;
+    },
+
+    //The multiplier that restores this level's INK to level 0's, without letting the silhouette
+    //run away. Two bisections rather than one compound predicate:
+    //
+    //  · k_ink — the smallest scale whose A2C ink reaches the target. Same shape and same bounds
+    //    as coverageScale, and the same three rules: monotone in k, `hi` is the side known to meet
+    //    the target, and NEVER below 1 (only ever thicken).
+    //  · k_cap — the largest scale whose binary coverage still fits inside maxInflate × level 0's.
+    //    Binary coverage is monotone in k too, so this is exact. `lo` is the invariant side here —
+    //    it is the one known to FIT — which is the mirror of the search above.
+    //
+    //…then min() them. A single loop testing `ink < target && bin <= cap` and returning `hi`
+    //returns the first INFEASIBLE k instead, which overshoots the cap by a few percent (measured
+    //1.91× against a 1.75× cap). Taking the min of two exact searches is what makes the cap hard.
+    //
+    //AND THEN A FLOOR: never below what the hard cut would have used. The cap is a ceiling on a
+    //silhouette that is being deliberately fattened, and on a level small enough that coverage is
+    //quantised — a 2×2, a 1×1 — obeying it can mean the only reachable option under the ceiling is
+    //ZERO. That is the hole this whole section exists to prevent, and the hard chain has always
+    //answered it the other way ("a card fades to a smudge, never to a hole"). So the coverage
+    //chain is never thinner than the hard chain at any level, and where the two disagree the cap
+    //yields. Nothing new can appear here that the shipped hard path did not already do.
+    coverageScaleAA: function(data, edges, cutoff, inkTarget, binTarget, maxInflate){
+      if(!(inkTarget > 0)) return 1;
+      var lo, hi, mid, it;
+      //A pass of the A2C evaluator costs about eight times a pass of the plain count — three
+      //arrays instead of a quarter of one — and the search makes sixteen of them. Above the budget
+      //it samples instead. The stride is forced ODD so it cannot land on the same columns of a
+      //power-of-two-wide level over and over, which would sample a stripe rather than the level.
+      var nT = edges && edges.x ? edges.x.length : 0;
+      var step = 1;
+      if(nT > this.SEARCH_SAMPLE_BUDGET){
+        step = Math.ceil(nT / this.SEARCH_SAMPLE_BUDGET);
+        if(step % 2 === 0) step++;
+      }
+      //k_ink.
+      var kInk = 8;
+      if(this.alphaCoverageAA(data, edges, cutoff, 1, step) >= inkTarget){
+        kInk = 1;
+      } else if(this.alphaCoverageAA(data, edges, cutoff, 8, step) >= inkTarget){
+        lo = 1; hi = 8;
+        //14 steps, not the hard search's 20: this evaluator walks three arrays where that one
+        //walks a quarter of one, and 7/2^14 is a resolution in k of 0.0004 — three orders below
+        //the byte the level is stored in. The extra six steps buy nothing and cost a third of the
+        //search on a 2048² import.
+        for(it = 0; it < 14; it++){
+          mid = 0.5 * (lo + hi);
+          if(this.alphaCoverageAA(data, edges, cutoff, mid, step) < inkTarget) lo = mid; else hi = mid;
+        }
+        kInk = hi;
+      }
+      //Nothing to restore — the common case for a dense atlas, and for every solid texture in the
+      //library. Skip the cap search, but NOT the floor: this must still answer whatever the hard
+      //cut would have, or a level whose ink is fine while its texel count has thinned would come
+      //back thinner than the shipped chain.
+      if(kInk <= 1) return this.coverageScale(data, cutoff, binTarget);
+      //k_cap. Measured against `cutoff - 0.5` because the boosted level is STORED as bytes: a
+      //texel the float search leaves at 127.6 rounds to 128 on the way into the Uint8ClampedArray
+      //and passes a cut this search believed it failed. On a 2×2 level one such texel is 25% of
+      //the coverage, which is how a 1.75× cap measured 2.83×. Half a byte level is exactly the
+      //rounding, so this predicts what gets stored instead of what was searched.
+      var capCut = cutoff - 0.5;
+      var ceiling = maxInflate * binTarget;
+      var kCap = 8;
+      if(this.alphaCoverage(data, capCut, 1) > ceiling){
+        kCap = 1;
+      } else if(this.alphaCoverage(data, capCut, 8) > ceiling){
+        lo = 1; hi = 8;
+        for(it = 0; it < 14; it++){
+          mid = 0.5 * (lo + hi);
+          if(this.alphaCoverage(data, capCut, mid) > ceiling) hi = mid; else lo = mid;
+        }
+        kCap = lo;
+      }
+      //The floor: whatever the hard cut would have picked for this level.
+      var kHard = this.coverageScale(data, cutoff, binTarget);
+      var k = Math.max(kHard, Math.min(kInk, kCap));
+      return k > 1 ? k : 1;
     },
 
     //One 2×2 box step. RGB is averaged WEIGHTED BY ALPHA, which matters as much as the coverage
@@ -935,16 +1123,29 @@ ALand.runtime = ALand.runtime || {};
     //The full chain, levels 1..1×1, each rescaled to level 0's coverage. Level 0 is deliberately
     //NOT included: it is never resampled, so the caller uploads the original image for it and the
     //texture keeps its exact authored pixels at full resolution.
-    mipChain: function(data, w, h, cutoff){
+    //
+    //`edge` is which coverage is being conserved, and it must match how the material RESOLVES the
+    //cut or the chain aims at a quantity the shader never reads (the table at the top of this
+    //section is what that costs). 'coverage' — alpha-to-coverage, the default edge — conserves
+    //A2C ink under the silhouette cap. Anything else, INCLUDING ABSENT, conserves the surviving
+    //texel count exactly as before: the hard-cut path is untouched, byte for byte.
+    mipChain: function(data, w, h, cutoff, edge){
       var out = [];
+      var aa = (edge === 'coverage');
       var target = this.alphaCoverage(data, cutoff, 1);
+      //Both targets come off LEVEL 0, the authored pixels — the ink to restore, and the footprint
+      //the cap is a multiple of.
+      var inkTarget = aa ? this.alphaCoverageAA(data, this.alphaEdgeSamples(data, w, h), cutoff, 1) : 0;
       var cur = { data: data, width: w, height: h };
       var guard = 0;
       while((cur.width > 1 || cur.height > 1) && guard++ < 24){
         cur = this.downsampleRGBA(cur.data, cur.width, cur.height);
         var lvl = cur;
         if(target > 0){
-          var k = this.coverageScale(cur.data, cutoff, target);
+          var k = aa
+            ? this.coverageScaleAA(cur.data, this.alphaEdgeSamples(cur.data, cur.width, cur.height),
+                                   cutoff, inkTarget, target, this.MAX_SILHOUETTE_INFLATE)
+            : this.coverageScale(cur.data, cutoff, target);
           if(k > 1){
             //ON A COPY. The next level down has to be filtered from the UNBOOSTED alpha: feed it
             //the corrected one and the correction compounds level over level, so a sparse mask
@@ -963,15 +1164,21 @@ ALand.runtime = ALand.runtime || {};
     //explicit mipmap array. Latched ON THE TEXTURE (imports share one texture across several
     //materials) and safe to call at any point — it simply answers false when there is nothing
     //decoded to read yet, and the placement path calls it again later.
-    prepareCutoutTexture: function(tex, alphaTest){
+    prepareCutoutTexture: function(tex, alphaTest, edge){
       if(!tex) return false;
       var ud = tex.userData || (tex.userData = {});
       var want = alphaTest > 0 ? alphaTest : 0.5;
-      //Built already AND built against this cutoff. The cutoff is the coverage TARGET, so moving
-      //the inspector's slider genuinely changes the chain — it is not only where the cut falls up
-      //close but how the mask thins out with distance. Rebuilding is safe because `tex.image` is
-      //never overwritten: level 0 is always the original decoded image.
-      if(ud._alandCoverageMips && Math.abs((ud._alandCoverageCutoff || 0.5) - want) < 0.02) return true;
+      var wantEdge = (edge === 'coverage') ? 'coverage' : 'hard';
+      //Built already AND built against this cutoff AND this edge. The cutoff is the coverage
+      //TARGET, so moving the inspector's slider genuinely changes the chain — it is not only where
+      //the cut falls up close but how the mask thins out with distance. THE EDGE PICKS WHICH
+      //TARGET, so it belongs in the guard for the same reason: without it, flipping
+      //Antialiased/Hard would land on a latched chain built for the other one and the control
+      //would be half dead — the same trap the autoCutoutScene early-out fell into.
+      //Rebuilding is safe because `tex.image` is never overwritten: level 0 is always the original
+      //decoded image.
+      if(ud._alandCoverageMips && Math.abs((ud._alandCoverageCutoff || 0.5) - want) < 0.02 &&
+         (ud._alandCoverageEdge || 'hard') === wantEdge) return true;
       var img = tex.image;
       if(!img || !img.width || !img.height) return false;
       if(typeof document === 'undefined' || typeof ImageData === 'undefined') return false;
@@ -987,7 +1194,7 @@ ALand.runtime = ALand.runtime || {};
         ctx.drawImage(img, 0, 0);
         var lvl0 = ctx.getImageData(0, 0, W, H).data;
         var cutoff = Math.round(Math.max(0.01, Math.min(0.99, alphaTest > 0 ? alphaTest : 0.5)) * 255);
-        var chain = this.mipChain(lvl0, W, H, cutoff);
+        var chain = this.mipChain(lvl0, W, H, cutoff, wantEdge);
         //Level 0 is the ORIGINAL image object, not the canvas we just read through: a canvas
         //round trip is premultiply-lossy, and there is no reason to pay it for the one level
         //that carries the authored detail.
@@ -1013,6 +1220,7 @@ ALand.runtime = ALand.runtime || {};
         tex.needsUpdate = true;
         ud._alandCoverageMips = true;
         ud._alandCoverageCutoff = cutoff / 255;
+        ud._alandCoverageEdge = wantEdge;
         return true;
       } catch(e){
         //A tainted canvas (a texture served cross-origin) is not a reason to fail an import —
@@ -1028,9 +1236,13 @@ ALand.runtime = ALand.runtime || {};
     ensureCutoutMips: function(m){
       if(!m || m.userData && m.userData._alandNoCoverageMips) return false;
       var at = m.alphaTest > 0 ? m.alphaTest : 0.5;
+      //The edge is read off THE MATERIAL, not plumbed down from the policy: `alphaToCoverage` is
+      //where every caller has already resolved it, and applyCutout sets it before calling here.
+      //One reader, so the chain cannot be built for an edge the shader is not using.
+      var edge = m.alphaToCoverage ? 'coverage' : 'hard';
       var done = false;
-      if(m.alphaMap) done = this.prepareCutoutTexture(m.alphaMap, at) || done;
-      if(m.map) done = this.prepareCutoutTexture(m.map, at) || done;
+      if(m.alphaMap) done = this.prepareCutoutTexture(m.alphaMap, at, edge) || done;
+      if(m.map) done = this.prepareCutoutTexture(m.map, at, edge) || done;
       return done;
     },
 

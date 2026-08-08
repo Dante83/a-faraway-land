@@ -54,12 +54,12 @@ function line(z0, z1){ return [{ x: 0, y: 0, z: z0 }, { x: 0, y: 0, z: (z0 + z1)
   assert(maxDev < 1e-6, 'maxGrade 0: profile is exactly the ground');
 }
 
-//4. Deep gully mid-route, DEFAULT budgets: the span classifies as a bridge and the
-//roadbed CHORDS straight across it (the deck line) — while outside bridge spans the
-//tight fill budget still forbids causeways.
+//4. Deep gully mid-route, DEFAULT budgets, bridges ON: the span classifies as a bridge
+//and the roadbed CHORDS straight across it (the deck line) — while outside bridge spans
+//the tight fill budget still forbids causeways. (autoBridge is opt-in — see 4e.)
 {
   const sv = PS.solve({ points: line(0, 200), curve: 'line', sampleHeight: gully(100, 30, 12),
-                        params: { maxGradePct: 8, bridgeClearM: 2.5 } });
+                        params: { maxGradePct: 8, bridgeClearM: 2.5, autoBridge: true } });
   const br = sv.spans.find(sp => sp.state === 'bridge');
   assert(!!br, 'deep gully classifies a bridge span');
   const inBridge = (at) => br && at >= br.s0 && at <= br.s1;
@@ -127,16 +127,94 @@ function line(z0, z1){ return [{ x: 0, y: 0, z: z0 }, { x: 0, y: 0, z: (z0 + z1)
 {
   const hillside = (x, z) => 20 + (z > 300 ? (z - 300) * 0.2 : 0);
   const sv = PS.solve({ points: line(0, 600), curve: 'line', sampleHeight: hillside,
-                        params: { maxGradePct: 8 } });
+                        params: { maxGradePct: 8, autoBridge: true } });
   assert(!sv.spans.some(sp => sp.state === 'bridge'), 'flat basin beside a big climb: no bridge');
   const sv2 = PS.solve({ points: line(0, 600), curve: 'line', sampleHeight: gully(300, 200, 10),
-                         params: { maxGradePct: 8 } });
+                         params: { maxGradePct: 8, autoBridge: true } });
   assert(!sv2.spans.some(sp => sp.state === 'bridge'), 'valley wider than Max Deck: no bridge');
   //A downhill hillside is not a launch ramp: no "ski-jump" decks gliding to the flat.
   const downhill = (x, z) => 60 - Math.min(60, Math.max(0, (z - 100) * 0.25));
   const sv3 = PS.solve({ points: line(0, 600), curve: 'line', sampleHeight: downhill,
-                         params: { maxGradePct: 8 } });
+                         params: { maxGradePct: 8, autoBridge: true } });
   assert(!sv3.spans.some(sp => sp.state === 'bridge'), 'downhill run: no ski-jump deck');
+}
+
+//4e. Auto-states are OPT-IN. Bridges default OFF because the gap test above is a local
+//one: on rolling ground every ordinary dale clears it, and a 2.4 km grassland road came
+//back as five viaducts totalling 650 m. With bridges off the same gully is DIPPED
+//through on the cut/fill budgets, and the carve fills it in like any other span.
+{
+  const ground = gully(100, 30, 12);
+  const off = PS.solve({ points: line(0, 200), curve: 'line', sampleHeight: ground,
+                         params: { maxGradePct: 8, bridgeClearM: 2.5 } });
+  assert(!off.spans.some(sp => sp.state === 'bridge'), 'deep gully, default params: NO bridge');
+  let iMid = 0;
+  for(let i = 0; i < off.n; i++) if(Math.abs(off.s[i] - 100) < Math.abs(off.s[iMid] - 100)) iMid = i;
+  assert(off.y[iMid] - off.ground[iMid] <= 1.2 + 0.25,
+         `bridges off: the roadbed dips through on its fill budget (dev ${(off.y[iMid] - off.ground[iMid]).toFixed(2)} m)`);
+  //…and the carve is no longer suppressed there.
+  const grid = PS.rasterizeCarve(off, { sampleHeight: ground, gridSpacing: 0.5 });
+  const px = Math.round((0 - grid.originX) / grid.spanX * grid.w - 0.5);
+  const py = Math.round((100 - grid.originZ) / grid.spanZ * grid.h - 0.5);
+  assert(Math.abs(grid.delta[py * grid.w + px]) > 0.1,
+         `bridges off: the gully floor is carved like any other span (delta ${grid.delta[py * grid.w + px].toFixed(2)} m)`);
+  //Stairs are the other half of the pair: on by default, silenced by autoStairs:false.
+  const steep = { maxGradePct: 8, stairsGradePct: 20, stepRiseM: 0.2, maxCutFillM: 3, stepM: 0.25 };
+  const onS = PS.solve({ points: line(0, 200), curve: 'line', sampleHeight: ramp(0.35), params: steep });
+  assert(onS.spans.some(sp => sp.state === 'stairs'), 'stairs default on: 35% ramp terraces');
+  const offS = PS.solve({ points: line(0, 200), curve: 'line', sampleHeight: ramp(0.35),
+                          params: Object.assign({}, steep, { autoStairs: false }) });
+  assert(!offS.spans.some(sp => sp.state === 'stairs'), 'autoStairs false: no stairs span');
+  //With no terracing the profile climbs monotonically instead of holding flats.
+  let flats = 0;
+  for(let i = 1; i < offS.n; i++) if(Math.abs(offS.y[i] - offS.y[i - 1]) < 1e-4) flats++;
+  assert(flats < offS.n * 0.1, `autoStairs false: profile ramps, it doesn't hold treads (${flats} flat samples)`);
+}
+
+//4f. Back-to-back gullies are TWO decks, not one long one. The scan used to resume at
+//the landing, so the flags ran together, the run-length merge fused them, and the chord
+//flew straight over the rim between — a greenfield road grew a 277 m "bridge" against
+//its own 154 m Max Deck. Decks now carry ids and break the run.
+{
+  //Two 30 m gullies with a rim between them, well inside a 120 m Max Deck each but
+  //~200 m end-to-end together.
+  const twin = (x, z) => Math.min(gully(100, 30, 12)(x, z), gully(220, 30, 12)(x, z));
+  const sv = PS.solve({ points: line(0, 320), curve: 'line', sampleHeight: twin,
+                        params: { maxGradePct: 8, autoBridge: true, maxDeckM: 120 } });
+  const decks = sv.spans.filter(sp => sp.state === 'bridge');
+  assert(decks.length === 2, `two gullies → two decks (got ${decks.length})`);
+  decks.forEach((d, k) => assert(d.s1 - d.s0 <= 120 + 1e-6,
+    `deck ${k + 1} stays inside Max Deck (${(d.s1 - d.s0).toFixed(1)} m)`));
+  //The rim between them is ground, not deck: the roadbed comes back down to it.
+  const iRim = sv.s.reduce((best, v, i) => Math.abs(v - 160) < Math.abs(sv.s[best] - 160) ? i : best, 0);
+  assert(sv.y[iRim] - sv.ground[iRim] < 1.5,
+         `the rim between decks is landed on, not flown over (dev ${(sv.y[iRim] - sv.ground[iRim]).toFixed(2)} m)`);
+  //Every deck's length is bounded no matter how many gullies there are.
+  const worst = decks.reduce((m, d) => Math.max(m, d.s1 - d.s0), 0);
+  assert(worst <= 120 + 1e-6, `no deck exceeds Max Deck (worst ${worst.toFixed(1)} m)`);
+}
+
+//4g. The texture ribbon does not paint the ground under a deck. The carve has always
+//skipped bridge spans; ribbonSampler was a pure distance-to-centerline function, so the
+//gully floor came out shaped like a gully and painted like a road.
+{
+  const ground = gully(100, 30, 12);
+  const sv = PS.solve({ points: line(0, 200), curve: 'line', sampleHeight: ground,
+                        params: { maxGradePct: 8, widthM: 8, autoBridge: true } });
+  const br = sv.spans.find(sp => sp.state === 'bridge');
+  assert(!!br, 'ribbon check: the gully still classifies a bridge');
+  const cov = PS.ribbonSampler(sv, 8, 2);
+  const mid = (br.s0 + br.s1) / 2;
+  assert(cov(0, mid) === 0, `no paint on the centerline under the deck (got ${cov(0, mid)})`);
+  assert(approx(cov(0, 5), 1, 1e-6), `full paint on the centerline where the road meets the earth (got ${cov(0, 5)})`);
+  //Feathered, not stepped: the abutment blends over the same 2 m the carve uses.
+  const edge = cov(0, br.s0 - 1);
+  assert(edge > 0 && edge < 1, `the paint feathers into the abutment (got ${edge.toFixed(3)})`);
+  //Bridges off → the same ground is painted end to end.
+  const svOff = PS.solve({ points: line(0, 200), curve: 'line', sampleHeight: ground,
+                           params: { maxGradePct: 8, widthM: 8 } });
+  const covOff = PS.ribbonSampler(svOff, 8, 2);
+  assert(approx(covOff(0, mid), 1, 1e-6), `bridges off: the gully floor is painted like any other span (got ${covOff(0, mid)})`);
 }
 
 //4c. Per-node vertical offsets: control-point y is an AUTHORED override, interpolated

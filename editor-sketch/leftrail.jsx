@@ -264,12 +264,12 @@ const TOOL_OPTS = {
   flowPaint: { title: "Flow Paint",       sub: "WTR·07", fields: ["direction","flowSpeed","size","brush"] },
 
   // ── Paths — each route type shapes terrain itself; grade/blend are per-route settings ──
-  road:      { title: "Road / Trail",       sub: "PTH·01", fields: ["pathWidth","surfaceMode","pathMaterial","texRot","kit","pathGrade","cutBias","carveDepth","pathSink","stepRise","maxDeck","pathBlend"],
-               note: "Click to drop route points; double-click or Enter to finish, Esc to cancel. The route levels the terrain under itself (Max Grade), indents it (Indent), paints its material along the ribbon, and lays the kit's pieces end-to-end. Too-steep spans terrace into STAIRS (Step Rise); drops/water spans chord as BRIDGES (no carve — the kit's Stairs/Bridge bits lay there). Drag a control point to reshape; Alt-click a point to delete the route." },
+  road:      { title: "Road / Trail",       sub: "PTH·01", fields: ["pathWidth","surfaceMode","pathMaterial","texRot","kit","pathGrade","cutBias","carveDepth","pathSink","autoStairs","stepRise","autoBridge","maxDeck","pathBlend"],
+               note: "Click to drop route points; double-click or Enter to finish, Esc to cancel. The route levels the terrain under itself (Max Grade), indents it (Indent), paints its material along the ribbon, and lays the kit's pieces end-to-end. With Stairs on, too-steep spans terrace into steps (Step Rise). Bridges are OFF by default — on rolling ground every dale reads as a gap; turn them on for a route with Bridge bits in its kit and drops chord as decks (no carve, no paint below). Drag a control point to reshape; Alt-click a point to delete the route." },
   stairs:    { title: "Stairs / Switchback", sub: "PTH·02", fields: ["mWidth","mesh","stepRise","grade"],
-               note: "Stairs are LIVE as an auto-detected state: draw with Road / Trail and steep spans terrace into steps (one stretched Stairs bit per tread). This dedicated tool (forcing a stairs span by hand) is a later pass." },
+               note: "Stairs are LIVE as an auto-detected state: draw with Road / Trail (Stairs: Auto) and steep spans terrace into steps (one stretched Stairs bit per tread). This dedicated tool (forcing a stairs span by hand) is a later pass." },
   autoBridge:{ title: "Bridge",              sub: "PTH·03", fields: ["mWidth","deck","pierSpacing","spanTrigger"],
-               note: "Bridges are LIVE as an auto-detected state: draw with Road / Trail and drops chord as decks (stretched Bridge bits, abutment caps, no carve below). Piers + forcing a span by hand are a later pass." },
+               note: "Bridges are an auto-detected state on Road / Trail, OFF by default. Set Bridges: Auto there and give the route a Mesh kit with Bridge bits — drops then chord as decks (stretched Bridge bits, abutment caps, no carve and no ribbon paint below). Piers + forcing a span by hand are a later pass." },
 
   // ── Lighting — real-time lights + (deferred) baked GI ─────────────────
   // Physical units throughout: candela (what THREE point/spot intensity IS at decay 2),
@@ -666,6 +666,16 @@ function PathMaterialField({ value, onChange }) {
       </div>
     </div>
   );
+}
+
+// Can this route actually BUILD a bridge? Mirrors the gate in _ensureRouteSolve: a deck
+// needs mesh geometry, so a texture-only route or a kit with no Bridge bits never gets
+// bridge spans no matter what the toggle says. Without this the "deck" is just the
+// texture strip flying on the solved chord, skirt and all.
+function hasDeckBits(surfaceMode, kitId) {
+  const B = window.ALandEditor;
+  if ((surfaceMode ?? "Texture") === "Texture") return false;
+  return !!(B && B._kitHasState && B._kitHasState(kitId, "bridge"));
 }
 
 // Path KIT picker + inline editor. A kit is the Paths chunk's mesh set — pieces that CHAIN
@@ -1441,7 +1451,21 @@ function ToolOptions({ toolId, state, setState }) {
       // deeper instead (dirt rolled in from the sides).
       case "pathSink":  return <Slider key={f} label="Sink" value={v.pathSink ?? 4} min={0} max={30} onChange={(x) => set("pathSink", x)} unit="cm" />;
       case "pathBlend": return <Slider key={f} label="Blend" value={v.pathBlend ?? 2} min={0} max={10} onChange={(x) => set("pathBlend", x)} unit="m" />;
-      case "maxDeck":   return <Slider key={f} label="Max Deck" value={v.maxDeck ?? 120} min={10} max={300} onChange={(x) => set("maxDeck", x)} unit="m" />;
+      // Auto-states, each its own opt-in. Bridges default OFF: the gap test is a local one
+      // and on rolling ground every ordinary dale clears it, so a grassland road came back
+      // as five viaducts. Stairs default Auto — they only fire above 45% ground grade.
+      // Max Deck / Step Rise only mean anything while their state is on.
+      case "autoBridge": return (
+        <React.Fragment key={f}>
+          <Seg label="Bridges" options={["Off", "Auto"]} value={v.autoBridge ?? "Off"} onChange={(x) => set("autoBridge", x)} />
+          {(v.autoBridge ?? "Off") === "Auto" && !hasDeckBits(v.surfaceMode, v.kit) && (
+            <div className="opt-note" style={{ color: "var(--warn, #d8a657)" }}>
+              No deck geometry — bridges stay off. A deck needs Surface: Mesh or Both and a kit with Bridge bits, or the road would just fly on its texture strip.</div>
+          )}
+        </React.Fragment>
+      );
+      case "autoStairs": return <Seg key={f} label="Stairs" options={["Auto", "Off"]} value={v.autoStairs ?? "Auto"} onChange={(x) => set("autoStairs", x)} />;
+      case "maxDeck":   return (v.autoBridge ?? "Off") === "Off" ? null : <Slider key={f} label="Max Deck" value={v.maxDeck ?? 120} min={10} max={300} onChange={(x) => set("maxDeck", x)} unit="m" />;
       // What the route's SURFACE is: a texture ribbon, a mesh kit, or both layered
       // (dirt blend under bricks). The pickers below show/hide to match.
       case "surfaceMode": return <Seg key={f} label="Surface" options={["Texture", "Mesh", "Both"]} value={v.surfaceMode ?? "Texture"} onChange={(x) => set("surfaceMode", x)} />;
@@ -1451,7 +1475,7 @@ function ToolOptions({ toolId, state, setState }) {
       case "texRot":    return (v.surfaceMode ?? "Texture") === "Mesh" ? null : <Seg key={f} label="Tex Rotate" options={["0°", "90°"]} value={v.texRot ?? "0°"} onChange={(x) => set("texRot", x)} />;
       case "kit":       return (v.surfaceMode ?? "Texture") === "Texture" ? null : <PathKitField key={f} v={v} set={set} />;
       case "grade":     return <Slider key={f} label="Max Grade" value={v.grade ?? 25} min={0} max={60} onChange={(x) => set("grade", x)} unit="°" />;
-      case "stepRise":  return <Slider key={f} label="Step Rise" value={v.stepRise ?? 16} min={5} max={40} onChange={(x) => set("stepRise", x)} unit="cm" />;
+      case "stepRise":  return (v.autoStairs ?? "Auto") === "Off" ? null : <Slider key={f} label="Step Rise" value={v.stepRise ?? 16} min={5} max={40} onChange={(x) => set("stepRise", x)} unit="cm" />;
       case "deck":      return <SelectOpts key={f} label="Deck" options={["Boardwalk", "Truss bridge", "Stone arch"]} value={v.deck ?? "Boardwalk"} onChange={(x) => set("deck", x)} />;
       case "pierSpacing":return <Slider key={f} label="Pier Spacing" value={v.pierSpacing ?? 10} min={2} max={40} onChange={(x) => set("pierSpacing", x)} unit="m" />;
       case "spanTrigger":return <Slider key={f} label="Span when grade >" value={v.spanTrigger ?? 35} min={10} max={60} onChange={(x) => set("spanTrigger", x)} unit="°" />;
@@ -1920,8 +1944,22 @@ function RouteInspector() {
       <Slider label="Cut ▸ Fill" value={Math.round((common("cutBias") ?? 0.75) * 100)} min={0} max={100} unit="% cut" onCommit={(x) => patch({ cutBias: x / 100 })} />
       <Slider label="Indent" value={Math.round((common("carveDepthM") ?? 0.08) * 100)} min={0} max={50} unit="cm" onCommit={(x) => patch({ carveDepthM: x / 100 })} />
       <Slider label="Sink" value={Math.round((common("sinkM") ?? 0.04) * 100)} min={0} max={30} unit="cm" onCommit={(x) => patch({ sinkM: x / 100 })} />
-      <Slider label="Step Rise" value={Math.round((common("stepRiseM") ?? 0.17) * 100)} min={10} max={40} unit="cm" onCommit={(x) => patch({ stepRiseM: x / 100 })} />
-      <Slider label="Max Deck" value={common("maxDeckM") ?? 120} min={10} max={300} unit="m" onCommit={(x) => patch({ maxDeckM: x })} />
+      {/* Auto-states, each its own opt-in — see the road tool's field renderers for why
+          bridges default off. Their tuning sliders only show while the state is on. */}
+      <Seg label="Stairs" options={["Auto", "Off"]} value={common("autoStairs") === false ? "Off" : "Auto"}
+           onChange={(x) => patch({ autoStairs: x === "Auto" })} />
+      {common("autoStairs") !== false && (
+        <Slider label="Step Rise" value={Math.round((common("stepRiseM") ?? 0.17) * 100)} min={10} max={40} unit="cm" onCommit={(x) => patch({ stepRiseM: x / 100 })} />
+      )}
+      <Seg label="Bridges" options={["Off", "Auto"]} value={common("autoBridge") === true ? "Auto" : "Off"}
+           onChange={(x) => patch({ autoBridge: x === "Auto" })} />
+      {common("autoBridge") === true && !hasDeckBits(surfMode, common("kitId")) && (
+        <div className="opt-note" style={{ color: "var(--warn, #d8a657)" }}>
+          No deck geometry — bridges stay off. A deck needs Surface: Mesh or Both and a kit with Bridge bits, or the road would just fly on its texture strip.</div>
+      )}
+      {common("autoBridge") === true && (
+        <Slider label="Max Deck" value={common("maxDeckM") ?? 120} min={10} max={300} unit="m" onCommit={(x) => patch({ maxDeckM: x })} />
+      )}
       <Slider label="Blend" value={common("blendM") ?? 2} min={0} max={10} unit="m" onCommit={(x) => patch({ blendM: x, featherM: x })} />
       <Seg label="Surface" options={["Texture", "Mesh", "Both"]} value={surfMode}
            onChange={(x) => {

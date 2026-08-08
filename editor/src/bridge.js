@@ -4563,6 +4563,11 @@ window.ALandEditor = window.ALandEditor || {};
       sinkM:       (typeof tv.pathSink === 'number') ? tv.pathSink / 100 : 0.04,
       stepRiseM:   (typeof tv.stepRise === 'number') ? tv.stepRise / 100 : 0.17,
       maxDeckM:    (typeof tv.maxDeck === 'number') ? tv.maxDeck : 120,
+      //Auto-states are opt-in per state; the solver's own defaults match (bridges off,
+      //stairs on). A route with bridges ON still only bridges if it has deck geometry —
+      //that gate lives in _ensureRouteSolve, where the kit is resolvable.
+      autoBridge:  tv.autoBridge === 'Auto',
+      autoStairs:  tv.autoStairs !== 'Off',
       gapM:        (typeof tv.gap === 'number') ? tv.gap : 0
     };
   }
@@ -4590,6 +4595,17 @@ window.ALandEditor = window.ALandEditor || {};
     if(any) out.gapM = kit.gapM || 0;
     return any ? out : null;
   }
+  //Does this kit carry pieces for a given state? The bridge gate uses it: a route with no
+  //deck bits must never classify a bridge span, because the "deck" would be nothing but
+  //the texture strip riding the chord — a painted ribbon hanging in the air with its
+  //skirt showing, which is what greenfield's road looked like. The UI reads it too, to
+  //explain why Bridges: Auto isn't doing anything.
+  B._kitHasState = function(kitId, state){
+    var kit = _kitForBake(kitId);
+    if(!kit) return false;
+    var slot = kit[state || 'surface'];
+    return !!(slot && ((slot.repeat && slot.repeat.length) || slot.start || slot.end));
+  };
   //Deterministic kit walk for one route → [{assetId, s}] placements. RouteMeshBuilder
   //BENDS each piece's geometry along the roadbed from these (rigid instances chorded
   //every curve and gapped every joint — see the builder header), so routes no longer

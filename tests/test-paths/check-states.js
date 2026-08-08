@@ -32,9 +32,11 @@ function line(z0, z1){ return [{ x: 0, y: 0, z: z0 }, { x: 0, y: 0, z: (z0 + z1)
 
 //--- span-aware layout ----------------------------------------------------------
 {
-  //Deep gully → bridge span. Kits: 2 m surface slabs, 4 m bridge decks + 1 m abutments.
+  //Deep gully → bridge span (bridges are opt-in; the editor only turns them on for a
+  //route whose kit HAS deck bits, which is exactly the case being laid out here).
+  //Kits: 2 m surface slabs, 4 m bridge decks + 1 m abutments.
   const sv = PS.solve({ points: line(0, 200), curve: 'line', sampleHeight: gully(100, 30, 12),
-                        params: { maxGradePct: 8, bridgeClearM: 2.5 } });
+                        params: { maxGradePct: 8, bridgeClearM: 2.5, autoBridge: true } });
   const br = sv.spans.find(sp => sp.state === 'bridge');
   assert(!!br, 'layout terrain classifies a bridge span');
   const kits = {

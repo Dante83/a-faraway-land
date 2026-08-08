@@ -11,7 +11,8 @@
 //  rasterizeCarve() — the roadbed as a region-scoped height-delta grid (world units),
 //                     flat across the route width, feathered to zero at the shoulders.
 //                     The editor stores it as a bake asset + 'bake' op (erosion's path).
-//  ribbonSampler()  — distance-to-centerline coverage weight fn for the texture ribbon.
+//  ribbonSampler()  — distance-to-centerline coverage weight fn for the texture ribbon,
+//                     masked off under bridge decks (a deck's shadow is not a road).
 //  layoutKit()      — deterministic mesh-kit walk: ordered pieces laid end-to-end along
 //                     arc length, seated on the PROFILE (not the raw ground).
 //
@@ -46,6 +47,14 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //the ground) and the fill envelope (smallest one OVER it). 0.5 = balanced midpoint;
     //higher = prefer cutting. The default leans hard into cut for the worn-path look.
     cutBias: 0.75,
+    //State classification is OPT-IN per state. Bridges default OFF: the gap test below is
+    //a local one, and on rolling ground every ordinary dale clears it — a road across
+    //grassland came back as five viaducts. A deck is also a promise of GEOMETRY (the
+    //editor only enables this when the route's kit actually has bridge bits); without one
+    //the surface just flies. Stairs default ON — they only fire above stairsGradePct and
+    //terracing a 45% slope is what you wanted anyway.
+    autoBridge: false,
+    autoStairs: true,
     stairsGradePct: 45,  //ground steeper than this (sustained) classifies a stairs span
     bridgeClearM: 2.5,   //a gap must drop this far below the deck line to warrant a bridge
     maxDeckM: 120,       //longest single bridge leap the gap-finder will propose
@@ -153,6 +162,33 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     return { i: lo, t: (at - sv.s[lo]) / span };
   }
 
+  //Ground-weight mask for bridge spans: 1 where the route meets the earth, 0 under a
+  //deck, crossfading over BR_FEATHER metres either side of each span boundary so the
+  //abutment blends instead of stepping. THE one place "is this stretch airborne?" is
+  //answered — the carve and the texture ribbon must agree, or the ground under a deck
+  //ends up painted like a road while being shaped like a gully (which is exactly what
+  //it did before ribbonSampler learned about spans).
+  var BR_FEATHER = 2;
+  function _bridgeMask(spans){
+    var bridges = [];
+    for(var i = 0; i < (spans || []).length; i++){
+      if(spans[i].state === 'bridge') bridges.push(spans[i]);
+    }
+    if(!bridges.length) return function(){ return 1; };
+    return function(at){
+      var wgt = 1;
+      for(var b = 0; b < bridges.length; b++){
+        var d0 = at - bridges[b].s0, d1 = bridges[b].s1 - at;
+        if(d0 > -BR_FEATHER && d1 > -BR_FEATHER){
+          var edge = Math.min(d0, d1);                      //distance INTO the span (− = outside)
+          var t = 1 - Math.max(0, Math.min(1, (edge + BR_FEATHER) / (2 * BR_FEATHER)));
+          if(t < wgt) wgt = t;
+        }
+      }
+      return wgt;
+    };
+  }
+
   var PathSolve = {
     DEFAULTS: DEFAULTS,
 
@@ -211,11 +247,21 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         //sample within maxDeckM arc length and ~2·clear of the take-off height. The
         //chord test keeps the deck honest: real air at the deepest point, and nothing
         //rising up through it.
-        bridgeAt = new Uint8Array(n);
+        //
+        //Each accepted gap is its OWN deck, so bridgeAt stores a 1-based DECK ID, not a
+        //flag. Two back-to-back gullies used to produce one contiguous run of set flags;
+        //the run-length merge below fused them into a single span and the chord shaping
+        //then flew the roadbed straight over the crest between them — that is how a
+        //greenfield road ended up with a 277 m "bridge" against its own 154 m Max Deck.
+        //With ids, spans break where the deck changes and each chord anchors on its own
+        //rims. The scan also resumes PAST the landing so two decks can't both claim (and
+        //overwrite each other on) the rim sample they meet at.
+        bridgeAt = P.autoBridge === true ? new Uint16Array(n) : null;
+        var deckId = 0;
         var maxDeck = P.maxDeckM != null ? P.maxDeckM : 120;
         var clearM = P.bridgeClearM;
         var iC = 0;
-        while(iC < n - 2){
+        while(bridgeAt && iC < n - 2){
           if(!(g[iC + 1] < g[iC] - 1e-3)){ iC++; continue; }   //not a falling edge
           var landed = -1;
           for(var kk = iC + 1; kk < n && s[kk] - s[iC] <= maxDeck; kk++){
@@ -235,8 +281,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
                gMin < Math.min(g[iC], g[kk]) - 0.5 * clearM){ landed = kk; break; }
           }
           if(landed > 0){
-            for(var mm = iC; mm <= landed; mm++) bridgeAt[mm] = 1;
-            iC = landed;
+            deckId++;
+            for(var mm = iC; mm <= landed; mm++) bridgeAt[mm] = deckId;
+            iC = landed + 1;                                   //past the rim — decks stay separate
           } else iC++;
         }
         //Earthworks budgets: on terrain the grade limit can't absorb, the raw envelope
@@ -294,34 +341,49 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       }
 
       //State classification: per-sample, then merged into spans with runts absorbed.
-      //Bridge comes from the gap-finder above (null when the grade limit is off — an
-      //unlimited "hug the terrain" trail never bridges); stairs from sustained ground
-      //grade beyond stairsGradePct.
+      //Bridge comes from the gap-finder above (null when bridges are off, or when the
+      //grade limit is off — an unlimited "hug the terrain" trail never bridges); stairs
+      //from sustained ground grade beyond stairsGradePct, unless autoStairs is off.
       var stairsSlope = P.stairsGradePct / 100;
+      var wantStairs = P.autoStairs !== false;
       var state = new Uint8Array(n);           //0 surface, 1 stairs, 2 bridge
       for(i = 0; i < n; i++){
         var i0g = i > 0 ? i - 1 : i, i1g = i < n - 1 ? i + 1 : i;
         var gg = Math.abs((g[i1g] - g[i0g]) / ((s[i1g] - s[i0g]) || 1));
         if(bridgeAt && bridgeAt[i]) state[i] = 2;
-        else if(gg > stairsSlope) state[i] = 1;
+        else if(wantStairs && gg > stairsSlope) state[i] = 1;
+      }
+      //Runs break on state AND on deck id: two decks meeting at a shared rim are two
+      //bridges, and fusing them would chord straight over that rim (see the gap-finder).
+      function _sameRun(a, b){
+        if(state[a] !== state[b]) return false;
+        return state[a] !== 2 || !bridgeAt || bridgeAt[a] === bridgeAt[b];
       }
       var MIN_RUN = 3, spans = [], runStart = 0;
       for(i = 1; i <= n; i++){
-        if(i < n && state[i] === state[runStart]) continue;
-        spans.push({ i0: runStart, i1: i - 1, state: state[runStart] });
+        if(i < n && _sameRun(i, runStart)) continue;
+        spans.push({ i0: runStart, i1: i - 1, state: state[runStart],
+                     deck: bridgeAt ? bridgeAt[runStart] : 0 });
         runStart = i;
       }
-      //Absorb runts into the previous span (or the next, for a leading runt).
+      //Absorb runts into the previous span (or the next, for a leading runt) — but NEVER
+      //into a bridge. A deck's boundaries ARE its abutments: stretching one to swallow a
+      //stray sample lengthens the chord past the rim ground it was anchored to, and a
+      //short surface run between two decks is precisely the rim they share. A runt DECK
+      //is demoted instead — a 4 m span over a ditch is a step, not a bridge.
       var merged = [];
       for(i = 0; i < spans.length; i++){
         var sp = spans[i];
-        if(sp.i1 - sp.i0 + 1 < MIN_RUN && (merged.length || i + 1 < spans.length)){
-          if(merged.length) merged[merged.length - 1].i1 = sp.i1;
-          else spans[i + 1].i0 = sp.i0;
-          continue;
+        if(sp.i1 - sp.i0 + 1 < MIN_RUN){
+          if(sp.state === 2){ sp.state = 0; sp.deck = 0; }
+          var prevSp = merged.length ? merged[merged.length - 1] : null;
+          if(prevSp && prevSp.state !== 2){ prevSp.i1 = sp.i1; continue; }
+          if(i + 1 < spans.length && spans[i + 1].state !== 2){ spans[i + 1].i0 = sp.i0; continue; }
+          //Both neighbours are decks (or there are none) — the runt stands on its own.
         }
-        if(merged.length && merged[merged.length - 1].state === sp.state) merged[merged.length - 1].i1 = sp.i1;
-        else merged.push({ i0: sp.i0, i1: sp.i1, state: sp.state });
+        if(merged.length && merged[merged.length - 1].state === sp.state &&
+           merged[merged.length - 1].deck === sp.deck) merged[merged.length - 1].i1 = sp.i1;
+        else merged.push({ i0: sp.i0, i1: sp.i1, state: sp.state, deck: sp.deck });
       }
       var NAMES = ['surface', 'stairs', 'bridge'], outSpans = [];
       for(i = 0; i < merged.length; i++){
@@ -379,6 +441,25 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           y[q] = tyA + idxStep * stepH;
         }
       }
+      //Budgets are hard for everything that touches earth — the shaping passes are no
+      //exception. A stairs span across a V-shaped gully has ~zero NET rise, so it
+      //terraces into a single tread and lays a flat bench at rim height: the roadbed
+      //ends up floating over the floor by the whole depth of the hole, which is another
+      //way for a road to leave the ground (7 m on the check-profile gully). Re-clamp,
+      //skipping only bridges — a deck is the one span that is MEANT to be airborne.
+      if(maxSlope > 0){
+        var bClamp = new Uint8Array(n);
+        for(i = 0; i < merged.length; i++){
+          if(merged[i].state !== 2) continue;
+          for(var bq = merged[i].i0; bq <= merged[i].i1; bq++) bClamp[bq] = 1;
+        }
+        for(i = 0; i < n; i++){
+          if(bClamp[i]) continue;
+          var dev3 = y[i] - (g[i] + (off[i] || 0));
+          if(dev3 > fillBudget) y[i] = g[i] + (off[i] || 0) + fillBudget;
+          else if(dev3 < -cutBudget) y[i] = g[i] + (off[i] || 0) - cutBudget;
+        }
+      }
 
       return { n: n, s: s, x: x, z: z, ground: g, y: y, tanX: tanX, tanZ: tanZ,
                spans: outSpans, length: length, params: P };
@@ -413,24 +494,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       }
       var bins = _binSegments(sv, reach);
       //Bridge spans do NO earthworks — a deck flies over the gully, it doesn't fill it.
-      //Weight fades over BR_FEATHER at each span boundary so the abutment cut blends.
-      var BR_FEATHER = 2;
-      var bridges = [];
-      for(i = 0; i < (sv.spans || []).length; i++){
-        if(sv.spans[i].state === 'bridge') bridges.push(sv.spans[i]);
-      }
-      function carveW(at){
-        var wgt = 1;
-        for(var b = 0; b < bridges.length; b++){
-          var d0 = at - bridges[b].s0, d1 = bridges[b].s1 - at;
-          if(d0 > -BR_FEATHER && d1 > -BR_FEATHER){
-            var edge = Math.min(d0, d1);                     //distance INTO the span (− = outside)
-            var t2 = 1 - Math.max(0, Math.min(1, (edge + BR_FEATHER) / (2 * BR_FEATHER)));
-            if(t2 < wgt) wgt = t2;
-          }
-        }
-        return wgt;
-      }
+      var carveW = _bridgeMask(sv.spans);
       var delta = new Float32Array(w * h);
       for(var py = 0; py < h; py++){
         var wz = originZ + (py + 0.5) / h * spanZ;
@@ -450,12 +514,16 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     },
 
     //Coverage weight fn for the texture ribbon: 1 on the surface (d ≤ width/2), smooth-
-    //stepped to 0 across blendM beyond it. Carries .aabb so callers can cheap-reject tiles.
+    //stepped to 0 across blendM beyond it, and masked to 0 under bridge spans — the
+    //ground beneath a deck is whatever it was, not road (the carve has always skipped
+    //those spans; the paint used to be a pure distance function and didn't).
+    //Carries .aabb so callers can cheap-reject tiles.
     ribbonSampler: function(sv, widthM, blendM){
       var halfW = (widthM != null ? widthM : sv.params.widthM) / 2;
       var blend = Math.max(0.01, blendM != null ? blendM : sv.params.featherM);
       var reach = halfW + blend;
       var bins = _binSegments(sv, reach);
+      var deckW = _bridgeMask(sv.spans);
       var minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
       for(var i = 0; i < sv.n; i++){
         if(sv.x[i] < minX) minX = sv.x[i]; if(sv.x[i] > maxX) maxX = sv.x[i];
@@ -464,9 +532,11 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var fn = function(wx, wz){
         var hit = bins.nearest(wx, wz);
         if(!hit || hit.d > reach) return 0;
-        if(hit.d <= halfW) return 1;
+        var air = deckW(_lerpAt(sv.s, hit.i, hit.t));
+        if(air <= 0) return 0;
+        if(hit.d <= halfW) return air;
         var t = 1 - (hit.d - halfW) / blend;
-        return t * t * (3 - 2 * t);
+        return t * t * (3 - 2 * t) * air;
       };
       fn.aabb = { minX: minX - reach, maxX: maxX + reach, minZ: minZ - reach, maxZ: maxZ + reach };
       return fn;

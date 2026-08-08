@@ -1602,7 +1602,7 @@
           var se = B._ensureRouteSolve(rd);
           if(!se) continue;
           routes.push(se.sampler);
-          rsig += rd.pathId + '@' + se.sig + ';';
+          rsig += rd.pathId + '@' + (se.covSig || se.sig) + ';';
         }
         entry.routes = routes;
         entry.routesSig = rsig;
@@ -4987,14 +4987,33 @@
       params: { widthM: p.widthM, featherM: p.featherM, carveDepthM: p.carveDepthM,
                 maxGradePct: p.maxGradePct, cutBias: p.cutBias,
                 maxCutM: p.maxCutM, maxFillM: p.maxFillM, stepRiseM: p.stepRiseM,
-                maxDeckM: p.maxDeckM }
+                maxDeckM: p.maxDeckM,
+                //A bridge is a promise of GEOMETRY. Without deck bits to lay, a "bridge"
+                //span is just the surface flying on the solved chord — so the gate is
+                //authored intent AND a mesh kit that can actually build one. Old routes
+                //(no autoBridge key) land on the solver default, which is off.
+                autoBridge: p.autoBridge === true && p.surface !== 'texture' &&
+                            !!(B._kitHasState && B._kitHasState(p.kitId, 'bridge')),
+                autoStairs: p.autoStairs !== false }
     });
     if(!solve) return null;
-    e = { sig: sig, solve: solve,
+    e = { sig: sig, covSig: sig + '#' + _spansSig(solve), solve: solve,
           sampler: PS.ribbonSampler(solve, p.widthM, (p.blendM != null ? p.blendM : p.featherM)) };
     B._routeSolves[def.pathId] = e;
     return e;
   };
+  //Cache key for the ribbon COVERAGE, which depends on the solved spans as well as the
+  //geometry+params `sig` — the sampler masks itself off under bridge decks. A stale-flag
+  //re-solve keeps the same sig (same points, same params) but can move or drop a deck
+  //when the ground beneath changed, and without the spans in the key TextureCompositor
+  //would hand back tiles painted through the old mask.
+  function _spansSig(solve){
+    var sp = (solve && solve.spans) || [], out = '';
+    for(var i = 0; i < sp.length; i++){
+      out += sp[i].state.charAt(0) + sp[i].s0.toFixed(1) + '-' + sp[i].s1.toFixed(1) + ',';
+    }
+    return out;
+  }
   //A terrain edit under a route changes its ground → cached solves must re-run. Cheap
   //blanket invalidation (solves are fast); called from the terrain-edit hooks below.
   B._invalidateRouteSolves = function(){
@@ -5514,6 +5533,12 @@
       _scheduleObjectRedrop();
       _scheduleSoundRedrop();                   //emitters drop onto the same moved ground
       _scheduleLightingRedrop();                //…and ground-relative lights re-seat too
+      //Routes need MORE than a re-drop: their cached solve is keyed on geometry + params
+      //only, so the ground is not in the signature. A visibility toggle, opacity nudge,
+      //reorder or undo re-folds the terrain and re-bends the meshes against a profile —
+      //and a span classification — derived from the OLD surface. Solves are cheap and the
+      //sig check keeps this from thrashing.
+      if(B._invalidateRouteSolves) B._invalidateRouteSolves();
     }
     else { _scheduleRecompute(); _scheduleTextureRecompute(); _scheduleObjectRecompute(); _scheduleSoundRecompute(); _scheduleLightingRecompute(); }
   }
@@ -6595,6 +6620,11 @@
         _scheduleObjectRedrop();   //new ground under placed objects → re-drop onto it
         _scheduleSoundRedrop();    //…and under placed emitters
         _scheduleLightingRedrop(); //…and under placed lights
+        //…and route solves, which sampled getHeightAt BEFORE this tile existed. That
+        //sampler returns 0 where nothing is resident, so a route solved during boot can
+        //be shaped against a flat void — and nothing else marks it stale, because the
+        //solve signature is geometry + params, never the terrain.
+        if(B._invalidateRouteSolves) B._invalidateRouteSolves();
       };
     }
     //PBR maps load asynchronously; the first recompute can run before they're ready and

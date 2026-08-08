@@ -5019,6 +5019,22 @@
   B._invalidateRouteSolves = function(){
     for(var k in B._routeSolves){ if(B._routeSolves.hasOwnProperty(k)) B._routeSolves[k].stale = true; }
   };
+  //Same, but scoped to a world box — for the streamer, which fires PER TILE. Flying the
+  //camera lands dozens of tiles a second, and a blanket invalidation there re-solves every
+  //route on every one of them: the route overlay calls _ensureRouteSolve from every
+  //pointermove, so a 2.4 km route re-densifies + re-envelopes ~1200 samples per frame and
+  //node dragging turns to treacle. A tile only changes the ground a route stands on if it
+  //overlaps that route's AABB (the ribbon sampler already carries one).
+  B._invalidateRouteSolvesIn = function(minX, minZ, maxX, maxZ){
+    for(var k in B._routeSolves){
+      if(!B._routeSolves.hasOwnProperty(k)) continue;
+      var e = B._routeSolves[k];
+      if(e.stale) continue;
+      var bb = e.sampler && e.sampler.aabb;
+      if(bb && (minX > bb.maxX || maxX < bb.minX || minZ > bb.maxZ || maxZ < bb.minZ)) continue;
+      e.stale = true;
+    }
+  };
 
   //--- route carve (terrain shaping) -------------------------------------------
   //The auto-managed terrain layer all route carves file into (one layer, ops superseded
@@ -6623,8 +6639,13 @@
         //…and route solves, which sampled getHeightAt BEFORE this tile existed. That
         //sampler returns 0 where nothing is resident, so a route solved during boot can
         //be shaped against a flat void — and nothing else marks it stale, because the
-        //solve signature is geometry + params, never the terrain.
-        if(B._invalidateRouteSolves) B._invalidateRouteSolves();
+        //solve signature is geometry + params, never the terrain. Scoped to THIS tile's
+        //footprint: this hook is per-tile and re-solving every route per tile is a
+        //pointermove-rate cost (see _invalidateRouteSolvesIn).
+        if(B._invalidateRouteSolvesIn && ALand.core && ALand.core.tileMath && d.heightSource){
+          var rtb = ALand.core.tileMath.tileBounds(tile.x, tile.y, tile.lod || 0, d.heightSource.tileSize);
+          B._invalidateRouteSolvesIn(rtb.minX, rtb.minZ, rtb.maxX, rtb.maxZ);
+        }
       };
     }
     //PBR maps load asynchronously; the first recompute can run before they're ready and

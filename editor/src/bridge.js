@@ -640,7 +640,16 @@ window.ALandEditor = window.ALandEditor || {};
         //MSAA samples on the mask's edge — with a single-sample framebuffer the shader falls back
         //to the old binary discard and the setting silently does nothing. The compiled runtime
         //already pins it the same way (compile.js).
-        'renderer="antialias: true" ' +
+        //
+        //TONE MAPPING MUST MATCH compile.js. A-Frame's renderer default is `toneMapping: no`
+        //(NoToneMapping), so the editor used to clip HDR straight to white while the compiled
+        //export rolled it off through ACES — the viewport was lying about what ships. It also
+        //made every specular highlight read as a flat white blob, since the sun sits at
+        //intensity 3.0 (core/sun-cycle.js) and anything over 1.0 simply clamped. terrain.frag
+        //already calls toneMapping() gated on the define Three.js injects only when the
+        //renderer HAS a tone mapper, so terrain and objects both pick this up with no shader
+        //change.
+        'renderer="antialias: true; toneMapping: ACESFilmic; exposure: 1" ' +
         'shadow="type: pcfsoft" ' +
         'fog="type: exponential; color: #87ceeb; density: 0.0005">' +
         '<a-land-terrain src="' + B.projectUrl('map.json') + '"></a-land-terrain>' +
@@ -773,6 +782,15 @@ window.ALandEditor = window.ALandEditor || {};
       if(so.background && so.background.isColor) so.background.setRGB(e.bg.r, e.bg.g, e.bg.b);
       if(so.fog && so.fog.color) so.fog.color.setRGB(e.bg.r, e.bg.g, e.bg.b);
     }
+
+    //Rebuild the reflected sky from the same state that just set the sun, the ambient and
+    //the background — so a surface's reflection can never disagree with the light falling
+    //on it. Called unconditionally, including on every frame of a slider drag: SkyEnvironment
+    //throttles on how far the sun has actually moved, and a PMREM pass is far too expensive
+    //to issue at drag rate. Cheap no-op until the module is loaded.
+    var SE = ALand.runtime && ALand.runtime.SkyEnvironment;
+    if(SE && so && B._scene.renderer) SE.update(B._scene.renderer, so, e);
+
     return e;
   };
 
@@ -830,9 +848,18 @@ window.ALandEditor = window.ALandEditor || {};
 
   //Curve-following surface material for a route's texture STRIP (RouteMeshBuilder):
   //a MeshStandardMaterial assembled from the library material's retained source images
-  //(albedo sRGB; ORM feeds roughnessMap+metalnessMap — three reads .g/.b, matching the
-  //ORM packing). Cached per material; rebuilt if the material is re-imported. Carries
+  //(albedo sRGB; ORM feeds roughnessMap and — only when the map really is packed —
+  //metalnessMap). Cached per material; rebuilt if the material is re-imported. Carries
   //._tilingM (world metres per repeat) for the strip's (across, along) UVs.
+  //
+  //WHY THE metalnessMap IS CONDITIONAL. This used to bind the same ORM texture to BOTH
+  //slots with `metalness: 1`, which is correct only for a genuine packed ORM. Most terrain
+  //materials ship a standalone GREYSCALE roughness map instead — R=G=B — so three read
+  //roughness out of the blue channel as metalness and the road ribbon rendered as metal
+  //(≈0.8 on a typical asphalt map). With no environment map in the scene a metal surface
+  //has nothing to reflect, so it went dark and hard-edged rather than obviously wrong.
+  //ObjectMaterial already solved this for imported objects; defaultOrmChannels() is that
+  //same inference, reused rather than re-derived.
   B._routeSurfaceMats = B._routeSurfaceMats || {};
   B._routeSurfaceMaterial = function(materialId){
     var d = B.director, lib = d && d.materialLibrary;
@@ -852,12 +879,24 @@ window.ALandEditor = window.ALandEditor || {};
       t.needsUpdate = true;
       return t;
     }
+    //ONE texture, read twice — that is what "packed" means, and it also stops us allocating
+    //two identical GPU uploads of the same image.
+    var ormTex = tex(s.orm, false);
+    //`s.orm` is a source image the library already decoded and rasterized, so the canvas
+    //read inside defaultOrmChannels() is reliable here — no OM means no inference, and a
+    //road that misses out on metalness is a road, which is the harmless direction.
+    var OM = ALand.runtime && ALand.runtime.ObjectMaterial;
+    var packed = !!ormTex && !!OM && OM.defaultOrmChannels(ormTex).ormMetal;
     var mat = new THREE.MeshStandardMaterial({
       map: tex(s.albedo, true),
       normalMap: tex(s.normal, false),
-      roughnessMap: tex(s.orm, false),
-      metalnessMap: tex(s.orm, false),
-      roughness: 1, metalness: 1,
+      roughnessMap: ormTex,
+      metalnessMap: packed ? ormTex : null,
+      //THE FACTOR MULTIPLIES THE MAP, so a bound map pins its factor to 1 and an unbound one
+      //falls back to a literal value. Roads are not metal: 0 is the right answer whenever the
+      //source map cannot actually tell us otherwise.
+      roughness: ormTex ? 1 : 0.9,
+      metalness: packed ? 1 : 0,
       //The strip hugs the carved bed; offset keeps it winning the depth fight there.
       polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
     });

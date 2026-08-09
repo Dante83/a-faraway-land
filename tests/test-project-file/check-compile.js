@@ -199,8 +199,13 @@ function syntheticMap(){
 {
   const js = B._distRuntimeJs;
   assert(js.length > 10, 'the runtime list is populated (' + js.length + ' files)');
+  //ObjectLibrary.js is NOT on this list any more. It ships with the objects slice, for its
+  //STATICS: ObjectInstancer calls occlusionOf/alphaOf to decide whether a canopy casts a
+  //solid shadow or a leaf-shaped one, and that answer has to be the SAME definition the light
+  //bake traced against. Its constructor (thumbnail renderer, GLTF import) never runs in a
+  //build. The bans below are files whose top-level work is bake-only.
   for(const banned of ['LightBake.js', 'LightTileExport.js', 'WaterSolve.js', 'NavmeshBake.js',
-                       'ErosionBake.js', 'SoundProbeBake.js', 'ObjectLibrary.js']){
+                       'ErosionBake.js', 'SoundProbeBake.js']){
     assert(!js.some(f => f.endsWith(banned)), banned + ' is NOT shipped (bake-time only)');
   }
   assert(!js.some(f => f.indexOf('runtime/tools/') === 0), 'the authoring tool kernels are not shipped');
@@ -233,5 +238,433 @@ function syntheticMap(){
   assert(nasty.indexOf('<title><script>') < 0, 'the world name is escaped into the title');
 }
 
-console.log((fail ? '✗ ' : '✓ ') + 'check-compile: ' + pass + ' passed, ' + fail + ' failed');
-process.exit(fail ? 1 : 0);
+//--- 7. THE JOB POOL RUNS EVERY JOB EXACTLY ONCE --------------------------------------------
+//A regression test for a bug that shipped silently: `var job` inside the dispatch while-loop
+//is function-scoped, so the whole first batch of CONCURRENCY jobs closed over the SAME
+//binding and copied jobs[n-1] n times. Exactly CONCURRENCY-1 files vanished from every phase
+//of every build — and nothing noticed, because the duplicate copies all succeeded, `failed`
+//stayed empty and `done` still reached jobs.length. A real build shipped a world whose first
+//tiles 404'd and whose first material had no textures, with a ledger claiming missing: 0.
+//
+//So the assertion is deliberately about IDENTITY, not counts: which jobs actually ran.
+{
+  const N = B._distConcurrency;
+  assert(typeof B._pool === 'function', 'the pool is exposed for testing');
+  assert(N > 1, 'CONCURRENCY is > 1 (a pool of 1 could never have shown the bug)');
+
+  const runOne = (total) => {
+    const jobs = [];
+    for(let k = 0; k < total; k++) jobs.push('job' + k);
+    const seen = [];
+    return B._pool(jobs, N, (j) => { seen.push(j); return Promise.resolve(); })
+      .then((res) => ({jobs, seen, res}));
+  };
+
+  //Sizes that straddle the batch boundary: fewer than, exactly, and several times CONCURRENCY.
+  const sizes = [1, N - 1, N, N + 1, N * 3 + 2, 50];
+  let chain = Promise.resolve();
+  sizes.forEach((total) => {
+    chain = chain.then(() => runOne(total)).then(({jobs, seen, res}) => {
+      const sortKey = (a) => Number(a.slice(3));
+      const ran = seen.slice().sort((a, b) => sortKey(a) - sortKey(b));
+      assert(seen.length === total,
+        'pool(' + total + '): ran ' + seen.length + ' jobs, expected ' + total);
+      assert(new Set(seen).size === total,
+        'pool(' + total + '): every job ran exactly ONCE (no duplicates) — got ' +
+        new Set(seen).size + ' distinct');
+      assert(JSON.stringify(ran) === JSON.stringify(jobs),
+        'pool(' + total + '): the jobs that ran ARE the jobs that were planned');
+      assert(res.done === total && res.failed.length === 0,
+        'pool(' + total + '): ledger agrees — done ' + res.done + ', failed ' + res.failed.length);
+    });
+  });
+
+  //A failing job must be REPORTED, not swallowed — the other half of what hid the bug.
+  chain = chain.then(() => B._pool(['a', 'b', 'c'], N,
+      (j) => j === 'b' ? Promise.reject(new Error('boom')) : Promise.resolve()))
+    .then((res) => {
+      assert(res.failed.length === 1 && res.failed[0].job === 'b',
+        'a rejected job is captured in `failed`, naming the job');
+      assert(res.done === 3, '...and the pool still completes the rest');
+    });
+
+  //--- 7b. THE SHIPPED RUNTIME MUST BE SELF-SUFFICIENT --------------------------------------
+  //RUNTIME_JS is a hand-maintained list, and the compiler only COPIES files — it never loads
+  //one, so a missing entry cannot fail the build. It fails the world instead, in the browser,
+  //at whatever moment the absent symbol is first touched.
+  //
+  //`core/world-authority.js` was missing. TerrainDirector's constructor does
+  //`new ALand.core.WorldAuthority()` with no guard, so EVERY dist build ever produced threw
+  //"ALand.core.WorldAuthority is not a constructor" before a single tile streamed, while the
+  //ledger reported a clean build with missing: 0.
+  //
+  //So: resolve the list against itself. For every `ALand.x.y` the shipped files USE, either a
+  //shipped file defines it, or it is optional — and "optional" has to mean guarded, which the
+  //check verifies by requiring the use site to test the symbol before touching it. That last
+  //rule is what keeps SplatGPU/BrushEngine/RouteMeshBuilder (deliberately editor-only) from
+  //having to be shipped, without letting a genuine unguarded hole hide among them.
+  {
+    const stripJs = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '')
+      .replace(/'(?:\\.|[^'\\])*'/g, "''").replace(/"(?:\\.|[^"\\])*"/g, '""')
+      .replace(/`(?:\\.|[^`\\])*`/g, '``');
+    const SRC = path.resolve(ROOT, 'src/js');
+    const shipped = B._distRuntimeJs;
+    const DEFN = /ALand(?:\.[A-Za-z0-9_$]+)+\s*=(?!=)/g;
+    const USES = /ALand(?:\.[A-Za-z0-9_$]+)+/g;
+
+    const defined = new Set();
+    const bodies = new Map();
+    for(const rel of shipped){
+      const p = path.join(SRC, rel);
+      if(!fs.existsSync(p)) { assert(false, 'RUNTIME_JS names a file that exists: ' + rel); continue; }
+      const s = stripJs(fs.readFileSync(p, 'utf8'));
+      bodies.set(rel, s);
+      for(const d of s.match(DEFN) || []) defined.add(d.replace(/\s*=$/, ''));
+    }
+    assert(bodies.size === shipped.length, 'every file in RUNTIME_JS exists on disk');
+
+    //Every ALand.* symbol the whole source tree defines, so a hole can name its provider.
+    const provider = new Map();
+    (function walk(d){
+      for(const e of fs.readdirSync(d, {withFileTypes: true})){
+        const p = path.join(d, e.name);
+        if(e.isDirectory()) walk(p);
+        else if(e.name.endsWith('.js')){
+          const s = stripJs(fs.readFileSync(p, 'utf8'));
+          for(const m of s.match(DEFN) || []) provider.set(m.replace(/\s*=$/, ''), path.relative(SRC, p));
+        }
+      }
+    })(SRC);
+
+    //A use is GUARDED when the same file tests the symbol (or its parent) for truthiness
+    //before constructing/calling it — `if(!X) return`, `X && X.y`, `var V = X; if(V && ...)`.
+    //Approximated by "the symbol, or a prefix of it, appears in a boolean position".
+    const guarded = (body, sym) => {
+      const parts = sym.split('.');
+      for(let i = parts.length; i >= 3; i--){
+        const s = parts.slice(0, i).join('.').replace(/[.$]/g, '\\$&');
+        if(new RegExp('!\\s*' + s + '\\b').test(body)) return true;         // if(!X)
+        if(new RegExp(s + '\\s*&&').test(body)) return true;                // X && X.y
+        if(new RegExp('=\\s*' + s + '\\s*;')  .test(body)) return true;     // var V = X;  (then V is tested)
+      }
+      return false;
+    };
+
+    //UNREACHABLE, not guarded. A handful of symbols sit inside functions that no shipped file
+    //ever calls — authoring entry points that happen to live in a shipped file. The reference
+    //is dead code in a dist build, so the provider does not need to ship.
+    //
+    //This is a claim, not an excuse, so each entry names the enclosing function and the check
+    //below PROVES it: if any shipped file ever starts calling that function, the symbol
+    //becomes genuinely reachable and this list stops covering it.
+    //`chain` is the call path from the symbol out to a public entry point, innermost first.
+    //`home` is the file the chain lives in. Two conditions make the claim true, and both are
+    //checked: no shipped file OUTSIDE home touches any link, and the OUTERMOST link is called
+    //by nothing shipped at all — including home itself.
+    //ObjectLibrary.alphaOf USED to sit here, excused because dist instantiated no objects.
+    //It ships now — the objects slice put ObjectLibrary.js in RUNTIME_JS for its statics
+    //(occlusionOf/alphaOf, which ObjectInstancer needs to tell a solid canopy from a
+    //leaf-shaped one). Removing the entry rather than rewording it is the point: the moment
+    //the file ships, the resolver proves the symbol instead of this list asserting it.
+    const UNREACHABLE = [
+      {use: 'ALand.runtime.tools.BrushEngine',
+       home: 'runtime/director/TerrainDirector.js', chain: ['getBrushEngine', 'paintStroke'],
+       why: 'getBrushEngine is reached only from paintStroke, the editor brush entry point; ' +
+            'nothing the runtime does applies a stroke'}
+    ];
+    for(const u of UNREACHABLE){
+      const calls = (body, fn) => new RegExp('[.\\b]' + fn + '\\s*\\(').test(body);
+      const foreign = [...bodies].filter(([rel, b]) =>
+        rel !== u.home && u.chain.some(fn => calls(b, fn))).map(c => c[0]);
+      assert(foreign.length === 0,
+        u.chain.join('←') + ' stays confined to ' + u.home + ', so ' + u.use +
+        ' need not ship — ' + u.why +
+        (foreign.length ? ' (NOW ALSO CALLED BY: ' + foreign.join(', ') + ')' : ''));
+
+      const outer = u.chain[u.chain.length - 1];
+      const reached = [...bodies].filter(([, b]) => calls(b, outer)).map(c => c[0]);
+      assert(reached.length === 0,
+        'nothing in the shipped runtime calls ' + outer + '(), which is what makes ' + u.use +
+        ' dead code in a dist build' +
+        (reached.length ? ' (CALLED BY: ' + reached.join(', ') + ')' : ''));
+    }
+    const excused = new Set(UNREACHABLE.map(u => u.use));
+
+    const holes = [];
+    for(const [rel, body] of bodies){
+      for(const use of new Set(body.match(USES) || [])){
+        if(defined.has(use) || excused.has(use)) continue;
+        //A namespace prefix of something defined (ALand.core, ALand.runtime.shading) is fine.
+        let isPrefix = false;
+        for(const d of defined) if(d.startsWith(use + '.')) { isPrefix = true; break; }
+        if(isPrefix) continue;
+        const from = provider.get(use);
+        if(!from || shipped.includes(from)) continue;   //not a file-level gap
+        if(guarded(body, use)) continue;                //optional by construction
+        holes.push({use, from, rel});
+      }
+    }
+    assert(holes.length === 0,
+      'the shipped runtime resolves every symbol it uses UNGUARDED — missing: ' +
+      holes.map(h => h.use + ' (needs ' + h.from + ', used unguarded by ' + h.rel + ')').join('; '));
+
+    //And the specific regression, named, so the reason survives a refactor of the check above.
+    assert(shipped.includes('core/world-authority.js'),
+      'core/world-authority.js ships — TerrainDirector\'s constructor calls it unguarded');
+  }
+
+  //--- 8. THE COMPILE BAKES FIRST, AND THE ORDER IS THE WHOLE POINT ------------------------
+  //The compiler only COPIES: it enumerates tiles from each exporter's `wrote` index and reads
+  //the lighting/water/physics blocks straight out of map.json. So a project whose authoring
+  //still lives in the op log compiles perfectly and ships the flat scaffold, and one whose
+  //lights were baked in memory but never exported compiles to unlit terrain. Both are silent.
+  //
+  //ALandEditor.bake now runs as a prelude. Two things have to be true and only one is obvious:
+  //
+  //  ORDER \u2014 the bake must finish before planFiles reads map.json, or the plan describes the
+  //  pre-bake world and the prelude buys nothing.
+  //
+  //  SOURCE \u2014 the plan must read map.json back FROM DISK. This is the subtle one, and the
+  //  first version of this feature got it wrong. exportLightTiles/Water/Navmesh each fetch
+  //  map.json, add their block, and POST it back; NONE of them touch the in-memory
+  //  director.mapJson. So a bake that exported 682 lighting files still leaves
+  //  director.mapJson with no `lighting` key, and a compile that plans from memory ships
+  //  unlit terrain while the console reports a successful export. Observed exactly that.
+  //
+  //So the fake bake below writes ONLY to the fake disk, never to director.mapJson \u2014 if the
+  //compiler ever drifts back to the in-memory object, (a) fails.
+  chain = chain.then(() => {
+    const calls = [];
+    const realFetch = global.fetch;
+    //A fake project disk. Everything not explicitly placed here 404s, so nothing is copied
+    //and no FileReader is needed; planFiles still runs and the misses land in ledger.missing,
+    //which is irrelevant to the questions being asked here.
+    let disk = {};
+    global.fetch = (url) => {
+      calls.push('fetch:' + url);
+      const key = String(url).replace('/projects/w/', '');
+      if(Object.prototype.hasOwnProperty.call(disk, key)){
+        return Promise.resolve({ok: true, status: 200, json: () => Promise.resolve(disk[key])});
+      }
+      return Promise.resolve({ok: false, status: 404});
+    };
+    B._postFile = (p, b64) => { calls.push('write:' + p); return Promise.resolve(true); };
+    B._jsonToBase64 = (o) => Buffer.from(JSON.stringify(o), 'utf8').toString('base64');
+    B.writeMapJson = (d) => { calls.push('flush'); disk['map.json'] = d.mapJson; return Promise.resolve(true); };
+
+    const runCompile = (opts, bakeImpl, report) => {
+      calls.length = 0;
+      const map = syntheticMap();
+      delete map.lighting;                      //pre-bake: no lighting block anywhere
+      disk = {};
+      B.director = {mapJson: map, materialExtensions: null};
+      B._manifest = {name: 'w'};
+      B._bakeReport = report || {steps: [], failed: 0};
+      B.bake = (d) => { calls.push('bake'); return bakeImpl(d, disk); };
+      return B.compile(B.director, opts).then((led) => ({led, calls: calls.slice(), map, disk}));
+    };
+
+    //(a) the happy path: the bake writes a lighting block TO DISK, and the plan sees it.
+    return runCompile({}, (d, disk) => {
+      //Deferred a turn, so a compile that planned synchronously would miss it. And written
+      //the way the real exporters write \u2014 disk only, never director.mapJson.
+      return new Promise((res) => setTimeout(() => {
+        disk['map.json'] = Object.assign({}, disk['map.json'], {lighting: {probes: null}});
+        res(7);
+      }, 0));
+    }, {steps: [{name: 'lighting', status: 'exported', files: 3}], failed: 0})
+      .then(({led, calls, map}) => {
+        assert(calls[0] === 'flush', 'the in-memory map is flushed to disk BEFORE the bake');
+        assert(calls[1] === 'bake', '...then the bake runs, before anything is copied');
+        assert(calls.indexOf('bake') < calls.findIndex(c => c.indexOf('fetch:/projects/w/objects.json') === 0),
+          '...and before the sidecars are read');
+        assert(map.lighting === undefined,
+          'the fake bake left director.mapJson alone, like the real exporters do');
+        assert(led.features.lighting === true,
+          'the plan reads map.json back FROM DISK, so the exported lighting IS in the build');
+        assert(led.bake && led.bake.status === 'ok' && led.bake.tiles === 7,
+          'the ledger records the bake: status ok, 7 tiles');
+        assert((led.bake.steps || []).length === 1 && led.bake.steps[0].name === 'lighting',
+          '...and carries the per-subsystem census from B._bakeReport');
+      })
+      //(b) a bake that REJECTS must not abort the build \u2014 a stale dist beats no dist \u2014 but it
+      //must be recorded, because "missing lighting" and "the bake died" look identical later.
+      .then(() => runCompile({}, () => Promise.reject(new Error('B is not defined'))))
+      .then(({led}) => {
+        assert(led && led.total >= 0, 'a failed bake still produces a build');
+        assert(led.bake.status === 'failed', '...recorded as failed in dist.json');
+        assert(/B is not defined/.test(led.bake.error || ''), '...naming the error');
+        assert(led.features.lighting === false, '...and the build honestly reports no lighting');
+      })
+      //(c) a subsystem that failed inside an otherwise-fine bake reads as `partial`.
+      .then(() => runCompile({}, () => Promise.resolve(3),
+        {steps: [{name: 'water', status: 'failed', files: 0}], failed: 1}))
+      .then(({led}) => {
+        assert(led.bake.status === 'partial', 'one failed subsystem makes the prelude `partial`');
+        assert(led.bake.failed === 1, '...counting the failures');
+      })
+      //(d) opt out: bake:false skips the prelude entirely and says so.
+      .then(() => runCompile({bake: false}, () => { throw new Error('must not run'); }))
+      .then(({led, calls}) => {
+        assert(calls.indexOf('bake') < 0, 'bake:false does not bake');
+        assert(led.bake.status === 'skipped', '...and the ledger says skipped, not ok');
+      })
+      //(e) the progress callback names the bake, so the modal is not a stuck 0%.
+      .then(() => {
+        const phases = [];
+        return runCompile({onProgress: (d, t, ph) => phases.push(ph)}, () => Promise.resolve(1))
+          .then(() => assert(phases[0] === 'baking\u2026',
+            'onProgress reports the bake as its first phase (got ' + JSON.stringify(phases[0]) + ')'));
+      })
+      .then(() => { global.fetch = realFetch; }, (e) => { global.fetch = realFetch; throw e; });
+  });
+
+  //--- 9: the objects slice — a build must actually CARRY the placed objects -----------------
+  //
+  //dist/ ships answers, not history (this file's header). For objects that means the compiler
+  //folds each layer's op log ONCE and writes the instance list, because the alternative is
+  //shipping layers.json and replaying the whole authoring stack in every viewer.
+  //
+  //Guarded because the failure is invisible from the compiler: it copies GLBs whether or not
+  //anything places them, so a build can carry 42 assets, report a clean census, and render an
+  //empty world — which is exactly what every build did before this slice.
+  {
+    //A layer store shaped like the real one: serialize() hands back the flat layer array, and
+    //ObjectCompositor.fold replays the op log. Both are the genuine article — the compositor
+    //below is the shipped module, loaded from src, not a stand-in.
+    const compositorSrc = fs.readFileSync(
+      path.resolve(ROOT, 'src/js/runtime/layers/ObjectCompositor.js'), 'utf8');
+    ALand.runtime = ALand.runtime || {};
+    ALand.runtime.layers = ALand.runtime.layers || {};
+    new Function('ALand', compositorSrc)(ALand);
+
+    const place = (id, insts) => ({kind: 'place', payload: {instances: insts}});
+    const inst = (id, assetId) => ({id, assetId, x: 1, z: 2, scale: 1, rotationY: 0});
+
+    //getState() hands back the LIVE layers (opLog is an OpLog object with .ops);
+    //serialize() hands back the SERIALIZED ones (opLog is a bare array). Both are modelled
+    //here because confusing them is what broke the first real compile.
+    const liveLayers = [
+        {id: 'L1', kind: 'objects', name: 'Trees', visible: true,
+         opLog: {ops: [place('a', [inst('i1', 'obj-2'), inst('i2', 'obj-2')]),
+                       place('b', [inst('i3', 'obj-9')]),
+                       {kind: 'erase', payload: {removedIds: ['i2']}}]}},
+        {id: 'L2', kind: 'objects', name: 'Hidden', visible: false,
+         opLog: {ops: [place('c', [inst('i4', 'obj-2')])]}},
+        {id: 'L3', kind: 'objects', name: 'Empty', visible: true, opLog: {ops: []}},
+        {id: 'L4', kind: 'terrain', name: 'Ground', opLog: {ops: []}}
+    ];
+    //serializeLayer's shape: the same layers with opLog flattened to a bare array.
+    const serializedLayers = liveLayers.map(l => Object.assign({}, l, {opLog: l.opLog.ops}));
+    B.layers = {
+      getState: () => ({layers: liveLayers}),
+      serialize: () => ({layers: serializedLayers})
+    };
+
+    const side = {objects: {assets: [
+      {id: 'obj-2', name: 'oak',     file: 'obj-2.glb', config: {upAxis: 'z'}, size: {x: 1, y: 2, z: 1}},
+      {id: 'obj-9', name: 'boulder', file: 'obj-9.glb', config: {}},
+      {id: 'obj-77', name: 'unused', file: 'obj-77.glb', config: {}}
+    ]}};
+
+    const doc = B._objectSceneJson(side);
+    assert(!!doc, 'a project with placed objects produces an objects.json');
+    assert(doc.kind === 'aland-objects-scene',
+      "...tagged distinctly from the AUTHORING objects.json, which shares the filename and " +
+      'has an entirely different shape');
+
+    //THE FOLD, not the cache. `erase` must have removed i2 — reading layer.objects.instances
+    //instead would have exported whatever the last recompute happened to leave there.
+    const L1 = doc.layers.find(l => l.id === 'L1');
+    assert(L1 && L1.instances.length === 2,
+      'the op log is FOLDED — place+place+erase leaves 2 instances, not 3 (got ' +
+      (L1 ? L1.instances.length : 'no layer') + ')');
+    assert(L1 && !L1.instances.some(i => i.id === 'i2'), '...and the erased one is the one gone');
+
+    //A hidden layer still ships, flagged. Hiding is an authoring state; a viewer that wants
+    //it back should not need a recompile.
+    const L2 = doc.layers.find(l => l.id === 'L2');
+    assert(!!L2 && L2.visible === false, 'a hidden objects layer ships with visible:false');
+    assert(!doc.layers.some(l => l.id === 'L3'), 'an empty layer is omitted entirely');
+    assert(!doc.layers.some(l => l.id === 'L4'), 'a terrain layer is not an objects layer');
+
+    //Assets: only what is placed, and named where the file LANDS — planFiles remaps
+    //objects/<id>.glb to objects/<id>/lod0.glb, so a manifest naming the authoring path
+    //would 404 every model in the build.
+    const ids = doc.assets.map(a => a.id).sort();
+    assert(ids.join(',') === 'obj-2,obj-9',
+      'only REFERENCED assets are named — the unplaced import is not downloaded (got ' +
+      ids.join(',') + ')');
+    const oak = doc.assets.find(a => a.id === 'obj-2');
+    assert(oak.url === 'objects/obj-2/lod0.glb',
+      'the asset url is the DIST layout objects/<id>/lod0.glb, matching planFiles\' remap — ' +
+      'the authoring path objects/<id>.glb would 404 (got ' + oak.url + ')');
+    const remap = B._planFiles(syntheticMap(), side).find(p => p.name === 'objects').remap;
+    assert(Object.values(remap).includes(oak.url),
+      '...and that is literally a destination planFiles produces, not a second guess at it');
+    assert(oak.config && oak.config.upAxis === 'z',
+      "the asset's config rides along — up-axis, conform, wind and cutout all decide how an " +
+      'instance looks, so a build without it renders the model differently than the editor did');
+
+    assert(doc.counts.instances === 3 && doc.counts.layers === 2 && doc.counts.assets === 2,
+      'the census counts what was written (got ' + JSON.stringify(doc.counts) + ')');
+
+    //No placements anywhere → no file, and features.objects stays false. "This project has
+    //objects" and "this build renders objects" are different claims.
+    //THE SHAPE TRAP, as a regression test. A store exposing only serialize() must still
+    //produce the same manifest: fold() takes an op log in either form, and the failure it
+    //replaces was a hard throw mid-compile ("can't access property length, ops is undefined"),
+    //not a quiet wrong answer.
+    B.layers = {serialize: () => ({layers: serializedLayers})};
+    //try/catch because the real failure was a THROW mid-compile, not a wrong answer — and a
+    //crashed test file reports nothing at all, including the checks after it.
+    let fromSerialized = null, threw = null;
+    try { fromSerialized = B._objectSceneJson(side); } catch(e){ threw = e; }
+    assert(!threw, 'folding a serialized layer does not THROW' +
+      (threw ? ' — ' + threw.message : ''));
+    assert(!threw && !!fromSerialized && JSON.stringify(fromSerialized) === JSON.stringify(doc),
+      'a SERIALIZED layer (opLog as a bare array) folds identically to a live one — the two ' +
+      'shapes of an op log must not produce two different builds');
+
+    B.layers = {getState: () => ({layers: [
+      {id: 'L9', kind: 'objects', name: 'Empty', visible: true, opLog: {ops: []}}]})};
+    assert(B._objectSceneJson(side) === null,
+      'a project whose object layers are all empty writes NO objects.json');
+    B.layers = {getState: () => ({layers: [
+      {id: 'L8', kind: 'objects', name: 'NoLog', visible: true}]})};
+    assert(B._objectSceneJson(side) === null,
+      '...and a layer with no op log at all is skipped, not thrown on');
+
+    //And the runtime half: the reader must resolve against map.json's directory, because a
+    //build is relocatable — green-field-test serves it from assets/dist/ under a page at /.
+    const scene = fs.readFileSync(
+      path.resolve(ROOT, 'src/js/runtime/objects/ObjectScene.js'), 'utf8');
+    assert(/_siblingOf\s*\(\s*mapUrl/.test(scene),
+      'ObjectScene resolves objects.json as a SIBLING of the map url, not of the page');
+    assert(/if\s*\(!r\.ok\)\s*return null/.test(scene),
+      '...and treats a missing manifest as "no objects", not an error — most worlds have none');
+    const rt = B._distRuntimeJs;
+    const iObj = rt.indexOf('runtime/objects/ObjectInstancer.js');
+    const iLib = rt.indexOf('runtime/objects/ObjectLibrary.js');
+    const iScn = rt.indexOf('runtime/objects/ObjectScene.js');
+    assert(iObj > -1 && iLib > -1 && iScn > -1, 'the objects runtime ships');
+    assert(iScn > iObj && iScn > iLib,
+      'ObjectScene loads AFTER the instancer and library it constructs and reads');
+    assert(rt.indexOf('runtime/components/land-terrain.js') > iScn,
+      '...and land-terrain, which calls it, loads after that');
+    const lt = fs.readFileSync(
+      path.resolve(ROOT, 'src/js/runtime/components/land-terrain.js'), 'utf8');
+    assert(/ObjectScene\s*&&\s*!\s*self\.director\._objectInstancer/.test(lt),
+      'land-terrain skips the load when an instancer already exists — that is the EDITOR, ' +
+      'where layer-bridge owns it and a second one would double every tree');
+  }
+
+  chain.then(() => {
+    console.log((fail ? '\u2717 ' : '\u2713 ') + 'check-compile: ' + pass + ' passed, ' + fail + ' failed');
+    process.exit(fail ? 1 : 0);
+  }, (err) => {
+    console.error('  \u2717 check-compile threw: ' + (err && err.stack || err));
+    process.exit(1);
+  });
+}
+

@@ -30,3 +30,15 @@ node check-remap.js
 echo
 echo "=== check-invariants ==="
 node check-invariants.js
+
+echo
+echo "=== check-streamer-drain ==="
+node check-streamer-drain.js
+
+echo
+echo "=== check-splat-export-encoder ==="
+node check-splat-export-encoder.js
+
+echo
+echo "=== check-splat-mrt-readback ==="
+node check-splat-mrt-readback.js

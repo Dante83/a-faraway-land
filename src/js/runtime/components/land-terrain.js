@@ -121,6 +121,18 @@ AFRAME.registerComponent('land-terrain', {
       };
 
       console.info('[a-land] land-terrain Phase C director initialized; src=' + self.data.src);
+
+      //Placed objects, in a COMPILED build. objects.json sits next to map.json and holds the
+      //folded instance list (compile.js writes it; see ObjectScene's header for why the build
+      //ships answers rather than op logs). Absent in the editor — where layer-bridge owns the
+      //instancer and drives it from the live layer stack — and absent in any world with no
+      //objects, both of which this resolves to a quiet no-op.
+      //
+      //Deliberately NOT awaited: 30k instances across 40-odd GLBs takes seconds, and the
+      //terrain must not wait on trees to appear. The instancer attaches itself when ready.
+      if(ALand.runtime.ObjectScene && !self.director._objectInstancer){
+        ALand.runtime.ObjectScene.load(self.director, self.data.src);
+      }
     };
 
     if(sceneEl.hasLoaded) setup();
@@ -129,5 +141,34 @@ AFRAME.registerComponent('land-terrain', {
 
   tick: function(time, timeDelta){
     if(this.director) this.director.tick(time, timeDelta);
+
+    //Keep the reflected sky in step with the real one. SkyEnvironment finds a sibling's sky
+    //dome by itself (a-starry-sky adds its atmosphere to the scene only once its assets and
+    //WASM worker are up, which is many frames after load) and captures it into the PMREM that
+    //terrain and objects reflect.
+    //
+    //Ticking it here rather than off a sun-change callback is deliberate: a captured sky runs
+    //on ITS OWN clock — a-starry-sky has its own time, moon phase and weather, and a-land is
+    //not told when any of them move. The recapture is throttled inside SkyEnvironment, so the
+    //cost of asking every frame is one comparison; without a sky source present it is a
+    //couple of null checks and nothing else.
+    var SE = ALand.runtime && ALand.runtime.SkyEnvironment;
+    var sc = this.el.sceneEl;
+    if(!SE || !sc || !sc.renderer || !sc.object3D) return;
+
+    //~4 Hz. A cubemap render of the atmosphere plus a PMREM pass is far too much to spend
+    //every frame, and a sky changes visibly over minutes, not milliseconds. Between ticks of
+    //this timer update() early-outs on its own throttle, so calling it every frame costs a
+    //handful of null checks — which is also what keeps the dome DETECTION alive for the many
+    //frames before a-starry-sky has finished loading.
+    //
+    //ONLY invalidate while actually capturing. A forced rebuild is the capture path's change
+    //signal because it has no other one; the synthesised path already throttles on the sun
+    //signature. Forcing it unconditionally would leave the flag stuck true whenever no dome
+    //is present (update() cannot clear it without a sun to build from), and the editor's
+    //setSun — which passes a real sun — would then rebuild on EVERY frame of a slider drag.
+    this._skyT = (this._skyT || 0) + (timeDelta || 0);
+    if(this._skyT > 250){ this._skyT = 0; if(SE.isCapturing()) SE.invalidate(); }
+    SE.update(sc.renderer, sc.object3D, null);
   }
 });

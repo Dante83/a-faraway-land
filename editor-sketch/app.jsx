@@ -260,8 +260,9 @@ function App() {
     else if (id === "openObjects") setModal("object");
     else if (id === "openSounds") setModal("sound");
     else if (id === "openBake") setModal("bake");
-    // Compile Land → a self-contained static dist/ build. Separate from Bake &
-    // Export on purpose: bake produces the tiles, compile packages them.
+    // Compile Land → a self-contained static dist/ build. It runs Bake & Export as a
+    // prelude (compile.js _bakePrelude), so this is the single button that takes authoring
+    // all the way to something you can upload. ⌘B remains the flatten-only step.
     else if (id === "openCompile") setModal("compile");
     // File ▸ Save. Was unhandled, so the menu item silently did nothing and ⌘S (wired in
     // bridge.js) was the only way to save. Note this writes the op log only — flattening

@@ -2327,6 +2327,11 @@ function BakePopover({ onClose }) {
 // the compiler reports (done, total, phase) per file, so the bar reflects actual bytes moved
 // and the phase label names the folder currently being written. On a big world this runs for
 // minutes — an invented progress bar would be actively misleading about when to walk away.
+//
+// The compile now BAKES FIRST (see _bakePrelude in compile.js), which is the long pole and
+// reports no per-file progress of its own — it arrives as a single "baking…" phase with
+// total 0. So the bar is indeterminate until the first real total lands, rather than sitting
+// at a confident 0% for a minute and reading as hung.
 function CompilePopover({ onClose }) {
   const [state, setState] = useState({ done: 0, total: 0, phase: "planning…" });
   const [result, setResult] = useState(null);
@@ -2353,6 +2358,10 @@ function CompilePopover({ onClose }) {
 
   const pct = state.total ? Math.floor((state.done / state.total) * 100) : 0;
   const done = !!result, missing = (result && result.missing.length) || 0;
+  // No total yet = the bake prelude / planning, which cannot be measured. Show a moving
+  // indeterminate bar instead of a stuck 0%.
+  const indeterminate = !done && !error && !state.total;
+  const bake = result && result.bake;
 
   return (
     <div className="scrim" onClick={() => (done || error) && onClose()}>
@@ -2375,13 +2384,35 @@ function CompilePopover({ onClose }) {
             <>
               <div className="row">
                 <span>{done ? "Complete" : state.phase}</span>
-                <span className="v">{pct}%</span>
+                <span className="v">{indeterminate ? "…" : pct + "%"}</span>
               </div>
-              <div className="bar"><div className="fill" style={{ width: pct + "%" }} /></div>
+              <div className={"bar" + (indeterminate ? " indeterminate" : "")}>
+                <div className="fill" style={indeterminate ? undefined : { width: pct + "%" }} />
+              </div>
               <div className="row" style={{ marginTop: 6, opacity: 0.7 }}>
-                <span>{state.done.toLocaleString()} / {state.total.toLocaleString()} files</span>
+                <span>
+                  {indeterminate
+                    ? "flattening layers to tiles — this is the slow part"
+                    : `${state.done.toLocaleString()} / ${state.total.toLocaleString()} files`}
+                </span>
                 {done && <span className="v">dist/index.html</span>}
               </div>
+              {/* The prelude is non-aborting, so a build can complete on top of a bake that
+                  didn't. That combination is exactly the silent-stale-tiles trap, so it gets
+                  the loudest line in the dialog rather than a console message. */}
+              {done && bake && bake.status === "failed" && (
+                <div className="row" style={{ marginTop: 8, color: "var(--danger, #e5484d)" }}>
+                  <span>Bake failed — these are the tiles that were already on disk. {bake.error}</span>
+                </div>
+              )}
+              {done && bake && bake.status === "partial" && (
+                <div className="row" style={{ marginTop: 8, color: "var(--warn, #f5a524)" }}>
+                  <span>
+                    Baked with {bake.failed} failed subsystem(s):{" "}
+                    {(bake.steps || []).filter((s) => s.status === "failed").map((s) => s.name).join(", ")}
+                  </span>
+                </div>
+              )}
               {done && missing > 0 && (
                 // Worth surfacing rather than burying in the console: a missing sparse tile
                 // means an index over-stated what exists, and the runtime negative-caches
@@ -2392,7 +2423,12 @@ function CompilePopover({ onClose }) {
               )}
               {done && result && !result.features.lighting && (
                 <div className="row" style={{ marginTop: 8, opacity: 0.75 }}>
-                  <span>No baked lighting in this build — run Bake &amp; Export first.</span>
+                  {/* The compile bakes now, so "you forgot to bake" is no longer the cause.
+                      The parked light bake is in-memory and dies with the tab. */}
+                  <span>
+                    No baked lighting in this build — bake the lighting and compile in the
+                    same session, without reloading.
+                  </span>
                 </div>
               )}
             </>

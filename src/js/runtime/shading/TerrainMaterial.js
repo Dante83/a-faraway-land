@@ -8,6 +8,39 @@
 
 ALand.runtime = ALand.runtime || {};
 
+//The cube-face resolution SkyEnvironment's PMREM lands on, and the ONE place it is decided.
+//It has to be a compile-time constant on this side because the CubeUV sampler's texel sizes
+//are #defines, not uniforms — see ENV_DEFINES. SkyEnvironment sizes its equirect from this
+//(PMREMGenerator takes cubeSize = equirect width / 4) and re-checks the result at runtime,
+//so the two cannot drift apart silently.
+var ENV_CUBE_SIZE = 64;
+
+//What three's own WebGLProgram.generateCubeUVSize() would compute for that cube size:
+//  imageHeight = 4 * cubeSize          (PMREMGenerator._allocateTargets)
+//  maxMip      = log2(imageHeight) - 2
+//  texelHeight = 1 / imageHeight
+//  texelWidth  = 1 / (3 * max(2^maxMip, 7 * 16))
+//Reproduced rather than read off the texture so the defines are known before any GPU work
+//happens — which is what lets every material compile ONCE, with the environment path already
+//in it, instead of every patch recompiling the moment the sun first moves.
+var ENV_DEFINES = (function(){
+  var imageHeight = 4 * ENV_CUBE_SIZE;
+  var maxMip = Math.log2(imageHeight) - 2;
+  return {
+    ENVMAP_TYPE_CUBE_UV: '',
+    CUBEUV_TEXEL_WIDTH: (1 / (3 * Math.max(Math.pow(2, maxMip), 7 * 16))).toPrecision(9),
+    CUBEUV_TEXEL_HEIGHT: (1 / imageHeight).toPrecision(9),
+    CUBEUV_MAX_MIP: maxMip.toFixed(1)
+  };
+})();
+
+//Shared by reference across every patch material — see the u_env* block below. The mip
+//count lives in CUBEUV_MAX_MIP above and nowhere else; textureCubeUV() reads it from there.
+var _envUniforms = {
+  u_envMap: {value: null},
+  u_envOn:  {value: 0.0}
+};
+
 ALand.runtime.TerrainMaterial = function(opts){
   opts = opts || {};
 
@@ -90,6 +123,22 @@ ALand.runtime.TerrainMaterial = function(opts){
       u_lightRange:         {value: 64.0},
       //0 = no bake (shader takes the unlit path, zero cost), 1 = bake live.
       u_lightBake:          {value: 0.0},
+
+      //--- sky environment (SkyEnvironment; null until one is built) ------------
+      //A PMREM'd cube of the sky, sampled for INDIRECT SPECULAR only — the grazing-angle
+      //sheen that makes a surface look like it is under a sky rather than under a lamp.
+      //The diffuse half of the sky is already ambientLightColor and must not be counted
+      //again here. The renderer binds scene.environment automatically only for materials
+      //that declare an envMap slot, which a raw ShaderMaterial does not, so this is bound
+      //by hand (SkyEnvironment → TerrainMaterial.setEnvironment).
+      //
+      //SHARED BY REFERENCE, not copied. Every patch owns its own uniforms object, but these
+      //three entries are the SAME objects in all of them — so setEnvironment is one write
+      //for the whole world instead of a walk over a patch registry that does not exist, and
+      //a patch acquired from the pool ten minutes later is already correct. Same reasoning
+      //as ObjectMaterial's uniform bus.
+      u_envMap:             _envUniforms.u_envMap,
+      u_envOn:              _envUniforms.u_envOn,
 
       //--- body impressions (ImpressionField; null until an avatar walks) -------
       //A small world-space R32F depth window following the avatar: footprints/seat
@@ -222,6 +271,26 @@ ALand.runtime.TerrainMaterial = function(opts){
     }
   ]);
 
+  //⚠ RE-ALIAS THE SHARED ENV ENTRIES, because UniformsUtils.merge() just destroyed the
+  //sharing the block above promises. merge() runs cloneUniforms(), which DEEP-COPIES every
+  //entry into a fresh {value:…} — so each patch silently got a private copy and
+  //setEnvironment()'s single write went to an object nobody reads. Worse, cloneUniforms
+  //REFUSES render-target textures outright ("UniformsUtils: Textures of render targets
+  //cannot be cloned…"), which is exactly what the PMREM environment is, so even a
+  //post-hoc value copy would land null.
+  //
+  //Measured in the greenfield dist: SkyEnvironment captured a-starry-sky's dome
+  //(isCapturing true), scene.environment was set, setEnvironment() accepted the atlas
+  //without warning — and every patch material still had u_envMap === null, so the terrain
+  //never sampled the sky at all and the Fresnel/indirect-specular term was dead on arrival.
+  //Nothing errored; the ground just looked slightly flat.
+  //
+  //Assigning after the merge is what actually makes "one write updates the whole world"
+  //true. Keep this next to the merge — anything added to _envUniforms must be re-aliased
+  //here too.
+  this.uniforms.u_envMap = _envUniforms.u_envMap;
+  this.uniforms.u_envOn  = _envUniforms.u_envOn;
+
   var vertexSrc = ALand.runtime.shaders.terrainVert;
   var fragmentSrc = ALand.runtime.shaders.terrainFrag;
 
@@ -230,8 +299,16 @@ ALand.runtime.TerrainMaterial = function(opts){
     fragmentSrc = opts.materialExtensions.applyTo(fragmentSrc);
   }
 
+  //ENV_DEFINES is set unconditionally, even before an environment exists. That is the whole
+  //point of deriving the sizes arithmetically above: the CubeUV sampler compiles into every
+  //patch material up front, so switching the sky on later is a uniform write (u_envOn) and
+  //not a recompile of every terrain material in the scene mid-drag.
+  var defines = {};
+  for(var dk in ENV_DEFINES) if(ENV_DEFINES.hasOwnProperty(dk)) defines[dk] = ENV_DEFINES[dk];
+
   this.material = new THREE.ShaderMaterial({
     uniforms: this.uniforms,
+    defines: defines,
     vertexShader: vertexSrc,
     fragmentShader: fragmentSrc,
     side: THREE.FrontSide,
@@ -256,6 +333,32 @@ ALand.runtime.TerrainMaterial = function(opts){
   this.material.customProgramCacheKey = function(){
     return ALand.runtime.TerrainMaterial.starryFogActive() ? 'aland-starry-fog' : 'aland-std-fog';
   };
+};
+
+//The cube size SkyEnvironment must produce for the compiled-in CubeUV defines to be right.
+ALand.runtime.TerrainMaterial.ENV_CUBE_SIZE = ENV_CUBE_SIZE;
+
+//Bind (or clear) the sky environment for EVERY terrain material at once — the u_env*
+//uniform entries are shared objects, so this is three writes total, not three per patch.
+//Pass null to switch the indirect specular back off.
+//
+//Refuses a texture whose CubeUV layout does not match what the shaders were compiled for.
+//The texel sizes are #defines baked at construction, so a mismatched atlas would not error
+//— it would sample the wrong rows and paint the terrain with smeared garbage. Failing loudly
+//and staying off is the only honest option.
+ALand.runtime.TerrainMaterial.setEnvironment = function(tex){
+  if(!tex){ _envUniforms.u_envMap.value = null; _envUniforms.u_envOn.value = 0; return false; }
+  var want = 4 * ENV_CUBE_SIZE;
+  var got = tex.image && tex.image.height;
+  if(got && got !== want){
+    console.warn('[a-land TerrainMaterial] sky environment is ' + got + 'px tall, expected ' +
+                 want + ' (ENV_CUBE_SIZE ' + ENV_CUBE_SIZE + ') — indirect specular stays off');
+    _envUniforms.u_envMap.value = null; _envUniforms.u_envOn.value = 0;
+    return false;
+  }
+  _envUniforms.u_envMap.value = tex;
+  _envUniforms.u_envOn.value = 1;
+  return true;
 };
 
 //True when a-starry-sky's "advanced" atmospheric perspective has replaced the

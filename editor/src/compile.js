@@ -47,10 +47,18 @@
   var RUNTIME_JS = [
     'ALand.js',
     'core/version.js', 'core/schema.js', 'core/tile-math.js', 'core/mip-generator.js',
+    //NOT optional, however editor-ish the name sounds. TerrainDirector's CONSTRUCTOR does
+    //`new ALand.core.WorldAuthority()` with no guard, so leaving this out threw
+    //"ALand.core.WorldAuthority is not a constructor" before a single tile streamed — every
+    //dist build was dead on arrival, and nothing here noticed because the compiler only
+    //copies files and never loads them. check-compile now resolves this list against itself.
+    'core/world-authority.js',
     'core/material-extensions.js', 'core/acoustics.js', 'core/movement.js', 'core/lights.js',
     'core/csm.js',
     'runtime/shading/shaders.js', 'runtime/shading/TerrainMaterial.js',
     'runtime/shading/MaterialLibrary.js', 'runtime/shading/ObjectMaterial.js',
+    //Must follow TerrainMaterial — it reads ENV_CUBE_SIZE at load to size its equirect.
+    'runtime/shading/SkyEnvironment.js',
     'runtime/terrain/TerrainSunCSM.js',
     'runtime/geometry/CDLODPatch.js',
     'runtime/streaming/HeightmapDecoder.js', 'runtime/streaming/SplatmapDecoder.js',
@@ -60,6 +68,14 @@
     'runtime/terrain/NavmeshTileExport.js', 'runtime/terrain/NavmeshQueryCore.js',
     'runtime/terrain/ImpressionField.js',
     'runtime/director/NavmeshRuntime.js', 'runtime/director/TerrainDirector.js',
+    //Placed objects. ObjectLibrary is here for its STATICS only — occlusionOf and alphaOf,
+    //which ObjectInstancer calls to decide whether a canopy casts a solid shadow or a
+    //leaf-shaped one; the constructor (thumbnails, import) never runs in a build. Shipping
+    //the file rather than copying two functions keeps ONE definition of what foliage is, so
+    //the live shadow can never disagree with what the light bake traced.
+    'runtime/objects/ObjectLibrary.js', 'runtime/objects/ObjectInstancer.js',
+    //Must follow both: it constructs the instancer and reads the library's asset shape.
+    'runtime/objects/ObjectScene.js',
     'runtime/components/land-terrain.js', 'runtime/components/aland-fly-controls.js',
     'runtime/primitives/a-land-terrain.js'
   ];
@@ -93,24 +109,37 @@
   //tiles computed in-process; a copy of tens of thousands of files over HTTP would take hours
   //at one in flight. Rejections are captured per job rather than thrown, so one unreadable
   //file cannot abandon a twenty-minute build.
+  //EACH JOB GETS ITS OWN SCOPE, VIA A FUNCTION PARAMETER. This used to read
+  //`while(...){ var job = jobs[i++]; ... .then(function(){ return fn(job); }) }`, and `var` is
+  //function-scoped, not block-scoped: the while loop spins n times SYNCHRONOUSLY (nothing
+  //awaits inside it), reassigning the one shared `job` binding, and every .then callback runs
+  //afterwards as a microtask — so all n of them saw jobs[n-1] and jobs[0..n-2] were never
+  //copied at all.
+  //
+  //That silently dropped exactly CONCURRENCY-1 = 5 files from EVERY phase of every build, and
+  //nothing caught it: the n duplicate copies all succeeded, so `failed` stayed empty, `done`
+  //still reached jobs.length, and the ledger reported a complete build with missing: 0. It
+  //surfaced as a world whose first few tiles 404'd and whose first material had no textures.
+  //Only the FIRST batch was affected — after that, completions call next() one at a time, so
+  //the loop body ran once per call and the shared binding happened to be correct.
   function pool(jobs, n, fn, onDone){
     return new Promise(function(resolve){
       var i = 0, active = 0, done = 0, failed = [];
       if(!jobs.length) return resolve({done: 0, failed: failed});
+      function start(job){
+        active++;
+        Promise.resolve()
+          .then(function(){ return fn(job); })
+          .then(function(){ }, function(e){ failed.push({job: job, error: String(e)}); })
+          .then(function(){
+            active--; done++;
+            if(onDone) onDone(done, jobs.length);
+            if(done === jobs.length) resolve({done: done, failed: failed});
+            else next();
+          });
+      }
       function next(){
-        while(active < n && i < jobs.length){
-          var job = jobs[i++];
-          active++;
-          Promise.resolve()
-            .then(function(){ return fn(job); })
-            .then(function(){ }, function(e){ failed.push({job: job, error: String(e)}); })
-            .then(function(){
-              active--; done++;
-              if(onDone) onDone(done, jobs.length);
-              if(done === jobs.length) resolve({done: done, failed: failed});
-              else next();
-            });
-        }
+        while(active < n && i < jobs.length) start(jobs[i++]);
       }
       next();
     });
@@ -286,6 +315,71 @@
   }
 
   //--- index.html ------------------------------------------------------------------------------
+  //--- objects: the placed instances, FOLDED ----------------------------------------------
+  //
+  //The same trade lights.json makes, for the same reason (see this file's header): the build
+  //ships ANSWERS, not history. An objects layer's truth is its op log — place / erase / xform
+  /// path, replayed in order — and shipping that would drag layers.json, the whole compositor
+  //and a replay into every viewer just to arrive at a list the compiler is already holding.
+  //So fold here, once, and write the result.
+  //
+  //Folded with the REAL ObjectCompositor rather than by reading layer.objects.instances,
+  //which is only a cache the fold leaves behind: a layer edited and not yet re-folded would
+  //export a stale list, and the failure mode ("the build has last week's trees") is one
+  //nobody would think to look for.
+  //
+  //Reads the LIVE layer stack, not layers.json on disk. The bake prelude flushes map.json but
+  //nothing flushes the layer store, so disk can be a save behind — and objects are the one
+  //subsystem with no baked tiles to fall back on, so a stale read here loses real work.
+  function objectSceneJson(sidecars){
+    var store = B.layers;
+    var C = ALand.runtime && ALand.runtime.layers && ALand.runtime.layers.ObjectCompositor;
+    if(!store || !C) return null;
+
+    //THE LIVE LAYER OBJECTS, via getState() — not serialize(). Both hand back "the layers",
+    //which is the trap: serializeLayer turns each opLog into a BARE ARRAY, and fold() wants
+    //the live OpLog with `.ops`. Feeding it the serialized shape threw "can't access property
+    //length, ops is undefined" on the first real compile. fold() now takes either, but this
+    //should still read the live objects: fold caches its result onto the layer it was given,
+    //and caching onto a throwaway copy is work thrown away.
+    var st = store.getState ? store.getState() : null;
+    var layers = (st && st.layers) || (store.serialize ? store.serialize().layers : []) || [];
+    var out = [], used = {}, total = 0;
+    layers.forEach(function(l){
+      if(!l || l.kind !== 'objects') return;
+      var insts = C.fold(l) || [];
+      if(!insts.length) return;
+      for(var i = 0; i < insts.length; i++){
+        if(insts[i] && insts[i].assetId) used[insts[i].assetId] = 1;
+      }
+      total += insts.length;
+      //`visible` rides along rather than filtering here: a hidden layer is an authoring
+      //state, and a viewer that wants to reveal it should not need a recompile.
+      out.push({id: l.id, name: l.name || '', visible: l.visible !== false, instances: insts});
+    });
+    if(!total) return null;
+
+    //Only assets something places. The build ships every imported GLB (they are the library),
+    //but the manifest names only what is referenced, so the runtime downloads only those.
+    var assets = [];
+    ((sidecars.objects && sidecars.objects.assets) || []).forEach(function(a){
+      if(!a || !a.id || !used[a.id]) return;
+      //The dist layout, not the authoring one — planFiles remaps objects/<id>.glb to
+      //objects/<id>/lod0.glb on the way in, and this must name where the file LANDED.
+      assets.push({id: a.id, name: a.name || a.id, url: 'objects/' + a.id + '/lod0.glb',
+                   config: a.config || {}, size: a.size || null});
+    });
+
+    return {
+      version: 1,
+      //Distinguishes this from the AUTHORING objects.json (an asset library with no
+      //placements), which has the same filename and a different shape and never ships.
+      kind: 'aland-objects-scene',
+      assets: assets, layers: out,
+      counts: {layers: out.length, instances: total, assets: assets.length}
+    };
+  }
+
   function indexHtml(name, features){
     var tags = RUNTIME_JS.map(function(f){ return '    <script src="./lib/' + f + '"></script>'; }).join('\n');
     return [
@@ -322,9 +416,63 @@
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   }
 
+  //--- the bake prelude -------------------------------------------------------------------------
+  //Flatten the op log to tiles and re-export every derived subsystem, so the copy phase below
+  //has something current to copy. Resolves to a report for the ledger; NEVER rejects.
+  //
+  //NON-ABORTING, and that is a considered choice rather than laziness. ALandEditor.bake is
+  //already internally non-aborting per subsystem (see _step/_derived in save.js) — a failing
+  //water solve does not abandon tiles that are already written. Extending the same rule here
+  //means a bake that dies outright still leaves you a build from whatever is on disk, which
+  //is the difference between "ships stale lighting" and "ships nothing at all". The failure
+  //is loud: console.error, `bake.status === 'failed'` in dist.json, and a red line in the
+  //Compile modal.
+  function _bakePrelude(director, opts){
+    if(opts.bake === false) return Promise.resolve({status: 'skipped', reason: 'opts.bake === false'});
+    if(!B.bake) return Promise.resolve({status: 'skipped', reason: 'save.js not loaded'});
+    if(opts.onProgress) opts.onProgress(0, 0, 'baking…');
+    var t = Date.now();
+    return Promise.resolve()
+      .then(function(){
+        //FLUSH THE IN-MEMORY MAP TO DISK FIRST. There are two writers of map.json and they do
+        //not share a copy: writeMapJson persists director.mapJson (materials, bounds — the
+        //editing session's truth), while the bake's exporters each FETCH map.json, add their
+        //block, and POST it back. So the exporters build on whatever is on disk. Flushing here
+        //is what stops a session's unsaved material edits from being dropped by the first
+        //exporter that round-trips.
+        return B.writeMapJson ? B.writeMapJson(director) : null;
+      })
+      .then(function(){ return B.bake(director); })
+      .then(function(tiles){
+        //B._bakeReport is the per-subsystem census ALandEditor.bake leaves behind. Carry it
+        //whole — the interesting field is `steps[].status`, where 'empty' means the refresh
+        //claimed there was something to export and the exporter disagreed.
+        var rep = B._bakeReport || {steps: []};
+        return {status: rep.failed ? 'partial' : 'ok', tiles: tiles | 0,
+                ms: Date.now() - t, steps: rep.steps || [], failed: rep.failed | 0};
+      }, function(err){
+        console.error('[a-land compile] the bake prelude FAILED — this build ships whatever ' +
+                      'was already on disk, which may be stale or empty.', err);
+        return {status: 'failed', ms: Date.now() - t,
+                error: String((err && err.message) || err),
+                steps: (B._bakeReport && B._bakeReport.steps) || []};
+      });
+  }
+
   //--- the compile ------------------------------------------------------------------------------
-  //opts: { onProgress(done, total, phase), resume: bool }
+  //opts: { onProgress(done, total, phase), resume: bool, bake: bool }
   //Returns Promise<dist.json>.
+  //
+  //COMPILE BAKES FIRST (opts.bake, default true). The compiler only ever COPIES what is
+  //already on disk — it enumerates tiles from each exporter's `wrote` index and reads the
+  //lighting/water/physics blocks out of map.json. So a project whose authoring lives in the
+  //op log but was never flattened compiles perfectly and ships the flat scaffold, and one
+  //whose lights were baked in-memory but never exported compiles to unlit terrain. Both are
+  //silent: nothing is missing, the ledger is clean, and the world is simply wrong.
+  //
+  //Making the bake a separate button meant that trap was one forgotten click away, every
+  //time. It is a prelude now. Pass `bake: false` only when you know the tiles on disk are
+  //already current (e.g. a resumed build) and want to skip the minutes.
   B.compile = function(director, opts){
     opts = opts || {};
     director = director || B.director;
@@ -335,16 +483,40 @@
     var buildId = Date.now().toString(36);
     var name = (B._manifest && B._manifest.name) || B.projectId || 'world';
     var mapJson = director.mapJson;
-    var ledger = null, phases = null;
+    var ledger = null, phases = null, bakeReport = null, objectScene = null;
 
     //Sidecars name the assets to copy; navmesh.json carries its own tile index.
-    return Promise.all([
-      loadJson('objects.json'), loadJson('sounds.json'),
-      loadJson('cookies.json'), loadJson('navmesh.json'),
-      loadJson('soundscape.json')
-    ]).then(function(side){
+    return _bakePrelude(director, opts).then(function(rep){
+      bakeReport = rep;
+      //RE-READ map.json FROM DISK, and do not be tempted back to director.mapJson.
+      //
+      //exportLightTiles / exportWaterTiles / exportNavmeshTiles each `loadManifestJson(MAP_URL)`,
+      //add their block to THAT object, and POST it — they never touch the in-memory map the
+      //editor is holding. So after a bake that exported 682 lighting files, director.mapJson
+      //still has no `lighting` key, the plan reports features.lighting === false, and the build
+      //ships unlit terrain while the console says the export succeeded. Which is exactly what
+      //it did: re-reading the in-memory object was a no-op dressed up as a fix.
+      //
+      //The prelude flushed director.mapJson to disk before baking, so disk is now the superset:
+      //the session's edits plus every block the exporters just added.
+      return rep.status === 'skipped' ? null : loadJson('map.json');
+    }).then(function(disk){
+      if(disk) mapJson = disk;
+      else if(bakeReport.status !== 'skipped'){
+        //Nothing to fall back to but the pre-bake map, so say what the build will be missing.
+        console.warn('[a-land compile] could not re-read map.json after the bake — planning ' +
+                     'from the in-memory map, which does not carry the lighting/water/physics ' +
+                     'blocks the exporters just wrote. This build may ship without them.');
+      }
+      return Promise.all([
+        loadJson('objects.json'), loadJson('sounds.json'),
+        loadJson('cookies.json'), loadJson('navmesh.json'),
+        loadJson('soundscape.json')
+      ]);
+    }).then(function(side){
       var sidecars = {objects: side[0], sounds: side[1], cookies: side[2], soundscape: side[4]};
       B._distNavIndex = (side[3] && side[3].tiles && side[3].tiles.wrote) || null;
+      objectScene = objectSceneJson(sidecars);
       phases = planFiles(mapJson, sidecars);
 
       var total = phases.reduce(function(n, p){ return n + p.files.length; }, 0);
@@ -353,6 +525,10 @@
         map: 'map.json', runtime: {dir: 'lib', scripts: RUNTIME_JS.slice()},
         phases: phases.map(function(p){ return {name: p.name, total: p.files.length, done: 0}; }),
         cursor: null, missing: [], total: total,
+        //What the bake prelude did, verbatim from B._bakeReport (or {status:'skipped'}).
+        //Recorded because "the build is missing X" and "the bake that produces X failed" are
+        //the same symptom from dist/, and only this tells them apart after the fact.
+        bake: bakeReport,
         //Which subsystems this build actually contains. index.html and any future loader
         //branch on these, so a world with no water never pays for the water reader.
         features: {
@@ -360,9 +536,15 @@
           navmesh: !!(mapJson.physics),
           lighting: !!(mapJson.lighting),
           sound:   !!side[0] || !!side[1],
+          //True only when objects.json was actually written with instances in it — the flag
+          //means "this build renders placed objects", not "this project has some". Shipping
+          //42 GLBs nothing places is still `objects: false`.
+          objects: !!objectScene,
           //Reserved: nothing populates these yet, and index.html must not claim otherwise.
-          objects: false, objectLOD: false, imposters: false, textureLOD: false
+          objectLOD: false, imposters: false, textureLOD: false
         },
+        //Census, so "where did my trees go" is answerable from dist.json alone.
+        objects: objectScene ? objectScene.counts : null,
         //Registered material extensions, replayed by the runtime before the first
         //ObjectMaterial.adopt() — a standalone build otherwise patches nothing, because the
         //hooks are registered by editor code that does not ship.
@@ -375,6 +557,12 @@
       //map.json first: if the build is interrupted, a dist/ with a valid map and partial
       //tiles still opens (missing tiles read as absent), where the reverse does not.
       return B._postFile(distPath('map.json'), B._jsonToBase64(B.distMapJson(mapJson, buildId)));
+    }).then(function(){
+      //Before the GLBs it names, so an interrupted build never leaves a manifest promising
+      //assets that are not there — ObjectScene skips what it cannot load, but the reverse
+      //(assets present, manifest absent) is the harmless direction.
+      if(!objectScene) return null;
+      return B._postFile(distPath('objects.json'), B._jsonToBase64(objectScene));
     }).then(function(){
       return B._postFile(distPath('index.html'), b64utf8(indexHtml(name, ledger.features)));
     }).then(function(){
@@ -417,9 +605,21 @@
         console.log('[a-land compile] ' + name + ' → dist/ · ' + ledger.total + ' files · ' +
                     (ledger.ms / 1000).toFixed(1) + 's · build ' + buildId +
                     (bad ? ' · ' + bad + ' MISSING (see dist.json)' : ''));
+        if(ledger.bake && ledger.bake.status !== 'skipped'){
+          console.log('[a-land compile] bake prelude: ' + ledger.bake.status + ' · ' +
+                      (ledger.bake.tiles | 0) + ' tiles · ' +
+                      ((ledger.bake.ms || 0) / 1000).toFixed(1) + 's — ' +
+                      (ledger.bake.steps || []).map(function(s){
+                        return s.name + '=' + s.status + (s.files ? '(' + s.files + ')' : '');
+                      }).join(' '));
+        }
         if(!ledger.features.lighting){
+          //The bake now runs as a prelude, so "you forgot to bake" is no longer the likely
+          //cause — say what actually is. The parked light bake lives in memory and dies with
+          //the tab, so a reload between baking the lighting and compiling loses it.
           console.log('[a-land compile] no lighting block in map.json — this build ships ' +
-                      'unlit terrain. Run Bake & Export first if that is not what you wanted.');
+                      'unlit terrain. The bake exports lighting only when a light bake is ' +
+                      'parked in THIS tab: open Lighting ▸ Bake, then compile without reloading.');
         }
         return ledger;
       });
@@ -468,6 +668,14 @@
   B._planFiles = planFiles;
   B._distIndexHtml = indexHtml;
   B._distRuntimeJs = RUNTIME_JS;
+  //Exposed for check-compile: the pool once dropped CONCURRENCY-1 files per phase while
+  //reporting a complete build, so "every planned job ran exactly once" is now a test, not
+  //an assumption. See the comment on pool().
+  B._pool = pool;
+  B._distConcurrency = CONCURRENCY;
+  //The objects fold. Pure over (layer store, sidecar) — no DOM, no network — so the whole
+  //"does a build actually carry the placed objects" question is testable in Node.
+  B._objectSceneJson = objectSceneJson;
 
   function b64utf8(str){
     //btoa is latin1-only; a world name with an accent in it would throw.

@@ -682,15 +682,51 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   };
 
   //Save path: copy one half's GPU attachment back to CPU bytes (RGBA Uint8) and stash on
-  //tile.data so exportSplatTilePng works unchanged. Bottom-up GL rows already match the
-  //CPU index-0-first convention (see Orientation note), so no flip. Returns the bytes.
+  //tile.data. Bottom-up GL rows already match the CPU index-0-first convention (see
+  //Orientation note), so no flip. Returns the bytes.
+  //
+  //⚠ WHY THIS DOES NOT USE readRenderTargetPixels' textureIndex ARGUMENT. The four halves
+  //share one MRT, so reading half k means reading COLOR_ATTACHMENT0+k. three.js grew an 8th
+  //`textureIndex` parameter for that — but the three bundled with A-Frame 1.7.0 (the version
+  //the editor and every dist build load) still has the SEVEN-parameter signature, and a JS
+  //function simply IGNORES extra arguments. So the call succeeded, reported nothing, and
+  //returned ATTACHMENT 0 — the first weight half — for all four halves.
+  //
+  //Measured on greenfield after the encoder fix landed: all 64 authored lod-0 tiles wrote
+  //four BYTE-IDENTICAL files, each holding valid weights (255,0,0,0 dominant). The data was
+  //no longer destroyed, it was the WRONG HALF three times over — so every texel claimed
+  //material id 255 at weight 0 and the ground drew its fallback colour anyway. Two different
+  //root causes, one identical symptom (see check-splat-export-encoder.js for the first).
+  //
+  //readBuffer is per-framebuffer WebGL2 state and MRT requires WebGL2 anyway, so binding the
+  //target and selecting the attachment ourselves is both exact (no resample, no blit) and
+  //version-independent. Restored to ATTACHMENT0 after, since the FBO outlives this call.
   SplatGPU.prototype.readSplatBytes = function(tile){
     var rt = tile._splatRT;
     if(!rt || !this.renderer) return null;
+    var idx = tile._splatRTIndex || 0;
     var bytes = new Uint8Array(tile.width * tile.height * 4);
-    //The four halves share one MRT; _splatRTIndex picks this tile's attachment.
-    this.renderer.readRenderTargetPixels(rt, 0, 0, tile.width, tile.height, bytes,
-                                         undefined, tile._splatRTIndex || 0);
+    var gl = this.renderer.getContext();
+    if(idx === 0){
+      //Attachment 0 is what an unaugmented readRenderTargetPixels reads anyway.
+      this.renderer.readRenderTargetPixels(rt, 0, 0, tile.width, tile.height, bytes);
+    } else if(gl && gl.readBuffer && gl.COLOR_ATTACHMENT0 !== undefined){
+      var prev = this.renderer.getRenderTarget();
+      this.renderer.setRenderTarget(rt);
+      gl.readBuffer(gl.COLOR_ATTACHMENT0 + idx);
+      gl.readPixels(0, 0, tile.width, tile.height, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
+      gl.readBuffer(gl.COLOR_ATTACHMENT0);
+      this.renderer.setRenderTarget(prev);
+    } else if(this.renderer.readRenderTargetPixels.length >= 8){
+      this.renderer.readRenderTargetPixels(rt, 0, 0, tile.width, tile.height, bytes,
+                                           undefined, idx);
+    } else {
+      //Loud, because the silent version of this is exactly the bug above: a plausible-looking
+      //tile full of the wrong half's bytes, which no amount of staring at the encoder finds.
+      throw new Error('a-land SplatGPU: cannot read MRT attachment ' + idx +
+                      ' — no WebGL2 readBuffer and this three.js readRenderTargetPixels takes ' +
+                      this.renderer.readRenderTargetPixels.length + ' args (needs 8)');
+    }
     tile.data = bytes;
     return bytes;
   };

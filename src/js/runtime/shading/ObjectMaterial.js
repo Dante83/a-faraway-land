@@ -89,8 +89,31 @@ ALand.runtime = ALand.runtime || {};
     u_alandHzExtent:  {value: _v2(1, 1)},
     u_alandHzK:       {value: 24},
     u_alandHzSoft:    {value: 0.03},
-    u_alandHzOn:      {value: 0}
+    u_alandHzOn:      {value: 0},
+
+    //Sun bounce off the ground. The SAME world-extent lightmap the terrain samples (the
+    //bake's ao / bent normal / sky visibility), handed over by the director so an object
+    //standing in a canyon is filled by the sunlit wall exactly as the canyon floor is.
+    //Off until then, and the fetch early-outs on u_alandGndOn.
+    u_alandGndTex:    {value: null},
+    u_alandGndOrigin: {value: _v2()},
+    u_alandGndExtent: {value: _v2(1, 1)},
+    //What the ground under this object bounces. A single scene-wide colour, not a lookup:
+    //a per-object ground tint would need its own streamed albedo map, which is a bigger
+    //change than this term is worth. Seeded from LightBake.DEFAULT_ALBEDO.
+    u_alandGndAlbedo: {value: _v3()},
+    u_alandGndOn:     {value: 0}
   };
+
+  //The ground colour the bounce assumes before anyone says otherwise. Same mid-grey the
+  //light bake falls back to for unpainted terrain (LightBake.DEFAULT_ALBEDO), read through
+  //the module when it is loaded so the two cannot drift apart.
+  (function(){
+    var B = ALand.runtime && ALand.runtime.terrain && ALand.runtime.terrain.LightBake;
+    var d = (B && B.DEFAULT_ALBEDO) || [0.34, 0.32, 0.29];
+    var g = _bus.u_alandGndAlbedo.value;
+    g.x = d[0]; g.y = d[1]; g.z = d[2];
+  })();
 
   //Extension-registered uniforms (a-water's caustic texture, a-starry-sky's aerial-
   //perspective params...). Kept separate so we never collide with our own names.
@@ -161,6 +184,46 @@ ALand.runtime = ALand.runtime || {};
     '  vec4 b = mix(alandShSlice(u_alandShB, t.xz, y0), alandShSlice(u_alandShB, t.xz, y1), fr);',
     '  vec3 e = vec3(dot(r, n1), dot(g, n1), dot(b, n1));',
     '  return max(e, vec3(0.0));   // L1 ringing can dip negative',
+    '}'
+  ].join('\n');
+
+  //SUN BOUNCE OFF THE GROUND — the object half of terrain.frag's sunGroundBounce().
+  //
+  //The light bake deliberately never traces the sun, so that a time-of-day change cannot
+  //stale it (LightBake.js: "SKY is not path-traced"). Its whole budget is placed lamps.
+  //That left the single most visible bounce in an outdoor scene — sunlit ground throwing
+  //light back up — missing from the probe volume entirely, so an object standing in a
+  //canyon got no fill from the sunlit wall opposite. This puts it back analytically from
+  //the bake's visibility fields, which means no re-bake and it tracks the sun as it moves.
+  //
+  //Derivation (identical to the terrain's, kept in step with it deliberately): the bake's
+  //ray fan is cosine-distributed, so 1 - skyVis is already the cosine-weighted fraction of
+  //the hemisphere filled by ground rather than sky. Ground lit by irradiance E re-radiates
+  //E*albedo/PI, and integrating that constant radiance over the blocked solid angle
+  //multiplies by PI again — the two cancel, leaving E_ground * albedo * (1 - skyVis).
+  //bentN.y weights "the occluder is below me (ground)" against "above me (a roof)".
+  //
+  //Returns IRRADIANCE in lux, so the caller adds it to `irradiance` and three's stock
+  //RE_IndirectDiffuse gives it the same Lambert response as the sky's — exactly the
+  //argument that governs the probe term above.
+  var GROUND_GLSL = [
+    'uniform sampler2D u_alandGndTex;',
+    'uniform vec2 u_alandGndOrigin;',
+    'uniform vec2 u_alandGndExtent;',
+    'uniform vec3 u_alandGndAlbedo;',
+    'uniform float u_alandGndOn;',
+    '',
+    'vec3 alandGroundBounce(vec3 wpos, vec3 L, vec3 lightColor) {',
+    '  if (u_alandGndOn < 0.5) return vec3(0.0);',
+    '  vec2 uv = (wpos.xz - u_alandGndOrigin) / u_alandGndExtent;',
+    '  // Off the baked footprint reads as open sky, which is the same answer as no bake.',
+    '  if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec3(0.0);',
+    '  vec4 lm = texture2D(u_alandGndTex, uv);',
+    '  // R = ao, GB = bent normal XZ (signed), A = sky visibility. Bent Y is reconstructed:',
+    '  // the vector is unit length and never points into the ground, so the root is unique.',
+    '  vec2 bxz = lm.gb * 2.0 - 1.0;',
+    '  float bentY = sqrt(max(1.0 - dot(bxz, bxz), 0.0));',
+    '  return lightColor * max(L.y, 0.0) * u_alandGndAlbedo * (1.0 - lm.a) * bentY;',
     '}'
   ].join('\n');
 
@@ -1558,6 +1621,7 @@ ALand.runtime = ALand.runtime || {};
             'varying vec3 vAlandWorldNormal;',
             'uniform float u_alandTime;',
             PROBE_GLSL,
+            GROUND_GLSL,
             SUN_GLSL,
             _chunks(ext, 'objectPrelude')
           ].join('\n'));
@@ -1583,9 +1647,59 @@ ALand.runtime = ALand.runtime || {};
             '{',
             '  vec3 alandN = normalize(vAlandWorldNormal);',
             '  irradiance += alandProbeIrradiance(vAlandWorldPos, alandN);',
+            //Ground bounce rides here for the same reason the probe term does — it is
+            //irradiance in lux and wants three's Lambert response, not a hand-rolled one.
+            //
+            //IT MUST BE HERE AND NOT IN _sunLitChunk's splice, even though that is where the
+            //sun is most conveniently in scope: three declares `irradiance` AFTER the direct
+            //light loops in lights_fragment_begin, so inside the loop it does not exist yet.
+            //Reading directionalLights[0] straight from the uniform array costs nothing and
+            //works from out here.
+            //
+            //LIGHT 0 ONLY. Treating dir light 0 as "the sun" is the convention this file
+            //already runs on — _sunLitChunk applies the CSM cascades to index 0 for the same
+            //reason. A second directional light (a moon) contributes no ground bounce; at
+            //moonlight levels the term would be invisible anyway.
+            '  #if NUM_DIR_LIGHTS > 0',
+            //directionalLights[].direction is VIEW space and already points TOWARD the light
+            //(three computes it as lightPos - targetPos and uses it directly as L). We only
+            //rotate it back to world. transposeMat3 from <common>, NOT transpose() — object
+            //materials compile as GLSL1, where the builtin does not exist.
+            '    vec3 alandSunW = normalize(transposeMat3(mat3(viewMatrix)) * directionalLights[0].direction);',
+            '    irradiance += alandGroundBounce(vAlandWorldPos, alandSunW, directionalLights[0].color);',
+            '  #endif',
             _chunks(ext, 'objectIndirect'),
             '}'
           ].join('\n'));
+
+        //THE ENVIRONMENT NOW FEEDS BOTH HALVES, and the zeroing that used to live here is
+        //gone. scene.environment normally fills `radiance` (specular, getIBLRadiance) and
+        //`iblIrradiance` (diffuse, getIBLIrradiance). We zeroed the second on the premise
+        //that "our sky already arrives as a real ambient light" — three folds an AmbientLight
+        //into `irradiance`, so counting the dome again would double it.
+        //
+        //⚠ THAT PREMISE IS FALSE UNDER a-starry-sky, which is the sky this engine is built
+        //around: it adds NO AmbientLight at all, only three HemisphereLights at 0.225 (its SH
+        //probe). `ambientLightColor` is vec3(0) in a real scene, so the sky's diffuse half was
+        //not double-counted, it was DISCARDED — on both paths at once, since terrain.frag
+        //carried the identical rule. Measured in the greenfield dist with sun and hemi pinned
+        //to zero: the terrain rendered a blue-grey (13.7,16.4,18.5) reflection where a stock
+        //MeshStandardMaterial rendered (41.4,70.5,32.7) of its own green. Shiny and dark at
+        //once, and this hook is half the reason.
+        //
+        //The hemisphere fill and the dome now overlap slightly (~0.675 of analytic sky on top
+        //of the captured one). That is a deliberate, measured over-count, chosen over the
+        //alternative of relighting the whole world darker — see the sky-diffuse note in
+        //terrain.frag, which takes the matching change so the two paths still agree.
+        //
+        //Kept as a comment rather than deleted outright: if a scene ever DOES supply a real
+        //AmbientLight for its sky, the zeroing below is the correct thing to bring back, and
+        //it has to land after <lights_fragment_maps> (the chunk that FILLS iblIrradiance) —
+        //anywhere earlier is a write three overwrites a few lines later.
+        //
+        //  '#if defined( RE_IndirectDiffuse ) && defined( USE_ENVMAP )'
+        //  '  iblIrradiance = vec3(0.0);'
+        //  '#endif'
 
         //The sun's shadow has to go INSIDE that same chunk, not after it (see _sunLitChunk:
         //three consumes each directional light the moment it evaluates it). So expand the
@@ -1677,6 +1791,35 @@ ALand.runtime = ALand.runtime || {};
       u.u_alandShDims.value = _vec3(nx, ny, nz);
       u.u_alandShOn.value = 1;
       _probesLoaded = true;
+    },
+
+    //Hand objects the terrain's world-space lightmap, so alandGroundBounce() can read the
+    //sky visibility and bent normal under an object the same way terrain.frag reads them
+    //under a fragment. `s` is {tex, origin:[x,z], extent:[w,h]}; pass null to switch off.
+    //
+    //WE DO NOT OWN THIS TEXTURE. The director created it and the director disposes it —
+    //this is the same object, bound a second time, not a copy. So there is no dispose()
+    //here, deliberately: freeing it would pull it out from under the terrain patches that
+    //are still sampling it.
+    //
+    //Cheap to call — the bus is shared BY REFERENCE with every adopted material, so this
+    //is one write for the whole scene rather than a walk over it.
+    setGroundLight: function(s){
+      var u = _bus;
+      if(!s || !s.tex){ u.u_alandGndTex.value = null; u.u_alandGndOn.value = 0; return; }
+      u.u_alandGndTex.value = s.tex;
+      var o = s.origin || [0, 0], e = s.extent || [1, 1];
+      u.u_alandGndOrigin.value.set(o[0], o[1]);
+      u.u_alandGndExtent.value.set(Math.max(1e-6, e[0]), Math.max(1e-6, e[1]));
+      u.u_alandGndOn.value = 1;
+    },
+
+    //What the ground bounces, linear RGB 0..1. The bake's albedo grid is a bake INPUT and
+    //never ships, so objects get one scene-wide colour rather than a lookup — set it from
+    //the dominant terrain material if you want a red-rock world to glow red on its props.
+    setGroundAlbedo: function(rgb){
+      if(!rgb) return;
+      _bus.u_alandGndAlbedo.value.set(rgb[0], rgb[1], rgb[2]);
     },
 
     //Show/hide the baked probes WITHOUT discarding them — the editor's Preview checkbox.

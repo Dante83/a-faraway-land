@@ -181,6 +181,112 @@ const bd = worstDiff(bad.afterFirst, bad.afterSecond);
 check(bd.m > 1, 'the pre-fix algorithm drifts on a second bake (so this check has teeth)',
       `worst ${bd.m.toFixed(3)} m${bd.at ? ' at ' + bd.at : ''}`);
 
+//--- 5. RELOADING AFTER A BAKE MUST NOT MOVE THE TERRAIN ---------------------------------
+//The bake being idempotent (1-4) says nothing about what the EDITOR sees afterwards, and
+//that is a second, independent way to double every edit.
+//
+//The editor is not the runtime. Every height tile that streams in gets the layer stack's
+//stroke journal re-applied on top — the op log is the authoring truth, not the tile. So if
+//the editor streams from tiles/height after a bake has composited into it, the live terrain
+//is baked + journal: every edited region at DOUBLE its authored height, with hard seams
+//against the untouched tiles next door. Reported from the browser as "terrain broken and
+//exaggerated"; it had stayed invisible only because Bake & Export threw on its first tile
+//(a missing `var B`) and so tiles/height never actually changed.
+//
+//The rule under test is the one layer-bridge installs on d._urlForTile:
+//   index absent → tiles/height   (no bake has touched it; the disk tile IS pristine)
+//   index === 1  → tiles/height-src
+//   index === 0  → ABSENT, a 404 (there was nothing to preserve, so pristine is "no tile")
+//⚠ that last line is the one worth protecting: falling back to tiles/height for a recorded
+//`false` hands back the bake's own output and doubles it just as surely.
+function streamPristine(key, index, disk, sidecar){
+  if(index[key] === undefined) return disk.get(key);   //never baked → disk is still pristine
+  if(index[key] === 1) return sidecar.get(key);
+  return null;                                          //recorded absent → 404, as before
+}
+
+function reloadWorst(state, useSidecars){
+  let worst = 0, at = null;
+  for(const [key] of state.afterSecond){
+    const [lod, xy] = key.split('/');
+    const [tx, ty] = xy.split('_').map(Number);
+    const src = useSidecars
+      ? streamPristine(key, state.index, state.afterSecond, state.sidecar)
+      : state.afterSecond.get(key);                     //the bug: stream the BAKED pyramid
+    if(!src) continue;                                  //missing tile — nothing rendered
+    //What the editor shows: the streamed tile with the journal + grids applied over it.
+    const live = compose(src, Number(lod), tx, ty);
+    const want = compose(PRISTINE.get(key), Number(lod), tx, ty);
+    for(let i = 0; i < live.length; i++){
+      const d = Math.abs(live[i] - want[i]);
+      if(d > worst){ worst = d; at = key; }
+    }
+  }
+  return { m: worst * VS, at };
+}
+
+const rl = reloadWorst(good, true);
+check(rl.m === 0,
+      'reopening the project after a bake shows the SAME terrain (stream from height-src)',
+      `worst ${rl.m.toFixed(6)} m${rl.at ? ' at ' + rl.at : ''}`);
+
+//...and the teeth: streaming the baked pyramid instead visibly doubles the edits.
+const rlBad = reloadWorst(good, false);
+check(rlBad.m > 1,
+      'streaming tiles/height after a bake DOES double the edits (so check 5 has teeth)',
+      `worst ${rlBad.m.toFixed(3)} m${rlBad.at ? ' at ' + rlBad.at : ''}`);
+
+//--- 6. THE BOOT RACE: the index arrives AFTER tiles have started streaming ---------------
+//Getting the URL rule right is not enough on its own, and this is where the first attempt
+//still came up doubled in the browser. The index lives in the .aland manifest, which is a
+//separate fetch in onDirectorReady's chain, while the director starts streaming the moment
+//map.json parses. Every tile that lands in that window was fetched from tiles/height —
+//and at boot the window catches the COARSE pyramid, i.e. exactly the tiles a bake rewrites.
+//
+//So the editor sweeps once when the manifest lands: any tile fetched while the index was
+//unknown is re-sourced from tiles/height-src before grid assets and layers.json compose
+//against it. Modelled here as "early tiles hold baked bytes; repair, then render".
+{
+  const state = good;
+  //Half the pyramid streams before the manifest resolves; the rest after.
+  const keys = [...state.afterSecond.keys()];
+  const early = new Set(keys.filter((_, i) => i % 2 === 0));
+
+  const render = (repair) => {
+    let worst = 0, at = null;
+    for(const key of keys){
+      const [lod, xy] = key.split('/');
+      const [tx, ty] = xy.split('_').map(Number);
+      //What the tile physically holds when it lands.
+      let held = early.has(key)
+        ? state.afterSecond.get(key)                       //fetched pre-index → BAKED bytes
+        : streamPristine(key, state.index, state.afterSecond, state.sidecar);
+      //The sweep: a tile fetched before the index was known is re-sourced from the sidecar.
+      if(repair && early.has(key)){
+        held = streamPristine(key, state.index, state.afterSecond, state.sidecar);
+      }
+      if(!held) continue;
+      const live = compose(held, Number(lod), tx, ty);
+      const want = compose(PRISTINE.get(key), Number(lod), tx, ty);
+      for(let i = 0; i < live.length; i++){
+        const d = Math.abs(live[i] - want[i]);
+        if(d > worst){ worst = d; at = key; }
+      }
+    }
+    return { m: worst * VS, at };
+  };
+
+  const swept = render(true);
+  check(swept.m === 0,
+        'tiles that streamed before the .aland loaded are re-sourced, so load is correct',
+        `worst ${swept.m.toFixed(6)} m${swept.at ? ' at ' + swept.at : ''}`);
+
+  const unswept = render(false);
+  check(unswept.m > 1,
+        'without the sweep the boot race alone still doubles them (so check 6 has teeth)',
+        `worst ${unswept.m.toFixed(3)} m${unswept.at ? ' at ' + unswept.at : ''}`);
+}
+
 console.log('');
 console.log(failures ? `${failures} check(s) FAILED` : 'all checks passed');
 process.exit(failures ? 1 : 0);

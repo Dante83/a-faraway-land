@@ -815,6 +815,23 @@ ALand.runtime.director.TerrainDirector.prototype._applyLightingUniformsAll = fun
   for(i = 0; i < this.patches.length; i++) this._applyLightingUniforms(this.patches[i].material);
   //Pooled patches too, or a recycled one snaps back unlit the moment it is reused.
   for(i = 0; i < this.patchPool.length; i++) this._applyLightingUniforms(this.patchPool[i].material);
+
+  //Objects read the SAME lightmap, for the sun's ground bounce (ObjectMaterial's
+  //alandGroundBounce). Pushed from HERE rather than from setLightingBake, because this is
+  //the one function every path that touches the light textures ends in — the live bake,
+  //the disk stitch, and the preview toggle alike. Hooking the two upload sites instead
+  //would have left objects still bouncing light with the preview switched off, which is
+  //the exact half-on state setProbePreview exists to prevent.
+  var OM = ALand.runtime.ObjectMaterial;
+  if(OM && OM.setGroundLight){
+    var live = !!(this._lightTex && this._lightingPreview !== false);
+    var o = this._lightOrigin;
+    OM.setGroundLight(live ? {
+      tex: this._lightTex,
+      origin: [o ? o[0] : 0, o ? o[1] : 0],
+      extent: this._lightExtent || [1, 1]
+    } : null);
+  }
 };
 
 ALand.runtime.director.TerrainDirector.prototype._releasePatch = function(patch){
@@ -1060,9 +1077,20 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
     }
   });
 
+  //EVERY streamer _enqueueTile feeds must be ticked here. A queue that is filled and never
+  //drained is not a slow tile — it is a permanent one, and the patch gate below requires the
+  //INDEX halves to be resident before a node may render. Missing these two ticks meant a dist
+  //build streamed heights and weights, satisfied nothing, and showed ZERO patches forever:
+  //black screen, no errors, `FAILED: 0`, every tile fetched and cached.
+  //
+  //It never showed up in the editor because TextureCompositor writes the index halves into
+  //their caches directly when it folds, so residency was satisfied without streaming. The
+  //runtime has no compositor — streaming is the ONLY way those caches fill.
   this.heightStreamer.tick();
   this.splatStreamer.tick();
   this.splat2Streamer.tick();
+  this.splatIdxStreamer.tick();
+  this.splatIdx2Streamer.tick();
 
   //Reconcile visible patches — ATOMICALLY per region. A naive reconcile
   //releases a stale patch the moment the quadtree re-partitions, but its
@@ -1917,34 +1945,39 @@ ALand.runtime.director.TerrainDirector.prototype._ensureSplatGPU = function(){
   return this._splatGPU;
 };
 
-//Editor (Phase E). Serialise an in-memory splat tile (Uint8 RGBA) back to PNG. Must avoid
-//the premultiply round-trip the decoder warns about, so we write straight into the
-//ImageData buffer (un-premultiplied) and toBlob. Under the GPU fold the splat lives in a
-//render target — readSplatBytes pulls it back to tile.data (CPU pixels) first.
-ALand.runtime.director.TerrainDirector.prototype._exportSplatHalfPng = function(cache, tileId, label){
+//Editor (Phase E). Hand out an in-memory splat tile's raw RGBA bytes for the exporter.
+//
+//BYTES, NOT A PNG, and that is the whole point. This used to encode here via
+//createImageData → putImageData → toBlob, which cannot carry this format: a splat texel's
+//alpha is the fourth material WEIGHT, not opacity, and a 2D canvas keeps a PREMULTIPLIED
+//backing store. Every texel whose alpha weight was 0 came back (0,0,0,0) and small alphas
+//came back badly quantised — measured, [128,64,32,5] round-tripped to [153,102,51,5]. A real
+//greenfield tile had 65475 of its 65536 texels flattened to zero, so a world painted over
+//days exported untextured and the shader drew its flat fallback colour.
+//
+//(The height exporter above survives the same round trip only because it pins alpha to 255.)
+//
+//save.js encodes these bytes with _encodePngRGBA — the DOM-free writer the water, navmesh and
+//light tiles have always used, for exactly this reason. Under the GPU fold the splat lives in
+//a render target, so readSplatBytes pulls it back to tile.data first.
+ALand.runtime.director.TerrainDirector.prototype.splatHalfBytes = function(which, tileId){
+  var cache = this._splatCacheFor(which);
+  if(!cache) throw new Error('a-land: unknown splat half "' + which + '"');
   var tile = cache.get(tileId);
-  if(!tile) return Promise.reject(new Error('a-land: ' + label + ' tile ' + tileId + ' not cached'));
-  //GPU fold keeps the splat resident in a render target; pull it back to CPU bytes now.
+  if(!tile) throw new Error('a-land: ' + which + ' tile ' + tileId + ' not cached');
   if(!tile.data && this._splatGPU && tile._splatRT) this._splatGPU.readSplatBytes(tile);
-  if(!tile.data) return Promise.reject(new Error('a-land: ' + label + ' tile ' + tileId + ' has no CPU data'));
-  var w = tile.width, h = tile.height;
-  var canvas = document.createElement('canvas');
-  canvas.width = w; canvas.height = h;
-  var ctx = canvas.getContext('2d');
-  var img = ctx.createImageData(w, h);
-  img.data.set(tile.data);
-  ctx.putImageData(img, 0, 0);
-  return new Promise(function(resolve, reject){
-    canvas.toBlob(function(blob){
-      if(blob) resolve(blob);
-      else reject(new Error('a-land: canvas.toBlob returned null'));
-    }, 'image/png');
-  });
+  if(!tile.data) throw new Error('a-land: ' + which + ' tile ' + tileId + ' has no CPU data');
+  return { data: tile.data, width: tile.width, height: tile.height };
 };
 
-ALand.runtime.director.TerrainDirector.prototype.exportSplatTilePng = function(tileId){
-  return this._exportSplatHalfPng(this.splatCache, tileId, 'splat');
+ALand.runtime.director.TerrainDirector.prototype._splatCacheFor = function(which){
+  if(which === 'splat')      return this.splatCache;
+  if(which === 'splat2')     return this.splat2Cache;
+  if(which === 'splatIdx')   return this.splatIdxCache;
+  if(which === 'splatIdx2')  return this.splatIdx2Cache;
+  return null;
 };
+
 
 //Editor (Phase E). Splat modified-tile tracking, mirroring the height set. The
 //set is created lazily by SplatField.markModified / TextureCompositor on first edit.
@@ -1963,9 +1996,6 @@ ALand.runtime.director.TerrainDirector.prototype.getModifiedSplat2TileIds = func
 ALand.runtime.director.TerrainDirector.prototype.clearModifiedSplat2Tiles = function(){
   if(this._modifiedSplat2Tiles) this._modifiedSplat2Tiles.clear();
 };
-ALand.runtime.director.TerrainDirector.prototype.exportSplat2TilePng = function(tileId){
-  return this._exportSplatHalfPng(this.splat2Cache, tileId, 'splat2');
-};
 
 //Index halves. The fold writes ids and weights in one pass, so the compositor marks all
 //four halves modified together and save writes all four — a project whose weights moved
@@ -1976,17 +2006,11 @@ ALand.runtime.director.TerrainDirector.prototype.getModifiedSplatIdxTileIds = fu
 ALand.runtime.director.TerrainDirector.prototype.clearModifiedSplatIdxTiles = function(){
   if(this._modifiedSplatIdxTiles) this._modifiedSplatIdxTiles.clear();
 };
-ALand.runtime.director.TerrainDirector.prototype.exportSplatIdxTilePng = function(tileId){
-  return this._exportSplatHalfPng(this.splatIdxCache, tileId, 'splatIdx');
-};
 ALand.runtime.director.TerrainDirector.prototype.getModifiedSplatIdx2TileIds = function(){
   return this._modifiedSplatIdx2Tiles ? Array.from(this._modifiedSplatIdx2Tiles) : [];
 };
 ALand.runtime.director.TerrainDirector.prototype.clearModifiedSplatIdx2Tiles = function(){
   if(this._modifiedSplatIdx2Tiles) this._modifiedSplatIdx2Tiles.clear();
-};
-ALand.runtime.director.TerrainDirector.prototype.exportSplatIdx2TilePng = function(tileId){
-  return this._exportSplatHalfPng(this.splatIdx2Cache, tileId, 'splatIdx2');
 };
 
 //Editor (Phase E). Re-bind the splat uniforms on every live patch from the current

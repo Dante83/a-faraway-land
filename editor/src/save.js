@@ -1478,7 +1478,18 @@ window.ALandEditor = window.ALandEditor || {};
   window.ALandEditor.exportLightTiles = function(director){
     var B = window.ALandEditor, park = B._lightingBake, bake = park && park.result;
     var X = window.ALand && ALand.runtime.terrain && ALand.runtime.terrain.LightTileExport;
-    if(!bake || !bake.surface || !X || !director || !director.heightSource) return Promise.resolve(0);
+    //SAY WHY, don't just return 0. refreshLightingForBake resolving true means "there is a
+    //bake worth exporting", so arriving here with nothing is a contradiction worth printing —
+    //and the parked bake is IN-MEMORY ONLY, so the overwhelmingly common cause is a tab
+    //reload between baking the lighting and pressing ⌘B.
+    if(!bake || !bake.surface || !X || !director || !director.heightSource){
+      console.warn('[a-land editor] exportLightTiles: nothing to write — ' +
+        (!bake ? 'no parked light bake (it lives in memory and dies with the tab: re-bake, then ⌘B in the SAME session)'
+         : !bake.surface ? 'the parked bake has no surface field'
+         : !X ? 'LightTileExport is not loaded'
+         : 'no director/heightSource'));
+      return Promise.resolve(0);
+    }
     var S = bake.surface;
     var tileSize = director.heightSource.tileSize;
     var maxLod = director.heightSource.maxLod;
@@ -1603,12 +1614,68 @@ window.ALandEditor = window.ALandEditor || {};
     });
   };
 
+  //--- the bake's own report card -------------------------------------------------------
+  //Every derived subsystem below (sound, water, lighting, navmesh) used to end in a bare
+  //`.then(ok, function(){ return count; })`. The intent was right — one failing subsystem
+  //must not abandon a bake whose tiles are already on disk — but the effect was that a
+  //subsystem which THREW, one which was SKIPPED because the world has no such authoring, and
+  //one which ran and wrote ZERO files were all indistinguishable, and ⌘B reported success in
+  //every case. That is how a project can carry four days of authoring, report a clean bake,
+  //and still ship the flat scaffold.
+  //
+  //So each step now records what actually happened, and the bake prints a census at the end
+  //(the same trick the light bake's per-emitter census uses). Non-aborting, as before.
+  //`B._bakeReport` is left behind for the UI and for anyone debugging after the fact.
+  function _stepReport(){
+    return {steps: [], failed: 0, at: Date.now()};
+  }
+  //Wrap one subsystem step. `ran` is the refresh's verdict (false = the world has no such
+  //authoring); `run` returns the export's file count. Always resolves to `count`.
+  function _step(rep, name, ran, run, count){
+    if(!ran){ rep.steps.push({name: name, status: 'skipped', files: 0}); return Promise.resolve(count); }
+    return Promise.resolve()
+      .then(run)
+      .then(function(n){
+        n = n | 0;
+        rep.steps.push({name: name, status: n > 0 ? 'exported' : 'empty', files: n});
+        //"Ran, and wrote nothing" is the case that used to hide. Say it out loud: it means
+        //the refresh claimed there was something to export and the exporter disagreed.
+        if(!n) console.warn('[a-land editor] bake: ' + name + ' ran but exported 0 files — ' +
+                            'its source was empty or its guard declined. This world will ship without ' + name + '.');
+        return count;
+      }, function(e){
+        rep.failed++;
+        rep.steps.push({name: name, status: 'failed', files: 0, error: String((e && e.message) || e)});
+        console.error('[a-land editor] bake: ' + name + ' FAILED — this world will ship without ' +
+                      name + '. The tiles themselves are unaffected.', e);
+        return count;
+      });
+  }
+
+  //The shape every derived subsystem shares: refresh (which decides whether the world has
+  //this kind of authoring at all), then export. Either half can throw; a falsy refresh means
+  //"nothing to do here", which is legitimate and must read differently from a failure.
+  function _derived(rep, name, refresh, doExport, count){
+    return Promise.resolve()
+      .then(refresh)
+      .then(function(ran){ return _step(rep, name, !!ran, doExport, count); },
+        function(e){
+          rep.failed++;
+          rep.steps.push({name: name, status: 'failed', files: 0,
+                          error: 'refresh: ' + String((e && e.message) || e)});
+          console.error('[a-land editor] bake: ' + name + ' refresh FAILED — shipping without ' +
+                        name + '.', e);
+          return count;
+        });
+  }
+
   //--- BAKE = flatten the composite to tiles (for the runtime) ----------------
   //Export every modified tile across both fields. tile.data is the live composite, so
   //this writes the flattened result the runtime loads. Explicit (⌘B / Bake & Export),
   //never on Save. Clears the dirty sets on success. Returns Promise<count>.
   window.ALandEditor.bake = function(director){
     if(!director) return Promise.resolve(0);
+    var rep = window.ALandEditor._bakeReport = _stepReport();
     //Insolation is a DERIVED field (function of the terrain), so any sculpt/erosion since it
     //was last baked leaves it stale. Refresh + re-fold it BEFORE we snapshot the modified
     //tiles, so the exported splat can never ship a stale sun. No-op when insolation isn't used.
@@ -1634,21 +1701,31 @@ window.ALandEditor = window.ALandEditor || {};
         var B = window.ALandEditor, hasSound = false;
         var stack = B.layers && B.layers._stack;
         if(stack) stack.layers.forEach(function(l){ if(l.kind === 'sound') hasSound = true; });
-        if(!hasSound && !(B.sounds && B.sounds.getAssets && B.sounds.getAssets().length)) return count;
-        var ac = B.refreshAcousticsForBake ? B.refreshAcousticsForBake() : Promise.resolve(null);
-        return Promise.resolve(ac)
-          .then(function(){ return B.exportSoundscape ? B.exportSoundscape(director) : 0; })
-          .then(function(){ return count; }, function(){ return count; });
+        if(!hasSound && !(B.sounds && B.sounds.getAssets && B.sounds.getAssets().length)){
+          rep.steps.push({name: 'sound', status: 'skipped', files: 0});
+          return count;
+        }
+        //hasSound already decided there IS authoring, so the refresh's own return value is
+        //not a verdict here — force `ran` true and let the export report what it wrote.
+        return _derived(rep, 'sound',
+          function(){
+            var ac = B.refreshAcousticsForBake ? B.refreshAcousticsForBake() : null;
+            //Resolve to a literal true only AFTER the refresh settles — the export reads the
+            //field the refresh just rebuilt, so it must not start early.
+            return Promise.resolve(ac).then(function(){ return true; });
+          },
+          function(){ return B.exportSoundscape ? B.exportSoundscape(director) : 0; },
+          count);
       })
       .then(function(count){
         //Water is a derived field too (the terrain just changed under it): re-solve
         //against the freshly baked surface, then write the tile stack + simulation
         //block. Worlds with no water authoring skip everything (refresh returns false).
         var B = window.ALandEditor;
-        var wr = B.refreshWaterForBake ? B.refreshWaterForBake() : Promise.resolve(false);
-        return Promise.resolve(wr)
-          .then(function(ran){ return (ran && B.exportWaterTiles) ? B.exportWaterTiles(director) : 0; })
-          .then(function(){ return count; }, function(){ return count; });
+        return _derived(rep, 'water',
+          function(){ return B.refreshWaterForBake ? B.refreshWaterForBake() : false; },
+          function(){ return B.exportWaterTiles ? B.exportWaterTiles(director) : 0; },
+          count);
       })
       .then(function(count){
         //Lighting after water, before navmesh. It must follow _bakeTiles (the tracer reads
@@ -1656,20 +1733,35 @@ window.ALandEditor = window.ALandEditor || {};
         //navmesh from last place. Worlds with no lighting authoring skip everything; a fresh
         //parked bake is REUSED rather than re-traced (refreshLightingForBake explains why).
         var B = window.ALandEditor;
-        var lr = B.refreshLightingForBake ? B.refreshLightingForBake() : Promise.resolve(false);
-        return Promise.resolve(lr)
-          .then(function(ran){ return (ran && B.exportLightTiles) ? B.exportLightTiles(director) : 0; })
-          .then(function(){ return count; }, function(){ return count; });
+        return _derived(rep, 'lighting',
+          function(){ return B.refreshLightingForBake ? B.refreshLightingForBake() : false; },
+          function(){ return B.exportLightTiles ? B.exportLightTiles(director) : 0; },
+          count);
       })
       .then(function(count){
         //Navmesh LAST: its zones read the water solve that just refreshed, and its
         //field reads the just-baked terrain — so the avatar contract never ships stale.
         //Bare worlds (no navmesh authoring, no movement overrides, no prior bake) skip.
         var B = window.ALandEditor;
-        var nr = B.refreshNavmeshForBake ? B.refreshNavmeshForBake() : Promise.resolve(false);
-        return Promise.resolve(nr)
-          .then(function(ran){ return (ran && B.exportNavmeshTiles) ? B.exportNavmeshTiles(director) : 0; })
-          .then(function(){ return count; }, function(){ return count; });
+        return _derived(rep, 'navmesh',
+          function(){ return B.refreshNavmeshForBake ? B.refreshNavmeshForBake() : false; },
+          function(){ return B.exportNavmeshTiles ? B.exportNavmeshTiles(director) : 0; },
+          count);
+      })
+      //The census. ⌘B reporting nothing but a tile count is what let a world ship its
+      //flat scaffold while every subsystem quietly declined — so say, every time, which
+      //subsystems ran, which were skipped for want of authoring, and which failed.
+      .then(function(count){
+        rep.tiles = count;
+        rep.ms = Date.now() - rep.at;
+        var parts = rep.steps.map(function(s){
+          return s.name + '=' + s.status + (s.status === 'exported' ? '(' + s.files + ')' : '');
+        });
+        var line = '[a-land editor] bake: ' + count + ' tiles, ' + rep.ms + 'ms — ' +
+                   (parts.length ? parts.join(' ') : 'no derived subsystems');
+        if(rep.failed) console.error(line + '  ← ' + rep.failed + ' FAILED');
+        else console.info(line);
+        return count;
       });
   };
 
@@ -1728,6 +1820,12 @@ window.ALandEditor = window.ALandEditor || {};
   //A tile with nothing on disk records a 0 so we never probe it again — and so the
   //compose knows to fall through to tiles/height rather than 404 on a sidecar.
   function _preservePristineHeight(lod, x, y){
+    //`B` is per-function throughout this file — there is no module-scope binding. Omitting it
+    //here threw a ReferenceError on the FIRST tile of every bake, which rejected the whole
+    //_bakeHeightPyramid chain and with it Bake & Export: no tiles, and none of the derived
+    //subsystems (sound/water/lighting/navmesh) that run after it. That is the real reason a
+    //project could carry days of authoring and still ship the flat scaffold.
+    var B = window.ALandEditor;
     var rel = lod + '/' + x + '_' + y + '.png';
     if(B.hasPristineHeight(lod, x, y) !== null) return Promise.resolve();
     return fetch(U('tiles/height/' + rel))
@@ -1741,12 +1839,36 @@ window.ALandEditor = window.ALandEditor || {};
   }
 
   //The four splat halves, in the order they must be written. All four move together.
+  //
+  //`half` names the director cache to pull RAW BYTES from; the encoding happens HERE, through
+  //_encodePngRGBA. These used to call director.exportSplat*TilePng, which encoded via a 2D
+  //canvas — and a canvas premultiplies, so every texel whose alpha WEIGHT was 0 was written as
+  //(0,0,0,0). That is the same trap _encodePngRGBA was written for (see the water-tile note
+  //above); the splat halves were simply never migrated onto it.
   var SPLAT_HALVES = [
-    { ids: 'getModifiedSplatTileIds',      clear: 'clearModifiedSplatTiles',      fn: 'exportSplatTilePng',      path: SPLAT_PATH },
-    { ids: 'getModifiedSplat2TileIds',     clear: 'clearModifiedSplat2Tiles',     fn: 'exportSplat2TilePng',     path: SPLAT2_PATH },
-    { ids: 'getModifiedSplatIdxTileIds',   clear: 'clearModifiedSplatIdxTiles',   fn: 'exportSplatIdxTilePng',   path: SPLATIDX_PATH },
-    { ids: 'getModifiedSplatIdx2TileIds',  clear: 'clearModifiedSplatIdx2Tiles',  fn: 'exportSplatIdx2TilePng',  path: SPLATIDX2_PATH }
+    { ids: 'getModifiedSplatTileIds',      clear: 'clearModifiedSplatTiles',      half: 'splat',      path: SPLAT_PATH },
+    { ids: 'getModifiedSplat2TileIds',     clear: 'clearModifiedSplat2Tiles',     half: 'splat2',     path: SPLAT2_PATH },
+    { ids: 'getModifiedSplatIdxTileIds',   clear: 'clearModifiedSplatIdxTiles',   half: 'splatIdx',   path: SPLATIDX_PATH },
+    { ids: 'getModifiedSplatIdx2TileIds',  clear: 'clearModifiedSplatIdx2Tiles',  half: 'splatIdx2',  path: SPLATIDX2_PATH }
   ];
+
+  //saveField's sibling for the splat halves: bytes from the director, PNG from _encodePngRGBA.
+  function saveSplatHalf(director, ids, half, basePath){
+    var chain = Promise.resolve();
+    ids.forEach(function(id){
+      chain = chain.then(function(){
+        var coords = director.getTileCoords(id);
+        if(!coords) return;
+        var b = director.splatHalfBytes(half, id);
+        return _encodePngRGBA(b.data, b.width, b.height)
+          .then(function(png){
+            return postTile(basePath + '/' + coords.lod + '/' + coords.x + '_' + coords.y + '.png',
+                            _bytesToBase64(png));
+          });
+      });
+    });
+    return chain.then(function(){ return ids.length; });
+  }
 
   function _splatHalfIds(director){
     return SPLAT_HALVES.map(function(h){ return director[h.ids] ? director[h.ids]() : []; });
@@ -1761,7 +1883,7 @@ window.ALandEditor = window.ALandEditor || {};
         return _bakeSplatBaseline(director).then(function(nBase){
           var chain = Promise.resolve();
           SPLAT_HALVES.forEach(function(h, i){
-            chain = chain.then(function(){ return saveField(director, halfIds[i], h.fn, h.path); });
+            chain = chain.then(function(){ return saveSplatHalf(director, halfIds[i], h.half, h.path); });
           });
           return chain.then(function(){
             director.clearModifiedHeightTiles();
@@ -1785,19 +1907,16 @@ window.ALandEditor = window.ALandEditor || {};
   //encoded once and POSTed to every tile coordinate. The modified-tile writes then land on
   //top with the real per-texel ids. Same trick covers a 4-material map that never had a
   //splat2 half (its upper slots are all empty).
+  //Through _encodePngRGBA, NOT a canvas. These bytes are material ids and weights: a baseline
+  //of [id0,id1,id2,id3] whose fourth entry is 0 — which is the common case, an empty upper
+  //slot — would come back (0,0,0,0) from a premultiplied canvas and take the other three ids
+  //with it.
   function _splatBaselinePng(bytes4, tileSize){
-    var cv = document.createElement('canvas');
-    cv.width = tileSize; cv.height = tileSize;
-    var cx = cv.getContext('2d');
-    var img = cx.createImageData(tileSize, tileSize);
-    for(var i = 0; i < img.data.length; i += 4){
-      img.data[i] = bytes4[0]; img.data[i+1] = bytes4[1];
-      img.data[i+2] = bytes4[2]; img.data[i+3] = bytes4[3];
+    var px = new Uint8Array(tileSize * tileSize * 4);
+    for(var i = 0; i < px.length; i += 4){
+      px[i] = bytes4[0]; px[i+1] = bytes4[1]; px[i+2] = bytes4[2]; px[i+3] = bytes4[3];
     }
-    cx.putImageData(img, 0, 0);
-    return new Promise(function(resolve, reject){
-      cv.toBlob(function(b){ b ? resolve(b) : reject(new Error('toBlob returned null')); }, 'image/png');
-    }).then(blobToBase64);
+    return _encodePngRGBA(px, tileSize, tileSize).then(_bytesToBase64);
   }
 
   //Every (lod, x, y) of a dense pyramid — the same enumeration compile.js uses to plan a

@@ -38,7 +38,15 @@ ALand.runtime.layers = ALand.runtime.layers || {};
         else out[idx[inst.id]] = inst;
         return idx[inst.id];
       }
-      var ops = layer.opLog.ops;
+      //AN OP LOG HAS TWO SHAPES and this has to take either. Live, it is an OpLog object with
+      //`.ops`; serialized (layers.json, LayerStack.toJSON, anything that has been through
+      //serializeLayer) it is a BARE ARRAY of ops. The `!layer.opLog` guard above passes for
+      //both, so reading `.ops` unconditionally threw "can't access property length, ops is
+      //undefined" the first time a caller handed this a serialized layer — a compile-time
+      //export, where there is no live stack in sight and the serialized form looks like the
+      //obvious thing to use.
+      var ops = layer.opLog.ops || (Array.isArray(layer.opLog) ? layer.opLog : null);
+      if(!ops) return out;
       for(i = 0; i < ops.length; i++){
         var op = ops[i];
         if(op.kind === 'place'){

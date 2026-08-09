@@ -138,7 +138,9 @@ ALand.runtime.MaterialPreview.prototype.setMaps = function(images, opts){
   m.normalScale.set(1, opts.normalFlipY ? -1 : 1);
   var orm = mk(images.orm, false);
   m.aoMap = orm; m.roughnessMap = orm; m.metalnessMap = orm;
-  m.roughness = orm ? 1 : 0.8;
+  //0.9 with no ORM: the thumbnail has to agree with what the terrain shader renders for a
+  //material that ships no ORM map (MaterialLibrary's neutral fill), or the swatch lies.
+  m.roughness = orm ? 1 : 0.9;
   m.metalness = orm ? 1 : 0.0;
   //Modest displacement that stays within the (0.82-radius) sphere's headroom.
   m.displacementMap = mk(images.height, false);

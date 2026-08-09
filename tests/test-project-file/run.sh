@@ -37,5 +37,9 @@ echo "=== check-object-folders ==="
 node check-object-folders.js
 
 echo
+echo "=== check-editor-scopes ==="
+node check-editor-scopes.js
+
+echo
 echo "=== check-compile ==="
 node check-compile.js

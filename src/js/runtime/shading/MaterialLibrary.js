@@ -445,10 +445,16 @@ ALand.runtime.MaterialLibrary.prototype._rasterizeLayer = function(images, opts,
     return ctx.getImageData(0, 0, w, h).data;
   }
 
-  //Neutral fills: grey albedo, +Z normal, ORM = AO 1 / rough 0.5 / metal 0, mid height.
+  //Neutral fills: grey albedo, +Z normal, ORM = AO 1 / rough 0.9 / metal 0, mid height.
+  //ROUGHNESS 230, NOT 128. A material with no ORM map is ground — dirt, grass, rock, sand —
+  //and ground sits at 0.85-1.0. The old 0.5 fill is polished-stone territory, and since it
+  //applies to every un-authored material at once, the whole world picked up a broad specular
+  //sheet under a low sun. This is the DEFAULT for missing data, not a clamp: an authored ORM
+  //map still says whatever it says, and terrain.frag's max(orm.g, 0.05) floor is a separate
+  //guard against the D-term singularity at perfect smoothness.
   var aData = rasterize(images.albedo, function(){ return solid(128, 128, 128, 255); });
   var nData = rasterize(images.normal, function(){ return solid(128, 128, 255, 255); });
-  var oData = rasterize(images.orm,    function(){ return solid(255, 128, 0,   255); });
+  var oData = rasterize(images.orm,    function(){ return solid(255, 230, 0,   255); });
   var hasHeight = !!images.height;
   //Mid-grey 128 = "neutral surface" in the POM convention (1.0 = at the surface, 0.0 =
   //deepest valley), so a material with no height map costs a constant offset you can't see.
@@ -961,7 +967,9 @@ ALand.runtime.MaterialLibrary.renderPreview = function(images, opts){
   m.normalScale.set(1, opts.normalFlipY ? -1 : 1);
   var orm        = mk(images.orm, false);
   m.aoMap        = orm; m.roughnessMap = orm; m.metalnessMap = orm;
-  m.roughness    = orm ? 1 : 0.7;
+  //0.9 with no ORM, matching the neutral fill addMaterial rasterizes — a thumbnail glossier
+  //than the terrain it stands for is worse than no thumbnail.
+  m.roughness    = orm ? 1 : 0.9;
   m.metalness    = orm ? 1 : 0.0;
   //Displacement (height): perturb the sphere so the map is visible — but gently, within the
   //0.82-radius headroom, so the displaced silhouette stays inside the frame.
@@ -978,8 +986,10 @@ ALand.runtime.MaterialLibrary.renderPreview = function(images, opts){
 };
 
 //Compose three grayscale maps into one RGBA ORM canvas (R=AO, G=Roughness, B=Metalness).
-//Any channel may be omitted (defaults: AO=255, Rough=128, Metal=0). Returns a canvas
+//Any channel may be omitted (defaults: AO=255, Rough=230, Metal=0). Returns a canvas
 //sized to the first provided image, suitable as images.orm for addMaterial.
+//Rough 230 (0.9) matches the neutral fill in addMaterial — a missing roughness channel means
+//"ground", and the two paths must not disagree about what that looks like.
 ALand.runtime.MaterialLibrary.packORM = function(ao, rough, metal){
   var probe = ao || rough || metal;
   if(!probe) return null;
@@ -995,7 +1005,7 @@ ALand.runtime.MaterialLibrary.packORM = function(ao, rough, metal){
   var og = out.getContext('2d'); var im = og.createImageData(w, h); var d = im.data;
   for(var i = 0; i < d.length; i += 4){
     d[i]   = aD ? aD[i] : 255;
-    d[i+1] = rD ? rD[i] : 128;
+    d[i+1] = rD ? rD[i] : 230;
     d[i+2] = mD ? mD[i] : 0;
     d[i+3] = 255;
   }

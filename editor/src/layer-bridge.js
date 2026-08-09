@@ -715,6 +715,126 @@
     return B.saveManifest ? B.saveManifest() : Promise.resolve(false);
   };
 
+  //--- boot repair: tiles fetched before the pristine index was known -------------------
+  //THE RACE. The _urlForTile rule below routes height reads to tiles/height-src, but it can
+  //only answer once the .aland manifest — which is where the index lives — has loaded. The
+  //director starts streaming as soon as map.json parses, and loadManifest is a separate fetch
+  //in onDirectorReady's chain; layer-bridge's own comment two screens down already says
+  //"tiles have been streaming throughout the fetch above". At boot that window catches the
+  //COARSE pyramid first, which for a baked world is exactly the tiles that changed.
+  //
+  //So the rule alone was not enough, and the terrain still came up doubled at load. The tiles
+  //fetched inside the window came from the baked pyramid and then had the journal applied on
+  //top. This re-fetches them from the correct source and recomposes, once, before grid assets
+  //and layers.json land — so everything downstream composes from real pristine bytes.
+  //
+  //Suspect = fetched while the index was unknown. Precise rather than "everything resident":
+  //a tile stamped at load time when B._manifestLoaded was already true came from the right
+  //URL by construction. Idempotent (the stamp), so late in-flight arrivals get swept too.
+  function _isSuspectHeightTile(t){
+    return !!t && !!t.data && !t._pristineSrc;
+  }
+  //Ids whose fetch was ALREADY IN FLIGHT when the index arrived. They carry the pre-manifest
+  //URL, so they will land holding baked bytes however late they are — the manifest being
+  //loaded by then says nothing about where those bytes came from.
+  var _staleHeightFetches = null;
+  var _repristineAgain = null;
+  B._stampHeightTileSource = function(tile, id){
+    //Called from the streamer hook: record whether the index was knowable at FETCH time.
+    if(!tile || !B._manifestLoaded) return;
+    if(_staleHeightFetches && _staleHeightFetches.has(id)){
+      _staleHeightFetches['delete'](id);
+      //Left unstamped on purpose → the sweep will re-source it. Debounced, because these
+      //arrive in bursts and each one is a fetch.
+      if(!_repristineAgain){
+        _repristineAgain = setTimeout(function(){ _repristineAgain = null; _repristineHeightTiles(); }, 60);
+      }
+      return;
+    }
+    tile._pristineSrc = true;
+  };
+
+  function _repristineHeightTiles(){
+    var d = B.director;
+    if(!d || !d.heightCache || !d.heightCache.map) return Promise.resolve(0);
+    var idx = _pristineIndex(), any = false;
+    for(var k in idx){ if(idx.hasOwnProperty(k)){ any = true; break; } }
+    //A project that has never been baked has no sidecars, so tiles/height IS the pristine
+    //source and there is nothing to repair. That is the overwhelmingly common case — leave it
+    //completely untouched rather than paying a sweep for it.
+    if(!any) return Promise.resolve(0);
+
+    //Drop anything still QUEUED: those items were built with the pre-manifest URL, and the
+    //director re-enqueues whatever it still needs on the next tick — now routed correctly.
+    //In-flight fetches cannot be recalled, so remember them instead and refuse to trust the
+    //tiles they deliver.
+    if(d.heightStreamer && _staleHeightFetches === null){
+      _staleHeightFetches = new Set();
+      if(d.heightStreamer.inFlight) d.heightStreamer.inFlight.forEach(function(id){ _staleHeightFetches.add(id); });
+      if(d.heightStreamer.clear) d.heightStreamer.clear();
+    }
+
+    var suspect = [];
+    d.heightCache.map.forEach(function(e, id){
+      var t = e.tile;
+      if(!_isSuspectHeightTile(t)) return;
+      if(B.hasPristineHeight(t.lod, t.x, t.y) === null){
+        t._pristineSrc = true;   //no bake touched it; the tile it already holds is pristine
+        return;
+      }
+      suspect.push({id: id, tile: t});
+    });
+    if(!suspect.length) return Promise.resolve(0);
+
+    var decode = ALand.runtime.streaming.decodeHeightmapPng, fixed = [], absent = 0;
+    return Promise.all(suspect.map(function(s){
+      var t = s.tile;
+      //_urlForTile now routes to the sidecar. An index of 0 means there was nothing on disk
+      //to preserve, so this 404s by design — see the rule below.
+      return decode(d._urlForTile('height', t.lod, t.x, t.y)).then(function(res){
+        if(res.texture && res.texture.dispose) res.texture.dispose();  //transient, never rendered
+        if(!res.data || res.data.length !== t.data.length) return;
+        t.data.set(res.data);
+        //_compBase snapshotted the BAKED bytes as this tile's pre-edit state, which would
+        //feed every later recompose the very data we are removing. Drop it and let
+        //_onTilePreEdit re-record from the pristine bytes now in place.
+        if(d._compBase) delete d._compBase[s.id];
+        delete t._bakeSig;               //force _recomposeStaleBakeTiles to rebuild this tile
+        t._pristineSrc = true;
+        fixed.push(s.id);
+      }, function(){
+        //Unreachable pristine tile. Index 0 (nothing existed pre-bake) lands here by design;
+        //so does a deleted sidecar. Either way we cannot reconstruct the pre-bake bytes, so
+        //stamp it and move on rather than re-fetching every sweep — and say so, because this
+        //tile will render its baked height with the journal on top.
+        absent++;
+        t._pristineSrc = true;
+      });
+    })).then(function(){
+      if(fixed.length){
+        //Journal and grid deltas get re-applied by the recompose sweep that follows in the
+        //boot chain (and by the layers fold after that); here we only restore the base and
+        //let the tile redraw.
+        fixed.forEach(function(id){
+          var e = d.heightCache.map.get ? d.heightCache.map.get(id) : null;
+          var t = e && e.tile;
+          if(t && t.texture) t.texture.needsUpdate = true;
+          if(t && d.worldAuthority) d.worldAuthority.invalidateTile(t.lod, t.x, t.y, 'bake');
+        });
+        console.info('[a-land editor] re-sourced ' + fixed.length + ' height tile(s) from ' +
+                     'tiles/height-src — they had streamed from the baked pyramid before the ' +
+                     'project file loaded');
+      }
+      if(absent){
+        console.warn('[a-land editor] ' + absent + ' height tile(s) have no pristine copy to ' +
+                     'restore; they will render their BAKED height with edits re-applied on ' +
+                     'top. Re-bake to bring tiles/height-src back in step.');
+      }
+      return fixed.length;
+    });
+  }
+  B._repristineHeightTiles = _repristineHeightTiles;
+
   //Apply the stream-in composition to a freshly-sourced PRISTINE tile: journal first, then
   //every visible grid delta, against a stub so nothing leaks into the live session. The one
   //place that recipe lives for the bake path.
@@ -4382,13 +4502,32 @@
     if(stack) for(var i = 0; i < stack.layers.length; i++){
       if(stack.layers[i].kind === 'lighting'){ hasLighting = true; break; }
     }
-    //No lighting layers AND nothing previously baked → nothing to export.
-    if(!hasLighting && !B._lightingBake) return Promise.resolve(false);
+    //A LIGHTING LAYER IS NOT THE ONLY REASON TO BAKE. The bake produces two independent
+    //things, and only one of them involves placed lights:
+    //  · irradiance from area/GI/point/spot emitters — genuinely needs a lighting layer
+    //  · AO, bent normal and SKY VISIBILITY — pure terrain geometry, no lights involved
+    //The terrain shader's sun ground bounce (sunGroundBounce) and the objects' equivalent
+    //read ONLY the second group, and both are identically zero without it — so a world with
+    //no placed lights at all still wants this bake, purely for the visibility fields. Gating
+    //on hasLighting alone meant a daylit outdoor world could never get sun bounce.
+    //
+    //`terrain` is the cheapest sufficient condition: if there is terrain to occlude anything,
+    //there is a skyVis field worth having.
+    var hasTerrain = false;
+    if(stack) for(var t = 0; t < stack.layers.length; t++){
+      if(stack.layers[t].kind === 'terrain'){ hasTerrain = true; break; }
+    }
+    //Nothing to light, nothing to occlude, and nothing previously baked → nothing to export.
+    if(!hasLighting && !hasTerrain && !B._lightingBake) return Promise.resolve(false);
     if(B._lightingBake && !B._lightingBakeStale()) return Promise.resolve(true);
     return B.generateLightingBake({quality: (B.ui && B.ui.lightingBakeQuality) || 'medium'})
       .then(function(r){ return !!r; }, function(e){
+        //Rethrow rather than swallow. The caller (save.js `_derived`) records this as a real
+        //failure and the bake census prints it — returning false here made a crashed bake
+        //look exactly like a world that simply had no lighting to bake, which is how a
+        //project shipped its flat scaffold with ⌘B reporting success.
         console.error('[a-land editor] lighting bake at export failed:', e);
-        return false;
+        throw e;
       });
   };
 
@@ -6615,6 +6754,43 @@
     d._onTilePreEdit = function(id, lod, tile){
       if(d._compBase[id] === undefined && tile && tile.data) d._compBase[id] = tile.data.slice();
     };
+
+    //THE EDITOR STREAMS HEIGHT FROM THE PRISTINE SIDECAR, NEVER FROM THE BAKED PYRAMID.
+    //
+    //tiles/height and tiles/height-src are two different things and only one of them is an
+    //input. tiles/height is the flattened PRODUCT the runtime streams raw; tiles/height-src
+    //is the write-once pristine copy save.js takes before a bake overwrites a tile. The
+    //editor is not the runtime: every height tile that lands here gets the layer stack's
+    //stroke journal re-applied on top of it (TerrainDirector's heightStreamer.onTileLoaded),
+    //because the op log — not the tile — is the authoring truth.
+    //
+    //So the moment a bake writes composited heights into tiles/height, streaming from there
+    //means baked + journal: every edited region DOUBLE its intended height, with hard seams
+    //against the untouched tiles next door. That is precisely the "terrain broken and
+    //exaggerated" report, and it stayed hidden only because Bake & Export had been throwing
+    //on its first tile since d939386 — tiles/height never changed, so the double never
+    //happened. Fixing the bake exposed this immediately. See [bake_never_ran] notes.
+    //
+    //composeCoherentHeightTile already follows this rule for the bake's own reads; this is
+    //the same rule for the stream-in path and for sampleHeightGridUniform, which both went
+    //through _urlForTile. One choke point, so they cannot disagree.
+    //
+    //⚠ A RECORDED `false` MUST ALSO GO TO height-src, even though nothing is there. It means
+    //"there was no tile on disk to preserve" — so the pristine state of that tile is ABSENT,
+    //and the honest thing is a URL that 404s, exactly as it did before the bake. Falling
+    //back to tiles/height would hand back the bake's output and double it. `null` (never
+    //looked at) is the only case that legitimately reads tiles/height, because no bake has
+    //touched it and the disk tile IS still pristine.
+    if(!d._pristineHeightUrls){
+      d._pristineHeightUrls = true;
+      var _baseUrlForTile = d._urlForTile;
+      d._urlForTile = function(sourceName, lod, x, y){
+        if(sourceName === 'height' && B.hasPristineHeight(lod, x, y) !== null){
+          return B.projectUrl('tiles/height-src/' + lod + '/' + x + '_' + y + '.png');
+        }
+        return _baseUrlForTile.call(this, sourceName, lod, x, y);
+      };
+    }
     //A freshly streamed splat tile is the pristine BAKED disk data, not the current
     //texture stack — so re-author it (debounced full recompute) the moment it lands,
     //the splat analogue of the height journal's stream-in coherence.
@@ -6636,6 +6812,10 @@
     if(d.heightStreamer){
       var _prevHeightLoaded = d.heightStreamer.onTileLoaded;
       d.heightStreamer.onTileLoaded = function(tile, id){
+        //FIRST, before the journal goes on: record whether this tile's URL was chosen with the
+        //pristine index available. A tile fetched before the .aland loaded may have come from
+        //the baked pyramid, and _repristineHeightTiles sweeps exactly those.
+        B._stampHeightTileSource(tile, id);
         if(_prevHeightLoaded) _prevHeightLoaded(tile, id);
         //Grid-op stream-in coherence: the director's journal apply (just ran, and captured
         //this tile's pristine base if it mutated) restores stroke edits; bake/smooth deltas
@@ -6701,6 +6881,15 @@
       ['catch'](function(err){
         _bootStep('manifest', 'error', String(err && err.message || err));
         console.error('[a-land editor] could not read ' + (B.manifestName ? B.manifestName() : '.aland') + ':', err);
+      })
+      //The pristine index has only just become readable, and height tiles have been streaming
+      //since map.json parsed — any that landed in that window came from the BAKED pyramid and
+      //will double once the journal goes on. Re-source them BEFORE grid assets and layers.json
+      //compose against them. No-op on a project that has never been baked.
+      .then(function(){ return _repristineHeightTiles(); })
+      ['catch'](function(err){
+        console.error('[a-land editor] could not re-source height tiles from tiles/height-src ' +
+                      '— edited regions may render at double height until reload:', err);
       })
       //Grid assets NEXT: bake/transform ops resolve their frozen delta grids by id at
       //replay time, so the bytes must be in B._bakeAssets before layers.load replays.

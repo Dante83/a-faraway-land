@@ -2253,70 +2253,73 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
 }
 
 function BakePopover({ onClose }) {
-  const [progress, setProgress] = useState(0);
-  const [stepIdx, setStepIdx] = useState(0);
-  const [cancelled, setCancelled] = useState(false);
-  const steps = [
-    "Sampling heightmap…",
-    "Compositing texture layers…",
-    "Generating normal map…",
-    "Resolving slope masks…",
-    "Baking AO + curvature…",
-    "Scattering objects (4,452)…",
-    "Packing mesh LODs…",
-    "Writing project files…",
-  ];
-  // Kick the real bake (export composited tiles) once, alongside the progress UI.
+  const [state, setState] = useState({ done: 0, total: 0, phase: "starting…" });
+  const [finished, setFinished] = useState(null);
+  const [error, setError] = useState(null);
+
+  // REAL progress. This used to be a setInterval ticking a random 1-2.4% every 140ms against
+  // a hard-coded step list ("Scattering objects (4,452)…"), which was invented from end to
+  // end: it claimed a fixed object count for every world, and it hit 100% and said "Bake
+  // complete" while the actual bake was still running. save.js reports (done, total, phase)
+  // now, so the bar is the bake.
   useEffect(() => {
     const B = window.ALandEditor;
-    if (B && B.doBake) B.doBake()
-      .then((n) => console.info("[a-land editor] baked " + n + " tile(s)"))
-      .catch((err) => console.error("[a-land editor] bake failed:", err));
+    if (!B || !B.doBake) { setError("bake is not available"); return; }
+    let alive = true, pending = null, raf = 0;
+    const flush = () => { raf = 0; if (alive && pending) setState(pending); };
+    B.doBake({
+      onProgress: (done, total, phase) => {
+        pending = { done, total, phase: phase || "" };
+        if (!raf) raf = requestAnimationFrame(flush);
+      },
+    })
+      .then((n) => { if (alive) setFinished(n | 0); console.info("[a-land editor] baked " + n + " tile(s)"); })
+      .catch((err) => { if (alive) setError(String(err && err.message || err)); console.error("[a-land editor] bake failed:", err); });
+    return () => { alive = false; if (raf) cancelAnimationFrame(raf); };
   }, []);
 
-  useEffect(() => {
-    if (cancelled) return;
-    const t = setInterval(() => {
-      setProgress(p => {
-        const np = Math.min(100, p + (1 + Math.random() * 2.4));
-        setStepIdx(Math.min(steps.length - 1, Math.floor((np / 100) * steps.length)));
-        return np;
-      });
-    }, 140);
-    return () => clearInterval(t);
-  }, [cancelled]);
-
-  const done = progress >= 100;
+  const done = finished !== null;
+  const pct = state.total ? Math.floor((state.done / state.total) * 100) : 0;
+  // A phase that has not announced a total yet (the prelude, or a step that cannot count
+  // itself) gets a moving bar rather than a confident 0% that reads as hung.
+  const indeterminate = !done && !error && !state.total;
 
   return (
-    <div className="scrim" onClick={() => done && onClose()}>
+    <div className="scrim" onClick={() => (done || error) && onClose()}>
       <div className="bake-pop" onClick={(e) => e.stopPropagation()}>
         <div className="bh">
           <div className="ic">{done ? <I.Check /> : <I.Bake />}</div>
           <div className="t">
-            {done ? "Bake complete" : cancelled ? "Bake cancelled" : "Baking project…"}
-            <span className="s">a-land · v0.4.2 · 2048² · PBR</span>
+            {error ? "Bake failed" : done ? "Bake complete" : "Baking project…"}
+            <span className="s">
+              {done ? finished.toLocaleString() + " tiles written" : "flattening layers to tiles"}
+            </span>
           </div>
         </div>
         <div className="bb">
-          <div className="row">
-            <span>{cancelled ? "Partial" : (done ? "Complete" : steps[stepIdx])}</span>
-            <span className="v">{Math.floor(progress)}%</span>
-          </div>
-          <div className="bar"><div className="fill" style={{ width: progress + "%" }} /></div>
-          <div className="steps">
-            {steps.map((s, i) => (
-              <div key={i} className={`step ${i < stepIdx ? "done" : i === stepIdx ? "active" : "pending"}`}>
-                <span className="mark">{i < stepIdx ? "✓" : i === stepIdx ? "›" : "·"}</span>
-                <span>{s}</span>
+          {error ? (
+            <div className="row"><span style={{ color: "var(--danger, #e5484d)" }}>{error}</span></div>
+          ) : (
+            <>
+              <div className="row">
+                <span>{done ? "Complete" : (state.phase || "working…")}</span>
+                <span className="v">{indeterminate ? "…" : pct + "%"}</span>
               </div>
-            ))}
-          </div>
+              <div className={"bar" + (indeterminate ? " indeterminate" : "")}>
+                <div className="fill" style={indeterminate ? undefined : { width: pct + "%" }} />
+              </div>
+              <div className="row" style={{ marginTop: 6, opacity: 0.7 }}>
+                <span>
+                  {indeterminate
+                    ? "this is the slow part — whole-world folds run every tile"
+                    : `${state.done.toLocaleString()} / ${state.total.toLocaleString()} tiles`}
+                </span>
+              </div>
+            </>
+          )}
         </div>
         <div className="bf">
-          {!done && !cancelled && <button className="btn" onClick={() => setCancelled(true)}>Cancel</button>}
-          {(done || cancelled) && <button className="btn" onClick={onClose}>Close</button>}
-          {done && <button className="btn primary"><I.Folder /> Reveal in Finder</button>}
+          {(done || error) && <button className="btn" onClick={onClose}>Close</button>}
         </div>
       </div>
     </div>

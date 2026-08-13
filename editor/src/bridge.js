@@ -6396,8 +6396,10 @@ window.ALandEditor = window.ALandEditor || {};
     return ALandEditor.save(B.director).then(function(n){ if(B.onChange) B.onChange(); return n; });
   };
   //Bake = flatten the composite to tiles for the runtime (explicit ⌘B step).
-  B.doBake = function(){
-    return ALandEditor.bake(B.director).then(function(n){ if(B.onChange) B.onChange(); return n; });
+  //`opts` passes straight through, so BakePopover can hand in an onProgress and get the
+  //bake's real (done, total, phase) instead of animating a guess.
+  B.doBake = function(opts){
+    return ALandEditor.bake(B.director, opts).then(function(n){ if(B.onChange) B.onChange(); return n; });
   };
 
   //Keep camera nav alive after clicking editor chrome. A-Frame's wasd-controls

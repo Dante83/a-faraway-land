@@ -400,55 +400,36 @@ function App() {
 }
 
 // Shown while a terrain history rebuild runs in the worker (undo/visibility fallback —
-// see layer-bridge B.foldJob), OR while a bake is running (save.js B.bakeJob). Covers the
-// app so mouse edits can't land mid-rebuild (keyboard nav still flies); the bar is
-// dab-weighted, so it moves honestly. Polls rather than subscribes: progress ticks ~12/s
-// and nothing else re-renders for them.
+// see layer-bridge B.foldJob). Covers the app so mouse edits can't land mid-rebuild
+// (keyboard nav still flies); the bar is dab-weighted, so it moves honestly. Polls
+// rather than subscribes: progress ticks ~12/s and nothing else re-renders for them.
 //
-// A BAKE WINS OVER A FOLD, and that is the whole point of the precedence. Every off-thread
-// replay raises B.foldJob, which is right when you undo a stroke and wait a moment — but a
-// whole-world bake triggers hundreds of them, so this card used to appear and vanish once
-// per tile, saying "Rebuilding terrain history…" with no denominator at exactly the moment
-// the user most needs to know how far along they are. B.bakeJob spans the whole bake and
-// carries a phase, so the flicker collapses into one labelled bar.
+// DELIBERATELY NOT SHOWN FOR BAKES, even though a bake raises foldJob hundreds of times.
+// BakePopover and CompilePopover each report the bake themselves now (save.js takes an
+// onProgress and reports real phases), so raising this too stacked a second card on top of
+// a popover already saying the same thing — and with no denominator, since foldJob counts
+// one replay rather than the bake. save.js suppresses foldJob's overlay by feeding its
+// progress to that sink instead; this component stays exactly what it always was.
 function FoldProgressOverlay() {
   const [job, setJob] = useState(null);
   useEffect(() => {
     const id = setInterval(() => {
       const B = window.ALandEditor;
-      const bake = B && B.bakeJob;
-      if (bake && bake.active) {
-        setJob({ kind: "bake", phase: bake.phase || "", done: bake.done || 0, total: bake.total || 0 });
-        return;
-      }
+      // A bake owns the screen through its own popover; never double up.
+      if (B && B.bakeJob && B.bakeJob.active) { setJob(null); return; }
       const j = B && B.foldJob;
-      setJob(j && j.active ? { kind: "fold", done: j.done || 0, total: j.total || 1 } : null);
+      setJob(j && j.active ? { done: j.done || 0, total: j.total || 1 } : null);
     }, 120);
     return () => clearInterval(id);
   }, []);
   if (!job) return null;
-
-  const isBake = job.kind === "bake";
-  // A phase with no denominator yet (the prelude, or a step that cannot count itself) shows
-  // an indeterminate bar rather than a fake 0% that looks stuck.
-  const known = job.total > 0;
-  const pct = known ? Math.min(100, Math.round((job.done / job.total) * 100)) : 0;
-  const title = isBake
-    ? (job.phase ? "Baking — " + job.phase + "…" : "Baking…")
-    : "Rebuilding terrain history…";
-  const sub = isBake
-    ? (known ? pct + "% — " + job.done + " of " + job.total + " tiles" : "working…")
-    : pct + "% — undo/redo will land when this finishes";
-
+  const pct = Math.min(100, Math.round((job.done / (job.total || 1)) * 100));
   return (
     <div className="fold-overlay">
       <div className="fold-card">
-        <div className="fold-title">{title}</div>
-        <div className="fold-bar">
-          <div className={"fold-fill" + (known ? "" : " fold-fill-indeterminate")}
-               style={{ width: known ? pct + "%" : "100%" }} />
-        </div>
-        <div className="fold-sub">{sub}</div>
+        <div className="fold-title">Rebuilding terrain history…</div>
+        <div className="fold-bar"><div className="fold-fill" style={{ width: pct + "%" }} /></div>
+        <div className="fold-sub">{pct}% — undo/redo will land when this finishes</div>
       </div>
     </div>
   );

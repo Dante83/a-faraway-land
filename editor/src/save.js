@@ -1787,15 +1787,22 @@ window.ALandEditor = window.ALandEditor || {};
   //user actually needs "how far along am I", and the least informative thing on screen.
   //
   //The overlay prefers B.bakeJob when it is active, so a bake reads as a single labelled bar.
+  //`onProgress(done, total, phase)` when the caller has somewhere to SHOW it — the compile
+  //popover forwards it into its own bar, and BakePopover uses it directly. Only when nobody
+  //is listening does this raise B.bakeJob for the standalone overlay, so a bake never stacks
+  //a second card on top of a popover that is already reporting the same thing.
+  var _bakeSink = null;
   function _bakeJob(phase, done, total){
+    if(_bakeSink){ _bakeSink(done || 0, total || 0, phase); return; }
     window.ALandEditor.bakeJob = { active: true, phase: phase, done: done || 0, total: total || 0 };
   }
-  function _bakeJobEnd(){ window.ALandEditor.bakeJob = null; }
+  function _bakeJobEnd(){ _bakeSink = null; window.ALandEditor.bakeJob = null; }
   //Exposed so the long loops below can tick it without threading a callback through each one.
   window.ALandEditor._bakeProgress = _bakeJob;
 
-  window.ALandEditor.bake = function(director){
+  window.ALandEditor.bake = function(director, opts){
     if(!director) return Promise.resolve(0);
+    _bakeSink = (opts && typeof opts.onProgress === 'function') ? opts.onProgress : null;
     _bakeJob('starting', 0, 0);
     //One nonce per bake. Every read-back of a tile this bake just wrote goes through
     //_cacheBust with it, so the pyramid derivations cannot be fed the browser's cached

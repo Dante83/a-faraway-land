@@ -512,7 +512,16 @@
         //exporter that round-trips.
         return B.writeMapJson ? B.writeMapJson(director) : null;
       })
-      .then(function(){ return B.bake(director); })
+      //Forward the bake's own phases into the compile's progress. The prelude is the long
+      //pole (it folds every tile now), and reporting `baking...` with total 0 for minutes was
+      //the reason the bar sat indeterminate through the slowest part of the build.
+      .then(function(){
+        return B.bake(director, {
+          onProgress: function(done, total, phase){
+            if(opts.onProgress) opts.onProgress(done, total, phase || 'baking…');
+          }
+        });
+      })
       .then(function(tiles){
         //B._bakeReport is the per-subsystem census ALandEditor.bake leaves behind. Carry it
         //whole — the interesting field is `steps[].status`, where 'empty' means the refresh

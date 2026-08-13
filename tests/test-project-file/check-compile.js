@@ -236,6 +236,51 @@ function syntheticMap(){
   //A world name with markup in it must not break out of the title.
   const nasty = B._distIndexHtml('<script>x</script>', {});
   assert(nasty.indexOf('<title><script>') < 0, 'the world name is escaped into the title');
+
+  //THE RUNTIME MUST CARRY THE BUILD ID, exactly like the tile URLs do. Without it lib/*.js
+  //has no version in its URL, so a browser can serve a stale runtime against fresh tiles
+  //forever and nothing reports it — the failure reads as "the fix didn't work", then later
+  //as "it fixed itself".
+  const stamped = B._distIndexHtml('w', {}, {bounds: {size: [512, 512]}}, 'buildxyz');
+  assert(/src="\.\/lib\/ALand\.js\?b=buildxyz"/.test(stamped),
+    'runtime scripts carry ?b=<buildId>');
+  assert((stamped.match(/\?b=buildxyz/g) || []).length === B._distRuntimeScripts.length,
+    'EVERY runtime script is stamped, not just the first');
+  //And it must degrade cleanly when no buildId is supplied (the test/no-op path).
+  assert(html.indexOf('./lib/ALand.js"') > 0, 'no buildId yields a bare, still-valid src');
+
+  //PARITY WITH THE EDITOR (bridge.js mountScene). Each of these shipped missing once, and
+  //each was invisible in the build log and obvious on screen.
+  assert(/camera="near: 0\.3"/.test(html),
+    'the camera sets near: 0.3 — A-Frame defaults to 0.005 m and the far field z-fights');
+  assert(/fog="type: exponential/.test(html), 'the scene carries the editor\'s fog');
+  assert(/background="color:/.test(html), 'the scene carries a background colour');
+
+  //The camera spawns over the MIDDLE of the world, not at the corner, and at a height taken
+  //from measured relief — never from the storage envelope.
+  const big = B._distIndexHtml('w', {}, {bounds: {size: [4096, 4096], relief: [-42.15, 70.44],
+                                                 verticalRange: [-200, 4000],
+                                                 heightEncoding: [-200, 4000]}});
+  const pos = /position="([-\d.]+) ([-\d.]+) ([-\d.]+)"/.exec(big);
+  assert(pos && +pos[1] === 2048 && +pos[3] === 2048, 'spawn is centred on the world');
+  assert(pos && +pos[2] > 70 && +pos[2] < 600,
+    'spawn height sits above the relief, not above the 4000 m encoding envelope (got ' +
+    (pos && pos[2]) + ')');
+
+  //A world with no light bake has no measured relief; it must still spawn somewhere sane.
+  const noRelief = B._distIndexHtml('w', {}, {bounds: {size: [4096, 4096], baseHeight: 12,
+                                                      verticalRange: [-200, 4000]}});
+  const p2 = /position="([-\d.]+) ([-\d.]+) ([-\d.]+)"/.exec(noRelief);
+  assert(p2 && +p2[2] > 12 && +p2[2] < 600, 'no relief falls back to baseHeight, not to the envelope');
+
+  //The LOD ladder must clear the world's far corner. A ladder that saturates INSIDE the
+  //world leaves its outermost ring with no stage-2 morph band — the horizon pop.
+  const bandsAttr = /lod-bands="([^"]+)"/.exec(big);
+  assert(bandsAttr, 'the build states its LOD ladder rather than relying on the default');
+  const bands = bandsAttr[1].split(',').map(Number);
+  assert(bands.every((b, i) => i === 0 || b > bands[i - 1]), 'bands are strictly ascending');
+  assert(bands[bands.length - 1] >= Math.sqrt(4096 * 4096 * 2),
+    'the last band clears the world diagonal (' + bands[bands.length - 1] + ' vs 5793)');
 }
 
 //--- 7. THE JOB POOL RUNS EVERY JOB EXACTLY ONCE --------------------------------------------

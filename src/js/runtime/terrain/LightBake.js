@@ -1060,7 +1060,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //  albedoAt    fn(wx,wz) → [r,g,b]  (main thread) | albedoGrid {n,r,g,b} (worker)
     //  params      overrides for DEFAULTS
     //  onProgress  fn(fraction, phase)
-    //→ {version, bounds, dims, probes, surface, emitters, stats} | null
+    //→ {version, bounds, relief, dims, probes, surface, emitters, stats} | null
     run: function(opts){
       opts = opts || {};
       var grid = opts.grid, w = opts.w | 0, h = opts.h | 0;
@@ -1077,8 +1077,15 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var objects = _normObjects(opts.objects, grid, w, h, worldX, worldZ, yLo, yScale);
       var minH = Infinity, maxH = -Infinity;
       for(i = 0; i < w * h; i++){ var v = grid[i]; if(v < minH) minH = v; if(v > maxH) maxH = v; }
-      var minY = yLo + minH * yScale - 2;
-      var maxY = yLo + maxH * yScale;
+      //The terrain's TRUE relief, captured before everything below inflates it. `bounds`
+      //grows to hold objects, lights and headroom because it is a probe VOLUME and rays have
+      //to start inside it; `relief` stays the ground alone, because its consumers ask a
+      //different question — how high is the terrain, really — and 4 km of empty air above a
+      //70 m hill is the wrong answer to that one. (It is what the LOD ladder's altitude term
+      //and the compiled build's camera spawn were both reading before this shipped.)
+      var reliefLo = yLo + minH * yScale, reliefHi = yLo + maxH * yScale;
+      var minY = reliefLo - 2;
+      var maxY = reliefHi;
       for(i = 0; i < objects.length; i++){ var ot = objects[i].y + objects[i].sy; if(ot > maxY) maxY = ot; }
       //Lights live in the air too — a lamp above the highest ridge must be inside the field.
       var lights = opts.lights || [];
@@ -1367,6 +1374,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       return {
         version: VERSION,
         bounds: bounds,
+        //[lo, hi] metres of GROUND, distinct from bounds.min.y/max.y above.
+        relief: [reliefLo, reliefHi],
         dims: {nx: nx, ny: ny, nz: nz},
         probes: probes,
         stride: PROBE_STRIDE,

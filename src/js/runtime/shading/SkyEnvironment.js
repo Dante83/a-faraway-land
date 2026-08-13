@@ -35,15 +35,21 @@
 //tick for auto-exposure (MeteringSurveyRenderer) — an upper-hemisphere capture that is
 //another candidate source, though it carries no ground half.
 //
-//SPECULAR ONLY — READ THIS BEFORE "FIXING" THE BRIGHTNESS. `scene.environment` normally
-//feeds BOTH indirect diffuse (iblIrradiance) and indirect specular (radiance). Our diffuse
-//sky already arrives as a real ambient light that terrain.frag reads directly, so letting
-//the environment add its own would count the sky twice and wash the whole scene out. The
-//two consumers each take the specular half only:
-//  - objects  — ObjectMaterial zeroes iblIrradiance after <lights_fragment_maps>
-//  - terrain  — samples u_envMap for a specular term and never for irradiance
-//Raising the environment's brightness to "fix" a dark scene will therefore make highlights
-//blow out long before it makes anything else brighter. The ambient light is that knob.
+//BOTH HALVES, AND IT IS THE ONLY SKY — READ THIS BEFORE "FIXING" THE BRIGHTNESS.
+//`scene.environment` feeds indirect diffuse (iblIrradiance) and indirect specular (radiance),
+//and BOTH now reach the ground and the props. This file used to say "specular only", on the
+//premise that the diffuse sky already arrived as a real ambient light — which was false for
+//the sky this engine is built around: a-starry-sky mounts NO AmbientLight, only three
+//HemisphereLights as its SH probe, so the diffuse dome was not double-counted, it was missing.
+//
+//Now that both halves land, the scene's analytic sky (an AmbientLight in a compiled build,
+//a-starry-sky's hemisphere lights under a real dome) is the SAME quantity a second time, so
+//the two consumers stand it down whenever an environment exists:
+//  - terrain  — `analyticSky` zeroes ambientLightColor and the hemi loop when u_envOn
+//  - objects  — ObjectMaterial zeroes `irradiance` at the top of its indirect hook
+//The consequence for tuning: this environment's brightness is now the scene's ambient knob,
+//not just its highlight knob. Raising it lifts the whole diffuse floor, and there is no
+//second ambient behind it to compensate.
 
 ALand.runtime = ALand.runtime || {};
 

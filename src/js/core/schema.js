@@ -56,7 +56,19 @@ ALand.core.KNOWN_MAP_FIELDS = [
   //    what exists poisons those tiles for the session.
   //  irradianceRange rides here so decode always matches the bake that wrote it; LightBake
   //    snaps it to a 1-2-5-10 ladder (_friendlyRange) so re-bakes rarely re-scale the tiles.
-  'lighting', 'simulation', 'physics'
+  //
+  //`sun` — the world's OWN sun, so a compiled build can light itself. Six authored numbers,
+  //the core/sun-cycle.js state: { time, arc, heading, intensity, turbidity, ambient }.
+  //Deliberately the AUTHORED state and not the evaluated direction/colour/intensity: those
+  //are derived by SunCycle.evaluate(), and freezing them here would make the sun unmovable
+  //at runtime. runtime/components/land-terrain.js builds a directional+ambient pair from it
+  //when nothing else in the scene authors a directional light, and stands that pair down if
+  //a sibling (a-starry-sky) later does — a real sky is the better sun in every way, this is
+  //only what keeps a standalone build from rendering black.
+  //
+  //It does NOT invalidate the light bake. Every `lighting` product above is sun-independent
+  //by construction, so moving `sun` re-lights the world with no re-bake at all.
+  'lighting', 'simulation', 'physics', 'sun'
 ];
 
 //Vertical ranges. TWO fields, deliberately distinct — read this before touching
@@ -88,6 +100,29 @@ ALand.core.authoringRange = function(mapJson){
   var b = mapJson && mapJson.bounds;
   if(!b) return [0, 1];
   return b.verticalRange || b.heightEncoding || [0, 1];
+};
+
+//The terrain's MEASURED relief in metres, [lowest ground, highest ground], written by
+//exportLightTiles from the light bake's own scan of the height grid. A THIRD range, and
+//deliberately so — it answers a question neither of the two above can:
+//
+//  heightEncoding is the storage envelope (greenfield: [-200, 4000])
+//  verticalRange  is what the brushes may reach ([-200, 4000] too)
+//  relief         is where the ground ACTUALLY is ([-42.15, 70.44])
+//
+//Anything sizing itself to the world's real shape wants this one: the LOD ladder's
+//altitude term (a camera above the highest ridge needs no ground tessellation under it)
+//and the compiled build's camera spawn both used to read the encoding ceiling and were
+//therefore reasoning about 4 km of empty air.
+//
+//Optional and often absent — a world that has never been light-baked has no relief — so
+//this falls back to the encoding, which is the conservative answer: an envelope always
+//contains the ground, it is just loose. Never fall back the other way.
+ALand.core.reliefRange = function(mapJson){
+  var b = mapJson && mapJson.bounds;
+  var r = b && b.relief;
+  if(Array.isArray(r) && r.length === 2 && isFinite(r[0]) && isFinite(r[1]) && r[1] >= r[0]) return r;
+  return ALand.core.heightEncoding(mapJson);
 };
 
 //(There is deliberately NO authoring→stored amplitude factor here. Brush amplitudes
@@ -144,6 +179,16 @@ ALand.core.validateMap = function(mapJson){
         errors.push('map.bounds.' + f + ' must have max > min');
       }
     });
+    //relief is measured, not authored, so max === min is legal: a perfectly flat world
+    //has one height and that is a true statement about it, not a malformed range.
+    var rel = mapJson.bounds.relief;
+    if(rel !== undefined){
+      if(!Array.isArray(rel) || rel.length !== 2 || typeof rel[0] !== 'number' || typeof rel[1] !== 'number'){
+        errors.push('map.bounds.relief must be [min, max] numbers');
+      } else if(!(rel[1] >= rel[0])){
+        errors.push('map.bounds.relief must have max >= min');
+      }
+    }
     //Authoring outside the encoding envelope isn't an error — the brush clamps
     //and the terrain still decodes — but it means the author cannot reach part
     //of the range the UI is offering, which is worth saying out loud.

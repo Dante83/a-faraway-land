@@ -71,6 +71,12 @@ ALand.runtime.TerrainMaterial = function(opts){
       u_heightmapTexelSize: {value: 1 / 256},
       u_verticalOffset:     {value: 0},
       u_verticalScale:      {value: 64},
+      //The highest GROUND, for the morph distance's altitude term only — NOT the top of
+      //the storage envelope (u_verticalOffset + u_verticalScale), which is what that term
+      //used to read and why it never fired. See terrain.vert's declaration. Seeded at the
+      //envelope top so a pre-bake world behaves exactly as before; the director overwrites
+      //it per patch from map.json's bounds.relief.
+      u_reliefTop:          {value: 64},
       //Skirt walls only need to plug FP-rounding hairlines — the LOD-coherence
       //invariant + two-stage morph make patch edges match exactly, so cracks are
       //sub-cm. The old 20m depth hung a huge curtain below every patch edge that
@@ -239,8 +245,15 @@ ALand.runtime.TerrainMaterial = function(opts){
       u_displacementScale:        {value: 0.0},
       u_parentDisplacementScale:  {value: 0.0},
 
-      //Distance over which material normal detail fades to flat. Tuned for the
-      //test world; raise both with bigger material textures or larger worlds.
+      //THESE SIX ARE SEED VALUES ONLY. TerrainDirector._refreshFades overwrites all of
+      //them on every patch once map.json lands — derived from the world size and the
+      //material tiling, or from the land-terrain component's detailFade/repeatFade/pomFade
+      //when a page states them. They were static for a long time, tuned for a 512 m test
+      //world, and on a 4 km world that collapsed everything past 700 m to one flat colour
+      //per material. Retune there, not here; changing these only affects the frame or two
+      //before the map arrives.
+      //
+      //Distance over which material normal detail fades to flat.
       u_detailFadeStart:    {value: 80.0},
       u_detailFadeEnd:      {value: 300.0},
 

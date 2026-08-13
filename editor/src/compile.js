@@ -55,6 +55,11 @@
     'core/world-authority.js',
     'core/material-extensions.js', 'core/acoustics.js', 'core/movement.js', 'core/lights.js',
     'core/csm.js',
+    //The world's own sun. Without this a compiled build had NO LIGHT IN IT — the template
+    //below declares `defaultLightsEnabled: false` and authored no light entity, so every dist
+    //build rendered black unless a sibling sky happened to be mounted over it by hand.
+    //land-terrain.js builds the sun from map.json's `sun` block through this.
+    'core/sun-cycle.js',
     'runtime/shading/shaders.js', 'runtime/shading/TerrainMaterial.js',
     'runtime/shading/MaterialLibrary.js', 'runtime/shading/ObjectMaterial.js',
     //Must follow TerrainMaterial — it reads ENV_CUBE_SIZE at load to size its equirect.
@@ -76,6 +81,14 @@
     'runtime/objects/ObjectLibrary.js', 'runtime/objects/ObjectInstancer.js',
     //Must follow both: it constructs the instancer and reads the library's asset shape.
     'runtime/objects/ObjectScene.js',
+    //The LIVE half of the placed lights. lights.json was already being copied into every
+    //build and read by nobody — the only thing that turns those records into THREE lights
+    //was never shipped, so a world's lamps did not exist in a dist build. Every record in it
+    //is there precisely BECAUSE the bake decided it must stay live (core/lights.bakeRole);
+    //the ones the bake owns are listed separately under `bakedAway` and must never be built.
+    //rect-area-lights carries the LTC tables a panel light needs; without it LightInstancer
+    //warns and falls back to a PointLight stand-in.
+    'vendor/rect-area-lights.js', 'runtime/objects/LightInstancer.js',
     'runtime/components/land-terrain.js', 'runtime/components/aland-fly-controls.js',
     'runtime/primitives/a-land-terrain.js'
   ];
@@ -277,8 +290,12 @@
 
     //Loose sidecars — only the ones a RUNTIME reads. objects.json/sounds.json/cookies.json
     //are authoring manifests; soundscape.json is the frozen product echo-engine loads.
+    //horizon.png is the terrain's sun self-shadow (LightReader.loadHorizon). It is a loose
+    //sidecar and not a tile pyramid because one whole-world atlas covers every sun position
+    //there will ever be — it is baked against the SKYLINE, not against an hour.
     var loose = ['soundscape.json', 'soundscape-probes.bin', 'navmesh.json',
-                 'navmesh-surfaces.bin', 'lighting-probes.bin', 'lights.json'];
+                 'navmesh-surfaces.bin', 'lighting-probes.bin', 'lights.json',
+                 'horizon.png'];
     phases.push({name: 'sidecars', files: loose, optional: true, dense: false});
 
     phases.push({name: 'lib', files: RUNTIME_JS.slice(), runtime: true, dense: true});
@@ -380,8 +397,47 @@
     };
   }
 
-  function indexHtml(name, features){
-    var tags = RUNTIME_JS.map(function(f){ return '    <script src="./lib/' + f + '"></script>'; }).join('\n');
+  //The LOD ladder, sized to the world rather than to the test world. lodForDistance returns
+  //lodBands.length when it SATURATES, and a node in that saturating ring gets no stage-2
+  //morph band at all — it renders permanently collapsed onto its parent's grid and pops when
+  //you finally walk into a real band. So the last band has to sit beyond the far corner: keep
+  //doubling from the component's own 20 m first band until it clears the world diagonal.
+  function lodBandsFor(sizeX, sizeZ){
+    var diag = Math.sqrt(sizeX * sizeX + sizeZ * sizeZ);
+    var bands = [], d = 20;
+    while(bands.length < 16){ bands.push(d); if(d >= diag) break; d *= 2; }
+    return bands;
+  }
+
+  //Where to stand when the build opens. `0 120 0` was the world CORNER — outside the terrain
+  //on every world, looking at the horizon. Put the camera over the middle instead, above the
+  //highest ground rather than above the storage envelope: bounds.relief is measured, while
+  //verticalRange on a stock world is [-200, 4000] and would park the camera 4 km up (which
+  //also saturates the LOD ladder through the director's altitude term, so the whole world
+  //would arrive at its coarsest lod). 10% of the world's short side over the highest ridge,
+  //pitched down 40°, is the editor's own default framing — a known-good view of a 4 km world.
+  function spawnFor(mapJson){
+    var b = (mapJson && mapJson.bounds) || {};
+    var size = (b.size && b.size.length === 2) ? b.size : [1024, 1024];
+    //NOT ALand.core.reliefRange here: its fallback is the encoding, which is exactly the
+    //number this is avoiding. A world with no light bake has no measured relief, and the
+    //honest fallback is the scaffold's flat elevation.
+    var top = (Array.isArray(b.relief) && isFinite(b.relief[1])) ? b.relief[1] : (+b.baseHeight || 0);
+    var up = Math.min(600, Math.max(30, 0.10 * Math.min(size[0], size[1])));
+    return { x: +(size[0] / 2).toFixed(1), y: +(top + up).toFixed(1), z: +(size[1] / 2).toFixed(1),
+             size: size };
+  }
+
+  //`buildId` rides the script URLs for the same reason distMapJson puts it on the tile URLs:
+  //without it the runtime has NO VERSION IN ITS URL, so a rebuilt lib/ can be served from
+  //cache indefinitely and the build silently runs yesterday's code against today's tiles.
+  //That asymmetry cost a debugging session — tiles refreshed, the runtime did not, and the
+  //symptom was "the fix didn't work" followed later by "it fixed itself".
+  function indexHtml(name, features, mapJson, buildId){
+    var q = buildId ? '?b=' + encodeURIComponent(buildId) : '';
+    var tags = RUNTIME_JS.map(function(f){ return '    <script src="./lib/' + f + q + '"></script>'; }).join('\n');
+    var s = spawnFor(mapJson);
+    var bands = lodBandsFor(s.size[0], s.size[1]).join(', ');
     return [
       '<!doctype html>',
       '<html lang="en">',
@@ -398,11 +454,25 @@
       tags,
       '  </head>',
       '  <body>',
+      //This scene must MATCH THE EDITOR (bridge.js mountScene), minus the authoring-only
+      //components. background + fog are the editor's; a page that later mounts a real sky
+      //dome should drop them, because an atmosphere extinguishes the far field itself and
+      //doing it twice reads as haze.
       '    <a-scene light="defaultLightsEnabled: false"',
+      '             background="color: #87ceeb"',
+      '             fog="type: exponential; color: #87ceeb; density: 0.0005"',
       '             shadow="type: pcfsoft"',
       '             renderer="antialias: true; sortTransparentObjects: true; toneMapping: ACESFilmic; exposure: 1">',
-      '      <a-land-terrain src="./map.json"></a-land-terrain>',
-      '      <a-camera position="0 120 0"',
+      //The terrain lights itself: land-terrain's `sun: auto` builds a directional/ambient
+      //pair from map.json's `sun` block and stands down the moment a sibling sky authors a
+      //directional light of its own. lodBands is emitted because the DEFAULT ladder is sized
+      //for a test world, and a saturating ladder is the horizon pop.
+      '      <a-land-terrain src="./map.json" lod-bands="' + bands + '"></a-land-terrain>',
+      //near: 0.3 — A-Frame's default is 0.005 m, and depth precision goes with the near
+      //plane: at 5 mm the far field quantizes into metre-thick bands and z-fights against
+      //itself. Same value and same reason as the editor.
+      '      <a-camera position="' + s.x + ' ' + s.y + ' ' + s.z + '" rotation="-40 0 0"',
+      '                camera="near: 0.3"',
       '                wasd-controls="acceleration: 200"',
       '                aland-fly-controls="speed: 120"',
       '                look-controls="reverseMouseDrag: true"></a-camera>',
@@ -564,7 +634,7 @@
       if(!objectScene) return null;
       return B._postFile(distPath('objects.json'), B._jsonToBase64(objectScene));
     }).then(function(){
-      return B._postFile(distPath('index.html'), b64utf8(indexHtml(name, ledger.features)));
+      return B._postFile(distPath('index.html'), b64utf8(indexHtml(name, ledger.features, mapJson, buildId)));
     }).then(function(){
       var done = 0;
       var chain = Promise.resolve();
@@ -667,6 +737,7 @@
   //Pure pieces exposed for Node tests (planning + manifest shaping touch no DOM).
   B._planFiles = planFiles;
   B._distIndexHtml = indexHtml;
+  B._distRuntimeScripts = RUNTIME_JS;
   B._distRuntimeJs = RUNTIME_JS;
   //Exposed for check-compile: the pool once dropped CONCURRENCY-1 files per phase while
   //reporting a complete build, so "every planned job ran exactly once" is now a test, not

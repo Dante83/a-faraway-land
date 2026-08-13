@@ -180,6 +180,11 @@ uniform float u_lightBake;
 // Objects took the same (wrong) rule from the other end and have been un-zeroed to match —
 // see ObjectMaterial's iblIrradiance note. The two paths still cannot disagree about what
 // the sky is worth; they just no longer agree on zero.
+//
+// The other side of that correction is `analyticSky`, a few hundred lines down: once the dome
+// feeds the diffuse, the scene's ambient/hemisphere lights are the SAME sky a second time and
+// stand down to zero. Read the two together — un-zeroing this without that one is precisely
+// the ~0.675 over-count it replaced.
 // No mip-count uniform here on purpose: textureCubeUV() derives the roughness->mip walk
 // from the CUBEUV_MAX_MIP define, so a uniform would be a second source of truth for the
 // same number and the two could disagree.
@@ -1405,7 +1410,29 @@ void main() {
   // the sky's, and is NOT occluded by ao/skyOcc: the bake already traced its
   // own visibility, and occluding it twice would darken the very shadows it
   // just drew correctly.
-  vec3 lit = ambientLightColor * RECIPROCAL_PI * ao * skyOcc * albedo
+  // ONE SKY, COUNTED ONCE. The scene describes its sky's diffuse irradiance twice over: as
+  // the captured dome (the textureCubeUV sample below) and as whatever analytic stand-in the
+  // scene author mounted for it — an AmbientLight in a compiled build, or a-starry-sky's
+  // three HemisphereLights, which ARE its SH ambient probe and nothing else. Those are two
+  // representations of the same physical quantity, and for a while we added both: ~0.675 of
+  // analytic sky on top of the captured one, a deliberate over-count taken when the world had
+  // no sun and no horizon shadow and simply needed the light. Both of those exist now, so the
+  // over-count is no longer paying for anything — it is just wrong, and it reads as washed-out
+  // ambient with no shape to it.
+  //
+  // The rule, with no tuning constant in it: WHEN THERE IS AN ENVIRONMENT, THE ENVIRONMENT IS
+  // THE SKY. It is the better of the two by every measure — a real prefiltered dome sampled
+  // along the actual normal, rather than three axes of blend — so the analytic term stands
+  // down to zero and is kept only for scenes with no environment at all.
+  //
+  // bakedIrr is NOT scaled by this: it is bounce from the placed lights, not sky, and no
+  // environment ever contains it.
+  float analyticSky = 1.0;
+  #ifdef ENVMAP_TYPE_CUBE_UV
+    analyticSky = (u_envOn > 0.5) ? 0.0 : 1.0;
+  #endif
+
+  vec3 lit = ambientLightColor * RECIPROCAL_PI * ao * skyOcc * albedo * analyticSky
            + bakedIrr * RECIPROCAL_PI * albedo;
 
   // The sky's DIFFUSE half — the same dome the reflection below samples, read at roughness
@@ -1508,7 +1535,11 @@ void main() {
       // irradiance, so a point that cannot see the sky must not receive them either.
       // (Without skyOcc here the ambient went dark and the hemi fill stayed full
       // brightness, which is how a pit ended up lit by nothing but the ground colour.)
-      lit += hemiContrib * RECIPROCAL_PI * ao * skyOcc * albedo;
+      //
+      // ...and being its sky irradiance is exactly why analyticSky zeroes them the moment a
+      // captured dome is bound: same quantity, better measurement, count it once. See the
+      // note above the `lit` assignment.
+      lit += hemiContrib * RECIPROCAL_PI * ao * skyOcc * albedo * analyticSky;
     }
     #pragma unroll_loop_end
   #endif

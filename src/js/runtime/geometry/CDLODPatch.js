@@ -168,6 +168,11 @@ ALand.runtime.CDLODPatch.prototype.setTile = function(opts){
   u.u_heightmapTexelSize.value = opts.texelSize;
   u.u_verticalOffset.value = opts.verticalOffset;
   u.u_verticalScale.value = opts.verticalScale;
+  //Guarded: a pre-regen shaders.js has no such uniform, and this is the one value where
+  //the vertex shader and the director MUST agree exactly or morph seams open — so the
+  //director asks the compiled shader whether it knows the uniform before using it.
+  if(u.u_reliefTop) u.u_reliefTop.value = (opts.reliefTop !== undefined)
+    ? opts.reliefTop : (opts.verticalOffset + opts.verticalScale);
   u.u_splatmap.value = opts.splatmap || null;
   u.u_splatmap2.value = opts.splatmap2 || null;
   u.u_splatIdx.value = opts.splatIdx || null;

@@ -90,7 +90,18 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     return horizon[base + b0] * (1 - t) + horizon[base + b1] * t;
   };
 
-  var NO_HORIZON = -Math.PI;           //nothing ahead at all → never occluded.
+  //Nothing ahead at all → never occluded. -PI/2 and not -PI, which this was: both mean
+  //"never occluded" to the shadow test (the sun's altitude cannot reach -PI/2), but -PI is
+  //OUT OF BAND for an angle that is defined on [-PI/2, +PI/2], and this value does not stay
+  //a sentinel — HorizonShadow.buildAtlas packs it into a texture that is then BILINEARLY
+  //FILTERED, on the GPU and in the reference sampler alike. An out-of-band value dragged
+  //every interpolation against a real ridge angle a half-radian too low, widening the lit
+  //band by a texel wherever open ground met a skyline.
+  //
+  //It also made the live editor and a compiled build disagree: save.js clamps to the
+  //encodable range on the way to disk, so the shipped atlas already carried -PI/2 while the
+  //editor's in-memory one carried -PI. Same value on both sides now, by construction.
+  var NO_HORIZON = -Math.PI / 2;
 
   //One azimuth, one line of samples. `hs` holds the line's heights (world units) and `n`
   //its length; sample j sits at distance j*ds ahead of sample 0. Fills `out[j]` with the

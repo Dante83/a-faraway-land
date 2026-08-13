@@ -13,6 +13,15 @@ uniform sampler2D u_heightmap;
 uniform float u_heightmapTexelSize;
 uniform float u_verticalOffset;
 uniform float u_verticalScale;
+// The highest GROUND in the world, metres. Only the morph distance below reads it.
+// It is NOT u_verticalOffset + u_verticalScale, which is the top of the storage
+// ENVELOPE — a range like [-200, 4000] chosen once at project creation, sitting 4 km
+// over terrain that actually peaks at 70 m. Using the envelope made the altitude term
+// dead: the camera was never above it, so `dy` was always 0 and a camera 500 m up still
+// tessellated the ground below it as if standing on it. Written from map.json's
+// bounds.relief; falls back to the envelope top when a world has never been baked, which
+// is exactly the old behaviour.
+uniform float u_reliefTop;
 uniform float u_skirtDepth;
 
 // CDLOD morph between current LOD and its parent LOD. Snaps odd verts
@@ -265,7 +274,7 @@ void main() {
   // same metric the director's quadtree selection uses — both sides must
   // agree or patches sit in the wrong band and morph seams open up.
   float dXZ = distance(u_cameraPos.xz, preWorldXZ);
-  float dy = max(u_cameraPos.y - (u_verticalOffset + u_verticalScale), 0.0);
+  float dy = max(u_cameraPos.y - u_reliefTop, 0.0);
   float distToCam = sqrt(dXZ * dXZ + dy * dy);
   float morphT = clamp((distToCam - u_morphStart) / max(0.001, u_morphEnd - u_morphStart), 0.0, 1.0);
   morphT = max(morphT, u_morphFloor);

@@ -4,7 +4,9 @@
 //The sibling of WaterReader, over the two pyramids exportLightTiles writes (schema.js
 //`lighting`): `tiles/light` (ao / bent normal XZ / sky visibility) and `tiles/light-gi`
 //(sqrt-encoded irradiance). Decoded on demand at LOD 0 into a small LRU, with the `wrote`
-//index consulted first so a tile that was never written costs nothing.
+//index consulted first so a tile that was never written costs nothing. Two whole-world
+//sidecars ride along beside the pyramids — the SH probe volume (loadProbes) and the terrain's
+//sun self-shadow atlas (loadHorizon) — each fetched once and memoised.
 //
 //ONE SEMANTIC DIFFERENCE FROM WaterReader, and it matters. Water's "no tile" means null —
 //there is no water, and the caller asked a question with no answer. Light's "no tile" means
@@ -29,6 +31,11 @@ ALand.runtime.streaming = ALand.runtime.streaming || {};
   //--- scalar decoders — the exact inverse of LightTileExport.encode -------------------
   function irrFromByte(b, range){ var t = b / 255; return t * t * range; }
   function snFromByte(b){ return (b / 255) * 2 - 1; }
+
+  //And the inverse of save.js exportHorizonShadow's packing: a skyline angle in
+  //[-PI/2, +PI/2] as 16 bits big-endian across R (high) and G (low). ~4.8e-5 rad per step,
+  //far finer than u_horizonSoft's penumbra, so the quantisation is invisible.
+  function angleFromRG(r, g){ return (((r << 8) | g) / 65535) * Math.PI - Math.PI / 2; }
 
   //What a texel means where no tile was written. Frozen: callers compare against it, and
   //one mutated field would silently relight a world.
@@ -90,6 +97,8 @@ ALand.runtime.streaming = ALand.runtime.streaming || {};
     this._max = 32;
     this._probes = null;          //resolved probe volume, once loadProbes() lands
     this._probePromise = null;
+    this._horizon = null;         //likewise for the sun self-shadow atlas
+    this._horizonPromise = null;
   }
 
   //Full lighting at a world point. Returns DEFAULT_OPEN where no tile was written, a
@@ -220,6 +229,67 @@ ALand.runtime.streaming = ALand.runtime.streaming || {};
     return this._probePromise;
   };
 
+  //Fetch the terrain's sun self-shadow atlas: per-texel skyline angles, one slice per
+  //compass azimuth, tiled cols×rows into one image. Resolves an object shaped EXACTLY like
+  //the live one layer-bridge stamps after an insolation bake, so TerrainDirector's disk path
+  //and its editor path hand setHorizonShadow the same thing and no adapter exists to drift.
+  //Resolves null when the world shipped no atlas.
+  //
+  //DELIBERATELY INDEPENDENT OF `this.available`, which needs light TILES. The horizon is a
+  //separate bake product: a world can ship a sun shadow and no light tiles, and that world
+  //still deserves its shadows.
+  //
+  //One lossy edge, documented so it isn't mistaken for a bug: HorizonBake's NO_HORIZON
+  //sentinel is -PI, outside the encodable range, so the exporter clamps it and it decodes
+  //back as -PI/2. Both mean "nothing ever occludes this texel" — the sun's elevation cannot
+  //reach -PI/2 — so the two are indistinguishable in use.
+  LightReader.prototype.loadHorizon = function(){
+    if(this._horizonPromise) return this._horizonPromise;
+    var cfg = this.cfg && this.cfg.horizon;
+    if(!cfg || !cfg.file || typeof fetch === 'undefined') return Promise.resolve(null);
+    var self = this;
+    var url = this.director._urlForFile ? this.director._urlForFile(cfg.file) : cfg.file;
+    this._horizonPromise = fetch(url).then(function(r){
+      if(!r.ok) throw new Error('horizon ' + r.status);
+      return r.arrayBuffer();
+    }).then(function(buf){
+      //Hand-rolled decode, never a canvas: the angle lives across two channels and a
+      //drawImage round-trip premultiplies by alpha. Same rule as the light tiles above.
+      return ALand.runtime.streaming.decodePngRGBA(new Uint8Array(buf));
+    }).then(function(png){
+      if(cfg.encoding && cfg.encoding !== 'rg16-halfpi'){
+        console.warn('[a-land LightReader] horizon atlas declares encoding "' + cfg.encoding +
+                     '"; only rg16-halfpi is supported');
+        return null;
+      }
+      //The atlas layout is derivable from the slice size and the grid, so a manifest that
+      //disagrees with the pixels it describes means a stale map.json next to a fresh PNG
+      //(or the reverse). Sampling that would smear one azimuth's skyline over another's.
+      var texW = cfg.texW | 0, texH = cfg.texH | 0;
+      var cols = cfg.cols | 0, rows = cfg.rows | 0, w = cfg.w | 0, h = cfg.h | 0;
+      if(png.w !== texW || png.h !== texH || cols * w !== texW || rows * h !== texH){
+        console.warn('[a-land LightReader] horizon.png is ' + png.w + '×' + png.h +
+                     ', manifest describes ' + texW + '×' + texH + ' (' + cols + '×' + rows +
+                     ' slices of ' + w + '×' + h + ') — refusing to sample a mismatched atlas');
+        return null;
+      }
+      var src = png.data, n = texW * texH, data = new Float32Array(n);
+      for(var i = 0; i < n; i++){
+        var o = i * 4;
+        data[i] = angleFromRG(src[o], src[o + 1]);
+      }
+      var out = { data: data, texW: texW, texH: texH, cols: cols, rows: rows,
+                  K: cfg.K | 0, w: w, h: h,
+                  worldX: cfg.worldX, worldZ: cfg.worldZ };
+      self._horizon = out;
+      return out;
+    })['catch'](function(e){
+      console.warn('[a-land LightReader] horizon load failed:', e);
+      return null;
+    });
+    return this._horizonPromise;
+  };
+
   //Cosine-convolved irradiance from the probe volume for a surface normal, once probes
   //have landed. [0,0,0] before that — same "ask again next frame" contract as the tiles.
   LightReader.prototype.getProbeIrradiance = function(x, y, z, nx, ny, nz){
@@ -231,6 +301,7 @@ ALand.runtime.streaming = ALand.runtime.streaming || {};
   //Pure pieces exposed for Node tests (decode equality vs LightTileExport.encode).
   LightReader.sampleTile = sampleTile;
   LightReader.DEFAULT_OPEN = DEFAULT_OPEN;
-  LightReader.decode = { irrFromByte: irrFromByte, snFromByte: snFromByte };
+  LightReader.decode = { irrFromByte: irrFromByte, snFromByte: snFromByte,
+                         angleFromRG: angleFromRG };
   if(typeof module !== 'undefined' && module.exports) module.exports = LightReader;
 })();

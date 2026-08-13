@@ -293,6 +293,19 @@ window.ALandEditor = window.ALandEditor || {};
     if(!path) return Promise.resolve(false);
     //Keep the manifest's record of the schema version honest.
     if(B._manifest && B._manifest.app) B._manifest.app.schema = d.mapJson.version || null;
+    //THE SUN, on every map write. It used to live only in B._sun — session memory, never
+    //saved — so a compiled build shipped a scene with no light in it at all and rendered
+    //black; the editor looked fine because bridge.js authors #aland-sun by hand. Stamping it
+    //here rather than in one exporter means every writer captures it and none can forget.
+    //
+    //The AUTHORED state, not the evaluated one: six numbers that SunCycle.evaluate() turns
+    //back into a direction, a colour and a brightness. Saving the derived values instead
+    //would freeze the sun at export time and make the runtime unable to move it.
+    if(B.getSun){
+      var s = B.getSun(), sun = {}, keys = ALand.core.SunCycle.DEFAULTS;
+      for(var k in keys) if(keys.hasOwnProperty(k)) sun[k] = s[k];
+      d.mapJson.sun = sun;
+    }
     return B._postFile(path, B._jsonToBase64(B.cleanMapJson(d.mapJson))).then(function(){ return true; });
   };
 })();

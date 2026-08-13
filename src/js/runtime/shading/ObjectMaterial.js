@@ -1645,6 +1645,21 @@ ALand.runtime = ALand.runtime || {};
           .replace('#include <lights_fragment_begin>', [
             '#include <lights_fragment_begin>',
             '{',
+            //ONE SKY, COUNTED ONCE — the object half of terrain.frag's `analyticSky` rule,
+            //and it has to be the same rule or a tree and the ground under it disagree about
+            //what the sky is worth.
+            //
+            //RIGHT HERE IS THE ONLY PLACE THIS WORKS. lights_fragment_begin has just filled
+            //`irradiance` from the ambient and hemisphere lights and NOTHING else; our probe
+            //and ground-bounce terms are added on the next lines. So this zeroes exactly the
+            //analytic sky and nothing of ours. A line earlier and three overwrites it; a line
+            //later and we throw away the baked bounce with it.
+            //
+            //Compile-time gate, not a uniform: USE_ENVMAP is defined precisely when three has
+            //an environment to fill iblIrradiance from, which is the condition.
+            '  #if defined( USE_ENVMAP ) && defined( RE_IndirectDiffuse )',
+            '  irradiance = vec3( 0.0 );',
+            '  #endif',
             '  vec3 alandN = normalize(vAlandWorldNormal);',
             '  irradiance += alandProbeIrradiance(vAlandWorldPos, alandN);',
             //Ground bounce rides here for the same reason the probe term does — it is
@@ -1687,19 +1702,22 @@ ALand.runtime = ALand.runtime || {};
         //MeshStandardMaterial rendered (41.4,70.5,32.7) of its own green. Shiny and dark at
         //once, and this hook is half the reason.
         //
-        //The hemisphere fill and the dome now overlap slightly (~0.675 of analytic sky on top
-        //of the captured one). That is a deliberate, measured over-count, chosen over the
-        //alternative of relighting the whole world darker — see the sky-diffuse note in
-        //terrain.frag, which takes the matching change so the two paths still agree.
+        //THE OVERLAP THAT USED TO LIVE HERE IS GONE. For a while the hemisphere fill and the
+        //dome both applied (~0.675 of analytic sky on top of the captured one) — a deliberate,
+        //measured over-count, taken because the alternative was relighting a world that had no
+        //sun and no horizon shadow and could not afford to lose the light. Both of those ship
+        //now, so the over-count stopped paying for anything and became just an over-count.
         //
-        //Kept as a comment rather than deleted outright: if a scene ever DOES supply a real
-        //AmbientLight for its sky, the zeroing below is the correct thing to bring back, and
-        //it has to land after <lights_fragment_maps> (the chunk that FILLS iblIrradiance) —
-        //anywhere earlier is a write three overwrites a few lines later.
+        //It is resolved the other way round from the old zeroing: the ENVIRONMENT wins and the
+        //analytic sky stands down (see the irradiance zero in the indirect hook above, and the
+        //matching `analyticSky` in terrain.frag). That is the right direction because the dome
+        //is the better measurement of the two — prefiltered, sampled along the real normal —
+        //where ambient/hemisphere is a three-axis approximation of the same quantity.
         //
-        //  '#if defined( RE_IndirectDiffuse ) && defined( USE_ENVMAP )'
-        //  '  iblIrradiance = vec3(0.0);'
-        //  '#endif'
+        //Zeroing `iblIrradiance` instead would have been the OTHER resolution, and it is the
+        //one to reach for only if a scene ever supplies a genuinely better analytic sky than
+        //its dome. It would have to land after <lights_fragment_maps> (the chunk that FILLS
+        //iblIrradiance); anywhere earlier is a write three overwrites a few lines later.
 
         //The sun's shadow has to go INSIDE that same chunk, not after it (see _sunLitChunk:
         //three consumes each directional light the moment it evaluates it). So expand the

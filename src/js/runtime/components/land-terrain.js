@@ -12,8 +12,22 @@ AFRAME.registerComponent('land-terrain', {
     //grid per patch; global, so only the FIRST terrain entity can set it.
     //Pre-2026-07 behavior: minLod -3, patchResolution 64, lodBands 40,80,...
     minLod: {type: 'int', default: -4},
-    lodBands: {type: 'array', default: ['20', '40', '80', '160', '320', '640', '1280', '2560']},
-    patchResolution: {type: 'int', default: 128}
+    lodBands: {type: 'array', default: ['20', '40', '80', '160', '320', '640', '1280', '2560', '5120']},
+    patchResolution: {type: 'int', default: 128},
+    //'auto' builds a directional+ambient pair from map.json's `sun` block when nothing else
+    //in the scene authors one, and stands down if a sibling (a-starry-sky) later does.
+    //'off' never touches the lights — for a page that authors its own.
+    sun: {type: 'string', default: 'auto'},
+    //Distance fades, "start,end" in metres. EMPTY = derive from the world, which is what
+    //you want: the shipped constants were tuned for a 512 m test world and never moved, so
+    //on a 4 km world everything past 700 m collapsed to one flat average colour per
+    //material — the "splatting is super local" symptom. See _defaultFades.
+    //  detailFade — material normal detail → flat macro normal
+    //  repeatFade — tiled albedo → that material's average colour (kills visible repeats)
+    //  pomFade    — parallax occlusion off (a COST decision, so it stays near)
+    detailFade: {type: 'array', default: []},
+    repeatFade: {type: 'array', default: []},
+    pomFade:    {type: 'array', default: []}
   },
 
   init: function(){
@@ -67,14 +81,36 @@ AFRAME.registerComponent('land-terrain', {
         }
       }
 
+      //"start,end" metres, both finite and ascending or the pair is ignored whole — a
+      //half-applied fade (start past end) inverts the smoothstep and hard-cuts the detail.
+      function fadePair(v, label){
+        if(!v || !v.length) return undefined;
+        var a = Number(v[0]), b = Number(v[1]);
+        if(v.length !== 2 || !isFinite(a) || !isFinite(b) || a < 0 || !(b > a)){
+          console.warn('[a-land] land-terrain ' + label + ' must be "start,end" metres with ' +
+                       'end > start >= 0; deriving from the world instead');
+          return undefined;
+        }
+        return [a, b];
+      }
+
       self.director = new ALand.runtime.director.TerrainDirector({
         sceneEl: sceneEl,
         parentObject3D: self.el.object3D,
         camera: camera,
         mapUrl: self.data.src,
         minLod: self.data.minLod,
-        lodBands: bandsValid ? lodBands : undefined
+        lodBands: bandsValid ? lodBands : undefined,
+        detailFade: fadePair(self.data.detailFade, 'detailFade'),
+        repeatFade: fadePair(self.data.repeatFade, 'repeatFade'),
+        pomFade:    fadePair(self.data.pomFade,    'pomFade')
       });
+
+      //Everything the map has to say about the SCENE rather than the terrain — the sun and
+      //the live half of the placed lights — lands here. Assigned synchronously after the
+      //constructor, which only kicks the fetch off, so the hook can never be missed.
+      self.director.onMapReady = function(mapJson){ self._onMapReady(mapJson); };
+      if(self.director.isReady() && self.director.mapJson) self._onMapReady(self.director.mapJson);
 
       //Public api surface for sibling a-* components (and the editor, which is
       //a sibling that happens to be the same project). All lookups are optional
@@ -139,6 +175,233 @@ AFRAME.registerComponent('land-terrain', {
     else sceneEl.addEventListener('loaded', setup, {once: true});
   },
 
+  //--- what the map says about the SCENE ---------------------------------------------------
+  _onMapReady: function(mapJson){
+    if(this._mapReadyDone) return;
+    this._mapReadyDone = true;
+    this._checkLodLadder(mapJson);
+    this._installSun(mapJson);
+    this._enableShadowMaps();
+    this._loadLights();
+  },
+
+  //--- does the LOD ladder actually cover this world? --------------------------------------
+  //It cannot be checked in init(): the ladder is compared against the height source's maxLod
+  //and the world size, and neither exists until map.json lands.
+  //
+  //tileMath.lodForDistance returns lodBands.length when it SATURATES, so the ladder spans
+  //lods minLod … minLod+lodBands.length, and everything past the last band lands in that one
+  //saturating ring. A node there has no band to morph within — TerrainDirector's stage-2
+  //morph reads bands[bandIdx] and bandIdx is off the end — so it renders permanently
+  //collapsed onto its parent's grid and pops the moment you walk into a real band. On a 4 km
+  //world with a ladder ending at 2560 m that ring IS the horizon, which is what "the terrain
+  //jumps in the distance" was.
+  _checkLodLadder: function(mapJson){
+    var d = this.director;
+    if(!d || !d.lodBands || !d.lodBands.length) return;
+    var bands = d.lodBands, last = bands[bands.length - 1];
+    var minLod = d.minLod;
+
+    var src = mapJson.sources && mapJson.sources.height;
+    var maxLod = src ? src.maxLod : null;
+    if(maxLod != null && bands.length < (maxLod - minLod)){
+      console.warn('[a-land] land-terrain lodBands has ' + bands.length + ' bands for render ' +
+        'lods ' + minLod + '…' + maxLod + '; the ladder cannot reach the coarsest tile. ' +
+        'Append ' + ((maxLod - minLod) - bands.length) + ' more (each roughly double the last).');
+    }
+
+    var size = mapJson.bounds && mapJson.bounds.size;
+    if(size && size.length === 2){
+      var diag = Math.sqrt(size[0] * size[0] + size[1] * size[1]);
+      if(last < diag){
+        console.warn('[a-land] land-terrain lodBands ends at ' + last + ' m but this world\'s ' +
+          'far corner is ' + Math.round(diag) + ' m away, so the outermost ring saturates the ' +
+          'ladder and gets no morph band — expect the horizon to pop. Extend the ladder past ' +
+          Math.round(diag) + ' m (Compile Land emits a world-sized one).');
+      }
+    }
+  },
+
+  //--- the sun ----------------------------------------------------------------------------
+  //A compiled build has to light itself. The editor authors #aland-sun / #aland-sky by hand
+  //(editor/src/bridge.js) and drives them from core/sun-cycle.js — but that state used to
+  //live only in the editor session, so every dist build shipped `defaultLightsEnabled: false`
+  //and no light entity at all, and rendered black. map.json carries the sun now; this builds
+  //the same pair from it.
+  //
+  //IT YIELDS. A sibling sky (a-starry-sky) is the better sun by every measure: it moves, it
+  //owns the ambient, and its dome is real geometry SkyEnvironment can capture into a PMREM.
+  //So ours is a fallback — and since that sibling adds its light many frames after load (its
+  //assets and WASM worker have to come up first), "is one already there?" cannot be answered
+  //once at boot. Build ours immediately so the first frames are lit, then stand down the
+  //moment a foreign directional light appears.
+  _installSun: function(mapJson){
+    if(this.data.sun === 'off') return;
+    var SC = ALand.core && ALand.core.SunCycle;
+    if(!SC){
+      console.warn('[a-land] core/sun-cycle.js is not loaded — no sun will be built ' +
+        '(add it to the runtime script list)');
+      return;
+    }
+    //No `sun` block = a map written before the sun was exported. SunCycle.DEFAULTS is a
+    //perfectly good midday, and a lit world is a better default than a black one.
+    this._sunParams = (mapJson && mapJson.sun) || {};
+    if(this._foreignSun()){
+      console.info('[a-land] scene already authors a directional light; leaving the sun to it');
+      return;
+    }
+
+    var sceneEl = this.el.sceneEl, self = this;
+    //castShadow stays off, exactly as in the editor: the terrain shadows itself analytically
+    //from the horizon map, and object casters get their own cascades from TerrainSunCSM.
+    var sunEl = document.createElement('a-entity');
+    sunEl.setAttribute('id', 'aland-sun');
+    sunEl.setAttribute('light', 'type: directional; castShadow: false');
+    var skyEl = document.createElement('a-entity');
+    skyEl.setAttribute('id', 'aland-sky');
+    skyEl.setAttribute('light', 'type: ambient');
+    sceneEl.appendChild(sunEl);
+    sceneEl.appendChild(skyEl);
+    this._sunEl = sunEl;
+    this._skyEl = skyEl;
+
+    //The light object3Ds don't exist until the entities initialize, so the sun can't be
+    //placed at mount — place it the moment it can be.
+    var place = function(){ self._applySun(); };
+    if(sunEl.hasLoaded) place(); else sunEl.addEventListener('loaded', place, {once: true});
+    if(skyEl.hasLoaded) place(); else skyEl.addEventListener('loaded', place, {once: true});
+  },
+
+  //Evaluate the state and push it at three. Colours go in as LINEAR rgb (setRGB), never as
+  //the hex — the hex is sRGB, and confusing the two is a two-stop brightness error you can't
+  //see coming.
+  _applySun: function(){
+    var SC = ALand.core && ALand.core.SunCycle;
+    if(!SC) return null;
+    var e = SC.evaluate(this._sunParams || {});
+    this._sunState = e;
+
+    if(this._sunEl && this._sunEl.object3D){
+      //A directional light's direction is (position − target), and its target sits at the
+      //world origin — so position = direction × 10 km IS the direction, independent of where
+      //the terrain happens to live in world space.
+      this._sunEl.object3D.position.set(e.direction.x * 1e4, e.direction.y * 1e4, e.direction.z * 1e4);
+      var sun = this._sunEl.getObject3D('light');
+      if(sun){ sun.color.setRGB(e.color.r, e.color.g, e.color.b); sun.intensity = e.intensity; }
+    }
+    if(this._skyEl){
+      var sky = this._skyEl.getObject3D('light');
+      if(sky){ sky.color.setRGB(e.ambient.r, e.ambient.g, e.ambient.b); sky.intensity = e.ambientIntensity; }
+    }
+    //Background + fog take the same state, so the horizon can never disagree with the light.
+    //Poked directly rather than through setAttribute — re-initing the fog component rebuilds
+    //every material in the scene.
+    var so = this.el.sceneEl.object3D;
+    if(so){
+      if(so.background && so.background.isColor) so.background.setRGB(e.bg.r, e.bg.g, e.bg.b);
+      if(so.fog && so.fog.color) so.fog.color.setRGB(e.bg.r, e.bg.g, e.bg.b);
+    }
+    return e;
+  },
+
+  //Any directional light in the scene that is not the one we built. Index 0 matters — the
+  //cascades fit ONE direction and terrain.frag applies them to directionalLights[0] only —
+  //so two suns is not "slightly wrong", it is the terrain shading against a sun the sky is
+  //not drawing.
+  _foreignSun: function(){
+    var root = this.el.sceneEl && this.el.sceneEl.object3D;
+    if(!root) return null;
+    var ours = this._sunEl && this._sunEl.getObject3D && this._sunEl.getObject3D('light');
+    var found = null;
+    root.traverse(function(o){ if(!found && o.isDirectionalLight && o.visible && o !== ours) found = o; });
+    return found;
+  },
+
+  _yieldSun: function(){
+    if(!this._sunEl || !this._foreignSun()) return;
+    console.info('[a-land] a sibling authored a directional light — standing down the built-in sun');
+    var sceneEl = this.el.sceneEl;
+    if(this._sunEl.parentNode === sceneEl) sceneEl.removeChild(this._sunEl);
+    if(this._skyEl && this._skyEl.parentNode === sceneEl) sceneEl.removeChild(this._skyEl);
+    this._sunEl = this._skyEl = null;
+    //Drop the state too: with a real dome present SkyEnvironment should CAPTURE it, and a
+    //non-null sun would keep steering it back to the synthesised path.
+    this._sunState = null;
+  },
+
+  //TURN THE SHADOW MAP ON. Nothing else does.
+  //
+  //A-Frame's shadow system only calls setShadowMapEnabled(true) when one of ITS light or
+  //shadow COMPONENTS registers a caster. Every caster in a-land is a raw three object —
+  //LightInstancer builds PointLight/SpotLight directly, ObjectInstancer builds InstancedMeshes
+  //directly — so A-Frame never learns a caster exists and renderer.shadowMap.enabled stays
+  //false. `shadow="type: pcfsoft"` on the scene only configures the TYPE; it does not switch
+  //the map on. The symptom is maddeningly specific: every part of the chain correct, rendering
+  //into a shadow map that was never allocated, and no error anywhere.
+  //
+  //ON DEMAND, though. autoUpdate re-rasterizes every caster into every shadow-map face on
+  //every frame forever, and a-land's casters are placed objects at every LOD with frustum
+  //culling deliberately off, into up to two shadow lights (a PointLight being six cube faces).
+  //Nothing in an a-land scene animates, and the director already has the invalidation signals
+  //TerrainSunCSM needed for exactly the same reason.
+  _enableShadowMaps: function(){
+    var sceneEl = this.el.sceneEl;
+    var r = sceneEl && sceneEl.renderer;
+    if(!r || this._shadowsOn) return;
+    this._shadowsOn = true;
+    r.shadowMap.enabled = true;
+    if(typeof THREE !== 'undefined') r.shadowMap.type = THREE.PCFSoftShadowMap;
+    r.shadowMap.autoUpdate = false;
+    //Whatever is already in the scene has never been rendered into the map — ask for one pass.
+    r.shadowMap.needsUpdate = true;
+    if(this.director && this.director.invalidateLightShadows) this.director.invalidateLightShadows();
+    //Materials compiled before the map existed carry a program built without USE_SHADOWMAP.
+    //Three rebuilds on a lights-state change but not on this one, so ask explicitly.
+    sceneEl.object3D.traverse(function(o){
+      if(!o.material) return;
+      var m = Array.isArray(o.material) ? o.material : [o.material];
+      for(var i = 0; i < m.length; i++) if(m[i]) m[i].needsUpdate = true;
+    });
+  },
+
+  //--- the live half of the placed lights ---------------------------------------------------
+  //lights.json sits next to map.json and is written by the light bake, which DECIDES the
+  //live/baked split rather than leaving it to be re-derived (the rule needs the bake's own
+  //state — see core/lights.bakeRole). Until now the compiler copied the file and nothing
+  //read it, so a world's lamps simply did not exist in a dist build.
+  //
+  //`lights` are the ones to instantiate. `bakedAway` are ALREADY in tiles/light-gi and
+  //lighting-probes.bin, and instantiating one double-counts it — the manifest says so in its
+  //own `note`, and the mistake is invisible until it isn't. bakedBounce:true means only the
+  //INDIRECT half was baked; that light stays at full intensity here and is not scaled down.
+  _loadLights: function(){
+    var LI = ALand.runtime && ALand.runtime.LightInstancer;
+    if(!LI || !this.director) return;
+    var self = this, base = String(this.data.src || '').replace(/[?#].*$/, '');
+    var cut = base.lastIndexOf('/');
+    var url = (cut === -1 ? '' : base.slice(0, cut + 1)) + 'lights.json';
+
+    fetch(url).then(function(r){
+      //404 is the ordinary case: a world with no lights, or one never light-baked.
+      return r.ok ? r.json() : null;
+    }, function(){ return null; }).then(function(doc){
+      if(!doc || !doc.lights || !doc.lights.length) return;
+      LI.sync(self.director, [{layerId: 'lights.json', instances: doc.lights}], {});
+      //RE-SEAT ONCE THE GROUND EXISTS. A light with yMode 'relative' sits at ground height +
+      //yOffset, and at map-ready the terrain has streamed nothing — getHeightAt answers for a
+      //world that isn't there yet, so every relative light would hang at the wrong altitude
+      //for the life of the page. redrop() is the same call the editor makes after a terrain
+      //edit and re-resolves exactly those positions (plus their shadows).
+      [800, 2500, 6000].forEach(function(ms){
+        setTimeout(function(){ LI.redrop(self.director); }, ms);
+      });
+      console.info('[a-land] lights.json: ' + doc.lights.length + ' live, ' +
+                   ((doc.bakedAway && doc.bakedAway.length) || 0) + ' baked away');
+    })['catch'](function(err){
+      console.warn('[a-land] lights.json load failed; continuing without placed lights', err);
+    });
+  },
+
   tick: function(time, timeDelta){
     if(this.director) this.director.tick(time, timeDelta);
 
@@ -168,7 +431,20 @@ AFRAME.registerComponent('land-terrain', {
     //is present (update() cannot clear it without a sun to build from), and the editor's
     //setSun — which passes a real sun — would then rebuild on EVERY frame of a slider drag.
     this._skyT = (this._skyT || 0) + (timeDelta || 0);
-    if(this._skyT > 250){ this._skyT = 0; if(SE.isCapturing()) SE.invalidate(); }
-    SE.update(sc.renderer, sc.object3D, null);
+    if(this._skyT > 250){
+      this._skyT = 0;
+      if(SE.isCapturing()) SE.invalidate();
+      //Same 4 Hz beat: a sibling's directional light can arrive at any frame, and a full
+      //scene traverse is not something to do per frame with 30k instances in the graph.
+      if(this._sunEl) this._yieldSun();
+    }
+
+    //The SUN, not null. update() bails immediately without one unless a real dome is present
+    //to capture (SkyEnvironment.js: `if(!sun) return false`, twice), so passing null here made
+    //the synthesised-environment fallback UNREACHABLE from the runtime path — a compiled build
+    //with no sibling sky got no scene.environment and u_envOn stayed 0. Null is still the
+    //right answer once we have yielded to a dome: that path captures, and does not want a sun
+    //steering it back to synthesis.
+    SE.update(sc.renderer, sc.object3D, this._sunState || null);
   }
 });

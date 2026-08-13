@@ -1251,6 +1251,51 @@
     if(B.onChange) B.onChange();
   };
 
+  //The horizon field is a function of the HEIGHTFIELD and nothing else — no lights, no
+  //materials, no astronomy — so its fingerprint is narrower than the lighting bake's: only
+  //layers that can move the ground count, plus the world size the sweep ran over.
+  function _horizonFingerprint(){
+    var parts = [], stack = B.layers && B.layers._stack;
+    if(stack) for(var i = 0; i < stack.layers.length; i++){
+      var l = stack.layers[i];
+      if(l.kind !== 'terrain' && l.kind !== 'paths') continue;   //paths carve
+      parts.push(l.id + ':' + ((l.opLog && l.opLog.ops) ? l.opLog.ops.length : 0) + ':' + (l.visible ? 1 : 0));
+    }
+    var size = B.getWorldSize();
+    parts.push('w:' + (size ? size[0] + 'x' + size[1] : '?'));
+    parts.push('k:' + (B._horizonParams && B._horizonParams.azimuths));
+    return parts.join('|');
+  }
+
+  //Bake-time refresh, the same shape as refreshLightingForBake. THE SUN SHADOW IS NOT
+  //OPTIONAL AUTHORING — every world with terrain wants it, and until now it was generated
+  //only by a button in the Lighting panel and lived only in this tab's memory, so no build
+  //ever shipped one and `u_horizonOn` was permanently 0 in every dist scene. That is what
+  //made compiled terrain read flat: the ground had no self-shadow at all, at any hour.
+  //
+  //Reuse when fresh, re-sweep when the ground moved, skip when there is no terrain. The
+  //sweep is seconds, not the minutes the lighting bake costs, but ⌘B is a reflex.
+  window.ALandEditor.refreshHorizonForBake = function(){
+    var stack = B.layers && B.layers._stack, hasTerrain = false;
+    if(stack) for(var t = 0; t < stack.layers.length; t++){
+      if(stack.layers[t].kind === 'terrain'){ hasTerrain = true; break; }
+    }
+    if(!hasTerrain && !B._horizonShadow) return Promise.resolve(false);
+    if(B._horizonShadow && B._horizonShadow.fingerprint === _horizonFingerprint()){
+      return Promise.resolve(true);
+    }
+    return B.generateHorizonShadow().then(function(r){
+      //Stamp the fingerprint onto the atlas the generator parked, so the next ⌘B can tell.
+      if(r && B._horizonShadow) B._horizonShadow.fingerprint = _horizonFingerprint();
+      return !!r;
+    }, function(e){
+      //Rethrow: save.js `_derived` records this as a real failure and the census prints it.
+      //Returning false would make a crashed sweep read exactly like a world with no terrain.
+      console.error('[a-land editor] sun shadow bake at export failed:', e);
+      throw e;
+    });
+  };
+
   //The OBJECTS' sun shadow (TerrainSunCSM's cascades). Nothing to bake — it is rasterized
   //live and re-rendered only when something changes — so this is just an on/off, for A/B'ing
   //it against the terrain's horizon shadow when one of them looks wrong.

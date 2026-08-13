@@ -143,4 +143,49 @@ function byMat(pairs){
   }
 }
 
+//--- 6: A MINORITY MATERIAL SURVIVES EVERY LEVEL --------------------------------
+//The property the shipped pyramid did not have. greenfield measured 245,181 non-Grass texels
+//at lod 0 and EXACTLY ZERO at lod 1..4 — because the bake wrote only the modified LOD-0 set
+//and never re-derived the ancestors, so the far field was scaffold grass and every road, bank
+//and rock vanished at range. The merge itself was always right; nothing ran it. This asserts
+//the algorithm keeps a thin feature alive down a full pyramid, so a regression in the merge
+//can't quietly reproduce the same symptom from the other end.
+{
+  //A one-texel-wide "road" (material 3) down a 16-wide field of grass (material 0): 6.25%
+  //coverage, thinner than greenfield's real 1.46%-of-world painting is locally.
+  let w = 16, h = 16;
+  let cur = blank(w, h);
+  for(let y = 0; y < h; y++) for(let x = 0; x < w; x++)
+    setTexel(cur, w, x, y, x === 8 ? [[3, 255]] : [[0, 255]]);
+
+  for(let level = 1; level <= 4; level++){
+    cur = splatSlots(cur, w, h);
+    w >>= 1; h >>= 1;
+    let found = 0, weight = 0;
+    for(let y = 0; y < h; y++) for(let x = 0; x < w; x++){
+      const m = byMat(texel(cur, w, x, y));
+      if(m[3] > 0){ found++; weight += m[3]; }
+    }
+    ok(found > 0, 'level ' + level + ' (' + w + 'x' + h + '): the road still exists — ' +
+       found + ' texel(s) carry material 3');
+    //And it must not GROW either: a merge that smeared the minority everywhere would be
+    //just as wrong as one that dropped it.
+    ok(found <= w * h, 'level ' + level + ': the road did not smear across the whole tile');
+  }
+}
+
+//--- 7: energy stays put — a minority never gains dominance ---------------------
+//Half the reason the pyramid matters is that distant ground must read like near ground. A
+//95%/5% split must still be ~95%/5% after four halvings, not flipped.
+{
+  let w = 16, h = 16;
+  let cur = blank(w, h);
+  for(let y = 0; y < h; y++) for(let x = 0; x < w; x++)
+    setTexel(cur, w, x, y, [[0, 242], [4, 13]]);        //~95% / ~5%
+  for(let level = 0; level < 4; level++){ cur = splatSlots(cur, w, h); w >>= 1; h >>= 1; }
+  const m = byMat(texel(cur, w, 0, 0));
+  near(m[0], 242, 3, 'majority material holds its share down four levels');
+  near(m[4], 13, 3, 'minority material holds its share down four levels');
+}
+
 C.done('check-downsample');

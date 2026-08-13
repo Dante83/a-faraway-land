@@ -332,6 +332,70 @@
     catch(e){ return false; }
   };
 
+  //--- whole-world TEXTURE ops ------------------------------------------------------------
+  //The texture twin of hasWholeWorldTerrainOps, and it exists for the same reason:
+  //TextureCompositor authors by walking splatCache.map, so a layer whose coverage is
+  //PROCEDURAL — a slope mask, a height mask, a `fill`, a routes layer — only reaches the
+  //tiles that happened to be resident. greenfield's Rock layer is exactly this: one bucket
+  //op plus `mask {type:'slope', min:24}`, i.e. "rock on anything steeper than 24 degrees,
+  //everywhere". On disk it stopped dead at the edge of the region the camera had visited.
+  //
+  //A stroke-only layer is NOT whole-world: its dabs are its extent, and the existing dirty-
+  //tile path already covers them exactly.
+  B.hasWholeWorldTextureOps = function(){
+    try {
+      var plan = _buildTextureFoldPlan();
+      for(var i = 0; i < plan.length; i++){
+        var p = plan[i];
+        if(p.isBase) continue;
+        if(p.fill || p.routes) return true;
+        if(L.maskActive(L.normalizeMask(p.mask))) return true;
+      }
+    } catch(e){}
+    return false;
+  };
+
+  //Re-author a specific set of tile ids through the ONE fold path the editor uses live.
+  //Deliberately not a second implementation: the reason this repo keeps getting bitten is
+  //two producers of the same bytes disagreeing, so the bake drives the real compositor.
+  B.refoldTextureTiles = function(ids){
+    if(!ids || !ids.length) return false;
+    return ALand.runtime.layers.TextureCompositor.recompute(
+      B.director, _buildTextureFoldPlan(), _texReplayCtx(), { tileIds: ids });
+  };
+
+  //Ask the streamers for these tiles and resolve once every cache the fold reads has them.
+  //_authorTile needs the splat halves AND the height tile (procedural masks gate on real
+  //steepness, and it BAILS on a masked layer when height is missing — which is precisely
+  //the "all rock square" trap documented there). So residency means all of them.
+  B.ensureTilesResident = function(ids, timeoutMs){
+    var d = B.director, tm = ALand.core.tileMath;
+    if(!d) return Promise.resolve(false);
+    ids.forEach(function(id){
+      var c = tm.tileIdCoords(id);
+      d._enqueueTile(c.lod, c.x, c.y, 0);
+    });
+    var deadline = Date.now() + (timeoutMs || 20000);
+    return new Promise(function(resolve){
+      (function poll(){
+        var missing = 0;
+        for(var i = 0; i < ids.length; i++){
+          var id = ids[i];
+          if(!d.heightCache.has(id)) { missing++; continue; }
+          if(d.splatSource && !d._streamCached(d.splatCache, id)) missing++;
+          else if(d.splatIdxSource && !d._streamCached(d.splatIdxCache, id)) missing++;
+        }
+        if(!missing) return resolve(true);
+        if(Date.now() > deadline){
+          console.warn('[a-land editor] whole-world texture fold: ' + missing + ' of ' + ids.length +
+                       ' tiles never became resident; those keep their previous coverage');
+          return resolve(false);
+        }
+        (window.setTimeout)(poll, 50);
+      })();
+    });
+  };
+
   //True when the live (linear, incremental) terrain differs from the folded result, so a
   //paint stroke must trigger a re-fold. Plain-ADD layers compose LINEARLY — the live tiles
   //you painted incrementally already EQUAL the fold (base + ΣdeltaA + ΣdeltaB), so re-folding

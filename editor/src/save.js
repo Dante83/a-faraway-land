@@ -2228,7 +2228,10 @@ window.ALandEditor = window.ALandEditor || {};
   //`halfIds` is the SAME set saveSplatHalf just wrote, passed in rather than re-read: the
   //four halves are tracked separately and a tile can be dirty in one and not another, so the
   //ancestors to refine are the UNION. Re-reading here would also race the clear below.
-  function _bakeSplatPyramid(director, halfIds){
+  //`forceFull` when the whole-world texture pass just rewrote every lod-0 tile — the ancestors
+  //of the remembered dirty set would then describe a fraction of a world that changed
+  //everywhere, which is exactly how the height pyramid went stale.
+  function _bakeSplatPyramid(director, halfIds, forceFull){
     //`B` is per-function throughout this file — there is NO module-scope binding. Omitting it
     //is what threw on the first tile of every bake once before (see _preservePristineHeight).
     var B = window.ALandEditor;
@@ -2250,7 +2253,7 @@ window.ALandEditor = window.ALandEditor || {};
     //after the upgrade rebuilds the whole pyramid, and `splatPyramid: 1` in map.json records
     //that it happened. Measured on greenfield: without this, one ⌘B repaired 4 of 64 lod-1
     //tiles (the session's own edits) and left the other 60 as scaffold grass.
-    var full = s.splatPyramid !== 1;
+    var full = forceFull || s.splatPyramid !== 1;
     if(full){
       _densePyramidCoords(mapJson, s).forEach(function(c){
         if(c[0] < 1) return;                     //lod 0 is the source, never derived
@@ -2339,6 +2342,72 @@ window.ALandEditor = window.ALandEditor || {};
     });
   }
 
+  //--- whole-world texture fold -------------------------------------------------------------
+  //Approach: WALK THE WORLD THROUGH THE CACHE. A procedural texture layer (slope/height mask,
+  //fill, routes) covers the map, but TextureCompositor authors by walking splatCache.map, so
+  //it only ever reached tiles the camera had visited. Measured on greenfield: a Rock layer
+  //masked to slope >= 24 degrees stopped dead at the boundary of the visited region, in a
+  //world whose terrain now covers all of it.
+  //
+  //Rather than write a second fold that can composeCoherentSplatTile from disk, this makes
+  //each tile RESIDENT and drives the real compositor. Slower — every tile streams — but it
+  //cannot disagree with what the editor shows, and two producers of the same bytes disagreeing
+  //is the failure this codebase keeps repeating (splatSlots vs DOWN_FRAG, live fold vs bake).
+  //
+  //Batched because the caches hold 192 entries and the exports must happen while the tiles are
+  //still resident: splatHalfBytes THROWS on a tile that has been evicted.
+  var TEXFOLD_BATCH = 32;
+
+  function _bakeTextureWholeWorld(director){
+    var B = window.ALandEditor;
+    var mapJson = director && director.mapJson;
+    var src = mapJson && mapJson.sources && mapJson.sources.splat;
+    if(!src) return Promise.resolve(0);
+    if(!B.hasWholeWorldTextureOps || !B.hasWholeWorldTextureOps()) return Promise.resolve(0);
+    if(!B.ensureTilesResident || !B.refoldTextureTiles) return Promise.resolve(0);
+
+    var tileMath = ALand.core.tileMath;
+    var all = [];
+    _densePyramidCoords(mapJson, src).forEach(function(c){
+      if(c[0] !== 0) return;                       //coarse levels come from the pyramid derive
+      all.push(tileMath.tileId(0, c[1], c[2]));
+    });
+    if(!all.length) return Promise.resolve(0);
+    console.info('[a-land editor] texture stack carries whole-world ops (procedural mask / fill / ' +
+                 'routes) — folding all ' + all.length + ' lod-0 tiles through the compositor');
+
+    var chain = Promise.resolve(), wrote = 0, batches = 0;
+    for(var i = 0; i < all.length; i += TEXFOLD_BATCH){
+      (function(batch){
+        chain = chain.then(function(){
+          return B.ensureTilesResident(batch).then(function(){
+            B.refoldTextureTiles(batch);
+            //Export NOW, while they are still resident. Everything the fold authored lives in
+            //the cache and nowhere else until this runs.
+            var jobs = Promise.resolve();
+            SPLAT_HALVES.forEach(function(h){
+              jobs = jobs.then(function(){
+                //Only ids the fold could actually author — a tile that never became resident
+                //would throw in splatHalfBytes.
+                var ok = batch.filter(function(id){
+                  try { director.splatHalfBytes(h.half, id); return true; }
+                  catch(e){ return false; }
+                });
+                return saveSplatHalf(director, ok, h.half, h.path).then(function(n){ wrote += n; });
+              });
+            });
+            return jobs.then(function(){ batches++; });
+          });
+        });
+      })(all.slice(i, i + TEXFOLD_BATCH));
+    }
+    return chain.then(function(){
+      console.info('[a-land editor] whole-world texture fold: ' + wrote + ' half-tiles written across ' +
+                   batches + ' batches');
+      return wrote;
+    });
+  }
+
   function _bakeTiles(director){
     var halfIds = _splatHalfIds(director);
     return _bakeHeightPyramid(director)
@@ -2350,13 +2419,18 @@ window.ALandEditor = window.ALandEditor || {};
           SPLAT_HALVES.forEach(function(h, i){
             chain = chain.then(function(){ return saveSplatHalf(director, halfIds[i], h.half, h.path); });
           });
-          //AFTER the lod-0 writes above, never before: the pyramid reads level N-1 back off
-          //disk, so lod 0 has to be the freshly painted bytes and not the previous bake's.
-          return chain.then(function(){ return _bakeSplatPyramid(director, halfIds); })
-            .then(function(nPyr){
-              director.clearModifiedHeightTiles();
-              SPLAT_HALVES.forEach(function(h){ if(director[h.clear]) director[h.clear](); });
-              return halfIds.reduce(function(a, ids){ return a + ids.length; }, nHeight + nBase + nPyr);
+          //Then the whole-world pass, if any texture layer's coverage is procedural. It runs
+          //AFTER the dirty-tile writes above (those are already correct and cheap) and BEFORE
+          //the pyramid, which reads lod 0 back off disk and must see the final bytes.
+          return chain.then(function(){ return _bakeTextureWholeWorld(director); })
+            .then(function(nWorld){
+              return _bakeSplatPyramid(director, halfIds, nWorld > 0)
+                .then(function(nPyr){
+                  director.clearModifiedHeightTiles();
+                  SPLAT_HALVES.forEach(function(h){ if(director[h.clear]) director[h.clear](); });
+                  return halfIds.reduce(function(a, ids){ return a + ids.length; },
+                                        nHeight + nBase + nWorld + nPyr);
+                });
             });
         });
       });

@@ -35,3 +35,7 @@ node check-scoped-repair.js
 echo
 echo "=== check-disk-pyramid ==="
 node check-disk-pyramid.js
+
+echo
+echo "=== check-whole-world-fold ==="
+node check-whole-world-fold.js

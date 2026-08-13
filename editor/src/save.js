@@ -1899,6 +1899,7 @@ window.ALandEditor = window.ALandEditor || {};
   function _bakeHeightPyramid(director){
     var B = window.ALandEditor;
     var tileMath = ALand.core.tileMath;
+    var mapJson = director.mapJson;
     var maxLod = director.heightSource ? director.heightSource.maxLod : 0;
     var heightIds = director.getModifiedHeightTileIds();
     if(!B.composeCoherentHeightTile || !director.encodeHeightTilePng){
@@ -1921,12 +1922,34 @@ window.ALandEditor = window.ALandEditor || {};
     //were resident. On screen that is a 20-40 m cliff along a tile boundary wherever a coarse
     //patch meets a fine one, plus a lit crease from macroNormalBlended mixing two heightmap
     //gradients that disagree by the whole relief.
+    //WHOLE-WORLD OPS NEED A WHOLE-WORLD FOLD. The modified set is filled by the compositor,
+    //which commits only into RESIDENT tiles — so it records where the camera has been, not
+    //where the ops apply. A live noise layer, an erosion bake, a whole-world smooth: all of
+    //them cover the map, and every tile the editor never streamed exported as untouched
+    //scaffold. Measured on greenfield: the layer stack carried a 36-op noise layer over the
+    //whole world and exactly 64 of 256 lod-0 tiles had ANY relief — the 64 that had been
+    //resident. The editor was right, the disk was 25% of it.
+    //
+    //composeCoherentHeightTile already composes a correct NON-resident tile (pristine +
+    //journal + the same grid assets _visibleBakeEntries hands the live fold), so the fix is
+    //only to ask for every tile rather than the remembered ones.
     var jobs = {};
-    heightIds.forEach(function(id){
-      var c = tileMath.tileIdCoords(id);
-      if(c.lod !== 0) return;   //modified set is LOD-0 only; guard against strays
-      jobs[id] = { lod: 0, x: c.x, y: c.y };
-    });
+    var wholeWorld = B.hasWholeWorldTerrainOps && B.hasWholeWorldTerrainOps();
+    if(wholeWorld){
+      _densePyramidCoords(mapJson, director.heightSource).forEach(function(c){
+        if(c[0] !== 0) return;                    //coarser levels are derived, not composed
+        jobs[tileMath.tileId(0, c[1], c[2])] = { lod: 0, x: c[1], y: c[2] };
+      });
+      console.info('[a-land editor] terrain stack carries whole-world ops (noise/erosion/smooth) — ' +
+                   'folding all ' + Object.keys(jobs).length + ' lod-0 tiles, not just the ' +
+                   heightIds.length + ' the camera visited');
+    } else {
+      heightIds.forEach(function(id){
+        var c = tileMath.tileIdCoords(id);
+        if(c.lod !== 0) return;   //modified set is LOD-0 only; guard against strays
+        jobs[id] = { lod: 0, x: c.x, y: c.y };
+      });
+    }
     var chain = Promise.resolve(), n = 0;
     Object.keys(jobs).forEach(function(key){
       var j = jobs[key];
@@ -1948,7 +1971,10 @@ window.ALandEditor = window.ALandEditor || {};
     });
     return chain
       .then(function(){ return B.savePristineHeightIndex(); })
-      .then(function(){ return _deriveHeightPyramid(director, heightIds); })
+      //Ancestors of what we ACTUALLY wrote, not of what was remembered as modified. With a
+      //whole-world fold those differ by the whole map, and passing the old set would leave the
+      //pyramid describing 64 tiles of a world whose lod 0 just changed everywhere.
+      .then(function(){ return _deriveHeightPyramid(director, Object.keys(jobs).map(Number)); })
       .then(function(nPyr){ return n + nPyr; });
   }
 

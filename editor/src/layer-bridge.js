@@ -317,6 +317,21 @@
     return out;
   }
 
+  //Does the VISIBLE terrain stack carry whole-world grid ops — a live noise layer, an erosion
+  //or smooth bake, a whole-world transform? Those apply everywhere, but the fold only commits
+  //them into tiles that are RESIDENT (TerrainCompositor writes through cache.map, and only
+  //those tiles land in _modifiedHeightTiles). So the bake's modified set describes where the
+  //CAMERA has been, not where the ops apply, and every tile the editor never streamed exports
+  //as untouched scaffold.
+  //
+  //save.js uses this to widen the lod-0 fold to the whole world when it is true.
+  //composeCoherentHeightTile already builds a correct non-resident tile — pristine + journal +
+  //these same grid assets — so nothing else has to change; the bake just has to ASK for them.
+  B.hasWholeWorldTerrainOps = function(){
+    try { return _visibleBakeEntries().length > 0; }
+    catch(e){ return false; }
+  };
+
   //True when the live (linear, incremental) terrain differs from the folded result, so a
   //paint stroke must trigger a re-fold. Plain-ADD layers compose LINEARLY — the live tiles
   //you painted incrementally already EQUAL the fold (base + ΣdeltaA + ΣdeltaB), so re-folding

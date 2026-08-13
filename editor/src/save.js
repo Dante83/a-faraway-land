@@ -1902,14 +1902,26 @@ window.ALandEditor = window.ALandEditor || {};
       return saveField(director, heightIds, 'exportHeightTilePng', HEIGHT_PATH)
         .then(function(){ return heightIds.length; });
     }
-    var jobs = {};   //tileId -> {lod, x, y}, deduped across shared ancestors
+    //LOD 0 ONLY through the compose. Every coarser level is DERIVED from the level below in
+    //_deriveHeightPyramid, and the reason is worth stating because the old code walked every
+    //ancestor through this same compose and it looked right:
+    //
+    //composeCoherentHeightTile's FIRST branch returns the render-cache tile as-is when one is
+    //resident. For lod 0 that is correct — it is the authoring surface, the thing the user
+    //just painted. For a COARSE tile it means the bake exports whatever the streamer loaded
+    //plus whatever the live journal happened to apply, and nothing ever forces that to agree
+    //with the lod-0 tiles underneath it. Measured on greenfield: lod 1 (64 tiles, rarely all
+    //resident) was a box downsample of lod 0 to within 0.005 m, while lod 4 (ONE tile, always
+    //resident) disagreed with its own children by up to 45 m over 71% of its texels. The
+    //error rose monotonically with how few tiles a level has, i.e. with how certainly they
+    //were resident. On screen that is a 20-40 m cliff along a tile boundary wherever a coarse
+    //patch meets a fine one, plus a lit crease from macroNormalBlended mixing two heightmap
+    //gradients that disagree by the whole relief.
+    var jobs = {};
     heightIds.forEach(function(id){
       var c = tileMath.tileIdCoords(id);
       if(c.lod !== 0) return;   //modified set is LOD-0 only; guard against strays
-      for(var lod = 0; lod <= maxLod; lod++){
-        var ax = c.x >> lod, ay = c.y >> lod;
-        jobs[tileMath.tileId(lod, ax, ay)] = { lod: lod, x: ax, y: ay };
-      }
+      jobs[id] = { lod: 0, x: c.x, y: c.y };
     });
     var chain = Promise.resolve(), n = 0;
     Object.keys(jobs).forEach(function(key){
@@ -1930,7 +1942,113 @@ window.ALandEditor = window.ALandEditor || {};
           });
       });
     });
-    return chain.then(function(){ return B.savePristineHeightIndex(); }).then(function(){ return n; });
+    return chain
+      .then(function(){ return B.savePristineHeightIndex(); })
+      .then(function(){ return _deriveHeightPyramid(director, heightIds); })
+      .then(function(nPyr){ return n + nPyr; });
+  }
+
+  //--- the height pyramid, derived bottom-up ------------------------------------------------
+  //The sibling of _bakeSplatPyramid, and the same invariant: level N is a box downsample of
+  //the level N-1 THIS BAKE just wrote, read back off disk so the two cannot drift apart.
+  //
+  //⚠ decodeHeightmapPng, NOT decodePngRGBA. Height tiles are 24-bit RGB packed and come in
+  //BOTH colour types on disk (colorType 2 from the scaffold writer, 6 from the editor's
+  //canvas export — measured 192 RGB / 64 RGBA at lod 0 on greenfield). PngDecode accepts
+  //colorType 6 ONLY and rejects the rest outright, so using it here would silently skip three
+  //quarters of the tiles. The image-decode path handles both.
+  function _loadHeightTile(lod, x, y){
+    return ALand.runtime.streaming.decodeHeightmapPng(
+        U('tiles/height/' + lod + '/' + x + '_' + y + '.png'))
+      .then(function(res){
+        //Transient: the decoder builds a DataTexture we never render.
+        if(res.texture && res.texture.dispose) res.texture.dispose();
+        return res;
+      }, function(){ return null; });
+  }
+
+  function _deriveHeightPyramid(director, heightIds){
+    var B = window.ALandEditor;
+    var mapJson = director && director.mapJson;
+    var src = mapJson && mapJson.sources && mapJson.sources.height;
+    if(!src || !director.encodeHeightTilePng) return Promise.resolve(0);
+    if(!ALand.core.mipGenerator || !ALand.runtime.streaming.decodeHeightmapPng) return Promise.resolve(0);
+    var tileMath = ALand.core.tileMath;
+    var maxLod = src.maxLod || 0;
+    if(maxLod < 1) return Promise.resolve(0);
+
+    //ONE-TIME REPAIR, same rule as the splat pyramid's. The incremental path only revisits
+    //ancestors of tiles edited in THIS session, which is right from here on — but every
+    //coarse tile a previous bake exported from the render cache is already wrong, and no
+    //future edit will visit it. So the first bake after this lands rebuilds the whole
+    //pyramid and `heightPyramid: 1` records that it happened.
+    var full = src.heightPyramid !== 1;
+    var perLevel = [];
+    for(var l = 0; l <= maxLod; l++) perLevel.push({});
+    if(full){
+      _densePyramidCoords(mapJson, src).forEach(function(c){
+        if(c[0] < 1) return;
+        perLevel[c[0]][c[1] + '_' + c[2]] = {x: c[1], y: c[2]};
+      });
+      console.info('[a-land editor] height pyramid has never been DERIVED for this project ' +
+                   '(coarse tiles came from the render cache) — rebuilding every one, this bake only');
+    } else {
+      (heightIds || []).forEach(function(id){
+        var c = tileMath.tileIdCoords(id);
+        if(c.lod !== 0) return;
+        for(var lod = 1; lod <= maxLod; lod++){
+          perLevel[lod][(c.x >> lod) + '_' + (c.y >> lod)] = {x: c.x >> lod, y: c.y >> lod};
+        }
+      });
+    }
+
+    var chain = Promise.resolve(), n = 0;
+    for(var lod = 1; lod <= maxLod; lod++){
+      (function(lod){
+        Object.keys(perLevel[lod]).forEach(function(k){
+          var j = perLevel[lod][k];
+          chain = chain.then(function(){
+            //Start from the parent on disk so a quadrant whose child cannot be read keeps
+            //what it had, rather than being zeroed.
+            return _loadHeightTile(lod, j.x, j.y).then(function(base){
+              if(!base || !base.data) return;
+              var kids = [[0, 0], [1, 0], [0, 1], [1, 1]];
+              return kids.reduce(function(p, q){
+                return p.then(function(){
+                  return _loadHeightTile(lod - 1, j.x * 2 + q[0], j.y * 2 + q[1]).then(function(kid){
+                    if(!kid || !kid.data) return;
+                    var half = ALand.core.mipGenerator.heightmap(kid.data, kid.width, kid.height);
+                    var hw = kid.width >> 1, hh = kid.height >> 1;
+                    var ox = q[0] * hw, oy = q[1] * hh;
+                    for(var yy = 0; yy < hh; yy++){
+                      base.data.set(half.subarray(yy * hw, yy * hw + hw),
+                                    (oy + yy) * base.width + ox);
+                    }
+                  });
+                });
+              }, Promise.resolve()).then(function(){
+                return director.encodeHeightTilePng(
+                    {data: base.data, width: base.width, height: base.height})
+                  .then(blobToBase64)
+                  .then(function(b64){
+                    n++;
+                    return postTile(HEIGHT_PATH + '/' + lod + '/' + j.x + '_' + j.y + '.png', b64);
+                  });
+              });
+            });
+          });
+        });
+      })(lod);
+    }
+    return chain.then(function(){
+      if(n) console.info('[a-land editor] height pyramid: derived ' + n + ' coarse tiles from lod 0' +
+                         (full ? ' (one-time full repair)' : ''));
+      if(full && n){
+        src.heightPyramid = 1;
+        if(B.writeMapJson) return B.writeMapJson(director).then(function(){ return n; });
+      }
+      return n;
+    });
   }
 
   //Copy a height tile's CURRENT disk bytes aside, once, before the bake overwrites them.

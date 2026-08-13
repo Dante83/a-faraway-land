@@ -31,3 +31,7 @@ node check-stroke-residency-journal.js
 echo
 echo "=== check-scoped-repair ==="
 node check-scoped-repair.js
+
+echo
+echo "=== check-disk-pyramid ==="
+node check-disk-pyramid.js

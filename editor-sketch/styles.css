@@ -1228,4 +1228,16 @@ canvas.thumb { display: block; }   /* live layer-preview thumbnails (no inline b
   background: var(--border-soft);
 }
 .fold-fill { height: 100%; background: var(--accent, #6aa9ff); transition: width 140ms linear; }
+/* A phase that cannot count itself yet: a moving stripe rather than a bar pinned at 0%,
+   which reads as "stuck" during the seconds before a step knows its own total. */
+.fold-fill-indeterminate {
+  transition: none;
+  background: repeating-linear-gradient(
+    90deg,
+    var(--accent, #6aa9ff) 0 12px,
+    color-mix(in srgb, var(--accent, #6aa9ff) 45%, transparent) 12px 24px);
+  animation: fold-march 700ms linear infinite;
+}
+@keyframes fold-march { from { background-position: 0 0; } to { background-position: 24px 0; } }
+@media (prefers-reduced-motion: reduce) { .fold-fill-indeterminate { animation: none; } }
 .fold-sub { font-size: 10px; color: var(--text-dim); }

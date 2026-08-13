@@ -1778,8 +1778,25 @@ window.ALandEditor = window.ALandEditor || {};
   //Export every modified tile across both fields. tile.data is the live composite, so
   //this writes the flattened result the runtime loads. Explicit (⌘B / Bake & Export),
   //never on Save. Clears the dirty sets on success. Returns Promise<count>.
+  //--- bake progress ------------------------------------------------------------------------
+  //ONE overlay for the whole bake, instead of the fold overlay flashing per tile.
+  //
+  //B.foldJob is raised by every off-thread replay, which is right when you undo a stroke and
+  //wait a moment. A whole-world bake triggers hundreds of them, so the "Rebuilding terrain
+  //history…" card appeared and vanished over and over with no denominator — the one moment a
+  //user actually needs "how far along am I", and the least informative thing on screen.
+  //
+  //The overlay prefers B.bakeJob when it is active, so a bake reads as a single labelled bar.
+  function _bakeJob(phase, done, total){
+    window.ALandEditor.bakeJob = { active: true, phase: phase, done: done || 0, total: total || 0 };
+  }
+  function _bakeJobEnd(){ window.ALandEditor.bakeJob = null; }
+  //Exposed so the long loops below can tick it without threading a callback through each one.
+  window.ALandEditor._bakeProgress = _bakeJob;
+
   window.ALandEditor.bake = function(director){
     if(!director) return Promise.resolve(0);
+    _bakeJob('starting', 0, 0);
     //One nonce per bake. Every read-back of a tile this bake just wrote goes through
     //_cacheBust with it, so the pyramid derivations cannot be fed the browser's cached
     //copy of the level they are about to replace.
@@ -1882,7 +1899,13 @@ window.ALandEditor = window.ALandEditor || {};
                    (parts.length ? parts.join(' ') : 'no derived subsystems');
         if(rep.failed) console.error(line + '  ← ' + rep.failed + ' FAILED');
         else console.info(line);
+        _bakeJobEnd();
         return count;
+      }, function(err){
+        //The overlay covers the app, so it MUST come down on the failure path too — a bake
+        //that throws would otherwise leave the editor behind a modal with no way out.
+        _bakeJobEnd();
+        throw err;
       });
   };
 
@@ -1951,9 +1974,11 @@ window.ALandEditor = window.ALandEditor || {};
       });
     }
     var chain = Promise.resolve(), n = 0;
-    Object.keys(jobs).forEach(function(key){
+    var jobKeys = Object.keys(jobs), jobDone = 0;
+    jobKeys.forEach(function(key){
       var j = jobs[key];
       chain = chain.then(function(){
+        _bakeJob('terrain', jobDone++, jobKeys.length);
         //Preserve BEFORE composing: the compose reads tiles/height for a non-resident tile,
         //and this is the last moment those bytes are still the pristine ones.
         return _preservePristineHeight(j.lod, j.x, j.y)
@@ -2153,6 +2178,8 @@ window.ALandEditor = window.ALandEditor || {};
     //bake's version of the level below. Keeping the bytes we just computed removes the whole
     //class: only lod 1 ever reads from disk, and only lod 0, which the compose path wrote.
     var chain = Promise.resolve(), n = 0, failedKids = 0;
+    var derDone = 0, derTotal = 0;
+    for(var dl = 1; dl <= maxLod; dl++) derTotal += Object.keys(perLevel[dl]).length;
     var prev = null;                 //lod-1 tiles from THIS bake, keyed 'x_y'
     for(var lod = 1; lod <= maxLod; lod++){
       (function(lod){
@@ -2160,6 +2187,7 @@ window.ALandEditor = window.ALandEditor || {};
         Object.keys(perLevel[lod]).forEach(function(k){
           var j = perLevel[lod][k];
           chain = chain.then(function(){
+            _bakeJob('height pyramid', derDone++, derTotal);
             //PRESERVE THE PRISTINE COPY FIRST, exactly as the lod-0 path does, and for a
             //reason that has nothing to do with this function's own reads.
             //
@@ -2493,6 +2521,7 @@ window.ALandEditor = window.ALandEditor || {};
     for(var i = 0; i < all.length; i += TEXFOLD_BATCH){
       (function(batch){
         chain = chain.then(function(){
+          _bakeJob('textures', batches * TEXFOLD_BATCH, all.length);
           return B.ensureTilesResident(batch).then(function(){
             B.refoldTextureTiles(batch);
             //Export NOW, while they are still resident. Everything the fold authored lives in

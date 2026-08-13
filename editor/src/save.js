@@ -1780,6 +1780,10 @@ window.ALandEditor = window.ALandEditor || {};
   //never on Save. Clears the dirty sets on success. Returns Promise<count>.
   window.ALandEditor.bake = function(director){
     if(!director) return Promise.resolve(0);
+    //One nonce per bake. Every read-back of a tile this bake just wrote goes through
+    //_cacheBust with it, so the pyramid derivations cannot be fed the browser's cached
+    //copy of the level they are about to replace.
+    _bakeNonce = Date.now();
     var rep = window.ALandEditor._bakeReport = _stepReport();
     //Insolation is a DERIVED field (function of the terrain), so any sculpt/erosion since it
     //was last baked leaves it stale. Refresh + re-fold it BEFORE we snapshot the modified
@@ -1957,9 +1961,19 @@ window.ALandEditor = window.ALandEditor || {};
   //canvas export — measured 192 RGB / 64 RGBA at lod 0 on greenfield). PngDecode accepts
   //colorType 6 ONLY and rejects the rest outright, so using it here would silently skip three
   //quarters of the tiles. The image-decode path handles both.
+  //A per-bake nonce, so every read-back inside a pyramid derivation misses the browser cache.
+  //⚠ THIS IS LOAD-BEARING, NOT HYGIENE. The pyramid reads level N-1 back off disk immediately
+  //after writing it, and decodeHeightmapPng goes through `new Image()` — which serves from the
+  //image cache. The coarse tiles are exactly the ones the streamer keeps resident, so they are
+  //exactly the ones already cached, and a stale read reproduces the very incoherence this
+  //function exists to remove. Measured: without it lod 1-2 came out exact and lod 3-4 still
+  //carried 36-40 m errors, the same monotonic-with-coarseness signature as the original bug.
+  var _bakeNonce = 0;
+  function _cacheBust(url){ return url + (url.indexOf('?') < 0 ? '?' : '&') + 'n=' + _bakeNonce; }
+
   function _loadHeightTile(lod, x, y){
     return ALand.runtime.streaming.decodeHeightmapPng(
-        U('tiles/height/' + lod + '/' + x + '_' + y + '.png'))
+        _cacheBust(U('tiles/height/' + lod + '/' + x + '_' + y + '.png')))
       .then(function(res){
         //Transient: the decoder builds a DataTexture we never render.
         if(res.texture && res.texture.dispose) res.texture.dispose();
@@ -1982,7 +1996,11 @@ window.ALandEditor = window.ALandEditor || {};
     //coarse tile a previous bake exported from the render cache is already wrong, and no
     //future edit will visit it. So the first bake after this lands rebuilds the whole
     //pyramid and `heightPyramid: 1` records that it happened.
-    var full = src.heightPyramid !== 1;
+    //VERSION 2, not 1. Version 1 repairs ran before _cacheBust existed, so they derived each
+    //level from the browser's CACHED copy of the level below and left lods 3-4 carrying the
+    //same 36-40 m errors they were meant to remove. A project stamped 1 is not repaired, it
+    //is repaired-wrong, and has to run again. That is what the version is for.
+    var full = src.heightPyramid !== 2;
     var perLevel = [];
     for(var l = 0; l <= maxLod; l++) perLevel.push({});
     if(full){
@@ -2044,7 +2062,7 @@ window.ALandEditor = window.ALandEditor || {};
       if(n) console.info('[a-land editor] height pyramid: derived ' + n + ' coarse tiles from lod 0' +
                          (full ? ' (one-time full repair)' : ''));
       if(full && n){
-        src.heightPyramid = 1;
+        src.heightPyramid = 2;
         if(B.writeMapJson) return B.writeMapJson(director).then(function(){ return n; });
       }
       return n;
@@ -2140,7 +2158,9 @@ window.ALandEditor = window.ALandEditor || {};
     var rel = '/' + lod + '/' + x + '_' + y + '.png';
     var names = ['splat', 'splat2', 'splatIdx', 'splatIdx2'];
     return Promise.all(names.map(function(nm){
-      return fetch(U(SPLAT_URLS[nm] + rel))
+      //Same nonce, same reason as _loadHeightTile: this reads back a level written moments
+      //ago, and a cached hit silently derives the next level from stale bytes.
+      return fetch(_cacheBust(U(SPLAT_URLS[nm] + rel)))
         .then(function(r){ return r.ok ? r.arrayBuffer() : null; })
         .then(function(buf){ return buf ? dec(new Uint8Array(buf)) : null; })
         ['catch'](function(){ return null; });

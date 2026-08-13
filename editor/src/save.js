@@ -1996,11 +1996,11 @@ window.ALandEditor = window.ALandEditor || {};
     //coarse tile a previous bake exported from the render cache is already wrong, and no
     //future edit will visit it. So the first bake after this lands rebuilds the whole
     //pyramid and `heightPyramid: 1` records that it happened.
-    //VERSION 2, not 1. Version 1 repairs ran before _cacheBust existed, so they derived each
-    //level from the browser's CACHED copy of the level below and left lods 3-4 carrying the
-    //same 36-40 m errors they were meant to remove. A project stamped 1 is not repaired, it
-    //is repaired-wrong, and has to run again. That is what the version is for.
-    var full = src.heightPyramid !== 2;
+    //VERSION 3. Both earlier repairs read each level back off disk and got the copy from the
+    //bake BEFORE, so correctness crawled up one level per run: v1 fixed lod 1, v2 fixed lod 2
+    //and most of 3, and lod 4 was still 38 m out. A project stamped 1 or 2 is repaired-WRONG,
+    //not repaired, and has to run again. That is what the version is for.
+    var full = src.heightPyramid !== 3;
     var perLevel = [];
     for(var l = 0; l <= maxLod; l++) perLevel.push({});
     if(full){
@@ -2020,9 +2020,20 @@ window.ALandEditor = window.ALandEditor || {};
       });
     }
 
-    var chain = Promise.resolve(), n = 0;
+    //DERIVED LEVELS ARE HELD IN MEMORY AND HANDED STRAIGHT TO THE NEXT LEVEL. The first cut
+    //wrote each level and read it back off disk, which was wrong three ways at once: the
+    //browser's image cache served the copy from BEFORE this bake (that is what the nonce
+    //below is still guarding for lod 0), the read raced the write it had just awaited, and a
+    //child that failed to load left its quadrant silently stale. The symptom was correctness
+    //propagating exactly ONE LEVEL PER BAKE — lod 1 right after the first run, lods 1-2 after
+    //the second, lods 1-3 after the third — because each level was derived from the previous
+    //bake's version of the level below. Keeping the bytes we just computed removes the whole
+    //class: only lod 1 ever reads from disk, and only lod 0, which the compose path wrote.
+    var chain = Promise.resolve(), n = 0, failedKids = 0;
+    var prev = null;                 //lod-1 tiles from THIS bake, keyed 'x_y'
     for(var lod = 1; lod <= maxLod; lod++){
       (function(lod){
+        var here = {};
         Object.keys(perLevel[lod]).forEach(function(k){
           var j = perLevel[lod][k];
           chain = chain.then(function(){
@@ -2033,8 +2044,20 @@ window.ALandEditor = window.ALandEditor || {};
               var kids = [[0, 0], [1, 0], [0, 1], [1, 1]];
               return kids.reduce(function(p, q){
                 return p.then(function(){
-                  return _loadHeightTile(lod - 1, j.x * 2 + q[0], j.y * 2 + q[1]).then(function(kid){
-                    if(!kid || !kid.data) return;
+                  var kx = j.x * 2 + q[0], ky = j.y * 2 + q[1];
+                  //In-memory first — that is the copy this bake just derived.
+                  var mem = prev && prev[kx + '_' + ky];
+                  var got = mem ? Promise.resolve(mem) : _loadHeightTile(lod - 1, kx, ky);
+                  return got.then(function(kid){
+                    if(!kid || !kid.data){
+                      //LOUD. A silently skipped child leaves a whole quadrant of the parent
+                      //holding the previous bake's heights, which is a cliff on a tile edge.
+                      failedKids++;
+                      console.warn('[a-land editor] height pyramid: child lod' + (lod - 1) +
+                                   ' ' + kx + '_' + ky + ' could not be read; quadrant of lod' +
+                                   lod + ' ' + j.x + '_' + j.y + ' keeps its previous heights');
+                      return;
+                    }
                     var half = ALand.core.mipGenerator.heightmap(kid.data, kid.width, kid.height);
                     var hw = kid.width >> 1, hh = kid.height >> 1;
                     var ox = q[0] * hw, oy = q[1] * hh;
@@ -2045,6 +2068,7 @@ window.ALandEditor = window.ALandEditor || {};
                   });
                 });
               }, Promise.resolve()).then(function(){
+                here[j.x + '_' + j.y] = {data: base.data, width: base.width, height: base.height};
                 return director.encodeHeightTilePng(
                     {data: base.data, width: base.width, height: base.height})
                   .then(blobToBase64)
@@ -2056,13 +2080,17 @@ window.ALandEditor = window.ALandEditor || {};
             });
           });
         });
+        //Runs after every job queued for this level, so `here` is complete before the next
+        //level starts consuming it.
+        chain = chain.then(function(){ prev = here; });
       })(lod);
     }
     return chain.then(function(){
       if(n) console.info('[a-land editor] height pyramid: derived ' + n + ' coarse tiles from lod 0' +
-                         (full ? ' (one-time full repair)' : ''));
+                         (full ? ' (one-time full repair)' : '') +
+                         (failedKids ? '  ⚠ ' + failedKids + ' child tiles unreadable' : ''));
       if(full && n){
-        src.heightPyramid = 2;
+        src.heightPyramid = 3;
         if(B.writeMapJson) return B.writeMapJson(director).then(function(){ return n; });
       }
       return n;

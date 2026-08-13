@@ -415,8 +415,12 @@ function FoldProgressOverlay() {
   useEffect(() => {
     const id = setInterval(() => {
       const B = window.ALandEditor;
-      // A bake owns the screen through its own popover; never double up.
-      if (B && B.bakeJob && B.bakeJob.active) { setJob(null); return; }
+      // A bake owns the screen through its own popover; never double up. Gate on
+      // bakeActive, NOT bakeJob: bakeJob is only raised when nothing else is drawing the
+      // bar, so during a compile (whose popover consumes the progress) it is null and this
+      // check would pass straight through — which is how this overlay kept appearing on top
+      // of "Compiling to dist…".
+      if (B && B.bakeActive) { setJob(null); return; }
       const j = B && B.foldJob;
       setJob(j && j.active ? { done: j.done || 0, total: j.total || 1 } : null);
     }, 120);

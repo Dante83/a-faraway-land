@@ -1796,13 +1796,23 @@ window.ALandEditor = window.ALandEditor || {};
     if(_bakeSink){ _bakeSink(done || 0, total || 0, phase); return; }
     window.ALandEditor.bakeJob = { active: true, phase: phase, done: done || 0, total: total || 0 };
   }
-  function _bakeJobEnd(){ _bakeSink = null; window.ALandEditor.bakeJob = null; }
+  function _bakeJobEnd(){
+    _bakeSink = null;
+    window.ALandEditor.bakeJob = null;
+    window.ALandEditor.bakeActive = false;
+  }
   //Exposed so the long loops below can tick it without threading a callback through each one.
   window.ALandEditor._bakeProgress = _bakeJob;
 
   window.ALandEditor.bake = function(director, opts){
     if(!director) return Promise.resolve(0);
     _bakeSink = (opts && typeof opts.onProgress === 'function') ? opts.onProgress : null;
+    //SEPARATE FROM bakeJob, and that separation is the whole point. bakeJob is only raised
+    //when nobody is consuming the progress — so during a compile (which does consume it) it
+    //stays null, and anything gating on `bakeJob.active` sees nothing. That is exactly how
+    //the fold overlay kept stacking itself on top of the compile popover. This flag says
+    //"a bake owns the screen" regardless of who is drawing the bar.
+    window.ALandEditor.bakeActive = true;
     _bakeJob('starting', 0, 0);
     //One nonce per bake. Every read-back of a tile this bake just wrote goes through
     //_cacheBust with it, so the pyramid derivations cannot be fed the browser's cached

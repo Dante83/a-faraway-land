@@ -1970,12 +1970,20 @@ window.ALandEditor = window.ALandEditor || {};
       });
     });
     return chain
-      .then(function(){ return B.savePristineHeightIndex(); })
+      //PRISTINE COARSE FIRST, before the product derive overwrites tiles/height. It reads
+      //tiles/height-src, which the lod-0 pass above has just finished filling, and it is the
+      //only chance to reconstruct a pristine coarse tile from pristine inputs.
+      .then(function(){ return _derivePristineHeightPyramid(director); })
       //Ancestors of what we ACTUALLY wrote, not of what was remembered as modified. With a
       //whole-world fold those differ by the whole map, and passing the old set would leave the
       //pyramid describing 64 tiles of a world whose lod 0 just changed everywhere.
       .then(function(){ return _deriveHeightPyramid(director, Object.keys(jobs).map(Number)); })
-      .then(function(nPyr){ return n + nPyr; });
+      //INDEX LAST, after BOTH phases have recorded their pristine copies. The derive preserves
+      //coarse tiles too (see the note there), and saving the index before it ran wrote an index
+      //that did not mention them.
+      .then(function(nPyr){
+        return B.savePristineHeightIndex().then(function(){ return n + nPyr; });
+      });
   }
 
   //--- the height pyramid, derived bottom-up ------------------------------------------------
@@ -2005,6 +2013,95 @@ window.ALandEditor = window.ALandEditor || {};
         if(res.texture && res.texture.dispose) res.texture.dispose();
         return res;
       }, function(){ return null; });
+  }
+
+  //The PRISTINE coarse pyramid, derived from the pristine lod 0 in tiles/height-src.
+  //
+  //Coarse tiles are pure products now, so "the pristine version of a coarse tile" is exactly a
+  //box downsample of the pristine tiles beneath it — and that is computable, which matters
+  //because the alternative is not. `_preservePristineHeight` is write-once: it snapshots
+  //whatever tiles/height holds at the time. For a coarse tile the derive has already
+  //overwritten, that snapshot would capture DERIVED bytes and lock the doubling in permanently.
+  //
+  //Only fills gaps (hasPristineHeight === null). A tile preserved by an earlier bake keeps the
+  //real pre-bake bytes, which are better evidence than anything we can reconstruct.
+  function _derivePristineHeightPyramid(director){
+    var B = window.ALandEditor;
+    var mapJson = director && director.mapJson;
+    var src = mapJson && mapJson.sources && mapJson.sources.height;
+    var maxLod = (src && src.maxLod) || 0;
+    if(maxLod < 1 || !B.hasPristineHeight) return Promise.resolve(0);
+
+    var need = [];
+    _densePyramidCoords(mapJson, src).forEach(function(c){
+      if(c[0] < 1) return;
+      if(B.hasPristineHeight(c[0], c[1], c[2]) === null) need.push({lod: c[0], x: c[1], y: c[2]});
+    });
+    if(!need.length) return Promise.resolve(0);
+    console.info('[a-land editor] ' + need.length + ' coarse height tiles have no pristine copy — ' +
+                 'rebuilding it from the pristine lod 0 so the editor streams them un-doubled');
+
+    //Read pristine tiles; a missing one (recorded 0 / never on disk) is legitimately absent.
+    function loadPristine(lod, x, y){
+      return ALand.runtime.streaming.decodeHeightmapPng(
+          _cacheBust(U('tiles/height-src/' + lod + '/' + x + '_' + y + '.png')))
+        .then(function(res){
+          if(res.texture && res.texture.dispose) res.texture.dispose();
+          return res;
+        }, function(){ return null; });
+    }
+
+    var chain = Promise.resolve(), n = 0, prev = null;
+    for(var lod = 1; lod <= maxLod; lod++){
+      (function(lod){
+        var here = {};
+        var atLevel = need.filter(function(j){ return j.lod === lod; });
+        //Every parent at this level must be built, not just the gaps, because a gap one level
+        //up needs ITS children in memory.
+        var nx = Math.max(1, Math.ceil(mapJson.bounds.size[0] / (src.tileSize * Math.pow(2, lod))));
+        var ny = Math.max(1, Math.ceil(mapJson.bounds.size[1] / (src.tileSize * Math.pow(2, lod))));
+        for(var yy = 0; yy < ny; yy++) for(var xx = 0; xx < nx; xx++){
+          (function(x, y){
+            chain = chain.then(function(){
+              var kids = [[0, 0], [1, 0], [0, 1], [1, 1]];
+              var base = null;
+              return kids.reduce(function(p, q){
+                return p.then(function(){
+                  var kx = x * 2 + q[0], ky = y * 2 + q[1];
+                  var mem = prev && prev[kx + '_' + ky];
+                  var got = mem ? Promise.resolve(mem) : loadPristine(lod - 1, kx, ky);
+                  return got.then(function(kid){
+                    if(!kid || !kid.data) return;
+                    if(!base) base = {data: new Float32Array(kid.width * kid.height),
+                                      width: kid.width, height: kid.height};
+                    var half = ALand.core.mipGenerator.heightmap(kid.data, kid.width, kid.height);
+                    var hw = kid.width >> 1, hh = kid.height >> 1;
+                    for(var r = 0; r < hh; r++){
+                      base.data.set(half.subarray(r * hw, r * hw + hw),
+                                    (q[1] * hh + r) * base.width + q[0] * hw);
+                    }
+                  });
+                });
+              }, Promise.resolve()).then(function(){
+                if(!base) return;
+                here[x + '_' + y] = base;
+                var wanted = atLevel.some(function(j){ return j.x === x && j.y === y; });
+                if(!wanted) return;
+                return director.encodeHeightTilePng(base)
+                  .then(blobToBase64)
+                  .then(function(b64){
+                    n++;
+                    return postTile(HEIGHTSRC_PATH + '/' + lod + '/' + x + '_' + y + '.png', b64)
+                      .then(function(){ B._setPristineHeight(lod, x, y, true); });
+                  });
+              });
+            });
+          })(xx, yy);
+        }
+        chain = chain.then(function(){ prev = here; });
+      })(lod);
+    }
+    return chain.then(function(){ return n; });
   }
 
   function _deriveHeightPyramid(director, heightIds){
@@ -2063,9 +2160,25 @@ window.ALandEditor = window.ALandEditor || {};
         Object.keys(perLevel[lod]).forEach(function(k){
           var j = perLevel[lod][k];
           chain = chain.then(function(){
-            //Start from the parent on disk so a quadrant whose child cannot be read keeps
-            //what it had, rather than being zeroed.
-            return _loadHeightTile(lod, j.x, j.y).then(function(base){
+            //PRESERVE THE PRISTINE COPY FIRST, exactly as the lod-0 path does, and for a
+            //reason that has nothing to do with this function's own reads.
+            //
+            //The editor is not the runtime: every height tile that streams in gets the layer
+            //stack's journal re-applied on top, because the op log is the authoring truth. So
+            //the moment a bake writes composited heights into tiles/height, streaming from
+            //there means baked + journal — every edited region at DOUBLE its intended height.
+            //`_urlForTile` guards against that by routing height reads to tiles/height-src,
+            //but ONLY for tiles that have a recorded pristine entry; `null` means "no bake has
+            //touched this, tiles/height is still pristine" and reads straight through.
+            //
+            //The old code walked every ancestor through the compose path and preserved each
+            //one. Moving the coarse levels onto this derive dropped that, so lods 1..maxLod
+            //had no entry, fell through to tiles/height — which this function had just
+            //overwritten with derived data — and came back doubled in the EDITOR while the
+            //exported build stayed correct.
+            return _preservePristineHeight(lod, j.x, j.y).then(function(){
+              return _loadHeightTile(lod, j.x, j.y);
+            }).then(function(base){
               if(!base || !base.data) return;
               var kids = [[0, 0], [1, 0], [0, 1], [1, 1]];
               return kids.reduce(function(p, q){

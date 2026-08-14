@@ -15,9 +15,15 @@
 //in world space — whose outermost columns bend DOWN into the ground (a skirt, like the
 //CDLOD patches use, so the edge blend is real dirt, not an alpha fade).
 //
-//Editor-side renderer: the route defs + solves come from the bridge; export/runtime
-//baking is a later pass. Rebuild-all per sync — routes are few and small (tens of
-//thousands of verts), and a clean rebuild dodges all diff bookkeeping.
+//TWO CALLERS, ONE RENDERER. In the editor the defs + solves come from the bridge, live, and
+//re-sync on every edit. In a compiled build they come from objects.json's `routes` block via
+//RouteScene — the compiler ships the SOLVE (see PathSolve.packSolve for why a build must
+//never re-solve) and the resolved kit placements, and this file draws them. There is no
+//second road renderer, which is the point: a build cannot disagree with the editor about
+//what a road looks like.
+//
+//Rebuild-all per sync — routes are few and small (tens of thousands of verts), and a clean
+//rebuild dodges all diff bookkeeping.
 //
 //Classic ES5. Requires THREE + ALand.runtime.terrain.PathSolve.
 
@@ -85,6 +91,8 @@ ALand.runtime = ALand.runtime || {};
   //ground down there is NOT where the deck goes), mixed over a few metres at the span
   //boundaries so abutments meet the dirt smoothly. Ground truth wins where ground is
   //the truth; the chord wins where it flies.
+  //
+  //`groundAt` is optional — see the branch below for what a build does without one.
   function _baseSampler(solve, groundAt){
     var PS = ALand.runtime.terrain.PathSolve;
     var BRIDGE_MIX = 3;
@@ -101,7 +109,23 @@ ALand.runtime = ALand.runtime || {};
       }
       return w;
     }
-    if(!groundAt) return function(at){ return PS.frameAt(solve, at).y; };   //headless fallback
+    //NO LIVE GROUND SAMPLER → RECONSTRUCT THE CARVED BED FROM THE SOLVE. This is the
+    //compiled-build path, and it is not a degraded one: rasterizeCarve writes the terrain to
+    //`y − carveDepthM` at full weight everywhere inside the road width and skips bridge
+    //spans entirely, so off a deck the carved ground IS that expression exactly, and on one
+    //the base is the chord `y` — which is precisely what the branch below computes from live
+    //heights. Reconstructing it beats sampling for real in a build, because getHeightAt
+    //answers from the FINEST RESIDENT lod: routes get built once at load, when the fine
+    //tiles under them have not streamed yet, and a road built off lod −3 sits visibly wrong
+    //and never rebuilds. This answer is exact from the first frame and never moves.
+    if(!groundAt){
+      var depth = (solve.params && solve.params.carveDepthM) || 0;
+      return function(at){
+        var fr = PS.frameAt(solve, at);
+        var wb = bridges.length ? bridgeW(at) : 0;
+        return fr.y - depth * (1 - wb);
+      };
+    }
     var cache = {};
     return function(at){
       var key = Math.round(at * 4);
@@ -332,6 +356,77 @@ ALand.runtime = ALand.runtime || {};
   }
 
   ALand.runtime.RouteMeshBuilder = {
+
+    //Curve-following surface material for a route's texture STRIP: a MeshStandardMaterial
+    //assembled from the library material's retained source images (albedo sRGB; ORM feeds
+    //roughnessMap and — only when the map really is packed — metalnessMap). Cached per
+    //material on the director; rebuilt if the material is re-imported. Carries ._tilingM
+    //(world metres per repeat) for the strip's (across, along) UVs.
+    //
+    //IT LIVES HERE, not in the editor bridge where it was written, because a compiled build
+    //draws the same strips: MaterialLibrary retains `_sources` on its load-from-map path too
+    //(not just on import), so this needs nothing the editor has and a build lacks — and one
+    //definition is the only way the road in a build cannot end up a different colour from the
+    //road in the editor.
+    //
+    //WHY THE metalnessMap IS CONDITIONAL. This used to bind the same ORM texture to BOTH
+    //slots with `metalness: 1`, which is correct only for a genuine packed ORM. Most terrain
+    //materials ship a standalone GREYSCALE roughness map instead — R=G=B — so three read
+    //roughness out of the blue channel as metalness and the road ribbon rendered as metal
+    //(≈0.8 on a typical asphalt map). With no environment map in the scene a metal surface
+    //has nothing to reflect, so it went dark and hard-edged rather than obviously wrong.
+    //ObjectMaterial already solved this for imported objects; defaultOrmChannels() is that
+    //same inference, reused rather than re-derived.
+    surfaceMaterialFor: function(director, materialId){
+      var lib = director && director.materialLibrary;
+      if(!materialId || !lib || !lib.materials || !window.THREE) return null;
+      var idx = lib.getIndex(materialId);
+      if(idx === undefined) return null;
+      var m = lib.materials[idx];
+      var cache = director._routeSurfaceMats || (director._routeSurfaceMats = {});
+      var cached = cache[materialId];
+      if(cached && cached._srcRef === m) return cached;
+      var s = m._sources || {};
+      function tex(img, srgb){
+        if(!img) return null;
+        var t = new THREE.Texture(img);
+        t.wrapS = t.wrapT = THREE.RepeatWrapping;
+        if(srgb) t.colorSpace = THREE.SRGBColorSpace;
+        t.anisotropy = 4;
+        t.needsUpdate = true;
+        return t;
+      }
+      //ONE texture, read twice — that is what "packed" means, and it also stops us allocating
+      //two identical GPU uploads of the same image.
+      var ormTex = tex(s.orm, false);
+      //`s.orm` is a source image the library already decoded and rasterized, so the canvas
+      //read inside defaultOrmChannels() is reliable here — no OM means no inference, and a
+      //road that misses out on metalness is a road, which is the harmless direction.
+      var OM = ALand.runtime && ALand.runtime.ObjectMaterial;
+      var packed = !!ormTex && !!OM && OM.defaultOrmChannels(ormTex).ormMetal;
+      var mat = new THREE.MeshStandardMaterial({
+        map: tex(s.albedo, true),
+        normalMap: tex(s.normal, false),
+        roughnessMap: ormTex,
+        metalnessMap: packed ? ormTex : null,
+        //THE FACTOR MULTIPLIES THE MAP, so a bound map pins its factor to 1 and an unbound one
+        //falls back to a literal value. Roads are not metal: 0 is the right answer whenever the
+        //source map cannot actually tell us otherwise.
+        roughness: ormTex ? 1 : 0.9,
+        metalness: packed ? 1 : 0,
+        //The strip hugs the carved bed; offset keeps it winning the depth fight there.
+        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
+      });
+      if(!mat.map) mat.color.setHex(0x8a8078);
+      mat._srcRef = m;
+      mat._tilingM = (m.tiling != null && m.tiling > 0) ? m.tiling : 8;
+      //The material's Relief (vertex-displacement amplitude): the strip lifts by half of it
+      //so the GPU-displaced terrain (zero-mean, invisible to getHeightAt) can't poke through.
+      mat._dispM = (m.displacementScale != null) ? m.displacementScale : 0.15;
+      cache[materialId] = mat;
+      return mat;
+    },
+
     //Rebuild every route's surface meshes.
     //  routes: [{ pathId, solve, params, placements:[{assetId, s}]|null,
     //             surface: THREE.Material|null (curve-following strip material; carries

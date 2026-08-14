@@ -1,6 +1,8 @@
 #!/bin/bash
 # run.sh — Node checks for the Paths chunk: PathSolve (roadbed profile, carve grid,
-# ribbon sampler, kit walk) + the route-op fold semantics. Pure compute, no deps.
+# ribbon sampler, kit walk), the route-op fold semantics, and what survives a compile
+# (solve packing + the carve invariant a build's road mesh is rebuilt from). Pure
+# compute, no deps.
 set -e
 cd "$(dirname "$0")"
 echo "=== check-profile ==="
@@ -17,3 +19,6 @@ node check-states.js
 echo
 echo "=== check-fold ==="
 node check-fold.js
+echo
+echo "=== check-route-export ==="
+node check-route-export.js

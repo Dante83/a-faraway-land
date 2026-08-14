@@ -73,7 +73,9 @@ ALand.runtime = ALand.runtime || {};
         if(!r.ok) return null;
         return r.json();
       }, function(){ return null; }).then(function(doc){
-        if(!doc || !doc.layers || !doc.layers.length) {
+        //`layers` OR `routes`: a world can be nothing but roads, and requiring placed
+        //instances here would have skipped the render for it entirely.
+        if(!doc || (!(doc.layers && doc.layers.length) && !(doc.routes && doc.routes.length))) {
           return {assets: 0, instances: 0, layers: 0, missing: []};
         }
         return self._render(director, mapUrl, doc);
@@ -97,6 +99,15 @@ ALand.runtime = ALand.runtime || {};
         plan.push({layerId: l.id, instances: insts});
         total += insts.length;
       });
+
+      //Routes reference kit pieces out of the SAME asset table — a fence run and a
+      //hand-placed fence post are the same GLB — so they join the download set here rather
+      //than fetching a second time. RouteScene is optional: a build made before the paths
+      //slice has no `routes` block, and an embedder loading a partial runtime still gets
+      //its objects.
+      var RS = ALand.runtime.RouteScene;
+      var routes = (RS && doc.routes && doc.routes.length) ? doc.routes : null;
+      if(routes) RS.assetIds(routes).forEach(function(id){ used[id] = 1; });
 
       var table = {};
       (doc.assets || []).forEach(function(a){ if(a && a.id) table[a.id] = a; });
@@ -135,7 +146,17 @@ ALand.runtime = ALand.runtime || {};
                      report.layers + ' layer(s), ' + report.assets + ' asset(s)' +
                      (missing.length ? ' — ' + missing.length + ' UNRESOLVED: ' +
                                        missing.join(', ') : ''));
-        return report;
+        //After the assets, because a route's kit pieces are among them. Routes are pure
+        //geometry — no per-frame work — so this is the last thing the objects load does. It
+        //waits on the material library internally, hence the extra hop.
+        if(!routes) return report;
+        return RS.render(director, routes, function(id){ return byId[id] || null; })
+          .then(function(rr){
+            report.routes = rr;
+            console.info('[a-land] routes: ' + rr.routes + ' route(s), ' +
+                         rr.strips + ' textured strip(s), ' + rr.kitPieces + ' kit piece(s)');
+            return report;
+          });
       });
     }
   };

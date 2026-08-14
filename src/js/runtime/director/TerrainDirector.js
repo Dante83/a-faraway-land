@@ -87,6 +87,9 @@ ALand.runtime.director.TerrainDirector = function(opts){
   this._legacyIdxTex2 = null;
   this._materialsReady = false;   //true once materialLibrary.load() resolves
   this.onMaterialsReady = null;   //editor hook: re-fold the texture stack once PBR maps exist
+  //The same event as a PROMISE, for the callers onMaterialsReady's single slot cannot serve
+  //(see where it is assigned). Null in a world with no materials at all.
+  this.materialsReady = null;
 
   //Render-node LOD range. Nodes are quadtree squares; lod >= 0 nodes map
   //1:1 onto streamed tiles, NEGATIVE lods are sub-tile nodes that render a
@@ -227,7 +230,13 @@ ALand.runtime.director.TerrainDirector.prototype._onMapLoaded = function(mapJson
     var base = this.mapUrl.replace(/[^/]*$/, '');
     this.materialLibrary = new ALand.runtime.MaterialLibrary(mapJson.materials, base);
     var self = this;
-    this.materialLibrary.load().then(function(){
+    //RETAINED, not just chained. `onMaterialsReady` below is a single ASSIGNABLE slot — the
+    //editor owns it — so a second party that needs to know when the PBR maps exist cannot
+    //use it without stomping the first. A build's road strips are exactly that second party
+    //(they pull their textures out of this library, and ObjectScene may well finish loading
+    //GLBs before the material images land), so keep the promise: any number of callers can
+    //await it, and one that arrives late still resolves immediately.
+    this.materialsReady = this.materialLibrary.load().then(function(){
       //Maps written before per-texel indices carry the slot→material mapping ONCE, in
       //layers[0].channelMap, and it applies to the whole world. Resolve it to ids now so
       //_legacyIndexTextures can hand the shader a constant index pair — the per-texel path

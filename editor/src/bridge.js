@@ -846,68 +846,14 @@ window.ALandEditor = window.ALandEditor || {};
     });
   };
 
-  //Curve-following surface material for a route's texture STRIP (RouteMeshBuilder):
-  //a MeshStandardMaterial assembled from the library material's retained source images
-  //(albedo sRGB; ORM feeds roughnessMap and — only when the map really is packed —
-  //metalnessMap). Cached per material; rebuilt if the material is re-imported. Carries
-  //._tilingM (world metres per repeat) for the strip's (across, along) UVs.
-  //
-  //WHY THE metalnessMap IS CONDITIONAL. This used to bind the same ORM texture to BOTH
-  //slots with `metalness: 1`, which is correct only for a genuine packed ORM. Most terrain
-  //materials ship a standalone GREYSCALE roughness map instead — R=G=B — so three read
-  //roughness out of the blue channel as metalness and the road ribbon rendered as metal
-  //(≈0.8 on a typical asphalt map). With no environment map in the scene a metal surface
-  //has nothing to reflect, so it went dark and hard-edged rather than obviously wrong.
-  //ObjectMaterial already solved this for imported objects; defaultOrmChannels() is that
-  //same inference, reused rather than re-derived.
-  B._routeSurfaceMats = B._routeSurfaceMats || {};
+  //Curve-following surface material for a route's texture STRIP. The BUILDER owns this now
+  //(RouteMeshBuilder.surfaceMaterialFor) — a compiled build renders the same strips from the
+  //same library and would otherwise need a second, drifting copy of it. This is the editor's
+  //name for it, kept because a dozen call sites and the tests use it.
   B._routeSurfaceMaterial = function(materialId){
-    var d = B.director, lib = d && d.materialLibrary;
-    if(!materialId || !lib || !lib.materials || !window.THREE) return null;
-    var idx = lib.getIndex(materialId);
-    if(idx === undefined) return null;
-    var m = lib.materials[idx];
-    var cached = B._routeSurfaceMats[materialId];
-    if(cached && cached._srcRef === m) return cached;
-    var s = m._sources || {};
-    function tex(img, srgb){
-      if(!img) return null;
-      var t = new THREE.Texture(img);
-      t.wrapS = t.wrapT = THREE.RepeatWrapping;
-      if(srgb) t.colorSpace = THREE.SRGBColorSpace;
-      t.anisotropy = 4;
-      t.needsUpdate = true;
-      return t;
-    }
-    //ONE texture, read twice — that is what "packed" means, and it also stops us allocating
-    //two identical GPU uploads of the same image.
-    var ormTex = tex(s.orm, false);
-    //`s.orm` is a source image the library already decoded and rasterized, so the canvas
-    //read inside defaultOrmChannels() is reliable here — no OM means no inference, and a
-    //road that misses out on metalness is a road, which is the harmless direction.
-    var OM = ALand.runtime && ALand.runtime.ObjectMaterial;
-    var packed = !!ormTex && !!OM && OM.defaultOrmChannels(ormTex).ormMetal;
-    var mat = new THREE.MeshStandardMaterial({
-      map: tex(s.albedo, true),
-      normalMap: tex(s.normal, false),
-      roughnessMap: ormTex,
-      metalnessMap: packed ? ormTex : null,
-      //THE FACTOR MULTIPLIES THE MAP, so a bound map pins its factor to 1 and an unbound one
-      //falls back to a literal value. Roads are not metal: 0 is the right answer whenever the
-      //source map cannot actually tell us otherwise.
-      roughness: ormTex ? 1 : 0.9,
-      metalness: packed ? 1 : 0,
-      //The strip hugs the carved bed; offset keeps it winning the depth fight there.
-      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
-    });
-    if(!mat.map) mat.color.setHex(0x8a8078);
-    mat._srcRef = m;
-    mat._tilingM = (m.tiling != null && m.tiling > 0) ? m.tiling : 8;
-    //The material's Relief (vertex-displacement amplitude): the strip lifts by half of it
-    //so the GPU-displaced terrain (zero-mean, invisible to getHeightAt) can't poke through.
-    mat._dispM = (m.displacementScale != null) ? m.displacementScale : 0.15;
-    B._routeSurfaceMats[materialId] = mat;
-    return mat;
+    var RMB = ALand.runtime && ALand.runtime.RouteMeshBuilder;
+    if(!RMB || !RMB.surfaceMaterialFor) return null;
+    return RMB.surfaceMaterialFor(B.director, materialId);
   };
 
   //--- Minimap preview data --------------------------------------------------

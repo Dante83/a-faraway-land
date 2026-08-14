@@ -666,6 +666,58 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         }
       }
       return out;
+    },
+
+    //--- shipping a solve --------------------------------------------------------------
+    //A compiled build must NOT re-solve. solve() measures the roadbed against the ground it
+    //is given, and a dist build's terrain has ALREADY been carved to that roadbed — so
+    //re-solving there would anchor the new profile to the old one and creep downward (the
+    //editor dodges exactly this by subtracting the route's own carve delta first, see
+    //layer-bridge's _routeGroundSampler; a build has no delta to subtract). It would also
+    //re-run the gap-finder against a gully the carve may have partly filled, so a route
+    //could gain or lose a bridge between the editor and the build. Ship the ANSWER.
+    //
+    //Cheap enough to be uninteresting: samples sit stepM (2 m) apart, so a 1 km road is ~500
+    //of them — a few KB of JSON, against a mesh that would otherwise not exist at all.
+    //`ground` is NOT packed: nothing downstream of the solve reads it (frameAt exposes it,
+    //no caller uses it), and it is the one array that is purely an input record.
+    //
+    //Rounding is deliberate and asymmetric: positions to the millimetre (any finer is below
+    //what the height pyramid itself resolves), tangents to 1e-4 (they are unit vectors — 4
+    //decimals is ~0.006° of heading, invisible across a 2 m sample).
+    packSolve: function(sv){
+      if(!sv || !sv.n) return null;
+      function r(arr, dp){
+        var m = Math.pow(10, dp), out = new Array(sv.n);
+        for(var i = 0; i < sv.n; i++) out[i] = Math.round(arr[i] * m) / m;
+        return out;
+      }
+      return {
+        n: sv.n, length: sv.length,
+        s: r(sv.s, 3), x: r(sv.x, 3), z: r(sv.z, 3), y: r(sv.y, 3),
+        tanX: r(sv.tanX, 4), tanZ: r(sv.tanZ, 4),
+        spans: (sv.spans || []).map(function(sp){
+          return { state: sp.state, s0: sp.s0, s1: sp.s1, deck: sp.deck || 0 };
+        }),
+        params: sv.params
+      };
+    },
+
+    //Rebuild a packed solve into the shape frameAt/layoutKit/rasterizeCarve consume. The
+    //arrays go back to Float32Array so every consumer sees the same types it would have from
+    //a live solve — `ground` is restored as an alias of `y` rather than left undefined, so a
+    //caller reading frameAt().ground gets the roadbed instead of NaN.
+    unpackSolve: function(doc){
+      if(!doc || !doc.n || !doc.x) return null;
+      function f(arr){ return arr ? Float32Array.from(arr) : new Float32Array(doc.n); }
+      var y = f(doc.y);
+      return {
+        n: doc.n, length: doc.length,
+        s: f(doc.s), x: f(doc.x), z: f(doc.z), y: y, ground: y,
+        tanX: f(doc.tanX), tanZ: f(doc.tanZ),
+        spans: doc.spans || [],
+        params: _params(doc.params)
+      };
     }
   };
 

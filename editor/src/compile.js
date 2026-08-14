@@ -89,6 +89,17 @@
     'runtime/objects/ObjectLibrary.js', 'runtime/objects/ObjectInstancer.js',
     //Must follow both: it constructs the instancer and reads the library's asset shape.
     'runtime/objects/ObjectScene.js',
+    //ROADS. The route runtime, bake-time-only by accident rather than by decision: a
+    //route's paint and its carved bed are ordinary texture/terrain ops and bake into the tile
+    //pyramids, but its MESH — bent kit pieces and the curve-following texture strip — was only
+    //ever drawn live by the editor, so every build showed road-coloured ground with nothing on
+    //it. A build calls PathSolve for frameAt and unpackSolve ONLY — never solve(), see
+    //packSolve's header for why that would sink every road — but core/curve.js rides along
+    //anyway: it is 4 KB, it is PathSolve's densifier, and a shipped file with an unshipped
+    //dependency is exactly the class of hole check-compile's symbol resolver exists to catch.
+    //RouteScene must follow ObjectScene, which drives it.
+    'core/curve.js', 'runtime/terrain/PathSolve.js', 'runtime/objects/RouteMeshBuilder.js',
+    'runtime/objects/RouteScene.js',
     //The LIVE half of the placed lights. lights.json was already being copied into every
     //build and read by nobody — the only thing that turns those records into THREE lights
     //was never shipped, so a world's lamps did not exist in a dist build. Every record in it
@@ -395,7 +406,9 @@
       //state, and a viewer that wants to reveal it should not need a recompile.
       out.push({id: l.id, name: l.name || '', visible: l.visible !== false, instances: insts});
     });
-    if(!total) return null;
+
+    var routes = routeRecords(layers, used);
+    if(!total && !routes.length) return null;
 
     //Only assets something places. The build ships every imported GLB (they are the library),
     //but the manifest names only what is referenced, so the runtime downloads only those.
@@ -413,9 +426,69 @@
       //Distinguishes this from the AUTHORING objects.json (an asset library with no
       //placements), which has the same filename and a different shape and never ships.
       kind: 'aland-objects-scene',
-      assets: assets, layers: out,
-      counts: {layers: out.length, instances: total, assets: assets.length}
+      assets: assets, layers: out, routes: routes,
+      counts: {layers: out.length, instances: total, assets: assets.length, routes: routes.length}
     };
+  }
+
+  //--- routes: the solved roadbeds, FOLDED ---------------------------------------------------
+  //
+  //A road is two halves that ship through completely different doors. Its paint is filed as a
+  //texture-layer op and its cut as a terrain op, so both bake into the splat/height pyramids
+  //and arrive in a build automatically — which is exactly why the bug read as "the terrain
+  //texture is there, the mesh isn't". The mesh half had no exporter at all.
+  //
+  //WHAT GOES IN THE FILE: per route, the packed SOLVE and the resolved kit PLACEMENTS. Not the
+  //control points, not the kit. Both omissions are load-bearing:
+  //  · The solve, because a build must not re-derive it. solve() measures a roadbed against
+  //    the ground it is handed, and a build's terrain is ALREADY carved to that roadbed — the
+  //    editor only gets away with re-solving because it subtracts the route's own carve delta
+  //    first (layer-bridge's _routeGroundSampler), and that delta is an authoring asset a
+  //    build has no copy of. Re-solving in the viewer would sink every road a little further
+  //    each time and could re-classify a bridge over a gully the carve has since filled.
+  //  · The placements, because resolving them needs the path KITS (an authoring library, in
+  //    the authoring objects.json we never ship) plus a re-run of the seeded kit walk. The
+  //    compiler is already holding the answer; ANSWERS, NOT HISTORY, same as everywhere else
+  //    in this file.
+  //
+  //Reads the same live solve cache the EDITOR renders from (_ensureRouteSolve), so what ships
+  //is the geometry that was on screen when you hit Compile — to the millimetre packSolve
+  //rounds to — rather than a second derivation of it that could disagree.
+  function routeRecords(layers, used){
+    var C = ALand.runtime && ALand.runtime.layers && ALand.runtime.layers.ObjectCompositor;
+    var PS = ALand.runtime && ALand.runtime.terrain && ALand.runtime.terrain.PathSolve;
+    if(!C || !PS || !PS.packSolve || !B._ensureRouteSolve) return [];
+    var out = [];
+    layers.forEach(function(l){
+      if(!l || l.kind !== 'paths') return;
+      //fold() returns INSTANCES; the route defs it recovers are cached on the layer's own
+      //placement payload (layer.paths.paths — see ObjectCompositor's tail). Old saves may
+      //carry baked instances on their path ops; those deliberately reach no renderer, in a
+      //build exactly as in the editor.
+      C.fold(l);
+      var defs = (l.paths && l.paths.paths) || {};
+      Object.keys(defs).forEach(function(pid){
+        var def = defs[pid];
+        if(!def || !def.points || def.points.length < 2) return;
+        var e = B._ensureRouteSolve(def);
+        if(!e || !e.solve) return;
+        var places = B._routePlacements ? (B._routePlacements(def, e) || []) : [];
+        for(var i = 0; i < places.length; i++){
+          if(places[i] && places[i].assetId) used[places[i].assetId] = 1;
+        }
+        out.push({
+          pathId: pid, layerId: l.id,
+          //Hidden rides along flagged, matching the objects layers above.
+          visible: l.visible !== false,
+          //params carries materialId (which strip texture), widthM, sinkM — everything the
+          //builder reads that is not in the solve.
+          params: def.params || {},
+          solve: PS.packSolve(e.solve),
+          placements: places
+        });
+      });
+    });
+    return out;
   }
 
   //The LOD ladder, sized to the world rather than to the test world. lodForDistance returns
@@ -638,8 +711,13 @@
           sound:   !!side[0] || !!side[1],
           //True only when objects.json was actually written with instances in it — the flag
           //means "this build renders placed objects", not "this project has some". Shipping
-          //42 GLBs nothing places is still `objects: false`.
-          objects: !!objectScene,
+          //42 GLBs nothing places is still `objects: false` — and so is a world whose
+          //objects.json exists only because it has roads in it.
+          objects: !!(objectScene && objectScene.counts.instances),
+          //Same rule, for roads: true only when solved routes actually went into the file.
+          //objects.json can now be written for routes ALONE (a world of paths and no placed
+          //models is a real world), so these two flags are genuinely independent.
+          routes: !!(objectScene && objectScene.routes && objectScene.routes.length),
           //Reserved: nothing populates these yet, and index.html must not claim otherwise.
           objectLOD: false, imposters: false, textureLOD: false
         },

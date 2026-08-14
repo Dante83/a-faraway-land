@@ -730,6 +730,130 @@ function syntheticMap(){
       'where layer-bridge owns it and a second one would double every tree');
   }
 
+  //--- 9. ROUTES: does a build carry its roads? ----------------------------------------------
+  //A road that compiled to nothing is what this section exists for. Its paint (a texture op)
+  //and its cut (a terrain op) bake into the tile pyramids and always shipped; the MESH was
+  //live-rendered by the editor alone, so a build showed road-coloured carved ground with
+  //nothing standing on it. Four gaps, checked here in the order they bite.
+  {
+    //PathSolve is what the fold packs solves with, so it has to be in the namespace compile.js
+    //reads — the same one the objects fold already borrowed ObjectCompositor from. Layer.js
+    //comes along because it owns PLACEMENT_KINDS, and that list is how ObjectCompositor knows
+    //to cache a paths layer's route defs onto layer.paths (an objects layer needs no such
+    //lookup — it caches onto layer.objects by name).
+    ALand.runtime.terrain = ALand.runtime.terrain || {};
+    ['src/js/core/curve.js', 'src/js/runtime/terrain/PathSolve.js',
+     'src/js/runtime/layers/OpLog.js', 'src/js/runtime/layers/LayerMask.js',
+     'src/js/runtime/layers/Layer.js']
+      .forEach(f => new Function('ALand', fs.readFileSync(path.resolve(ROOT, f), 'utf8'))(ALand));
+    const PS = ALand.runtime.terrain.PathSolve;
+    assert(!!(ALand.runtime.layers.PLACEMENT_KINDS || []).includes('paths'),
+      "'paths' is a placement kind — that is what makes the fold cache route defs at all");
+
+    const pathOp = def => ({kind: 'path', payload: def});
+    const def = (id, params) => ({
+      pathId: id, curve: 'curve', seed: 7, params: params || {},
+      points: [{x: 0, y: 0, z: 0}, {x: 30, y: 0, z: 40}, {x: 70, y: 0, z: 55}]
+    });
+    //A paths layer needs its kind-named placement payload for the fold to cache the defs onto
+    //(ObjectCompositor writes layer.paths.paths) — that is what Layer.normalizePlacement makes.
+    const pathsLayer = (id, ops, visible) => ({id, kind: 'paths', name: id, visible: visible !== false,
+                                               paths: {}, opLog: {ops}});
+
+    //The editor's live solve cache + kit walk, which the compiler reads rather than
+    //re-deriving. Stubbed with the REAL solver over analytic ground, so what the fold packs is
+    //a genuine solve.
+    B._ensureRouteSolve = d => ({solve: PS.solve({
+      points: d.points, curve: d.curve,
+      sampleHeight: (x, z) => 10 + 0.08 * z,
+      params: d.params
+    })});
+    B._routePlacements = (d) => d.params.kitId
+      ? [{assetId: 'kit-deck', s: 3, scaleZ: 1}, {assetId: 'kit-deck', s: 9, scaleZ: 1}]
+      : null;
+
+    const side = {objects: {assets: [
+      {id: 'obj-2', name: 'oak', file: 'obj-2.glb', config: {}},
+      {id: 'kit-deck', name: 'deck', file: 'kit-deck.glb', config: {upAxis: 'z'}},
+      {id: 'obj-77', name: 'unused', file: 'obj-77.glb', config: {}}
+    ]}};
+
+    B.layers = {getState: () => ({layers: [
+      pathsLayer('P1', [pathOp(def('r1', {materialId: 'asphalt', widthM: 5, kitId: 'k1'}))]),
+      pathsLayer('P2', [pathOp(def('r2', {materialId: 'gravel'}))], false),
+      {id: 'T1', kind: 'terrain', name: 'Ground', opLog: {ops: []}}
+    ]})};
+
+    const doc = B._objectSceneJson(side);
+    assert(!!doc, 'a project with ROUTES AND NO PLACED OBJECTS still writes an objects.json — ' +
+      'a world of paths is a real world, and requiring instances skipped it entirely');
+    assert(!!doc && doc.routes && doc.routes.length === 2,
+      'both routes are folded, hidden layer included (got ' +
+      (doc && doc.routes ? doc.routes.length : 'none') + ')');
+
+    const r1 = doc.routes.find(r => r.pathId === 'r1');
+    assert(!!r1 && r1.layerId === 'P1' && r1.visible === true, 'a route names its layer');
+    const r2 = doc.routes.find(r => r.pathId === 'r2');
+    assert(!!r2 && r2.visible === false,
+      'a hidden paths layer ships flagged, exactly as a hidden objects layer does');
+
+    //THE SOLVE, not the control points. This is the load-bearing one: a build's terrain is
+    //already carved to the roadbed, so re-solving there would stack a second carve on the
+    //first and sink the road a little further every time.
+    assert(!!r1.solve && r1.solve.n > 2 && Array.isArray(r1.solve.y),
+      'the packed SOLVE ships (' + (r1.solve ? r1.solve.n : 0) + ' samples) — not the points ' +
+      'for the viewer to re-solve, which is the one thing a build must never do');
+    assert(!!PS.unpackSolve(r1.solve),
+      '...in the shape the runtime unpacks (RouteScene feeds this straight to unpackSolve)');
+    assert(r1.params && r1.params.materialId === 'asphalt',
+      "the route's params ride along — materialId is which texture the strip wears");
+
+    //THE PLACEMENTS, resolved. Otherwise the build would have to ship the path KITS (an
+    //authoring library that lives in the authoring objects.json and never ships) and re-run
+    //the seeded walk for an answer the compiler already had.
+    assert(r1.placements && r1.placements.length === 2,
+      'the kit walk is resolved at build time and shipped as placements');
+    assert(!r2.placements || !r2.placements.length,
+      'a route with no kit ships none — it is a texture strip and nothing else');
+
+    //And the manifest must NAME the kit asset. The build copies every GLB in the library, so
+    //this failing looks like a bridge with no deck rather than a 404.
+    const ids = doc.assets.map(a => a.id).sort();
+    assert(ids.join(',') === 'kit-deck',
+      'a kit piece is a REFERENCED asset — it goes in the manifest, and the unplaced import ' +
+      'still does not (got ' + ids.join(',') + ')');
+    assert(doc.counts.routes === 2, 'the census counts routes (got ' + doc.counts.routes + ')');
+
+    //No routes and no objects → still no file at all.
+    B.layers = {getState: () => ({layers: [pathsLayer('P9', [])]})};
+    assert(B._objectSceneJson(side) === null,
+      'an empty paths layer writes no objects.json — "has a paths layer" is not "has roads"');
+
+    //The shipped runtime, in dependency order.
+    const rt2 = B._distRuntimeJs;
+    const iPS = rt2.indexOf('runtime/terrain/PathSolve.js');
+    const iRMB = rt2.indexOf('runtime/objects/RouteMeshBuilder.js');
+    const iRS = rt2.indexOf('runtime/objects/RouteScene.js');
+    const iOS = rt2.indexOf('runtime/objects/ObjectScene.js');
+    assert(iPS > -1 && iRMB > -1 && iRS > -1,
+      'the route runtime ships — none of these three did before, which is why no build has ' +
+      'ever drawn a road');
+    assert(rt2.indexOf('core/curve.js') > -1 && rt2.indexOf('core/curve.js') < iPS,
+      "PathSolve's densifier ships too, and ahead of it");
+    assert(iRS > iRMB && iRS > iPS && iRS > iOS,
+      'RouteScene loads after the builder, the solver, and the ObjectScene that drives it');
+    const rs = fs.readFileSync(
+      path.resolve(ROOT, 'src/js/runtime/objects/RouteScene.js'), 'utf8');
+    assert(/materialsReady/.test(rs),
+      'RouteScene waits on the material library — asking too early returns null rather than ' +
+      'queueing, and the strip would render untextured forever with nothing to retry it');
+    const os = fs.readFileSync(
+      path.resolve(ROOT, 'src/js/runtime/objects/ObjectScene.js'), 'utf8');
+    assert(/RouteScene/.test(os) && /assetIds/.test(os),
+      'ObjectScene folds the routes\' kit assets into the download set — one manifest, one ' +
+      'load pass, shared between a fence run and a hand-placed fence post');
+  }
+
   chain.then(() => {
     console.log((fail ? '\u2717 ' : '\u2713 ') + 'check-compile: ' + pass + ' passed, ' + fail + ' failed');
     process.exit(fail ? 1 : 0);

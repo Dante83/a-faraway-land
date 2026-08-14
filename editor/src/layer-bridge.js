@@ -1264,7 +1264,10 @@
   //worker rather than the lighting bake's.
   //Returns Promise<{texW,texH,K,ms}|null>. Object casters are NOT in here (a heightfield
   //can't represent them) — that's the shadow map's job, and the two multiply.
-  B._horizonParams = B._horizonParams || { azimuths: 24, soft: 0.03 };
+  //`resolution` is carried here (not just derived per call) because the SHIPPED descriptor
+  //quotes it: exportHorizonShadow writes these three numbers into map.json and the client
+  //sweeps with them, so what the panel previewed is what a build recomputes.
+  B._horizonParams = B._horizonParams || { azimuths: 24, soft: 0.03, resolution: 0 };
 
   B.generateHorizonShadow = function(params, onProgress){
     var d = B.director;
@@ -1272,13 +1275,13 @@
     var size = B.getWorldSize(); if(!size) return Promise.resolve(null);
     if(typeof Worker === 'undefined'){ console.warn('[a-land editor] sun shadow: Web Workers unavailable'); return Promise.resolve(null); }
     params = Object.assign({}, B._horizonParams, params || {});
-    B._horizonParams = { azimuths: params.azimuths, soft: params.soft };
 
     //A skyline angle is a smooth field, so the bake resolution is about how sharp a
     //CONTACT shadow reads, not about whether a distant ridge lands in the right place.
     //~4 m texels (1024 over a 4 km world) is the plan's call: a far ridge's penumbra is
     //metres wide anyway, so only shadows cast right at the foot of a cliff soften.
     var n = (params.resolution | 0) || Math.min(1024, B.nativeBakeResolution());
+    B._horizonParams = { azimuths: params.azimuths, soft: params.soft, resolution: n };
     var vr = ALand.core.heightEncoding(d.mapJson);
     var geom = { spacingWorld: size[0] / n, vScale: (vr[1] - vr[0]) || 1 };
     var t0 = (typeof performance !== 'undefined' ? performance.now() : Date.now());
@@ -1304,10 +1307,14 @@
               //Stamp the world extent onto the atlas: the shader maps worldXZ -> uv with it,
               //and the atlas itself only knows about texels.
               var atlas = { data: m.data, texW: m.texW, texH: m.texH, cols: m.cols, rows: m.rows,
-                            K: m.K, w: m.w, h: m.h, worldX: size[0], worldZ: size[1], ms: ms };
+                            K: m.K, w: m.w, h: m.h, worldX: size[0], worldZ: size[1], ms: ms,
+                            //Stamped here rather than by the ⌘B refresh that used to own it:
+                            //the panel needs to know when the LAND has moved under a bake.
+                            fingerprint: _horizonFingerprint() };
               B._horizonShadow = atlas;
               B.ui = B.ui || {};
               if(B.ui.horizonPreview == null) B.ui.horizonPreview = true;
+              B.ui.horizonSource = 'bake';       //a fresh bake is what you want to look at
               if(d.setHorizonShadow) d.setHorizonShadow(atlas, { soft: params.soft });
               if(d.setHorizonShadowPreview) d.setHorizonShadowPreview(B.ui.horizonPreview);
               console.log('[a-land editor] sun shadow ' + m.w + '×' + m.h + ' × ' + m.K + ' azimuths → ' +
@@ -1346,34 +1353,144 @@
     return parts.join('|');
   }
 
-  //Bake-time refresh, the same shape as refreshLightingForBake. THE SUN SHADOW IS NOT
-  //OPTIONAL AUTHORING — every world with terrain wants it, and until now it was generated
-  //only by a button in the Lighting panel and lived only in this tab's memory, so no build
-  //ever shipped one and `u_horizonOn` was permanently 0 in every dist scene. That is what
-  //made compiled terrain read flat: the ground had no self-shadow at all, at any hour.
+  //True when the world's sun-shadow descriptor is worth writing at ⌘B — i.e. there is
+  //ground to shadow. THE SUN SHADOW IS NOT OPTIONAL AUTHORING: every world with terrain
+  //wants it, and once it was generated only by a button in this panel and lived only in this
+  //tab's memory, so no build shipped one and `u_horizonOn` was permanently 0 in every dist
+  //scene. Compiled terrain read flat for exactly that reason.
   //
-  //Reuse when fresh, re-sweep when the ground moved, skip when there is no terrain. The
-  //sweep is seconds, not the minutes the lighting bake costs, but ⌘B is a reflex.
-  window.ALandEditor.refreshHorizonForBake = function(){
-    var stack = B.layers && B.layers._stack, hasTerrain = false;
+  //⚠ THIS USED TO SWEEP (as refreshHorizonForBake), because the exporter had to have an
+  //atlas in memory to pack into a 55.6 MB PNG. It ships a descriptor now — resolution,
+  //azimuths, softness — and the client recomputes the atlas for itself in a worker, so ⌘B
+  //has nothing to bake here and this is a plain predicate. The panel's Bake button still
+  //calls generateHorizonShadow directly for the VIEWPORT's copy.
+  B.horizonAppliesToBake = function(){
+    var stack = B.layers && B.layers._stack;
     if(stack) for(var t = 0; t < stack.layers.length; t++){
-      if(stack.layers[t].kind === 'terrain'){ hasTerrain = true; break; }
+      if(stack.layers[t].kind === 'terrain') return true;
     }
-    if(!hasTerrain && !B._horizonShadow) return Promise.resolve(false);
-    if(B._horizonShadow && B._horizonShadow.fingerprint === _horizonFingerprint()){
-      return Promise.resolve(true);
-    }
-    return B.generateHorizonShadow().then(function(r){
-      //Stamp the fingerprint onto the atlas the generator parked, so the next ⌘B can tell.
-      if(r && B._horizonShadow) B._horizonShadow.fingerprint = _horizonFingerprint();
-      return !!r;
-    }, function(e){
-      //Rethrow: save.js `_derived` records this as a real failure and the census prints it.
-      //Returning false would make a crashed sweep read exactly like a world with no terrain.
-      console.error('[a-land editor] sun shadow bake at export failed:', e);
-      throw e;
+    return !!B._horizonShadow;
+  };
+
+  //--- what a BUILD will show, previewed in the editor -----------------------------
+  //The same rebuild a compiled runtime performs (HorizonRuntime), run here so the two can be
+  //compared side by side and so the Softness slider is tuned against the atlas that actually
+  //ships. The director runs this by itself at map load (adoptExportedLighting) — this is the
+  //on-demand re-run, for after a save or a parameter change.
+  //
+  //⚠ IT READS TILES FROM DISK, so it reflects the last SAVE, not unsaved terrain edits.
+  //That is the point (it is what a build would fetch), but it means the two atlases can
+  //legitimately disagree — see horizonSourcesDiffer.
+  B.rebuildHorizonLikeRuntime = function(){
+    var d = B.director;
+    var HR = window.ALand && ALand.runtime.terrain && ALand.runtime.terrain.HorizonRuntime;
+    if(!d || !HR) return Promise.resolve(null);
+    var P = B._horizonParams || {};
+    return HR.build(d, {
+      resolution: P.resolution || undefined,
+      azimuths: P.azimuths, soft: P.soft
+    }).then(function(atlas){
+      if(!atlas) return null;
+      B._horizonShadowShipped = atlas;
+      if(B.onChange) B.onChange();
+      return atlas;
     });
   };
+
+  //The rebuilt atlas, wherever it came from. At map load the DIRECTOR runs the rebuild on
+  //its own and installs the result, so on a cold open the shipped atlas exists before this
+  //bridge ever asks for one — recognisable because only HorizonRuntime stamps `sourceLod`.
+  B.horizonShipped = function(){
+    if(B._horizonShadowShipped) return B._horizonShadowShipped;
+    var a = B.director && B.director._horizonAtlas;
+    if(a && a.sourceLod != null){
+      B._horizonShadowShipped = a;
+      //The Preview checkbox reads B.ui.horizonPreview, which used to be initialised ONLY by
+      //the bake-completion handler — so a shadow adopted at boot rendered with the box
+      //UNCHECKED, and the first click set it true and appeared to do nothing. There is now
+      //always a boot-time shadow, so that trap would be the normal case.
+      B.ui = B.ui || {};
+      if(B.ui.horizonPreview == null) B.ui.horizonPreview = (B.director._horizonPreview !== false);
+      return a;
+    }
+    return null;
+  };
+
+  //Which atlas the viewport is actually showing. Falls back rather than reporting a
+  //preference nobody can see: on a cold open there is no editor bake at all, and the panel
+  //must describe the rebuild it IS looking at.
+  B.horizonSourceActive = function(){
+    var wanted = (B.ui && B.ui.horizonSource) || 'bake';
+    if(wanted === 'shipped') return B.horizonShipped() ? 'shipped' : (B._horizonShadow ? 'bake' : 'shipped');
+    return B._horizonShadow ? 'bake' : (B.horizonShipped() ? 'shipped' : 'bake');
+  };
+
+  //Which atlas the viewport is showing: the editor's own LOD-0 bake, or the rebuild a build
+  //will do. Both are the same shape, so this is a straight swap — no re-bake, no reload.
+  B.setHorizonSource = function(which){
+    B.ui = B.ui || {};
+    var atlas = (which === 'shipped') ? B.horizonShipped() : B._horizonShadow;
+    if(!atlas) return false;
+    B.ui.horizonSource = (which === 'shipped') ? 'shipped' : 'bake';
+    if(B.director && B.director.setHorizonShadow)
+      B.director.setHorizonShadow(atlas, { soft: B._horizonParams.soft });
+    if(B.onChange) B.onChange();
+    return true;
+  };
+
+  //The A/B readout: how far apart the two atlases are, in the two units that matter — mean
+  //skyline angle, and the fraction of the world each one shadows AT THE CURRENT SUN. The
+  //second is the one that settles arguments, because this kind of terrain shadows nothing
+  //above ~25° of sun altitude: a comparison made at midday reads 0.00% on both sides no
+  //matter what is wrong with either. Returns null until both atlases exist.
+  //
+  //⚠ MEMOISED, and it has to be. The panel calls this from a React render, which happens on
+  //every frame of a sun-slider drag, and the honest mean walks 26 MILLION floats (~50 ms).
+  //It only changes when an atlas is REPLACED, so it is keyed on identity; the coverage half
+  //is strided and re-runs only when the sun has actually moved a tenth of a degree.
+  B.horizonSourcesDiffer = function(){
+    var a = B._horizonShadow, b = B.horizonShipped();
+    var HS = window.ALand && ALand.runtime.terrain && ALand.runtime.terrain.HorizonShadow;
+    if(!a || !b || !HS) return null;
+    var st = B.sunState;
+    var soft = (B._horizonParams && B._horizonParams.soft != null) ? B._horizonParams.soft : 0.03;
+    var altKey = st ? Math.round(st.altitude * 573) : 0;      //~0.1° buckets
+    var azKey = st ? Math.round(st.azimuth * 573) : 0;
+    var c = B._horizonDiffCache;
+    if(c && c.a === a && c.b === b && c.alt === altKey && c.az === azKey && c.soft === soft){
+      c.out.staleTiles = a.fingerprint !== _horizonFingerprint();
+      return c.out;
+    }
+
+    var out = { staleTiles: a.fingerprint !== _horizonFingerprint() };
+    if(c && c.a === a && c.b === b){
+      out.meanAngleDeg = c.out.meanAngleDeg;                  //same pair: the mean cannot have moved
+    } else if(a.data.length === b.data.length){
+      var sum = 0, n = a.data.length;
+      for(var i = 0; i < n; i++) sum += Math.abs(a.data[i] - b.data[i]);
+      out.meanAngleDeg = +(sum / n * 180 / Math.PI).toFixed(3);
+    }
+    if(st){
+      out.sunAltitudeDeg = +(st.altitude * 180 / Math.PI).toFixed(1);
+      out.bakePct = _shadowedPct(a, st.azimuth, st.altitude);
+      out.shippedPct = _shadowedPct(b, st.azimuth, st.altitude);
+    }
+    B._horizonDiffCache = { a: a, b: b, alt: altKey, az: azKey, soft: soft, out: out };
+    return out;
+  };
+
+  function _shadowedPct(atlas, az, alt){
+    var HS = ALand.runtime.terrain.HorizonShadow;
+    var soft = (B._horizonParams && B._horizonParams.soft != null) ? B._horizonParams.soft : 0.03;
+    var step = Math.max(1, Math.floor(atlas.w / 256)), shadowed = 0, total = 0;
+    for(var j = 0; j < atlas.h; j += step){
+      for(var i = 0; i < atlas.w; i += step){
+        if(HS.sampleShadow(atlas, (i + 0.5) / atlas.w, (j + 0.5) / atlas.h, az, alt, soft) < 0.5) shadowed++;
+        total++;
+      }
+    }
+    return +(shadowed / total * 100).toFixed(2);
+  }
 
   //The OBJECTS' sun shadow (TerrainSunCSM's cascades). Nothing to bake — it is rasterized
   //live and re-rendered only when something changes — so this is just an on/off, for A/B'ing
@@ -1391,10 +1508,15 @@
   };
 
   //Penumbra width, live — no re-bake (the softness is a shader constant, not baked data).
+  //Re-hands whichever atlas is CURRENTLY selected: dragging this while previewing the
+  //shipped rebuild must not silently swap the viewport back to the editor's own bake, or
+  //the blur you tuned is not the blur that ships.
   B.setHorizonShadowSoft = function(rad){
     B._horizonParams.soft = rad;
-    if(B.director && B.director.setHorizonShadow && B._horizonShadow)
-      B.director.setHorizonShadow(B._horizonShadow, { soft: rad });
+    var active = (B.ui && B.ui.horizonSource === 'shipped') ? B.horizonShipped() : B._horizonShadow;
+    if(!active) active = B._horizonShadow || B.horizonShipped();
+    if(B.director && B.director.setHorizonShadow && active)
+      B.director.setHorizonShadow(active, { soft: rad });
     if(B.onChange) B.onChange();
   };
 

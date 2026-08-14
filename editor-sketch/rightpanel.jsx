@@ -545,6 +545,12 @@ function NavmeshBakeRow() {
 // itself, so one bake shadows every sun position that will ever exist and the time of
 // day is then free. That also means it never needs re-baking when lights change — only
 // when the LAND does.
+//
+// A BUILD DOES NOT DOWNLOAD THIS FIELD. It used to ship as a 55.6 MB atlas PNG; the
+// client recomputes the identical thing from height tiles in ~1.5 s instead
+// (runtime/terrain/HorizonRuntime.js). Which is why this row has a source toggle: the
+// atlas a build computes is a different array of numbers from the one baked here, and
+// the Softness slider should be tuned against the one that ships.
 // The fictional sun: drag it from one horizon to the other. NOT an ephemeris (the insolation
 // bake has one of those, because "how much sun does this hillside get in a year" is a question
 // about a real place) — this is a lighting knob, so it's a clean great-circle arc and the
@@ -615,7 +621,17 @@ function SunShadowRow() {
   const [, bump] = useState(0);
   const ready = !!(B && B.generateHorizonShadow);
   const baked = (B && B._horizonShadow) || null;
+  const shipped = (B && B.horizonShipped && B.horizonShipped()) || null;
+  // Not B.ui.horizonSource directly: on a cold open there is no editor bake yet, and the row
+  // has to describe the rebuild the viewport IS showing rather than a preference for one
+  // that does not exist.
+  const source = (B && B.horizonSourceActive) ? B.horizonSourceActive() : "bake";
   const soft = ((B && B._horizonParams && B._horizonParams.soft) != null) ? B._horizonParams.soft : 0.03;
+  // Asked for on every render because it depends on the SUN, which the slider above moves
+  // continuously and which is the whole point of the number. Cheap to ask: the bridge
+  // memoises the expensive half (a mean over 26 million floats) on atlas identity and
+  // re-samples coverage only when the sun has actually moved a tenth of a degree.
+  const diff = (B && B.horizonSourcesDiffer && B.horizonSourcesDiffer()) || null;
 
   const bake = () => {
     if (!B || !B.generateHorizonShadow || busy) return;
@@ -624,6 +640,36 @@ function SunShadowRow() {
       .then(() => { setBusy(false); bump((x) => x + 1); })
       .catch((e) => { setBusy(false); console.error("[a-land editor] sun shadow:", e); });
   };
+  // Re-run the client-side rebuild — the same one a compiled build performs at load. The
+  // director already ran it once when the map loaded; this is for after a save or a
+  // parameter change.
+  const rebuild = () => {
+    if (!B || !B.rebuildHorizonLikeRuntime || busy) return;
+    setBusy(true); setProg(0);
+    B.rebuildHorizonLikeRuntime()
+      .then(() => { setBusy(false); bump((x) => x + 1); })
+      .catch((e) => { setBusy(false); console.error("[a-land editor] sun shadow rebuild:", e); });
+  };
+  const pickSource = (which) => {
+    if (!B || !B.setHorizonSource) return;
+    B.setHorizonSource(which);
+    bump((x) => x + 1);
+  };
+
+  // The %shadowed readout is a function of the SUN, and the sun slider lives in a sibling
+  // row — B.setSun deliberately pokes three directly rather than going through onChange,
+  // because re-initing components at drag rate would rebuild every material in the scene.
+  // So watch for it instead, at a rate a human reads at. Bumps only when the altitude has
+  // actually moved a tenth of a degree, so a still slider costs one comparison per tick.
+  useEffect(() => {
+    let last = null;
+    const t = setInterval(() => {
+      const st = window.ALandEditor && window.ALandEditor.sunState;
+      const key = st ? Math.round(st.altitude * 573) + ":" + Math.round(st.azimuth * 573) : null;
+      if (key !== last) { last = key; bump((x) => x + 1); }
+    }, 400);
+    return () => clearInterval(t);
+  }, []);
   const togglePreview = () => {
     if (!B || !B.setHorizonShadowPreview) return;
     B.setHorizonShadowPreview(!(B.ui && B.ui.horizonPreview));
@@ -635,8 +681,13 @@ function SunShadowRow() {
     bump((x) => x + 1);
   };
 
-  const info = baked
-    ? `☀️ ${baked.w}×${baked.h} × ${baked.K} azimuths · baked in ${(baked.ms / 1000).toFixed(1)}s — every time of day, no re-bake`
+  const shown = source === "shipped" ? shipped : baked;
+  const info = shown
+    ? `☀️ ${shown.w}×${shown.h} × ${shown.K} azimuths · ${
+        source === "shipped"
+          ? `rebuilt from height lod ${shown.sourceLod} in ${(shown.ms / 1000).toFixed(1)}s`
+          : `baked in ${(shown.ms / 1000).toFixed(1)}s`
+      } — every time of day, no re-bake`
     : "Bakes the terrain's skyline so hills shadow each other in the sun. One bake covers every time of day; only re-bake when the land changes.";
 
   return (
@@ -645,15 +696,59 @@ function SunShadowRow() {
       <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
         <button className="btn" style={{ fontSize: 12, flex: 1 }} onClick={bake} disabled={busy || !ready}
                 title="Ray-march the terrain's horizon in every compass direction">
-          {busy ? `Baking… ${Math.round(prog * 100)}%` : (baked ? "Re-bake Sun Shadows" : "Bake Sun Shadows")}
+          {busy ? `Working… ${Math.round(prog * 100)}%` : (baked ? "Re-bake Sun Shadows" : "Bake Sun Shadows")}
         </button>
-        <label style={{ fontSize: 11, display: "flex", alignItems: "center", gap: 4, cursor: baked ? "pointer" : "not-allowed", opacity: baked ? 1 : 0.5 }}
+        <label style={{ fontSize: 11, display: "flex", alignItems: "center", gap: 4, cursor: shown ? "pointer" : "not-allowed", opacity: shown ? 1 : 0.5 }}
                title="Show the terrain's sun shadows in the viewport">
-          <input type="checkbox" disabled={!baked} checked={!!(B && B.ui && B.ui.horizonPreview)} onChange={togglePreview} />
+          <input type="checkbox" disabled={!shown} checked={!!(B && B.ui && B.ui.horizonPreview)} onChange={togglePreview} />
           Preview
         </label>
       </div>
-      {baked && (
+
+      {/* WHICH ATLAS THE VIEWPORT IS SHOWING. A build does not download this field any more —
+          it recomputes it from height tiles at load — so "what ships" is a different array of
+          numbers from the editor's own bake, and the Softness slider below should be tuned
+          against the one that ships. They are the same shape, so switching is a straight swap:
+          no re-bake, no reload. ⚠ The rebuild reads tiles from DISK, so after unsaved terrain
+          edits the two SHOULD disagree; the note below says when that is happening. */}
+      {(baked || shipped) && (
+        <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+          <span style={{ fontSize: 11, color: "var(--text-faint)" }}>Showing</span>
+          <button className="btn" disabled={!baked}
+                  style={{ fontSize: 11, flex: 1, opacity: source === "bake" ? 1 : 0.55 }}
+                  onClick={() => pickSource("bake")}
+                  title="This session's bake, swept from full-resolution LOD-0 tiles including unsaved edits.">
+            Editor bake
+          </button>
+          <button className="btn" disabled={!shipped}
+                  style={{ fontSize: 11, flex: 1, opacity: source === "shipped" ? 1 : 0.55 }}
+                  onClick={() => pickSource("shipped")}
+                  title="What a compiled build computes for itself at load, from the height tiles on disk.">
+            As shipped
+          </button>
+          <button className="btn" style={{ fontSize: 11 }} onClick={rebuild} disabled={busy}
+                  title="Re-run the client-side rebuild (after a save, or after changing resolution).">
+            ↻
+          </button>
+        </div>
+      )}
+
+      {/* THE A/B READOUT. %shadowed is the number that settles arguments: this kind of terrain
+          shadows nothing above ~25° of sun altitude, so a comparison made at midday reads
+          0.00% on both sides no matter what is wrong with either. */}
+      {diff && (
+        <div style={{ fontSize: 11, color: "var(--text-faint)", lineHeight: 1.4 }}>
+          {diff.meanAngleDeg != null && <span>Δ skyline {diff.meanAngleDeg}° mean</span>}
+          {diff.sunAltitudeDeg != null && (
+            <span> · at {diff.sunAltitudeDeg}° sun: bake {diff.bakePct}% shadowed, shipped {diff.shippedPct}%</span>
+          )}
+          {diff.staleTiles && (
+            <span style={{ color: "var(--warn, #d90)" }}> · the land has moved since this bake — save, then ↻ to compare like for like</span>
+          )}
+        </div>
+      )}
+
+      {shown && (
         <div style={{ display: "flex", gap: 6, alignItems: "center" }}
              title="Penumbra width. Live — softness is a shader constant, not baked data, so this needs no re-bake.">
           <span style={{ fontSize: 11, color: "var(--text-faint)" }}>Softness</span>

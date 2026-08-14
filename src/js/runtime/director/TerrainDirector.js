@@ -1758,9 +1758,16 @@ ALand.runtime.director.TerrainDirector.prototype.getLightAt = function(worldX, w
 //
 //TWO INDEPENDENT PRODUCTS, and they must not gate each other. `reader.available` means
 //"there are light TILES" (it needs both lighting.tiles and sources.light), while the sun
-//self-shadow is a separate bake step writing a separate file — a world can ship a horizon
-//and no tiles, or tiles and no horizon. Hanging the horizon off setLightingFromDisk would
-//have silently dropped the shadows of every world in the first case.
+//self-shadow is a separate product entirely — a world can have a horizon and no tiles, or
+//tiles and no horizon. Hanging the horizon off setLightingFromDisk would have silently
+//dropped the shadows of every world in the first case.
+//
+//THE HORIZON IS NOT FETCHED, IT IS RECOMPUTED. It used to be a 55.6 MB PNG — larger than
+//the height pyramid it is derived from, and re-downloaded on every load. HorizonRuntime
+//rebuilds the same atlas from height tiles in a worker in ~1.5 s; `lighting.horizon` is now
+//a DESCRIPTOR (resolution / azimuths / soft), not a file. This one call site is also what
+//gives the EDITOR its boot-time shadow: adoptExportedLighting runs on both sides, so the
+//viewport shows the same atlas a build will, before anyone presses Bake.
 ALand.runtime.director.TerrainDirector.prototype.adoptExportedLighting = function(){
   if(this._adoptedExportedLighting) return Promise.resolve(false);
   var r = this.getLightReader();
@@ -1768,14 +1775,41 @@ ALand.runtime.director.TerrainDirector.prototype.adoptExportedLighting = functio
   this._adoptedExportedLighting = true;
   var self = this;
 
+  //TWO PASSES, INSTALLED AS THEY LAND. The sweep is seconds; a coarse quarter-resolution
+  //version arrives first so the ground is not unshadowed for the whole of it, and the full
+  //one replaces it in place. `onAtlas` fires for each.
+  //
   //A LIVE BAKE ALWAYS WINS, same rule as setLightingFromDisk's `superseded`: in the editor
-  //this fires at map load, and a user who re-bakes while the fetch is in flight must not
-  //have the fresh atlas clobbered by the stale one from disk seconds later.
-  var horizonStep = r.loadHorizon().then(function(atlas){
-    if(!atlas || self._horizonAtlas) return false;
-    self.setHorizonShadow(atlas, {soft: (r.cfg.horizon && r.cfg.horizon.soft)});
-    return true;
-  });
+  //this fires at map load, and a user who re-bakes while the sweep is running must not have
+  //the fresh atlas clobbered by the rebuilt one seconds later. ⚠ The test is "is what is
+  //installed something OTHER than what I installed" — a plain `if(self._horizonAtlas)` would
+  //have the coarse pass block its own replacement, freezing the preview forever.
+  var HR = ALand.runtime.terrain && ALand.runtime.terrain.HorizonRuntime;
+  var mine = null;
+  var horizonStep = Promise.resolve(false);
+  if(HR && r.cfg && r.cfg.horizon){
+    //Legible in-flight state. Without it a readout taken during the sweep reports the same
+    //"u_horizonOn 0" as a world whose shadow genuinely failed — and those want opposite
+    //responses ("wait a moment" vs "something is broken").
+    this._horizonRebuild = { state: 'running', startedAt: Date.now() };
+    var install = function(atlas){
+      if(!atlas) return;
+      if(self._horizonAtlas && self._horizonAtlas !== mine) return;   //a live bake took over
+      mine = atlas;
+      self.setHorizonShadow(atlas, {soft: r.cfg.horizon.soft});
+    };
+    var hcfg = {};
+    for(var hk in r.cfg.horizon) if(r.cfg.horizon.hasOwnProperty(hk)) hcfg[hk] = r.cfg.horizon[hk];
+    hcfg.onAtlas = install;
+    horizonStep = HR.build(this, hcfg).then(function(atlas){
+      self._horizonRebuild = { state: atlas ? 'done' : 'failed',
+                               ms: atlas ? Math.round(atlas.ms) : null };
+      return !!atlas;
+    }, function(e){
+      self._horizonRebuild = { state: 'failed', error: String((e && e.message) || e) };
+      throw e;
+    });
+  }
 
   var tileStep = r.available ? this.setLightingFromDisk(r) : Promise.resolve(false);
   return Promise.all([horizonStep, tileStep]).then(function(x){ return x[0] || x[1]; });

@@ -123,6 +123,19 @@ ALand.runtime = ALand.runtime || {};
   //them. WeakSet would be tidier but we need to iterate; materials are disposed by the
   //instancer, which calls release().
   var _adopted = [];
+
+  //"Have I already patched this material?" MUST NOT be answered by material.userData.
+  //
+  //userData is SERIALIZED. GLTFExporter writes it to the material's `extras`, and on the way
+  //back in GLTFLoader does `Object.assign(material.userData, extras)` — so an asset that was
+  //re-exported from the editor after being adopted (which is every asset configured through
+  //the Materials tab) comes back off disk already claiming `_alandAdopted: true`. adopt()
+  //then skips it: no world-position varying, no fog repair, no probe irradiance, no horizon
+  //shadow. One asset in a world renders unlike every other and nothing errors.
+  //
+  //A WeakSet cannot round-trip through a file, which is the whole point. Keyed on the live
+  //material object, cleared when it is collected.
+  var _adoptedSet = new WeakSet();
   var _probesLoaded = false;   //a bake's SH atlas is uploaded (so the Preview toggle has something to show)
 
   //Bumped whenever the injected GLSL changes (a sibling registers a new chunk). Rides in
@@ -1553,12 +1566,13 @@ ALand.runtime = ALand.runtime || {};
         return material;
       }
       var m = material;
-      if(!m || m.userData._alandAdopted) return m;
+      if(!m) return m;
+      if(_adoptedSet.has(m)) return m;
       //Only PBR materials have the irradiance/BRDF plumbing our hooks target. A basic or
       //unlit material has no lighting to extend — leave it alone rather than break it.
       if(!m.isMeshStandardMaterial && !m.isMeshPhysicalMaterial) return m;
 
-      m.userData._alandAdopted = true;
+      _adoptedSet.add(m);
       var self = this;
 
       //A sibling that loads AFTER this material compiled would otherwise never get its
@@ -1612,6 +1626,36 @@ ALand.runtime = ALand.runtime || {};
             '  vAlandWorldNormal = normalize(mat3(modelMatrix) * objectNormal);',
             '#endif'
           ].join('\n'));
+
+        //REPAIR a-starry-sky's FOG POSITION FOR INSTANCED MESHES.
+        //
+        //Its advanced atmospheric fog measures extinction along the view ray with
+        //    vFogWorldPosition = (modelMatrix * vec4(transformed, 1.0)).xyz;
+        //and the library contains the string `instanceMatrix` exactly ZERO times. Three
+        //applies the per-instance matrix to mvPosition inside <project_vertex>; it never
+        //touches `transformed`. So on an InstancedMesh — which is how EVERY placed object in
+        //a-land draws — that line returns the same world position for every instance, near
+        //the world origin, and the fog measures the distance from the camera to the ORIGIN
+        //instead of to the object.
+        //
+        //On an a-land world (origin is a CORNER, not the centre) that is kilometres of
+        //phantom distance: at a camera 4.2 km out with distanceMultiplier 100 the extinction
+        //term collapses to zero and every object — the tree at your feet as readily as the
+        //far ridge — is replaced wholesale by the in-scatter colour. Terrain escapes it only
+        //because it is not instanced (terrain.vert sets transformed = v_worldPos at identity
+        //modelMatrix), which is exactly why fog looked like it applied to one and not the other.
+        //
+        //vAlandWorldPos above is the instance-aware world position the sibling could not
+        //compute, so hand it over. Guarded on the chunk actually being a-starry-sky's: with
+        //stock fog there is no such varying and referencing it would fail to compile.
+        if(ALand.runtime.TerrainMaterial && ALand.runtime.TerrainMaterial.starryFogActive()){
+          shader.vertexShader = shader.vertexShader.replace('#include <fog_vertex>', [
+            '#include <fog_vertex>',
+            '#ifdef USE_FOG',
+            '  vFogWorldPosition = vAlandWorldPos;',
+            '#endif'
+          ].join('\n'));
+        }
 
         //--- fragment -------------------------------------------------------------
         shader.fragmentShader = shader.fragmentShader
@@ -1746,7 +1790,20 @@ ALand.runtime = ALand.runtime || {};
 
       //Patched and unpatched programs must not share a cache entry, and a new chunk
       //registration must force a fresh compile.
-      m.customProgramCacheKey = function(){ return 'aland-object-' + _generation; };
+      //
+      //...and neither may the two FOG variants. a-starry-sky swaps THREE.ShaderChunk.fog_*
+      //asynchronously, after its assets land, so a material compiled before the swap holds
+      //stock fog and one compiled after holds the atmospheric version — with the vFogWorldPosition
+      //repair above only present in the latter. Three's own cache key hashes material state,
+      //never chunk CONTENTS, so without this the two collide: whichever compiled first is
+      //handed to the other, and which fog an object ends up with depends on whether its GLB
+      //finished loading before or after the sky did. That is nondeterministic across reloads,
+      //which is precisely the kind of bug that reads as "it fixed itself". TerrainMaterial
+      //already keys on this; objects were the half that did not.
+      m.customProgramCacheKey = function(){
+        var starry = !!(ALand.runtime.TerrainMaterial && ALand.runtime.TerrainMaterial.starryFogActive());
+        return 'aland-object-' + _generation + (starry ? '-starryfog' : '-stdfog');
+      };
       m.needsUpdate = true;
       _adopted.push(m);
       return m;

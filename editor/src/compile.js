@@ -65,6 +65,14 @@
     //Must follow TerrainMaterial — it reads ENV_CUBE_SIZE at load to size its equirect.
     'runtime/shading/SkyEnvironment.js',
     'runtime/terrain/TerrainSunCSM.js',
+    //The terrain's own sun shadow, REBUILT ON THE CLIENT. These three were bake-time-only
+    //until now, because the atlas shipped as a 55.6 MB PNG — larger than the height pyramid
+    //it is derived from, re-fetched on every load. Shipping the four small modules that
+    //recompute it from height tiles costs a few KB and saves all of that. Order matters only
+    //in that HorizonRuntime uses the other three; all four must precede TerrainDirector,
+    //which calls HorizonRuntime.build from adoptExportedLighting.
+    'runtime/terrain/BakeInputAssembler.js', 'runtime/terrain/HorizonBake.js',
+    'runtime/terrain/HorizonShadow.js', 'runtime/terrain/HorizonRuntime.js',
     'runtime/geometry/CDLODPatch.js',
     'runtime/streaming/HeightmapDecoder.js', 'runtime/streaming/SplatmapDecoder.js',
     'runtime/streaming/TileCache.js', 'runtime/streaming/TileStreamer.js',
@@ -91,6 +99,16 @@
     'vendor/rect-area-lights.js', 'runtime/objects/LightInstancer.js',
     'runtime/components/land-terrain.js', 'runtime/components/aland-fly-controls.js',
     'runtime/primitives/a-land-terrain.js'
+  ];
+
+  //COPIED INTO lib/, NEVER SCRIPT-TAGGED. A worker is fetched by URL and given its own
+  //global scope; adding it to RUNTIME_JS would run its `onmessage` wiring on the page (where
+  //`importScripts` does not even exist) and, worse, would make the omission invisible — a
+  //missing worker file only fails when someone flies far enough to need a shadow. It lives
+  //beside the modules it imports precisely so its RELATIVE importScripts resolve the same in
+  //lib/ as in /src/js/, so this list must mirror RUNTIME_JS's directory layout, not flatten it.
+  var RUNTIME_COPY = [
+    'runtime/terrain/horizon-worker.js'
   ];
 
   //--- map.json for a shipped build ---------------------------------------------------------
@@ -290,15 +308,18 @@
 
     //Loose sidecars — only the ones a RUNTIME reads. objects.json/sounds.json/cookies.json
     //are authoring manifests; soundscape.json is the frozen product echo-engine loads.
-    //horizon.png is the terrain's sun self-shadow (LightReader.loadHorizon). It is a loose
-    //sidecar and not a tile pyramid because one whole-world atlas covers every sun position
-    //there will ever be — it is baked against the SKYLINE, not against an hour.
+    //
+    //horizon.png IS NOT HERE ANY MORE. The terrain's sun self-shadow used to ship as a
+    //55.6 MB atlas — the largest file in a build, bigger than the height pyramid it is
+    //derived from, and re-fetched every load. It is now recomputed on the client from height
+    //tiles (runtime/terrain/HorizonRuntime.js) and `lighting.horizon` in map.json is a
+    //descriptor, not a file. ⚠ A dist directory built before this change still has a stale
+    //horizon.png sitting in it; nothing reads it.
     var loose = ['soundscape.json', 'soundscape-probes.bin', 'navmesh.json',
-                 'navmesh-surfaces.bin', 'lighting-probes.bin', 'lights.json',
-                 'horizon.png'];
+                 'navmesh-surfaces.bin', 'lighting-probes.bin', 'lights.json'];
     phases.push({name: 'sidecars', files: loose, optional: true, dense: false});
 
-    phases.push({name: 'lib', files: RUNTIME_JS.slice(), runtime: true, dense: true});
+    phases.push({name: 'lib', files: RUNTIME_JS.concat(RUNTIME_COPY), runtime: true, dense: true});
     return phases;
   }
 
@@ -748,6 +769,9 @@
   B._distIndexHtml = indexHtml;
   B._distRuntimeScripts = RUNTIME_JS;
   B._distRuntimeJs = RUNTIME_JS;
+  //Shipped but not tagged (workers). check-compile resolves RUNTIME_JS against the source
+  //tree and against the generated script tags; these belong to the first check only.
+  B._distRuntimeCopy = RUNTIME_COPY;
   //Exposed for check-compile: the pool once dropped CONCURRENCY-1 files per phase while
   //reporting a complete build, so "every planned job ran exactly once" is now a test, not
   //an assumption. See the comment on pool().

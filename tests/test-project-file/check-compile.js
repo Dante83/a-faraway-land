@@ -220,6 +220,32 @@ function syntheticMap(){
   assert(js.indexOf('ALand.js') === 0, 'ALand.js is first — everything else assigns onto it');
   assert(js.indexOf('core/lights.js') < js.indexOf('runtime/streaming/LightReader.js'),
     'core/lights loads before LightReader, which samples probes through it');
+
+  //THE SUN SELF-SHADOW IS COMPUTED, NOT DOWNLOADED. It used to arrive as a 55.6 MB
+  //horizon.png; these four recompute the identical atlas from height tiles, so all four have
+  //to ship and all four have to precede the director that calls them.
+  const iDir = js.indexOf('runtime/director/TerrainDirector.js');
+  for(const need of ['runtime/terrain/BakeInputAssembler.js', 'runtime/terrain/HorizonBake.js',
+                     'runtime/terrain/HorizonShadow.js', 'runtime/terrain/HorizonRuntime.js']){
+    assert(js.includes(need), need + ' is shipped (the client rebuilds the horizon atlas)');
+    assert(js.indexOf(need) < iDir, need + ' loads before TerrainDirector, which calls it');
+  }
+
+  //COPIED BUT NOT TAGGED. A worker is fetched by URL into its own global scope; putting it in
+  //RUNTIME_JS would run importScripts on the page, and leaving it out of the copy list
+  //entirely fails SILENTLY — the shadow just never appears. So it lives on its own list, and
+  //both halves of that are asserted here.
+  const copy = B._distRuntimeCopy || [];
+  assert(copy.includes('runtime/terrain/horizon-worker.js'), 'the horizon worker is copied into lib/');
+  for(const rel of copy){
+    assert(!js.includes(rel), rel + ' is NOT script-tagged (it is a worker)');
+    assert(fs.existsSync(path.resolve(ROOT, 'src/js', rel)), rel + ' exists on disk');
+    //Its imports must be RELATIVE or they cannot resolve in lib/ — the trap that makes
+    //editor/src/insolation-worker.js unshippable.
+    const src = fs.readFileSync(path.resolve(ROOT, 'src/js', rel), 'utf8');
+    const abs = (src.match(/importScripts\(\s*['"]\/[^'"]*['"]/g) || []);
+    assert(abs.length === 0, rel + ' importScripts relatively, never from an absolute /src path');
+  }
 }
 
 //--- 6: index.html is self-contained ------------------------------------------------------------

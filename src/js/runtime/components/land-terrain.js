@@ -246,8 +246,14 @@ AFRAME.registerComponent('land-terrain', {
     //No `sun` block = a map written before the sun was exported. SunCycle.DEFAULTS is a
     //perfectly good midday, and a lit world is a better default than a black one.
     this._sunParams = (mapJson && mapJson.sun) || {};
-    if(this._foreignSun()){
+    var already = this._foreignSun();
+    if(already){
       console.info('[a-land] scene already authors a directional light; leaving the sun to it');
+      //THE OTHER HALF of _yieldSun's job, and the only place it can happen on this path: we
+      //never build _sunEl here, and tick's poll is guarded on `if(this._sunEl)`, so _yieldSun
+      //can never fire for a sibling that was up before us. Without this line a scene where
+      //a-starry-sky wins the race keeps the skewed rig forever.
+      this._anchorForeignSun(already);
       return;
     }
 
@@ -317,9 +323,81 @@ AFRAME.registerComponent('land-terrain', {
     return found;
   },
 
+  //RE-ANCHOR A SIBLING'S SUN, or every shadow in the world points somewhere else.
+  //
+  //three.js has exactly one way to say where a directional light is: direction =
+  //normalize(worldPos − target.worldPos). _applySun above relies on that — our target sits
+  //at the origin, so position = direction × 10 km IS the direction, wherever the terrain
+  //happens to live in world space.
+  //
+  //a-starry-sky breaks the invariant. Its LightingManager writes an ORIGIN-relative position
+  //(a 5000 m sphere: `sourceLight.position.x = -RADIUS_OF_SKY * dominantPos.z`, and so on)
+  //but sets `sourceLight.target = skyDirector.camera`. Subtracting a moving camera from an
+  //origin-centred sphere only gives the sun back if the camera is AT the origin — true for
+  //a demo scene built around 0,0,0, false for every a-land world, which spans 0..size. The
+  //shipped greenfield build starts the camera 4193 m out against that 5000 m sphere: the
+  //direction handed to the shader is off by 22–56°, and it SWINGS AS YOU FLY.
+  //
+  //That lands on the terrain self-shadow hardest. The horizon atlas is 24 azimuth bins of
+  //15°, so a 30–56° azimuth error reads the skyline two to four bins away from the real sun
+  //— shadows fall in a direction the sky is visibly not lit from. TerrainDirector._findSun
+  //subtracts the same two world positions for the cascades, so objects get it too.
+  //
+  //Fix: give the light a target of our own, pinned at the world origin and never moved.
+  //Order-independent (nothing per-frame to lose a race with) and camera-independent by
+  //construction. A plain Object3D, so _foreignSun's isDirectionalLight traverse and the
+  //director's _findSun both step straight over it.
+  _anchorForeignSun: function(light){
+    if(!light || light.userData.alandSunAnchored) return;
+    var root = this.el.sceneEl && this.el.sceneEl.object3D;
+    if(!root) return;
+
+    //ONLY the broken rig. A light aimed at a static object is aimed there on purpose, and
+    //re-pointing it at the origin would be us breaking someone else's scene. A camera is the
+    //one target that cannot mean what it says, because it moves — so that, and only that, is
+    //what we take over.
+    //
+    //Two ways to be the camera, and we need both. a-starry-sky assigns
+    //`skyDirector.camera = self.parentComponent.el.sceneEl.camera`, so the usual case is
+    //identity against the ACTIVE camera or one of its ancestors (A-Frame nests the three
+    //camera under the entity's object3D, and either could be what a sibling grabbed). But
+    //A-Frame also swaps sceneEl.camera as entities load, and a sibling that captured the
+    //earlier one would then match nothing — so fall back on "is the target a camera at all",
+    //which is the property that actually makes the rig wrong.
+    var cam = this.el.sceneEl.camera, t = light.target, onCamera = !!(t && t.isCamera);
+    for(var o = cam; o && !onCamera; o = o.parent){ if(o === t) onCamera = true; }
+    if(!onCamera){
+      console.info('[a-land] sibling sun aims at a fixed target — leaving its rig alone');
+      light.userData.alandSunAnchored = true;
+      return;
+    }
+
+    if(!this._sunAnchor){
+      this._sunAnchor = new THREE.Object3D();
+      this._sunAnchor.name = 'aland-sun-anchor';
+      root.add(this._sunAnchor);        //must be in the graph, or matrixWorld never updates
+    }
+    light.target = this._sunAnchor;
+
+    //And drop its shadow map. a-land shadows terrain from the horizon bake and objects from
+    //TerrainSunCSM; a-starry-sky's own pass is 4096² framing a 100 m box around a moving
+    //camera, which on a 4 km world is a wasted render that can also double-shadow whatever
+    //is near the player through the stock lights_fragment_begin. Flipping castShadow bumps
+    //three's lights-state hash and recompiles materials once — adoption is the moment for it.
+    light.castShadow = false;
+    light.userData.alandSunAnchored = true;
+    console.info('[a-land] sibling sun re-anchored to the world origin ' +
+                 '(its target was the camera, which skews the sun direction off-origin)');
+  },
+
   _yieldSun: function(){
-    if(!this._sunEl || !this._foreignSun()) return;
+    if(!this._sunEl) return;
+    //Once, not twice: _foreignSun is a full scene traverse, which is exactly why the caller
+    //beats on it at 4 Hz rather than per frame.
+    var foreign = this._foreignSun();
+    if(!foreign) return;
     console.info('[a-land] a sibling authored a directional light — standing down the built-in sun');
+    this._anchorForeignSun(foreign);
     var sceneEl = this.el.sceneEl;
     if(this._sunEl.parentNode === sceneEl) sceneEl.removeChild(this._sunEl);
     if(this._skyEl && this._skyEl.parentNode === sceneEl) sceneEl.removeChild(this._skyEl);

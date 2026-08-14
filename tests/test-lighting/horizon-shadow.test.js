@@ -144,70 +144,38 @@ for(let k = 0; k < KB; k++){
 }
 ok(bleed === 0, `slice filtering never bleeds into a neighbouring azimuth bin (max drift ${bleed})`);
 
-//7 — DISK ROUND TRIP. save.js exportHorizonShadow packs the angle into R/G of an RGBA PNG
-//and LightReader.angleFromRG unpacks it; the two are written in different files, in different
-//halves of the codebase, and nothing but this test holds them to the same contract. The
-//encoder is copied verbatim from save.js:1508-1517 (it lives inside a browser-only IIFE), so
-//if that loop ever changes without this one, the copy is what fails.
-new Function('ALand', fs.readFileSync(path.resolve(ROOT, 'src/js/runtime/streaming/LightReader.js'), 'utf8'))(ALand);
-const angleFromRG = ALand.runtime.streaming.LightReader.decode.angleFromRG;
+//7 — SHARDED SWEEP. The atlas is no longer downloaded: a build recomputes it at load
+//(runtime/terrain/HorizonRuntime.js), sharding the compass across workers because the bins
+//are independent. That independence is the whole basis of the optimisation and nothing else
+//checks it — so sweep the same terrain four ways and demand the stitched atlas is
+//BIT-IDENTICAL to one whole-compass bake. Ranges deliberately uneven (6/6/7/5), because
+//HorizonRuntime spreads a remainder and an off-by-one in the local-vs-global k index would
+//land every shard's slices one bin over, which reads as "the shadows point slightly wrong"
+//and nothing louder.
+const KS = 24;
+const wholeBake = T.HorizonBake.run({ grid: walled, w: W, h: H, geom: { spacingWorld: SP, vScale: 1 },
+                                      params: { azimuths: KS } });
+const wholeAtlas = HS.buildAtlas(wholeBake);
+ok(wholeBake.kFrom === 0 && wholeBake.kCount === KS,
+   `an unranged bake reports the whole compass (kFrom ${wholeBake.kFrom}, kCount ${wholeBake.kCount})`);
 
-function encodeRG(angle){                                    //verbatim from save.js
-  const t0 = (angle + Math.PI / 2) / Math.PI;
-  let t = t0;
-  if(!(t >= 0)) t = 0; else if(t > 1) t = 1;
-  const v = Math.round(t * 65535);
-  return [(v >> 8) & 255, v & 255];
+const stitched = new Float32Array(wholeAtlas.data.length);
+for(const [kFrom, kCount] of [[0, 6], [6, 6], [12, 7], [19, 5]]){
+  const shard = T.HorizonBake.run({ grid: walled, w: W, h: H, geom: { spacingWorld: SP, vScale: 1 },
+                                    params: { azimuths: KS, kFrom, kCount } });
+  ok(shard.horizon.length === W * H * kCount,
+     `a shard allocates only its own bins (${shard.horizon.length} for ${kCount} of ${KS})`);
+  HS.buildAtlas(shard, { into: stitched });
 }
+let shardDiff = 0;
+for(let i = 0; i < stitched.length; i++) if(stitched[i] !== wholeAtlas.data[i]) shardDiff++;
+ok(shardDiff === 0, `four shards stitch to a bit-identical atlas (${shardDiff} texels differ)`);
 
-//Every representable code must survive encode(decode(v)) === v — the whole domain, not a
-//sample of it. An off-by-one in either shift shows up here and nowhere else.
-let codeErr = -1;
-for(let v = 0; v <= 65535; v++){
-  const a = angleFromRG((v >> 8) & 255, v & 255);
-  const rt = encodeRG(a);
-  if((((rt[0] << 8) | rt[1]) >>> 0) !== v){ codeErr = v; break; }
-}
-ok(codeErr < 0, `all 65536 codes round-trip exactly (first failure at ${codeErr})`);
-
-//And the other direction: a real angle survives to within half a quantum (pi/65535/2).
-const QUANT = Math.PI / 65535;
-let angErr = 0;
-for(let i = 0; i < 5000; i++){
-  const a = (Math.random() - 0.5) * Math.PI;                 //the encodable range
-  const rg = encodeRG(a);
-  angErr = Math.max(angErr, Math.abs(angleFromRG(rg[0], rg[1]) - a));
-}
-ok(angErr <= QUANT / 2 + 1e-12, `angles round-trip within half a quantum (maxErr ${angErr})`);
-
-//Endpoints, and the sentinel that has to survive the trip UNCHANGED. NO_HORIZON was -PI
-//once — out of band for an angle defined on [-PI/2, +PI/2], so the exporter clamped it and
-//the live atlas and the shipped one disagreed by half a radian wherever open ground met a
-//skyline (and both bilinearly filter, so that difference spread into the neighbouring
-//texels). It is -PI/2 now, which is IN band: the clamp became a no-op and the two agree.
-near(angleFromRG(...encodeRG(-Math.PI / 2)), -Math.PI / 2, 1e-9, 'lower endpoint is exact');
-near(angleFromRG(...encodeRG(Math.PI / 2)), Math.PI / 2, 1e-9, 'upper endpoint is exact');
-ok(!Number.isNaN(angleFromRG(...encodeRG(NaN))), 'NaN encodes to a finite angle, not garbage');
-
-//A whole atlas: pack the walled bake to bytes, unpack, and demand the shadow it casts is
-//unchanged. This is the assertion that would have caught a channel swap.
-const packed = new Uint8Array(atlasWall.data.length * 4);
-for(let i = 0; i < atlasWall.data.length; i++){
-  const rg = encodeRG(atlasWall.data[i]);
-  packed[i * 4] = rg[0]; packed[i * 4 + 1] = rg[1]; packed[i * 4 + 3] = 255;
-}
-const unpacked = { ...atlasWall, data: new Float32Array(atlasWall.data.length) };
-for(let i = 0; i < unpacked.data.length; i++)
-  unpacked.data[i] = angleFromRG(packed[i * 4], packed[i * 4 + 1]);
-
-let shadowErr = 0;
-for(let i = 0; i < 2000; i++){
-  const u = Math.random(), v = Math.random(), az = Math.random() * Math.PI * 2;
-  const alt = Math.random() * 0.8;
-  shadowErr = Math.max(shadowErr, Math.abs(HS.sampleShadow(unpacked, u, v, az, alt) -
-                                           HS.sampleShadow(atlasWall, u, v, az, alt)));
-}
-ok(shadowErr < 1e-3, `a disk round-tripped atlas casts the same shadow (maxErr ${shadowErr})`);
+//And the range is CLAMPED, not trusted: HorizonRuntime derives shard counts from
+//hardwareConcurrency, so a machine that reports something silly must not read off the end.
+const over = T.HorizonBake.run({ grid: walled, w: W, h: H, geom: { spacingWorld: SP, vScale: 1 },
+                                 params: { azimuths: KS, kFrom: 20, kCount: 99 } });
+ok(over.kFrom === 20 && over.kCount === 4, `an over-long range clamps to K (got ${over.kFrom}+${over.kCount})`);
 
 console.log(`horizon-shadow: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

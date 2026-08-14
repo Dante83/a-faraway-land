@@ -117,6 +117,13 @@
     <script src="/src/js/runtime/terrain/LightBake.js"></script>
     <script src="/src/js/runtime/terrain/LightTileExport.js"></script>
     <script src="/src/js/runtime/terrain/HorizonShadow.js"></script>
+    <!-- HorizonBake used to be worker-only here (insolation-worker importScripts it). The
+         editor loads it now because HorizonRuntime — the SAME client-side rebuild a compiled
+         build runs — falls back to a main-thread sweep when it cannot spawn a worker, and
+         because previewing what a build will show is the point of having it here at all.
+         horizon-worker.js is NOT tagged: it is spawned by URL. -->
+    <script src="/src/js/runtime/terrain/HorizonBake.js"></script>
+    <script src="/src/js/runtime/terrain/HorizonRuntime.js"></script>
     <script src="/src/js/runtime/terrain/TerrainSunCSM.js"></script>
     <script src="/src/js/runtime/objects/ObjectLibrary.js"></script>
     <script src="/src/js/runtime/objects/RouteMeshBuilder.js"></script>

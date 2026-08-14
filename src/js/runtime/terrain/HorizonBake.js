@@ -55,8 +55,13 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
                         //linear in K, so raising this is cheap if the bins ever band visibly.
     subLines:   2,      //lines per texel row (see the sweep): kills the half-texel sideways
                         //offset that would otherwise leak light through shadows. Cost is linear.
-    subSteps:   4       //samples per texel ALONG a line: refines the near field, where the
+    subSteps:   4,      //samples per texel ALONG a line: refines the near field, where the
                         //skyline angle is most sensitive. Cost is linear.
+    //Sweep only bins [kFrom, kFrom+kCount) of the K. null = the whole compass. See run().
+    //They live here rather than being read off `params` directly because _merge copies
+    //ONLY the keys it finds in this object — anything not listed is silently dropped.
+    kFrom:      null,
+    kCount:     null
   };
 
   function _merge(p){
@@ -138,7 +143,17 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   }
 
   //run({ grid, w, h, geom:{spacingWorld,vScale}, params, onProgress })
-  //  → { horizon: Float32Array(w*h*K), K, w, h }   (horizon[idx*K + k] = max skyline angle, radians)
+  //  → { horizon: Float32Array(w*h*kCount), K, kFrom, kCount, w, h }
+  //    (horizon[idx*kCount + (k - kFrom)] = max skyline angle toward bin k, radians)
+  //
+  //AZIMUTH RANGE (params.kFrom / params.kCount). Every bin is swept independently — the
+  //k loop below shares nothing across iterations but the input grid — so a bake splits
+  //cleanly by azimuth across workers, and 24 bins over four threads is the difference
+  //between a 6-second stall and a 1.5-second one at load. `K` still fixes the BIN
+  //GEOMETRY (bin k is always at k·2π/K, whoever computes it), so a sharded bake and a
+  //whole one are the same numbers in the same places; only the output packing narrows,
+  //to kCount slices starting at kFrom. Omit both and nothing changes: kFrom 0, kCount K,
+  //the original [idx*K + k] layout.
   T.HorizonBake = {
     run: function(opts){
       opts = opts || {};
@@ -149,6 +164,11 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var P = _merge(opts.params);
       var K = Math.max(4, P.azimuths | 0);
       var onProgress = opts.onProgress || null;
+
+      var kFrom = (P.kFrom != null) ? (P.kFrom | 0) : 0;
+      if(kFrom < 0) kFrom = 0; else if(kFrom > K - 1) kFrom = K - 1;
+      var kCount = (P.kCount != null) ? (P.kCount | 0) : (K - kFrom);
+      if(kCount < 1) kCount = 1; else if(kFrom + kCount > K) kCount = K - kFrom;
 
       //A line runs at an angle, so its samples land BESIDE the texel centres they answer for,
       //by up to half a texel sideways. That offset is not free: the skyline angle is measured
@@ -167,14 +187,15 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var M = Math.max(1, P.subSteps | 0);
 
       var TWO_PI = Math.PI * 2;
-      var horizon = new Float32Array(w * h * K);
+      var horizon = new Float32Array(w * h * kCount);
       var maxLine = (w + h + 2) * M + 2;
       var hs = new Float64Array(maxLine), out = new Float64Array(maxLine);
       var xs = new Int32Array(maxLine), ys = new Int32Array(maxLine);
       var err = new Float64Array(maxLine);
       var best = new Float64Array(w * h);        //per-azimuth: how close the winning line came
 
-      for(var k = 0; k < K; k++){
+      for(var ki = 0; ki < kCount; ki++){
+        var k = kFrom + ki;                    //global bin index: the ANGLE is always k·2π/K
         var A = k * (TWO_PI / K);
         var dx = Math.sin(A);          //East  → +x
         var dy = Math.cos(A);          //North → +y
@@ -224,12 +245,12 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
             var ti = ty2 * w + tx2;
             if(err[j] >= best[ti]) continue;     //a closer sample already answered for this texel
             best[ti] = err[j];
-            horizon[ti * K + k] = out[j];
+            horizon[ti * kCount + ki] = out[j];  //LOCAL slot: the output holds kCount bins
           }
         }
-        if(onProgress) onProgress((k + 1) / K, 'horizon');
+        if(onProgress) onProgress((ki + 1) / kCount, 'horizon');
       }
-      return { horizon: horizon, K: K, w: w, h: h };
+      return { horizon: horizon, K: K, kFrom: kFrom, kCount: kCount, w: w, h: h };
     }
   };
 })();

@@ -56,6 +56,18 @@ ALand.core.KNOWN_MAP_FIELDS = [
   //    what exists poisons those tiles for the session.
   //  irradianceRange rides here so decode always matches the bake that wrote it; LightBake
   //    snaps it to a 1-2-5-10 ladder (_friendlyRange) so re-bakes rarely re-scale the tiles.
+  //  horizon: { mode: 'runtime', resolution, azimuths, soft, worldX, worldZ, sourceLod? }
+  //    — the terrain's SUN SELF-SHADOW, and the one `lighting` product that is a RECIPE
+  //    rather than data. Per texel it is the skyline angle in K compass directions, so the
+  //    shader shadows a fragment whenever the sun's altitude drops below the skyline toward
+  //    the sun's azimuth: ONE field covers every hour there will ever be. It used to ship as
+  //    a 55.6 MB atlas PNG — larger than the height pyramid it is DERIVED FROM, re-fetched
+  //    every load. It is a pure function of the heightfield, so the client recomputes it
+  //    instead (runtime/terrain/HorizonRuntime.js, in a worker, ~1.5 s), and these are the
+  //    parameters the sweep needs. `soft` is the penumbra half-width in radians — a shader
+  //    constant, not baked data, changeable live. `sourceLod` is normally ABSENT: the height
+  //    lod is derived from `resolution` so the tiles read match the grid's spacing, and
+  //    pinning it freezes a choice that should follow the resolution.
   //
   //`sun` — the world's OWN sun, so a compiled build can light itself. Six authored numbers,
   //the core/sun-cycle.js state: { time, arc, heading, intensity, turbidity, ambient }.

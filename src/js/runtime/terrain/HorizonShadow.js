@@ -34,25 +34,37 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   var T = ALand.runtime.terrain;
   var TWO_PI = Math.PI * 2;
 
-  //buildAtlas({ horizon, K, w, h })  ← HorizonBake.run output
+  //buildAtlas({ horizon, K, kFrom, kCount, w, h }, opts)  ← HorizonBake.run output
   //  → { data: Float32Array(texW*texH), texW, texH, cols, rows, K, w, h }
   //data is single-channel (RED/float texture upstairs); row 0 = texture row 0 = slice
   //row 0's first scanline, y-up matching the bake grid (the director's height textures
   //already use this orientation — the shader's worldXZ→uv math is shared with them).
+  //
+  //PARTIAL BAKES. A bake carrying kFrom/kCount holds only that azimuth window (see
+  //HorizonBake's range note), and its slices still belong at their GLOBAL k positions in
+  //the atlas — the layout is a property of K, not of who computed which bin. Pass
+  //`opts.into` (a Float32Array already sized texW*texH) to write successive shards into
+  //one atlas; each writes a disjoint set of slices, so the order they land in is
+  //irrelevant and the stitched result is bit-identical to one whole-compass bake.
   T.HorizonShadow = {
-    buildAtlas: function(bake){
+    buildAtlas: function(bake, opts){
       if(!bake || !bake.horizon || !(bake.K > 0)) throw new Error('HorizonShadow.buildAtlas: HorizonBake result required');
       var K = bake.K | 0, w = bake.w | 0, h = bake.h | 0, horizon = bake.horizon;
+      var kFrom = (bake.kFrom | 0) || 0;
+      var kCount = (bake.kCount > 0) ? (bake.kCount | 0) : K;
       var cols = Math.ceil(Math.sqrt(K)), rows = Math.ceil(K / cols);
       var texW = cols * w, texH = rows * h;
-      var data = new Float32Array(texW * texH);
-      for(var k = 0; k < K; k++){
+      var data = (opts && opts.into) || new Float32Array(texW * texH);
+      if(data.length < texW * texH)
+        throw new Error('HorizonShadow.buildAtlas: `into` is ' + data.length + ', needs ' + (texW * texH));
+      for(var ki = 0; ki < kCount; ki++){
+        var k = kFrom + ki;
         var ox = (k % cols) * w, oy = ((k / cols) | 0) * h;
         for(var y = 0; y < h; y++){
-          var src = (y * w) * K + k;          //horizon is texel-major: [idx*K + k]
+          var src = (y * w) * kCount + ki;    //horizon is texel-major: [idx*kCount + ki]
           var dst = (oy + y) * texW + ox;
           for(var x = 0; x < w; x++){
-            data[dst + x] = horizon[src + x * K];
+            data[dst + x] = horizon[src + x * kCount];
           }
         }
       }

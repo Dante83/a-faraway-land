@@ -625,5 +625,85 @@ function near(a, b, eps, msg){ ok(Math.abs(a - b) <= eps, msg + ` (${a} vs ${b})
      '...and actually forwards it to SunCSM.invalidateShadows');
 })();
 
+//--- the blur's reach ON THE GROUND ------------------------------------------------------
+//WHAT THIS IS FOR. The kernel is sized in the shadow map and judged on the grass, and at a low
+//sun those differ by 1/sin(altitude): the camera looks along the sun, so its image plane goes
+//nearly perpendicular to the ground and the blur smears the shadow sideways off its caster's
+//feet. That is the "peter-panning" — not a bias constant, a kernel seen edge-on. Measured at
+//13.9 degrees, cascade 1's reach lands 39 cm along the ground instead of 9.4 cm.
+(function(){
+  const R = Math.PI / 180;
+  const basis = (a) => ({
+    L:     {x: 0, y: Math.sin(a), z: -Math.cos(a)},   //toward the sun
+    right: {x: 1, y: 0, z: 0},                        //horizontal by construction
+    up:    {x: 0, y: Math.cos(a), z: Math.sin(a)}     //carries the vertical component
+  });
+
+  //The closed form, checked against the two cases you can verify by eye.
+  for(const deg of [90, 60, 45, 25, 13.87, 5]){
+    const b = basis(deg * R);
+    near(C.groundStretch(b.right, b.L), 1.0, 1e-9,
+         `a horizontal axis lands on the ground 1:1 at ${deg} deg`);
+    near(C.groundStretch(b.up, b.L), 1 / Math.sin(deg * R), 1e-6,
+         `the tilted axis stretches by 1/sin at ${deg} deg`);
+  }
+
+  //SIGN-AGNOSTIC IN L. Whether the caller hands over "toward the light" or "from the light" is
+  //a convention that has bitten this repo before (a sun aimed at the camera, 22-56 deg out).
+  {
+    const b = basis(30 * R);
+    const flipped = {x: -b.L.x, y: -b.L.y, z: -b.L.z};
+    near(C.groundStretch(b.up, flipped), C.groundStretch(b.up, b.L), 1e-9,
+         'flipping the light direction cannot change a length');
+  }
+
+  //ONLY ONE AXIS IS CORRECTED. Shrinking both would over-sharpen ACROSS the shadow while
+  //fixing it along the shadow, and the across direction was never wrong.
+  {
+    const b = basis(13.87 * R);
+    const st = C.blurStrides(b.right, b.up, b.L, 1);
+    near(st.x, 1.0, 1e-9, 'the horizontal axis keeps its full stride');
+    ok(st.y < 0.5, 'the tilted axis is cut back (' + st.y.toFixed(3) + ')');
+  }
+
+  //THE POINT OF IT: the ground reach stops depending on the sun. Checked where the floor is not
+  //active — below about 20 degrees the clamp takes over ON PURPOSE and the reach grows again,
+  //which is the deliberate trade (a floored kernel beats one narrower than its own grid).
+  {
+    const reach = (deg, stride, texelCm) => 4 * stride * texelCm / Math.sin(deg * R);
+    let base = null;
+    for(const deg of [90, 60, 45, 30, 22]){
+      const b = basis(deg * R);
+      const st = C.blurStrides(b.right, b.up, b.L, 1);
+      ok(st.y > C.DEFAULTS.blurMinFrac + 1e-9, `${deg} deg is above the floor, so it is exact`);
+      const r = reach(deg, st.y, 2.34);
+      if(base === null) base = r; else near(r, base, 1e-6, `ground reach is flat at ${deg} deg`);
+    }
+    //Below the floor it is no longer exact, but must still be a large IMPROVEMENT.
+    const b2 = basis(13.87 * R);
+    const st2 = C.blurStrides(b2.right, b2.up, b2.L, 1);
+    const before = reach(13.87, 1, 2.34), after = reach(13.87, st2.y, 2.34);
+    ok(after < before / 2.5,
+       `13.87 deg: cascade 1 smear ${before.toFixed(0)} cm -> ${after.toFixed(0)} cm`);
+  }
+
+  //⚠ NEVER BLURS TO NOTHING. At sunset 1/sin diverges; an unclamped correction would take the
+  //kernel below one texel, stop hiding the sampling grid, and hand the silhouette back the
+  //stair-steps the blur exists to remove. Overhead, it must not blur MORE than nominal either.
+  {
+    const low = C.blurStrides(basis(0.5 * R).right, basis(0.5 * R).up, basis(0.5 * R).L, 1);
+    ok(low.y >= C.DEFAULTS.blurMinFrac - 1e-9, 'floored at blurMinFrac');
+    ok(C.DEFAULTS.blurMinFrac * 4 > 1.0,
+       'and that floor is still wider than a texel, or it hides nothing');
+    const noon = C.blurStrides(basis(90 * R).right, basis(90 * R).up, basis(90 * R).L, 1);
+    near(noon.y, 1.0, 1e-9, 'overhead needs no correction at all');
+    ok(noon.y <= 1.0 && low.y <= 1.0, 'the correction only ever REDUCES the stride');
+  }
+
+  //A light lying in the horizontal plane never reaches the ground; it must not return NaN.
+  ok(isFinite(C.blurStrides({x:1,y:0,z:0}, {x:0,y:1,z:0}, {x:0,y:0,z:-1}, 1).y),
+     'a horizon-grazing light degrades to the floor rather than to NaN');
+})();
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

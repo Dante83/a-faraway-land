@@ -34,9 +34,28 @@ ALand.core = ALand.core || {};
   var C = {};
 
   C.DEFAULTS = {
-    //Warp constant. Bigger = less light bleed, worse float precision at the extremes.
-    //5.0 is the float32 sweet spot (a-water landed on the same number independently).
+    //Warp constant. Bigger = a TIGHTER Chebyshev bound = less light bleed to crush later.
     //The caster and BOTH receivers must agree on this exactly.
+    //
+    //⚠ 5.0 IS THE HALF-FLOAT CEILING, NOT THE FLOAT32 ONE, and this comment used to say the
+    //opposite. The bound is on the second moment: E[exp(2c z)] must stay in range, so
+    //  half-float  65504  -> c < ln(65504)/2 =  5.54
+    //  float32    3.4e38  -> c < ln(3.4e38)/2 = 44.36
+    //and TerrainSunCSM allocates `type: THREE.FloatType` — 32-bit. So 5.0 is sized for a
+    //format this does not use, and at c=5 the warp spans only 1..148: EVSM degenerates toward
+    //plain VSM, the bound goes loose, and `lightBleed` below has to crush the bottom fifth of
+    //the penumbra to black to hide the bleed. On screen that is a hard core with a compressed,
+    //ringing transition instead of a soft edge. (a-water landing on 5.0 independently is not
+    //corroboration — check what IT allocates before borrowing the number back.)
+    //
+    //⚠ NOT SIMPLY RAISEABLE TO 44, because ONE constant serves both moments here — exp(c z) and
+    //-exp(-c z). Raising it sharpens the positive half and drives the negative half under
+    //`minVariance`, whose floor saturates that bound at "lit" and quietly turns EVSM4 into
+    //EVSM2. The textbook fix is SEPARATE exponents (the usual float32 pair is 42 positive /
+    //5 negative), which means splitting params.x and touching both receivers' GLSL — terrain's
+    //is GENERATED, so that needs a create-shader.py run, which is Dante's to make.
+    //Sweep it first with `ALand.debug.csmTune({expC: n})`, which reaches the caster, the
+    //prefill quad and both receivers at once, and look at an actual shadow edge.
     expC: 5.0,
     //Floor on the variance. Zero variance (every texel in the blur footprint at the same
     //depth) makes Chebyshev degenerate into the binary comparison we came here to escape.
@@ -61,6 +80,10 @@ ALand.core = ALand.core || {};
     //With a 0.8 cm near texel, 4 texels of reach is a 3 cm penumbra: soft enough to hide the
     //texel grid, still an eighth of a pot's footprint.
     blurStride: 1,
+    //The floor under the elevation correction above, as a fraction of blurStride. 0.35 keeps
+    //cascade 0 at 1.4 texels of reach with the sun on the horizon — still wider than the grid
+    //it exists to hide — while letting the correction do its full work down to ~20 degrees.
+    blurMinFrac: 0.35,
     blurWeights: [0.227027, 0.194595, 0.121622, 0.054054, 0.016216],   //9 taps, reach 4 texels
     //Reach in texels (4), plus a texel of slack: the inset that keeps a fragment's kernel
     //footprint inside the cascade it reads, so cascade-edge fragments fall through to the
@@ -260,6 +283,51 @@ ALand.core = ALand.core || {};
 
   //--- cascade selection ----------------------------------------------------------------
   //Inset, in UV, that keeps a fragment's blur footprint inside the cascade it reads.
+  //--- the blur's reach ON THE GROUND ---------------------------------------------------
+  //THE BLUR IS MEASURED IN THE MAP AND SEEN ON THE GROUND, and at a low sun those are not the
+  //same length. The shadow camera looks along the sun, so at 14 degrees of altitude its image
+  //plane is nearly PERPENDICULAR to the ground: a 2 cm kernel in the map smears 8.3 cm across
+  //the grass, and cascade 1's 11.7 cm becomes 49 cm. That is the "peter-panning" — the shadow
+  //is not offset by a bias constant, it is blurred sideways off its caster's feet, by an amount
+  //nothing in the config knows about.
+  //
+  //IT IS ALSO ANISOTROPIC, which is why this returns a factor PER AXIS rather than one scalar.
+  //The camera's right vector is horizontal and its offsets land on the ground 1:1; only the
+  //axis carrying the vertical component stretches. Blurring both axes less would over-sharpen
+  //across the shadow while fixing it along the shadow.
+  //
+  //THE MATH. Offsetting a point by `a` in the light's image plane and tracing back down the
+  //light direction L to the horizontal plane displaces it by  a - L * (a.y / L.y),  so the
+  //stretch is the length of that. Sign-agnostic in L (the ratio flips twice), and it reduces to
+  //the two cases you can check by eye: a horizontal axis gives 1, and the tilted axis of a
+  //camera built from world-up gives exactly 1/sin(altitude).
+  //
+  //⚠ NEVER RETURNS ZERO STRIDE. A kernel narrower than a texel stops hiding the sampling grid
+  //and the silhouette goes back to stair-steps — which is the artifact the blur is there for.
+  //At sunset the stretch diverges, so the correction is clamped rather than trusted.
+  C.groundStretch = function(axis, L){
+    if(!axis || !L) return 1;
+    var ly = L.y;
+    if(Math.abs(ly) < 1e-6) return Infinity;      //light in the horizontal plane: no ground hit
+    var k = axis.y / ly;
+    var x = axis.x - L.x * k, y = axis.y - L.y * k, z = axis.z - L.z * k;
+    var len = Math.sqrt(x * x + y * y + z * z);
+    return len < 1e-6 ? 1 : len;
+  };
+
+  //Per-axis blur stride that holds the GROUND reach constant. `minFrac` floors each axis at a
+  //fraction of the nominal stride so a low sun cannot blur to nothing.
+  C.blurStrides = function(right, up, L, stride, minFrac){
+    var s = (stride == null) ? C.DEFAULTS.blurStride : stride;
+    var lo = s * ((minFrac == null) ? C.DEFAULTS.blurMinFrac : minFrac);
+    function one(axis){
+      var st = C.groundStretch(axis, L);
+      if(!isFinite(st) || st <= 0) return lo;
+      return Math.min(s, Math.max(lo, s / st));
+    }
+    return {x: one(right), y: one(up)};
+  };
+
   C.marginUV = function(mapSize, blurTexels){
     return ((blurTexels == null) ? C.DEFAULTS.blurTexels : blurTexels) / mapSize;
   };

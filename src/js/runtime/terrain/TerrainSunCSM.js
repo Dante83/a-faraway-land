@@ -54,6 +54,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //what excludes the terrain, the sky, the gizmos and the editor's preview ghosts from the
   //caster pass without a single explicit test.
   var CASTER_LAYER = 7;
+  //Scratch for the blur's world axes — allocated once, on the first CSM built.
+  var _blurRight = null, _blurUp = null;
 
   var BLUR_VERT = [
     'varying vec2 vUv;',
@@ -304,6 +306,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     this._on = false;
 
     this._tmpPivot = new THREE.Vector3();
+    if(!_blurRight){ _blurRight = new THREE.Vector3(); _blurUp = new THREE.Vector3(); }
     this._tmpCam = new THREE.Vector3();
   };
 
@@ -568,6 +571,10 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   };
 
   SunCSM.prototype._renderCascades = function(renderer, indices, fits){
+    //core/csm, per the rule the suite enforces: every prototype method that touches C
+    //declares it, so no method depends on another having run first. Adding the first C.
+    //call to a method that lacked this is a ReferenceError in the render loop, not a lint.
+    var C = ALand.core.csm;
     var i, j;
 
     //Targets whose mip chain needs rebuilding once nothing is bound — see the push below.
@@ -641,14 +648,30 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
 
       //Same-size scratch: no resampling in the ping-pong (see _blurs).
       var scratch = this._blurs[c.cfg.mapSize];
-      var texel = this.cfg.blurStride / c.cfg.mapSize;
+      //PER-AXIS AND ELEVATION-CORRECTED. The kernel is measured in the MAP but seen on the
+      //GROUND, and this camera looks along the sun — so at a low sun its image plane is nearly
+      //perpendicular to the grass and the kernel smears sideways off the caster's feet. That
+      //smear is what reads as peter-panning: measured at 13.9 degrees of altitude, cascade 1's
+      //reach lands 39 cm along the ground rather than the 9 cm it is nominally worth.
+      //
+      //ONLY ONE AXIS STRETCHES. The camera's right vector is horizontal and maps 1:1; the
+      //vertical component lives entirely in its up vector. So the two strides are computed
+      //separately (C.blurStrides), and the correction is floored so a sunset cannot blur to
+      //nothing and hand the silhouette back its sampling grid.
+      var be = cam.matrixWorld.elements;
+      _blurRight.set(be[0], be[1], be[2]);
+      _blurUp.set(be[4], be[5], be[6]);
+      var bstr = C.blurStrides(_blurRight, _blurUp, this._sunDir,
+                               this.cfg.blurStride, this.cfg.blurMinFrac);
+      var texelX = bstr.x / c.cfg.mapSize;
+      var texelY = bstr.y / c.cfg.mapSize;
       this._blurMat.uniforms.sourceTexture.value = c.target.texture;
-      this._blurMat.uniforms.blurDirection.value.set(texel, 0);
+      this._blurMat.uniforms.blurDirection.value.set(texelX, 0);
       renderer.setRenderTarget(scratch);
       renderer.render(this._blurScene, this._blurCam);
 
       this._blurMat.uniforms.sourceTexture.value = scratch.texture;
-      this._blurMat.uniforms.blurDirection.value.set(0, texel);
+      this._blurMat.uniforms.blurDirection.value.set(0, texelY);
       renderer.setRenderTarget(c.target);
       renderer.render(this._blurScene, this._blurCam);
 
@@ -676,6 +699,260 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //Now that nothing is bound, build the mip chains the contact hardening samples.
     for(i = 0; i < mipped.length; i++) this._buildMips(renderer, mipped[i]);
     for(i = 0; i < this._casters.length; i++) this._casters[i].mesh.material = prevMats[i];
+  };
+
+  //--- TUNE THE EVSM CONSTANTS LIVE ------------------------------------------------------
+  //THE CONSTANTS THAT SHAPE THE PENUMBRA CANNOT BE JUDGED FROM A TEST. expC decides how tight
+  //the Chebyshev bound is, lightBleed decides how much of the loose end gets crushed to black,
+  //and the only place either one means anything is on a shadow edge on screen. Sweeping them by
+  //editing a file and reloading is four minutes a value; this is one line.
+  //
+  //⚠ expC HAS TO REACH THREE PLACES AT ONCE and they must agree exactly: the CASTER writes the
+  //moments with it (u_expC, per caster material), the prefill quad bakes the far-plane moments
+  //with it, and BOTH receivers read it out of params.x. Set one and not the others and every
+  //shadow reads as either fully lit or fully black, which looks like a broken shader rather
+  //than a mismatched constant. That is why this is a function and not a note saying "also
+  //remember to".
+  //
+  //  ALand.debug.csmTune({expC: 20})            — tighter bound, less bleed to crush
+  //  ALand.debug.csmTune({lightBleed: 0.05})    — stop crushing the soft end
+  //  ALand.debug.csmTune()                      — just report what is set now
+  //
+  //⚠ ONE EXPONENT SERVES BOTH MOMENTS HERE — exp(c z) and -exp(-c z). Raising it sharpens the
+  //positive half but drives the negative half toward zero, where `minVariance` (1e-4) floors it
+  //and its Chebyshev bound saturates at "lit", quietly turning EVSM4 into EVSM2. That is a
+  //legitimate configuration, not a failure, but it means the useful range of expC is not simply
+  //"up to the format ceiling" (44.36 for the float32 targets this allocates; the 5.0 default is
+  //the HALF-float ceiling of 5.54, which is what the old comment here had confused it with).
+  //Sweep it and look, rather than trusting either number.
+  ALand.debug = ALand.debug || {};
+  ALand.debug.csmTune = function(opts, director){
+    if(!director && typeof document !== 'undefined'){
+      var el = document.querySelector('a-land-terrain') || document.querySelector('[land-terrain]');
+      var comp = el && el.components && el.components['land-terrain'];
+      director = (comp && comp.director) || null;
+    }
+    var csm = director && director.sunCSM;
+    if(!csm){ console.warn('[a-land] csmTune: no sun CSM'); return null; }
+    opts = opts || {};
+    var C = ALand.core.csm, changed = [];
+
+    if(opts.expC != null){
+      var c = Math.max(0.5, Math.min(44.0, +opts.expC));
+      csm.cfg.expC = c;
+      //1. every caster material that already exists
+      for(var i = 0; i < csm._casters.length; i++){
+        var mu = csm._casters[i].mat && csm._casters[i].mat.uniforms;
+        if(mu && mu.u_expC) mu.u_expC.value = c;
+      }
+      //2. the prefill quad's far-plane baseline
+      csm._recomputeClear();
+      changed.push('expC=' + c);
+    }
+    if(opts.lightBleed != null){
+      csm.cfg.lightBleed = Math.max(0, Math.min(0.95, +opts.lightBleed));
+      changed.push('lightBleed=' + csm.cfg.lightBleed);
+    }
+    if(opts.minVariance != null){
+      csm.cfg.minVariance = Math.max(1e-8, +opts.minVariance);
+      changed.push('minVariance=' + csm.cfg.minVariance);
+    }
+    //THE BASE BLUR WIDTH, LIVE. Separate question from the mip above: `maxMip: 0` still leaves
+    //a fixed 5-texel Gaussian, which at cascade 0's 26-degree geometry is 4.4 cm on the ground —
+    //already "a couple of inches". So if turning contact hardening off does NOT clean up the
+    //block size, this is the next knob and not the mip.
+    //
+    //⚠ TRADE, NOT A FIX: the blur is the only thing hiding the sampling grid. Narrow it and the
+    //silhouette goes back to stair-steps; widen it and the shadow smears off its caster's feet
+    //(the peter-panning, which is this kernel seen edge-on at a low sun). There is no setting
+    //that wins both — that is why the elevation correction in C.blurStrides exists.
+    //
+    //  csmTune({blurStride: 0.5})   — half the reach
+    //  csmTune({blurStride: 2})     — double it
+    if(opts.blurStride != null){
+      csm.cfg.blurStride = Math.max(0.05, Math.min(8, +opts.blurStride));
+      changed.push('blurStride=' + csm.cfg.blurStride);
+    }
+
+    //CONTACT HARDENING, LIVE — and `maxMip: 0` turns it OFF, which is the single most useful
+    //experiment on this whole system.
+    //
+    //WHY IT IS THE SUSPECT. It is the only filter here whose WIDTH VARIES per fragment: it
+    //estimates the occluder-receiver gap from the moments and picks a mip, up to 32x the texel
+    //at mip 5. The estimate runs on `pLit`, which only carries information IN THE PENUMBRA —
+    //and the gap is a normalized depth difference multiplied by the cascade's SLAB, which at a
+    //low sun is tens of metres for a 16 m cascade. So a small wobble in the estimate is metres
+    //of gap, which is whole mip levels, which is a visibly different block size on neighbouring
+    //fragments. Blocky patches in the transition band, "ringing" rather than a gradient, and
+    //shimmer as anything moves are all the same symptom of a per-fragment mip that is not
+    //stable. Turn it off and the shadow falls back to a fixed-width filter at mip 0.
+    //
+    //  csmTune({maxMip: 0})     — off; is the blockiness this?
+    //  csmTune({maxMip: 2})     — capped at 4x the texel instead of 32x
+    //  csmTune({maxMip: 5})     — back to the default
+    //  csmTune({sunAngular: 0}) — the same thing by a different route (no penumbra to grow)
+    if(opts.maxMip != null){
+      C.MAX_PENUMBRA_MIP = Math.max(0, Math.min(8, +opts.maxMip));
+      changed.push('maxMip=' + C.MAX_PENUMBRA_MIP);
+    }
+    if(opts.sunAngular != null){
+      //The sun's angular diameter in radians (0.0093 = 0.53 degrees, the real one). Bigger
+      //widens every penumbra; zero removes contact hardening's input entirely.
+      C.SUN_ANGULAR = Math.max(0, +opts.sunAngular);
+      changed.push('sunAngular=' + C.SUN_ANGULAR);
+    }
+
+    //THE EXTENT, LIVE — the one knob that changes how big a texel is on the ground, and the
+    //only way to settle "is this cascade 0 or cascade 1" by experiment rather than by argument.
+    //Halve it and the pixels halve IF you are in that cascade; nothing happens if you are not.
+    //The texture is untouched (extent is just the ortho box), so this costs one re-fit.
+    //
+    //  csmTune({extent: 8})        — cascade 0 only, the usual question
+    //  csmTune({extent: [8, 96]})  — cascade 0 and 1
+    if(opts.extent != null){
+      var ex = Array.isArray(opts.extent) ? opts.extent : [opts.extent];
+      for(var e = 0; e < ex.length && e < csm.cascades.length; e++){
+        if(ex[e] == null) continue;
+        var v = Math.max(1, +ex[e]);
+        csm.cascades[e].cfg.extent = v;
+        //The ortho camera's frustum is built from the extent at construction, so it has to be
+        //re-derived or the fit writes a matrix that disagrees with the camera it renders from.
+        //⚠ `.camera`, not `.cam` — and ⚠ cascades[e].cfg is the SAME OBJECT as
+        //core/csm DEFAULTS.cascades[e] (the config copy is shallow), so this writes the module
+        //default too. Fine for a debug knob inside one page load; a reload resets it. Do not
+        //build anything durable on this path.
+        var cam0 = csm.cascades[e].camera;
+        if(cam0){
+          cam0.left = -v * 0.5; cam0.right = v * 0.5;
+          cam0.top = v * 0.5; cam0.bottom = -v * 0.5;
+          cam0.updateProjectionMatrix();
+        }
+        changed.push('extent[' + e + ']=' + v + ' (' +
+                     (v / csm.cascades[e].cfg.mapSize * 100).toFixed(2) + ' cm/texel)');
+      }
+    }
+
+    if(changed.length){
+      //3. republish to BOTH receivers, and force every cascade to re-render — the stored
+      //moments were written with the OLD exponent and are meaningless under the new one.
+      csm.invalidateShadows(csm.cascades.length - 1);
+      if(director._applyLightingUniformsAll) director._applyLightingUniformsAll();
+      if(ALand.runtime.ObjectMaterial && ALand.runtime.ObjectMaterial.setSunShadow){
+        ALand.runtime.ObjectMaterial.setSunShadow(csm.uniforms());
+      }
+    }
+    var out = {
+      expC: csm.cfg.expC, lightBleed: csm.cfg.lightBleed, minVariance: csm.cfg.minVariance,
+      maxMip: C.MAX_PENUMBRA_MIP, sunAngular: C.SUN_ANGULAR, blurStride: csm.cfg.blurStride,
+      //The widest the contact hardening may filter, as a multiple of the texel and in cm on
+      //the ground — the number to compare against the block size you can actually see.
+      maxFilterGroundCm: (function(){
+        var c0 = csm.cascades[0];
+        if(!c0) return null;
+        var alt = Math.asin(Math.max(-1, Math.min(1, csm._sunDir ? csm._sunDir.y : 1)));
+        var texelM = c0.cfg.extent / c0.cfg.mapSize;
+        return +(texelM * csm.cfg.blurTexels * Math.pow(2, C.MAX_PENUMBRA_MIP) * 100 /
+                 Math.max(Math.sin(alt), 1e-4)).toFixed(1);
+      })(),
+      storage: 'float32 (THREE.FloatType)',
+      expCCeiling: {float16: 5.54, float32: 44.36},
+      changed: changed.length ? changed.join(', ') : '(nothing — report only)'
+    };
+    console.log('[a-land csmTune]', out);
+    return out;
+  };
+
+  //--- WHICH CASCADE IS SHADOWING THIS SPOT ---------------------------------------------
+  //Because you cannot tell by looking, and every wrong guess about it costs a browser round.
+  //A coarse, stair-stepped shadow edge and a fine one differ by which cascade the RECEIVER
+  //landed in — not by anything you can see in the picture — and cascade 0 is centred on the
+  //CAMERA, so the answer changes as you orbit and zoom without the character moving at all.
+  //
+  //Reproduces the receiver's own selection (alandCsmIn / alandCsmFade in ObjectMaterial and
+  //sunObjectShadow in terrain.frag) rather than describing it, so a drift between this readout
+  //and the shader is a bug in one of them and not a difference of opinion.
+  //
+  //  ALand.debug.csmAt()               — under the character/camera pivot
+  //  ALand.debug.csmAt(x, z)           — at a world XZ, ground height looked up
+  //  ALand.debug.csmAt(x, y, z)        — exactly there
+  ALand.debug = ALand.debug || {};
+  ALand.debug.csmAt = function(x, y, z, director){
+    if(!director && typeof document !== 'undefined'){
+      var el = document.querySelector('a-land-terrain') || document.querySelector('[land-terrain]');
+      var comp = el && el.components && el.components['land-terrain'];
+      director = (comp && comp.director) || null;
+    }
+    var csm = director && director.sunCSM;
+    if(!csm){ console.warn('[a-land] csmAt: no sun CSM'); return null; }
+    //csmAt(x, z) — two numbers mean a world XZ, which is how anyone actually has coordinates.
+    if(z == null && y != null){ z = y; y = null; }
+    if(x == null){
+      //⚠ WORLD, NOT LOCAL. A-Frame parents the PerspectiveCamera under its entity's object3D
+      //and leaves it at the origin of that parent — the entity carries the transform — so
+      //`camera.position` is (0,0,0) and this silently probed the world origin, 2.3 km from
+      //anything, and reported every cascade as `inside: false`. The same trap the shadow rig
+      //itself hit once: read a world position with getWorldPosition, never off .position.
+      var cam = director.camera;
+      if(cam){
+        var wp = new THREE.Vector3();
+        if(cam.getWorldPosition) cam.getWorldPosition(wp); else wp.copy(cam.position);
+        x = wp.x; z = wp.z;
+      }
+    }
+    if(y == null && director.getHeightAt) y = director.getHeightAt(x, z);
+    if(!isFinite(x) || !isFinite(y) || !isFinite(z)){
+      console.warn('[a-land] csmAt: need a world position'); return null;
+    }
+
+    var u = csm.uniforms();
+    var alt = Math.asin(Math.max(-1, Math.min(1, csm._sunDir ? csm._sunDir.y : 1)));
+    var sinA = Math.max(Math.sin(alt), 1e-4);
+    var C = ALand.core.csm;
+    var p = new THREE.Vector4(x, y, z, 1), rows = [], chosen = null;
+    for(var i = 0; i < u.count; i++){
+      if(!u.matrices[i]) continue;
+      var sc = p.clone().applyMatrix4(u.matrices[i]);
+      var margin = u.blurTexels / u.sizes[i];
+      var inside = sc.x >= margin && sc.x <= 1 - margin &&
+                   sc.y >= margin && sc.y <= 1 - margin && sc.z >= 0 && sc.z <= 1;
+      var d = Math.min(Math.min(sc.x - margin, (1 - margin) - sc.x),
+                       Math.min(sc.y - margin, (1 - margin) - sc.y));
+      var fade = Math.max(0, Math.min(1, d / (u.params[3] * (0.5 - margin))));
+      var cfg = csm.cascades[i].cfg;
+      var texelM = cfg.extent / cfg.mapSize;
+      rows.push({
+        cascade: i,
+        extentM: cfg.extent,
+        inside: inside,
+        //1 = fully this cascade; below 1 it is CROSS-FADED with the next, which is what reads
+        //as a second shadow laid over the first when the two differ in texel size by 6x.
+        fadeWeight: +fade.toFixed(3),
+        texelCm: +(texelM * 100).toFixed(2),
+        //THE NUMBER THAT MATTERS. The map is seen edge-on at a low sun, so this is what a
+        //texel actually measures across the grass.
+        groundTexelCm: +(texelM * 100 / sinA).toFixed(1),
+        blurGroundCm: +(4 * C.blurStrides({x: 1, y: 0, z: 0},
+                                          {x: 0, y: Math.cos(alt), z: Math.sin(alt)},
+                                          csm._sunDir, csm.cfg.blurStride, csm.cfg.blurMinFrac).y
+                        * texelM * 100 / sinA).toFixed(1)
+      });
+      if(chosen === null && inside) chosen = i;
+    }
+    var out = {
+      at: [+x.toFixed(2), +y.toFixed(2), +z.toFixed(2)],
+      sunAltitudeDeg: +(alt * 180 / Math.PI).toFixed(2),
+      groundStretch: +(1 / sinA).toFixed(2),
+      cascade: chosen,
+      blended: chosen !== null && rows[chosen].fadeWeight < 1,
+      cascades: rows
+    };
+    if(out.blended){
+      out.NOTE = 'cross-faded with cascade ' + (chosen + 1) + ' (weight ' +
+                 rows[chosen].fadeWeight + ') — a mix of two texel sizes reads as two shadows';
+    }
+    console.log('[a-land csmAt]', out);
+    if(console.table) console.table(rows);
+    return out;
   };
 
   //Everything a receiver needs, in the order the shader expects. Both receivers (terrain

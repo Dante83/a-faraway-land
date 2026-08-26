@@ -2334,15 +2334,37 @@ ALand.runtime = ALand.runtime || {};
       //a hill will stay lit and nothing will say why.
       //
       //  opts.sunShadow  true to receive the horizon self-shadow AND the EVSM cascades
-      //  opts.worldPos   the caller's world-position VARYING, default adopt()'s vAlandWorldPos.
-      //                  It must be a vec3 in scope inside main(); SUN_GLSL itself references
-      //                  no varyings at all (it takes the position as an argument), so any
-      //                  name works.
+      //  opts.worldPos   OPTIONAL name of a world-position varying the caller already has.
+      //                  Omit it and this adds its own — see below. SUN_GLSL references no
+      //                  varyings at all (it takes the position as an argument), so any name
+      //                  works.
       //
-      //Requires a world position because both terms are lookups in world space: the horizon
-      //atlas is indexed by world XZ, and the cascades by a world point projected into each
-      //cascade's matrix. A material with no such varying cannot have this and should not ask.
+      //Both terms are world-space lookups — the horizon atlas is indexed by world XZ and the
+      //cascades by a world point projected into each cascade's matrix — so a world position is
+      //required either way.
+      //
+      //⚠ DEFAULT TO ADDING OUR OWN, AND DO NOT MAKE THE CALLER PROMISE ONE. Naming a caller's
+      //varying couples this patch to how widely that caller sprays it, and callers do not spray
+      //it evenly: peaceful-island patches its character's SHADING through an allow-list (skin,
+      //cloth, hair) but hands out SI magnitudes to EVERY material unconditionally, because units
+      //are not a look. Pass a varying under those terms and the materials in the second set but
+      //not the first — an eye shell, teeth, the ORIGINAL of a material whose clone got shaded —
+      //compile against an identifier that was never declared, and the whole program fails to
+      //link. That is a black object and a wall of console noise, from an option that read as
+      //harmless.
       var wantSun = !!(opts && opts.sunShadow);
+      var ownPos = wantSun && !(opts && opts.worldPos);
+      //⚠ ADDING OUR OWN VARYING MEANS TOUCHING THE VERTEX STAGE, so it has to be there. This
+      //runs inside somebody's onBeforeCompile: throwing here does not fail one option, it
+      //aborts the hook and leaves the material half-patched with no way to tell. Drop to
+      //magnitude-only and SAY SO — being lit on the right scale without a shadow is a bad
+      //day; being unlit is a broken one.
+      if(ownPos && typeof shader.vertexShader !== 'string'){
+        console.warn('[ObjectMaterial] sunShadow needs a vertex shader to add its world-position ' +
+                     'varying to, and this shader has none — falling back to magnitude only. ' +
+                     'Pass opts.worldPos if you already have one.');
+        wantSun = false; ownPos = false;
+      }
       var wpos = (opts && opts.worldPos) || 'vAlandWorldPos';
       //Already carries them, from adopt() or from a previous call. Re-declaring a uniform is a
       //compile error, and re-substituting would be harmless but pointless.
@@ -2373,6 +2395,28 @@ ALand.runtime = ALand.runtime || {};
       //splice it as one block. So it REPLACES the short list rather than joining it; emitting
       //both is a duplicate-uniform compile error, and the message points at the chunk rather
       //than at here.
+      //OUR OWN VARYING, written where adopt() writes its own: after <skinning_vertex> has
+      //posed `transformed` and before <project_vertex> consumes it. Same expression, including
+      //the instanced branch, because an InstancedMesh's world position is not modelMatrix alone
+      //and an object whose shadow is sampled at the wrong place is worse than one with none.
+      if(ownPos){
+        if(shader.vertexShader.indexOf('vAlandWorldPos') === -1){
+          shader.vertexShader = shader.vertexShader
+            .replace('#include <common>', '#include <common>\nvarying vec3 vAlandWorldPos;')
+            .replace('#include <project_vertex>', [
+              '#ifdef USE_INSTANCING',
+              '  vAlandWorldPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;',
+              '#else',
+              '  vAlandWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;',
+              '#endif',
+              '#include <project_vertex>'
+            ].join('\n'));
+        }
+        if(shader.fragmentShader.indexOf('varying vec3 vAlandWorldPos;') === -1){
+          shader.fragmentShader = 'varying vec3 vAlandWorldPos;\n' + shader.fragmentShader;
+        }
+      }
+
       shader.fragmentShader = (wantSun ? SUN_GLSL : [
         'uniform vec3 u_alandSunLuxRGB;',
         'uniform float u_alandSunLuxOn;',

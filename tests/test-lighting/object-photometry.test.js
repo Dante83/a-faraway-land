@@ -65,8 +65,13 @@ new Function('THREE', 'window', 'ALand', 'module',
 const OM = win.ALand.runtime.ObjectMaterial;
 ok(!!OM && typeof OM.applyPhotometry === 'function', 'ObjectMaterial exposes applyPhotometry');
 
+//A shader stub with BOTH stages, because the sunShadow path adds a world-position varying and
+//therefore edits the vertex source too. An earlier version of this helper had no vertexShader
+//and every sunShadow test here was quietly exercising a path the browser never takes.
 function shader(){
   return {
+    vertexShader: ['#include <common>', 'void main() {', '  #include <skinning_vertex>',
+                   '  #include <project_vertex>', '}'].join('\n'),
     fragmentShader: '#include <lights_fragment_begin>\n#include <lights_fragment_maps>\n',
     uniforms: {}
   };
@@ -269,6 +274,53 @@ function shader(){
   const src = fs.readFileSync(path.resolve(ROOT, 'src/js/runtime/shading/ObjectMaterial.js'), 'utf8');
   ok(/cos\(max\(alandHzSlice\(k, uv\), 0\.0\)\)/.test(src),
      'the skyline is clamped at 0 before cos^2');
+}
+
+//--- 10. THE VARYING MUST NOT BE THE CALLER'S PROMISE ------------------------------------
+//THE REGRESSION. `worldPos` was originally required, and peaceful-island passed the varying its
+//own shading splice declares. But that splice runs behind an ALLOW-LIST (skin, cloth, hair)
+//while SI magnitudes are handed out UNCONDITIONALLY, because units are not a look — so the
+//materials in the second set and not the first compiled against an identifier that had never
+//been declared and the program failed to link. Four materials, no character, and a wall of
+//"'vLiamWorldPos' : undeclared identifier". Omitting worldPos must therefore be self-sufficient.
+{
+  const s = {
+    vertexShader: ['#include <common>', 'void main() {', '  #include <skinning_vertex>',
+                   '  #include <project_vertex>', '}'].join('\n'),
+    fragmentShader: '#include <lights_fragment_begin>\n#include <lights_fragment_maps>\n',
+    uniforms: {}
+  };
+  ok(OM.applyPhotometry(s, {sunShadow: true}) === true, 'patches with no varying offered');
+  const v = s.vertexShader, f = s.fragmentShader;
+  ok(/varying vec3 vAlandWorldPos;/.test(v), 'the vertex stage declares the varying');
+  ok(/varying vec3 vAlandWorldPos;/.test(f), 'the fragment stage declares it too');
+  ok(/alandHorizonShadow\(vAlandWorldPos\.xz/.test(f), 'and the lookups use it');
+
+  //WHERE it is written is the whole correctness of it: after <skinning_vertex> has posed
+  //`transformed`, before <project_vertex> consumes it. Earlier is the bind pose; later is
+  //after gl_Position was already built from it.
+  ok(v.indexOf('#include <skinning_vertex>') < v.indexOf('vAlandWorldPos ='),
+     'written AFTER skinning, or a posed mesh samples its bind pose');
+  ok(v.indexOf('vAlandWorldPos =') < v.indexOf('#include <project_vertex>'),
+     'written BEFORE projection');
+  ok(/USE_INSTANCING/.test(v) && /instanceMatrix/.test(v),
+     'an InstancedMesh needs its instanceMatrix or it samples the shadow at the origin');
+  //Rule 1 again: append, never consume.
+  ok((v.match(/#include <project_vertex>/g) || []).length === 1, 'the anchor survives');
+  ok((v.match(/#include <common>/g) || []).length === 1, 'so does <common>');
+}
+
+//A caller that DOES have its own varying must still be able to say so, and must not then get a
+//second one declared on top of it.
+{
+  const s = {
+    vertexShader: '#include <common>\nvoid main() {\n  #include <project_vertex>\n}',
+    fragmentShader: 'varying vec3 vMine;\n#include <lights_fragment_begin>\n',
+    uniforms: {}
+  };
+  OM.applyPhotometry(s, {sunShadow: true, worldPos: 'vMine'});
+  ok(/alandHorizonShadow\(vMine\.xz/.test(s.fragmentShader), 'the offered varying is used');
+  ok(!/vAlandWorldPos/.test(s.vertexShader), 'and no second varying is injected');
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

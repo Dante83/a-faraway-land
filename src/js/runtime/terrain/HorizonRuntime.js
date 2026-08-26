@@ -381,6 +381,21 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       out.sunAltitudeDeg = +(ang.altitude * 180 / Math.PI).toFixed(2);
       out.sunAzimuthDeg = +(((ang.azimuth * 180 / Math.PI) % 360 + 360) % 360).toFixed(2);
       out.sunIntensity = +(sun.intensity || 0).toFixed(3);
+      //⚠ A SECOND SHADOW SYSTEM, WHICH MUST BE OFF. a-land shadows terrain from the horizon
+      //bake and objects from TerrainSunCSM; three's own shadow map for this light is a
+      //separate, coarser pass that terrain.frag ALSO multiplies in (getShadow, beside
+      //horizonShadow and sunObjectShadow). Anything casting into both is shadowed twice by
+      //two different resolutions and biases — doubled silhouettes and an over-dark core,
+      //worst exactly where you look closest. _anchorForeignSun turns it off; this is how you
+      //confirm it actually ran, because a sibling that publishes its light late enough can be
+      //anchored on a later poll and nothing says so afterwards.
+      out.sunCastsThreeShadow = !!sun.castShadow;
+      out.sunAnchored = !!(sun.userData && sun.userData.alandSunAnchored);
+      if(out.sunCastsThreeShadow){
+        out.WARN_DOUBLE_SHADOW = "three's shadow map is ALSO on for this light — whatever sets " +
+          'castShadow on its meshes is being shadowed twice. a-land casters do not need it: ' +
+          'they render through the CSM caster layer.';
+      }
 
       //⚠⚠ TWO SUNS, AND THEY ARE NOT THE SAME OBJECT. The line above is the sun the SHADOW is
       //computed from — the directional light's own world direction. The PHOTOMETRY is metered

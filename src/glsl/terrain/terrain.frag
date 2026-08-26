@@ -190,6 +190,19 @@ uniform float u_lightBake;
 // same number and the two could disagree.
 uniform sampler2D u_envMap;
 uniform float u_envOn;
+// The captured dome describes the sky's DISTRIBUTION honestly and its MAGNITUDE not at all —
+// that half is downstream of whatever grading the sky library chose for its own appearance.
+// u_envScale is the per-channel ratio that puts the capture back onto the illuminance
+// SkyPhotometry says the atmosphere is actually delivering. Per channel because a Y-weighted
+// scalar cannot be un-weighted later: scaling by luma shifts hue ~28% on R/G at noon.
+uniform vec3 u_envScale;
+// The sun in lux, perpendicular to the beam. a-starry-sky's directional light carries an
+// intensity picked to look right against a fixed exposure; every other light in a-land is
+// already SI. Rather than rewrite the sibling's light object (a-water reads it directly,
+// behind its own frozen tone curve), a-land substitutes this for directionalLights[0].color
+// in its own shading only. Direction still comes from the sky; magnitude is ours.
+uniform vec3 u_sunLuxRGB;
+uniform float u_sunLuxOn;
 
 // Sun shadows on the terrain — the HORIZON MAP, not a cascade.
 //
@@ -295,6 +308,13 @@ uniform vec3 u_csmSize;
 uniform vec4 u_csmParams;
 uniform float u_csmBlur;
 uniform float u_csmOn;
+//   u_csmSlab      each cascade's depth slab in METRES — turns a normalized depth gap into
+//                  a real occluder-receiver distance, which is what sizes a penumbra
+//   u_csmTexel     each cascade's texel in METRES — turns that penumbra into a mip level
+//   u_csmSoften    (sun angular diameter in radians, max mip)
+uniform vec3 u_csmSlab;
+uniform vec3 u_csmTexel;
+uniform vec2 u_csmSoften;
 
 float csmChebyshev(vec2 m, float d) {
   // At or in front of the mean occluder depth, nothing is closer: fully lit.
@@ -306,8 +326,45 @@ float csmChebyshev(vec2 m, float d) {
   return variance / (variance + diff * diff);
 }
 
-float csmSample(sampler2D map, vec3 sc) {
-  vec4 m = texture(map, sc.xy);
+// CONTACT HARDENING. A penumbra widens with the gap between occluder and receiver — sharp
+// at a trunk, metres wide on the hillside behind it. A fixed blur cannot say that: its width
+// is a constant number of texels, so every shadow in a cascade is equally soft and the
+// softness steps at each cascade edge. Distant trees came out knife-sharp on far mountains.
+//
+// PCSS would spend a blocker SEARCH finding the average occluder. Moments already carry it:
+// over the footprint M1 = P*E[warped|lit] + (1-P)*E[warped|occluded], and taking the lit
+// population as sitting at the receiver leaves the occluder term as algebra. Then, because
+// EVSM moments are linearly filterable, a MIP of them is a wider average of the same
+// moments — so the variable-width filter is one textureLod, not a kernel.
+//
+// core/csm.js blockerDepth/penumbraTexels/penumbraMip is the reference; its tests pin this.
+float csmMip(vec4 m, vec3 sc, float slabM, float texelM, float pLit) {
+  if (slabM <= 0.0 || texelM <= 0.0) return 0.0;       // cascade not fitted yet
+  if (pLit > 0.99) return 0.0;                         // lit: no occluder to size against
+  float c = u_csmParams.x;
+  float warped = (m.x - pLit * exp(c * sc.z)) / (1.0 - pLit);
+  if (warped <= 0.0) return 0.0;
+  float zBlocker = log(warped) / c;
+  float gap = (sc.z - zBlocker) * slabM;               // metres, occluder -> receiver
+  if (gap <= 0.0) return 0.0;
+  float texels = gap * u_csmSoften.x / texelM;         // penumbra width, in texels
+  float base = u_csmBlur;                              // the blur already spans this much
+  if (texels <= base) return 0.0;
+  return min(log2(texels / base), u_csmSoften.y);
+}
+
+float csmSample(sampler2D map, vec3 sc, float slabM, float texelM) {
+  // Level 0 first: the blocker estimate has to come from the sharp moments, or a wide mip
+  // would report an occluder averaged over ground that is not shadowing this fragment at
+  // all — the penumbra would then feed on its own softness and bloom outward.
+  vec4 m0 = textureLod(map, sc.xy, 0.0);
+  float pLit0 = 1.0;
+  if (m0.x >= 0.999) {
+    pLit0 = min(csmChebyshev(m0.xy,  exp( u_csmParams.x * sc.z)),
+                csmChebyshev(m0.zw, -exp(-u_csmParams.x * sc.z)));
+  }
+  float lod = csmMip(m0, sc, slabM, texelM, pLit0);
+  vec4 m = lod > 0.0 ? textureLod(map, sc.xy, lod) : m0;
   // NO-OCCLUDER GUARD. A real occluder has z in [0,1], so its M1 = E[exp(c*z)] >= 1, and a
   // Gaussian blur is a convex average, which preserves that floor. M1 < 1 is therefore
   // impossible for a real caster — it can only be the empty-target clear baseline (which
@@ -352,24 +409,24 @@ float sunObjectShadow(vec3 worldPos) {
 
   // Walk fine -> coarse, cross-fading in each cascade's outer band.
   if (csmContains(sc0, m0)) {
-    float s0 = csmSample(u_csmMap0, sc0);
+    float s0 = csmSample(u_csmMap0, sc0, u_csmSlab.x, u_csmTexel.x);
     float w  = csmFade(sc0, m0);
     if (w >= 1.0) return s0;
-    if (csmContains(sc1, m1)) return mix(csmSample(u_csmMap1, sc1), s0, w);
+    if (csmContains(sc1, m1)) return mix(csmSample(u_csmMap1, sc1, u_csmSlab.y, u_csmTexel.y), s0, w);
     return s0;
   }
   if (csmContains(sc1, m1)) {
-    float s1 = csmSample(u_csmMap1, sc1);
+    float s1 = csmSample(u_csmMap1, sc1, u_csmSlab.y, u_csmTexel.y);
     float w  = csmFade(sc1, m1);
     if (w >= 1.0) return s1;
-    if (csmContains(sc2, m2)) return mix(csmSample(u_csmMap2, sc2), s1, w);
+    if (csmContains(sc2, m2)) return mix(csmSample(u_csmMap2, sc2, u_csmSlab.z, u_csmTexel.z), s1, w);
     return s1;
   }
   if (csmContains(sc2, m2)) {
     // The last cascade fades to LIT at its edge rather than to another cascade — beyond it
     // there is no shadow information at all, and a shadow that stops dead at a circle around
     // the camera is worse than one that dissolves.
-    float s2 = csmSample(u_csmMap2, sc2);
+    float s2 = csmSample(u_csmMap2, sc2, u_csmSlab.z, u_csmTexel.z);
     return mix(1.0, s2, csmFade(sc2, m2));
   }
   return 1.0;
@@ -1448,7 +1505,7 @@ void main() {
   // response with its own PI already divided out. Adding a 1/PI would under-light by 3.14x.
   #ifdef ENVMAP_TYPE_CUBE_UV
     if (u_envOn > 0.5) {
-      lit += textureCubeUV(u_envMap, N, 1.0).rgb * ao * skyOcc * albedo;
+      lit += textureCubeUV(u_envMap, N, 1.0).rgb * u_envScale * ao * skyOcc * albedo;
     }
   #endif
 
@@ -1468,6 +1525,7 @@ void main() {
   #if NUM_DIR_LIGHTS > 0
     DirectionalLight dl;
     vec3 dirL;
+    vec3 dlColor;
     float dirShadow;
     #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
       DirectionalLightShadow ds;
@@ -1482,6 +1540,16 @@ void main() {
       // away from the sun, which zeroed direct sunlight on up-facing terrain
       // and left it lit by ambient/hemisphere fill only — dim and stepped.)
       dirL = invViewRot * dl.direction;
+      // THE SUN'S MAGNITUDE, BUT NOT ITS DIRECTION. Index 0 only, and only when a-land has a
+      // photometric answer for it: dl.color then carries a-starry-sky's own tuned intensity,
+      // which is a few units against a fixed exposure, while everything else in this shader
+      // (the baked bounce at u_lightRange lux, every authored lamp in candela) is already SI.
+      // Substituting here rather than writing the sibling's light object is deliberate —
+      // a-water reads that same object behind a tone curve it cannot expose-compensate.
+      dlColor = dl.color;
+      #if UNROLLED_LOOP_INDEX == 0
+        if (u_sunLuxOn > 0.5) dlColor = u_sunLuxRGB;
+      #endif
       dirShadow = 1.0;
       #if defined(USE_SHADOWMAP) && UNROLLED_LOOP_INDEX < NUM_DIR_LIGHT_SHADOWS
         ds = directionalLightShadows[i];
@@ -1505,13 +1573,13 @@ void main() {
       #if UNROLLED_LOOP_INDEX == 0
         dirShadow *= sunObjectShadow(v_worldPos);
       #endif
-      lit += ggxBRDF(N, V, dirL, albedo, roughness, metalness) * dl.color * dirShadow;
+      lit += ggxBRDF(N, V, dirL, albedo, roughness, metalness) * dlColor * dirShadow;
       // Ground bounce off THIS light. Inside the loop so a moon fills a valley the same
       // way a sun does, and outside every shadow term above on purpose (see the function).
       // albedo appears twice by construction: once as the ground's tint on the way out,
       // once as this surface's own Lambert response on the way in — which is why a
       // red-rock canyon glows red rather than grey.
-      lit += sunGroundBounce(dirL, dl.color, albedo, bentN, skyVis) * RECIPROCAL_PI * albedo;
+      lit += sunGroundBounce(dirL, dlColor, albedo, bentN, skyVis) * RECIPROCAL_PI * albedo;
     }
     #pragma unroll_loop_end
   #endif
@@ -1703,7 +1771,7 @@ void main() {
     if (u_envOn > 0.5) {
       vec3 envF0 = mix(vec3(0.04), albedo, metalness);
       vec2 envAB = envDFGApprox(N, V, roughness);
-      vec3 envPre = textureCubeUV(u_envMap, reflect(-V, N), roughness).rgb;
+      vec3 envPre = textureCubeUV(u_envMap, reflect(-V, N), roughness).rgb * u_envScale;
       lit += envPre * (envF0 * envAB.x + envAB.y) * skyVis * ao;
     }
   #endif
@@ -1723,6 +1791,30 @@ void main() {
   // survives the frame-buffer clamp as a saturated magenta cast on the
   // terrain once the sun drops below the horizon.
   lit = max(lit, 0.0);
+
+  // AERIAL PERSPECTIVE, IN LINEAR, BEFORE THE CURVE.
+  //
+  // a-starry-sky composites aerial perspective here now, not in fog_fragment, because three's
+  // chunk order runs fog after both the tone map and the colourspace encode — too late to add
+  // physical radiance to anything. It patches <tonemapping_fragment> to call this for stock
+  // materials; the terrain is a raw ShaderMaterial that runs its own tone map, so it has to
+  // make the same call itself or it diverges from every object standing on it.
+  //
+  // That divergence was visible: once in-scatter moved to cd/m^2 the old post-tone-map block
+  // below was adding ~1e4 to a display-referred [0,1] value and saturating, so the terrain
+  // rendered pure white while objects rendered correctly.
+  //
+  // ONLY WHEN THE SIBLING EXPORTS IT. `applyAerialPerspective` is a-starry-sky's own linear,
+  // pre-tone-map entry point, and it does not exist in every build of that library — the
+  // shipped v1.2.0 fog chunk exports atmosphericFogMethod/betaExt and composites AFTER the
+  // tone map instead. Calling it unconditionally is a link failure against that build, which
+  // takes the whole terrain shader down. TerrainMaterial probes the chunk text and defines
+  // ALAND_STARRY_AERIAL only when the function is there; the post-tone-map branch further
+  // down carries the other build.
+  #if defined(USE_FOG) && !defined(FOG_EXP2) && defined(ALAND_STARRY_AERIAL)
+    lit = applyAerialPerspective(lit);
+  #endif
+
   #ifdef TONE_MAPPING
     lit = toneMapping(lit);
   #endif
@@ -1765,11 +1857,25 @@ void main() {
       fragColor.rgb = mix(fragColor.rgb, fogColor, clamp(fogFactor, 0.0, 1.0));
     #elif defined(ALAND_STARRY_FOG)
       if (fogFar <= 0.0) {
-        vec3 fogInscatter = max(atmosphericFogMethod(), 0.0);
-        vec3 groundColor = fogsRGBToLinear(fragColor).rgb;
-        float distToGround = length(vFogWorldPosition - cameraPosition) * groundFexDistanceMultiplier;
-        vec3 fexGround = clamp(exp(-betaExt * distToGround), 0.0, 1.0);
-        fragColor.rgb = fogLinearTosRGB(vec4(MyAESFilmicToneMapping(fogInscatter + groundColor * fexGround), 1.0)).rgb;
+        #ifndef ALAND_STARRY_AERIAL
+          // THE OTHER BUILD. When the sibling exports applyAerialPerspective, in-scatter has
+          // already been added in linear just before toneMapping() above and there is nothing
+          // to do here. When it does NOT (a-starry-sky v1.2.0), its fog_fragment chunk is what
+          // lights every OBJECT in the scene, and that chunk composites here: un-do the sRGB
+          // encode, add in-scatter, extinguish the surface, re-grade through their filmic
+          // curve. Yes, that makes the result ACES(ACES(x)) — but the props standing on this
+          // terrain get exactly that from the sibling's own chunk, and a terrain that grades
+          // differently from the objects on it is a visible seam at every silhouette. Matching
+          // them is the invariant; being righter than them is not.
+          //
+          // Inlined rather than #included because their chunk writes gl_FragColor, which is
+          // illegal in GLSL3.
+          vec3 fogInscatter = max(atmosphericFogMethod(), 0.0);
+          vec3 groundColor = fogsRGBToLinear(fragColor).rgb;
+          float distToGround = length(vFogWorldPosition - cameraPosition) * groundFexDistanceMultiplier;
+          vec3 fexGround = clamp(exp(-betaExt * distToGround), 0.0, 1.0);
+          fragColor.rgb = fogLinearTosRGB(vec4(MyAESFilmicToneMapping(fogInscatter + groundColor * fexGround), 1.0)).rgb;
+        #endif
       } else {
         float fogFactor = smoothstep(fogNear, fogFar, vFogDepth);
         fragColor.rgb = mix(fragColor.rgb, fogColor, clamp(fogFactor, 0.0, 1.0));

@@ -352,5 +352,634 @@ delete global.window;
      'AmbientLight knows what to restore');
 })();
 
+//--- ambient: a-land must NOT touch a-starry-sky's lights ---------------------------------
+//
+//This replaces a test that pinned the OPPOSITE behaviour. Standing the sibling's hemispheres
+//down was built here twice; both times it was wrong, and the second time it was wrong in a way
+//no test in THIS repo could see, because the damage lands in a-water:
+//a-water/src/js/ocean-system/components/ocean-grid.js:563-575 reads
+//skyDirector.lightingManager's three hemisphere lights DIRECTLY and multiplies colour by
+//intensity to build the ocean's sky ambient. a-water tone-maps with its own frozen ACES
+//(ocean-grid.js:892 is a raw ShaderMaterial), so renderer.toneMappingExposure cannot
+//compensate — the sea just goes black. Same story for the sun: ocean-grid.js:2123 and :3407
+//read the shared directional light's intensity behind that same frozen curve.
+//
+//a-land does not need it anyway: terrain's `analyticSky` and ObjectMaterial's `irradiance =
+//vec3(0.0)` already drop the analytic sky whenever an environment exists, gated on exactly the
+//condition the stand-down would have used. The 1.1155x double-count that motivated it was
+//measured on the calibration rig's cards, which are plain MeshStandardMaterials
+//(green-field-test/exposure-cal.js:256), not on any a-land surface.
+//
+//So this is a source-text test. It cannot be written any other way: the property is "this repo
+//contains no code that writes a sibling's light", and the failure it guards is in another repo.
+(function(){
+  var fs = require('fs');
+  var src = fs.readFileSync(path.join(SRC, 'SkyEnvironment.js'), 'utf8');
+
+  ok(src.indexOf('setAmbientMode(') === -1,
+     'SkyEnvironment must not call setAmbientMode — it blacks out a-water (ocean-grid.js:563)');
+  ok(src.indexOf('getAmbientLights') === -1,
+     'SkyEnvironment must not reach for a-starry-sky\'s hemisphere lights at all');
+  ok(typeof SE._syncAmbientMode === 'undefined',
+     'the ambient handover seam is gone, not merely unused');
+
+  //Strip comments before looking for writes, or the explanation above trips its own test.
+  var code = src.replace(/\/\/[^\n]*/g, '');
+  //(?!=) so a comparison — `sun.intensity === 'number'` — is not read as an assignment.
+  ok(!/sourceLight\s*\.\s*intensity\s*=(?!=)/.test(code),
+     'SkyEnvironment must not write a-starry-sky\'s sun intensity (a-water reads it, ocean-grid.js:2123)');
+  ok(!/\.\s*intensity\s*=(?!=)/.test(code),
+     'SkyEnvironment writes no light intensity anywhere — a-land carries lux in its own uniforms');
+})();
+
+//--- 15. getting underneath the dome's display grade --------------------------------------
+//
+//a-starry-sky v1.2.0's atmosphere shader ends with an sRGB encode over an ACES curve and has
+//no three.js chunks, so what it writes IS a display pixel. Capturing that as radiance is the
+//error this bypass exists to remove. The bypass is a string transform over the material's
+//fragment shader, so all of it is testable with no GPU and no sky — which matters, because
+//the failure mode when it silently stops matching is not a crash, it is an environment map
+//that is quietly 2.2x hot with a flattened horizon.
+(function(){
+  var lines = SE._gradeLines();
+  var GRADE = lines[0], DITHER = lines[1];
+
+  ok(GRADE.indexOf('MyAESFilmicToneMapping') !== -1 && GRADE.indexOf('LinearTosRGB') !== -1,
+     'the grade line names both halves of the transform it is removing');
+
+  //A stand-in for a-starry-sky's material: the two lines we care about, plus enough of a
+  //clone() to prove the uniform aliasing below.
+  var liveUniforms = {uTime: {value: 0}};
+  var _uuid = 0;
+  function fakeSkyMat(frag){
+    return {
+      fragmentShader: frag,
+      uniforms: liveUniforms,
+      uuid: 'fake-' + (++_uuid),      //every real THREE material has one; the clone cache keys on it
+      disposed: false,
+      dispose: function(){ this.disposed = true; },
+      clone: function(){
+        var self = this;
+        //DEEP-COPIES the uniforms, exactly as three's Material.clone() -> cloneUniforms does.
+        //If the code under test does not undo this, the clone renders one frozen instant of
+        //sky forever and nothing errors.
+        var copied = {};
+        for(var k in self.uniforms) copied[k] = {value: self.uniforms[k].value};
+        return {fragmentShader: self.fragmentShader, uniforms: copied,
+                dispose: function(){}, clone: self.clone};
+      }
+    };
+  }
+
+  var body = 'void main(){\n  vec3 combinedPass = skyColor();\n  ' + GRADE + '\n  ' +
+             DITHER + '\n  gl_FragColor = vec4(combinedPass, 1.0);\n}';
+  var mat = fakeSkyMat(body);
+  var raw = SE._rawSkyMaterial(mat);
+
+  ok(!!raw, 'a recognised dome shader yields an un-graded clone');
+  ok(raw.fragmentShader.indexOf(GRADE) === -1, 'the ACES + sRGB grade is gone from the clone');
+  ok(raw.fragmentShader.indexOf(DITHER) === -1, 'the blue-noise dither is gone too');
+  ok(raw.fragmentShader.indexOf('skyColor()') !== -1,
+     '...and nothing else was touched — the sky is still computed');
+  ok(mat.fragmentShader === body, 'the ORIGINAL material is left exactly as it was');
+
+  //THE ONE THAT FAILS SILENTLY. three's Material.clone() deep-copies uniforms, so a clone that
+  //keeps its own copy renders a sky frozen at the instant it was built — no error, no warning,
+  //just an environment map that stops tracking the sun. Identity, not equality, is the test.
+  ok(raw.uniforms === liveUniforms,
+     'the clone shares the live uniform object BY REFERENCE (clone() deep-copies it)');
+  liveUniforms.uTime.value = 42;
+  ok(raw.uniforms.uTime.value === 42, '...so a later write to the sky\'s uniforms is seen');
+
+  //Cached per source material, so a capture every frame does not rebuild a program every frame.
+  ok(SE._rawSkyMaterial(mat) === raw, 'the clone is cached against the material it came from');
+
+  //...but a dome whose material was swapped out from under us must not keep the stale clone.
+  var mat2 = fakeSkyMat(body);
+  var raw2 = SE._rawSkyMaterial(mat2);
+  ok(raw2 !== raw, 'a new source material builds a new clone');
+
+  //ALTERNATION MUST BE FREE, and this is the assertion that matters. The cache was originally a
+  //single slot plus "the material it came from", which misses on EVERY call if the dome swaps
+  //between two materials — rebuilding the clone, and so recompiling a shader, once per capture.
+  //A shader renders wrong on the frame it is not ready, and the capture runs at ~4 Hz, which is
+  //what a flicker "about five times a second" looks like. Keyed by uuid, both are cache hits.
+  for(var alt = 0; alt < 20; alt++){
+    ok(SE._rawSkyMaterial(mat) === raw && SE._rawSkyMaterial(mat2) === raw2,
+       'alternating between two dome materials stays cached (round ' + alt + ')');
+  }
+
+  //An unrecognised shader must degrade to "capture it as graded", not throw and not pretend.
+  ok(SE._rawSkyMaterial(fakeSkyMat('void main(){ gl_FragColor = vec4(1.0); }')) === null,
+     'a shader we do not recognise reports failure instead of guessing');
+  ok(SE._rawSkyMaterial(null) === null, 'no material at all is handled');
+  ok(SE._rawSkyMaterial({}) === null, 'a material with no fragmentShader is handled');
+
+  //Nothing has captured, so the report must not claim otherwise.
+  ok(SE.isUngraded() === false, 'isUngraded() is false until a capture actually runs');
+})();
+
+//--- 16. the cube irradiance integral, and the flip that three theories were built on -------
+//
+//This is the regression test for the bug documented at length in _cubeIrradiance's comment (and
+//originally in green-field-test/exposure-cal.js): indexing cube-face rows backwards inflated the
+//integral by 2.41x by folding every side face's BELOW-horizon half — the brightest band in the
+//cube — into the upper hemisphere with a positive cosine weight.
+//
+//The point of the three checks below is that the first two CANNOT SEE IT. A flip permutes which
+//texels are summed without changing how many, so the solid-angle sum is untouched; and a uniform
+//cube is flip-invariant by construction. Only a cube whose value VARIES with dir.y catches it.
+//Anyone tightening this test should keep all three: the two that pass under the bug are what
+//make the third one's failure interpretable.
+(function(){
+  var N = 16;
+
+  function build(fn){
+    var faces = [], ax = SE._faceAxes();
+    for(var f = 0; f < 6; f++){
+      var buf = new Float32Array(N * N * 4);
+      for(var y = 0; y < N; y++){
+        for(var x = 0; x < N; x++){
+          var u = (2 * (x + 0.5) / N) - 1, v = (2 * (y + 0.5) / N) - 1;
+          var d = ax[f](u, v);
+          var L = Math.sqrt(d[0]*d[0] + d[1]*d[1] + d[2]*d[2]);
+          var val = fn([d[0]/L, d[1]/L, d[2]/L]);
+          var o = (y * N + x) * 4;
+          buf[o] = buf[o+1] = buf[o+2] = val; buf[o+3] = 1;
+        }
+      }
+      faces.push(buf);
+    }
+    return faces;
+  }
+
+  //(a) solid angle. Blind to a flip, but it catches a wrong dOmega, which is the other way to
+  //get this wrong. Sum the weights by integrating a cube of 1.0 with the cosine removed —
+  //done here by integrating 1.0 WITH the cosine, which is the closed form below.
+  //(b) a uniform sky of radiance L integrates cosine-weighted over the hemisphere to PI*L.
+  var uni = SE._cubeIrradiance(build(function(){ return 1.0; }), N);
+  ok(Math.abs(uni[0] - Math.PI) < 0.01,
+     'a uniform cube of radiance 1 integrates to PI (got ' + uni[0].toFixed(5) + ')');
+  ok(Math.abs(uni[0] - uni[1]) < 1e-9 && Math.abs(uni[1] - uni[2]) < 1e-9,
+     '...identically on all three channels');
+
+  //(c) THE ONE THAT CATCHES THE FLIP. A cube whose texel value IS dir.y integrates
+  //  \int_hemisphere cos^2 dOmega = 2*PI/3 = 2.0944.
+  //Under a row flip this reads far too high, because the bright below-horizon half is folded in.
+  var cosSq = SE._cubeIrradiance(build(function(d){ return d[1]; }), N);
+  ok(Math.abs(cosSq[0] - 2 * Math.PI / 3) < 0.01,
+     'a cube carrying dir.y integrates to 2PI/3 — the check a row flip fails (got ' +
+     cosSq[0].toFixed(5) + ', want ' + (2 * Math.PI / 3).toFixed(5) + ')');
+
+  //(d) the lower hemisphere must contribute NOTHING. Directly the property the flip broke.
+  var below = SE._cubeIrradiance(build(function(d){ return d[1] < 0 ? 1000.0 : 0.0; }), N);
+  ok(below[0] < 1e-6,
+     'a cube that is bright ONLY below the horizon integrates to zero (got ' +
+     below[0].toExponential(2) + ')');
+})();
+
+//--- 17. the rescale ratio and its guards ---------------------------------------------------
+(function(){
+  //Clean case, no history: exactly target/captured, per channel.
+  var r = SE._rescaleRatio([2, 4, 8], [200, 800, 2400], null);
+  ok(Math.abs(r[0] - 100) < 1e-9 && Math.abs(r[1] - 200) < 1e-9 && Math.abs(r[2] - 300) < 1e-9,
+     'the ratio is per-channel target/captured');
+
+  //PER CHANNEL IS THE POINT. A luma-scaled version would give all three the same number, and
+  //that shifts hue ~28% on R/G for a clear noon sky — the reason skyLuxRGB exists at all.
+  ok(!(r[0] === r[1] && r[1] === r[2]), 'the three channels are allowed to differ');
+
+  //Guards. Each must HOLD the previous value rather than poison the world with a NaN.
+  var prev = [10, 10, 10];
+  ok(SE._rescaleRatio([0, 4, 8], [1, 1, 1], prev) === prev, 'a zero-integral channel holds');
+  ok(SE._rescaleRatio([NaN, 4, 8], [1, 1, 1], prev) === prev, 'a NaN capture holds');
+  ok(SE._rescaleRatio([2, 4, 8], [NaN, 1, 1], prev) === prev, 'a NaN target holds');
+  ok(SE._rescaleRatio(null, [1, 1, 1], prev) === prev, 'a missing capture holds');
+  ok(SE._rescaleRatio([2, 4, 8], null, prev) === prev, 'a missing target holds');
+  ok(SE._rescaleRatio([0, 0, 0], [1, 1, 1], null) === null,
+     '...and with no history it stays null rather than inventing one');
+
+  //ONE RUNAWAY CHANNEL MUST NOT DRAG THE OTHER TWO WITH IT. Ratios of [1, 1, 1e8] must come
+  //back as the healthy pair untouched and the outlier pulled in — NOT all three hauled up to
+  //meet it. That is the difference between clamping around the median and clamping around the
+  //luminance, and the luminance version passes a naive "is it clamped" test while making the
+  //whole world a million times brighter.
+  var wild = SE._rescaleRatio([1, 1, 1e-8], [1, 1, 1], null);
+  ok(Math.abs(wild[0] - 1) < 1e-6 && Math.abs(wild[1] - 1) < 1e-6,
+     'the two healthy channels are left where they were (got ' + wild[0] + ', ' + wild[1] + ')');
+  ok(Math.abs(wild[2] - 8) < 1e-6,
+     'the runaway channel is pulled in to 8x the median (got ' + wild[2] + ')');
+  //...and symmetrically for a channel that collapses.
+  var low = SE._rescaleRatio([1, 1, 1e8], [1, 1, 1], null);
+  ok(Math.abs(low[0] - 1) < 1e-6 && Math.abs(low[2] - 0.125) < 1e-6,
+     'a collapsed channel is lifted to an eighth of the median, leaving the others alone');
+
+  //Log-space smoothing: converges toward the target, monotonically, without overshoot.
+  var cur = [1, 1, 1], last = 1;
+  for(var i = 0; i < 60; i++){
+    cur = SE._rescaleRatio([1, 1, 1], [1000, 1000, 1000], cur);
+    ok(cur[0] >= last - 1e-9, 'smoothing step ' + i + ' does not go backwards');
+    ok(cur[0] <= 1000 + 1e-6, 'smoothing step ' + i + ' does not overshoot');
+    last = cur[0];
+  }
+  ok(Math.abs(cur[0] - 1000) / 1000 < 0.01, 'smoothing converges on the target');
+
+  //Nothing has measured yet, so the module must not claim a correction.
+  ok(SE.envScale() === null, 'envScale() is null before any measurement');
+  ok(SE.capturedIrradiance() === null, 'capturedIrradiance() is null before any measurement');
+})();
+
+//--- 18. the terrain and the objects must be TWINS ------------------------------------------
+//
+//A tree and the ground under it are shaded by two completely separate pieces of code — terrain
+//is a raw ShaderMaterial running its own light loop, objects are a stock MeshStandardMaterial
+//with spliced chunks. Every lighting decision therefore has to be made twice, and when the two
+//copies drift the symptom is a seam at every silhouette: the grass is lit by one sun and the
+//rock standing in it by another. That has happened before (the CSM contact-hardening half was
+//left behind once) and it is not visible in any single-surface screenshot.
+//
+//These are source-text assertions because the property is "two files agree", which no runtime
+//test on one of them can see.
+(function(){
+  var fs = require('fs');
+  var frag = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'glsl', 'terrain', 'terrain.frag'), 'utf8');
+  var obj  = fs.readFileSync(path.join(SRC, 'ObjectMaterial.js'), 'utf8');
+
+  //--- the sun, in lux ---
+  ok(/uniform\s+vec3\s+u_sunLuxRGB/.test(frag), 'terrain declares u_sunLuxRGB');
+  ok(/uniform\s+float\s+u_sunLuxOn/.test(frag), 'terrain declares u_sunLuxOn');
+  ok(/u_sunLuxOn\s*>\s*0\.5\s*\)\s*dlColor\s*=\s*u_sunLuxRGB/.test(frag),
+     'terrain substitutes the lux for the light colour when it is on');
+  ok(frag.indexOf('u_alandSunLuxRGB') === -1 && obj.indexOf('u_sunLuxRGB;') === -1,
+     'the two paths use their own uniform names and do not cross-reference');
+
+  ok(/uniform vec3 u_alandSunLuxRGB/.test(obj), 'objects declare u_alandSunLuxRGB');
+  ok(/u_alandSunLuxOn > 0\.5\) directLight\.color = u_alandSunLuxRGB/.test(obj),
+     'objects substitute the lux for directLight.color');
+
+  //INDEX 0 ONLY, on both. The substitution is "the sun", and a second directional light (a moon
+  //on the far side of the sky) must not be handed the sun's illuminance.
+  var frCut = frag.slice(frag.indexOf('dlColor = dl.color;'));
+  ok(frCut.slice(0, 220).indexOf('UNROLLED_LOOP_INDEX == 0') !== -1,
+     'terrain guards the substitution to light 0');
+  var obCut = obj.slice(obj.indexOf("'    if (u_alandSunLuxOn > 0.5)"));
+  ok(obj.slice(0, obj.indexOf("'    if (u_alandSunLuxOn > 0.5)")).lastIndexOf('UNROLLED_LOOP_INDEX == 0') >
+     obj.slice(0, obj.indexOf("'    if (u_alandSunLuxOn > 0.5)")).lastIndexOf('#endif'),
+     'objects guard the substitution to light 0');
+
+  //ORDER: the substitution must precede the shadow multiply, or the shadow is thrown away.
+  var iSub = obj.indexOf('directLight.color = u_alandSunLuxRGB');
+  var iShd = obj.indexOf('directLight.color *= alandVis');
+  ok(iSub > 0 && iShd > iSub, 'objects substitute the lux BEFORE multiplying in the shadow');
+
+  //--- the environment's magnitude ---
+  ok(/uniform\s+vec3\s+u_envScale/.test(frag), 'terrain declares u_envScale');
+  ok(/textureCubeUV\(u_envMap, N, 1\.0\)\.rgb \* u_envScale/.test(frag),
+     'terrain scales the environment DIFFUSE sample');
+  ok(/textureCubeUV\(u_envMap, reflect\(-V, N\), roughness\)\.rgb \* u_envScale/.test(frag),
+     'terrain scales the environment SPECULAR sample');
+
+  ok(/uniform vec3 u_alandEnvScale/.test(obj), 'objects declare u_alandEnvScale');
+  ok(/iblIrradiance \*= u_alandEnvScale/.test(obj), 'objects scale the environment diffuse');
+  ok(/radiance \*= u_alandEnvScale/.test(obj), 'objects scale the environment specular');
+  //It has to land AFTER the chunk that fills those two, or it scales zeroes.
+  ok(obj.indexOf('#include <lights_fragment_maps>') < obj.indexOf('iblIrradiance *= u_alandEnvScale'),
+     'the object scale is spliced after <lights_fragment_maps>, which is what fills it');
+
+  //--- and both setters exist, since SkyEnvironment calls both with the same value ---
+  ok(typeof TM.setEnvScale === 'function' && typeof TM.setSunLux === 'function',
+     'TerrainMaterial exposes setEnvScale and setSunLux');
+  ok(/setEnvScale: function/.test(obj) && /setSunLux: function/.test(obj),
+     'ObjectMaterial exposes setEnvScale and setSunLux');
+})();
+
+//--- 19. SkyPhotometry is actually LOADED by every page that needs it ------------------------
+//
+//a-land runs as classic scripts, so a module that nothing script-tags is simply absent — and
+//absent here means SkyEnvironment's rescale silently declines to run and the world renders at
+//whatever magnitude the sky library's grading happened to give it. No error, no warning that
+//anyone would connect to the cause. This has bitten before ("a HAND-WRITTEN page must add its
+//own script tags — it fails SILENTLY").
+(function(){
+  var fs = require('fs');
+  var root = path.join(__dirname, '..', '..');
+  [['examples/hello-world/index.html', 'the example page'],
+   ['editor/index.html', 'the editor'],
+   ['editor/src/compile.js', "the compiled build's runtime list"]].forEach(function(pair){
+    var txt = fs.readFileSync(path.join(root, pair[0]), 'utf8');
+    ok(txt.indexOf('SkyPhotometry.js') !== -1, pair[1] + ' loads SkyPhotometry.js');
+    //...and BEFORE SkyEnvironment, which reads it.
+    ok(txt.indexOf('SkyPhotometry.js') < txt.indexOf('SkyEnvironment.js'),
+       pair[1] + ' loads it before SkyEnvironment');
+  });
+})();
+
+//--- 20. the sky's sun accessor THROWS before it is ready ------------------------------------
+//
+//Found in the browser, not here, which is the point of writing it down. a-starry-sky v1.2.0
+//installs placeholder methods at load time (StarrySky.js):
+//
+//    Methods: { getSunPosition: () => new Vector3, ... }
+//
+//`Vector3` bare, not `THREE.Vector3`. That is a defect in the shipped build and not ours to
+//fix — but it means the stub does not return a useless value, it raises
+//`ReferenceError: Vector3 is not defined` out of the middle of whatever tick called it.
+//SunRenderer replaces it only once the assets and the WASM worker are up, many frames later.
+//
+//The trap: `typeof M.getSunPosition === 'function'` is TRUE for the stub, so the obvious guard
+//does not guard anything. The throw is the only honest readiness signal.
+(function(){
+  var saved = global.window;
+
+  //(a) the real defect, reproduced exactly.
+  global.window = {StarrySky: {Methods: {getSunPosition: function(){ throw new ReferenceError('Vector3 is not defined'); }}}};
+  var threw = false, alt;
+  try { alt = SE.skyAltitude(); } catch(e){ threw = true; }
+  ok(!threw, 'a throwing getSunPosition stub does not escape into the caller');
+  ok(alt === null, '...and reports null rather than a plausible-looking altitude');
+
+  //(b) NULL, NEVER ZERO. Zero is a real altitude — the sun exactly on the horizon — so
+  //substituting it would meter the entire world for sunset while the sky is still loading.
+  ok(SE.skyAltitude() !== 0, 'the not-ready answer is not 0, which is a legitimate altitude');
+
+  //(c) the other shape of the same stub, on a build where `new Vector3` happens to succeed:
+  //a zero-length vector, which asin()s to a confident 0.
+  global.window = {StarrySky: {Methods: {getSunPosition: function(){ return {x: 0, y: 0, z: 0}; }}}};
+  ok(SE.skyAltitude() === null, 'a zero-length position is read as not-ready, not as sunset');
+
+  //(d) missing pieces, none of which may throw.
+  global.window = {};
+  ok(SE.skyAltitude() === null, 'no StarrySky at all');
+  global.window = {StarrySky: {}};
+  ok(SE.skyAltitude() === null, 'StarrySky with no Methods');
+  global.window = {StarrySky: {Methods: {}}};
+  ok(SE.skyAltitude() === null, 'Methods with no getSunPosition');
+  global.window = {StarrySky: {Methods: {getSunPosition: function(){ return {x: 0, y: NaN, z: 0}; }}}};
+  ok(SE.skyAltitude() === null, 'a NaN component is not-ready');
+
+  //(e) and the real accessor, once it lands: a unit vector, read as an altitude.
+  //(e) and the real accessor, once it lands. RAW here — the smoothed reading legitimately lags,
+  //and asserting a lagged value against an exact one is how a correct smoother looks like a bug.
+  global.window = {StarrySky: {Methods: {getSunPosition: function(){ return {x: 0, y: 1, z: 0}; }}}};
+  ok(Math.abs(SE.skyAltitude(true) - Math.PI / 2) < 1e-9, 'a real overhead sun reads as +90 degrees');
+  global.window = {StarrySky: {Methods: {getSunPosition: function(){ return {x: 1, y: 0, z: 0}; }}}};
+  ok(Math.abs(SE.skyAltitude(true)) < 1e-9, '...and a real sun ON the horizon reads as 0, not null');
+
+  //(g) THE SMOOTHING ITSELF. a-starry-sky republishes its sky state on its own schedule, so the
+  //per-frame altitude is a staircase. Invisible at noon (a 0.25 degree step moves the beam by
+  //0.009 stops) and violent at sunset (the same step is 1.65 stops, because air mass explodes
+  //and transmittance is exponential in it) — which is why the whole scene juddered at dusk and
+  //nowhere else. Smoothed at this single reader so every consumer agrees what time it is.
+  SE._resetAltitudeSmoothing();
+  var alt0 = SE.skyAltitude();
+  ok(Math.abs(alt0) < 1e-9, 'the FIRST reading snaps, so a page does not ramp up from the horizon');
+
+  //A step change must be approached, not jumped to.
+  global.window = {StarrySky: {Methods: {getSunPosition: function(){ return {x: 0, y: 1, z: 0}; }}}};
+  var stepped = SE.skyAltitude();
+  ok(stepped < Math.PI / 2 - 1e-6, 'a jump in the raw altitude is damped, not passed through');
+  ok(stepped >= 0, '...and moves toward it rather than away');
+  ok(Math.abs(SE.skyAltitude(true) - Math.PI / 2) < 1e-9,
+     '...while the raw reading still reports the truth');
+
+  //It must CONVERGE — a smoother that never arrives is a sun stuck in the wrong place. Driven
+  //with an injected clock, because the smoothing is TIME-based on purpose (so it behaves the
+  //same at 30 fps and at 144) and a tight loop advances no time at all.
+  SE._resetAltitudeSmoothing();
+  global.window = {StarrySky: {Methods: {getSunPosition: function(){ return {x: 1, y: 0, z: 0}; }}}};
+  SE.skyAltitude(false, 0);                        //snap at the horizon
+  global.window = {StarrySky: {Methods: {getSunPosition: function(){ return {x: 0, y: 1, z: 0}; }}}};
+  var last = 0, t = 0;
+  for(var it = 1; it <= 200; it++){
+    t = it * 16;                                   //~60 fps
+    var v = SE.skyAltitude(false, t);
+    ok(v >= last - 1e-12, 'smoothing step ' + it + ' does not go backwards');
+    ok(v <= Math.PI / 2 + 1e-12, 'smoothing step ' + it + ' does not overshoot');
+    last = v;
+  }
+  ok(Math.abs(last - Math.PI / 2) < 0.01, 'the smoothed altitude converges on the real one');
+
+  //FRAME-RATE INDEPENDENCE, which is the whole reason it is time-based: the same elapsed time
+  //must give the same result whether it arrived in a few big steps or many small ones.
+  SE._resetAltitudeSmoothing();
+  global.window = {StarrySky: {Methods: {getSunPosition: function(){ return {x: 1, y: 0, z: 0}; }}}};
+  SE.skyAltitude(false, 0);
+  global.window = {StarrySky: {Methods: {getSunPosition: function(){ return {x: 0, y: 1, z: 0}; }}}};
+  var coarse = 0;
+  for(var c = 1; c <= 10; c++) coarse = SE.skyAltitude(false, c * 50);      //10 steps of 50 ms
+  SE._resetAltitudeSmoothing();
+  global.window = {StarrySky: {Methods: {getSunPosition: function(){ return {x: 1, y: 0, z: 0}; }}}};
+  SE.skyAltitude(false, 0);
+  global.window = {StarrySky: {Methods: {getSunPosition: function(){ return {x: 0, y: 1, z: 0}; }}}};
+  var fine = 0;
+  for(var f2 = 1; f2 <= 100; f2++) fine = SE.skyAltitude(false, f2 * 5);    //100 steps of 5 ms
+  ok(Math.abs(coarse - fine) < 0.02,
+     '500 ms of smoothing lands in the same place at 20 fps as at 200 fps (' +
+     coarse.toFixed(4) + ' vs ' + fine.toFixed(4) + ')');
+
+  //And a not-ready answer must still be null, not a smoothed stale value — otherwise the sky
+  //going away would leave us confidently reporting where it used to be.
+  global.window = {};
+  ok(SE.skyAltitude() === null, 'smoothing never invents a reading when the sky cannot answer');
+
+  //(f) land-terrain must not keep its own copy of this hazard.
+  var fs = require('fs');
+  var lt = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'js', 'runtime',
+                                     'components', 'land-terrain.js'), 'utf8');
+  var code = lt.replace(/\/\/[^\n]*/g, '');
+  ok(code.indexOf('getSunPosition') === -1,
+     'land-terrain calls SkyEnvironment.skyAltitude(), never getSunPosition() itself');
+
+  if(saved === undefined) delete global.window; else global.window = saved;
+})();
+
+//--- 21. the unadopted-material hazard ------------------------------------------------------
+//
+//THE SHAPE OF THE BUG THIS GUARDS. a-land drives renderer.toneMappingExposure globally, but
+//substitutes the sun's lux per-material. Anything that takes the first without the second is
+//lit at ~4 units and exposed for ~100,000 lux — fifteen stops under, which renders BLACK, not
+//dim. Found in a browser on peaceful-island's character, who is deliberately never adopted
+//(a SkinnedMesh cannot be replaced wholesale without losing skinning and the depth pass).
+//
+//ObjectMaterial.applyPhotometry() is the narrow public seam for that case. These assertions are
+//about the seam's CONTRACT, because a consumer in another repo depends on it.
+(function(){
+  //ObjectMaterial needs a THREE at load (its shared uniform bus allocates vectors), so stand up
+  //the smallest one that satisfies it. Deliberately minimal: anything this fake does NOT provide
+  //is something the module must not have started depending on at load time.
+  var savedTHREE = global.THREE;
+  function V(n){
+    return function(){
+      var self = this;
+      this.set = function(){ for(var i = 0; i < n; i++) self['xyzw'[i]] = arguments[i]; return self; };
+      this.set.apply(null, [0, 0, 0, 0].slice(0, n));
+    };
+  }
+  global.THREE = {
+    Vector2: V(2), Vector3: V(3), Vector4: V(4),
+    Matrix4: function(){ this.set = function(){ return this; }; },
+    Color: function(){ this.setRGB = function(){ return this; }; },
+    ShaderChunk: {}, UniformsLib: {},
+    UniformsUtils: {merge: function(a){ var o = {}; a.forEach(function(u){ for(var k in u) o[k] = u[k]; }); return o; }}
+  };
+  delete require.cache[require.resolve(path.join(SRC, 'ObjectMaterial.js'))];
+  require(path.join(SRC, 'ObjectMaterial.js'));
+
+  var OM = ALand.runtime.ObjectMaterial;
+  if(!OM || typeof OM.applyPhotometry !== 'function'){
+    ok(false, 'ObjectMaterial.applyPhotometry exists');
+    if(savedTHREE === undefined) delete global.THREE; else global.THREE = savedTHREE;
+    return;
+  }
+  //⚠ MODEL WHAT THREE ACTUALLY DOES, or this test validates the bug instead of the fix.
+  //The first version of this fixture put the expanded chunk straight into fragmentShader — and
+  //so it passed against an implementation that searched the shader for the anchor, which in a
+  //real browser finds NOTHING. At onBeforeCompile time the shader holds the literal
+  //'#include <lights_fragment_begin>'; three expands includes afterwards. The anchor lives in
+  //THREE.ShaderChunk. Both halves of that are set up here deliberately.
+  var ANCHOR = 'getDirectionalLightInfo( directionalLight, directLight );';
+  var INC = '#include <lights_fragment_begin>';
+  var MAPS = '#include <lights_fragment_maps>';
+  global.THREE.ShaderChunk = global.THREE.ShaderChunk || {};
+  global.THREE.ShaderChunk.lights_fragment_begin =
+    'IrradianceContext ctx;\n#pragma unroll_loop_start\nfor(int i=0;i<N;i++){\n  ' +
+    ANCHOR + '\n}\n#pragma unroll_loop_end';
+  function stockShader(){
+    return {uniforms: {}, fragmentShader: 'void main(){\n  ' + INC + '\n  ' + MAPS + '\n}'};
+  }
+
+  var sh = stockShader();
+  ok(OM.applyPhotometry(sh) === true, 'a stock shader is patched');
+  ok(/uniform vec3 u_alandSunLuxRGB/.test(sh.fragmentShader), 'the sun uniforms are declared');
+  ok(/uniform vec3 u_alandEnvScale/.test(sh.fragmentShader), 'the sky uniform is declared');
+  ok(/directLight\.color = u_alandSunLuxRGB/.test(sh.fragmentShader), 'the sun is substituted');
+  ok(/iblIrradiance \*= u_alandEnvScale/.test(sh.fragmentShader), 'the sky diffuse is scaled');
+  ok(sh.fragmentShader.indexOf('UNROLLED_LOOP_INDEX == 0') !== -1,
+     'the substitution is guarded to light 0 — a moon must not get the sun\'s lux');
+
+  //BY REFERENCE. A copied uniform freezes the object at whatever the sun was doing when its
+  //program compiled, and nothing errors — it just stops tracking, which is the worst way for
+  //this to fail.
+  ok(sh.uniforms.u_alandSunLuxRGB === OM._bus().u_alandSunLuxRGB,
+     'the patched shader shares the live uniform bus by reference');
+  ok(sh.uniforms.u_alandEnvScale === OM._bus().u_alandEnvScale, '...for the sky scale too');
+
+  //IDEMPOTENT. Re-declaring a uniform is a compile error, so a second call must decline.
+  ok(OM.applyPhotometry(sh) === false, 'a second call declines rather than double-declaring');
+  ok((sh.fragmentShader.match(/uniform vec3 u_alandSunLuxRGB/g) || []).length === 1,
+     '...and the declaration appears exactly once');
+
+  //DECLINES CLEANLY on anything it does not recognise, rather than emitting broken GLSL.
+  ok(OM.applyPhotometry({uniforms: {}, fragmentShader: 'void main(){}'}) === false,
+     'a shader with neither anchor is declined');
+  ok(OM.applyPhotometry(null) === false, 'null is handled');
+  ok(OM.applyPhotometry({}) === false, 'a shader with no fragmentShader is handled');
+
+  //THE INCLUDE MUST BE CONSUMED, not left behind — a shader carrying both the expanded chunk
+  //and its own #include would compile the light loop twice and double every directional light.
+  var sh2 = stockShader();
+  OM.applyPhotometry(sh2);
+  ok(sh2.fragmentShader.indexOf(INC) === -1, 'the lights_fragment_begin include is consumed');
+  ok(sh2.fragmentShader.indexOf('#pragma unroll_loop_start') !== -1,
+     '...and replaced by the real chunk, not dropped');
+
+  //A shader with the light loop but no env maps is still patched — the sun half is the
+  //fifteen-stop error and is what this exists for.
+  var sunOnly = {uniforms: {}, fragmentShader: 'void main(){ ' + INC + ' }'};
+  ok(OM.applyPhotometry(sunOnly) === true, 'a shader with only the light loop is patched');
+  ok(sunOnly.fragmentShader.indexOf('iblIrradiance') === -1, '...and gains no env splice it cannot use');
+
+  //DECLINE WHEN THE SUN HALF CANNOT BE DONE, even though the sky half could. A partial patch
+  //would leave the object black while telling the caller it had been handled — which is exactly
+  //what happened in the browser the first time.
+  var mapsOnly = {uniforms: {}, fragmentShader: 'void main(){ ' + MAPS + ' }'};
+  ok(OM.applyPhotometry(mapsOnly) === false,
+     'a shader with only the env maps is DECLINED, not half-patched');
+  ok(mapsOnly.fragmentShader.indexOf('u_alandEnvScale') === -1, '...and is left untouched');
+
+  //The names must match what adopt() and terrain.frag use, or the one setSunLux write reaches
+  //some materials and not others — a scene lit two different ways with no error anywhere.
+  var fs = require('fs');
+  var obj = fs.readFileSync(path.join(SRC, 'ObjectMaterial.js'), 'utf8');
+  ['u_alandSunLuxRGB', 'u_alandSunLuxOn', 'u_alandEnvScale'].forEach(function(n){
+    ok((obj.match(new RegExp(n, 'g')) || []).length >= 3,
+       n + ' is shared between the bus, adopt() and applyPhotometry()');
+  });
+
+  if(savedTHREE === undefined) delete global.THREE; else global.THREE = savedTHREE;
+})();
+
+//--- 22. the moon, read off the sky's own clock ---------------------------------------------
+//
+//WHY THIS IS NOT AN OPTIONAL EXTRA. a-starry-sky shares ONE shadow-casting directional light
+//between the sun and the moon and switches which body it represents after dark. a-land
+//substitutes its own lux into directionalLights[0] — so if the moon term is missing, evaluate()
+//reports directIsSun forever, directLuxRGB is (0,0,0) at night, and a-land writes that zero over
+//what is actually the moon. Not "no moonlight": moonlight actively DELETED, and a night with no
+//direct light at all. That shipped, and it looked like a totally black night.
+(function(){
+  var saved = global.window;
+
+  //Same throwing placeholder as the sun — StarrySky.js's getMoonPosition has the identical
+  //bare-Vector3 defect, and the identical "typeof is a function" trap.
+  global.window = {StarrySky: {Methods: {
+    getMoonPosition: function(){ throw new ReferenceError('Vector3 is not defined'); },
+    getSunPosition: function(){ throw new ReferenceError('Vector3 is not defined'); }
+  }}};
+  var threw = false, m;
+  try { m = SE.skyMoon(); } catch(e){ threw = true; }
+  ok(!threw, 'a throwing getMoonPosition stub does not escape');
+  ok(m === null, '...and reports null');
+
+  global.window = {StarrySky: {Methods: {}}};
+  ok(SE.skyMoon() === null, 'no accessors at all is handled');
+  global.window = {StarrySky: {Methods: {
+    getMoonPosition: function(){ return {x: 0, y: 0, z: 0}; },
+    getSunPosition: function(){ return {x: 0, y: 1, z: 0}; }
+  }}};
+  ok(SE.skyMoon() === null, 'a zero-length moon vector is read as not-ready');
+
+  //PHASE FROM THE TWO POSITIONS. Moon opposite the sun = FULL (phase 0); moon alongside the
+  //sun = NEW (phase PI). Getting this backwards is a 10x error in delivered light and would
+  //read as "the moon is brightest when it should be invisible".
+  function at(moon, sun){
+    global.window = {StarrySky: {Methods: {
+      getMoonPosition: function(){ return moon; },
+      getSunPosition: function(){ return sun; }
+    }}};
+    return SE.skyMoon();
+  }
+  var full = at({x: 0, y: 0.5, z: -0.866}, {x: 0, y: -0.5, z: 0.866});
+  ok(full !== null && Math.abs(full.phase) < 1e-6, 'moon opposite the sun is FULL (phase 0)');
+  var newm = at({x: 0, y: 0.5, z: 0.866}, {x: 0, y: 0.5, z: 0.866});
+  ok(Math.abs(newm.phase - Math.PI) < 1e-6, 'moon alongside the sun is NEW (phase PI)');
+  var quarter = at({x: 0, y: 1, z: 0}, {x: 0, y: 0, z: 1});
+  ok(Math.abs(quarter.phase - Math.PI / 2) < 1e-6, 'moon 90 degrees from the sun is QUARTER');
+  ok(Math.abs(quarter.altitude - Math.PI / 2) < 1e-6, '...and its altitude comes off the vector');
+
+  //THE CONSEQUENCE, end to end: with a moon up, the dominant light must stop being the sun and
+  //must carry real lux. This is the assertion that would have caught the black night.
+  var SP = ALand.runtime.SkyPhotometry;
+  if(SP){
+    var night = SP.evaluate({sunAltitude: -0.5, moonAltitude: 1.0, moonPhase: 0});
+    ok(night.directIsSun === false, 'with a full moon up, the moon is the dominant light');
+    ok(night.directLuxRGB[1] > 0, '...and it delivers non-zero lux to substitute into light 0');
+    var none = SP.evaluate({sunAltitude: -0.5, moonAltitude: -1, moonPhase: Math.PI});
+    ok(none.directLuxRGB[1] === 0, 'with no moon, the direct term is legitimately zero');
+    ok(night.globalHorizontalLux > none.globalHorizontalLux * 5,
+       'a full moon is worth several times a moonless night on the ground');
+  }
+
+  //land-terrain must actually PASS it — the whole bug was a call that omitted these fields.
+  var fs = require('fs');
+  var lt = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'js', 'runtime',
+                                     'components', 'land-terrain.js'), 'utf8');
+  ok(/moonAltitude\s*:/.test(lt) && /moonPhase\s*:/.test(lt),
+     'land-terrain passes moonAltitude and moonPhase to evaluate()');
+  ok(/skyMoon\s*\(/.test(lt), '...and gets them from SkyEnvironment.skyMoon()');
+
+  if(saved === undefined) delete global.window; else global.window = saved;
+})();
+
 console.log('sky-environment: ' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

@@ -38,7 +38,26 @@ var ENV_DEFINES = (function(){
 //count lives in CUBEUV_MAX_MIP above and nowhere else; textureCubeUV() reads it from there.
 var _envUniforms = {
   u_envMap: {value: null},
-  u_envOn:  {value: 0.0}
+  u_envOn:  {value: 0.0},
+
+  //THE CAPTURED DOME'S MAGNITUDE, per channel. The environment map is a good description of
+  //where the sky's light comes from and what colour it is at each bearing, and an untrustworthy
+  //description of HOW MUCH — that half is downstream of whatever grading the sky library chose
+  //for its own appearance. So the distribution is taken from the capture and the magnitude is
+  //taken from SkyPhotometry, and this is the ratio between them. See SkyEnvironment.
+  //
+  //PER CHANNEL, and not negotiable: the Y-weighted scalar cannot be un-weighted downstream, and
+  //scaling by luma instead of by channel shifts hue by ~28% on R/G for a clear noon sky.
+  u_envScale: {value: null},   //THREE.Vector3(1,1,1) at construction — no THREE at load here
+
+  //THE SUN, IN LUX. a-starry-sky's directional light carries an intensity chosen to look right
+  //against a fixed `exposure: 1`; every other light in a-land is already SI (core/lights.js:9-13
+  //— candela and nits, handed to three untouched). Rather than rewrite the sibling's light
+  //object — which a-water reads directly, behind its own frozen tone curve, so a 10^4 change
+  //there turns the ocean white — a-land substitutes its own lux for directionalLights[0].color
+  //inside its OWN shaders. Direction still comes from the sky; only magnitude is ours.
+  u_sunLuxRGB: {value: null},
+  u_sunLuxOn:  {value: 0.0}
 };
 
 ALand.runtime.TerrainMaterial = function(opts){
@@ -145,6 +164,9 @@ ALand.runtime.TerrainMaterial = function(opts){
       //as ObjectMaterial's uniform bus.
       u_envMap:             _envUniforms.u_envMap,
       u_envOn:              _envUniforms.u_envOn,
+      u_envScale:           _envUniforms.u_envScale,
+      u_sunLuxRGB:          _envUniforms.u_sunLuxRGB,
+      u_sunLuxOn:           _envUniforms.u_sunLuxOn,
 
       //--- body impressions (ImpressionField; null until an avatar walks) -------
       //A small world-space R32F depth window following the avatar: footprints/seat
@@ -201,6 +223,11 @@ ALand.runtime.TerrainMaterial = function(opts){
       u_csmParams:          {value: new THREE.Vector4(5.0, 1e-4, 0.2, 0.2)},
       u_csmBlur:            {value: 9.0},
       u_csmOn:              {value: 0.0},
+      //Contact hardening (core/csm blockerDepth/penumbraTexels/penumbraMip): the slab in
+      //metres sizes the occluder-receiver gap, the texel in metres turns it into a mip.
+      u_csmSlab:            {value: new THREE.Vector3(0, 0, 0)},
+      u_csmTexel:           {value: new THREE.Vector3(0, 0, 0)},
+      u_csmSoften:          {value: new THREE.Vector2(0.0093, 5.0)},
 
       //Splat WEIGHT tiles (set by director once loaded). Eight normalized weights
       //per texel: slots 0-3 in u_splatmap's RGBA, slots 4-7 in u_splatmap2's.
@@ -301,8 +328,13 @@ ALand.runtime.TerrainMaterial = function(opts){
   //Assigning after the merge is what actually makes "one write updates the whole world"
   //true. Keep this next to the merge — anything added to _envUniforms must be re-aliased
   //here too.
-  this.uniforms.u_envMap = _envUniforms.u_envMap;
-  this.uniforms.u_envOn  = _envUniforms.u_envOn;
+  if(!_envUniforms.u_envScale.value)  _envUniforms.u_envScale.value  = new THREE.Vector3(1, 1, 1);
+  if(!_envUniforms.u_sunLuxRGB.value) _envUniforms.u_sunLuxRGB.value = new THREE.Vector3(0, 0, 0);
+  this.uniforms.u_envMap     = _envUniforms.u_envMap;
+  this.uniforms.u_envOn      = _envUniforms.u_envOn;
+  this.uniforms.u_envScale   = _envUniforms.u_envScale;
+  this.uniforms.u_sunLuxRGB  = _envUniforms.u_sunLuxRGB;
+  this.uniforms.u_sunLuxOn   = _envUniforms.u_sunLuxOn;
 
   var vertexSrc = ALand.runtime.shaders.terrainVert;
   var fragmentSrc = ALand.runtime.shaders.terrainFrag;
@@ -342,9 +374,12 @@ ALand.runtime.TerrainMaterial = function(opts){
     if(ALand.runtime.TerrainMaterial.starryFogActive()){
       shader.fragmentShader = '#define ALAND_STARRY_FOG\n' + shader.fragmentShader;
     }
+    if(ALand.runtime.TerrainMaterial.starryAerialActive()){
+      shader.fragmentShader = '#define ALAND_STARRY_AERIAL\n' + shader.fragmentShader;
+    }
   };
   this.material.customProgramCacheKey = function(){
-    return ALand.runtime.TerrainMaterial.starryFogActive() ? 'aland-starry-fog' : 'aland-std-fog';
+    return ALand.runtime.TerrainMaterial.starryFogVariant();
   };
 };
 
@@ -382,7 +417,55 @@ ALand.runtime.TerrainMaterial.setEnvironment = function(tex){
 //against those values: doing so painted the terrain with literal sun angles
 //(cyan by day, magenta at night), strongest NEAR the camera because
 //fogFar < fogNear inverts the smoothstep ramp.
+//The per-channel magnitude correction for the captured dome. Pass null to stand it down (1,1,1).
+ALand.runtime.TerrainMaterial.setEnvScale = function(rgb){
+  if(!_envUniforms.u_envScale.value) _envUniforms.u_envScale.value = new THREE.Vector3(1, 1, 1);
+  var v = _envUniforms.u_envScale.value;
+  if(!rgb){ v.set(1, 1, 1); return false; }
+  v.set(rgb[0], rgb[1], rgb[2]);
+  return true;
+};
+
+//The sun's illuminance perpendicular to the beam, per channel, in lux. Pass null to hand the
+//magnitude back to whatever three's directionalLights[0].color says.
+ALand.runtime.TerrainMaterial.setSunLux = function(rgb){
+  if(!_envUniforms.u_sunLuxRGB.value) _envUniforms.u_sunLuxRGB.value = new THREE.Vector3(0, 0, 0);
+  if(!rgb){ _envUniforms.u_sunLuxOn.value = 0.0; return false; }
+  _envUniforms.u_sunLuxRGB.value.set(rgb[0], rgb[1], rgb[2]);
+  _envUniforms.u_sunLuxOn.value = 1.0;
+  return true;
+};
+
 ALand.runtime.TerrainMaterial.starryFogActive = function(){
   return typeof THREE.ShaderChunk.fog_pars_fragment === 'string' &&
          THREE.ShaderChunk.fog_pars_fragment.indexOf('atmosphericFogMethod') !== -1;
+};
+
+//...and WHICH a-starry-sky, because the two builds hand aerial perspective over at different
+//points in the pipeline and only one of them exports a function to call.
+//
+//  applyAerialPerspective present  — the lighting branches. In-scatter is physical radiance
+//                                    in cd/m^2 and must be added in LINEAR, before the tone
+//                                    map, or it saturates a display-referred value.
+//  absent (a-starry-sky v1.2.0)    — fog_fragment composites AFTER the tone map, in their own
+//                                    sRGB/filmic domain, and that is what every OBJECT in the
+//                                    scene gets. The terrain has to match it.
+//
+//Probing the chunk TEXT rather than a version string is deliberate: the version tag says
+//nothing about which fog implementation landed in THREE.ShaderChunk, and the chunk is what
+//the shader will actually be compiled against. Calling a function the chunk does not declare
+//is a link failure that takes the entire terrain down, so this cannot be a guess.
+ALand.runtime.TerrainMaterial.starryAerialActive = function(){
+  return typeof THREE.ShaderChunk.fog_pars_fragment === 'string' &&
+         THREE.ShaderChunk.fog_pars_fragment.indexOf('applyAerialPerspective') !== -1;
+};
+
+//One string naming BOTH decisions, for customProgramCacheKey. Three.js caches programs on
+//defines it knows about and never on chunk CONTENTS, so every variant this file can compile
+//has to be named here or two of them collide and whichever compiled first is handed to the
+//other. ObjectMaterial keys off the same function.
+ALand.runtime.TerrainMaterial.starryFogVariant = function(){
+  if(!ALand.runtime.TerrainMaterial.starryFogActive()) return 'aland-std-fog';
+  return ALand.runtime.TerrainMaterial.starryAerialActive() ? 'aland-starry-aerial'
+                                                            : 'aland-starry-fog';
 };

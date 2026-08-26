@@ -713,6 +713,10 @@ ALand.runtime.director.TerrainDirector.prototype._tickSunShadows = function(){
           var routeCasters = RMB.casters(self);
           for(i = 0; i < routeCasters.length; i++) out.push(routeCasters[i]);
         }
+        //...and neither is a-land. Anything a SIBLING put in the scene — an avatar, a vehicle,
+        //a dropped item — registers through addShadowCaster and lands here. See that method.
+        var ext = self._externalCasters;
+        if(ext){ for(i = 0; i < ext.length; i++) out.push(ext[i]); }
         return out;
       }
     });
@@ -748,6 +752,68 @@ ALand.runtime.director.TerrainDirector.prototype._tickSunShadows = function(){
   }
 };
 
+//── shadow casters a-land did not place ─────────────────────────────────────────────────
+//
+//Every caster a-land knows about is one it placed itself, and none of them move: the sun
+//CSM is built around that (see TerrainSunCSM's header — cascades re-render only when the
+//sun turns, the camera crosses a texel, or the object set changes). A sibling component
+//with something in the scene — an avatar, a vehicle, a dropped item — had no way in at
+//all, so it simply cast nothing.
+//
+//`mesh` is any three Mesh, SkinnedMesh included (the caster shader deforms skinned casters
+//rather than casting their bind pose). Stamp `mesh.userData._alandCasterHeight` with the
+//caster's world height to skip the Box3 measurement, which on a SkinnedMesh is both slow
+//and wrong. A moving caster must then keep asking for a re-render: see
+//invalidateSunShadowMaps, which is the CHEAP one.
+ALand.runtime.director.TerrainDirector.prototype.addShadowCaster = function(mesh){
+  if(!mesh) return false;
+  var list = this._externalCasters || (this._externalCasters = []);
+  if(list.indexOf(mesh) !== -1) return false;
+  list.push(mesh);
+  this.invalidateSunShadows();          //the caster SET changed: rebuild, then re-render
+  return true;
+};
+
+ALand.runtime.director.TerrainDirector.prototype.removeShadowCaster = function(mesh){
+  var list = this._externalCasters;
+  if(!list) return false;
+  var i = list.indexOf(mesh);
+  if(i === -1) return false;
+  list.splice(i, 1);
+  this.invalidateSunShadows();
+  return true;
+};
+
+//What the sun shadow map is doing, for diagnosing a bad-looking shadow. See SunCSM.stats.
+ALand.runtime.director.TerrainDirector.prototype.sunShadowStats = function(){
+  return this.sunCSM ? this.sunCSM.stats() : null;
+};
+
+//The caster set is unchanged but a caster MOVED (or deformed). Re-render the cascades and
+//nothing else — this skips the caster rebuild, which disposes and re-creates a material per
+//caster and is far too heavy to run every frame behind a walking character.
+//
+//`through` limits the work to cascades 0..through; omit it for "all of them". A caster that
+//stays near the camera only ever needs cascade 0, and asking for just that is what makes a
+//per-frame invalidation cheap enough to run. Note this must be called EVERY frame a caster
+//moves: rate-limiting it does not smooth the shadow, it makes it visibly lag and step.
+//
+//⚠ THIS WAS DEFINED TWICE, and the second one — identical but taking NO ARGUMENT — silently
+//replaced this one on the prototype. So `through` was always undefined and every caller got
+//"all cascades", including a walking avatar asking for the near one. The cost is the obvious
+//half; the visible half is worse. core/csm.schedule renders only ONE stale cascade per tick
+//when the sun itself has not moved, so with all three permanently stale they re-render in
+//round-robin and each holds a DIFFERENT instant of the animation. The ground straddles their
+//boundaries, so its shadows step between cascade bands every frame — a flicker that is
+//strongest on the terrain and barely visible on the character casting it.
+//
+//JavaScript will not warn about a duplicate prototype assignment. sun-csm.test.js now asserts
+//that every method on this prototype is defined exactly once.
+ALand.runtime.director.TerrainDirector.prototype.invalidateSunShadowMaps = function(through){
+  if(this.sunCSM) this.sunCSM.invalidateShadows(through);
+  this._lightShadowsDirty = true;   //same reasoning as invalidateSunShadows below
+};
+
 //The object world changed: every cascade's caster set is stale. Called by ObjectInstancer
 //after a rebuild — placing one tree re-renders three cascades over the next three frames.
 ALand.runtime.director.TerrainDirector.prototype.invalidateSunShadows = function(){
@@ -756,13 +822,6 @@ ALand.runtime.director.TerrainDirector.prototype.invalidateSunShadows = function
   //reason three's own shadow map is stale. Folding it in here rather than at the five call sites
   //means a future invalidation can never remember one and forget the other.
   this._lightShadowsDirty = true;
-};
-
-//The casters are the same objects, they have just moved (a sculpt re-dropped them onto new
-//ground). Re-render the cascades without rebuilding the caster list — see invalidateShadows.
-ALand.runtime.director.TerrainDirector.prototype.invalidateSunShadowMaps = function(){
-  if(this.sunCSM) this.sunCSM.invalidateShadows();
-  this._lightShadowsDirty = true;   //same reasoning as invalidateSunShadows above
 };
 
 //THE SAME SIGNAL, for three's own shadow map — the one placed point/spot lights render into.
@@ -792,6 +851,9 @@ ALand.runtime.director.TerrainDirector.prototype._applyCsmUniforms = function(ma
   u.u_csmSize.value.set(s.sizes[0], s.sizes[1], s.sizes[2]);
   u.u_csmParams.value.set(s.params[0], s.params[1], s.params[2], s.params[3]);
   u.u_csmBlur.value = s.blurTexels;
+  if(s.slabs && u.u_csmSlab) u.u_csmSlab.value.set(s.slabs[0], s.slabs[1], s.slabs[2]);
+  if(s.texels && u.u_csmTexel) u.u_csmTexel.value.set(s.texels[0], s.texels[1], s.texels[2]);
+  if(s.soften && u.u_csmSoften) u.u_csmSoften.value.set(s.soften[0], s.soften[1]);
 };
 
 ALand.runtime.director.TerrainDirector.prototype._applyHorizonUniforms = function(material){

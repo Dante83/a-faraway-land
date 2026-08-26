@@ -129,10 +129,22 @@ ALand.core = ALand.core || {};
     //project]], 12 GB). To come down, drop the far cascade to 4096² (25 cm texel, saves ~1.6 GB
     //— rocks keep a shadow but with a ~50 cm Peter-pan gap at the far edge) or to 512 m/4096²
     //(12.5 cm but only half the reach). Constructor option.
+    //THE TEXEL IS THE THINNEST CASTER YOU CAN SHADOW, via the blur reach above: a caster
+    //narrower than blurTexels x texel loses its shadow to the kernel. At the old 48 m near
+    //cascade that reach was 5.9 cm, which is wider than a grass blade and about as wide as
+    //a child's forearm — so grass cast nothing and a character's limbs came out patchy and
+    //blocky. Halving an extent halves the texel for free (same map, same memory), so the
+    //near cascade now buys silhouette accuracy with range it was spending on ground the
+    //next cascade covers anyway.
+    //
+    //The cost is bigger steps between cascades (16->96 is 6x, 96->1024 is 10.7x, against
+    //4x and 5.3x before), so the cross-fade bands work harder. If a transition ever shows,
+    //the honest fix is a FOURTH cascade rather than widening these again — note that means
+    //touching both receivers, which hardcode u_csmMap0..2.
     cascades: [
-      {extent: 48.0,   mapSize: 4096},   //1.17 cm/texel — props, contact shadows (to ~24 m)
-      {extent: 192.0,  mapSize: 4096},   //4.7 cm/texel  — trees, walls, mid distance
-      {extent: 1024.0, mapSize: 8192}    //12.5 cm/texel — distant rocks/buildings, attached to 1 km
+      {extent: 16.0,   mapSize: 4096},   //0.39 cm/texel — 2.0 cm blur reach: grass, fingers
+      {extent: 96.0,   mapSize: 4096},   //2.34 cm/texel — trees, walls, mid distance
+      {extent: 1024.0, mapSize: 8192}    //12.5 cm/texel — distant rocks/buildings, to 1 km
     ]
   };
 
@@ -183,6 +195,67 @@ ALand.core = ALand.core || {};
     var pPos = C.chebyshev(m[0], m[1], dPos, mv);
     var pNeg = C.chebyshev(m[2], m[3], dNeg, mv);
     return C.reduceLightBleed(Math.min(pPos, pNeg), lb);
+  };
+
+  //--- contact hardening (variance soft shadows) ------------------------------------------
+  //A shadow's penumbra grows with the distance between the OCCLUDER and the RECEIVER: a
+  //tree's shadow is knife-sharp at its own trunk and metres wide on a hillside behind it.
+  //A blur in the shadow map cannot express that — its width is a constant number of texels,
+  //so within a cascade every shadow is equally soft and the softness STEPS at each cascade
+  //boundary. That is why a-land's distant trees cast crisp shadows on far mountains.
+  //
+  //PCSS is the usual answer, and it is the wrong one here: it is built for PCF maps and
+  //spends its budget on a blocker SEARCH, looping the map to find the average occluder.
+  //A moments pipeline already knows that number. Over a footprint,
+  //
+  //   M1  =  P * E[warped depth | lit]  +  (1 - P) * E[warped depth | occluded]
+  //
+  //with P the Chebyshev bound. Taking the lit population as sitting at the receiver (the
+  //standard estimate — a lit sample is by definition no nearer the light) leaves the
+  //occluder term as plain algebra. No search, one extra unwarp.
+  //
+  //The variable-width filter is then free too: EVSM moments are LINEARLY FILTERABLE — the
+  //entire reason the format was chosen — so a mip of the moment texture is a legitimately
+  //wider average of the same moments. Pick the mip whose footprint matches the penumbra
+  //and the filter costs one textureLod instead of a kernel.
+
+  //The sun's angular DIAMETER in radians (~0.53 degrees). Penumbra width is very nearly
+  //this times the occluder-receiver gap, which is ~9 mm of softening per metre of gap.
+  C.SUN_ANGULAR = 0.0093;
+  //Never soften past this. Mips beyond it buy nothing visible and start pulling in
+  //occluders from far outside the penumbra, which reads as a shadow leaking sideways.
+  C.MAX_PENUMBRA_MIP = 5.0;
+
+  //Average occluder depth in [0,1], or null when the footprint has no usable occluder.
+  //`dWarped` is the receiver's depth through the same warp the moments used.
+  C.blockerDepth = function(m1, pLit, dWarped, expC){
+    var c = (expC == null) ? C.DEFAULTS.expC : expC;
+    //Fully (or almost fully) lit: there is no occluder to measure, and the division below
+    //would amplify float noise into a wild depth.
+    if(pLit > 0.99) return null;
+    var warped = (m1 - pLit * dWarped) / (1.0 - pLit);
+    if(!(warped > 0)) return null;
+    var z = Math.log(warped) / c;
+    if(!(z >= 0 && z <= 1)) return null;
+    return z;
+  };
+
+  //Penumbra width in TEXELS of this cascade, from the depth gap between blocker and
+  //receiver. `slabM` is the cascade's depth slab in metres, `texelM` its texel in metres.
+  C.penumbraTexels = function(zRecv, zBlocker, slabM, texelM, angular){
+    var gap = (zRecv - zBlocker) * slabM;
+    if(!(gap > 0) || !(texelM > 0)) return 0;
+    return gap * ((angular == null) ? C.SUN_ANGULAR : angular) / texelM;
+  };
+
+  //Mip whose footprint matches `texels` of penumbra, given the base blur already spans
+  //`baseTexels` at mip 0. Below that the shadow is as sharp as the map can draw it.
+  C.penumbraMip = function(texels, baseTexels, maxMip){
+    var base = (baseTexels == null) ? C.DEFAULTS.blurTexels : baseTexels;
+    var cap = (maxMip == null) ? C.MAX_PENUMBRA_MIP : maxMip;
+    if(!(base > 0) || !(texels > base)) return 0;
+    var lod = Math.log(texels / base) / Math.LN2;
+    return lod > cap ? cap : lod;
   };
 
   //--- cascade selection ----------------------------------------------------------------

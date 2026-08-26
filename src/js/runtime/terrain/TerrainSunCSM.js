@@ -120,18 +120,29 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //shader builds its own world position, so it can add the displacement straight to world Y —
   //no conversion back to local space, unlike the passes that go through three's `transformed`.
   //The math itself comes from ObjectMaterial, which owns the single copy (spliced in below).
+  //SKINNED CASTERS. Everything a-land places itself is rigid, so this shader transformed
+  //`position` by the model matrix alone. A skinned caster down that path casts its BIND POSE
+  //— an A-posed silhouette gliding along under a character who is visibly walking. three
+  //supplies USE_SKINNING, the skinIndex/skinWeight attributes and the bone-texture uniforms
+  //automatically for any SkinnedMesh drawn with a (non-raw) ShaderMaterial, so deforming here
+  //costs three stock chunks, and nothing at all for the rigid casters: their branches compile
+  //out and `transformed` folds back to `position`.
   var CASTER_VERT = [
+    '#include <skinning_pars_vertex>',
     'void main(){',
     '  #ifdef ALAND_CUTOUT',
     '    vAlandUv = uv;',
     '  #endif',
+    '  vec3 transformed = vec3(position);',
+    '  #include <skinbase_vertex>',
+    '  #include <skinning_vertex>',
     '  #ifdef USE_INSTANCING',
     '    mat4 alandCM = modelMatrix * instanceMatrix;',
-    '    vec4 alandWP = alandCM * vec4(position, 1.0);',
+    '    vec4 alandWP = alandCM * vec4(transformed, 1.0);',
     '    alandWP.y += alandConformDY(alandWP, alandCM);',
     '    gl_Position = projectionMatrix * viewMatrix * alandWP;',
     '  #else',
-    '    gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.0);',
+    '    gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(transformed, 1.0);',
     '  #endif',
     '}'
   ].join('\n');
@@ -208,11 +219,24 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var rt = new THREE.WebGLRenderTarget(cc.mapSize, cc.mapSize, {
         format: THREE.RGBAFormat,
         type: THREE.FloatType,
-        minFilter: THREE.LinearFilter,   //EVSM WANTS to be filtered: the warp is monotonic,
-        magFilter: THREE.LinearFilter,   //so a bilinear blend of moments is a valid moment
+        //EVSM WANTS to be filtered: the warp is monotonic, so a bilinear blend of moments
+        //is a valid moment — and so, for exactly the same reason, is a MIP of them. That is
+        //what makes contact hardening cheap here: a mip is a legitimately wider average of
+        //the moments, so the variable-width filter a growing penumbra needs costs one
+        //textureLod instead of a kernel. Trilinear so the penumbra can grow continuously
+        //rather than popping between levels.
+        minFilter: THREE.LinearMipmapLinearFilter,
+        magFilter: THREE.LinearFilter,
         depthBuffer: true,               //casters still z-test against each other
         stencilBuffer: false,
-        generateMipmaps: false
+        //TRUE for the ALLOCATION, not because three should decide when. three sizes the
+        //texture's immutable storage from this flag — texStorage2D with one level when it
+        //is false — so leaving it off does not merely skip auto-generation, it makes the
+        //texture mipmap-INCOMPLETE and every sample through a mipmap filter returns
+        //garbage. (It looked right until the first fragment asked for lod > 0, then the
+        //shadow collapsed into a hard blob.) The chain is still rebuilt by hand after the
+        //BLUR — three would only auto-generate for the caster pass, one step too early.
+        generateMipmaps: true
       });
       var cam = new THREE.OrthographicCamera(-cc.extent * 0.5, cc.extent * 0.5,
                                               cc.extent * 0.5, -cc.extent * 0.5, 1, 1000);
@@ -303,8 +327,17 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //re-rendered or the shadows stay on the old ground, but the caster list and its materials are
   //still good, so skip the rebuild (which disposes and re-creates a material per caster and is
   //far too heavy for the per-pointermove re-drops the erase preview does).
-  SunCSM.prototype.invalidateShadows = function(){
-    for(var i = 0; i < this.cascades.length; i++) this.cascades[i].rendered = false;
+  //
+  //`through` limits it to cascades 0..through. A terrain sculpt moves casters at every
+  //distance and wants them all (the default). A single moving caster near the camera —
+  //an avatar — lives entirely inside the near cascade, and re-rendering the 1024 m/8192²
+  //far cascade every frame for a 1.25 m body is pure cost for a shadow nobody can resolve
+  //at that range. Being able to say "just the near one" is what makes a caster that moves
+  //EVERY FRAME affordable at all.
+  SunCSM.prototype.invalidateShadows = function(through){
+    var last = (through == null) ? this.cascades.length - 1
+                                 : Math.min(through, this.cascades.length - 1);
+    for(var i = 0; i <= last; i++) this.cascades[i].rendered = false;
   };
 
   SunCSM.prototype.setEnabled = function(on){
@@ -349,20 +382,34 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //InstancedMesh triggers computeBoundingBox, which walks and decomposes EVERY instance matrix
     //in the buffer — so on a scattered field this loop cost more than the shadow pass it sizes.
     //Anything not built by the instancer (RouteMeshBuilder's bent kit pieces) still gets measured.
+    //...and record WHERE it is, so the pad can be asked per cascade rather than globally.
+    //relief already went local per cascade (③e); the pad was the last term still sized by
+    //the whole world, so a 20 m tree anywhere set the near cascade's slab even when the
+    //only thing in it was a boy and some grass. Bounds are computed once per REBUILD, not
+    //per frame — the cost the comment above warns about is paid here and nowhere else, and
+    //a caster whose extent cannot be determined stays global, which is what it did before.
     var pad = 0, box = this._tmpBox || (this._tmpBox = new THREE.Box3());
     for(i = 0; i < this._casters.length; i++){
-      var mesh = this._casters[i].mesh;
+      var caster = this._casters[i];
+      var mesh = caster.mesh;
       var known = mesh.userData && mesh.userData._alandCasterHeight;
       var h;
+      box.setFromObject(mesh);
+      var empty = box.isEmpty();
       if(known > 0){
         h = known;
       } else {
-        box.setFromObject(mesh);
-        if(box.isEmpty()) continue;
+        if(empty) continue;
         h = box.max.y - box.min.y;
       }
-      if(isFinite(h) && h > pad) pad = h;
+      if(!isFinite(h)) continue;
+      caster.height = h;
+      caster.bounds = empty ? null
+        : {minX: box.min.x, maxX: box.max.x, minZ: box.min.z, maxZ: box.max.z};
+      if(h > pad) pad = h;
     }
+    //The global pad stays as the fallback: it is what a cascade gets when every caster in
+    //it is unbounded, and what the whole map gets if this ever runs before bounds exist.
     this._casterPad = pad > 0 ? pad + 2.0 : this.cfg.slabPad;
 
     this._castersDirty = false;
@@ -407,6 +454,42 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       //Cutout leaves are single-sided cards: a back-facing leaf still stops light.
       side: THREE.DoubleSide
     });
+  };
+
+  //Generate the mip chain for a moment texture, through the GL object three already owns.
+  //Float textures can only be mipped where they can be filtered, which is the same
+  //OES_texture_float_linear the blur already depends on — without it the shadows are
+  //hard-edged anyway and the softening quietly stays at level 0.
+  SunCSM.prototype._buildMips = function(renderer, texture){
+    if(!this._floatLinear) return;
+    var props = renderer.properties.get(texture);
+    var handle = props && props.__webglTexture;
+    if(!handle) return;
+    var gl = renderer.getContext();
+    var state = renderer.state;
+    if(state && state.bindTexture) state.bindTexture(gl.TEXTURE_2D, handle);
+    else gl.bindTexture(gl.TEXTURE_2D, handle);
+    gl.generateMipmap(gl.TEXTURE_2D);
+  };
+
+  //How far this cascade's slab must reach above the terrain: the tallest caster that
+  //actually stands in its footprint. A cascade covering 48 m of meadow gets a slab sized
+  //for the grass in it, not for the tree a kilometre away that only the far cascade will
+  //ever draw. Unbounded casters (a scattered field whose extent could not be measured)
+  //count everywhere, so this can never under-reach a caster it is going to rasterize.
+  SunCSM.prototype._padFor = function(extent){
+    var half = extent * 0.5;
+    var minX = this._tmpPivot.x - half, maxX = this._tmpPivot.x + half;
+    var minZ = this._tmpPivot.z - half, maxZ = this._tmpPivot.z + half;
+    var pad = 0;
+    for(var i = 0; i < this._casters.length; i++){
+      var c = this._casters[i];
+      if(!(c.height > 0)) continue;
+      var b = c.bounds;
+      if(b && (b.maxX < minX || b.minX > maxX || b.maxZ < minZ || b.minZ > maxZ)) continue;
+      if(c.height > pad) pad = c.height;
+    }
+    return pad > 0 ? pad + 2.0 : this._casterPad;
   };
 
   //Per-frame. Returns TRUE when the published uniforms changed, so the caller knows to push
@@ -463,7 +546,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var relief = this.reliefProvider
         ? this.reliefProvider(this._tmpPivot.x, this._tmpPivot.z, c.cfg.extent)
         : this.relief;
-      var fit = C.fit(c.cfg, this._sunDir, this._tmpPivot, {relief: relief, slabPad: this._casterPad});
+      var fit = C.fit(c.cfg, this._sunDir, this._tmpPivot,
+                      {relief: relief, slabPad: this._padFor(c.cfg.extent)});
       fits.push(fit);
       var sunOld = !c.rendered || C.sunMoved(c.sun, this._sunDir, this.cfg.sunEpsDeg);
       var keyOld = !c.rendered || !c.key || c.key.r !== fit.key.r || c.key.u !== fit.key.u;
@@ -486,6 +570,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   SunCSM.prototype._renderCascades = function(renderer, indices, fits){
     var i, j;
 
+    //Targets whose mip chain needs rebuilding once nothing is bound — see the push below.
+    var mipped = [];
     //Swap in the caster materials for the whole pass, restore once at the end.
     var prevMats = [];
     for(i = 0; i < this._casters.length; i++){
@@ -568,6 +654,17 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
 
       c.key = fit.key;
       c.sun = {x: this._sunDir.x, y: this._sunDir.y, z: this._sunDir.z};
+      //The receiver needs the slab in METRES to turn a normalized depth gap into a real
+      //occluder-receiver distance, which is what sizes a penumbra. Published per cascade
+      //because each one fits its own slab (local relief + the casters standing in it).
+      c.slabM = fit.far - fit.near;
+      c.texelM = fit.texel;
+      //The mip chain the contact hardening samples has to be rebuilt — level 0 just
+      //changed, and a stale chain would soften a shadow using occluders from several
+      //frames ago. NOT here, though: this target is still the bound framebuffer, and
+      //generating mipmaps for a texture attached to the bound FBO is undefined in GL.
+      //Done once the loop has unbound, below.
+      mipped.push(c.target.texture);
       c.rendered = true;
     }
 
@@ -576,6 +673,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     renderer.shadowMap.autoUpdate = prevAuto;
     renderer.shadowMap.needsUpdate = prevNeeds;
     renderer.setRenderTarget(prevTarget);
+    //Now that nothing is bound, build the mip chains the contact hardening samples.
+    for(i = 0; i < mipped.length; i++) this._buildMips(renderer, mipped[i]);
     for(i = 0; i < this._casters.length; i++) this._casters[i].mesh.material = prevMats[i];
   };
 
@@ -583,6 +682,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //patches, which each own a cloned uniform block, and ObjectMaterial, which shares one bus)
   //read this.
   SunCSM.prototype.uniforms = function(){
+    //Local, like every other method here: core/csm is resolved at CALL time rather than at
+    //file load, because script order between runtime/terrain and core is not guaranteed.
+    var C = ALand.core.csm;
     var n = this.cascades.length;
     return {
       on: this._on ? 1 : 0,
@@ -599,8 +701,67 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
               this.cascades[2] ? this.cascades[2].cfg.mapSize : 1],
       //(expC, minVariance, lightBleed, fadeFraction) — one vec4, one contract.
       params: [this.cfg.expC, this.cfg.minVariance, this.cfg.lightBleed, this.cfg.fadeFraction],
-      blurTexels: this.cfg.blurTexels
+      blurTexels: this.cfg.blurTexels,
+      //CONTACT HARDENING (core/csm's blockerDepth/penumbraTexels/penumbraMip). The slab in
+      //metres turns a normalized depth gap into an occluder-receiver distance; the texel in
+      //metres turns the resulting penumbra into a mip level. Zero until a cascade has been
+      //fitted, which the receiver reads as "no softening" rather than as a bad number.
+      slabs: [this.cascades[0] ? (this.cascades[0].slabM || 0) : 0,
+              this.cascades[1] ? (this.cascades[1].slabM || 0) : 0,
+              this.cascades[2] ? (this.cascades[2].slabM || 0) : 0],
+      texels: [this.cascades[0] ? (this.cascades[0].texelM || 0) : 0,
+               this.cascades[1] ? (this.cascades[1].texelM || 0) : 0,
+               this.cascades[2] ? (this.cascades[2].texelM || 0) : 0],
+      //(sun angular diameter, max mip) — the two knobs of the softening itself.
+      soften: [C.SUN_ANGULAR, C.MAX_PENUMBRA_MIP]
     };
+  };
+
+  //What the sun shadow map is actually doing, in numbers. Shadow faults look alike from a
+  //screenshot — a slab too deep, a texel too coarse, a blur eating a thin caster and a
+  //stale cascade all read as "blocky and detached" — and they have nothing in common to
+  //fix. This reports the four quantities that tell them apart.
+  //The penumbra a `gapM` occluder-receiver gap produces in this cascade, in centimetres —
+  //after the mip clamp, so it reports what the shader will really do rather than the ideal.
+  SunCSM.prototype._penumbraCm = function(c, gapM){
+    var C = ALand.core.csm;
+    if(!c.slabM || !c.texelM) return 0;
+    var texels = C.penumbraTexels(1.0, 1.0 - gapM / c.slabM, c.slabM, c.texelM);
+    var mip = C.penumbraMip(texels, this.cfg.blurTexels);
+    return this.cfg.blurTexels * Math.pow(2, mip) * c.texelM * 100;
+  };
+
+  SunCSM.prototype.stats = function(){
+    var out = {
+      on: !!this._on, enabled: !!this.enabled,
+      casters: this._casters.length,
+      globalPad: this._casterPad,
+      floatLinear: this._floatLinear !== false,
+      blurTexels: this.cfg.blurTexels,
+      cascades: []
+    };
+    for(var i = 0; i < this.cascades.length; i++){
+      var c = this.cascades[i];
+      var texel = c.cfg.extent / c.cfg.mapSize;
+      out.cascades.push({
+        extent: c.cfg.extent,
+        mapSize: c.cfg.mapSize,
+        texelCm: +(texel * 100).toFixed(2),
+        //The blur reach in world units is the smallest caster this cascade can shadow at
+        //all: anything thinner than this loses its shadow to the kernel entirely.
+        blurReachCm: +(texel * this.cfg.blurTexels * 100).toFixed(1),
+        padM: +this._padFor(c.cfg.extent).toFixed(2),
+        //Contact hardening, reported as what it actually does: the depth slab it measures
+        //gaps against, and the penumbra a 1 m and a 10 m occluder-receiver gap produce in
+        //THIS cascade. A character standing on the ground is a ~1 m gap and should stay
+        //near-sharp; a tree on a hillside is tens of metres and should be soft.
+        slabM: +(c.slabM || 0).toFixed(1),
+        softAt1mCm: +(this._penumbraCm(c, 1.0)).toFixed(1),
+        softAt10mCm: +(this._penumbraCm(c, 10.0)).toFixed(1),
+        rendered: !!c.rendered
+      });
+    }
+    return out;
   };
 
   SunCSM.prototype.dispose = function(){

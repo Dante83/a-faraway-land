@@ -343,7 +343,13 @@ function near(a, b, eps, msg){ ok(Math.abs(a - b) <= eps, msg + ` (${a} vs ${b})
   const dist = halfDepth + 100, near = dist - halfDepth, slab = 2 * halfDepth;
   const z01 = d => (d - near) / slab;
 
-  const NA = 64, NB = 320, a0 = -1.5, b0 = -1.5;       //grid over (across, along), in texels
+  //Grid over (across, along). SIZED FROM THE WORLD SPAN IT HAS TO COVER, not in texels:
+  //these were fixed counts tuned to cascade 1's old 4.7 cm texel, so halving the extent to
+  //sharpen the cascade shrank the grid to 1.5 m and cut the trunk in half — the test then
+  //failed for having lost the caster rather than for anything about the blur.
+  const SPAN_A = 3.0, SPAN_B = 15.0;                   //metres across / along the shadow
+  const a0 = -SPAN_A / 2, b0 = -1.5;
+  const NA = Math.ceil(SPAN_A / texel), NB = Math.ceil(SPAN_B / texel);
   const ia = a => Math.round((a - a0) / texel), ib = b => Math.round((b - b0) / texel);
   const far = C.moments(1.0);
   const map = new Array(NA * NB).fill(null).map(() => far.slice());
@@ -488,6 +494,136 @@ function near(a, b, eps, msg){ ok(Math.abs(a - b) <= eps, msg + ` (${a} vs ${b})
        `a ground receiver at cascade 0's down-sun box edge is inside the depth slab at ${alt}° sun (sc.z = ${scz.toFixed(2)})`);
   }
 }
+
+
+//--- 12. CONTACT HARDENING (variance soft shadows) ---------------------------------------
+//A penumbra widens with the OCCLUDER-RECEIVER gap. A fixed blur cannot say that: its width
+//is a constant number of texels, so a tree's shadow was as crisp on a mountain 800 m behind
+//it as at its own trunk. These pin the three pieces of the estimate that replaced it.
+{
+  const D = C.DEFAULTS, c = D.expC;
+
+  //The blocker depth comes out of the moments ALGEBRAICALLY — no search, which is the whole
+  //reason a moments pipeline can afford this where PCF needs a loop. It must be exact for a
+  //single flat occluder, because that is the case the algebra is derived for.
+  for(const [zb, zr] of [[0.10, 0.15], [0.30, 0.50], [0.45, 0.90], [0.30, 0.31]]){
+    const m = C.moments(zb, c);
+    const p = C.chebyshev(m[0], m[1], Math.exp(c * zr));
+    const est = C.blockerDepth(m[0], p, Math.exp(c * zr), c);
+    ok(est !== null && Math.abs(est - zb) < 1e-3,
+       `blocker at ${zb} behind a receiver at ${zr} recovers as ${est === null ? 'null' : est.toFixed(4)}`);
+  }
+
+  //A lit fragment has no occluder to size a penumbra against, and the (1-P) divide would
+  //turn float noise into a wild depth. It must decline rather than guess.
+  ok(C.blockerDepth(1.0, 1.0, 1.0, c) === null, 'a fully lit footprint reports no blocker');
+  ok(C.blockerDepth(1.0, 0.995, 1.0, c) === null, 'an almost fully lit one declines too');
+
+  //Penumbra width is very nearly the gap times the sun's angular diameter: ~9 mm per metre.
+  const slab = 40, texel = D.cascades[0].extent / D.cascades[0].mapSize;
+  for(const [gapM, expectCm] of [[1, 0.93], [10, 9.3], [50, 46.5]]){
+    const t = C.penumbraTexels(0.5, 0.5 - gapM / slab, slab, texel);
+    const cm = t * texel * 100;
+    ok(Math.abs(cm - expectCm) < 0.15,
+       `a ${gapM} m gap softens to ${cm.toFixed(1)} cm (expected ~${expectCm})`);
+  }
+  ok(C.penumbraTexels(0.5, 0.6, slab, texel) === 0, 'a blocker BEHIND the receiver softens nothing');
+
+  //CONTACT stays sharp: below the blur the map already applies, there is no mip to climb.
+  ok(C.penumbraMip(C.penumbraTexels(0.5, 0.5 - 0.05 / slab, slab, texel), D.blurTexels) === 0,
+     'a 5 cm gap still casts a hard contact shadow');
+  //...and the mip grows monotonically with the gap, which is the whole point.
+  let prev = -1;
+  for(const gapM of [0.5, 2, 5, 10, 25, 50]){
+    const mip = C.penumbraMip(C.penumbraTexels(0.5, 0.5 - gapM / slab, slab, texel), D.blurTexels);
+    ok(mip >= prev, `mip does not go backwards at a ${gapM} m gap (${mip.toFixed(2)})`);
+    prev = mip;
+  }
+  ok(prev > 3, `a 50 m gap reaches a wide mip (${prev.toFixed(2)})`);
+  //And it is capped: past this the filter starts pulling in occluders from outside the
+  //penumbra, which reads as the shadow leaking sideways rather than softening.
+  ok(C.penumbraMip(1e6, D.blurTexels) === C.MAX_PENUMBRA_MIP, 'softening is capped');
+}
+
+
+//--- 13. TerrainSunCSM resolves core/csm in every method that uses it ---------------------
+//That file deliberately does NOT hold a module-level reference to core/csm: script order
+//between runtime/terrain and core is not guaranteed, so each method re-resolves it locally.
+//The hazard is obvious in hindsight — add a method, use `C.`, forget the `var C =`, and it
+//throws only in a browser, only on the frame that calls it. (It did: `uniforms()` shipped
+//with `C.SUN_ANGULAR` and no declaration, and surfaced as an unrelated-looking
+//"HorizonRuntime rebuild failed: C is not defined".) Node cannot load the file to catch it,
+//so check the source.
+{
+  const src = fs.readFileSync(path.resolve(ROOT, 'src/js/runtime/terrain/TerrainSunCSM.js'), 'utf8');
+  const re = /SunCSM\.prototype\.(\w+)\s*=\s*function[^{]*\{/g;
+  let m, checked = 0;
+  while((m = re.exec(src))){
+    const open = src.indexOf('{', m.index);
+    let depth = 0, j = open;
+    for(; j < src.length; j++){
+      if(src[j] === '{') depth++;
+      else if(src[j] === '}' && --depth === 0) break;
+    }
+    const body = src.slice(open + 1, j).replace(/\/\/[^\n]*/g, '');
+    if(!/\bC\./.test(body)) continue;
+    checked++;
+    ok(/\bvar\s+C\s*=/.test(body),
+       `SunCSM.${m[1]} declares its own \`var C\` before using core/csm`);
+  }
+  ok(checked > 0, 'found methods using core/csm to check');
+}
+
+//--- every prototype method is defined EXACTLY ONCE -------------------------------------
+//
+//THE BUG THIS EXISTS FOR. TerrainDirector defined `invalidateSunShadowMaps` twice: once taking
+//`through` (which cascades to re-render) and, ninety lines later, an otherwise identical copy
+//taking NO argument. The second silently replaced the first, so `through` was always undefined
+//and every caller got "all cascades" — including a walking avatar that only needs the near one
+//and says so.
+//
+//The cost was the obvious half. The visible half was worse: core/csm.schedule renders only ONE
+//stale cascade per tick when the sun has not moved, so with all three permanently stale they
+//re-render round-robin, each holding a different instant of the animation. The ground straddles
+//their boundaries and its shadows step between cascade bands every frame — read as a flicker on
+//the terrain, while the character actually causing it barely shimmered.
+//
+//JavaScript does not warn about a duplicate assignment to the same prototype key, `use strict`
+//does not catch it, and nothing in the file looks wrong at either site. Only counting finds it.
+(function(){
+  var fs = require('fs'), path = require('path');
+  var files = [
+    ['director/TerrainDirector.js', 'ALand.runtime.director.TerrainDirector'],
+    ['terrain/TerrainSunCSM.js', 'SunCSM']
+  ];
+  files.forEach(function(pair){
+    var src;
+    try {
+      src = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'js', 'runtime', pair[0]), 'utf8');
+    } catch(e){ ok(false, 'could not read ' + pair[0]); return; }
+
+    //Strip comments first — a prototype assignment quoted inside an explanation (this file's
+    //own note above, for instance) is not a definition and must not be counted as one.
+    var code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^[ \t]*\/\/[^\n]*$/gm, '');
+    var re = new RegExp(pair[1].replace(/\./g, '\\.') + '\\.prototype\\.([A-Za-z0-9_$]+)\\s*=\\s*function', 'g');
+    var seen = {}, dupes = [], m2;
+    while((m2 = re.exec(code)) !== null){
+      var name = m2[1];
+      if(seen[name]) dupes.push(name); else seen[name] = 1;
+    }
+    ok(dupes.length === 0,
+       pair[0] + ' defines each prototype method once (duplicated: ' + dupes.join(', ') + ')');
+  });
+
+  //And the specific one, by name, with its signature — because the whole failure was that the
+  //surviving copy took no argument. A zero-arg version would pass the count test above.
+  var td = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'js', 'runtime',
+                                     'director', 'TerrainDirector.js'), 'utf8');
+  ok(/prototype\.invalidateSunShadowMaps\s*=\s*function\s*\(\s*through\s*\)/.test(td),
+     'invalidateSunShadowMaps still takes `through` — a zero-arg copy is how this broke');
+  ok(/invalidateShadows\(\s*through\s*\)/.test(td),
+     '...and actually forwards it to SunCSM.invalidateShadows');
+})();
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

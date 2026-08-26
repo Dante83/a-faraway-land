@@ -149,6 +149,49 @@ AFRAME.registerComponent('land-terrain', {
         getSpawnPoints: function(){ var nr = self.director.getNavmesh(); return nr ? nr.getSpawnPoints() : []; },
         getSpawnPoint: function(id){ var nr = self.director.getNavmesh(); return nr ? nr.getSpawnPoint(id) : null; },
         contacts: contacts,
+        //Shadow casters a sibling owns. a-land's own casters are all placed and all static;
+        //an avatar or a vehicle registers here to appear in the sun's cascades at all, and
+        //calls invalidateSunShadowMaps as it moves (the cheap re-render — see the director).
+        //The layer the sun's cascade camera renders. Putting a mesh on it ALONE makes that
+        //mesh a shadow caster the scene camera never draws — which is how you give an
+        //expensive object a cheap stand-in for the shadow pass.
+        shadowCasterLayer: function(){
+          var CSM = ALand.runtime.terrain.TerrainSunCSM;
+          return CSM ? CSM.CASTER_LAYER : 7;
+        },
+        addShadowCaster: function(mesh){ return self.director.addShadowCaster(mesh); },
+        removeShadowCaster: function(mesh){ return self.director.removeShadowCaster(mesh); },
+        sunShadowStats: function(){ return self.director.sunShadowStats(); },
+        invalidateSunShadowMaps: function(through){
+          return self.director.invalidateSunShadowMaps(through);
+        },
+        //RE-RENDER THE STALE CASCADES RIGHT NOW, for a caster that has just finished moving.
+        //
+        //WHY THIS HAS TO EXIST. A shadow map is a world-space product, exactly like the world
+        //position a shader reads — so it has the same rule: it must be produced AFTER the
+        //transform that owns it. The cascades are normally rendered from this component's own
+        //tick, and A-Frame ticks components in the order their entities were attached. An
+        //animated caster whose entity is attached AFTER the terrain therefore poses itself
+        //every frame in the gap between the cascade being rendered and the scene being drawn:
+        //the map holds pose N-1 while the main pass draws pose N.
+        //
+        //On a static prop that is invisible. On a SKINNED CHARACTER it is not: at a run his
+        //limbs cross several of cascade 0's 1.17 cm texels per frame, so his own silhouette
+        //lands beside his actual body and punches a shimmer of dark pixels across him that
+        //scales with his speed and vanishes when he stands still. Nothing about that reads as
+        //an ordering bug — it reads as shadow acne, and gets "fixed" with bias until the
+        //shadow floats.
+        //
+        //⚠ THIS IS NOT AN EXTRA RENDER. Called at the END of the caster's own tick it makes the
+        //cascade CLEAN before this component's next tick, which then finds nothing stale and
+        //skips. The same one render per frame, moved to the point in the frame where the pose
+        //it captures is the pose about to be drawn. Invalidating without calling this is the
+        //arrangement that costs nothing and is always one frame wrong.
+        refreshSunShadows: function(){
+          if(!self.director || !self.director._tickSunShadows) return false;
+          self.director._tickSunShadows();
+          return true;
+        },
         worldAuthority: self.director.worldAuthority,
         materialExtensions: self.director.materialExtensions,
         //Editor hook (Phase E). Returns the director so the editor can raycast,
@@ -512,6 +555,24 @@ AFRAME.registerComponent('land-terrain', {
     if(this._skyT > 250){
       this._skyT = 0;
       if(SE.isCapturing()) SE.invalidate();
+
+      //SWEEP FOR MATERIALS THAT MISSED THE SI MAGNITUDES. Every ~2 s, not every beat: this is a
+      //full scene traverse and the graph can carry tens of thousands of instances.
+      //
+      //A one-shot at load is not enough. Materials arrive late — merged hair built after a
+      //character loads, a decimated shadow stand-in, a streamed prop, a variant cloned on first
+      //use — and every one that misses this is lit at a-starry-sky's ~4 units while being
+      //exposed for ~100,000 lux. That is not "a bit dark", it is a black silhouette that
+      //mysteriously reappears at night. Cheap insurance against a failure mode with no error.
+      this._sweepT = (this._sweepT || 0) + 250;
+      if(this._sweepT >= 2000){
+        this._sweepT = 0;
+        var OM2 = ALand.runtime.ObjectMaterial;
+        if(OM2 && OM2.sweepPhotometry && sc.object3D){
+          var got = OM2.sweepPhotometry(sc.object3D);
+          if(got) console.info('[a-land] SI magnitudes handed to ' + got + ' newly-seen material(s)');
+        }
+      }
       //Same 4 Hz beat: a sibling's directional light can arrive at any frame, and a full
       //scene traverse is not something to do per frame with 30k instances in the graph.
       if(this._sunEl) this._yieldSun();
@@ -524,5 +585,98 @@ AFRAME.registerComponent('land-terrain', {
     //right answer once we have yielded to a dome: that path captures, and does not want a sun
     //steering it back to synthesis.
     SE.update(sc.renderer, sc.object3D, this._sunState || null);
-  }
+
+    this._applyPhotometry(sc, SE);
+  },
+
+  //--- a-land as the photometric authority ----------------------------------------------------
+  //
+  //Everything in an a-land scene is already SI except the sun and the sky. `core/lights.js:9-13`
+  //is explicit that authored point/spot intensity IS candela and area IS nits, handed to three
+  //untouched; LightBake works in lux and terrain.frag reads `bakedIrr` in lux. Only
+  //a-starry-sky's directional light is different — it carries an intensity of a few units picked
+  //to look right against a fixed `exposure: 1`, which is why a default 100 cd bulb has always
+  //out-lit the noon sun by about 25x.
+  //
+  //WE DO NOT WRITE THE SIBLING'S LIGHT. The obvious fix is to overwrite sourceLight.intensity
+  //with lux, and it is wrong: a-water reads that same object
+  //(a-water/src/js/ocean-system/components/ocean-grid.js:2123, :3407) and grades it with its own
+  //frozen ACES — ocean-grid.js:892 is a raw ShaderMaterial that never includes
+  //<tonemapping_fragment> — so it cannot expose-compensate and a 10^4 change turns the sea
+  //white. Instead a-land substitutes its own lux for directionalLights[0].color INSIDE ITS OWN
+  //shaders (terrain.frag's dlColor, ObjectMaterial's _sunLitChunk). Direction still comes from
+  //the sky, re-anchored by _anchorForeignSun; only magnitude is ours.
+  //
+  //THAT ALSO REMOVES THE ORDERING PROBLEM. a-starry-sky rewrites its light's intensity and its
+  //hemispheres every tick, so anything we wrote into them would have to be re-applied after it,
+  //and A-Frame's tick order across two libraries is not contractual. Uniforms are read at draw
+  //time, so there is no race to lose.
+  //
+  //EXPOSURE IS SAFE TO DRIVE, for the same reason the sea is not: nothing outside a-land's own
+  //surfaces goes through three's tone mapping. The dome bakes its own sRGB+ACES with no exposure
+  //term, the sun and moon discs are toneMapped:false, the fog chunk is hand-rolled, and a-water
+  //grades itself. So renderer.toneMappingExposure moves a-land and nothing else.
+  _applyPhotometry: function(sc, SE){
+    var SP = ALand.runtime && ALand.runtime.SkyPhotometry;
+    if(!SP) return;
+
+    //The sun's altitude. Our own state when we have one; otherwise a-starry-sky's clock, because
+    //a captured scene runs on its time and not ours.
+    //
+    //⚠ ASK SkyEnvironment, DO NOT CALL getSunPosition() HERE. Before a-starry-sky's renderers
+    //come up, StarrySky.Methods.getSunPosition is a placeholder that reads
+    //`() => new Vector3` — a bare Vector3, not THREE.Vector3 — so it does not return a bad
+    //value, it THROWS ReferenceError out of the middle of our tick. That is a defect in the
+    //shipped v1.2.0 build, it is not ours to fix, and `typeof ... === 'function'` does not
+    //detect it because the stub is a function too. SkyEnvironment.skyAltitude() owns the
+    //try/catch and the readiness check; keeping a second copy here is how the two drift.
+    var alt = null;
+    if(this._sunState && typeof this._sunState.altitude === 'number'){
+      alt = this._sunState.altitude;
+    } else if(SE && typeof SE.skyAltitude === 'function'){
+      alt = SE.skyAltitude();
+    }
+    //Null means "nobody can say yet" — and it must not become 0, which is a real altitude
+    //(sunset) and would meter the whole world for dusk while the sky is still loading.
+    if(alt === null) return;
+
+    //THE MOON IS NOT OPTIONAL, and leaving it out did not merely lose moonlight — it DELETED it.
+    //a-starry-sky shares one shadow-casting directional light between the sun and the moon and
+    //switches which one it represents after dark (LightingManager's dominantLightIsSun). We
+    //substitute our own lux into directionalLights[0], so with no moon term evaluate() reports
+    //directIsSun forever, directLuxRGB goes to (0,0,0) at night, and we write that zero over
+    //what is actually the moon. The result is a night with no direct light at all.
+    var moon = (SE && typeof SE.skyMoon === 'function') ? SE.skyMoon() : null;
+    var b = SP.evaluate({
+      sunAltitude: alt,
+      moonAltitude: moon ? moon.altitude : -1,
+      moonPhase: moon ? moon.phase : Math.PI
+    });
+    if(!b || !isFinite(b.exposure) || b.exposure <= 0) return;
+    this._budget = b;
+
+    var TM = ALand.runtime.TerrainMaterial, OM = ALand.runtime.ObjectMaterial;
+    if(TM && TM.setSunLux) TM.setSunLux(b.directLuxRGB);
+    if(OM && OM.setSunLux) OM.setSunLux(b.directLuxRGB);
+
+    //EVERY FRAME, not once. A-Frame's renderer system applies `exposure` from the scene
+    //attribute in its own update(), so a single write is silently reverted the next time
+    //anything calls setAttribute('renderer', ...) — which the editor does. One float assignment
+    //is free and idempotent.
+    //
+    //Smoothed in EV, not in exposure: exposure is 1/2^EV, so a linear ramp between two exposures
+    //spends most of its time near the dark end and reads as a lurch rather than an adaptation.
+    var target = b.ev100;
+    if(typeof this._evShown !== 'number' || !isFinite(this._evShown)) this._evShown = target;
+    else this._evShown += (target - this._evShown) * 0.08;
+
+    var e = 1 / (1.2 * Math.pow(2, this._evShown));
+    //Last-ditch: a NaN here is a black frame with no error message anywhere.
+    if(isFinite(e) && e > 1e-9 && e < 1e4) sc.renderer.toneMappingExposure = e;
+  },
+
+  //The photometric state a-land is currently lighting itself with. Deliberately the same field
+  //names a-starry-sky's own getLightingBudget() publishes on its unmerged branches, so the
+  //calibration rig can read either source without knowing which one it got.
+  lightingBudget: function(){ return this._budget || null; }
 });

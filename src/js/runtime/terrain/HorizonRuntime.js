@@ -381,6 +381,32 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       out.sunAltitudeDeg = +(ang.altitude * 180 / Math.PI).toFixed(2);
       out.sunAzimuthDeg = +(((ang.azimuth * 180 / Math.PI) % 360 + 360) % 360).toFixed(2);
       out.sunIntensity = +(sun.intensity || 0).toFixed(3);
+
+      //⚠⚠ TWO SUNS, AND THEY ARE NOT THE SAME OBJECT. The line above is the sun the SHADOW is
+      //computed from — the directional light's own world direction. The PHOTOMETRY is metered
+      //from a different source entirely: SkyEnvironment.skyAltitude(), which asks a-starry-sky
+      //where the sun is. Nothing keeps the two in step, and a disagreement is invisible in every
+      //other readout because each half is internally consistent.
+      //
+      //It matters most at exactly the altitude where the horizon shadow is worth having. The
+      //shadow test is "is the sun BELOW the baked horizon angle", so a shadow evaluated at a
+      //HIGHER sun than the one actually lighting the scene under-shadows — objects and ground
+      //stay brighter in shade than the light reaching them says they should. And the lux curve
+      //is steep down here: near 12 degrees, ONE degree is about 8% of the sun's illuminance.
+      //
+      //So print both and the delta, side by side, at ONE instant. Comparing two console calls
+      //taken minutes apart cannot answer this — the sun really does move between them.
+      var SE = ALand.runtime && ALand.runtime.SkyEnvironment;
+      var lit = (SE && typeof SE.skyAltitude === 'function') ? SE.skyAltitude() : null;
+      if(typeof lit === 'number'){
+        out.litAltitudeDeg = +(lit * 180 / Math.PI).toFixed(2);
+        out.altitudeDeltaDeg = +(out.sunAltitudeDeg - out.litAltitudeDeg).toFixed(2);
+        //A tenth of a degree is smoothing and sampling noise. Half a degree is not.
+        if(Math.abs(out.altitudeDeltaDeg) > 0.5){
+          out.WARN = 'the shadow and the photometry disagree about where the sun is by ' +
+                     out.altitudeDeltaDeg + ' deg — shade will not match the light reaching it';
+        }
+      }
       //What the shader multiplies by: three folds intensity into the colour it uploads.
       var c = sun.color;
       out.sunLuminance = c ? +((0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b) * sun.intensity).toFixed(3) : null;

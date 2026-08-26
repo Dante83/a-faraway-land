@@ -80,7 +80,25 @@ ALand.runtime = ALand.runtime || {};
     u_alandCsmSize:   {value: _v3()},
     u_alandCsmParams: {value: _v4(5.0, 1e-4, 0.2, 0.2)},
     u_alandCsmBlur:   {value: 9.0},
+    u_alandCsmSlab:   {value: new THREE.Vector3(0, 0, 0)},
+    u_alandCsmTexel:  {value: new THREE.Vector3(0, 0, 0)},
+    u_alandCsmSoften: {value: new THREE.Vector2(0.0093, 5.0)},
     u_alandCsmOn:     {value: 0},
+
+    //THE SKY'S MAGNITUDE, AND THE SUN'S, IN SI. The twins of terrain.frag's u_envScale /
+    //u_sunLuxRGB — and they have to be twins, or a tree and the ground under it disagree about
+    //how bright the day is.
+    //  u_alandEnvScale — per-channel ratio putting the captured dome back onto the illuminance
+    //    SkyPhotometry says the atmosphere delivers. The capture describes the sky's
+    //    DISTRIBUTION honestly and its MAGNITUDE not at all (that half is downstream of the sky
+    //    library's own grading choices).
+    //  u_alandSunLuxRGB — the sun in lux, perpendicular to the beam, substituted for
+    //    directionalLights[0].color in a-land's own shading ONLY. a-water reads that same light
+    //    object behind a tone curve it cannot expose-compensate, so rewriting it is not an
+    //    option; substituting here is.
+    u_alandEnvScale:  {value: new THREE.Vector3(1, 1, 1)},
+    u_alandSunLuxRGB: {value: new THREE.Vector3(0, 0, 0)},
+    u_alandSunLuxOn:  {value: 0},
     //  the land's half: the baked horizon map, so a house standing in a mountain's shadow
     //  is actually in shadow. The terrain reads the same atlas (terrain.frag).
     u_alandHzTex:     {value: null},
@@ -136,6 +154,25 @@ ALand.runtime = ALand.runtime || {};
   //A WeakSet cannot round-trip through a file, which is the whole point. Keyed on the live
   //material object, cleared when it is collected.
   var _adoptedSet = new WeakSet();
+  //Same reasoning, same mechanism, for the SI-magnitude patch: "have I wrapped this material?"
+  //and "did the substitution actually land?" are two different questions and NEITHER may be
+  //answered from userData, for exactly the round-trip reason above. _photometrySet is the
+  //wrapper; _photometryLanded is whether applyPhotometry succeeded at compile time — a material
+  //can be in the first and not the second, which is precisely the state that reads as "patched"
+  //in an audit while rendering black.
+  var _photometrySet = new WeakSet();
+  var _photometryLanded = new WeakSet();
+  var _photometryWarned = new WeakSet();
+  //The final fragment source, per material, so a black object can be interrogated instead of
+  //theorised about. See dumpPhotometry().
+  var _photometrySrc = new WeakMap();
+  //⚠ THE SHADER OBJECT, not the material. A lit material has NO `.uniforms` — three puts that
+  //only on ShaderMaterial — so the live uniform table exists exclusively on the `shader` handed
+  //to onBeforeCompile. dumpPhotometry used to ask `m.uniforms`, which is undefined on every
+  //MeshStandardMaterial in existence, so its `sharesBus` answered FALSE for everything and
+  //looked exactly like the by-reference bus having been broken. A diagnostic that cries wolf is
+  //worse than no diagnostic: keep the handle and ask the real table.
+  var _photometryShader = new WeakMap();
   var _probesLoaded = false;   //a bake's SH atlas is uploaded (so the Preview toggle has something to show)
 
   //Bumped whenever the injected GLSL changes (a sibling registers a new chunk). Rides in
@@ -263,6 +300,15 @@ ALand.runtime = ALand.runtime || {};
     'uniform vec4 u_alandCsmParams;',   // expC, minVariance, lightBleed, fadeFraction
     'uniform float u_alandCsmBlur;',
     'uniform float u_alandCsmOn;',
+    // Contact hardening: the slab in metres turns a normalized depth gap into an
+    // occluder-receiver distance; the texel in metres turns the penumbra into a mip.
+    'uniform vec3 u_alandCsmSlab;',
+    'uniform vec3 u_alandCsmTexel;',
+    'uniform vec2 u_alandCsmSoften;',   // sun angular diameter, max mip
+    '',
+    'uniform vec3 u_alandEnvScale;',
+    'uniform vec3 u_alandSunLuxRGB;',
+    'uniform float u_alandSunLuxOn;',
     '',
     'uniform sampler2D u_alandHzTex;',
     'uniform vec4 u_alandHzAtlas;',     // cols, rows, sliceW, sliceH (texels)
@@ -279,8 +325,38 @@ ALand.runtime = ALand.runtime || {};
     '  return variance / (variance + diff * diff);',
     '}',
     '',
-    'float alandCsmSample(sampler2D map, vec3 sc) {',
-    '  vec4 m = texture2D(map, sc.xy);',
+    //CONTACT HARDENING, the twin of terrain.frag's csmPenumbraMip. These two functions must
+    //stay identical: the ground and the objects standing on it sample the same cascades, and
+    //a drift between them shows as a shadow that changes shape where it crosses from one
+    //onto the other. sun-csm.test.js compares them and fails if they diverge — which it did
+    //when this half was left behind.
+    'float alandCsmMip(vec4 m, vec3 sc, float slabM, float texelM, float pLit) {',
+    '  if (slabM <= 0.0 || texelM <= 0.0) return 0.0;',
+    '  if (pLit > 0.99) return 0.0;',
+    '  float c = u_alandCsmParams.x;',
+    '  float warped = (m.x - pLit * exp(c * sc.z)) / (1.0 - pLit);',
+    '  if (warped <= 0.0) return 0.0;',
+    '  float zBlocker = log(warped) / c;',
+    '  float gap = (sc.z - zBlocker) * slabM;',
+    '  if (gap <= 0.0) return 0.0;',
+    '  float texels = gap * u_alandCsmSoften.x / texelM;',
+    '  float base = u_alandCsmBlur;',
+    '  if (texels <= base) return 0.0;',
+    '  return min(log2(texels / base), u_alandCsmSoften.y);',
+    '}',
+    '',
+    'float alandCsmSample(sampler2D map, vec3 sc, float slabM, float texelM) {',
+    //Level 0 for the blocker estimate: a wide mip would report an occluder averaged over
+    //ground that is not shadowing this fragment, and the penumbra would feed on its own
+    //softness and bloom outward.
+    '  vec4 m0 = textureLod(map, sc.xy, 0.0);',
+    '  float pLit0 = 1.0;',
+    '  if (m0.x >= 0.999) {',
+    '    pLit0 = min(alandCsmCheb(m0.xy,  exp( u_alandCsmParams.x * sc.z)),',
+    '               alandCsmCheb(m0.zw, -exp(-u_alandCsmParams.x * sc.z)));',
+    '  }',
+    '  float lod = alandCsmMip(m0, sc, slabM, texelM, pLit0);',
+    '  vec4 m = lod > 0.0 ? textureLod(map, sc.xy, lod) : m0;',
     //A real occluder always has M1 = E[exp(c*z)] >= 1 (z in [0,1], and the blur is a convex
     //average, which preserves the floor). M1 < 1 can therefore ONLY be the empty-target
     //clear baseline — read it as lit. See core/csm.evsmShadow for the long version.
@@ -313,21 +389,21 @@ ALand.runtime = ALand.runtime || {};
     '  float m1 = u_alandCsmBlur / u_alandCsmSize.y;',
     '  float m2 = u_alandCsmBlur / u_alandCsmSize.z;',
     '  if (alandCsmIn(sc0, m0)) {',
-    '    float s0 = alandCsmSample(u_alandCsmMap0, sc0);',
+    '    float s0 = alandCsmSample(u_alandCsmMap0, sc0, u_alandCsmSlab.x, u_alandCsmTexel.x);',
     '    float w = alandCsmFade(sc0, m0);',
     '    if (w >= 1.0) return s0;',
-    '    if (alandCsmIn(sc1, m1)) return mix(alandCsmSample(u_alandCsmMap1, sc1), s0, w);',
+    '    if (alandCsmIn(sc1, m1)) return mix(alandCsmSample(u_alandCsmMap1, sc1, u_alandCsmSlab.y, u_alandCsmTexel.y), s0, w);',
     '    return s0;',
     '  }',
     '  if (alandCsmIn(sc1, m1)) {',
-    '    float s1 = alandCsmSample(u_alandCsmMap1, sc1);',
+    '    float s1 = alandCsmSample(u_alandCsmMap1, sc1, u_alandCsmSlab.y, u_alandCsmTexel.y);',
     '    float w = alandCsmFade(sc1, m1);',
     '    if (w >= 1.0) return s1;',
-    '    if (alandCsmIn(sc2, m2)) return mix(alandCsmSample(u_alandCsmMap2, sc2), s1, w);',
+    '    if (alandCsmIn(sc2, m2)) return mix(alandCsmSample(u_alandCsmMap2, sc2, u_alandCsmSlab.z, u_alandCsmTexel.z), s1, w);',
     '    return s1;',
     '  }',
     '  if (alandCsmIn(sc2, m2)) {',
-    '    float s2 = alandCsmSample(u_alandCsmMap2, sc2);',
+    '    float s2 = alandCsmSample(u_alandCsmMap2, sc2, u_alandCsmSlab.z, u_alandCsmTexel.z);',
     '    return mix(1.0, s2, alandCsmFade(sc2, m2));',   //past the last cascade, dissolve to lit
     '  }',
     '  return 1.0;',
@@ -345,6 +421,50 @@ ALand.runtime = ALand.runtime || {};
     '  float b0 = min(floor(fb), u_alandHzK - 1.0);',
     '  float b1 = b0 + 1.0 >= u_alandHzK ? 0.0 : b0 + 1.0;',
     '  return mix(alandHzSlice(b0, uv), alandHzSlice(b1, uv), fb - b0);',
+    '}',
+    '',
+    '// HOW MUCH SKY THIS POINT CAN SEE, from the SAME atlas the shadow above reads.',
+    '//',
+    '// The horizon atlas already stores the skyline ANGLE per azimuth per world XZ, which is',
+    '// exactly a sky-visibility measurement — it just has never been read as one. For a wedge',
+    '// whose skyline sits at theta, the visible sky runs theta..PI/2, and cosine-weighted that',
+    '// is the whole point of a diffuse occlusion term:',
+    '//',
+    '//     integral(theta..PI/2) cos.sin dtheta / integral(0..PI/2) cos.sin dtheta',
+    '//   = 1 - sin^2(theta)  =  cos^2(theta)',
+    '//',
+    '// so the answer is just the mean of cos^2 over the bins. No bake, no new texture, no new',
+    '// uniform — and it is in the same units as the terrain, because it is the same relief.',
+    '//',
+    '// WHY AN OBJECT NEEDS THIS AT ALL. In shade the sun is gone and ambient is all that is',
+    '// left, so whatever occludes the ambient IS the shading. The ground occludes its own with',
+    '// the light bake (terrain.frag: skyOcc = skyMultiBounce(lm.a, albedo)) and an ADOPTED',
+    '// object gets the equivalent from the probe grid — but a material on the narrow patch has',
+    '// neither and takes the full hemisphere everywhere. Standing at the foot of a hill it',
+    '// stays as bright as it was in the open while the ground beside it darkens.',
+    '//',
+    '// ⚠ THIS IS NOT lm.a AND WILL NOT MATCH IT EXACTLY. The bake also counts objects and',
+    '// contact occlusion and is multi-bounce compensated; this knows only the terrain skyline.',
+    '// It is the part an unadopted material can have for free, not a substitute for adoption.',
+    '//',
+    '// STRIDED, because sky visibility is a LOW-FREQUENCY quantity — a hill subtends tens of',
+    '// degrees, not one bin — so eight samples of twenty-four carry it. The loop bound must be',
+    '// a compile-time constant in GLSL ES 1.00, hence the fixed 24 with a break.',
+    'float alandHorizonSkyVis(vec2 worldXZ) {',
+    '  if (u_alandHzOn < 0.5) return 1.0;',
+    '  vec2 uv = (worldXZ - u_alandHzOrigin) / u_alandHzExtent;',
+    '  float step = max(1.0, floor(u_alandHzK / 8.0));',
+    '  float acc = 0.0, n = 0.0;',
+    '  for (int i = 0; i < 24; i++) {',
+    '    float k = float(i) * step;',
+    '    if (k >= u_alandHzK) break;',
+    '    // A peak can see BELOW the horizontal, and a negative skyline means MORE than a',
+    '    // hemisphere of sky — which is not a thing. Clamp at 0 or a hilltop reports > 1.',
+    '    float c = cos(max(alandHzSlice(k, uv), 0.0));',
+    '    acc += c * c;',
+    '    n += 1.0;',
+    '  }',
+    '  return n > 0.0 ? acc / n : 1.0;',
     '}',
     '',
     '// `L` points TOWARD the light, in world space.',
@@ -394,6 +514,14 @@ ALand.runtime = ALand.runtime || {};
       '  float alandVis = alandHorizonShadow(vAlandWorldPos.xz, alandL);',
       '  #if UNROLLED_LOOP_INDEX == 0',
       '    alandVis *= alandObjectSunShadow(vAlandWorldPos);',
+      //THE SUN'S MAGNITUDE, BUT NOT ITS DIRECTION — the twin of terrain.frag's dlColor
+      //substitution, and it must stay a twin. directLight.color arrives carrying
+      //a-starry-sky's own tuned intensity, which is a few units against a fixed exposure,
+      //while every authored lamp in the scene is already candela and the bake is already lux.
+      //
+      //BEFORE the shadow multiply, not after: alandVis is a visibility fraction and has to
+      //scale whatever the light is actually worth. Assigning after would throw the shadow away.
+      '    if (u_alandSunLuxOn > 0.5) directLight.color = u_alandSunLuxRGB;',
       '  #endif',
       '  directLight.color *= alandVis;',
       '}'
@@ -1725,7 +1853,12 @@ ALand.runtime = ALand.runtime || {};
             //rotate it back to world. transposeMat3 from <common>, NOT transpose() — object
             //materials compile as GLSL1, where the builtin does not exist.
             '    vec3 alandSunW = normalize(transposeMat3(mat3(viewMatrix)) * directionalLights[0].direction);',
-            '    irradiance += alandGroundBounce(vAlandWorldPos, alandSunW, directionalLights[0].color);',
+            //Same substituted magnitude the direct term uses — the bounce is that light coming
+            //back off the ground, so if the two disagree the fill and the key are lit by
+            //different suns.
+            '    vec3 alandSunC = directionalLights[0].color;',
+            '    if (u_alandSunLuxOn > 0.5) alandSunC = u_alandSunLuxRGB;',
+            '    irradiance += alandGroundBounce(vAlandWorldPos, alandSunW, alandSunC);',
             '  #endif',
             _chunks(ext, 'objectIndirect'),
             '}'
@@ -1762,6 +1895,40 @@ ALand.runtime = ALand.runtime || {};
         //one to reach for only if a scene ever supplies a genuinely better analytic sky than
         //its dome. It would have to land after <lights_fragment_maps> (the chunk that FILLS
         //iblIrradiance); anywhere earlier is a write three overwrites a few lines later.
+
+        //THE ENVIRONMENT'S MAGNITUDE. <lights_fragment_maps> is the chunk that FILLS
+        //iblIrradiance (the dome's diffuse half) and `radiance` (its specular half) — the long
+        //note above already establishes that, as the reason a zeroing would have had to land
+        //here rather than earlier. So this is the one slot where both env-derived terms exist
+        //and nothing of a-land's has been mixed into them yet: our probe irradiance and ground
+        //bounce went into `irradiance`, which is a different variable and is left alone.
+        //
+        //Why a scale at all: the captured dome is a faithful description of where the sky's
+        //light comes from and a worthless one of how much, because its absolute level is
+        //downstream of whatever grading the sky library chose for its own appearance.
+        //SkyEnvironment measures the capture's own irradiance and divides SkyPhotometry's
+        //answer by it; this is that ratio.
+        //
+        //Guarded on the chunk being present, because the replace is silent when it is not and
+        //an environment at the wrong magnitude looks like a bad bake rather than a missed splice.
+        if(shader.fragmentShader.indexOf('#include <lights_fragment_maps>') !== -1){
+          shader.fragmentShader = shader.fragmentShader
+            .replace('#include <lights_fragment_maps>', [
+              '#include <lights_fragment_maps>',
+              '{',
+              '  #if defined( USE_ENVMAP ) && defined( RE_IndirectDiffuse )',
+              '  iblIrradiance *= u_alandEnvScale;',
+              '  #endif',
+              '  #if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )',
+              '  radiance *= u_alandEnvScale;',
+              '  #endif',
+              '}'
+            ].join('\n'));
+        } else {
+          console.warn('[ObjectMaterial] no <lights_fragment_maps> to hang the environment ' +
+                       'scale on — objects will take the captured sky at its un-corrected ' +
+                       'magnitude while the terrain takes it corrected. The two will disagree.');
+        }
 
         //The sun's shadow has to go INSIDE that same chunk, not after it (see _sunLitChunk:
         //three consumes each directional light the moment it evaluates it). So expand the
@@ -1801,8 +1968,12 @@ ALand.runtime = ALand.runtime || {};
       //which is precisely the kind of bug that reads as "it fixed itself". TerrainMaterial
       //already keys on this; objects were the half that did not.
       m.customProgramCacheKey = function(){
-        var starry = !!(ALand.runtime.TerrainMaterial && ALand.runtime.TerrainMaterial.starryFogActive());
-        return 'aland-object-' + _generation + (starry ? '-starryfog' : '-stdfog');
+        //Both fog decisions, not just "is it starry": the two a-starry-sky builds splice
+        //different varyings in, so they are different programs. TerrainMaterial.starryFogVariant
+        //names all three cases and is the single source of truth for both halves.
+        var TM = ALand.runtime.TerrainMaterial;
+        var fog = TM && TM.starryFogVariant ? TM.starryFogVariant() : 'aland-std-fog';
+        return 'aland-object-' + _generation + '-' + fog;
       };
       m.needsUpdate = true;
       _adopted.push(m);
@@ -1910,6 +2081,403 @@ ALand.runtime = ALand.runtime || {};
     //object's uniforms() snapshot (pass null to switch the cascades off). Cheap to call —
     //the bus is shared BY REFERENCE with every adopted material, so this is one write for
     //the whole world, not a loop over the scene.
+    //Install applyPhotometry on ONE material, idempotently. The material-level twin of
+    //applyPhotometry, which works on a shader: this wraps onBeforeCompile so the patch happens
+    //at every (re)compile, and marks the material so a second call is free.
+    //
+    //⚠ IT GOES ON THE END OF THE CHAIN, which is what makes it safe to call late. applyPhotometry
+    //expands `#include <lights_fragment_begin>`, consuming that token — so it must run after any
+    //hook that splices around it. Wrapping an existing onBeforeCompile puts it last by
+    //construction.
+    ensurePhotometry: function(m, opts){
+      if(!m || _photometrySet.has(m)) return false;
+      //ADOPTED MATERIALS ALREADY HAVE IT. adopt() splices the same substitution through
+      //_sunLitChunk, so applyPhotometry would correctly decline — but only after we had wrapped
+      //the material and armed a warning, which is how a scene full of perfectly-lit trees
+      //produced a wall of "SI magnitudes DECLINED" and buried the one object that was really
+      //broken. Ask the WeakSet, not userData: adoption cannot be recorded in userData because
+      //userData round-trips through the GLB (see _adoptedSet).
+      if(_adoptedSet.has(m)) return false;
+      //Only materials that actually consume three's light list. A raw ShaderMaterial does its
+      //own thing and a toneMapped:false material is opting out of the exposure entirely, so
+      //neither is ours to touch.
+      if(!(m.isMeshStandardMaterial || m.isMeshPhysicalMaterial ||
+           m.isMeshPhongMaterial || m.isMeshLambertMaterial)) return false;
+      if(m.toneMapped === false) return false;
+
+      var prev = m.onBeforeCompile;
+      var self = this;
+      m.onBeforeCompile = function(shader, renderer){
+        if(prev) prev.call(this, shader, renderer);
+        //SAY SO WHEN IT DECLINES. The material is in _photometrySet either way, so an audit
+        //would report it as handled while the substitution never landed — a black object and a
+        //clean bill of health at once. That combination cost a debugging round.
+        if(self.applyPhotometry(shader, opts)){
+          _photometryLanded.add(m);
+          _photometrySrc.set(m, shader.fragmentShader);
+          _photometryShader.set(m, shader);
+        } else if(!_photometryWarned.has(m)){
+          _photometryWarned.add(m);
+          console.warn('[a-land] SI magnitudes DECLINED for material "' + (m.name || '(unnamed)') +
+                       '" (' + m.type + ') — it will be lit on the pre-SI scale and read black by ' +
+                       'day. Most likely something already consumed <lights_fragment_begin>.');
+        }
+      };
+      var prevKey = m.customProgramCacheKey;
+      //⚠ THE KEY HAS TO NAME THE VARIANT, not just the fact of patching. three hands two
+      //materials with matching parameters the SAME compiled program, and a shadowed and an
+      //unshadowed patch are different programs — one carries SUN_GLSL and three samplers, the
+      //other does not. Sharing a key between them means whichever compiled first wins, and the
+      //other silently renders with the wrong one.
+      var keyTag = '-alandsi' + (opts && opts.sunShadow ? '-sunshadow' : '');
+      m.customProgramCacheKey = function(){
+        return (prevKey ? prevKey.call(this) : 'stock') + keyTag;
+      };
+      _photometrySet.add(m);
+      m.needsUpdate = true;
+      return true;
+    },
+
+    //Sweep a subtree and hand a-land's SI magnitudes to every lit material in it.
+    //
+    //WHY A SWEEP AND NOT A ONE-SHOT. a-land drives renderer.toneMappingExposure globally, so
+    //ANY lit material that misses the lux substitution is fifteen stops under — black by day,
+    //and confusingly bright at night when the exposure climbs back. Asking each consumer to
+    //remember is the wrong contract: the library that moved the exposure owns the consequence.
+    //
+    //And a one-shot at load is not enough either. Materials appear late — merged hair built
+    //after the character loads, a decimated shadow stand-in, a prop streamed in, a variant
+    //cloned on first use. Each one that arrives after the pass would silently render black.
+    //Returns the number newly patched.
+    //
+    //⚠ THE SWEEP CANNOT ASK FOR THE SUN SHADOW, and that is deliberate rather than an
+    //oversight: `opts.worldPos` names a varying that only the material's OWN author knows the
+    //spelling of, and a sweep patching a stranger's shader with a guessed varying name would
+    //fail to compile. So a third party that wants the shadow must call ensurePhotometry itself,
+    //with its own varying, BEFORE the sweep reaches the material — ensurePhotometry is
+    //idempotent on _photometrySet, so first call wins and a later sweep is a no-op.
+    //
+    //In practice that is easy: materials only become sweepable once their meshes are in the
+    //scene graph, and a loader that adds meshes and patches them in one synchronous pass cannot
+    //be interrupted by the 2 s sweep. If a material somehow reaches the sweep first it is still
+    //correctly LIT — it just misses the shadow, and photometryAudit reports it as `patched`.
+    sweepPhotometry: function(root, opts){
+      if(!root || typeof root.traverse !== 'function') return 0;
+      var n = 0, self = this;
+      root.traverse(function(o){
+        if(!o.isMesh && !o.isSkinnedMesh && !o.isInstancedMesh) return;
+        var mats = Array.isArray(o.material) ? o.material : [o.material];
+        for(var i = 0; i < mats.length; i++){ if(self.ensurePhotometry(mats[i], opts)) n++; }
+      });
+      return n;
+    },
+
+    //WHY IS THAT THING BLACK. Walks a subtree and reports, per material, whether it is carrying
+    //a-land's SI magnitudes and — if not — the reason. Every skip below is a legitimate one for
+    //SOME material and a bug for others, which is exactly why it has to be printed rather than
+    //assumed.
+    //
+    //  adopted        — went through adopt(); it has the substitution built in. Fine.
+    //  patched        — carrying it via ensurePhotometry. Fine.
+    //  not-lit-class  — a raw ShaderMaterial or MeshBasicMaterial. It does not read three's
+    //                   light list, so there is nothing to substitute. Correct to skip IF the
+    //                   thing genuinely lights itself; a BUG if it was expected to be lit.
+    //  toneMapped:off — opted out of the renderer's exposure, so it must also opt out of the
+    //                   lux that exposure is metered for. Correct to skip.
+    photometryAudit: function(root){
+      if(!root || typeof root.traverse !== 'function'){ console.warn('[a-land] no subtree'); return []; }
+      var rows = [], seen = [];
+      root.traverse(function(o){
+        if(!o.isMesh && !o.isSkinnedMesh && !o.isInstancedMesh) return;
+        var mats = Array.isArray(o.material) ? o.material : [o.material];
+        for(var i = 0; i < mats.length; i++){
+          var m = mats[i];
+          if(!m || seen.indexOf(m) !== -1) continue;
+          seen.push(m);
+          var why;
+          if(_adoptedSet.has(m)) why = 'adopted';
+          else if(_photometryLanded.has(m)) why = 'patched';
+          //WRAPPED BUT NOT LANDED is the state that lies. The wrapper is on, so a naive audit
+          //says "patched", but applyPhotometry declined at compile time and the object is lit
+          //on the old scale. It gets its own row value so it can never hide as a success again.
+          else if(_photometrySet.has(m)) why = 'SKIPPED wrapped-but-declined';
+          else if(m.toneMapped === false) why = 'SKIPPED toneMapped:off';
+          else if(!(m.isMeshStandardMaterial || m.isMeshPhysicalMaterial ||
+                    m.isMeshPhongMaterial || m.isMeshLambertMaterial)) why = 'SKIPPED not-lit-class';
+          else why = 'SKIPPED unpatched';
+          rows.push({material: m.name || '(unnamed)', node: o.name || '(unnamed)',
+                     type: m.type, lit: why});
+        }
+      });
+      if(typeof console !== 'undefined'){
+        if(console.table) console.table(rows); else console.log(rows);
+        var bad = rows.filter(function(r){ return r.lit.indexOf('SKIPPED') === 0; });
+        console.log('[a-land] ' + rows.length + ' material(s), ' + bad.length + ' not carrying SI lux');
+      }
+      return rows;
+    },
+
+    //WHY IS THAT SPECIFIC THING STILL BLACK. Everything above reports on INTENT — was it
+    //wrapped, did the patch return true. This reports on the artefact: what the shader actually
+    //says, and what the uniforms actually hold. When the two disagree with the picture, one of
+    //them is lying and this is how you find out which.
+    //
+    //Pass a material (from photometryAudit's rows, or mesh.material).
+    dumpPhotometry: function(m){
+      if(!m){ console.warn('[a-land] pass a material'); return null; }
+      var src = _photometrySrc.get(m) || null;
+      var loop = null, decl = null;
+      if(src){
+        var i = src.indexOf('u_alandSunLuxOn > 0.5');
+        //The lines around the substitution, so you can see WHAT ELSE is in that loop with it —
+        //a later write to directLight.color would silently undo us and look identical to never
+        //having patched at all.
+        if(i >= 0) loop = src.slice(Math.max(0, i - 400), i + 400);
+        decl = src.indexOf('uniform vec3 u_alandSunLuxRGB') >= 0;
+      }
+      var b = _bus;
+      var out = {
+        name: m.name || '(unnamed)', type: m.type,
+        adopted: _adoptedSet.has(m),
+        wrapped: _photometrySet.has(m),
+        landed: _photometryLanded.has(m),
+        haveSource: !!src,
+        uniformDeclared: decl,
+        substitutionPresent: !!loop,
+        //THE UNIFORMS AS THEY ARE RIGHT NOW. If these are zero while the sun is up, the problem
+        //is upstream in land-terrain, not in this material.
+        sunLuxOn: b.u_alandSunLuxOn.value,
+        sunLuxRGB: [b.u_alandSunLuxRGB.value.x, b.u_alandSunLuxRGB.value.y, b.u_alandSunLuxRGB.value.z],
+        envScale: [b.u_alandEnvScale.value.x, b.u_alandEnvScale.value.y, b.u_alandEnvScale.value.z],
+        //Does the compiled shader's uniform table point at the same objects the bus does? A
+        //copy there renders the material frozen at whatever the sun was when it compiled.
+        //Read from the SHADER (kept in _photometryShader), never from the material — see the
+        //note where that WeakMap is declared.
+        sharesBus: (function(){
+          var sh = _photometryShader.get(m) || (m.uniforms ? m : null);
+          if(!sh || !sh.uniforms) return _adoptedSet.has(m) ? 'unknown (adopted)' : 'unknown';
+          return sh.uniforms.u_alandSunLuxOn === b.u_alandSunLuxOn;
+        })(),
+
+        //THE SHADOW, WHICH IS A SEPARATE QUESTION FROM THE MAGNITUDE and fails differently.
+        //Three things must all be true for a material to darken under a hill, and each one
+        //looks identical from the outside — the object simply stays lit:
+        //
+        //  sunShadow  the material ASKED for it. adopt() always does; the narrow patch only
+        //             when the caller passed {sunShadow:true}, which it can only do if it has
+        //             a world-position varying to offer. false here = nothing else matters.
+        //  hzOn       the horizon atlas is BUILT and uploaded. It is a runtime rebuild (~1.5 s
+        //             of shard workers) driven by the world's `lighting.horizon` recipe, so a
+        //             world without one leaves this 0 and NOTHING receives hill shadows —
+        //             terrain included. Check this before blaming a material.
+        //  csmOn      the sun cascades have rendered at least once.
+        //
+        //⚠ AND EVEN WITH ALL THREE, THE HORIZON TERM IS ZERO ABOVE ~25 DEGREES OF SUN. It is
+        //direct-sun occlusion capped by the sun's own share, peaking near 8 degrees: measured
+        //on a real 4 km world it shadows 37.6% of the ground at 8 deg, 1.1% at 25 deg and
+        //0.00% at 60. Testing it at midday tells you nothing at all.
+        sunShadow: !!(src && src.indexOf('directLight.color *= alandVis') !== -1),
+        hzOn: b.u_alandHzOn.value,
+        csmOn: b.u_alandCsmOn.value
+      };
+      console.log('[a-land photometry]', out);
+      if(loop) console.log('--- the light loop around the substitution ---\n' + loop);
+      else if(src) console.log('--- NO substitution in the final shader, despite landing ---');
+      return out;
+    },
+
+    //Test seam: the shared uniform bus. Exposed so a test can assert that a patched shader
+    //shares it BY REFERENCE — a copied uniform freezes that object at whatever the sun was
+    //doing when its program compiled, and nothing errors.
+    _bus: function(){ return _bus; },
+
+    //HAND a-land's SI MAGNITUDES TO A MATERIAL THIS LIBRARY DID NOT ADOPT.
+    //
+    //WHY THIS HAS TO EXIST. Once a-land drives renderer.toneMappingExposure from EV100, that
+    //exposure is GLOBAL and the lux substitution is PER-MATERIAL. Anything in the scene that
+    //takes the first without the second is lit by a-starry-sky's ~4-unit directional light and
+    //then exposed for ~100,000 lux — about fifteen stops under, which renders as BLACK. Not
+    //subtly wrong: gone.
+    //
+    //Adopted objects and the terrain are fine because they carry the substitution themselves.
+    //The vulnerable set is every stock-lit material a scene author brought and did not hand to
+    //adopt() — a character with its own shading (a SkinnedMesh cannot be replaced wholesale
+    //without losing skinning, the depth pass and colour management), a prop dropped straight
+    //into the graph, anything from a sibling library that uses three's light list.
+    //
+    //(a-water is NOT in that set, and the distinction is worth keeping straight: its ocean
+    //material is a raw ShaderMaterial that never includes <tonemapping_fragment>, so the global
+    //exposure does not reach it and it needs nothing from here.)
+    //
+    //HOW TO USE IT. Call from inside your own onBeforeCompile, passing the shader:
+    //
+    //    var prev = m.onBeforeCompile;
+    //    m.onBeforeCompile = function(shader, renderer){
+    //      if(prev) prev.call(this, shader, renderer);
+    //      ALand.runtime.ObjectMaterial.applyPhotometry(shader);
+    //    };
+    //
+    //⚠ CALL IT LAST, after your own splices. It EXPANDS '#include <lights_fragment_begin>' in
+    //order to reach inside the unrolled directional loop, which consumes that token — so any
+    //hook of yours that splices around the include must already have run. (adopt() expands the
+    //same token, which is why an adopted material is detected and skipped rather than patched
+    //twice.)
+    //
+    //Returns true if it patched, false if it declined (already patched, or the chunks are not
+    //the shape it knows). A false is worth logging on the caller's side — it means that object
+    //is about to be lit on the old scale.
+    applyPhotometry: function(shader, opts){
+      if(!shader || typeof shader.fragmentShader !== 'string') return false;
+      //THE SUN'S SHADOW, OPTIONALLY — the second thing an unadopted material cannot get for
+      //itself. `castShadow`/`receiveShadow` are INERT for this sun: three's own shadow map is
+      //not what a-land uses, so a material that sets receiveShadow and expects to darken under
+      //a hill will stay lit and nothing will say why.
+      //
+      //  opts.sunShadow  true to receive the horizon self-shadow AND the EVSM cascades
+      //  opts.worldPos   the caller's world-position VARYING, default adopt()'s vAlandWorldPos.
+      //                  It must be a vec3 in scope inside main(); SUN_GLSL itself references
+      //                  no varyings at all (it takes the position as an argument), so any
+      //                  name works.
+      //
+      //Requires a world position because both terms are lookups in world space: the horizon
+      //atlas is indexed by world XZ, and the cascades by a world point projected into each
+      //cascade's matrix. A material with no such varying cannot have this and should not ask.
+      var wantSun = !!(opts && opts.sunShadow);
+      var wpos = (opts && opts.worldPos) || 'vAlandWorldPos';
+      //Already carries them, from adopt() or from a previous call. Re-declaring a uniform is a
+      //compile error, and re-substituting would be harmless but pointless.
+      if(shader.fragmentShader.indexOf('u_alandSunLuxOn') !== -1) return false;
+
+      //⚠ THE INCLUDE IS NOT EXPANDED YET. At onBeforeCompile time shader.fragmentShader holds
+      //the literal string '#include <lights_fragment_begin>' — three expands includes AFTER this
+      //hook runs. So the directional loop's anchor is not in the fragment shader at all; it is in
+      //THREE.ShaderChunk. Searching the shader for it finds nothing, silently, and the sun is
+      //never substituted while the sky half (whose include we merely append to) still works — so
+      //the function appears to succeed and the object renders fifteen stops under. That is
+      //exactly how this failed the first time. adopt() has always read the chunk instead
+      //(_sunLitChunk); this now does the same.
+      var INC = '#include <lights_fragment_begin>';
+      var ANCHOR = 'getDirectionalLightInfo( directionalLight, directLight );';
+      var MAPS = '#include <lights_fragment_maps>';
+      var chunk = THREE.ShaderChunk && THREE.ShaderChunk.lights_fragment_begin;
+      var hasSun = (typeof chunk === 'string') && chunk.indexOf(ANCHOR) !== -1 &&
+                   shader.fragmentShader.indexOf(INC) !== -1;
+      var hasMaps = shader.fragmentShader.indexOf(MAPS) !== -1;
+      //The SUN half is the one that matters — it is the fifteen-stop error. Declining outright
+      //when it cannot be done is deliberate: a partial patch that fixes only the sky would leave
+      //the object black and the caller believing it had been handled.
+      if(!hasSun) return false;
+
+      //⚠ SUN_GLSL ALREADY DECLARES THESE THREE, along with the twenty it needs for the
+      //cascades and the horizon — it is written to be self-declaring precisely so adopt() can
+      //splice it as one block. So it REPLACES the short list rather than joining it; emitting
+      //both is a duplicate-uniform compile error, and the message points at the chunk rather
+      //than at here.
+      shader.fragmentShader = (wantSun ? SUN_GLSL : [
+        'uniform vec3 u_alandSunLuxRGB;',
+        'uniform float u_alandSunLuxOn;',
+        'uniform vec3 u_alandEnvScale;'
+      ].join('\n')) + '\n' + shader.fragmentShader;
+
+      //BY REFERENCE, so one setSunLux/setEnvScale write reaches every material at once — the
+      //same bus adopt() hands out. A copy here would freeze this object at whatever the sun was
+      //doing when its program compiled.
+      shader.uniforms = shader.uniforms || {};
+      if(wantSun){
+        //The WHOLE bus, for the same reason adopt() hands over the whole bus: SUN_GLSL declares
+        //every one of them, and a declared-but-unbound sampler is where three quietly binds
+        //texture unit 0 and the shadow comes back as whatever else was on that unit.
+        for(var bk in _bus){ if(_bus.hasOwnProperty(bk)) shader.uniforms[bk] = _bus[bk]; }
+      } else {
+        shader.uniforms.u_alandSunLuxRGB = _bus.u_alandSunLuxRGB;
+        shader.uniforms.u_alandSunLuxOn  = _bus.u_alandSunLuxOn;
+        shader.uniforms.u_alandEnvScale  = _bus.u_alandEnvScale;
+      }
+
+      //The sun, index 0 only — the same rule terrain.frag and _sunLitChunk run on. A second
+      //directional light (a moon on the far side of the sky) must not be handed the sun's lux.
+      //
+      //Expand the chunk in place, patched. ⚠ THIS CONSUMES THE INCLUDE TOKEN, so any other hook
+      //that splices around '#include <lights_fragment_begin>' must have run ALREADY — see the
+      //usage note above.
+      //THE SAME SHAPE AS _sunLitChunk, and it has to stay the same shape: an object lit here
+      //and the ground under it lit there must agree about both the visibility and the
+      //magnitude, or the character reads as cut out of the scene.
+      //
+      //  * the HORIZON term is outside the index guard — a hill occludes every celestial
+      //    light, the moon included;
+      //  * the CASCADES are index 0 only, because they are rendered from the sun;
+      //  * the lux substitution goes BEFORE the visibility multiply. alandVis is a FRACTION
+      //    and has to scale what the light is actually worth; assigning after would throw the
+      //    shadow away, which is the one ordering mistake here that still compiles.
+      var sunLines = wantSun ? [
+        '{',
+        //directLight.direction is VIEW space (toward the light). viewMatrix's rotation is
+        //orthonormal, so its inverse is its transpose — three dots, no matrix inverse.
+        '  mat3 alandVm = mat3(viewMatrix);',
+        '  vec3 alandL = normalize(vec3(dot(alandVm[0], directLight.direction),',
+        '                               dot(alandVm[1], directLight.direction),',
+        '                               dot(alandVm[2], directLight.direction)));',
+        '  float alandVis = alandHorizonShadow(' + wpos + '.xz, alandL);',
+        '  #if UNROLLED_LOOP_INDEX == 0',
+        '    alandVis *= alandObjectSunShadow(' + wpos + ');',
+        '    if (u_alandSunLuxOn > 0.5) directLight.color = u_alandSunLuxRGB;',
+        '  #endif',
+        '  directLight.color *= alandVis;',
+        '}'
+      ] : [
+        '#if UNROLLED_LOOP_INDEX == 0',
+        '  if (u_alandSunLuxOn > 0.5) directLight.color = u_alandSunLuxRGB;',
+        '#endif'
+      ];
+
+      shader.fragmentShader = shader.fragmentShader.replace(INC,
+        chunk.replace(ANCHOR, [ANCHOR].concat(sunLines).join('\n')));
+
+      //The sky, after the chunk that fills it. Same slot and same reasoning as adopt()'s.
+      //
+      //WITH sunShadow, THE SKY IS OCCLUDED TOO, and that is the half that shows in shade. The
+      //shadow term above only removes the DIRECT sun; once it has, ambient is the entire
+      //remaining light, so an object taking the full hemisphere stays bright in a place the
+      //ground beside it has gone dark. alandHorizonSkyVis reads the sky fraction back out of
+      //the atlas already bound for the shadow.
+      var vis = wantSun ? ' * alandHorizonSkyVis(' + wpos + '.xz)' : '';
+      if(hasMaps){
+        shader.fragmentShader = shader.fragmentShader.replace(MAPS, [
+          MAPS,
+          '{',
+          '  #if defined( USE_ENVMAP ) && defined( RE_IndirectDiffuse )',
+          '  iblIrradiance *= u_alandEnvScale' + vis + ';',
+          '  #endif',
+          '  #if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )',
+          '  radiance *= u_alandEnvScale' + vis + ';',
+          '  #endif',
+          '}'
+        ].join('\n'));
+      }
+      return true;
+    },
+
+    //The captured dome's per-channel magnitude correction. Null stands it down to (1,1,1).
+    //Paired with TerrainMaterial.setEnvScale — SkyEnvironment calls both with the same value,
+    //and they must never be called with different ones.
+    setEnvScale: function(rgb){
+      var v = _bus.u_alandEnvScale.value;
+      if(!rgb){ v.set(1, 1, 1); return false; }
+      v.set(rgb[0], rgb[1], rgb[2]);
+      return true;
+    },
+
+    //The sun's illuminance perpendicular to the beam, per channel, in lux. Null hands the
+    //magnitude back to three's directionalLights[0].color. Paired with
+    //TerrainMaterial.setSunLux for the same reason.
+    setSunLux: function(rgb){
+      if(!rgb){ _bus.u_alandSunLuxOn.value = 0; return false; }
+      _bus.u_alandSunLuxRGB.value.set(rgb[0], rgb[1], rgb[2]);
+      _bus.u_alandSunLuxOn.value = 1;
+      return true;
+    },
+
     setSunShadow: function(s){
       var u = _bus;
       if(!s || !s.on){ u.u_alandCsmOn.value = 0; return; }
@@ -1922,6 +2490,9 @@ ALand.runtime = ALand.runtime || {};
       u.u_alandCsmSize.value.set(s.sizes[0], s.sizes[1], s.sizes[2]);
       u.u_alandCsmParams.value.set(s.params[0], s.params[1], s.params[2], s.params[3]);
       u.u_alandCsmBlur.value = s.blurTexels;
+      if(s.slabs) u.u_alandCsmSlab.value.set(s.slabs[0], s.slabs[1], s.slabs[2]);
+      if(s.texels) u.u_alandCsmTexel.value.set(s.texels[0], s.texels[1], s.texels[2]);
+      if(s.soften) u.u_alandCsmSoften.value.set(s.soften[0], s.soften[1]);
       u.u_alandCsmOn.value = 1;
     },
 

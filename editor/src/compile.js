@@ -63,6 +63,7 @@
     'runtime/shading/shaders.js', 'runtime/shading/TerrainMaterial.js',
     'runtime/shading/MaterialLibrary.js', 'runtime/shading/ObjectMaterial.js',
     //Must follow TerrainMaterial — it reads ENV_CUBE_SIZE at load to size its equirect.
+    'runtime/shading/SkyPhotometry.js',
     'runtime/shading/SkyEnvironment.js',
     'runtime/terrain/TerrainSunCSM.js',
     //The terrain's own sun shadow, REBUILT ON THE CLIENT. These three were bake-time-only

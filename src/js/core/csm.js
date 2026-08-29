@@ -118,6 +118,29 @@ ALand.core = ALand.core || {};
     //is enabled everywhere it is cheap and stands down only as the sun gets low enough for it
     //to cost real shadow — which is exactly when anyone would notice.
     maxFillPeterPanM: 2.0,
+    //--- the ground baseline as GEOMETRY (TerrainSunCSM._groundMesh) ---------------------
+    //⚠ THESE LIVE HERE BECAUSE THE CONSTRUCTOR ONLY COPIES KEYS IT FINDS IN DEFAULTS. A knob
+    //added to the config and not to this object is silently ignored, which is a quiet way to
+    //spend an afternoon.
+    //Cascades wider than this keep the far-plane constant: 1024 m of box is 4 km of ground at
+    //a low sun, and a grid dense enough to be a baseline there is not a grid, it is the terrain.
+    groundMeshMaxExtent: 32,
+    //Target grid spacing in metres, relaxed automatically until the grid fits the budget.
+    //⚠⚠ MEASURED, AND IT IS A KNEE — DO NOT LOWER IT EXPECTING MORE. Bias needed against grid
+    //spacing, on this island:
+    //   1.00 m -> 0.30 (costs 2.76 m of shadow)     0.50 m -> 0.15 (costs 1.38 m)
+    //   0.25 m -> STILL 0.15, for 4x the vertices
+    //Below half a metre the grid stops being what disagrees with the drawn terrain; the morph
+    //and sub-grid detail take over and no density reaches them. 0.5 m is the cheapest spacing
+    //that reaches the floor. (Liam's whole shadow is 4.9 m, for scale.)
+    groundMeshSpacingM: 0.5,
+    groundMeshMaxVerts: 40000,
+    //How far behind the ground the baseline sits, ALONG THE LIGHT (see _groundMesh: a vertical
+    //drop would mean four times as much depth at dusk as at noon). It only has to beat the
+    //grid's own sampling error, which is centimetres.
+    //⚠ null = DERIVE IT FROM THE SPACING (0.30 m per metre of spacing — see _groundMesh). Set a
+    //number only to measure; a hardcoded one silently stops tracking the grid it exists for.
+    groundBiasM: null,
     //THE BLUR REACH IS THE SMALLEST CASTER YOU CAN SHADOW WITH. Learn this one the way we
     //did (2026-07-14, Dante's hollow pot shadows):
     //
@@ -510,6 +533,37 @@ ALand.core = ALand.core || {};
       groundPlane: (opts.groundPlane == null) ? null : opts.groundPlane,
       //The snapped lattice coordinates: the amortization key. Same key = same cascade.
       key: {r: Math.round(pr / texel), u: Math.round(pu / texel)}
+    };
+  };
+
+  //--- what a cascade covers ON THE GROUND ----------------------------------------------
+  //⚠⚠ `extent` IS MEASURED PERPENDICULAR TO THE LIGHT, AND THE GROUND IS NOT. A cascade is an
+  //`extent` x `extent` box in the light's own (right, up) plane; the patch of ground under it
+  //is `extent` wide ACROSS the sun and `extent / sin(altitude)` long ALONG it. At 14.4 degrees
+  //that is 16 m x 64 m for the near cascade — four times longer than it is wide, running down
+  //the sun's azimuth.
+  //
+  //Getting this wrong is not a rounding error. A plane fitted to a grid sized from `extent`
+  //(20 m) and then painted across the footprint (64 m) is extrapolated 3.2x past its own
+  //samples, which put the shadow baseline ABOVE the terrain and shadowed a whole hillside.
+  //It is also why the near cascade covers only +/-8 m either side of the camera at dusk while
+  //reaching 32 m up-sun and down-sun of it.
+  //
+  //`right` is horizontal by construction (basis() builds it as worldUp x fwd), so the ALONG
+  //axis is the horizontal part of `up`; where that degenerates — a sun directly overhead —
+  //fwd's horizontal part stands in, and the two half-lengths are equal anyway.
+  C.groundFootprint = function(extent, basis, sunY){
+    var ax = basis.up.x, az = basis.up.z, al = Math.sqrt(ax * ax + az * az);
+    if(al < 1e-6){
+      ax = basis.fwd.x; az = basis.fwd.z;
+      al = Math.sqrt(ax * ax + az * az) || 1;
+      ax = 1; az = 0; al = 1;
+    }
+    var sinA = Math.max(Math.abs(sunY), 0.02);
+    return {
+      rx: basis.right.x, rz: basis.right.z, halfR: extent * 0.5,
+      ax: ax / al, az: az / al, halfA: extent * 0.5 / sinA,
+      stretch: 1 / sinA
     };
   };
 

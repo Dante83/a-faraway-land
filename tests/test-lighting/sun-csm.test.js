@@ -926,6 +926,34 @@ function near(a, b, eps, msg){ ok(Math.abs(a - b) <= eps, msg + ` (${a} vs ${b})
     near(a26, a10, 0.03, 'the response depends on margin/height, not on the sun angle');
   }
 
+  //--- the ground footprint: what a cascade actually covers --------------------------------
+  //⚠⚠ `extent` is perpendicular to the LIGHT, the ground is not. Six rounds of shadow bugs
+  //came out of the gap between those two, so it is pinned here rather than re-derived.
+  {
+    for(const deg of [90, 45, 26, 14.4, 10]){
+      const a = deg * R;
+      const b = C.basis({x: 0, y: Math.sin(a), z: -Math.cos(a)});
+      const fp = C.groundFootprint(16, b, Math.sin(a));
+      near(fp.halfR, 8, 1e-9, `${deg} deg: across the sun it is just the extent`);
+      near(fp.halfA, 8 / Math.sin(a), 1e-6,
+           `${deg} deg: along the sun it stretches by 1/sin (${(2 * fp.halfA).toFixed(1)} m ` +
+           'of ground for a 16 m box)');
+      //The two axes must be horizontal and perpendicular, or the grid built on them is skewed.
+      near(Math.hypot(fp.rx, fp.rz), 1, 1e-9, `${deg} deg: the across axis is a unit vector`);
+      near(Math.hypot(fp.ax, fp.az), 1, 1e-9, `${deg} deg: ...and so is the along axis`);
+      near(fp.rx * fp.ax + fp.rz * fp.az, 0, 1e-9, `${deg} deg: ...and they are perpendicular`);
+    }
+    //A sun straight overhead has no along-sun direction to speak of; it must still hand back a
+    //usable frame rather than a zero vector, and the footprint is square.
+    const top = C.groundFootprint(16, C.basis({x: 0, y: 1, z: 0}), 1);
+    near(top.halfA, 8, 1e-9, 'a sun overhead makes the footprint square');
+    near(Math.hypot(top.ax, top.az), 1, 1e-9, '...with a usable along axis, not a zero vector');
+    //The number that made the near cascade unrecognisable on screen.
+    near(C.groundFootprint(16, C.basis({x: 0, y: Math.sin(14.4 * R), z: -Math.cos(14.4 * R)}),
+                           Math.sin(14.4 * R)).stretch, 4.02, 0.01,
+         'at 14.4 deg a 16 m cascade paints 64 m of hillside');
+  }
+
   //--- ⚠⚠⚠ SEPARATE EXPONENTS ARE WORSE HERE, AND THE DROP IS THE REAL LEVER ----------------
   //The textbook float32 EVSM pair is 42 positive / 5 negative, and it is wrong for a-land —
   //not marginally, in every cell. The paper assumes empty map = FAR PLANE; a-land's prefill
@@ -1215,6 +1243,85 @@ function near(a, b, eps, msg){ ok(Math.abs(a - b) <= eps, msg + ` (${a} vs ${b})
     //(reach 8 m < support 10 m), which is exactly why it only ever showed at a low sun.
     ok(/rp\.supportM/.test(csmSrc),
        'the CSM reads how far the provider\'s fit actually saw');
+
+    //--- the ground baseline as GEOMETRY ----------------------------------------------------
+    //⚠ The fitted plane's replacement. Six rounds of its bugs were all the same shape: one
+    //plane cannot describe 64 m of rolling hills, so it was conditioned wrong, extrapolated
+    //past its samples, or above the terrain. This draws the actual ground instead.
+    const gm = csmSrc.slice(csmSrc.indexOf('SunCSM.prototype._groundMesh'),
+                            csmSrc.indexOf('SunCSM.prototype._padFor'));
+    const dflt2 = coreSrc.slice(coreSrc.indexOf('C.DEFAULTS'), coreSrc.indexOf('C.moments'));
+    ok(gm.length > 500, 'the ground baseline mesh exists');
+    //ORDER: baseline first, casters after, both depth-tested — EVSM wants the NEAREST occluder,
+    //so a caster standing on the ground has to win the depth test against it.
+    const seq = csmSrc.slice(csmSrc.indexOf('renderer.render(this._fillScene'));
+    const iGround = seq.indexOf('renderer.render(this._groundScene');
+    const iCast = seq.indexOf('renderer.render(this.scene, cam)');
+    ok(iGround > 0 && iCast > iGround,
+       'the ground is drawn after the prefill quad and BEFORE the casters');
+    //⚠ THE PLANE AND THE MESH ARE ALTERNATIVES. Painting both puts a second, wronger baseline
+    //over the right one.
+    ok(/meshWillDraw \) \? null/.test(csmSrc.replace(/\s+/g, ' ')) ||
+       /groundFill === false \|\| meshWillDraw\) \? null/.test(csmSrc),
+       'the fitted plane stands down for any cascade the mesh draws');
+    //⚠ ALONG THE LIGHT, NOT DOWNWARD: a vertical drop is d/sin(altitude) of depth, so the same
+    //number would mean four times as much peter-panning at dusk as at noon.
+    ok(/this\._sunDir\.x \* -bias/.test(gm) && /this\._sunDir\.y \* -bias/.test(gm),
+       'the baseline is pushed behind the ground ALONG THE LIGHT, not vertically');
+    //⚠⚠ THE CASCADE CAMERA SEES ONE LAYER. A mesh on the default layer is culled with no error
+    //anywhere: the geometry builds, the stats report thousands of triangles, renderer.render is
+    //called, and the map comes back empty. Only csmPeek said so.
+    ok(/g\.mesh\.layers\.set\(CASTER_LAYER\)/.test(gm),
+       'the ground baseline mesh is on the caster layer, or the cascade camera never sees it');
+    //⚠ A MISS IS NOT SEA LEVEL — the director half of that is checked below, where `td` exists.
+    ok(/g\.ok = new Uint8Array\(count\)/.test(gm),
+       '...tracked in its own marker array, since a NaN cannot live in a vertex buffer');
+    ok(/if\(!ok8\[i00\] \|\| !ok8\[i10\] \|\| !ok8\[i01\] \|\| !ok8\[i11\]\) continue;/.test(gm),
+       '...and every quad touching a miss is dropped — the fill may miss a shadow, never ' +
+       'invent one');
+    ok(/if\(finite < count \* 0\.25\)\{ c\.groundStats = null; return null; \}/.test(gm),
+       '...with the whole mesh declined when almost nothing is streamed');
+    //Budget: a shallow sun stretches the footprint by 1/sin, so the grid has to relax or it
+    //becomes a per-frame megabyte.
+    ok(/if\(nr \* na <= maxV\) break;/.test(gm) && /spacing \*= 1\.5;/.test(gm),
+       'the grid relaxes its spacing until it fits the vertex budget');
+    //⚠⚠ THE BIAS IS A CONSEQUENCE OF THE SPACING. It clears the gap between the grid and the
+    //terrain actually drawn, and that gap IS the grid's sampling error — measured on the island
+    //it scales linearly: spacing 1.0 needed 0.30, spacing 0.5 needed 0.15. Two independent
+    //knobs would silently disagree the moment either moved.
+    ok(/GROUND_BIAS_PER_M \* spacing/.test(gm),
+       'the bias is derived from the grid spacing, not a constant');
+    //⚠⚠ ...WITH A FLOOR. Measured: 1.0 m needs 0.30, 0.5 m needs 0.15, and 0.25 m STILL needs
+    //0.15 rather than 0.075. Below half a metre the grid is no longer what disagrees with the
+    //drawn terrain — the morph and sub-grid detail are — so a derived bias with no floor goes
+    //under what is actually needed and the ground shadows itself again.
+    ok(/Math\.max\(GROUND_BIAS_FLOOR_M, GROUND_BIAS_PER_M \* spacing\)/.test(gm),
+       '...with a measured floor, so a finer grid cannot derive a bias below the residual');
+    ok(/biasFloored:/.test(gm),
+       '...and the report says when the floor binds, i.e. when the vertices buy nothing');
+    ok(/groundBiasM: null/.test(dflt2),
+       '...and the default is null, meaning derive it');
+    //⚠ A SLIDING GRID SLIDES THE BASELINE, and every fragment's baseline depth then changes a
+    //little every frame — the shimmer the relief grid learned about in round 10b. It also
+    //rebuilds 16k heights on a 0.39 cm camera move, which is most frames.
+    ok(/Math\.round\(pr \/ spacing\)/.test(gm) && /Math\.round\(pa \/ spacing\)/.test(gm),
+       'the grid is snapped to its own lattice, not carried under the camera');
+    ok(/if\(g\.key === key && g\.mesh\) return g\.mesh;/.test(gm),
+       '...and reused whole when nothing it can see has moved');
+    ok(/this\._sunDir\.x\.toFixed\(3\)/.test(gm),
+       '...with the sun in the key, because the footprint axes turn with it');
+    ok(/Math\.round\(2 \* fp\.halfR \/ spacing\) \+ 3/.test(gm) &&
+       /Math\.round\(2 \* fp\.halfA \/ spacing\) \+ 3/.test(gm),
+       '...and a margin row on each axis, since the snap moves the centre by up to half a ' +
+       'spacing and the grid may not uncover the cascade edge');
+
+    ok(/if\(c\.cfg\.extent > cap\)\{ c\.groundStats = null; return null; \}/.test(gm),
+       'and wide cascades keep the far-plane constant rather than a hopeless grid');
+    //⚠ EVERY DECLINE PATH CLEARS THE STATS. Left behind, last render's numbers keep being
+    //reported after the mesh has stopped drawing, so an A/B reads as "no change".
+    ok((gm.match(/c\.groundStats = null; return null;/g) || []).length >= 4,
+       '...and every decline path clears the stats, so a toggle cannot report the old frame');
+
     ok(/reachM = \(c\.cfg\.extent \* 0\.5\) \/ sinA0/.test(csmSrc),
        '...the ground reach is the light-space half-extent divided by sin(altitude)');
     ok(/spread \+= Math\.sqrt\(st\.dydx \* st\.dydx \+ st\.dydz \* st\.dydz\) \* over/.test(csmSrc),
@@ -1314,9 +1421,19 @@ function near(a, b, eps, msg){ ok(Math.abs(a - b) <= eps, msg + ` (${a} vs ${b})
     //...and the provider is the one that has to report it — `td` only exists from here down.
     ok(/supportM: \(n - 1\) \/ 2 \* spacing/.test(td),
        'the provider reports its grid half-span so the caller can price the extrapolation');
+    //⚠ A MISS IS NOT SEA LEVEL. The same trap getHeightAt's default 0 set once already: the
+    //baseline mesh drops any quad it could not sample, and a finite sea-level answer for an
+    //unstreamed tile would instead build a surface thirty metres under the world.
+    ok(/heightAt: function\(x, z\)\{ return self\.getHeightAt\(x, z, NaN\); \}/.test(td),
+       'the ground baseline\'s height source answers NaN on a miss, not 0');
     ok(/groundFill: this\._sunCsmGroundFill !== false/.test(td),
        'a world can turn the ground fill off for good, not just for one page load');
     const dflt = coreSrc.slice(coreSrc.indexOf('C.DEFAULTS'), coreSrc.indexOf('C.moments'));
+    for (const k of ['groundMeshMaxExtent', 'groundMeshSpacingM', 'groundMeshMaxVerts',
+                     'groundBiasM']) {
+      ok(new RegExp(k + ':').test(dflt),
+         `${k} is in DEFAULTS, which is the only thing the constructor copies from`);
+    }
     ok(/groundFill:/.test(dflt) && /maxFillPeterPanM:/.test(dflt),
        '...and both fill knobs live in DEFAULTS, which is what the constructor copies from');
     //⚠⚠ getHeightAt's default miss value is 0 — a FINITE, PLAUSIBLE height. Anything that

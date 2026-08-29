@@ -229,6 +229,11 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     var C = ALand.core.csm;
 
     this.scene = opts.scene || null;
+    //fn(x, z) -> world ground height, or NON-FINITE where nothing is streamed. The ground
+    //baseline mesh is built from this; without it the far-plane constant stands, which is the
+    //behaviour every embedder had before it existed.
+    //⚠ IT MUST ANSWER NaN ON A MISS, not 0 — see _groundMesh.
+    this.heightAt = opts.heightAt || null;
     //Returns the current caster meshes. Called only when the caster set is invalidated.
     this.casterProvider = opts.casterProvider || function(){ return []; };
 
@@ -536,6 +541,217 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //effectively as one at z = 0. Two percent of the slab.
   var FILL_NEAR_MARGIN = 0.02;
 
+  //--- THE GROUND BASELINE, AS GEOMETRY -----------------------------------------------------
+  //⚠ WHY THIS REPLACES A FITTED PLANE, after six rounds of the plane's bugs.
+  //
+  //The shadow map's empty parts need a baseline the blur can average against — paint them at
+  //the far plane and exp(c*1) swamps any real occluder, so the edge is a cliff with no penumbra
+  //(measured: a footprint 50% blocked reads 1.000 lit). The baseline has to be the GROUND.
+  //
+  //A least-squares PLANE was the first answer and every one of its failures was the same shape:
+  //its tilt and intercept had to be settled together but were settled apart; its intercept was
+  //an extrapolation to world (0,0) kilometres away; and — the one that actually shipped — it
+  //was fitted over a 20 m grid and PAINTED across the cascade's ground footprint, which at a
+  //14 degree sun is 64 m, because `extent` is measured perpendicular to the light and the
+  //ground under it stretches by 1/sin(altitude). Extrapolated 3.2x, a 0.088 tilt is 1.95 m of
+  //error against a 0.19 m spread, so the baseline sat ABOVE the terrain and the whole footprint
+  //read occluded. No amount of fitting fixes that: one plane cannot describe 64 m of hills.
+  //
+  //So: no plane. A grid of the ACTUAL ground, rendered as a caster.
+  //
+  //⚠ AND NOT THE TERRAIN'S OWN PATCHES, which is the obvious move and does not work: their
+  //geometry is a flat grid displaced in terrain.vert from the height texture, so a generic
+  //caster material rasterizes the UNDISPLACED grid — a flat plane at the patch's base height.
+  //Teaching terrain.vert an EVSM path means regenerating a shader; this mesh is ours and needs
+  //no such thing.
+  //
+  //⚠ THE GRID IS BUILT IN WORLD SPACE, ALIGNED TO THE FOOTPRINT, and that is what dodges the
+  //hard part. Indexing anything by the map's (u,v) needs the inverse — and `C.basis` makes
+  //`right.y == 0` but leaves `up` mostly VERTICAL at a low sun, so v depends on the height at
+  //the point you are trying to find the height of. Building geometry instead lets the vertex
+  //shader do that projection forwards, for free.
+  //Metres of bias per metre of grid spacing — see _groundMesh. Fitted to two measured points on
+  //this island's terrain; re-measure on ground with a different character (a rockier world needs
+  //more, a flatter one less), by lowering the bias until the ground starts shadowing itself on
+  //bumps and taking the value just above it.
+  var GROUND_BIAS_PER_M = 0.30;
+  //⚠⚠ ...AND A FLOOR, BECAUSE THE MISMATCH IS NOT ALL SAMPLING. Measured on the island:
+  //   spacing 1.00 m -> needs 0.30      spacing 0.50 m -> needs 0.15
+  //   spacing 0.25 m -> STILL needs 0.15, not 0.075
+  //so 0.5 m is a KNEE, not a waypoint. Below it the grid is no longer the thing that disagrees
+  //with the terrain being drawn — what is left is the CDLOD morph and detail finer than the
+  //grid, neither of which more vertices can reach. A finer grid past this point costs
+  //vertices, buys nothing, and (before this floor existed) derived a bias too small to clear
+  //the residual, which put the ground back to shadowing itself.
+  var GROUND_BIAS_FLOOR_M = 0.15;
+
+  //The world rectangle a cascade's box covers on level ground: `extent` across the sun, and
+  //`extent / sin(altitude)` along it.
+  //Rebuild the baseline mesh for this cascade. Returns the mesh, or null when there is no
+  //usable ground under it.
+  SunCSM.prototype._groundMesh = function(c, fit){
+    if(!this.heightAt){ c.groundStats = null; return null; }
+    //⚠ NEAR CASCADES ONLY, BY EXTENT. Cascade 2 is 1024 m across, which at a low sun is 4 km of
+    //ground; a grid dense enough to be a baseline there is not a grid, it is the terrain. The
+    //far cascades keep the far-plane constant, which is what they had before any of this.
+    var cap = (this.cfg.groundMeshMaxExtent == null)
+      ? C_GROUND_MAX_EXTENT : this.cfg.groundMeshMaxExtent;
+    //⚠ CLEARED ON EVERY DECLINE. Left behind, last render's stats keep being reported after the
+    //mesh has stopped drawing, so an A/B reads as "no change" when it in fact changed twice.
+    if(c.cfg.extent > cap){ c.groundStats = null; return null; }
+
+    var C = ALand.core.csm;
+    var fp = C.groundFootprint(c.cfg.extent, fit.basis, this._sunDir.y);
+    //Spacing is chosen to hit ~1 m and then relaxed until the grid fits the vertex budget, so
+    //this cannot quietly become a per-frame megabyte on a shallow sun.
+    var want = (this.cfg.groundMeshSpacingM == null) ? 1.0 : this.cfg.groundMeshSpacingM;
+    var maxV = (this.cfg.groundMeshMaxVerts == null) ? 4096 : this.cfg.groundMeshMaxVerts;
+    var spacing = want;
+    var nr, na;
+    for(var guard = 0; guard < 24; guard++){
+      //+2 rows/columns of margin: the lattice snap below moves the centre by up to half a
+      //spacing, and the grid may not uncover the cascade's own edge when it does.
+      nr = Math.max(2, Math.round(2 * fp.halfR / spacing) + 3);
+      na = Math.max(2, Math.round(2 * fp.halfA / spacing) + 3);
+      if(nr * na <= maxV) break;
+      spacing *= 1.5;
+    }
+
+    var g = c.ground || (c.ground = {});
+    var count = nr * na;
+    if(!g.pos || g.pos.length !== count * 3){
+      g.pos = new Float32Array(count * 3);
+      //⚠ A SEPARATE MISS MARKER, not a sentinel written into the positions. A NaN in a vertex
+      //buffer is not a value the GPU tolerates, and writing 0 instead makes the miss finite and
+      //indistinguishable from real ground at sea level — which is the same trap getHeightAt's
+      //default already set once.
+      g.ok = new Uint8Array(count);
+      g.idx = new Uint32Array((nr - 1) * (na - 1) * 6);
+      g.geo = null;
+    }
+
+    //⚠⚠ SNAP THE GRID TO ITS OWN LATTICE, and this is not only a saving. A grid that slides
+    //continuously under the camera makes the BASELINE slide with it, so every fragment's
+    //baseline depth changes a little every frame and the whole shadow shimmers — the same
+    //lesson the relief grid learned in round 10b. Snapped, the sample SET is constant while the
+    //camera crosses a cell, and the mesh is rebuilt only when it actually changes: the cascade
+    //re-renders whenever the camera moves 0.39 cm (its texel), which is most frames, and
+    //rebuilding 16k heights that often would be a real cost for no change in the answer.
+    //`right` and `along` are orthonormal in the xz plane, so this round-trip is exact.
+    var pr = fit.centre.x * fp.rx + fit.centre.z * fp.rz;
+    var pa = fit.centre.x * fp.ax + fit.centre.z * fp.az;
+    var kr = Math.round(pr / spacing), ka = Math.round(pa / spacing);
+    var cx = fp.rx * (kr * spacing) + fp.ax * (ka * spacing);
+    var cz = fp.rz * (kr * spacing) + fp.az * (ka * spacing);
+
+    //Nothing moved that the grid can see: reuse it whole rather than re-sampling the terrain.
+    //The sun is in the key because the footprint's axes turn with it.
+    var key = kr + '|' + ka + '|' + spacing.toFixed(3) + '|' + nr + 'x' + na + '|' +
+              this._sunDir.x.toFixed(3) + ',' + this._sunDir.y.toFixed(3) + ',' +
+              this._sunDir.z.toFixed(3);
+    if(g.key === key && g.mesh) return g.mesh;
+    //Behind the ground along the light, so the ground is never shadowed by its own baseline.
+    //⚠ ALONG THE LIGHT, NOT DOWNWARD. A vertical drop of d is d/sin(altitude) of depth, so the
+    //same number means four times as much at dusk as at noon and the peter-panning it costs
+    //swings with the sun. One step along `fwd` is one metre of depth at every sun angle.
+    //⚠⚠ THE BIAS IS A CONSEQUENCE OF THE SPACING, NOT AN INDEPENDENT KNOB. It exists to clear
+    //the gap between this grid and the terrain actually drawn, and that gap is the grid's own
+    //sampling error — measured on the island, it scales LINEARLY with the spacing:
+    //   spacing 1.0 m needed bias 0.30      spacing 0.5 m needed bias 0.15
+    //(Linear, not quadratic, because below about a metre the terrain is itself a bilinear
+    //interpolation of ~1 texel/m data, so there is no curvature left to square.)
+    //Tying them means a denser grid automatically buys back the shadow the bias costs, instead
+    //of leaving two knobs that have to be moved together and silently disagree when they are
+    //not. An explicit `groundBiasM` still overrides, for measuring.
+    var bias = (this.cfg.groundBiasM == null)
+      ? Math.max(GROUND_BIAS_FLOOR_M, GROUND_BIAS_PER_M * spacing)
+      : this.cfg.groundBiasM;
+    var bx = this._sunDir.x * -bias, by = this._sunDir.y * -bias, bz = this._sunDir.z * -bias;
+
+    var finite = 0, p = g.pos, ok8 = g.ok, k = 0, vi = 0;
+    for(var ia = 0; ia < na; ia++){
+      var ta = (na === 1) ? 0 : (ia / (na - 1) * 2 - 1) * fp.halfA;
+      for(var ir = 0; ir < nr; ir++){
+        var tr = (nr === 1) ? 0 : (ir / (nr - 1) * 2 - 1) * fp.halfR;
+        var wx = cx + fp.rx * tr + fp.ax * ta;
+        var wz = cz + fp.rz * tr + fp.az * ta;
+        //⚠ NaN ON A MISS, not the default 0 — an unstreamed tile answering "sea level" would
+        //build a baseline thirty metres under the world and shadow nothing, or over it and
+        //shadow everything. The quads around a miss are dropped below instead.
+        var h = this.heightAt(wx, wz);
+        var ok = isFinite(h);
+        if(ok) finite++;
+        ok8[vi++] = ok ? 1 : 0;
+        //A missed vertex still needs A position (the buffer is uploaded whole); it is simply
+        //never referenced, because every quad touching it is dropped below.
+        p[k] = wx + bx; p[k + 1] = (ok ? h : 0) + by; p[k + 2] = wz + bz;
+        k += 3;
+      }
+    }
+    //Nothing to stand on: leave the far-plane baseline rather than invent a surface.
+    if(finite < count * 0.25){ c.groundStats = null; return null; }
+
+    //Indices, skipping any quad with a corner we could not sample. A hole reads as "nothing
+    //is here" — the fill may miss a shadow; it may never invent one.
+    var idx = g.idx, ni = 0;
+    for(var ja = 0; ja < na - 1; ja++){
+      for(var jr = 0; jr < nr - 1; jr++){
+        var i00 = ja * nr + jr, i10 = i00 + 1, i01 = i00 + nr, i11 = i01 + 1;
+        if(!ok8[i00] || !ok8[i10] || !ok8[i01] || !ok8[i11]) continue;
+        idx[ni++] = i00; idx[ni++] = i01; idx[ni++] = i10;
+        idx[ni++] = i10; idx[ni++] = i01; idx[ni++] = i11;
+      }
+    }
+    if(!ni){ c.groundStats = null; return null; }
+
+    if(!g.geo){
+      g.geo = new THREE.BufferGeometry();
+      g.geo.setAttribute('position', new THREE.BufferAttribute(g.pos, 3));
+      g.geo.setIndex(new THREE.BufferAttribute(g.idx, 1));
+      g.mesh = new THREE.Mesh(g.geo, this._groundMat ||
+        (this._groundMat = this._casterMaterial(null)));
+      //⚠⚠ THE CASCADE CAMERA IS `layers.set(CASTER_LAYER)` — IT SEES LAYER 7 AND NOTHING ELSE.
+      //A mesh left on the default layer 0 is silently culled: the geometry builds, the stats
+      //report 2080 triangles, `renderer.render` is called, and the map comes back empty white.
+      //There is no error anywhere in that chain. (2026-08-28: `csmPeek` showed a blank cascade
+      //with only the character's silhouette in it, which is what finally said so.)
+      g.mesh.layers.set(CASTER_LAYER);
+      g.mesh.frustumCulled = false;
+      g.mesh.matrixAutoUpdate = false;      //positions are already world space
+    }
+    g.geo.attributes.position.needsUpdate = true;
+    g.geo.index.needsUpdate = true;
+    g.geo.setDrawRange(0, ni);
+    //What it actually built, for csmTune — "is the mesh on" is the first question anyone asks
+    //and the answer is not visible in the picture.
+    //⚠⚠ WHAT THE BIAS COSTS, because it is otherwise invisible and it is not small. The
+    //baseline sits `bias` behind the ground along the light, so a caster's shadow cannot read
+    //dark until it is further in front of the receiver than that — and the loss is measured in
+    //METRES OF SHADOW LENGTH, not in the centimetres the knob is typed in. Measured against
+    //the bound at 14.4 deg: 0.03 m of bias costs 0.30 m of shadow, 0.10 costs 1.00,
+    //0.30 costs 2.78 — against a 1.25 m character whose whole shadow is 4.9 m long.
+    //⚠ The 9.5 is fitted to that curve and SATURATES at large bias; it is a diagnostic, not a
+    //model. If this number is a large fraction of your caster's shadow, the bias is not the
+    //thing to raise — the mesh is disagreeing with the terrain that is actually drawn, and
+    //that disagreement is what to shrink.
+    var cosA = Math.sqrt(Math.max(0, 1 - this._sunDir.y * this._sunDir.y));
+    c.groundStats = {verts: count, spacingM: +spacing.toFixed(2),
+                     grid: nr + 'x' + na, tris: ni / 3,
+                     footprintM: +(2 * fp.halfR).toFixed(1) + 'x' + (2 * fp.halfA).toFixed(1),
+                     droppedPct: +((1 - finite / count) * 100).toFixed(1),
+                     biasM: +bias.toFixed(3),
+                     biasAuto: this.cfg.groundBiasM == null,
+                     //True when the grid is finer than the mismatch it is trying to clear —
+                     //i.e. those vertices are being spent for nothing.
+                     biasFloored: this.cfg.groundBiasM == null &&
+                                  GROUND_BIAS_PER_M * spacing < GROUND_BIAS_FLOOR_M,
+                     shadowLostM: +(9.5 * bias * cosA).toFixed(2)};
+    g.key = key;
+    return g.mesh;
+  };
+
+  var C_GROUND_MAX_EXTENT = 32;   //cascade 0 (16 m) yes; 96 m and 1024 m keep the far plane
+
   SunCSM.prototype._padFor = function(extent){
     //⚠ THE TEST BOX IS DELIBERATELY WIDER THAN THE CASCADE (2026-08-26). A hard overlap test
     //makes an object standing on the footprint boundary toggle the pad — and therefore the whole
@@ -820,7 +1036,14 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       //cascades, so the ramp has to be pushed for each one — each fits its own slab, its own
       //camera and its own ground floor. `groundFill` off, or a caller that named no floor, or a
       //degenerate sun leaves u_fillOn at 0 and the quad paints the old far-plane constant.
-      var fillZ = this.cfg.groundFill === false ? null
+      //⚠ THE PLANE AND THE MESH ARE ALTERNATIVES, NOT LAYERS. Where the ground is drawn as
+      //geometry the fitted plane has nothing left to do, and painting both would put a second,
+      //WRONGER baseline over the right one. The plane survives only for the cascades the mesh
+      //declines (the wide ones), where it is what shipped.
+      var meshWillDraw = !!(this.heightAt && this.cfg.groundFill !== false &&
+                            c.cfg.extent <= ((this.cfg.groundMeshMaxExtent == null)
+                              ? C_GROUND_MAX_EXTENT : this.cfg.groundMeshMaxExtent));
+      var fillZ = (this.cfg.groundFill === false || meshWillDraw) ? null
                 : C.groundFillZ(fit, fit.groundPlane, fit.floorSpread);
       //⚠⚠ AND DECLINE IT WHEN IT COSTS MORE THAN IT IS WORTH. The baseline spans +/- s around
       //the plane, so it reaches s metres toward the light; on the outer cascades the honest
@@ -864,6 +1087,21 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       } else fu.u_fillOn.value = 0;
       c.fillZ = fillZ;
       renderer.render(this._fillScene, this._blurCam);
+
+      //⚠ THE GROUND, AS GEOMETRY, BETWEEN THE BASELINE AND THE CASTERS. See _groundMesh: this
+      //is the fitted plane's replacement, and it is the real ground rather than a model of it.
+      //Depth-tested and depth-writing, unlike the prefill quad, so a caster standing on it wins
+      //— which is exactly what EVSM wants, the NEAREST occluder.
+      var gm = this._groundMesh(c, fit);
+      c.groundOn = !!gm;
+      if(gm){
+        if(!this._groundScene){ this._groundScene = new THREE.Scene(); }
+        if(this._groundScene.children[0] !== gm){
+          this._groundScene.clear();
+          this._groundScene.add(gm);
+        }
+        renderer.render(this._groundScene, cam);
+      }
       renderer.render(this.scene, cam);
 
       //Same-size scratch: no resampling in the ping-pong (see _blurs).
@@ -1040,6 +1278,36 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //  csmTune({maxFillPeterPanM: 0})    — never decline (the pre-2026-08-28 behaviour)
     //  csmTune({maxFillPeterPanM: 0.5})  — tighter: cascade 0 stands down at low sun too
     //Read `fillZ[i].declined` back to see which cascades it caught.
+    //THE GROUND BASELINE MESH. `0` disables it and hands the cascades back to the fitted
+    //plane, which is the A/B that says whether the mesh is the thing that changed.
+    //  csmTune({groundMeshMaxExtent: 0})     — plane everywhere (the old behaviour)
+    //  csmTune({groundMeshMaxExtent: 128})   — let cascade 1 have one too
+    //  csmTune({groundMeshSpacingM: 0.5})    — denser grid, if the baseline looks stepped
+    //  csmTune({groundBiasM: 0.01})          — closer behind the ground; contact vs acne
+    if(opts.groundMeshMaxExtent != null){
+      csm.cfg.groundMeshMaxExtent = Math.max(0, +opts.groundMeshMaxExtent);
+      csm.invalidateShadows();
+      changed.push('groundMeshMaxExtent=' + csm.cfg.groundMeshMaxExtent);
+    }
+    if(opts.groundMeshMaxVerts != null){
+      csm.cfg.groundMeshMaxVerts = Math.max(64, +opts.groundMeshMaxVerts);
+      csm.invalidateShadows();
+      changed.push('groundMeshMaxVerts=' + csm.cfg.groundMeshMaxVerts);
+    }
+    if(opts.groundMeshSpacingM != null){
+      csm.cfg.groundMeshSpacingM = Math.max(0.05, +opts.groundMeshSpacingM);
+      csm.invalidateShadows();
+      changed.push('groundMeshSpacingM=' + csm.cfg.groundMeshSpacingM);
+    }
+    //A NEGATIVE VALUE HANDS IT BACK TO THE SPACING. Without a way back, measuring the bias once
+    //pins it for the rest of the page and a later spacing change stops moving it — which is the
+    //failure the auto default exists to prevent.
+    if(opts.groundBiasM != null){
+      csm.cfg.groundBiasM = (+opts.groundBiasM < 0) ? null : Math.max(0, +opts.groundBiasM);
+      csm.invalidateShadows();
+      changed.push('groundBiasM=' + (csm.cfg.groundBiasM == null
+        ? 'auto (from spacing)' : csm.cfg.groundBiasM));
+    }
     if(opts.maxFillPeterPanM != null){
       csm.cfg.maxFillPeterPanM = Math.max(0, +opts.maxFillPeterPanM);
       changed.push('maxFillPeterPanM=' + csm.cfg.maxFillPeterPanM);
@@ -1117,6 +1385,21 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       //the far-plane constant — either the knob is off, or (much more likely, and the thing to
       //check before blaming the shader) the caller's reliefProvider never named a ground floor,
       //so there is nothing to build a plane from. See the {relief, floor} contract in tick().
+      //⚠ THE BASELINE IS EITHER THIS OR `fillZ`, NEVER BOTH — a cascade drawing the ground as
+      //geometry has no fitted plane, and `fillZ` will read null for it. That is not the same
+      //null as "the provider named no floor".
+      groundMesh: csm.cascades.map(function(cc){
+        //⚠⚠ THE REPORT CAN BE ONE FRAME BEHIND A CHANGE, and that is not cosmetic: csmTune
+        //returns synchronously while invalidateShadows only marks the cascade to re-render on
+        //the NEXT frame. Read immediately after a knob, the numbers describe the render BEFORE
+        //it — which reads as "the change did nothing" and cost Dante an A/B (2026-08-28).
+        if(!cc.rendered) return 'stale — not re-rendered yet, call csmTune() again';
+        if(!cc.groundOn) return cc.cfg.extent > (csm.cfg.groundMeshMaxExtent == null
+              ? 32 : csm.cfg.groundMeshMaxExtent)
+          ? 'off (cascade too wide — keeps the far-plane constant)'
+          : 'off (no height source, or nothing streamed under it)';
+        return cc.groundStats || {on: true};
+      }),
       fillZ: csm.cascades.map(function(cc){
         //⚠ A DECLINED CASCADE HAS NO fillZ, AND THAT IS NOT THE SAME AS HAVING NO PLANE. Say
         //which it is, and what it would have cost — otherwise `null` reads as "the provider

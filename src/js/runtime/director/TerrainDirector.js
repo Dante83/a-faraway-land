@@ -672,6 +672,10 @@ ALand.runtime.director.TerrainDirector.prototype._tickSunShadows = function(){
       //footprint 50% blocked reads 1.000 (fully lit) instead of 0.500; see the measured table
       //in the reliefProvider below. Turn it off to rule it out, not to leave it off.
       groundFill: this._sunCsmGroundFill !== false,
+      //THE GROUND BASELINE'S HEIGHT SOURCE. ⚠ NaN ON A MISS, not the default 0: the mesh built
+      //from this drops any quad it could not sample, and a finite sea-level answer for an
+      //unstreamed tile would instead build a baseline thirty metres under the world.
+      heightAt: function(x, z){ return self.getHeightAt(x, z, NaN); },
       //Fallback relief (used only if the provider below ever returns nothing): the whole
       //world's range, so a cascade always over-covers rather than clips.
       relief: Math.abs(vr[1] - vr[0]),

@@ -62,6 +62,39 @@ ALand.core = ALand.core || {};
     minVariance: 1e-4,
     //Final linstep that crushes the residual VSM light bleed to black.
     lightBleed: 0.2,
+    //Paint the prefill quad with the GROUND PLANE's depth instead of the far plane's, which is
+    //what gives the shadow a penumbra at all — see C.groundFillZ for the measured response.
+    //Only takes effect when the caller names a ground floor for the cascade (TerrainSunCSM's
+    //{relief, floor} provider contract); without one there is no plane and the far-plane
+    //constant stands. `ALand.debug.csmTune({groundFill: 0})` is the live A/B.
+    groundFill: true,
+    //THE FILL MAY NEVER INVENT A SHADOW — and left ungated it does, on the outer cascades.
+    //
+    //`fillMoments` writes the baseline as a DISTRIBUTION spanning +/- s around the plane, so
+    //the baseline reaches `s` metres TOWARD THE LIGHT from where the plane sits. That is the
+    //point: it is what stops an unsampled dip reading as a black patch. But `s` is the honest
+    //uncertainty of a PLANE fitted to the footprint, and a plane is a poor model of 96 m of
+    //rolling hills and a hopeless one of 1024 m. Measured on the island, at Dante's sun:
+    //
+    //  cascade      spread   plane sits below ground   peter-pan
+    //  0 (16 m)      0.18 m           ~5 m              1.4 m
+    //  1 (96 m)      5.92 m           6.3 m            45.7 m     <- reaches the receivers
+    //  2 (1024 m)   39.04 m          30 m             301.6 m     <- reaches well past them
+    //
+    //With a 5.92 m spread sitting 6.3 m under the ground, the baseline's near edge is 0.4 m
+    //below the receivers — so every receiver in that cascade reads partly occluded and the
+    //whole 96 m footprint darkens. On screen: a hard-edged square of shade that follows the
+    //camera, with cascade 0's smaller square cut out of it where the fill is still tight.
+    //(Dante, 2026-08-28, and it was mine.)
+    //
+    //So gate it on its OWN COST. `peterPanM` — the distance down its length before a shadow's
+    //edge appears — is already computed from the same numbers, and it is exactly what a fill
+    //this loose is buying. Above this, decline: the far-plane baseline is the old behaviour,
+    //which is a harder edge and not a wrong one.
+    //⚠ THIS IS SUN-DEPENDENT AND THAT IS THE DESIGN. cot(altitude) is 0 at noon, so the fill
+    //is enabled everywhere it is cheap and stands down only as the sun gets low enough for it
+    //to cost real shadow — which is exactly when anyone would notice.
+    maxFillPeterPanM: 2.0,
     //THE BLUR REACH IS THE SMALLEST CASTER YOU CAN SHADOW WITH. Learn this one the way we
     //did (2026-07-14, Dante's hollow pot shadows):
     //
@@ -448,9 +481,264 @@ ALand.core = ALand.core || {};
       far: dist + halfDepth,
       halfExtent: half,
       texel: texel,
+      //Carried through, not used here: the plane the prefill quad paints as its "nothing is
+      //here" baseline (C.groundFillZ). A number is a horizontal plane at that y; an object
+      //{y0, dydx, dydz} is a tilted one. null keeps the far-plane baseline.
+      groundPlane: (opts.groundPlane == null) ? null : opts.groundPlane,
       //The snapped lattice coordinates: the amortization key. Same key = same cascade.
       key: {r: Math.round(pr / texel), u: Math.round(pu / texel)}
     };
+  };
+
+  //--- the "nothing is here" baseline --------------------------------------------------
+  //WHAT THE FILL IS FOR, and it is not cosmetic: it is the whole penumbra.
+  //
+  //A blurred texel's M1 is the mean of exp(c*z) over the kernel footprint, and the receiver
+  //test is `d <= M1 -> fully lit`. Paint the empty parts of the map at the FAR PLANE and that
+  //mean is dominated by exp(c*1) = 148 at c = 5, while a real occluder in front of a receiver
+  //at z ~ 0.5 sits near exp(2.4) ~ 11. One unblocked texel then outweighs thirty blocked ones,
+  //so the fragment reports FULLY LIT until ~90% of its footprint is covered and the shadow edge
+  //is a CLIFF with no soft band to filter (measured, 2026-08-26: 25/50/75/90% blocked read
+  //1.000 / 1.000 / 0.985 / 0.620 where the ideal is 0.750 / 0.500 / 0.250 / 0.100). Every
+  //symptom this chased for nine rounds — "ringing between a hard core and the edge", blocky
+  //patches, shimmer on movement — is that cliff landing at different footprint fractions on
+  //neighbouring fragments. Raising expC only widens the domination; that is why expC 30 read as
+  //"pixelated" rather than softer.
+  //
+  //THE FIX IS TO MOVE THE BASELINE TO THE GROUND, not to filter harder. Fill the empty parts
+  //with the depth of a plane sitting just UNDER the terrain this cascade covers, and an
+  //unblocked texel holds a depth near the receiver's own — which is what an ordinary shadow map
+  //gets for free by rasterizing its receivers, and what a-land cannot do that way because the
+  //terrain deliberately never casts (its sun shadow is HorizonShadow's closed-form lookup, and
+  //the two must stay DISJOINT so they can multiply). Same footprint, sun 26 degrees:
+  //1.000 / 0.975 / 0.556 / 0.111.
+  //
+  //⚠ THE PLANE MUST SIT BEHIND EVERY RECEIVER IN THE FOOTPRINT. A receiver BELOW it reads
+  //M1 < d, i.e. shadowed, out of nothing. The caller owns that floor (the director takes the
+  //minimum of the grid it already samples for `relief`, less a metre).
+  //
+  //WHY THIS IS TWO UNIFORMS AND NOT A TERRAIN RENDER, which is the whole reason it is cheap:
+  //C.basis builds right = worldUp x fwd, so **right.y is exactly 0**. The plane's height
+  //therefore does not vary with the horizontal image axis at all, and its depth is an EXACT
+  //LINEAR RAMP in the vertical one — two endpoint values and a mix() in the fill quad, with no
+  //geometry, no LOD, no morph and no second caster model.
+  //
+  //⚠⚠ AND IT IS A DISTRIBUTION, NOT A SURFACE — `spreadM`, and the reason is a failure this
+  //would otherwise ship. The caller's plane comes from a GRID of height samples, and a grid
+  //steps over things: a carved roadbed, a stream channel, a ditch between two samples. A
+  //receiver that ends up BELOW an exact plane is, to the receiver, indistinguishable from one
+  //standing behind a wall — the whole footprint disagrees with it, the variance floors at
+  //`minVariance`, and it reads FULLY BLACK. So the baseline says what the caller actually
+  //knows — "the ground here is within +/- spreadM of this plane" — by writing the moments of a
+  //two-point distribution at z +/- s (C.fillMoments). A dip inside that budget then darkens
+  //gradually instead of snapping:
+  //
+  //    receiver dropped below the plane:   0.1 m   0.25 m   0.5 m   1 m    2 m
+  //    spread 0 (an exact plane)            1.00    1.00     0.00   0.00   0.00
+  //    spread 1 m                           1.00    0.98     0.85   0.51   0.00
+  //
+  //⚠⚠⚠ AND NOW THE PRICE OF BOTH, WHICH IS THE WHOLE REASON THIS TAKES A TILTED PLANE
+  //(2026-08-26 round 10c, Dante: "he peter pans no matter what"). **The baseline IS a virtual
+  //ground, so however far it sits under the real one is a shadow that starts that much late.**
+  //A caster point L metres down its own shadow is L/cos(altitude) deep, and the baseline is
+  //(drop + spread)/sin(altitude) deep, so the shadow's EDGE only appears once
+  //
+  //      L  >  (drop + spread) * cot(altitude)
+  //
+  //— and cot blows up exactly when Dante was looking. Measured at a 14.2 degree sun, the value
+  //at the silhouette edge L metres down a 1.25 m boy's 4.9 m shadow:
+  //
+  //      L =                    0.25   0.5    1.0    2.0    4.0
+  //      drop+spread 0.75 m     1.000  1.000  0.999  0.952  0.697   <- 3 m of shadow missing
+  //      drop+spread 0.10 m     0.990  0.836  0.639  0.513  0.429
+  //
+  //⚠ **AND THE DEPTH SLAB IS NOT THE LEVER HERE** — the same table with the slab cut from 129 m
+  //to 74 m reads 1.000 / 1.000 / 0.995 / 0.875 / 0.647. Barely moves. Do not go tuning the pad
+  //for this symptom.
+  //
+  //So the plane has to HUG the ground rather than clear it. A plane through the footprint's
+  //MINIMUM necessarily sits the whole downward relief below the terrain; a LEAST-SQUARES plane
+  //has no mean offset at all, and only its residual has to be cleared. That is why the caller
+  //hands over {y0, dydx, dydz} and not a floor. A number is still accepted and means a
+  //horizontal plane, which is what the closed form below reduces to.
+  //
+  //WHY A PLANE IS STILL ONLY THREE NUMBERS. The light camera is orthographic, so the rays are
+  //parallel and the intersection of a parallel ray family with a plane is an AFFINE map of the
+  //image coordinates: exact, for any tilt, at any sun angle. No geometry, no LOD, no morph, no
+  //second caster model.
+  //
+  //Returns {zc, zu, zv, s}: the slab-normalized depth at the centre of the map, its gradient per
+  //unit of each image axis, and the spread in the same units — or null when the geometry
+  //degenerates and the caller should keep the far-plane baseline.
+  C.groundFillZ = function(fit, plane, spreadM){
+    if(!fit || plane == null) return null;
+    var y0, bx, bz;
+    if(typeof plane === 'number'){ y0 = plane; bx = 0; bz = 0; }
+    else { y0 = plane.y0; bx = plane.dydx || 0; bz = plane.dydz || 0; }
+    if(!isFinite(y0) || !isFinite(bx) || !isFinite(bz)) return null;
+    var b = fit.basis, span = fit.far - fit.near, h = fit.halfExtent;
+    if(!(span > 0)) return null;
+
+    //The plane y = y0 + bx*x + bz*z as a normal: n.P = y0, with n = (-bx, 1, -bz).
+    var nx = -bx, ny = 1, nz = -bz;
+    var dot = function(v){ return nx * v.x + ny * v.y + nz * v.z; };
+    var nf = dot(b.fwd);
+    //Only ~0 when the sun lies IN the plane (a horizon sun over flat ground, or a cliff face
+    //edge-on). The renderer already refuses to draw below sunDir.y 0.02; this guards the rest.
+    if(!(Math.abs(nf) > 1e-3)) return null;
+
+    //⚠ THE IMAGE +X AXIS IS -basis.right, NOT +basis.right. three's lookAt builds the camera's
+    //X as worldUp x (eye - target) = worldUp x (-fwd), and C.basis defines right as
+    //worldUp x fwd — the opposite sign. It never mattered while the fill was a horizontal plane
+    //(right.y is 0, so the horizontal axis dropped out entirely); with a tilt it decides which
+    //way the plane leans, and getting it wrong tilts the baseline INTO the hill.
+    var ax = {x: -b.right.x, y: -b.right.y, z: -b.right.z};
+    var nO = nx * fit.position.x + ny * fit.position.y + nz * fit.position.z;
+    //t = (y0 - n.O - u*(n.ax) - v*(n.up)) / (n.fwd), affine in the image offsets u, v.
+    var t0 = (y0 - nO) / nf;
+    var tu = -dot(ax) / nf, tv = -dot(b.up) / nf;
+    var toZ = function(t){ return (t - fit.near) / span; };
+
+    //METRES OF HEIGHT ARE NOT METRES OF DEPTH: a vertical offset is seen by a camera looking
+    //along the sun as offset/sin(altitude), the same 1/sin that stretches the blur onto the
+    //ground (C.groundStretch) and that makes a caster's own height its depth gap. |fwd.y| IS
+    //sin(altitude). Capped so the two-point warp stays in a sane range — past half a slab the
+    //baseline has no shape left to lose anyway.
+    var sN = 0;
+    if(spreadM > 0) sN = Math.min(0.5, (spreadM / Math.max(Math.abs(b.fwd.y), 1e-3)) / span);
+
+    return {zc: toZ(t0),
+            //per unit of image coordinate, i.e. across the FULL width/height of the map
+            zu: (tu * 2 * h) / span,
+            zv: (tv * 2 * h) / span,
+            s: sN};
+  };
+
+  //The moments of that spread baseline: a two-point distribution at z +/- s under both warps.
+  //Closed form, if you want to check it: E[exp(c(z+/-s))] = exp(cz)*cosh(cs) and
+  //E[exp(2c(z+/-s))] = exp(2cz)*cosh(2cs). Written as the mean of the two points rather than
+  //with cosh because FILL_FRAG compiles as GLSL ES 1.00, which has no cosh, and the two halves
+  //have to be the same expression for sun-csm.test.js to hold them together.
+  //s = 0 reduces to C.moments(z) exactly.
+  C.fillMoments = function(z, s, expC){
+    var c = (expC == null) ? C.DEFAULTS.expC : expC;
+    if(!(s > 0)) return C.moments(z, c);
+    var pa = Math.exp(c * (z + s)), pb = Math.exp(c * (z - s));
+    var na = -Math.exp(-c * (z + s)), nb = -Math.exp(-c * (z - s));
+    return [0.5 * (pa + pb), 0.5 * (pa * pa + pb * pb),
+            0.5 * (na + nb), 0.5 * (na * na + nb * nb)];
+  };
+
+  //--- fitting the ground the baseline stands in for -------------------------------------
+  //A least-squares plane through an n x n grid of heights, `spacing` metres apart, centred on
+  //(0,0) in its own coordinates — the caller shifts the intercept back to world x/z.
+  //
+  //WHY LEAST SQUARES AND NOT THE MINIMUM. The baseline is a virtual ground, so however far it
+  //sits under the real one is shadow that never gets drawn (see groundFillZ). A plane through
+  //the footprint's minimum carries the whole downward relief as that drop — 2 m on a gentle
+  //slope, which at a 14 degree sun is most of a character's shadow. A fitted plane has no mean
+  //offset at all, so only its residual has to be cleared.
+  //
+  //⚠⚠ NON-FINITE SAMPLES ARE SKIPPED, AND THE CALLER MUST SEND THEM. This is the whole reason
+  //the function takes a grid rather than a sampler: a height source that answers 0 for ground it
+  //has not streamed yet hands over a finite, plausible number, and on a world sitting at y = 30
+  //two unloaded columns tilt the fit by -1.18 and put the plane SEVEN METRES ABOVE the real
+  //ground — which blacks out the entire cascade. With those samples marked non-finite the same
+  //grid fits to within a centimetre. `finite` is reported so the caller can decline outright
+  //when too little of the grid answered.
+  //
+  //⚠ THE TILT IS CLAMPED, and `below`/`above` are measured against the CLAMPED plane, not the
+  //raw fit — a cliff inside the footprint fits something near-vertical, which is nonsense as a
+  //ground baseline and is the case groundFillZ has to reject for being edge-on to the sun.
+  C.fitPlane = function(grid, n, spacing, maxTilt){
+    var i, j, v, dx, dz, my = 0, finite = 0;
+    for(i = 0; i < n * n; i++){ v = grid[i]; if(isFinite(v)){ my += v; finite++; } }
+    if(!finite) return null;
+    my /= finite;
+    var sxx = 0, szz = 0, sxy = 0, szy = 0;
+    for(i = 0; i < n; i++){
+      for(j = 0; j < n; j++){
+        v = grid[i * n + j];
+        if(!isFinite(v)) continue;
+        dx = (i - (n - 1) / 2) * spacing; dz = (j - (n - 1) / 2) * spacing;
+        //Centred and axis-aligned, so the normal equations decouple into two independent sums.
+        sxx += dx * dx; szz += dz * dz; sxy += dx * (v - my); szy += dz * (v - my);
+      }
+    }
+    var lim = (maxTilt == null) ? 1.0 : maxTilt;
+    var bx = sxx > 0 ? Math.max(-lim, Math.min(lim, sxy / sxx)) : 0;
+    var bz = szz > 0 ? Math.max(-lim, Math.min(lim, szy / szz)) : 0;
+    var below = 0, above = 0;
+    for(i = 0; i < n; i++){
+      for(j = 0; j < n; j++){
+        v = grid[i * n + j];
+        if(!isFinite(v)) continue;
+        var r = v - (my + bx * (i - (n - 1) / 2) * spacing
+                        + bz * (j - (n - 1) / 2) * spacing);
+        if(r < -below) below = -r; else if(r > above) above = r;
+      }
+    }
+    return {y0: my, dydx: bx, dydz: bz, below: below, above: above, finite: finite};
+  };
+
+  //--- settling the fit's inputs --------------------------------------------------------
+  //⚠⚠ A DISCONTINUOUS SLAB IS A FLICKERING PENUMBRA, and this only became visible once there
+  //WAS a penumbra (2026-08-26, Dante: "the edge spasms about on and off, changing shape slightly
+  //or a lot if it's near another object"). Two of the fit's three inputs are step functions of
+  //where the camera is standing:
+  //
+  //  the FLOOR is min() over a grid of height samples, so it jumps by a whole sample step the
+  //  moment a lower sample slides into the window — every frame, while walking;
+  //  the PAD is the tallest caster whose bounds OVERLAP the footprint, so an object sitting on
+  //  the boundary toggles it on and off as the camera jitters.
+  //
+  //Neither mattered while the shadow edge was a cliff: a slab change just moved a binary step
+  //sub-texel. Now they are the whole picture. Measured on cascade 0 at a 26 degree sun, the
+  //reading at 75% coverage: 0.215 as it stands, 0.296 if the floor drops 25 cm, 0.377 if it
+  //drops 50 cm, and 0.278 if a 20 m tree walks into the footprint. Those are per-frame jumps.
+  //
+  //So the inputs are SETTLED before they reach fit(). Not smoothing for its own sake: a slow
+  //drift in shadow softness is invisible, a per-frame step is a spasm, and these two functions
+  //are the difference.
+
+  //For a quantity that must never UNDER-cover — the caster pad, the terrain relief. Too small
+  //and a caster falls out of the frustum and stops casting entirely, so it grows the instant it
+  //is asked to and only relaxes gradually. `rate` is the per-frame fraction of the gap.
+  C.settleCover = function(prev, target, rate){
+    if(!(prev > 0) || !isFinite(prev)) return target;
+    if(target >= prev) return target;
+    var r = (rate == null) ? 0.06 : rate;
+    return prev + (target - prev) * r;
+  };
+
+  //The mirror of settleCover, for a quantity that must never sit ABOVE its target: the fill
+  //plane's intercept.
+  //
+  //⚠⚠ THIS ONE IS NOT A SYMMETRIC CHASE, AND IT WAS, AND THAT WAS A FULL-SCREEN BLACK FLASH.
+  //A fill plane below the ground is merely conservative — less penumbra, nothing more. A fill
+  //plane ABOVE the ground is nearer the light than every receiver under it, so the whole
+  //cascade reads occluded. A symmetric chase spends several frames above the target every time
+  //the target drops, which is every time the camera moves onto lower ground. So: DOWN at once,
+  //up gradually. The pop that costs is a brightening of the penumbra, which is invisible next
+  //to a cascade-wide blackout — and the plane is a least-squares MEAN over a snapped lattice,
+  //so its drops are small to begin with.
+  C.settleUnder = function(prev, target, rate){
+    if(prev == null || !isFinite(prev)) return target;
+    if(target <= prev) return target;
+    var r = (rate == null) ? 0.15 : rate;
+    return prev + (target - prev) * r;
+  };
+
+  //For a quantity that only has to be ROUGHLY right because the caller compensates for the
+  //residual lag — the fill plane's TILT, whose lag is paid for by lowering the intercept.
+  //Chases symmetrically, and snaps when the target has moved further than `snapAt` (a teleport,
+  //a new cascade, a world reload) rather than sliding across the map for a second.
+  C.settleTrack = function(prev, target, rate, snapAt){
+    if(prev == null || !isFinite(prev)) return target;
+    var jump = (snapAt == null) ? 8.0 : snapAt;
+    if(Math.abs(target - prev) > jump) return target;
+    var r = (rate == null) ? 0.15 : rate;
+    return prev + (target - prev) * r;
   };
 
   //Has the sun moved far enough to invalidate a rendered cascade? A dot product, not an

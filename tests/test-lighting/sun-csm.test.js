@@ -705,5 +705,605 @@ function near(a, b, eps, msg){ ok(Math.abs(a - b) <= eps, msg + ` (${a} vs ${b})
      'a horizon-grazing light degrades to the floor rather than to NaN');
 })();
 
+//--- 14. THE PREFILL BASELINE IS THE PENUMBRA (2026-08-26) --------------------------------
+//WHY THIS SECTION EXISTS. Sections 1 and 2 above pin that the far-plane baseline reads LIT and
+//that a blur across an edge lands strictly between lit and dark — both true, and both blind to
+//the thing that was actually wrong for nine rounds. Over a REALISTIC footprint (a 1.25 m figure,
+//a 16 m cascade, a 40-70 m slab) the far-plane baseline is so much larger under the exponential
+//warp than any real occluder that the receiver reads FULLY LIT until ~90% of its kernel is
+//covered: there is no penumbra to filter, there is a cliff. Painting the GROUND's depth into the
+//empty texels instead — which is what an ordinary shadow map gets free by rasterizing its
+//receivers, and what a-land cannot do that way because the terrain deliberately never casts —
+//turns the cliff back into a ramp. These checks pin that a ramp EXISTS, not its exact shape.
+(function(){
+  const R = Math.PI / 180;
+
+  //One honest scene: a horizontal ground at y = 30, the fill plane `margin` metres under it, a
+  //`h` metre caster standing on it, and the receiver the ground at the middle of the cascade.
+  //Everything comes out of a real C.fit, so the slab is the one the renderer would use.
+  function scene(deg, margin, h){
+    const a = deg * R, sun = {x: 0, y: Math.sin(a), z: -Math.cos(a)}, groundY = 30;
+    const fit = C.fit({extent: 16, mapSize: 4096}, sun, {x: 0, y: groundY, z: 0},
+                      {relief: 1, slabPad: 3.25, groundPlane: groundY - margin});
+    const slab = fit.far - fit.near;
+    const mid = (g) => g === null ? null : g.zc;   //the plane's depth at the map centre
+    const zRecv = mid(C.groundFillZ(fit, groundY));
+    const zFill = mid(C.groundFillZ(fit, groundY - margin));
+    //The caster's own surface is h metres up, which is h/sin(altitude) AHEAD along the sun.
+    return {fit, slab, zRecv, zFill, sinAlt: Math.sin(a),
+            zBlocker: zRecv - (h / Math.sin(a)) / slab};
+  }
+  //A kernel footprint `f` covered by the caster and (1-f) showing the baseline. The blur is a
+  //convex average of MOMENTS, which is the whole reason EVSM is filterable — so this is exactly
+  //what a texel on the shadow edge holds. `spread` is the baseline's own uncertainty; 0 is an
+  //exact plane and null asks for the old far-plane constant.
+  function edge(s, baselineZ, f, spread, zRecv){
+    const occ = C.moments(s.zBlocker), base = C.fillMoments(baselineZ, spread || 0), m = [];
+    for(let i = 0; i < 4; i++) m.push(f * occ[i] + (1 - f) * base[i]);
+    return C.evsmShadow(m, zRecv == null ? s.zRecv : zRecv);
+  }
+
+  //--- the geometry: (zc, zu, zv) really is the plane's depth -------------------------------
+  //Reconstructing the world point at any image coordinate must land back ON the plane, for a
+  //TILTED plane and for every azimuth. Two things are being pinned here and both have bitten:
+  //the affine form itself (an orthographic camera meets a plane in an affine map — exactly, at
+  //any tilt), and the SIGN OF THE HORIZONTAL AXIS. three's lookAt builds the camera's X as
+  //worldUp x (eye - target), which is MINUS C.basis's `right`; while the fill was horizontal
+  //that axis dropped out (right.y is 0) and the sign was unobservable. With a tilt it decides
+  //which way the baseline leans, and the wrong one tilts it INTO the hill.
+  for(const deg of [5, 14.6, 26, 45, 80]){
+    for(const az of [0, 37, 180, -90]){
+      for(const plane of [{y0: 28, dydx: 0, dydz: 0}, {y0: 28, dydx: 0.21, dydz: -0.34}]){
+        const a = deg * R, zz = az * R;
+        const sun = {x: Math.cos(a) * Math.cos(zz), y: Math.sin(a), z: Math.cos(a) * Math.sin(zz)};
+        const fit = C.fit({extent: 16, mapSize: 4096}, sun, {x: 12.5, y: 30, z: -7.25},
+                          {relief: 2, slabPad: 3.25, groundPlane: plane});
+        const g = C.groundFillZ(fit, fit.groundPlane);
+        ok(!!g, `groundFillZ is defined at ${deg} deg / az ${az}`);
+        const b = fit.basis, span = fit.far - fit.near, hx = fit.halfExtent;
+        const ax = {x: -b.right.x, y: -b.right.y, z: -b.right.z};
+        let worst = 0;
+        for(const [u, v] of [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5], [0, 0], [0.3, -0.2]]){
+          const t = fit.near + (g.zc + g.zu * u + g.zv * v) * span;
+          const P = {x: fit.position.x + ax.x * u * 2 * hx + b.up.x * v * 2 * hx + b.fwd.x * t,
+                     y: fit.position.y + ax.y * u * 2 * hx + b.up.y * v * 2 * hx + b.fwd.y * t,
+                     z: fit.position.z + ax.z * u * 2 * hx + b.up.z * v * 2 * hx + b.fwd.z * t};
+          worst = Math.max(worst, Math.abs(P.y - (plane.y0 + plane.dydx * P.x + plane.dydz * P.z)));
+        }
+        ok(worst < 1e-6, `the ramp lands on the plane at ${deg} deg / az ${az}` +
+                         (plane.dydx ? ' (tilted)' : '') + ` (off by ${worst})`);
+      }
+      //A horizontal plane still gets deeper up the image, and does not vary across it at all.
+      const a2 = deg * R, z2 = az * R;
+      const sun2 = {x: Math.cos(a2) * Math.cos(z2), y: Math.sin(a2), z: Math.cos(a2) * Math.sin(z2)};
+      const flat = C.groundFillZ(C.fit({extent: 16, mapSize: 4096}, sun2, {x: 12.5, y: 30, z: -7.25},
+                                       {relief: 2, slabPad: 3.25, groundPlane: 28}), 28);
+      ok(flat.zv > 0, `higher in the image is deeper in the slab at ${deg} deg / az ${az}`);
+      near(flat.zu, 0, 1e-12, `and a horizontal plane has no gradient ACROSS the image`);
+    }
+  }
+
+  //A plain number and a zero-tilt object must be the same thing, or the older `floor` contract
+  //quietly means something else than it used to.
+  {
+    const sun = {x: 0, y: Math.sin(30 * R), z: -Math.cos(30 * R)};
+    const mk = (pl) => C.groundFillZ(C.fit({extent: 16, mapSize: 4096}, sun, {x: 0, y: 30, z: 0},
+                                           {relief: 2, slabPad: 3.25, groundPlane: pl}), pl, 1);
+    ok(JSON.stringify(mk(29)) === JSON.stringify(mk({y0: 29, dydx: 0, dydz: 0})),
+       'a bare y is exactly a zero-tilt plane');
+  }
+
+  //fit() carries the floor through untouched, and omitting it changes nothing else.
+  {
+    const sun = {x: 0, y: Math.sin(30 * R), z: -Math.cos(30 * R)};
+    const withF = C.fit({extent: 16, mapSize: 4096}, sun, {x: 0, y: 30, z: 0},
+                        {relief: 2, slabPad: 3.25, groundPlane: 28});
+    const without = C.fit({extent: 16, mapSize: 4096}, sun, {x: 0, y: 30, z: 0},
+                          {relief: 2, slabPad: 3.25});
+    near(withF.near, without.near, 1e-12, 'the ground plane does not move the near plane');
+    near(withF.far, without.far, 1e-12, '...or the far plane');
+    ok(without.groundPlane === null, 'no plane named -> fit reports null, and the fill stays off');
+    ok(C.groundFillZ(without, without.groundPlane) === null, 'and groundFillZ declines to guess one');
+    ok(C.groundFillZ(withF, withF.groundPlane).s === 0, 'no spread asked for is no spread given');
+  }
+
+  //--- the spread: metres of HEIGHT become metres of DEPTH by 1/sin(altitude) ---------------
+  {
+    for(const deg of [15, 30, 60]){
+      const a = deg * R, sun = {x: 0, y: Math.sin(a), z: -Math.cos(a)};
+      const fit = C.fit({extent: 16, mapSize: 4096}, sun, {x: 0, y: 30, z: 0},
+                        {relief: 1, slabPad: 3.25, groundPlane: 29});
+      const g = C.groundFillZ(fit, 29, 1.0);
+      near(g.s, (1.0 / Math.sin(a)) / (fit.far - fit.near), 1e-12,
+           `${deg} deg: a metre of height is a metre/sin of depth`);
+    }
+    //Capped, or cosh's argument runs away and the baseline stops being a baseline.
+    const flat = C.fit({extent: 16, mapSize: 4096}, {x: 0, y: 0.3, z: -0.954},
+                       {x: 0, y: 30, z: 0}, {relief: 1, slabPad: 3.25, groundPlane: 29});
+    ok(C.groundFillZ(flat, 29, 1e6).s <= 0.5, 'an absurd spread is capped');
+  }
+
+  //--- C.fillMoments IS the GLSL, and it must degrade to C.moments ---------------------------
+  {
+    const m0 = C.fillMoments(0.37, 0), plain = C.moments(0.37);
+    for(let i = 0; i < 4; i++) near(m0[i], plain[i], 1e-12, 'spread 0 is exactly C.moments');
+    //The closed form, as a second opinion on the two-point arithmetic the shader does.
+    const z = 0.4, sp = 0.06, c = C.DEFAULTS.expC, f = C.fillMoments(z, sp);
+    near(f[0], Math.exp(c * z) * Math.cosh(c * sp), 1e-9, 'M1+ = exp(cz)cosh(cs)');
+    near(f[1], Math.exp(2 * c * z) * Math.cosh(2 * c * sp), 1e-9, 'M2+ = exp(2cz)cosh(2cs)');
+    near(f[2], -Math.exp(-c * z) * Math.cosh(c * sp), 1e-9, 'M1- = -exp(-cz)cosh(cs)');
+    near(f[3], Math.exp(-2 * c * z) * Math.cosh(2 * c * sp), 1e-9, 'M2- = exp(-2cz)cosh(2cs)');
+    //A spread baseline is still a legal occluder-free baseline: M1 >= 1, so the receivers'
+    //`m.x < 0.999` guard cannot start reading real ground as an un-rendered texel.
+    for(let zz = 0; zz <= 1.0001; zz += 0.05){
+      ok(C.fillMoments(zz, 0.2)[0] >= 1.0, 'a spread baseline never trips the M1 < 1 guard');
+    }
+  }
+
+  //--- ⚠ THE FAILURE THE SPREAD EXISTS FOR --------------------------------------------------
+  //The floor comes from a GRID, and a grid steps over a carved roadbed or a stream channel. A
+  //receiver below an EXACT plane disagrees with its whole footprint, the variance floors at
+  //minVariance, and it reads FULLY BLACK — a hard-edged black patch in a hollow. The baseline
+  //therefore carries the grid's own uncertainty, and a dip inside that budget must darken
+  //gradually instead of snapping.
+  {
+    const s = scene(26, 0.25, 1.25);
+    const spread1m = C.groundFillZ(s.fit, 29.75, 1.0).s;
+    const dip = (metres, spread) =>
+      edge(s, s.zFill, 0, spread, s.zRecv + (metres / s.sinAlt) / s.slab);
+
+    ok(dip(0.5, 0) < 0.01, 'an EXACT plane: half a metre of unsampled dip reads fully black');
+    ok(dip(0.5, spread1m) > 0.5, '...with a metre of spread it is still mostly lit');
+    ok(dip(1.0, spread1m) > 0.25 && dip(1.0, spread1m) < 0.75,
+       '...a metre down is half-way, not a cliff');
+    ok(dip(4.0, spread1m) < 0.05, '...and something genuinely deep is still shadowed');
+    for(let i = 1; i < 8; i++){
+      ok(dip(i * 0.5, spread1m) <= dip((i - 1) * 0.5, spread1m) + 1e-9,
+         'deeper is never brighter');
+    }
+    //And it must not have bought that by throwing the penumbra away.
+    ok(edge(s, s.zFill, 0.5, spread1m) < 0.75,
+       'the spread costs the penumbra little (' + edge(s, s.zFill, 0.5, spread1m).toFixed(3) + ')');
+  }
+
+  //--- the degenerate ends ----------------------------------------------------------------
+  {
+    //Overhead: a horizontal plane is at ONE depth everywhere, so the ramp must go flat rather
+    //than divide by an up vector that has just lost its vertical component.
+    const zen = C.groundFillZ(C.fit({extent: 16, mapSize: 4096}, {x: 0, y: 1, z: 0},
+                                    {x: 0, y: 30, z: 0},
+                                    {relief: 2, slabPad: 3.25, groundPlane: 28}), 28);
+    ok(zen && Math.abs(zen.zv) < 1e-9 && Math.abs(zen.zu) < 1e-9,
+       'at the zenith the fill is a constant');
+    ok(zen && isFinite(zen.zc), '...and a finite one');
+
+    //On the horizon the trace to the plane diverges. The renderer already refuses to draw below
+    //sunDir.y = 0.02, so this only has to decline rather than return an infinity that would be
+    //painted into the map as a NaN moment.
+    const graze = C.groundFillZ(C.fit({extent: 16, mapSize: 4096}, {x: 0, y: 0.0005, z: 1},
+                                      {x: 0, y: 30, z: 0},
+                                      {relief: 2, slabPad: 3.25, groundPlane: 28}), 28);
+    ok(graze === null, 'a horizon-grazing sun declines rather than returning an infinity');
+    ok(C.groundFillZ(null, 28) === null && C.groundFillZ({}, NaN) === null,
+       'and a missing fit or a NaN floor declines too');
+  }
+
+  //--- THE REGRESSION GUARD: a penumbra has to exist ---------------------------------------
+  //⚠ IF THIS EVER GOES BACK TO READING ~1.0 AT HALF COVERAGE, the shadow has no soft edge again,
+  //whatever the blur and the cascades are doing. That is the failure the whole 2026-08 shadow
+  //thread was chasing, and it is invisible to every other check in this file.
+  for(const deg of [10, 14.6, 26, 45, 70]){
+    const s = scene(deg, 0.25, 1.25);
+
+    //Before: the far-plane baseline. A cliff — half a kernel of solid occluder reads LIT.
+    ok(edge(s, 1.0, 0.5) > 0.95,
+       `${deg} deg: the far-plane baseline still reads lit at half coverage ` +
+       `(${edge(s, 1.0, 0.5).toFixed(3)}) — this is the bug, pinned`);
+
+    //After: the ground plane. A ramp, and one that is monotone in coverage.
+    const ramp = [0.25, 0.5, 0.75, 0.9].map((f) => edge(s, s.zFill, f));
+    ok(ramp[1] < 0.75, `${deg} deg: half coverage is genuinely partial (${ramp[1].toFixed(3)})`);
+    ok(ramp[2] < 0.35, `${deg} deg: three-quarter coverage is nearly dark (${ramp[2].toFixed(3)})`);
+    for(let i = 1; i < ramp.length; i++){
+      ok(ramp[i] <= ramp[i - 1] + 1e-9, `${deg} deg: more coverage is never brighter`);
+    }
+    ok(ramp[0] > ramp[3], `${deg} deg: the response actually varies across the edge`);
+    //Both ends stay honest: nothing covered is lit, everything covered is black.
+    near(edge(s, s.zFill, 0), 1.0, 1e-9, `${deg} deg: an empty footprint is fully lit`);
+    ok(edge(s, s.zFill, 1) < 0.01, `${deg} deg: a fully covered footprint is black`);
+  }
+
+  //THE MARGIN IS THE KNOB, and it competes directly with the caster's height: both the plane's
+  //drop and the caster's height are divided by sin(altitude) to become depth, so only their
+  //RATIO matters — which is why the response above is the same at 10 degrees and at 70.
+  {
+    const at = (margin) => edge(scene(26, margin, 1.25), scene(26, margin, 1.25).zFill, 0.5);
+    ok(at(0.25) < at(1.0), 'a tighter margin gives a softer edge (0.25 m vs 1.0 m)');
+    ok(at(1.0) < at(4.0), '...and 4 m of margin is most of the way back to the far plane');
+    //Sun-angle invariance, stated as a check rather than as a comment.
+    const a26 = edge(scene(26, 0.25, 1.25), scene(26, 0.25, 1.25).zFill, 0.5);
+    const a10 = edge(scene(10, 0.25, 1.25), scene(10, 0.25, 1.25).zFill, 0.5);
+    near(a26, a10, 0.03, 'the response depends on margin/height, not on the sun angle');
+  }
+
+  //--- ⚠⚠ THE BASELINE IS A VIRTUAL GROUND, AND ITS DROP IS PETER-PANNING -------------------
+  //(2026-08-26 round 10c, Dante: "he peter pans no matter what".) A caster point L metres down
+  //its own shadow is L/cos(altitude) deep; the baseline sits (drop + spread)/sin(altitude) deep;
+  //so the shadow's EDGE cannot appear until L > (drop + spread)*cot(altitude). cot blows up at
+  //exactly the sun angle anyone judges a shadow at, which is why this reads as "at sunset".
+  //⚠ THE DEPTH SLAB IS NOT THE LEVER — pinned below, because it is the thing that looks like it
+  //should be and is not.
+  {
+    //value at the silhouette edge (a half-covered blur footprint) L metres down the shadow
+    const along = (deg, dropPlusSpread, pad, L) => {
+      const a = deg * R, sun = {x: 0, y: Math.sin(a), z: -Math.cos(a)}, gY = 30;
+      const drop = dropPlusSpread * 0.5, spr = dropPlusSpread * 0.5;
+      const fit = C.fit({extent: 16, mapSize: 4096}, sun, {x: 0, y: gY, z: 0},
+                        {relief: 1.89, slabPad: pad, groundPlane: gY - drop});
+      const slab = fit.far - fit.near;
+      const zr = C.groundFillZ(fit, gY).zc, base = C.groundFillZ(fit, gY - drop, spr);
+      const occ = C.moments(zr - (L / Math.cos(a)) / slab);
+      const bm = C.fillMoments(base.zc, base.s), m = [];
+      for(let i = 0; i < 4; i++) m.push(0.5 * occ[i] + 0.5 * bm[i]);
+      return {v: C.evsmShadow(m, zr), slab};
+    };
+    //Where the edge first reaches half dark, searched along the shadow.
+    const onset = (deg, dps, pad) => {
+      for(let L = 0.02; L < 20; L += 0.02) if(along(deg, dps, pad, L).v < 0.5) return L;
+      return Infinity;
+    };
+    //⚠ THE CONSTANT IS ABOUT 5, NOT 1 — the bound has to beat the baseline by a margin, not
+    //merely tie with it, and `lightBleed` then crushes what is left. So (drop+spread)*cot is the
+    //SHAPE, and the shipped 0.75 m at a 14 degree sun put the onset at 11 m, which is LONGER
+    //THAN THE WHOLE 4.9 m SHADOW: the edge was absent everywhere and only the dark core showed.
+    //Pinned as a proportionality, because the constant is a property of the bound, not a target.
+    for(const deg of [14.2, 26, 45]){
+      const wide = onset(deg, 0.75, 30.98), tight = onset(deg, 0.10, 30.98);
+      ok(tight < wide * 0.35,
+         `${deg} deg: a 0.10 m baseline drop recovers the contact end (${wide.toFixed(2)} m -> ` +
+         `${tight.toFixed(2)} m of missing shadow)`);
+      //linear in the drop, at the small end where it has not saturated against the slab
+      const r = onset(deg, 0.2, 30.98) / onset(deg, 0.1, 30.98);
+      ok(r > 1.7 && r < 2.3, `${deg} deg: doubling the drop doubles the loss (x${r.toFixed(2)})`);
+    }
+    //...and proportional to cot(altitude) across the range, which is the "at sunset" part.
+    for(const [a2, b2] of [[10, 26], [14.2, 45], [26, 70]]){
+      const want = (Math.cos(a2 * R) / Math.sin(a2 * R)) / (Math.cos(b2 * R) / Math.sin(b2 * R));
+      const got = onset(a2, 0.1, 30.98) / onset(b2, 0.1, 30.98);
+      ok(Math.abs(got / want - 1) < 0.15,
+         `${a2} vs ${b2} deg: the loss follows cot (x${got.toFixed(2)} vs x${want.toFixed(2)})`);
+    }
+    //⚠ AND IT IS NOT THE SLAB. Same drop, the pad cut from a 31 m tree to a 3.25 m boy.
+    {
+      const deep = along(14.2, 0.75, 30.98, 2.0), shallow = along(14.2, 0.75, 3.25, 2.0);
+      ok(shallow.slab < deep.slab * 0.7, 'the pad really did halve the slab');
+      ok(shallow.v > 0.7 * deep.v,
+         'and it barely moved the shadow (' + deep.v.toFixed(3) + ' -> ' + shallow.v.toFixed(3) +
+         ') — do not tune the pad for peter-panning');
+    }
+    //A lower sun must lose MORE of its shadow for the same drop; that is the cot.
+    ok(onset(10, 0.75, 30.98) > onset(45, 0.75, 30.98) * 2,
+       'a low sun loses far more of the shadow than a high one');
+  }
+
+  //--- ⚠ A DISCONTINUOUS SLAB IS A FLICKERING PENUMBRA (2026-08-26, "the edge spasms") -------
+  //Only a problem once there IS a penumbra: while the edge was a cliff, a slab or baseline step
+  //just moved a binary threshold sub-texel. These pin (a) how much a step actually costs, so
+  //nobody "simplifies" the settling away, and (b) that the settling has the right asymmetry.
+  {
+    const s = scene(26, 0.25, 1.25);
+    const spread1m = C.groundFillZ(s.fit, 29.75, 1.0).s;
+    const at75 = (shift) => {
+      //the same footprint, read against a baseline `shift` metres lower than the receiver's own
+      const zf = s.zFill + (shift / s.sinAlt) / s.slab;
+      return edge(s, zf, 0.75, spread1m);
+    };
+    ok(at75(0.25) > at75(0) * 1.25,
+       'a 25 cm step in the fill plane is a >25% jump in the shadow (' +
+       at75(0).toFixed(3) + ' -> ' + at75(0.25).toFixed(3) + ')');
+    ok(at75(0.5) > at75(0) * 1.5, '...and 50 cm is half again as bright');
+
+    //settleCover: never under-cover, because a clipped caster stops casting entirely.
+    near(C.settleCover(4, 20, 0.06), 20, 1e-12, 'a bigger requirement is taken IMMEDIATELY');
+    ok(C.settleCover(20, 4, 0.06) > 19, '...and a smaller one is only relaxed into');
+    ok(C.settleCover(20, 4, 0.06) < 20, '...but it does relax');
+    near(C.settleCover(0, 7, 0.06), 7, 1e-12, 'the first frame takes the value as given');
+    {
+      let v = 20;
+      for(let i = 0; i < 400; i++) v = C.settleCover(v, 4, 0.06);
+      near(v, 4, 1e-3, 'and it converges rather than hovering above forever');
+    }
+
+    //⚠⚠ settleUnder: DOWN AT ONCE, UP GRADUALLY — and this asymmetry is not a preference.
+    //A fill plane below the ground is conservative; one ABOVE it is nearer the light than every
+    //receiver under it, so the whole cascade reads occluded. A symmetric chase sits above the
+    //target for several frames every time the target drops, which is every time the camera moves
+    //onto lower ground: a full-area black flash.
+    near(C.settleUnder(10, 4), 4, 1e-12, 'a lower target is taken IMMEDIATELY');
+    ok(C.settleUnder(4, 10) > 4 && C.settleUnder(4, 10) < 10, '...and a higher one is eased into');
+    near(C.settleUnder(null, 9), 9, 1e-12, 'the first frame takes the value as given');
+    {
+      let v = 4;
+      for(let i = 0; i < 400; i++) v = C.settleUnder(v, 10);
+      near(v, 10, 1e-3, 'and it converges');
+      //the property that matters, over a random walk of targets
+      let p2 = 0, worstAbove = 0;
+      for(let i = 0; i < 5000; i++){
+        const t = Math.sin(i * 0.37) * 12 + Math.sin(i * 0.041) * 40;
+        p2 = C.settleUnder(p2, t);
+        worstAbove = Math.max(worstAbove, p2 - t);
+      }
+      near(worstAbove, 0, 1e-9, 'settleUnder is NEVER above its target, whatever the target does');
+    }
+
+    //...and the reason it has to be: a baseline in front of the receivers occludes everything.
+    {
+      const nearPlane = C.fillMoments(0.0, 0);      //what clamping a too-high plane to 0 gives
+      ok(C.evsmShadow(nearPlane, 0.5) < 0.01,
+         'a baseline at the near plane reads FULLY BLACK for every receiver behind it');
+      ok(C.evsmShadow(C.moments(1.0), 0.5) > 0.99,
+         '...whereas the far-plane constant reads lit, which is the honest fallback');
+    }
+
+    //settleTrack: symmetric, and snaps rather than sliding across a teleport.
+    ok(C.settleTrack(10, 10.4, 0.15) > 10 && C.settleTrack(10, 10.4, 0.15) < 10.4,
+       'a small move is chased, not taken');
+    near(C.settleTrack(10, 400, 0.15, 8), 400, 1e-12, 'a teleport snaps');
+    near(C.settleTrack(null, 12, 0.15), 12, 1e-12, 'no previous value snaps');
+    {
+      let v = 10;
+      for(let i = 0; i < 400; i++) v = C.settleTrack(v, 10.4, 0.15);
+      near(v, 10.4, 1e-3, 'and it converges');
+    }
+  }
+
+  //--- ⚠⚠ THE FIT, AND THE 0-THAT-LOOKS-LIKE-DATA THAT BLACKED OUT A CASCADE ----------------
+  //(2026-08-26: "moving the camera causes csm 0 to flip black momentarily... a shadow flashes
+  //over the entire area".) TerrainDirector.getHeightAt answers 0 for ground it has not streamed
+  //yet — finite, plausible, and thirty metres wrong on a world whose terrain sits at y = 30.
+  //Anything that AGGREGATES samples has to be told about the miss instead.
+  {
+    const n = 11, spacing = 2, truth = (x) => 30 + 0.08 * x;
+    const build = (miss) => {
+      const g = [];
+      for(let i = 0; i < n; i++){
+        for(let j = 0; j < n; j++){
+          const unloaded = i >= 9;                //the outer two columns are not resident
+          g.push(unloaded ? miss : truth((i - 5) * spacing));
+        }
+      }
+      return g;
+    };
+    const worstAbove = (f) => {
+      let w = 0;
+      for(let i = 0; i < n; i++){
+        for(let j = 0; j < n; j++){
+          const x = (i - 5) * spacing, z = (j - 5) * spacing;
+          w = Math.max(w, (f.y0 + f.dydx * x + f.dydz * z) - truth(x));
+        }
+      }
+      return w;
+    };
+    const zeros = C.fitPlane(build(0), n, spacing);
+    const nans = C.fitPlane(build(NaN), n, spacing);
+    ok(worstAbove(zeros) > 1.0,
+       'unloaded samples read as 0 tilt the fit ABOVE the real ground (' +
+       worstAbove(zeros).toFixed(2) + ' m) — which is the cascade-wide blackout');
+    ok(worstAbove(nans) < 0.02,
+       '...and marked non-finite they are skipped, fitting to within a centimetre (' +
+       worstAbove(nans).toFixed(4) + ' m)');
+    ok(nans.finite === n * n - 2 * n, 'the skipped samples are reported, so the caller can bail');
+    ok(zeros.finite === n * n, '...and the 0s are NOT skipped, because nothing can tell');
+
+    //A clean plane is recovered exactly, and the residual is measured against the CLAMPED tilt.
+    {
+      const g = [];
+      for(let i = 0; i < n; i++){
+        for(let j = 0; j < n; j++){
+          g.push(12 + 0.3 * (i - 5) * spacing - 0.17 * (j - 5) * spacing);
+        }
+      }
+      const f = C.fitPlane(g, n, spacing);
+      near(f.dydx, 0.3, 1e-9, 'the fit recovers the x slope');
+      near(f.dydz, -0.17, 1e-9, '...and the z slope');
+      near(f.below, 0, 1e-9, 'a plane has no residual below itself');
+      near(f.above, 0, 1e-9, '...or above');
+    }
+    //⚠ a cliff must not fit a wall — and the residual must then report how bad the clamp is.
+    {
+      const g = [];
+      for(let i = 0; i < n; i++) for(let j = 0; j < n; j++) g.push(i < 5 ? 0 : 40);
+      const f = C.fitPlane(g, n, spacing);
+      ok(Math.abs(f.dydx) <= 1.0 + 1e-9, 'the tilt is clamped');
+      ok(f.below > 1, '...and `below` reports the clamped plane cutting through the terrain');
+    }
+    ok(C.fitPlane([NaN, NaN, NaN, NaN], 2, 1) === null, 'an entirely unloaded grid fits nothing');
+  }
+
+  //--- the wiring, which no amount of pure math can check ----------------------------------
+  {
+    const csmSrc = fs.readFileSync(path.resolve(ROOT, 'src/js/runtime/terrain/TerrainSunCSM.js'), 'utf8');
+    const coreSrc = fs.readFileSync(path.resolve(ROOT, 'src/js/core/csm.js'), 'utf8');
+    //The quad has to WARP PER FRAGMENT now, with the same two expressions the caster uses.
+    ok(/u_fillZ\.x \+ u_fillZ\.y \* \(vUv\.x - 0\.5\)/.test(csmSrc) &&
+       /u_fillZ\.z \* \(vUv\.y - 0\.5\)/.test(csmSrc),
+       'FILL_FRAG evaluates the plane affinely in BOTH image axes');
+    ok(/z = min\(z, 1\.0\);/.test(csmSrc),
+       '...and a plane behind the far plane is just the far plane');
+    ok(/exp\(u_expC \* za\)/.test(csmSrc) && /-exp\(-u_expC \* za\)/.test(csmSrc),
+       '...and warps with the SAME exponent the casters and both receivers use');
+    ok(/float za = z \+ sp;/.test(csmSrc) && /float zb = z - sp;/.test(csmSrc),
+       'FILL_FRAG writes the two-point spread, not a bare plane');
+    //⚠ GLSL ES 1.00: this material carries no glslVersion, so cosh() does not exist. The two
+    //halves must stay the same expression, and this is the check that says so out loud.
+    const fillStart = csmSrc.indexOf('var FILL_FRAG = [');
+    const fillBody = csmSrc.slice(fillStart, csmSrc.indexOf('].join', fillStart))
+      .split('\n').filter((L) => !/^\s*\/\//.test(L)).join('\n');   //the GLSL, not the prose
+    ok(fillStart > 0 && fillBody.indexOf('cosh(') < 0,
+       'FILL_FRAG does not call cosh() — GLSL ES 1.00 has no such function');
+    ok(/u_fillS\.value = fillZ\.s/.test(csmSrc), 'the spread reaches the quad');
+    ok(/u_fillZ\.value\.set\(fillZ\.zc, fillZ\.zu, fillZ\.zv\)/.test(csmSrc),
+       '...and all three plane coefficients with it');
+
+    //THE SETTLING, and the asymmetry that makes it safe. Relief and pad may never under-cover;
+    //the floor may, because its lag is added to the spread — which is the line below.
+    ok(/st\.relief = C\.settleCover\(/.test(csmSrc) && /st\.pad = C\.settleCover\(/.test(csmSrc),
+       'relief and pad settle with settleCover (grow at once, relax slowly)');
+    //⚠⚠ SETTLE THE HEIGHT UNDER THE CASCADE, NOT THE INTERCEPT AT WORLD (0,0). This was
+    //Dante's square, and it is a CONDITIONING bug: `plane.y0` is the intercept 2.9 km away
+    //(measured y0 = 243.32 for a plane at -4.5 m under the character), meaningful ONLY together
+    //with the tilt that produced it. Settled independently, the lever arm on their disagreement
+    //is the WORLD COORDINATE — a tilt lag of 0.0005 is 2.05 m of height at x = z = 2048, while
+    //`tiltLag` compensates 0.008 m. The plane ended up 0.71 m ABOVE the ground with 0.19 m of
+    //spread, so the whole 16 m footprint read occluded.
+    ok(/var yAtCentre = plane\.y0 \+ \(plane\.dydx \|\| 0\) \* cx/.test(csmSrc),
+       'the plane is evaluated at the CASCADE CENTRE before settling, not at world (0,0)');
+    ok(/st\.yc = C\.settleUnder\(st\.yc, yAtCentre\)/.test(csmSrc),
+       '...and THAT height settles with settleUnder — it may never sit above the ground');
+    ok(/st\.y0 = \(st\.yc - tiltLag\) - st\.dydx \* cx - st\.dydz \* cz/.test(csmSrc),
+       '...with the world intercept REBUILT from the settled pair, so they cannot disagree ' +
+       'about which plane they describe');
+    ok(/yAtCentre: st\.yc/.test(csmSrc),
+       'and csmTune reports the height under the cascade, not the kilometres-away intercept');
+
+    //⚠⚠⚠ THE SPREAD MUST PRICE THE EXTRAPOLATION. The provider fits its plane to a grid sized
+    //from `extent` — a LIGHT-SPACE width — while the quad paints it across the cascade's GROUND
+    //footprint, and ground under a light-space box stretches by 1/sin(altitude) along the sun.
+    //Measured at 14.4 deg: cascade 0 fitted over 20 m, painted across 64 m — 3.2x past its own
+    //samples, where a 0.088 tilt is 1.95 m of error against 0.19 m of spread. Invisible at noon
+    //(reach 8 m < support 10 m), which is exactly why it only ever showed at a low sun.
+    ok(/rp\.supportM/.test(csmSrc),
+       'the CSM reads how far the provider\'s fit actually saw');
+    ok(/reachM = \(c\.cfg\.extent \* 0\.5\) \/ sinA0/.test(csmSrc),
+       '...the ground reach is the light-space half-extent divided by sin(altitude)');
+    ok(/spread \+= Math\.sqrt\(st\.dydx \* st\.dydx \+ st\.dydz \* st\.dydz\) \* over/.test(csmSrc),
+       '...and the tilt over that overhang is added to the spread, where the cost gate sees it');
+    ok(/st\.dydx = C\.settleTrack\(/.test(csmSrc), '...while the tilt tracks symmetrically');
+    ok(/\(st\.yc - tiltLag\)/.test(csmSrc),
+       '...and the tilt lag is paid for by LOWERING the plane, not by widening the spread ' +
+       '(a tilt error is signed, so some of the footprint is always above a lagging plane)');
+    //⚠ the fill may soften a shadow or miss one; it may never invent one.
+    ok(/if \(z <= 0\.0\) \{ gl_FragColor = u_moments; return; \}/.test(csmSrc),
+       'a plane in front of the slab falls back to the far-plane constant');
+    ok(!/clamp\(u_fillZ\.x[\s\S]{0,160}0\.0, 1\.0\)/.test(csmSrc),
+       '...and is NOT clamped to 0, which would put the baseline at the near plane and black ' +
+       'out the whole cascade');
+    ok(/float sp = min\(u_fillS, min\(z, 1\.0 - z\)\)/.test(csmSrc),
+       'the spread is kept inside the slab at both ends for the same reason');
+    //⚠ the pad test box must stay WIDER than the cascade, or an object on the boundary toggles
+    //the whole slab every frame — which is what "changes shape a lot near another object" was.
+    ok(/_padFor = function[\s\S]{0,900}var half = extent \* 0\.75;/.test(csmSrc),
+       'the pad test box is wider than the footprint (no boundary toggling)');
+    //⚠⚠ AND A CASTER THAT DRAWS NOTHING SIZES NOTHING. `_alandCasterHeight` is per ASSET and
+    //permanent; an InstancedMesh's `count` is per FRAME. An unused LOD level of a tall asset
+    //therefore advertises its full height with count 0 and an EMPTY box — and empty bounds mean
+    //"extent unknown", which the overlap test treats as "could be anywhere". Measured: one such
+    //mesh (28.98 m, no bounds, 0 instances) set pad = 30.98 on all three cascades at once, i.e.
+    //a 129 m slab around a 1.25 m character in open grass.
+    const padFn = csmSrc.slice(csmSrc.indexOf('SunCSM.prototype._padFor'),
+                               csmSrc.indexOf('SunCSM.prototype.render'));
+    ok(/m\.isInstancedMesh && !\(m\.count > 0\)/.test(padFn),
+       'an instanced caster drawing 0 instances does not size the depth slab');
+    ok(/m\.visible === false/.test(padFn),
+       '...nor does a hidden one');
+    ok(padFn.indexOf('m.count > 0') < padFn.indexOf('var b = c.bounds'),
+       '...checked BEFORE the bounds test, which treats empty bounds as "everywhere"');
+    ok(/u_fillOn < 0\.5[\s\S]{0,60}u_moments/.test(csmSrc),
+       'u_fillOn 0 falls back to the old constant baseline exactly');
+    //⚠ shared material, three cascades: the ramp MUST be pushed inside the render loop or two
+    //of the three cascades get the third one's plane.
+    const loop = csmSrc.slice(csmSrc.indexOf('SunCSM.prototype._renderCascades'));
+    const fill = loop.indexOf('C.groundFillZ(fit');
+    const draw = loop.indexOf('renderer.render(this._fillScene');
+    ok(fill > 0 && draw > fill, 'the per-cascade ramp is computed BEFORE the fill quad is drawn');
+    ok(loop.slice(fill, draw).indexOf('u_fillOn') > 0,
+       '...and u_fillOn is set from it, per cascade');
+    ok(/_recomputeClear[\s\S]{0,400}u_expC\.value = this\.cfg\.expC/.test(csmSrc),
+       'csmTune({expC}) reaches the fill quad too, not just the casters and the receivers');
+
+    //⚠⚠ THE FILL MUST DECLINE WHEN IT COSTS MORE THAN IT IS WORTH, and this is not theoretical:
+    //ungated, the outer cascades painted a baseline whose SPREAD (metres, on a plane fitted to
+    //96 m of rolling hills) reached back up to the receivers and darkened the whole footprint —
+    //a hard-edged square of shade following the camera, with cascade 0's smaller square cut out
+    //of it. Measured at Dante's sun: spread 0.18 / 5.92 / 39.04 m, peter-pan 1.4 / 45.7 / 301.6 m.
+    ok(/maxFillPeterPanM/.test(csmSrc) && /c\.fillPeterPanM/.test(csmSrc),
+       'the fill is gated on its own peter-pan cost');
+    const gate = loop.slice(fill, draw);
+    ok(/fillPeterPanM > cap/.test(gate) && /fillZ = null/.test(gate),
+       '...decided per cascade, inside the render loop, before the quad is drawn');
+    ok(/cot[\s\S]{0,120}fillZ\.s \* sinA \* slabM \* cot \* 2/.test(gate),
+       '...from the SAME expression csmTune reports as peterPanM, not a second copy of it');
+    //cot(altitude) -> 0 at noon, so the gate has to be sun-dependent or it would refuse the
+    //fill at midday, when it is free and does the most good.
+    ok(/sinA = Math\.max\(this\._sunDir\.y/.test(gate),
+       '...and it is sun-dependent: free at noon, standing down only as the sun gets low');
+    //⚠⚠ THE GATE THAT ACTUALLY MATTERED. `half*cotθ` — the ground's own depth span through a
+    //low-sun frustum — is a TERM IN THE SLAB, so the fitted plane necessarily fills most of it
+    //and at a low enough sun runs off the NEAR end, where the baseline is an occluder in front
+    //of every receiver behind it. FILL_FRAG's per-fragment `z <= 0` bail does not cover it:
+    //z = 0.01 shadows just as hard. Measured: cascade 0's map was a full-range ramp reaching
+    //black, painting 64 m of hillside at a 14.4 deg sun (16 m footprint x 1/sin).
+    //⚠ AND A TIGHTER SLAB MAKES IT MORE LIKELY, so the pad fix above depends on this one.
+    ok(/lo <= FILL_NEAR_MARGIN/.test(gate) && /var FILL_NEAR_MARGIN = /.test(csmSrc),
+       'the fill declines when its plane reaches the near end of the slab');
+    ok(/FILL_NEAR_MARGIN = 0\.0[1-9]/.test(csmSrc),
+       '...with a margin, not at exactly zero — FILL_FRAG already handles z <= 0');
+    const loRe = /var lo = fillZ\.zc - 0\.5 \* \(Math\.abs\(fillZ\.zu\) \+ Math\.abs\(fillZ\.zv\)\)/;
+    ok(loRe.test(gate),
+       '...from the same corner expression csmTune reports as `inFront`, not a second copy');
+    ok(/why: cc\.fillReason/.test(csmSrc),
+       'and the report says WHICH gate caught it — the two want opposite fixes');
+
+    ok(/cc\.fillDeclined[\s\S]{0,260}wouldCostM/.test(csmSrc),
+       'csmTune says DECLINED and what it would have cost — not a bare null, which means ' +
+       'something else entirely (no floor from the provider)');
+    ok(/maxFillPeterPanM: [0-9.]+/.test(coreSrc),
+       'the cap has a documented default in core/csm, not a literal at the use site');
+
+    //The provider contract: an object turns it on, a bare number is still legal and turns it off.
+    ok(/var relief = obj \? rp\.relief : rp;/.test(csmSrc),
+       'a reliefProvider returning a plain number still works (the original contract)');
+    ok(/rp\.floor != null \? \{y0: rp\.floor, dydx: 0, dydz: 0\}/.test(csmSrc),
+       '...and one returning the older `floor` still means a horizontal plane');
+
+    const td = fs.readFileSync(path.resolve(ROOT, 'src/js/runtime/director/TerrainDirector.js'), 'utf8');
+    ok(/sunFillMargin/.test(td), 'the drop under the fitted plane is live-tunable');
+    //The fill is the whole penumbra, so a world that wants it off needs a DURABLE switch —
+    //csmTune dies with the page, and the CSM is built before the first tick.
+    //...and the provider is the one that has to report it — `td` only exists from here down.
+    ok(/supportM: \(n - 1\) \/ 2 \* spacing/.test(td),
+       'the provider reports its grid half-span so the caller can price the extrapolation');
+    ok(/groundFill: this\._sunCsmGroundFill !== false/.test(td),
+       'a world can turn the ground fill off for good, not just for one page load');
+    const dflt = coreSrc.slice(coreSrc.indexOf('C.DEFAULTS'), coreSrc.indexOf('C.moments'));
+    ok(/groundFill:/.test(dflt) && /maxFillPeterPanM:/.test(dflt),
+       '...and both fill knobs live in DEFAULTS, which is what the constructor copies from');
+    //⚠⚠ getHeightAt's default miss value is 0 — a FINITE, PLAUSIBLE height. Anything that
+    //AGGREGATES samples has to ask for a sentinel instead, or an unloaded tile reads as a
+    //thirty-metre pit and bends the plane fitted through it.
+    ok(/getHeightAt\(cx, cz, NaN\)/.test(td),
+       'the plane fit asks getHeightAt for NaN on a miss, not the default 0');
+    ok(/oz \+ \(j - \(n - 1\) \/ 2\) \* spacing, NaN\)/.test(td),
+       '...for every sample in the grid, not just the pivot');
+    ok(/if\(!fit \|\| fit\.finite < n \* n \* 0\.6\)/.test(td),
+       '...and declines to fit a plane through a fragment of a resident grid');
+    ok(/ALand\.core\.csm\.fitPlane\(grid, n, spacing\)/.test(td),
+       '...using the shared fit, so the math has one copy and one set of tests');
+    ok(/getHeightAt = function\(worldX, worldZ, miss\)/.test(td) &&
+       /if\(miss === undefined\) miss = 0;/.test(td),
+       'getHeightAt takes an optional miss value and still defaults to 0 for everyone else');
+    ok(/plane: \{y0: fit\.y0 - margin - fit\.dydx \* ox - fit\.dydz \* oz/.test(td),
+       'the director fits a PLANE, and shifts its intercept off the grid centre');
+    ok(/var spread = Math\.max\(0\.05, fit\.below, fit\.above \* 0\.5, step \* 0\.25\)/.test(td),
+       '...with a spread sized by the fit RESIDUAL, not by a fixed cushion');
+    //⚠ a grid that slides under the camera makes min() a step function of WALKING.
+    ok(/Math\.round\(cx \/ spacing\) \* spacing/.test(td) &&
+       /Math\.round\(cz \/ spacing\) \* spacing/.test(td),
+       'the height sample lattice is snapped to the world, not carried under the camera');
+    ok(/var n = 11, [\s\S]{0,200}var spacing = extent \/ 8;/.test(td),
+       '...and is one ring wider than the footprint so the snap cannot uncover its edge');
+  }
+})();
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

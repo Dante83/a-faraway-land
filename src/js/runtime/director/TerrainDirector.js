@@ -666,6 +666,12 @@ ALand.runtime.director.TerrainDirector.prototype._tickSunShadows = function(){
       //The editor's toggle can be flipped before the first tick ever runs, i.e. before this
       //object exists — so the preference lives on the director and is read at birth.
       enabled: this._sunCsmEnabled !== false,
+      //THE GROUND-FILL BASELINE, DURABLY. `ALand.debug.csmTune({groundFill: 0})` is live but
+      //dies with the page; this is the same switch for a world that wants it off for good.
+      //⚠ IT IS NOT FREE TO TURN OFF — it is the entire penumbra. With the far-plane baseline a
+      //footprint 50% blocked reads 1.000 (fully lit) instead of 0.500; see the measured table
+      //in the reliefProvider below. Turn it off to rule it out, not to leave it off.
+      groundFill: this._sunCsmGroundFill !== false,
       //Fallback relief (used only if the provider below ever returns nothing): the whole
       //world's range, so a cascade always over-covers rather than clips.
       relief: Math.abs(vr[1] - vr[0]),
@@ -675,21 +681,110 @@ ALand.runtime.director.TerrainDirector.prototype._tickSunShadows = function(){
       //sees the whole hillside and still gets the deep slab that reaches a ridge-top tree.
       //Returns the one-sided max deviation from the ground under the sample point — which is
       //exactly the half-range fit() wants (the old code passed the FULL range, 2x too deep).
+      //
+      //...and, from the same grid, the FLOOR: the lowest ground in the footprint. That is what
+      //the prefill quad paints as its "nothing is here" baseline instead of the far plane, and
+      //it is the whole penumbra (core/csm.groundFillZ has the derivation and the numbers). It
+      //costs nothing here because the loop below already finds `lo`.
+      //
+      //⚠ THE PLANE MUST STAY BELOW EVERY RECEIVER IN THE FOOTPRINT, or a receiver under it
+      //reads shadowed out of nothing. A 5x5 / 9x9 grid can step over a ditch, hence the margin
+      //below — and the same under-sampling the SLAB already lives with (a receiver missed that
+      //way falls out of the depth slab, alandCsmIn rejects sc.z > 1, and it drops to the next
+      //cascade). Known and bounded, not free: if a hollow ever shows a shadow that is not there,
+      //this grid, or `sunFillMargin`, is what to widen.
+      //
+      //⚠⚠ AND THE MARGIN IS THE WHOLE TUNING KNOB, because it competes DIRECTLY with the caster
+      //height: a plane `m` metres below the ground sits (m / sin(altitude)) metres behind the
+      //receiver along the sun, and the caster's own gap is (height / sin(altitude)). Same
+      //denominator, so the ratio m/height is all that matters and the response is the same at
+      //every sun angle. Measured (cascade 0, a 1.25 m figure, footprint 25/50/75/90% blocked;
+      //the ideal is 0.750 / 0.500 / 0.250 / 0.100):
+      //
+      //  far plane (before)   1.000  1.000  0.977  0.589     <- the cliff, nine rounds of it
+      //  margin 1.00 m        1.000  0.920  0.455  0.053
+      //  margin 0.50 m        0.999  0.731  0.272  0.000
+      //  margin 0.25 m        0.923  0.572  0.168  0.000     <- default
+      //  margin 0.10 m        0.802  0.457  0.105  0.000
+      //
+      //A 30 cm pot needs a proportionally smaller margin for the same curve, so this is scaled
+      //by the footprint's own roughness rather than being one flat number: 25 cm on ground that
+      //is flat, opening up where the grid has more to miss.
       reliefProvider: function(cx, cz, extent){
-        var pivot = self.getHeightAt(cx, cz);
+        //⚠ NaN, NOT THE DEFAULT 0. An unloaded sample answered 0 here, which on a world whose
+        //ground sits at y=30 is thirty metres of imaginary pit — and this function AGGREGATES,
+        //so one of those bends the plane it fits. See getHeightAt's `miss` argument.
+        var pivot = self.getHeightAt(cx, cz, NaN);
         if(!isFinite(pivot)) return Math.abs(vr[1] - vr[0]);
-        var n = extent > 300 ? 9 : 5, i, j, lo = pivot, hi = pivot;
+        //11x11, not 5x5: the near cascade's 16 m footprint goes to 2 m spacing, which is what
+        //the plane fit below is worth trusting at on terrain authored at about a texel per
+        //metre. 363 bilinear lookups a frame across the three cascades.
+        //
+        //⚠⚠ AND THE LATTICE IS SNAPPED TO THE WORLD, not carried along under the camera. A grid
+        //that slides continuously makes every aggregate over it a STEP FUNCTION OF WALKING: the
+        //moment a sample crosses into the window the fit moves by a whole sample step, which is
+        //tens of centimetres on a slope, which is a visible jump in the penumbra EVERY FRAME.
+        //Snapped, the sample SET is constant while the camera crosses a cell and changes by one
+        //ring when it leaves — and what is left of that is settled in TerrainSunCSM. The window
+        //is one ring wider than the footprint so the snap can never uncover the cascade's edge.
+        var n = 11, i, j, lo = pivot, hi = pivot, step = 0;
+        var spacing = extent / 8;
+        var ox = Math.round(cx / spacing) * spacing, oz = Math.round(cz / spacing) * spacing;
+        var grid = new Array(n * n);
         for(i = 0; i < n; i++){
           for(j = 0; j < n; j++){
-            var h = self.getHeightAt(cx + (i / (n - 1) - 0.5) * extent,
-                                     cz + (j / (n - 1) - 0.5) * extent);
+            var h = self.getHeightAt(ox + (i - (n - 1) / 2) * spacing,
+                                      oz + (j - (n - 1) / 2) * spacing, NaN);
+            grid[i * n + j] = h;
             if(!isFinite(h)) continue;
             if(h < lo) lo = h; else if(h > hi) hi = h;
           }
         }
-        //a metre of margin, and never claim more than the world actually has.
-        return Math.min(Math.abs(vr[1] - vr[0]), Math.max(hi - pivot, pivot - lo) + 1.0);
+        //THE BASELINE PLANE: a LEAST-SQUARES FIT of the ground, not its minimum (round 10c).
+        //
+        //⚠⚠ HOWEVER FAR THE PLANE SITS UNDER THE GROUND IS SHADOW THAT NEVER GETS DRAWN. It is
+        //a virtual ground, so a caster's shadow edge only appears about 5*(drop + spread)*
+        //cot(altitude) metres down its own length — and cot blows up at exactly the sun angle
+        //anyone judges a shadow at. A plane through the footprint's MINIMUM carries the whole
+        //downward relief as that drop; at a 14 degree sun and 0.75 m of drop, a 1.25 m boy lost
+        //the first three metres of his 4.9 m shadow and read as peter-panning no matter what the
+        //blur did. The fit itself lives in core/csm.fitPlane, with the rest of the math.
+        var fit = ALand.core.csm.fitPlane(grid, n, spacing);
+        //⚠ A FIT NEEDS MOST OF ITS GRID. The outer ring of a 1024 m cascade routinely reaches
+        //past what is resident, and a plane fitted to the resident fragment points somewhere the
+        //terrain does not go. Below three fifths, decline: the caller falls back to the
+        //far-plane baseline, which is the old behaviour, not a wrong shadow.
+        if(!fit || fit.finite < n * n * 0.6){
+          return Math.min(Math.abs(vr[1] - vr[0]), Math.max(hi - pivot, pivot - lo) + 1.0);
+        }
+        //⚠ SMALL ON PURPOSE. The margin is a floor under the fit's own residual, not a safety
+        //cushion — every centimetre of it is centimetres of missing shadow times cot(altitude).
+        //The grid is snapped and 2 m apart on the near cascade over terrain authored at about a
+        //texel per metre, so the fit is close and the residual carries the real uncertainty.
+        var margin = Math.max(self.sunFillMargin == null ? 0.05 : self.sunFillMargin, fit.below);
+        //What the grid could still have stepped over BETWEEN samples: the residual it did see,
+        //plus a quarter of the biggest adjacent step as insurance on rough ground. This is what
+        //keeps an unsampled ditch a soft darkening instead of a black patch.
+        var spread = Math.max(0.05, fit.below, fit.above * 0.5, step * 0.25);
+        return {relief: Math.min(Math.abs(vr[1] - vr[0]),
+                                 Math.max(hi - pivot, pivot - lo) + 1.0),
+                //⚠⚠ HOW FAR THIS FIT ACTUALLY SAW, in metres from the centre. The caller paints
+                //the plane across the cascade's GROUND footprint, which at a low sun is far
+                //bigger than this grid: `extent` is measured perpendicular to the light, so the
+                //ground under it stretches by 1/sin(altitude) — 4x at 14 degrees. Measured on
+                //cascade 0: fitted over 20 m, PAINTED ACROSS 64 m, i.e. extrapolated 3.2x
+                //beyond its own samples, and a 0.088 tilt over that much extrapolation is 1.95 m
+                //of height error. That is what put the baseline ABOVE the ground and shadowed
+                //the whole footprint. The caller knows the sun and this does not, so report the
+                //support and let it price the extrapolation.
+                supportM: (n - 1) / 2 * spacing,
+                //y = y0 + dydx*x + dydz*z, in WORLD coordinates (the grid was centred on
+                //ox/oz, so the intercept has to be shifted back off the centre).
+                plane: {y0: fit.y0 - margin - fit.dydx * ox - fit.dydz * oz,
+                        dydx: fit.dydx, dydz: fit.dydz},
+                spread: spread};
       },
+
       casterProvider: function(){
         var out = [], i, inst = self._objectInstancer;
         if(inst && inst._byAsset){
@@ -1673,8 +1768,17 @@ ALand.runtime.director.TerrainDirector.prototype.raycastTerrain = function(ndcX,
 //hit it runs the identical bilinear arithmetic over the identical buffer, so the answer is
 //bit-for-bit what the cold path returns. `_heightMemo` is cleared whenever residency changes
 //(see _invalidateHeightMemo), because a finer tile arriving legitimately sharpens the answer.
-ALand.runtime.director.TerrainDirector.prototype.getHeightAt = function(worldX, worldZ){
-  if(!this._ready) return 0;
+//⚠⚠ `miss` IS WHAT THIS RETURNS WHEN NO TILE ANSWERS, AND THE DEFAULT IS A LIE THAT LOOKS LIKE
+//DATA. Zero is the right answer for a caller that just wants a number to stand on (physics, the
+//camera, a ground drop), and it has been the only answer since this was written — but it is a
+//FINITE, PLAUSIBLE height, and a caller that AGGREGATES samples cannot tell it apart from real
+//ground at sea level. The sun CSM's ground-plane fit learned that the hard way (2026-08-26): a
+//few unloaded samples in its grid dragged the fitted plane down and tilted it, the plane came out
+//ABOVE the terrain on the far side, and the whole cascade flashed black the moment the camera
+//moved somewhere the outer ring was not resident. Pass NaN (or any sentinel) to be told.
+ALand.runtime.director.TerrainDirector.prototype.getHeightAt = function(worldX, worldZ, miss){
+  if(miss === undefined) miss = 0;
+  if(!this._ready) return miss;
   var src = this.heightSource;
   var tileMath = ALand.core.tileMath;
   var tp = this._htp || (this._htp = { x: 0, y: 0 });
@@ -1716,7 +1820,7 @@ ALand.runtime.director.TerrainDirector.prototype.getHeightAt = function(worldX, 
       return _alSampleTile(tile, worldX, worldZ, b.minX, b.minZ, b.maxX, b.maxZ, vr);
     }
   }
-  return 0;
+  return miss;
 };
 
 //The bilinear fetch itself, shared by the memo and the cold path so the two cannot drift.

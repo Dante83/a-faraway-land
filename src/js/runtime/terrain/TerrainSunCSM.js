@@ -99,10 +99,53 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //reads as a shadow far darker than the real one, ringed around a core that leaks light.
   //That is exactly the hollow, rimmed pot shadow Dante photographed. A quad writes the
   //moments we actually mean, with no blending and no alpha in the path.
+  //
+  //AND WHY IT IS NOT A CONSTANT ANY MORE (2026-08-26). The far plane is the wrong baseline: the
+  //blur mixes it into every texel near a silhouette, the mean is exponential, and exp(c*1) = 148
+  //buries any real occluder — so the receiver reads FULLY LIT until ~90% of its kernel is
+  //covered and the shadow edge is a cliff with no penumbra to filter. See core/csm.groundFillZ
+  //for the measured response and the derivation; here it is enough to know that the baseline is
+  //now the depth of a plane just under the terrain, that a plane's depth is an exact linear ramp
+  //in vUv.y because C.basis makes `right` horizontal, and that `u_fillOn` 0 restores the old
+  //constant EXACTLY (the fallback whenever the caller supplies no ground floor).
   var FILL_FRAG = [
     'precision highp float;',
     'uniform vec4 u_moments;',
-    'void main(){ gl_FragColor = u_moments; }'
+    'uniform vec3 u_fillZ;',
+    'uniform float u_fillS;',
+    'uniform float u_fillOn;',
+    'uniform float u_expC;',
+    'varying vec2 vUv;',
+    'void main(){',
+    '  if (u_fillOn < 0.5) { gl_FragColor = u_moments; return; }',
+    //zc at the centre plus a gradient per image axis: exact for any plane, because the light
+    //camera is orthographic and a parallel ray family meets a plane in an affine map.
+    '  float z = u_fillZ.x + u_fillZ.y * (vUv.x - 0.5)',
+    '                      + u_fillZ.z * (vUv.y - 0.5);',
+    //⚠⚠ A PLANE IN FRONT OF THE SLAB MUST READ AS *NO OCCLUDER*, NOT AS ONE AT THE NEAR PLANE.
+    //This used to clamp to [0,1], and clamping a too-high plane to 0 puts the baseline at the
+    //near plane — nearer the light than every receiver in the cascade — so the WHOLE CASCADE
+    //goes black. That is a full-area flash on any transient that lifts the plane (Dante,
+    //2026-08-26: "moving the camera causes csm 0 to flip black momentarily"). The honest
+    //reading of a baseline the receivers are all behind is "nothing is here": the far-plane
+    //constant. The fill may soften a shadow or miss one; it may never invent one.
+    '  if (z <= 0.0) { gl_FragColor = u_moments; return; }',
+    '  z = min(z, 1.0);',
+    //...and the spread has to stay inside the slab for the same reason, at both ends.
+    '  float sp = min(u_fillS, min(z, 1.0 - z));',
+    //THE SPREAD, and it is the safety valve, not a softening knob — core/csm.fillMoments says
+    //why. Writing an EXACT plane makes a receiver in a dip the grid stepped over read fully
+    //black; writing the plane +/- the grid's own uncertainty makes it darken gradually instead.
+    //Written as the two-point mean it actually is, NOT as cosh(): this material carries no
+    //glslVersion, so it compiles as GLSL ES 1.00, where cosh does not exist (a WebGL2 context
+    //does not change that — three only emits ES 3.00 for THREE.GLSL3 materials).
+    '  float za = z + sp;',
+    '  float zb = z - sp;',
+    '  float pa = exp(u_expC * za), pb = exp(u_expC * zb);',
+    '  float na = -exp(-u_expC * za), nb = -exp(-u_expC * zb);',
+    '  gl_FragColor = vec4(0.5 * (pa + pb), 0.5 * (pa * pa + pb * pb),',
+    '                      0.5 * (na + nb), 0.5 * (na * na + nb * nb));',
+    '}'
   ].join('\n');
 
   //The caster. Writes the four warped moments instead of a depth (see core/csm.js).
@@ -284,7 +327,11 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
 
     //The far-plane prefill (see FILL_FRAG): the honest "no occluder here" baseline.
     this._fillMat = new THREE.ShaderMaterial({
-      uniforms: {u_moments: {value: new THREE.Vector4()}},
+      uniforms: {u_moments: {value: new THREE.Vector4()},
+                 u_fillZ: {value: new THREE.Vector3(1, 0, 0)},
+                 u_fillS: {value: 0},
+                 u_fillOn: {value: 0},
+                 u_expC: {value: this.cfg.expC}},
       vertexShader: BLUR_VERT, fragmentShader: FILL_FRAG,
       depthTest: false, depthWrite: false
     });
@@ -316,6 +363,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   SunCSM.prototype._recomputeClear = function(){
     var m = ALand.core.csm.moments(1.0, this.cfg.expC);
     this._fillMat.uniforms.u_moments.value.set(m[0], m[1], m[2], m[3]);
+    //The ground-plane path warps per fragment, so it needs the exponent too — and it has to
+    //stay in step with the casters and both receivers or every shadow reads fully lit/black.
+    this._fillMat.uniforms.u_expC.value = this.cfg.expC;
   };
 
   //The object world changed (placed / moved / deleted / asset reloaded). Cheap: the caster
@@ -480,14 +530,45 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //for the grass in it, not for the tree a kilometre away that only the far cascade will
   //ever draw. Unbounded casters (a scattered field whose extent could not be measured)
   //count everywhere, so this can never under-reach a caster it is going to rasterize.
+  //How much of the depth slab the fitted ground plane must keep clear of the NEAR end before
+  //the fill is worth having. Not zero: FILL_FRAG's own z <= 0 bail catches only the fragments
+  //that are already past it, and a baseline at z = 0.01 shadows everything behind it just as
+  //effectively as one at z = 0. Two percent of the slab.
+  var FILL_NEAR_MARGIN = 0.02;
+
   SunCSM.prototype._padFor = function(extent){
-    var half = extent * 0.5;
+    //⚠ THE TEST BOX IS DELIBERATELY WIDER THAN THE CASCADE (2026-08-26). A hard overlap test
+    //makes an object standing on the footprint boundary toggle the pad — and therefore the whole
+    //depth slab, and therefore every normalized depth the penumbra is computed from — ON AND OFF
+    //as the camera jitters across the line. That is Dante's "changes shape a lot if it's near
+    //another object", and it was harmless only while the shadow edge had no soft band to
+    //perturb. Half an extent of slack means the pad is already paid before the object matters,
+    //and it costs a slab that is occasionally deeper than the minimum, which settleCover then
+    //relaxes back down smoothly instead of stepping.
+    var half = extent * 0.75;
     var minX = this._tmpPivot.x - half, maxX = this._tmpPivot.x + half;
     var minZ = this._tmpPivot.z - half, maxZ = this._tmpPivot.z + half;
     var pad = 0;
     for(var i = 0; i < this._casters.length; i++){
       var c = this._casters[i];
       if(!(c.height > 0)) continue;
+      //⚠⚠ A CASTER THAT DRAWS NOTHING CASTS NOTHING. `_alandCasterHeight` is stamped per ASSET
+      //and never cleared, while an InstancedMesh's `count` is set per FRAME by the LOD binning —
+      //so an unused LOD level of a tall asset sits in the caster list advertising 29 m of height
+      //with count 0 and an EMPTY bounding box. Empty bounds mean "extent unknown", which the
+      //test below treats as "could be anywhere" and therefore counts EVERYWHERE.
+      //
+      //Measured on the island (Dante, 2026-08-28): one such mesh, `height 28.98, spans null,
+      //instances 0`, was setting `pad` to 30.98 on ALL THREE cascades — a 129 m depth slab
+      //around a 1.25 m boy standing in open grass, which is the EVSM precision that blocky
+      //contact shadows get blamed on. It had been unexplained since round 10.
+      //
+      //`count` is read HERE, per frame, and not at rebuild time on purpose: a level that is
+      //empty now may be populated three frames later when the camera moves, and the rebuild
+      //does not run for that.
+      var m = c.mesh;
+      if(m.visible === false) continue;
+      if(m.isInstancedMesh && !(m.count > 0)) continue;
       var b = c.bounds;
       if(b && (b.maxX < minX || b.minX > maxX || b.maxZ < minZ || b.minZ > maxZ)) continue;
       if(c.height > pad) pad = c.height;
@@ -546,11 +627,103 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       //world's) plus the tallest caster that exists (not a 64 m worst case). Both are the
       //honest minimum, so the near cascade gets a shallow high-precision slab without ever
       //clipping a real caster.
-      var relief = this.reliefProvider
+      //THE PROVIDER MAY ANSWER WITH A NUMBER OR WITH {relief, floor}. The number is the original
+      //contract and stays exactly as it was; the object form additionally names the y of the
+      //LOWEST ground in this cascade's footprint, which is what turns the ground-plane prefill
+      //on (see FILL_FRAG / core/csm.groundFillZ). Anything that does not supply a floor — the
+      //editor before its provider exists, a dist build, a headless test, a sibling driving the
+      //CSM itself — keeps the far-plane baseline and today's behaviour byte for byte.
+      var rp = this.reliefProvider
         ? this.reliefProvider(this._tmpPivot.x, this._tmpPivot.z, c.cfg.extent)
         : this.relief;
+      var obj = rp && typeof rp === 'object';
+      var relief = obj ? rp.relief : rp;
+      //`plane` is a least-squares fit of the ground under this cascade ({y0, dydx, dydz}); the
+      //older `floor` (a plain y) is still accepted and means a horizontal one.
+      var plane = obj ? (rp.plane || (rp.floor != null ? {y0: rp.floor, dydx: 0, dydz: 0} : null))
+                      : null;
+      var spread = (obj && rp.spread > 0) ? rp.spread : 0;
+
+      //SETTLE THE INPUTS BEFORE THEY REACH fit() — core/csm's settleCover/settleTrack say why,
+      //and it is the difference between a soft edge and a spasming one. Relief and pad may never
+      //under-cover (a clipped caster stops casting), so they grow at once and relax gradually;
+      //the floor only has to be roughly right, because the leftover lag is handed straight to
+      //the baseline's spread below, where it is exactly the error that spread exists to absorb.
+      var st = c.settled || (c.settled = {});
+      st.relief = C.settleCover(st.relief, relief);
+      st.pad = C.settleCover(st.pad, this._padFor(c.cfg.extent));
       var fit = C.fit(c.cfg, this._sunDir, this._tmpPivot,
-                      {relief: relief, slabPad: this._padFor(c.cfg.extent)});
+                      {relief: st.relief, slabPad: st.pad, groundPlane: null});
+      if(plane){
+        //⚠⚠⚠ SETTLE THE PLANE'S HEIGHT UNDER THE CASCADE, NOT ITS INTERCEPT AT WORLD (0,0).
+        //This is the whole bug behind Dante's square, and it is a CONDITIONING error, not a
+        //logic one. `plane.y0` is the intercept where x = z = 0, which on this island is 2.9 km
+        //from the cascade — so it is a wild extrapolation (measured: y0 = 243.32 for a plane
+        //that is at -4.5 m under the character) and it is only meaningful TOGETHER with the
+        //tilt that produced it. Settling the two INDEPENDENTLY decouples them, and the lever arm
+        //on that disagreement is the WORLD COORDINATE:
+        //
+        //  a tilt lag of 0.0005 costs 2.05 m of height at x = z = 2048
+        //  ...while `tiltLag` below compensates (0.0005+0.0005) * half = 0.008 m
+        //
+        //Off by 250x. Measured on the island: the plane sat 0.71 m ABOVE the ground with 0.19 m
+        //of spread to cover it, so every receiver in the 16 m footprint read occluded — a 64 m
+        //patch of hillside (1/sin(14.4 deg) = 4x stretch) that faded in and out as the settling
+        //wandered, and vanished with `groundFill: 0`.
+        //
+        //Settled at the CENTRE the quantity is a height near the ground, the tilt's lever arm
+        //really is `half`, and `tiltLag` means what it says.
+        var cx = this._tmpPivot.x, cz = this._tmpPivot.z;
+        var yAtCentre = plane.y0 + (plane.dydx || 0) * cx + (plane.dydz || 0) * cz;
+        //⚠ DOWN AT ONCE, UP GRADUALLY — see C.settleUnder. A plane above the ground is a
+        //cascade-wide blackout, not a soft error, so the settling may never leave it there.
+        st.yc = C.settleUnder(st.yc, yAtCentre);
+        //The tilt settles symmetrically (a gradient has no safe side), on a much tighter snap
+        //threshold: a "teleport" in it is a fraction, not a distance.
+        st.dydx = C.settleTrack(st.dydx, plane.dydx || 0, 0.15, 0.5);
+        st.dydz = C.settleTrack(st.dydz, plane.dydz || 0, 0.15, 0.5);
+        //⚠ AND THE TILT'S LAG IS PAID FOR BY LOWERING THE PLANE, NOT BY WIDENING THE SPREAD.
+        //A tilt error is signed: it lifts one side of the footprint by however much it drops the
+        //other, so SOME of the cascade is always above the lagging plane. A wider spread softens
+        //that but still darkens it. Dropping the height by the worst-corner error instead makes
+        //the settled plane provably at or below the target everywhere it is sampled — which is
+        //the property that makes a blackout impossible rather than merely unlikely.
+        var half = c.cfg.extent * 0.5;
+        var tiltLag = (Math.abs(st.dydx - (plane.dydx || 0)) +
+                       Math.abs(st.dydz - (plane.dydz || 0))) * half;
+        //Back to the world intercept the fill shader wants, rebuilt from the settled pair so
+        //they can never disagree about which plane they describe.
+        st.y0 = (st.yc - tiltLag) - st.dydx * cx - st.dydz * cz;
+        fit.groundPlane = {y0: st.y0, dydx: st.dydx, dydz: st.dydz};
+      }
+      //How far the grid that found that plane could have been wrong, in metres of height. NOT a
+      //look knob, and not free either: it is what stops an unsampled dip reading as a black
+      //patch (C.fillMoments), and it is also HALF THE PETER-PANNING — the shadow's edge only
+      //appears (drop + spread)*cot(altitude) metres down its own length. Keep it honest and
+      //small; do not pad it "to be safe".
+      //
+      //⚠⚠⚠ AND IT MUST PRICE THE EXTRAPOLATION, which is the whole of Dante's square. The
+      //provider fits its plane to a grid sized from `extent` — a LIGHT-SPACE width — but the
+      //quad paints that plane across the cascade's GROUND footprint, and the ground under a
+      //light-space box stretches by 1/sin(altitude) along the sun. At 14.4 degrees cascade 0
+      //was fitted over 20 m and painted across 64 m: **extrapolated 3.2x past its own samples**,
+      //where a 0.088 tilt is 1.95 m of height error against 0.19 m of spread. The baseline
+      //ended up ABOVE the ground and the whole footprint read occluded.
+      //
+      //⚠ AND IT IS INVISIBLE AT NOON — reach 8 m against 10 m of support, no extrapolation at
+      //all — which is why this only ever showed at a low sun, and why it appeared a few seconds
+      //after load: before the height tiles are resident the fit DECLINES (under 60% finite) and
+      //there is no plane to be wrong.
+      if(plane){
+        var supportM = (obj && rp.supportM > 0) ? rp.supportM : (c.cfg.extent * 0.5);
+        var sinA0 = Math.max(this._sunDir.y, 0.02);
+        var reachM = (c.cfg.extent * 0.5) / sinA0;
+        var over = Math.max(0, reachM - supportM);
+        //The tilt is the rate at which extrapolating costs height. Straight multiplication:
+        //this is an error bound, not a model.
+        spread += Math.sqrt(st.dydx * st.dydx + st.dydz * st.dydz) * over;
+      }
+      fit.floorSpread = spread;
       fits.push(fit);
       var sunOld = !c.rendered || C.sunMoved(c.sun, this._sunDir, this.cfg.sunEpsDeg);
       var keyOld = !c.rendered || !c.key || c.key.r !== fit.key.r || c.key.u !== fit.key.u;
@@ -643,6 +816,53 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       //Depth only. The COLOUR baseline is painted by the quad below, not by the clear — the
       //clear cannot carry these values honestly (see FILL_FRAG).
       renderer.clear(false, true, false);
+      //PER CASCADE, INSIDE THE LOOP. The fill scene and its material are shared by all three
+      //cascades, so the ramp has to be pushed for each one — each fits its own slab, its own
+      //camera and its own ground floor. `groundFill` off, or a caller that named no floor, or a
+      //degenerate sun leaves u_fillOn at 0 and the quad paints the old far-plane constant.
+      var fillZ = this.cfg.groundFill === false ? null
+                : C.groundFillZ(fit, fit.groundPlane, fit.floorSpread);
+      //⚠⚠ AND DECLINE IT WHEN IT COSTS MORE THAN IT IS WORTH. The baseline spans +/- s around
+      //the plane, so it reaches s metres toward the light; on the outer cascades the honest
+      //spread of a plane fitted to rolling terrain is METRES, the baseline reaches the
+      //receivers, and the whole footprint darkens into a hard-edged square that follows the
+      //camera. See C.DEFAULTS.maxFillPeterPanM for the measured numbers. The far-plane
+      //baseline is the old behaviour: a harder edge, not a wrong one.
+      if(fillZ){
+        var sinA = Math.max(this._sunDir.y, 1e-4);
+        var cot = Math.sqrt(Math.max(0, 1 - sinA * sinA)) / sinA;
+        var slabM = fit.far - fit.near;
+        c.fillPeterPanM = fillZ.s * sinA * slabM * cot * 2;
+        var cap = (this.cfg.maxFillPeterPanM == null)
+          ? C.DEFAULTS.maxFillPeterPanM : this.cfg.maxFillPeterPanM;
+        //⚠⚠ AND DECLINE IT WHEN THE PLANE DOES NOT FIT INSIDE THE SLAB. This is the one that
+        //actually mattered, and `inFront` reported it TRUE from the very first reading while I
+        //chased the spread instead.
+        //
+        //`half * cotθ` — the ground's own depth span through a low-sun frustum — is a TERM IN
+        //THE SLAB, so the fitted plane necessarily fills most of it, and at a low enough sun it
+        //fills all of it and runs off the near end. FILL_FRAG bails per fragment for z <= 0, but
+        //z = 0.01 is just as wrong: a baseline that close to the light is an occluder in front
+        //of every receiver behind it, and the whole footprint goes dark. Cascade 0 is 16 m
+        //across but at 14.4 deg the ground stretches 1/sin = 4x, so that darkness lands as a
+        //64 m patch — Dante's square, photographed for three rounds.
+        //⚠ AND A TIGHTER SLAB MAKES THIS MORE LIKELY, NOT LESS: the phantom 29 m caster was
+        //accidentally protecting the fill by inflating the slab it had to fit inside. Fixing
+        //the pad without this would have made the square WORSE.
+        var lo = fillZ.zc - 0.5 * (Math.abs(fillZ.zu) + Math.abs(fillZ.zv));
+        if(lo <= FILL_NEAR_MARGIN){
+          fillZ = null; c.fillDeclined = true; c.fillReason = 'plane reaches the near plane';
+        } else if(cap > 0 && c.fillPeterPanM > cap){
+          fillZ = null; c.fillDeclined = true; c.fillReason = 'costs too much peter-pan';
+        } else { c.fillDeclined = false; c.fillReason = null; }
+      } else { c.fillDeclined = false; c.fillPeterPanM = 0; c.fillReason = null; }
+      var fu = this._fillMat.uniforms;
+      if(fillZ){
+        fu.u_fillZ.value.set(fillZ.zc, fillZ.zu, fillZ.zv);
+        fu.u_fillS.value = fillZ.s;
+        fu.u_fillOn.value = 1;
+      } else fu.u_fillOn.value = 0;
+      c.fillZ = fillZ;
       renderer.render(this._fillScene, this._blurCam);
       renderer.render(this.scene, cam);
 
@@ -716,6 +936,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //
   //  ALand.debug.csmTune({expC: 20})            — tighter bound, less bleed to crush
   //  ALand.debug.csmTune({lightBleed: 0.05})    — stop crushing the soft end
+  //  ALand.debug.csmTune({groundFill: 0})       — the far-plane baseline back; A/B the penumbra
+  //  ALand.debug.csmTune({fillMargin: 0.1})     — softer edge, at the risk of a phantom in a dip
+  //  ALand.debug.csmTune({blurMinFrac: 0.2})    — less sunset peter-panning, nearer to aliasing
   //  ALand.debug.csmTune()                      — just report what is set now
   //
   //⚠ ONE EXPONENT SERVES BOTH MOMENTS HERE — exp(c z) and -exp(-c z). Raising it sharpens the
@@ -802,6 +1025,51 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       changed.push('sunAngular=' + C.SUN_ANGULAR);
     }
 
+    //THE PENUMBRA A/B, and the one to run first on any "the shadow edge is a cliff" report.
+    //`groundFill: 0` paints the old far-plane baseline, `1` paints the ground plane under the
+    //cascade (FILL_FRAG / core/csm.groundFillZ). Nothing else about the pipeline changes, so
+    //whatever moves between the two IS this. Off is what nine rounds of shadow work were
+    //looking at; `csmTune().fillZ` says whether it is actually engaged.
+    if(opts.groundFill != null){
+      csm.cfg.groundFill = !!(+opts.groundFill);
+      changed.push('groundFill=' + csm.cfg.groundFill);
+    }
+
+    //THE FILL'S OWN COST CAP, in metres of peter-pan. A cascade whose fitted plane is loose
+    //enough to cost more than this declines the fill and paints the old far-plane baseline.
+    //  csmTune({maxFillPeterPanM: 0})    — never decline (the pre-2026-08-28 behaviour)
+    //  csmTune({maxFillPeterPanM: 0.5})  — tighter: cascade 0 stands down at low sun too
+    //Read `fillZ[i].declined` back to see which cascades it caught.
+    if(opts.maxFillPeterPanM != null){
+      csm.cfg.maxFillPeterPanM = Math.max(0, +opts.maxFillPeterPanM);
+      changed.push('maxFillPeterPanM=' + csm.cfg.maxFillPeterPanM);
+    }
+
+    //HOW FAR UNDER THE FITTED GROUND PLANE THE BASELINE SITS, in metres — a FLOOR under the
+    //fit's own residual, not a cushion. ⚠ Every centimetre of it is centimetres of shadow that
+    //never gets drawn, times cot(altitude): the baseline is a virtual ground, so a caster's
+    //shadow edge only appears (drop + spread)*cot(altitude) down its own length. At a 14 degree
+    //sun, 0.75 m of it cost a 1.25 m boy the first THREE METRES of his 4.9 m shadow and read as
+    //peter-panning that no blur setting could touch. Raise it only if a hollow shows a shadow
+    //that is not there. Lives on the DIRECTOR, because the plane is the height provider's to fit.
+    if(opts.fillMargin != null){
+      director.sunFillMargin = Math.max(0, +opts.fillMargin);
+      changed.push('fillMargin=' + director.sunFillMargin + 'm');
+    }
+
+    //THE SUNSET PETER-PAN KNOB. The elevation correction (C.blurStrides) is exact down to about
+    //20 degrees and then hits this floor, so at a 5 degree sun it is leaving the kernel roughly
+    //4x wider on the ground than the geometry asks for — which is the shadow smeared sideways
+    //off the feet. The floor is there so the kernel never falls below a texel and hands the
+    //silhouette back its own sampling grid, and THAT reason still stands; but the other half of
+    //the old argument (a wide kernel erodes a small caster, because the blur drags the far-plane
+    //baseline into it) is much weaker now that the baseline is the ground. Worth an A/B rather
+    //than a new default: 0.35 -> 0.20 at cascade 0's 0.39 cm texel is 2.0 cm -> 1.1 cm of reach.
+    if(opts.blurMinFrac != null){
+      csm.cfg.blurMinFrac = Math.max(0.05, Math.min(1, +opts.blurMinFrac));
+      changed.push('blurMinFrac=' + csm.cfg.blurMinFrac);
+    }
+
     //THE EXTENT, LIVE — the one knob that changes how big a texel is on the ground, and the
     //only way to settle "is this cascade 0 or cascade 1" by experiment rather than by argument.
     //Halve it and the pixels halve IF you are in that cascade; nothing happens if you are not.
@@ -843,7 +1111,56 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     }
     var out = {
       expC: csm.cfg.expC, lightBleed: csm.cfg.lightBleed, minVariance: csm.cfg.minVariance,
+      groundFill: csm.cfg.groundFill !== false,
+      fillMargin: director.sunFillMargin == null ? 0.05 : director.sunFillMargin,
+      //What the prefill quad actually painted, per cascade, last time it rendered. `null` means
+      //the far-plane constant — either the knob is off, or (much more likely, and the thing to
+      //check before blaming the shader) the caller's reliefProvider never named a ground floor,
+      //so there is nothing to build a plane from. See the {relief, floor} contract in tick().
+      fillZ: csm.cascades.map(function(cc){
+        //⚠ A DECLINED CASCADE HAS NO fillZ, AND THAT IS NOT THE SAME AS HAVING NO PLANE. Say
+        //which it is, and what it would have cost — otherwise `null` reads as "the provider
+        //named no floor", a completely different thing to go and debug.
+        if(!cc.fillZ){
+          return cc.fillDeclined
+            ? {declined: true, why: cc.fillReason || 'unknown',
+               wouldCostM: +(cc.fillPeterPanM || 0).toFixed(2)}
+            : null;
+        }
+        var alt = Math.asin(Math.max(-1, Math.min(1, csm._sunDir ? csm._sunDir.y : 1)));
+        var cot = Math.cos(alt) / Math.max(Math.sin(alt), 1e-4);
+        var slab = cc.slabM || 0, sinA = Math.max(Math.sin(alt), 1e-4);
+        //`peterPanM` is the number that matters: the shadow's edge does not appear until this
+        //far down its own length, because the baseline is a virtual ground that far under the
+        //real one. It is (drop + spread) * cot(altitude), read back out of what was published.
+        //⚠ `inFront` means the plane came out nearer the light than part of the slab, so the
+        //quad fell back to the far-plane constant there. Not fatal any more (it used to black
+        //the cascade out), but it means the fill is doing nothing over that region — the fit is
+        //wrong, and an unloaded height grid is the usual reason.
+        var lo = cc.fillZ.zc - 0.5 * (Math.abs(cc.fillZ.zu) + Math.abs(cc.fillZ.zv));
+        return {zc: +cc.fillZ.zc.toFixed(3), zu: +cc.fillZ.zu.toFixed(3),
+                zv: +cc.fillZ.zv.toFixed(3), s: +cc.fillZ.s.toFixed(4), inFront: lo <= 0, declined: false,
+                spreadM: +(cc.fillZ.s * sinA * slab).toFixed(2),
+                peterPanM: +(cc.fillZ.s * sinA * slab * cot * 2).toFixed(2)};
+      }),
       maxMip: C.MAX_PENUMBRA_MIP, sunAngular: C.SUN_ANGULAR, blurStride: csm.cfg.blurStride,
+      blurMinFrac: csm.cfg.blurMinFrac,
+      //What the settling actually settled on, per cascade — the numbers to watch if the edge
+      //ever starts twitching again, because a jump in either IS the twitch.
+      //⚠ `yAtCentre` IS THE ONE TO READ — the height of the fitted plane under the cascade,
+      //which is what "is the baseline above or below the ground" actually asks. `y0` is its
+      //intercept at world (0,0), kilometres away, and reads as nonsense (243 next to a
+      //character standing at -5.2). I called it "153 m above the terrain" once on that basis.
+      settled: csm.cascades.map(function(cc){
+        var st = cc.settled;
+        return st ? {relief: +(+st.relief).toFixed(2), pad: +(+st.pad).toFixed(2),
+                     //THE ONE TO READ: the baseline's height under the cascade, comparable
+                     //directly against the ground you are standing on.
+                     yAtCentre: st.yc == null ? null : +st.yc.toFixed(2),
+                     y0: st.y0 == null ? null : +st.y0.toFixed(2),
+                     tilt: st.dydx == null ? null
+                         : [+st.dydx.toFixed(3), +st.dydz.toFixed(3)]} : null;
+      }),
       //The widest the contact hardening may filter, as a multiple of the texel and in cm on
       //the ground — the number to compare against the block size you can actually see.
       maxFilterGroundCm: (function(){
@@ -860,6 +1177,181 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     };
     console.log('[a-land csmTune]', out);
     return out;
+  };
+
+  //--- LOOK AT THE MAP ITSELF -------------------------------------------------------------
+  //Three rounds went into guessing what a dark patch on the ground WAS from photographs of the
+  //ground. That is the wrong surface to look at: everything the receiver knows came out of this
+  //texture, so read the texture.
+  //
+  //  ALand.debug.csmPeek()        — all cascades, side by side, pinned to the corner
+  //  ALand.debug.csmPeek(0)       — just cascade 0
+  //  ALand.debug.csmPeek(0, 512)  — at a chosen size
+  //  ALand.debug.csmPeek(null, 0) — take it back down
+  //
+  //Shows M1, the first warped moment: exp(expC * z), z measured FROM THE LIGHT. So
+  //**DARK = near the light = an occluder**, and **WHITE = the far plane = empty**. (I published
+  //this legend backwards the first time and it inverts every reading — the empty cascades are
+  //the white ones.) A cascade that is uniformly white has nothing in it at all; a full-range
+  //ramp is the ground-fill plane, and a ramp that reaches BLACK is a fill sitting on the near
+  //plane, where it shadows everything behind it.
+  //⚠ The pixels are read back off the GPU, which stalls the pipe — this is a debug call, not
+  //something to leave running.
+  ALand.debug.csmPeek = function(which, size, director){
+    if(!director && typeof document !== 'undefined'){
+      var el = document.querySelector('a-land-terrain') || document.querySelector('[land-terrain]');
+      var comp = el && el.components && el.components['land-terrain'];
+      director = (comp && comp.director) || null;
+    }
+    var csm = director && director.sunCSM;
+    if(!csm){ console.warn('[a-land] csmPeek: no sun CSM'); return null; }
+    var host = document.getElementById('aland-csm-peek');
+    if(size === 0){ if(host) host.remove(); return null; }
+    //⚠ `director.sceneEl.renderer` — the director does not own one. Everything else in this
+    //file that needs a renderer is HANDED one by tick(); this is the only path that has to go
+    //and find it.
+    var renderer = (director.sceneEl && director.sceneEl.renderer) || director.renderer || null;
+    if(!renderer){ console.warn('[a-land] csmPeek: no renderer'); return null; }
+
+    var px = size > 0 ? size : 256;
+    if(!host){
+      host = document.createElement('div');
+      host.id = 'aland-csm-peek';
+      host.style.cssText = 'position:fixed;right:8px;bottom:8px;z-index:99999;display:flex;' +
+                           'gap:6px;background:#111;padding:6px;border:1px solid #444;font:' +
+                           '11px monospace;color:#ccc';
+      document.body.appendChild(host);
+    }
+    host.innerHTML = '';
+
+    var list = (which == null) ? csm.cascades.map(function(_, i){ return i; }) : [which];
+    var out = [];
+    for(var k = 0; k < list.length; k++){
+      var i = list[k], c = csm.cascades[i];
+      if(!c || !c.target) continue;
+      var n = c.cfg.mapSize;
+      //⚠ READ THE WHOLE MAP AT ITS OWN SIZE, then downsample on the CPU. Reading a sub-rect
+      //would show a corner and call it the cascade, and reading into a smaller buffer is not a
+      //thing readRenderTargetPixels does.
+      var buf = new Float32Array(n * n * 4);
+      try {
+        renderer.readRenderTargetPixels(c.target, 0, 0, n, n, buf);
+      } catch(e){
+        console.warn('[a-land] csmPeek: could not read cascade ' + i, e);
+        continue;
+      }
+      //M1 spans [1, exp(expC)] by construction, so normalise against that rather than against
+      //the frame's own min/max — otherwise an empty cascade auto-scales its noise to full
+      //contrast and looks like it is full of casters.
+      var lo = 1, hi = Math.exp(csm.cfg.expC), span = Math.max(1e-6, hi - lo);
+      var cv = document.createElement('canvas');
+      cv.width = px; cv.height = px;
+      cv.style.cssText = 'image-rendering:pixelated;width:' + px + 'px;height:' + px + 'px';
+      var ctx = cv.getContext('2d'), img = ctx.createImageData(px, px);
+      var minV = Infinity, maxV = -Infinity, step = n / px;
+      for(var y = 0; y < px; y++){
+        for(var x = 0; x < px; x++){
+          //Flip y: readRenderTargetPixels is bottom-up, a canvas is top-down.
+          var sx = Math.min(n - 1, (x * step) | 0);
+          var sy = Math.min(n - 1, ((px - 1 - y) * step) | 0);
+          var v = buf[(sy * n + sx) * 4];
+          if(v < minV) minV = v;
+          if(v > maxV) maxV = v;
+          var g = Math.max(0, Math.min(255, Math.round((v - lo) / span * 255)));
+          var o = (y * px + x) * 4;
+          img.data[o] = g; img.data[o + 1] = g; img.data[o + 2] = g; img.data[o + 3] = 255;
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+      var box = document.createElement('div');
+      var cap = document.createElement('div');
+      cap.textContent = 'cascade ' + i + '  ' + c.cfg.extent + ' m';
+      box.appendChild(cap); box.appendChild(cv);
+      host.appendChild(box);
+      out.push({cascade: i, extentM: c.cfg.extent, mapSize: n,
+                m1Min: +minV.toFixed(3), m1Max: +maxV.toFixed(3),
+                //Uniform M1 = nothing in this cascade but the baseline.
+                uniform: (maxV - minV) < 1e-3, rendered: !!c.rendered});
+    }
+    console.log('[a-land csmPeek] DARK = an occluder NEAR THE LIGHT, WHITE = the far plane ' +
+                '(empty). A full-range ramp is the ground fill; one that reaches black is a ' +
+                'fill on the near plane. csmPeek(null, 0) removes it.');
+    if(console.table) console.table(out);
+    return out;
+  };
+
+  //--- DRAW THE CASCADE FOOTPRINTS ON THE GROUND -------------------------------------------
+  //  ALand.debug.csmBounds()        — outline every cascade where it actually falls
+  //  ALand.debug.csmBounds(false)   — take them away
+  //
+  //⚠ THE FOOTPRINT IS A SQUARE IN THE LIGHT'S BASIS, NOT THE WORLD'S, and that is the whole
+  //reason to draw it rather than reason about it: it is axis-aligned to the SUN, so it appears
+  //rotated by the sun's azimuth, and at a low sun the ground under it stretches by 1/sin(alt) —
+  //4x at 14 degrees, so a 16 m cascade paints 64 m of hillside. A patch of ground that size is
+  //not obviously "the near cascade" to anybody looking at it, which cost several rounds.
+  //Lines are drawn at the terrain height so they follow the hills.
+  ALand.debug.csmBounds = function(on, director){
+    if(!director && typeof document !== 'undefined'){
+      var el = document.querySelector('a-land-terrain') || document.querySelector('[land-terrain]');
+      var comp = el && el.components && el.components['land-terrain'];
+      director = (comp && comp.director) || null;
+    }
+    var csm = director && director.sunCSM;
+    if(!csm){ console.warn('[a-land] csmBounds: no sun CSM'); return null; }
+    var scene = csm.scene || (director.sceneEl && director.sceneEl.object3D);
+    if(!scene){ console.warn('[a-land] csmBounds: no scene'); return null; }
+
+    if(csm._boundsHelper){ scene.remove(csm._boundsHelper); csm._boundsHelper = null; }
+    if(on === false){ return null; }
+
+    var C = ALand.core.csm;
+    var b = C.basis(csm._sunDir);
+    var group = new THREE.Group();
+    group.name = 'aland-csm-bounds';
+    //⚠ NOT on the caster layer, or the outlines would cast shadows of their own into the very
+    //maps they are drawn to explain.
+    var colours = [0xff4444, 0x44ff44, 0x4488ff];
+    var SEG = 48;
+    for(var i = 0; i < csm.cascades.length; i++){
+      var c = csm.cascades[i];
+      //Same snapped centre `C.fit` uses, so the outline is where the cascade REALLY is rather
+      //than where the camera is — they differ by up to a texel, and more importantly the fit
+      //rounds to the lattice.
+      var fit = C.fit(c.cfg, csm._sunDir, csm._tmpPivot, {relief: 0, slabPad: 0});
+      var half = fit.halfExtent, pts = [];
+      for(var e = 0; e < 4; e++){
+        for(var t = 0; t < SEG; t++){
+          //Walk the square's perimeter in the LIGHT's basis, then drop each point onto the
+          //terrain so the line follows the ground it is describing.
+          var f0 = t / SEG, f1 = (t + 1) / SEG;
+          var corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+          var a0 = corners[e], a1 = corners[(e + 1) % 4];
+          var mk = function(f){
+            var rx = (a0[0] + (a1[0] - a0[0]) * f) * half;
+            var ru = (a0[1] + (a1[1] - a0[1]) * f) * half;
+            var x = fit.centre.x + b.right.x * rx + b.up.x * ru;
+            var z = fit.centre.z + b.right.z * rx + b.up.z * ru;
+            var y = director.getHeightAt ? director.getHeightAt(x, z) : 0;
+            return new THREE.Vector3(x, y + 0.15, z);
+          };
+          pts.push(mk(f0), mk(f1));
+        }
+      }
+      var geo = new THREE.BufferGeometry().setFromPoints(pts);
+      var mat = new THREE.LineBasicMaterial({ color: colours[i % colours.length],
+                                              depthTest: false, transparent: true, opacity: 0.9 });
+      var line = new THREE.LineSegments(geo, mat);
+      line.renderOrder = 999;
+      group.add(line);
+    }
+    scene.add(group);
+    csm._boundsHelper = group;
+    var alt = Math.asin(Math.max(-1, Math.min(1, csm._sunDir.y)));
+    console.log('[a-land csmBounds] red=0 green=1 blue=2. Sun ' +
+      (alt * 180 / Math.PI).toFixed(1) + ' deg, so the ground under each square stretches ' +
+      (1 / Math.max(Math.sin(alt), 1e-4)).toFixed(1) + 'x along the sun. ' +
+      'csmBounds(false) removes them. ⚠ STATIC — call it again after moving.');
+    return csm.cascades.map(function(c){ return c.cfg.extent; });
   };
 
   //--- WHICH CASCADE IS SHADOWING THIS SPOT ---------------------------------------------

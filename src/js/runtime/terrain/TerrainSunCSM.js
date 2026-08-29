@@ -1112,7 +1112,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     var out = {
       expC: csm.cfg.expC, lightBleed: csm.cfg.lightBleed, minVariance: csm.cfg.minVariance,
       groundFill: csm.cfg.groundFill !== false,
-      fillMargin: director.sunFillMargin == null ? 0.05 : director.sunFillMargin,
+      fillMargin: director.sunFillMargin == null ? 0.02 : director.sunFillMargin,
       //What the prefill quad actually painted, per cascade, last time it rendered. `null` means
       //the far-plane constant — either the knob is off, or (much more likely, and the thing to
       //check before blaming the shader) the caller's reliefProvider never named a ground floor,

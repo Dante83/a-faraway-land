@@ -926,6 +926,47 @@ function near(a, b, eps, msg){ ok(Math.abs(a - b) <= eps, msg + ` (${a} vs ${b})
     near(a26, a10, 0.03, 'the response depends on margin/height, not on the sun angle');
   }
 
+  //--- ⚠⚠⚠ SEPARATE EXPONENTS ARE WORSE HERE, AND THE DROP IS THE REAL LEVER ----------------
+  //The textbook float32 EVSM pair is 42 positive / 5 negative, and it is wrong for a-land —
+  //not marginally, in every cell. The paper assumes empty map = FAR PLANE; a-land's prefill
+  //quad paints the GROUND, so a typical footprint mixes an occluder with a baseline DEEPER
+  //than the receiver, M1 is a mean of exp(c z), and a bigger c widens that domination
+  //exponentially. Pinned so nobody re-derives 42/5 from a paper and ships it.
+  {
+    const R2 = Math.PI / 180;
+    const resp = (deg, f, drop, spr, cp, cn) => {
+      const a = deg * R2, sun = {x: 0, y: Math.sin(a), z: -Math.cos(a)}, gY = 30;
+      const fit = C.fit({extent: 16, mapSize: 4096}, sun, {x: 0, y: gY, z: 0},
+                        {relief: 1.89, slabPad: 3.25, groundPlane: gY - drop});
+      const slab = fit.far - fit.near, zr = C.groundFillZ(fit, gY).zc;
+      const occ = C.moments(zr - (1.25 * Math.sin(a)) / slab, cp);
+      const base = C.groundFillZ(fit, gY - drop, spr);
+      const bm = C.fillMoments(base.zc, base.s, cp), m = [];
+      for (let i = 0; i < 4; i++) m.push(f * occ[i] + (1 - f) * bm[i]);
+      //cn is carried only to document the intent of the experiment; one exponent serves both.
+      return C.evsmShadow(m, zr, {expC: cp});
+    };
+    //A HALF-COVERED footprint is the honest middle of the penumbra: ideal 0.500.
+    const half = (drop, c) => resp(14.2, 0.5, drop, drop, c, c);
+    ok(half(0.05, 42) > half(0.05, 5),
+       'raising the warp constant makes the low-sun penumbra WORSE, not softer — the deeper ' +
+       `baseline dominates M1 harder (${half(0.05, 42).toFixed(3)} vs ${half(0.05, 5).toFixed(3)}, ` +
+       'ideal 0.500)');
+    //...while the baseline DROP moves it a long way, in the right direction.
+    ok(half(0.01, 5) < half(0.05, 5) - 0.3,
+       'the baseline drop is the real lever: 1 cm recovers most of the soft edge that 5 cm ' +
+       `loses (${half(0.01, 5).toFixed(3)} vs ${half(0.05, 5).toFixed(3)}, ideal 0.500)`);
+    ok(half(0.20, 5) > 0.95,
+       '...and 20 cm of it removes the penumbra outright');
+    //The shipped floor has to be nearer the good end than the bad one.
+    const td0 = fs.readFileSync(path.resolve(ROOT, 'src/js/runtime/director/TerrainDirector.js'), 'utf8');
+    ok(/var floor = self\.sunFillMargin == null \? 0\.0[12] : self\.sunFillMargin;/.test(td0),
+       'the shipped drop floor is 1-2 cm, not 5');
+    ok(/var spread = Math\.max\(floor,/.test(td0),
+       '...and the SPREAD floor is the same number — the receiver only sees their sum, so ' +
+       'leaving a second hardcoded floor would make fillMargin look inert');
+  }
+
   //--- ⚠⚠ THE BASELINE IS A VIRTUAL GROUND, AND ITS DROP IS PETER-PANNING -------------------
   //(2026-08-26 round 10c, Dante: "he peter pans no matter what".) A caster point L metres down
   //its own shadow is L/cos(altitude) deep; the baseline sits (drop + spread)/sin(altitude) deep;
@@ -1294,7 +1335,7 @@ function near(a, b, eps, msg){ ok(Math.abs(a - b) <= eps, msg + ` (${a} vs ${b})
        'getHeightAt takes an optional miss value and still defaults to 0 for everyone else');
     ok(/plane: \{y0: fit\.y0 - margin - fit\.dydx \* ox - fit\.dydz \* oz/.test(td),
        'the director fits a PLANE, and shifts its intercept off the grid centre');
-    ok(/var spread = Math\.max\(0\.05, fit\.below, fit\.above \* 0\.5, step \* 0\.25\)/.test(td),
+    ok(/var spread = Math\.max\(floor, fit\.below, fit\.above \* 0\.5, step \* 0\.25\)/.test(td),
        '...with a spread sized by the fit RESIDUAL, not by a fixed cushion');
     //⚠ a grid that slides under the camera makes min() a step function of WALKING.
     ok(/Math\.round\(cx \/ spacing\) \* spacing/.test(td) &&

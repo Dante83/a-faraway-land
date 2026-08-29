@@ -761,11 +761,28 @@ ALand.runtime.director.TerrainDirector.prototype._tickSunShadows = function(){
         //cushion — every centimetre of it is centimetres of missing shadow times cot(altitude).
         //The grid is snapped and 2 m apart on the near cascade over terrain authored at about a
         //texel per metre, so the fit is close and the residual carries the real uncertainty.
-        var margin = Math.max(self.sunFillMargin == null ? 0.05 : self.sunFillMargin, fit.below);
+        //⚠⚠ THE FLOOR IS THE WHOLE PENUMBRA AT A LOW SUN, and 0.05 was already too much.
+        //Measured (a 1.25 m caster at 14.2 deg, footprint 25/50/75/90% blocked; ideal
+        //0.750 / 0.500 / 0.250 / 0.100), varying drop+spread:
+        //   0.01 m   0.900  0.548  0.155  0.000    <- near ideal
+        //   0.05 m   1.000  0.967  0.572  0.129    <- what shipped
+        //   0.20 m   1.000  1.000  0.999  0.811    <- gone
+        //Everything here is multiplied by cot(altitude), so the same floor that is invisible at
+        //noon eats most of the soft edge at dusk. It is a FLOOR under the fit's own residual,
+        //not a safety cushion: on rough ground `fit.below` and the step term below dominate it
+        //anyway, and it only binds where the ground really is flat — which is exactly where
+        //nothing needs protecting. ⚠ Raising it "to be safe" is spending penumbra to buy
+        //nothing. Live: ALand.debug.csmTune({fillMargin: n}).
+        var floor = self.sunFillMargin == null ? 0.02 : self.sunFillMargin;
+        var margin = Math.max(floor, fit.below);
         //What the grid could still have stepped over BETWEEN samples: the residual it did see,
         //plus a quarter of the biggest adjacent step as insurance on rough ground. This is what
         //keeps an unsampled ditch a soft darkening instead of a black patch.
-        var spread = Math.max(0.05, fit.below, fit.above * 0.5, step * 0.25);
+        //⚠ THE SAME FLOOR, not a second hardcoded one. The measurement above varied drop and
+        //spread TOGETHER because the receiver only ever sees their sum; leaving a 0.05 here
+        //while the margin came down would have held the response exactly where it was and made
+        //`fillMargin` look like it does nothing.
+        var spread = Math.max(floor, fit.below, fit.above * 0.5, step * 0.25);
         return {relief: Math.min(Math.abs(vr[1] - vr[0]),
                                  Math.max(hi - pivot, pivot - lo) + 1.0),
                 //⚠⚠ HOW FAR THIS FIT ACTUALLY SAW, in metres from the centre. The caller paints

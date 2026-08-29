@@ -48,14 +48,37 @@ ALand.core = ALand.core || {};
     //ringing transition instead of a soft edge. (a-water landing on 5.0 independently is not
     //corroboration — check what IT allocates before borrowing the number back.)
     //
-    //⚠ NOT SIMPLY RAISEABLE TO 44, because ONE constant serves both moments here — exp(c z) and
-    //-exp(-c z). Raising it sharpens the positive half and drives the negative half under
-    //`minVariance`, whose floor saturates that bound at "lit" and quietly turns EVSM4 into
-    //EVSM2. The textbook fix is SEPARATE exponents (the usual float32 pair is 42 positive /
-    //5 negative), which means splitting params.x and touching both receivers' GLSL — terrain's
-    //is GENERATED, so that needs a create-shader.py run, which is Dante's to make.
-    //Sweep it first with `ALand.debug.csmTune({expC: n})`, which reaches the caster, the
-    //prefill quad and both receivers at once, and look at an actual shadow edge.
+    //⚠⚠⚠ SEPARATE EXPONENTS (the textbook float32 42/5) WERE TRIED AND ARE MEASURABLY WORSE
+    //HERE. Do not re-derive this from a paper; the paper assumes a different baseline.
+    //
+    //The usual argument is sound in the usual pipeline: E[exp(2c z)] must stay in range, so
+    //float32 allows c up to ln(3.4e38)/2 = 44.36, and one constant serving both halves means
+    //raising it tightens the positive bound while driving -exp(-2c z) under `minVariance`,
+    //turning EVSM4 into EVSM2. All true. It is also beside the point here.
+    //
+    //a-land's footprints are not "occluder plus far-plane clear" — the prefill quad paints the
+    //GROUND, so a typical blur footprint mixes a real occluder with a baseline that is DEEPER
+    //than the receiver. M1 is a mean of exp(c z), so the deepest sample dominates it, and a
+    //bigger c widens that domination exponentially. Measured (a 1.25 m caster, footprint
+    //25/50/75/90% blocked; ideal 0.750 / 0.500 / 0.250 / 0.100):
+    //
+    //   14.2 deg   5/5   1.000  0.967  0.572  0.129
+    //             42/5   1.000  0.991  0.656  0.190     <- worse in every cell
+    //     45 deg   5/5   0.838  0.488  0.121  0.000
+    //             42/5   0.901  0.590  0.180  0.000     <- worse in every cell
+    //
+    //...and the peter-pan onset at 14.2 deg went 2.14 m -> 3.91 m, 82% WORSE. This is the same
+    //effect the fill's own comment records ("raising expC only widens the domination; that is
+    //why expC 30 read as pixelated rather than softer") — it applies to the split too, because
+    //the split raises the POSITIVE exponent, which is the one doing the dominating.
+    //
+    //⚠ THE REAL LEVER IS THE BASELINE DROP, not the warp. Same table, 5/5, varying drop+spread:
+    //   0.01 m   0.900  0.548  0.155  0.000     <- near ideal
+    //   0.05 m   1.000  0.967  0.572  0.129     <- what shipped
+    //   0.20 m   1.000  1.000  0.999  0.811     <- gone
+    //Every centimetre of drop costs centimetres of penumbra times cot(altitude). Spend effort
+    //there. `lightBleed` 0.2 was also swept and is already well chosen (0.05 and 0.30 are both
+    //worse at the deep end).
     expC: 5.0,
     //Floor on the variance. Zero variance (every texel in the blur footprint at the same
     //depth) makes Chebyshev degenerate into the binary comparison we came here to escape.

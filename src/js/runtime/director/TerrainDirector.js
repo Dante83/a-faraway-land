@@ -890,6 +890,26 @@ ALand.runtime.director.TerrainDirector.prototype.addShadowCaster = function(mesh
   return true;
 };
 
+//THE HERO: one character whose self-shadow gets its own cascade. He must ALSO be registered
+//with addShadowCaster — the hero map is his self-shadow only, and his shadow on the ground
+//still comes from the ordinary cascades. His material then has to opt in on the receiving
+//side too, with ObjectMaterial.applyPhotometry(shader, {sunShadow: true, hero: true}); the map
+//without the define shadows nothing, and the define without the map is inert.
+//
+//See core/csm.DEFAULTS.hero for what this buys and why: the artifact it removes is sub-texel
+//phase noise (cascade 0 snaps its grid to the WORLD, so a walking character re-quantizes every
+//frame and his cloth fizzes like static), and the cure is a box centred on HIM.
+ALand.runtime.director.TerrainDirector.prototype.setHeroShadowCaster = function(mesh, heightM){
+  if(!this.sunCSM) return false;
+  var ok = mesh ? this.sunCSM.setHero(mesh, heightM) : this.sunCSM.clearHero();
+  //The hero map is published through the same uniforms() the cascades use, so the receivers
+  //need one write to pick it up — they are otherwise only written when a cascade re-renders.
+  if(ALand.runtime.ObjectMaterial && ALand.runtime.ObjectMaterial.setSunShadow){
+    ALand.runtime.ObjectMaterial.setSunShadow(this.sunCSM.uniforms());
+  }
+  return ok;
+};
+
 ALand.runtime.director.TerrainDirector.prototype.removeShadowCaster = function(mesh){
   var list = this._externalCasters;
   if(!list) return false;

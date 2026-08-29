@@ -54,6 +54,11 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //what excludes the terrain, the sky, the gizmos and the editor's preview ghosts from the
   //caster pass without a single explicit test.
   var CASTER_LAYER = 7;
+  //The hero cascade draws ONLY the registered character, and it draws him out of the same
+  //scene graph rather than a private one — reparenting a SkinnedMesh detaches it from its
+  //skeleton's world matrices and it casts its bind pose. `enable` rather than `set`, so his
+  //layer-0 visibility in the main pass is untouched.
+  var HERO_LAYER = 8;
   //Scratch for the blur's world axes — allocated once, on the first CSM built.
   var _blurRight = null, _blurUp = null;
 
@@ -206,6 +211,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   var CASTER_FRAG = [
     'precision highp float;',
     'uniform float u_expC;',
+    //(k, slopeClamp, constant) — see core/csm.DEFAULTS.casterBias and C.casterBias, which this
+    //transcribes. The ground baseline mesh gets k=0 here: it already carries its own offset.
+    'uniform vec3 u_casterBias;',
     'void main(){',
     '  #ifdef ALAND_CUTOUT',
     //ALAND_ALPHA_CH is `a` (the diffuse map's alpha) or `g` (an alphaMap — three reads
@@ -213,6 +221,17 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     '    if (texture2D(u_alphaMap, vAlandUv).ALAND_ALPHA_CH < u_alphaCutoff) discard;',
     '  #endif',
     '  float z = gl_FragCoord.z;',            //ortho camera: gl_FragCoord.z is linear in depth
+    //THE SLOPE-SCALED BIAS. A texel stores ONE depth for its whole footprint, so on a surface
+    //tilted in light space the stored value is up to half a texel of slope nearer the light
+    //than the receiver reading it back — and the surface shadows itself. dFdx/dFdy of
+    //gl_FragCoord.z is exactly "depth change per texel", because the shadow map IS the raster
+    //grid, so u_casterBias.x is a pure texel count and needs no scaling by cascade or sun.
+    //⚠ THE CLAMP IS LOAD-BEARING: with side:DoubleSide on thin cloth a derivative taken across
+    //a SILHOUETTE spans two surfaces and reports a slope that is not a slope.
+    '  float slope = min(max(abs(dFdx(z)), abs(dFdy(z))), u_casterBias.y);',
+    //Clamp to 1.0: a caster pushed past the far plane would wrap to a near depth and shadow
+    //the entire cascade — much louder than the acne this is here to fix.
+    '  z = clamp(z + u_casterBias.x * slope + u_casterBias.z, 0.0, 1.0);',
     '  float pos = exp(u_expC * z);',
     '  float neg = -exp(-u_expC * z);',
     '  gl_FragColor = vec4(pos, pos * pos, neg, neg * neg);',
@@ -241,6 +260,23 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     var d = C.DEFAULTS, k;
     for(k in d) if(d.hasOwnProperty(k)) this.cfg[k] = d[k];
     for(k in opts) if(opts.hasOwnProperty(k) && this.cfg.hasOwnProperty(k)) this.cfg[k] = opts[k];
+    //⚠ THE LOOP ABOVE IS A SHALLOW COPY. `casterBias` is the only object-valued default, so
+    //without this every SunCSM shares one, and csmTune on any instance writes core/csm.DEFAULTS
+    //for the whole page — including the next world loaded.
+    //⚠ SAME TRAP AS casterBias BELOW: `cfg` is a SHALLOW copy of DEFAULTS, and `hero` is an
+    //object, so two SunCSM instances (the editor's and a runtime's) would share one and
+    //csmTune on either would move both. Copy it.
+    var _h = this.cfg.hero || C.DEFAULTS.hero;
+    this.cfg.hero = {mapSize: _h.mapSize, fitScale: _h.fitScale, pad: _h.pad,
+                     extentStep: _h.extentStep, minExtent: _h.minExtent,
+                     maxExtent: _h.maxExtent, slabPad: _h.slabPad,
+                     selfBiasScale: _h.selfBiasScale};
+    //Off until a character is registered — see setHero.
+    this.hero = null;
+    this._heroPublish = false;
+    this.cfg.casterBias = {k: this.cfg.casterBias.k,
+                           slopeClamp: this.cfg.casterBias.slopeClamp,
+                           constant: this.cfg.casterBias.constant};
 
     this.enabled = opts.enabled !== false;
     this.relief = opts.relief || 0;          //half-range of terrain height in the world, metres
@@ -362,7 +398,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     this._tmpCam = new THREE.Vector3();
   };
 
+  var _heroAnchor = new THREE.Vector3();
   SunCSM.CASTER_LAYER = CASTER_LAYER;
+  SunCSM.HERO_LAYER = HERO_LAYER;
 
   //The far-plane moments (z = 1), pushed to the prefill quad.
   SunCSM.prototype._recomputeClear = function(){
@@ -475,6 +513,219 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
 
   //One EVSM caster material per caster mesh, carrying that mesh's cutout so foliage casts
   //foliage-shaped shadows. Built once per mesh (a rebuild disposes them).
+  //THE GROUND BASELINE IS A CASTER MATERIAL WITH THE BIAS TURNED OFF, and that is deliberate.
+  //It already sits `bias` metres behind the ground ALONG THE LIGHT (GROUND_BIAS_PER_M, sized to
+  //the mesh-vs-drawn-terrain mismatch and priced in metres of lost shadow by groundStats.
+  //shadowLostM). Stacking the slope-scaled acne bias on top would double-count and walk straight
+  //back into the peter-pan that rounds 10c-15 closed. Different quantity, different reason.
+  SunCSM.prototype._groundBaselineMaterial = function(){
+    var mat = this._casterMaterial(null);
+    mat.uniforms.u_casterBias.value.x = 0;
+    mat.userData._alandNoCasterBias = true;      //so csmTune's live sweep skips it
+    return mat;
+  };
+
+  //--- THE HERO CASCADE ------------------------------------------------------------------
+  //One character's own self-shadow, in a cascade that belongs to him. See core/csm.DEFAULTS
+  //.hero for the measurement that justifies it: the artifact this removes is SUB-TEXEL PHASE
+  //NOISE, and the cure is that this box is centred on HIM (C.fitHero does not snap), so
+  //walking no longer re-quantizes his cloth. Resolution is the secondary benefit.
+  //
+  //⚠ IT HOLDS ONLY HIM, AND ONLY HE READS IT. Both halves matter. If anything else rendered
+  //into it, that thing would swim as he walked — the box moves with him. And the ground still
+  //reads his shadow out of cascade 0, so nothing outside his own material changes.
+  //
+  //`heightM` is his world height; omit it and his declared _alandCasterHeight is used, then
+  //1.25 m. It only sizes a quantized box, so it does not need to be exact — but it must be
+  //STABLE, because a box that breathes rescales the texel and brings the fizz back.
+  SunCSM.prototype.setHero = function(mesh, heightM){
+    var C = ALand.core.csm;
+    this.clearHero();
+    if(!mesh) return false;
+    var h = (heightM > 0) ? heightM
+          : ((mesh.userData && mesh.userData._alandCasterHeight > 0)
+              ? mesh.userData._alandCasterHeight : 1.25);
+    var meshes = [];
+    mesh.traverse(function(o){ if(o.isMesh || o.isSkinnedMesh) meshes.push(o); });
+    if(!meshes.length) return false;
+    //⚠ THE LAYER IS NOT STAMPED HERE. The hero camera draws everything carrying HERO_LAYER, but
+    //only meshes that are REGISTERED CASTERS get the EVSM caster material swapped in — so a
+    //mesh under him that is not a caster would render its ALBEDO into the moments buffer, which
+    //is four unrelated floats read as a depth distribution. Liam has exactly that case already:
+    //his real hair deliberately casts nothing (a decimated proxy casts for it), so it is under
+    //his root and is not a caster. _renderHero therefore stamps the layer on precisely the set
+    //it has just given caster materials to, and takes it off again afterwards.
+
+    var cfg = this.cfg.hero || C.DEFAULTS.hero;
+    var sz = cfg.mapSize;
+    var rt = new THREE.WebGLRenderTarget(sz, sz, {
+      format: THREE.RGBAFormat, type: THREE.FloatType,
+      minFilter: THREE.LinearMipMapLinearFilter, magFilter: THREE.LinearFilter,
+      depthBuffer: true, stencilBuffer: false,
+      generateMipmaps: true          //same immutable-storage reasoning as the cascades above
+    });
+    //The blur ping-pong is keyed by SIZE and shared; the hero is usually a size of its own.
+    if(!this._blurs[sz]){
+      this._blurs[sz] = new THREE.WebGLRenderTarget(sz, sz, {
+        format: THREE.RGBAFormat, type: THREE.FloatType,
+        minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
+        depthBuffer: false, stencilBuffer: false, generateMipmaps: false
+      });
+    }
+    var cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 1000);
+    cam.matrixAutoUpdate = false;
+    cam.layers.set(HERO_LAYER);
+    this.hero = {mesh: mesh, meshes: meshes, heightM: h, cfg: cfg,
+                 target: rt, camera: cam, matrix: new THREE.Matrix4(),
+                 slabM: 0, texelM: 0, extent: 0, rendered: false, passes: 0};
+    this._castersDirty = true;    //his submeshes need caster materials built for them
+    return true;
+  };
+
+  SunCSM.prototype.clearHero = function(){
+    var h = this.hero;
+    if(!h) return false;
+    //_renderHero takes the layer off every frame; this is the belt-and-braces for a hero
+    //cleared mid-pass, and it is why h.meshes is kept at all after the caster set is known.
+    for(var i = 0; i < h.meshes.length; i++) h.meshes[i].layers.disable(HERO_LAYER);
+    if(h.target) h.target.dispose();
+    this.hero = null;
+    return true;
+  };
+
+  //Rendered EVERY frame a hero is registered, unlike the cascades. He animates in place, so
+  //"has the camera crossed a texel" is the wrong question — a stale hero map freezes his
+  //self-shadow in a pose he has left. It is one 2048² pass over one character plus two blur
+  //passes, which is why the box is kept small rather than the schedule clever.
+  SunCSM.prototype._renderHero = function(renderer){
+    var C = ALand.core.csm;
+    var h = this.hero;
+    if(!h || !h.meshes.length) return false;
+
+    h.mesh.updateWorldMatrix(true, false);
+    _heroAnchor.setFromMatrixPosition(h.mesh.matrixWorld);
+    //HOW FAR HIS ANCHOR MOVED SINCE THE LAST PASS. The whole feature rests on this anchor being
+    //the character's own stable root: the box is centred on it, so if it is steady his cloth
+    //keeps its sub-texel phase and the static goes away. Hand it an ANIMATED node instead — a
+    //hips bone, anything the rig writes every frame — and the box jitters with the animation,
+    //the phase moves anyway, and the cascade quietly buys nothing. That failure looks exactly
+    //like "the hero cascade did not help", so measure it rather than assume it.
+    if(h.lastAnchor){
+      h.anchorDriftM = _heroAnchor.distanceTo(h.lastAnchor);
+      h.anchorDriftMax = Math.max(h.anchorDriftMax || 0, h.anchorDriftM);
+    } else h.lastAnchor = new THREE.Vector3();
+    h.lastAnchor.copy(_heroAnchor);
+    //⚠ AND THE BOX'S ORIENTATION MUST NOT FOLLOW THE SUN CONTINUOUSLY. The basis is built from
+    //the sun direction, so a sun that moves every frame ROTATES the box every frame — and a
+    //rotating box re-quantizes his cloth exactly the way a world-snapped grid does, undoing the
+    //entire point of the cascade through a second door. The cascades never had this problem
+    //because they only re-render once the sun has moved past sunEpsDeg; this pass renders every
+    //frame, so it has to quantize the sun itself.
+    //It is invisible at real time (15 deg/hour is 0.001 texels a frame) and total under an
+    //accelerated day — a-land worlds routinely run one in a couple of minutes, which is over a
+    //texel a frame. Hold the sun until it has genuinely moved, then step, exactly as C.fit's
+    //callers do.
+    if(!h.sun || C.sunMoved(h.sun, this._sunDir, this.cfg.sunEpsDeg)){
+      h.sun = {x: this._sunDir.x, y: this._sunDir.y, z: this._sunDir.z};
+    }
+    var fit = C.fitHero(_heroAnchor, h.heightM, h.sun, h.cfg);
+    var cam = h.camera;
+    cam.left = -fit.halfExtent; cam.right = fit.halfExtent;
+    cam.top = fit.halfExtent;   cam.bottom = -fit.halfExtent;
+    cam.position.set(fit.position.x, fit.position.y, fit.position.z);
+    cam.lookAt(fit.centre.x, fit.centre.y, fit.centre.z);
+    cam.near = fit.near;
+    cam.far = fit.far;
+    cam.updateMatrix();
+    cam.updateMatrixWorld(true);
+    cam.updateProjectionMatrix();
+    cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
+    h.matrix.identity()
+      .multiply(this._texSpace)
+      .multiply(cam.projectionMatrix)
+      .multiply(cam.matrixWorldInverse);
+
+    //His own caster materials, swapped in for the pass — the same instances the cascades use,
+    //and the two passes never overlap.
+    //His own caster meshes: the intersection of "under his root" and "registered as a caster".
+    //Both the material swap and the layer are applied to exactly this set, and both are undone
+    //below — see the note in setHero for why the layer cannot simply be stamped once.
+    var swapped = [], i, k;
+    for(i = 0; i < this._casters.length; i++){
+      var e = this._casters[i];
+      if(h.meshes.indexOf(e.mesh) === -1) continue;
+      swapped.push({mesh: e.mesh, prev: e.mesh.material});
+      e.mesh.material = e.mat;
+      e.mesh.layers.enable(HERO_LAYER);
+    }
+    if(!swapped.length) return false;   //he is not registered as a caster yet: addShadowCaster
+
+    //THE SAME FOUR GUARDS THE CASCADE PASS TAKES, for the same four reasons — this pass calls
+    //renderer.render on the live scene exactly as that one does, so every trap documented in
+    //_renderCascades applies here verbatim. In particular a Color scene.background FORCE-clears
+    //ignoring autoClear, and a bright sky lands on M1 >= 1: a phantom occluder at the near
+    //plane, which here would put the character wholly in shadow.
+    var prevTarget = renderer.getRenderTarget();
+    var prevBg = this.scene.background;
+    var prevAutoClear = renderer.autoClear;
+    var prevAuto = renderer.shadowMap.autoUpdate;
+    var prevNeeds = renderer.shadowMap.needsUpdate;
+    this.scene.background = null;
+    renderer.autoClear = false;
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = false;
+
+    renderer.setRenderTarget(h.target);
+    renderer.clear(false, true, false);
+    //The far-plane baseline, so texels he does not cover read LIT rather than as an occluder
+    //at the near plane. No ground fill and no ground mesh here: nothing but him is in this box,
+    //and a fitted ground plane inside a 2 m box centred on a character is meaningless.
+    var prevFillOn = this._fillMat.uniforms.u_fillOn.value;
+    this._fillMat.uniforms.u_fillOn.value = 0;
+    renderer.render(this._fillScene, this._blurCam);
+    renderer.render(this.scene, cam);
+    this._fillMat.uniforms.u_fillOn.value = prevFillOn;
+
+    for(k = 0; k < swapped.length; k++){
+      swapped[k].mesh.material = swapped[k].prev;
+      swapped[k].mesh.layers.disable(HERO_LAYER);
+    }
+
+    var scratch = this._blurs[h.cfg.mapSize];
+    var be = cam.matrixWorld.elements;
+    _blurRight.set(be[0], be[1], be[2]);
+    _blurUp.set(be[4], be[5], be[6]);
+    //The HELD sun, not the live one — these strides correct for the stretch of the very basis
+    //the camera above was built from, and mixing the two would correct for a frame that is not
+    //the one being drawn.
+    var bstr = C.blurStrides(_blurRight, _blurUp, h.sun,
+                             this.cfg.blurStride, this.cfg.blurMinFrac);
+    this._blurMat.uniforms.sourceTexture.value = h.target.texture;
+    this._blurMat.uniforms.blurDirection.value.set(bstr.x / h.cfg.mapSize, 0);
+    renderer.setRenderTarget(scratch);
+    renderer.render(this._blurScene, this._blurCam);
+    this._blurMat.uniforms.sourceTexture.value = scratch.texture;
+    this._blurMat.uniforms.blurDirection.value.set(0, bstr.y / h.cfg.mapSize);
+    renderer.setRenderTarget(h.target);
+    renderer.render(this._blurScene, this._blurCam);
+
+    h.slabM = fit.far - fit.near;
+    h.texelM = fit.texel;
+    h.extent = fit.extent;
+    if(!h.rendered) this._heroPublish = true;   //slab/texel are only real after a pass
+    h.rendered = true;
+    h.passes++;
+
+    this.scene.background = prevBg;
+    renderer.autoClear = prevAutoClear;
+    renderer.shadowMap.autoUpdate = prevAuto;
+    renderer.shadowMap.needsUpdate = prevNeeds;
+    renderer.setRenderTarget(prevTarget);
+    //Nothing is bound to it now — mipping a texture attached to the bound FBO is undefined.
+    this._buildMips(renderer, h.target.texture);
+    return true;
+  };
+
   SunCSM.prototype._casterMaterial = function(src){
     //ObjectLibrary.explodeMultiMaterial means nothing the instancer builds carries an array
     //material any more, but a caster can also arrive from RouteMeshBuilder or an embedder. An
@@ -491,7 +742,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     else if(src && src.map){ tex = src.map; channel = 'a'; }
     var cutout = !!(tex && (src.alphaTest > 0 || src.transparent));
 
-    var uniforms = {u_expC: {value: this.cfg.expC}};
+    var cb = this.cfg.casterBias;
+    var uniforms = {u_expC: {value: this.cfg.expC},
+                    u_casterBias: {value: new THREE.Vector3(cb.k, cb.slopeClamp, cb.constant)}};
     var vert = _conformGlsl() + '\n' + CASTER_VERT, frag = CASTER_FRAG, defines = {};
     if(cutout){
       uniforms.u_alphaMap = {value: tex};
@@ -506,12 +759,21 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       vert = CUTOUT_VERT_DECL + '\n' + vert;
       frag = CUTOUT_FRAG_DECL + '\n' + frag;
     }
-    return new THREE.ShaderMaterial({
+    var mat = new THREE.ShaderMaterial({
       uniforms: uniforms, defines: defines,
       vertexShader: vert, fragmentShader: frag,
       //Cutout leaves are single-sided cards: a back-facing leaf still stops light.
       side: THREE.DoubleSide
     });
+    //Declares the dFdx/dFdy dependency of the bias above. ⚠ THIS IS A NO-OP ON THE THREE WE
+    //SHIP — A-Frame 1.7's build emits no `GL_OES_standard_derivatives` pragma at all (it dropped
+    //WebGL1), so the flag is documentation, not plumbing. Derivatives in a GLSL ES 1.00
+    //ShaderMaterial are nonetheless fine here, and the proof is already in the scene: three's
+    //own alpha-to-coverage chunk calls fwidth() in exactly this shader class, which is what
+    //a-land's foliage `alphaEdge` path has been running on since it was browser-verified.
+    mat.extensions = mat.extensions || {};
+    mat.extensions.derivatives = true;
+    return mat;
   };
 
   //Generate the mip chain for a moment texture, through the GL object three already owns.
@@ -709,7 +971,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       g.geo.setAttribute('position', new THREE.BufferAttribute(g.pos, 3));
       g.geo.setIndex(new THREE.BufferAttribute(g.idx, 1));
       g.mesh = new THREE.Mesh(g.geo, this._groundMat ||
-        (this._groundMat = this._casterMaterial(null)));
+        (this._groundMat = this._groundBaselineMaterial()));
       //⚠⚠ THE CASCADE CAMERA IS `layers.set(CASTER_LAYER)` — IT SEES LAYER 7 AND NOTHING ELSE.
       //A mesh left on the default layer 0 is silently culled: the geometry builds, the stats
       //report 2080 triangles, `renderer.render` is called, and the map comes back empty white.
@@ -947,9 +1209,16 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       if(sunOld || keyOld) stale.push(i);
     }
 
+    //THE HERO CASCADE, EVERY FRAME AND BEFORE THE CASCADES. Unconditional because he animates
+    //in place: "did the camera cross a texel" is the cascades' staleness question and the wrong
+    //one for a character, whose pose changes with nothing else moving at all.
+    this._renderHero(renderer);
+    var heroPub = this._heroPublish;
+    this._heroPublish = false;
+
     var first = !this._on;   //first frame the map goes live: render everything at once, or
                              //shadows would fade in one cascade per frame
-    if(!stale.length){ this._on = true; return !wasOn; }
+    if(!stale.length){ this._on = true; return heroPub || !wasOn; }
 
     var sched = C.schedule(stale, sunStale, first, this._next);
     this._next = sched.cursor;
@@ -970,9 +1239,21 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     var mipped = [];
     //Swap in the caster materials for the whole pass, restore once at the end.
     var prevMats = [];
+    var kUsed = null;
     for(i = 0; i < this._casters.length; i++){
       prevMats.push(this._casters[i].mesh.material);
       this._casters[i].mesh.material = this._casters[i].mat;
+      //The slope-scaled bias THIS pass will rasterize with, read off a real caster material
+      //rather than off cfg — those are the same number only until a csmTune write has not yet
+      //reached the materials. Skip the ground baseline: it is deliberately unbiased (it carries
+      //its own offset along the light) and would report 0 for everybody.
+      if(kUsed === null){
+        var km = this._casters[i].mat;
+        if(km && km.uniforms && km.uniforms.u_casterBias &&
+           !(km.userData && km.userData._alandNoCasterBias)){
+          kUsed = km.uniforms.u_casterBias.value.x;
+        }
+      }
     }
 
     var prevTarget = renderer.getRenderTarget();
@@ -1146,6 +1427,20 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       //generating mipmaps for a texture attached to the bound FBO is undefined in GL.
       //Done once the loop has unbound, below.
       mipped.push(c.target.texture);
+      //WHAT THIS PASS ACTUALLY USED — the provenance of the moments now sitting in the texture.
+      //⚠ Every caster-side number in the csmTune report used to be derived from `cfg`, so the
+      //report echoed back whatever you had just set whether or not the map had re-rendered with
+      //it. That makes a knob UNFALSIFIABLE FROM ITS OWN REPORT, and it is how six inert knobs
+      //survived to be A/B'd by eye (2026-08-28: `blurMinFrac` read back as 0.7 while the texture
+      //still held 0.35). Anything caster-side that is worth tuning belongs here, and the report
+      //compares these against cfg rather than reprinting cfg.
+      c.asRendered = {
+        blurX: bstr.x, blurY: bstr.y,
+        blurStride: this.cfg.blurStride, blurMinFrac: this.cfg.blurMinFrac,
+        expC: this.cfg.expC,
+        casterK: kUsed,
+        passes: (c.asRendered ? c.asRendered.passes : 0) + 1
+      };
       c.rendered = true;
     }
 
@@ -1177,6 +1472,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //  ALand.debug.csmTune({groundFill: 0})       — the far-plane baseline back; A/B the penumbra
   //  ALand.debug.csmTune({fillMargin: 0.1})     — softer edge, at the risk of a phantom in a dip
   //  ALand.debug.csmTune({blurMinFrac: 0.2})    — less sunset peter-panning, nearer to aliasing
+  //  ALand.debug.csmTune({casterBias: 0})       — the self-shadow acne back, to see it
   //  ALand.debug.csmTune()                      — just report what is set now
   //
   //⚠ ONE EXPONENT SERVES BOTH MOMENTS HERE — exp(c z) and -exp(-c z). Raising it sharpens the
@@ -1187,6 +1483,20 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //the HALF-float ceiling of 5.54, which is what the old comment here had confused it with).
   //Sweep it and look, rather than trusting either number.
   ALand.debug = ALand.debug || {};
+  //⚠⚠ EVERY CASTER-SIDE KNOB MUST CALL invalidateShadows(), AND SIX OF THEM DID NOT (2026-08-28).
+  //There are two kinds of constant in here and they behave completely differently when tuned:
+  //
+  //  RECEIVER-SIDE (lightBleed, minVariance, maxMip, sunAngular) travel as uniforms and are read
+  //    fresh every frame. Setting them is enough; the next frame already shows the change.
+  //  CASTER-SIDE (expC, blurStride, blurMinFrac, groundFill, fillMargin, maxFillPeterPanM) are
+  //    BAKED INTO THE STORED MOMENTS or applied by the blur pass at render time. The cascades are
+  //    only re-rendered when the sun moves or the camera crosses a texel, so without an explicit
+  //    invalidate the knob does NOTHING until something unrelated happens to trigger a render.
+  //
+  //That is not a subtle failure — it reads as "that knob is inert", and it silently invalidates
+  //any A/B done with it. Worse for expC: the receiver picks the new exponent up IMMEDIATELY while
+  //the stored moments still hold the old one, so the two disagree and every shadow goes fully lit
+  //or fully black until a re-render happens to fix it.
   ALand.debug.csmTune = function(opts, director){
     if(!director && typeof document !== 'undefined'){
       var el = document.querySelector('a-land-terrain') || document.querySelector('[land-terrain]');
@@ -1208,11 +1518,35 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       }
       //2. the prefill quad's far-plane baseline
       csm._recomputeClear();
+      //⚠ CASTER-SIDE: this is baked into the stored moments (or applied by the blur pass),
+      //not read per-frame by the receiver — so without a re-render the knob is INERT and
+      //reads as 'that did nothing'. sun-csm.test.js pins every caster-side knob for this.
+      csm.invalidateShadows();
       changed.push('expC=' + c);
     }
     if(opts.lightBleed != null){
       csm.cfg.lightBleed = Math.max(0, Math.min(0.95, +opts.lightBleed));
       changed.push('lightBleed=' + csm.cfg.lightBleed);
+    }
+    //THE CASTER'S SLOPE-SCALED BIAS, LIVE — the knob for a character that shadows ITSELF.
+    //
+    //  csmTune({casterBias: 0})     — the old behaviour back; A/B the acne directly
+    //  csmTune({casterBias: 1})     — over-biased, to see what it costs a real cloth fold
+    //
+    //⚠ EVERY CASCADE MUST BE RE-RENDERED, exactly as for expC: the moments already stored were
+    //written at the old bias and mean nothing under the new one. Without the invalidate the
+    //knob looks inert until something else happens to move the sun.
+    //⚠ The ground baseline material is skipped on purpose (_groundBaselineMaterial).
+    if(opts.casterBias != null){
+      var cbk = Math.max(0, Math.min(8, +opts.casterBias));
+      csm.cfg.casterBias.k = cbk;
+      for(var ci = 0; ci < csm._casters.length; ci++){
+        var cm = csm._casters[ci].mat;
+        if(cm && cm.uniforms && cm.uniforms.u_casterBias &&
+           !(cm.userData && cm.userData._alandNoCasterBias)) cm.uniforms.u_casterBias.value.x = cbk;
+      }
+      csm.invalidateShadows();
+      changed.push('casterBias=' + cbk);
     }
     if(opts.minVariance != null){
       csm.cfg.minVariance = Math.max(1e-8, +opts.minVariance);
@@ -1232,6 +1566,10 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //  csmTune({blurStride: 2})     — double it
     if(opts.blurStride != null){
       csm.cfg.blurStride = Math.max(0.05, Math.min(8, +opts.blurStride));
+      //⚠ CASTER-SIDE: this is baked into the stored moments (or applied by the blur pass),
+      //not read per-frame by the receiver — so without a re-render the knob is INERT and
+      //reads as 'that did nothing'. sun-csm.test.js pins every caster-side knob for this.
+      csm.invalidateShadows();
       changed.push('blurStride=' + csm.cfg.blurStride);
     }
 
@@ -1270,6 +1608,10 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //looking at; `csmTune().fillZ` says whether it is actually engaged.
     if(opts.groundFill != null){
       csm.cfg.groundFill = !!(+opts.groundFill);
+      //⚠ CASTER-SIDE: this is baked into the stored moments (or applied by the blur pass),
+      //not read per-frame by the receiver — so without a re-render the knob is INERT and
+      //reads as 'that did nothing'. sun-csm.test.js pins every caster-side knob for this.
+      csm.invalidateShadows();
       changed.push('groundFill=' + csm.cfg.groundFill);
     }
 
@@ -1310,6 +1652,10 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     }
     if(opts.maxFillPeterPanM != null){
       csm.cfg.maxFillPeterPanM = Math.max(0, +opts.maxFillPeterPanM);
+      //⚠ CASTER-SIDE: this is baked into the stored moments (or applied by the blur pass),
+      //not read per-frame by the receiver — so without a re-render the knob is INERT and
+      //reads as 'that did nothing'. sun-csm.test.js pins every caster-side knob for this.
+      csm.invalidateShadows();
       changed.push('maxFillPeterPanM=' + csm.cfg.maxFillPeterPanM);
     }
 
@@ -1322,6 +1668,10 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //that is not there. Lives on the DIRECTOR, because the plane is the height provider's to fit.
     if(opts.fillMargin != null){
       director.sunFillMargin = Math.max(0, +opts.fillMargin);
+      //⚠ CASTER-SIDE: this is baked into the stored moments (or applied by the blur pass),
+      //not read per-frame by the receiver — so without a re-render the knob is INERT and
+      //reads as 'that did nothing'. sun-csm.test.js pins every caster-side knob for this.
+      csm.invalidateShadows();
       changed.push('fillMargin=' + director.sunFillMargin + 'm');
     }
 
@@ -1335,6 +1685,10 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //than a new default: 0.35 -> 0.20 at cascade 0's 0.39 cm texel is 2.0 cm -> 1.1 cm of reach.
     if(opts.blurMinFrac != null){
       csm.cfg.blurMinFrac = Math.max(0.05, Math.min(1, +opts.blurMinFrac));
+      //⚠ CASTER-SIDE: this is baked into the stored moments (or applied by the blur pass),
+      //not read per-frame by the receiver — so without a re-render the knob is INERT and
+      //reads as 'that did nothing'. sun-csm.test.js pins every caster-side knob for this.
+      csm.invalidateShadows();
       changed.push('blurMinFrac=' + csm.cfg.blurMinFrac);
     }
 
@@ -1453,6 +1807,70 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         var texelM = c0.cfg.extent / c0.cfg.mapSize;
         return +(texelM * csm.cfg.blurTexels * Math.pow(2, C.MAX_PENUMBRA_MIP) * 100 /
                  Math.max(Math.sin(alt), 1e-4)).toFixed(1);
+      })(),
+      //The caster's own slope-scaled bias. `k` in TEXELS of depth slope; 0 = the pre-2026-08-28
+      //behaviour, where a character shadowed itself (0.409 lit on flat cloth at a 10 deg grazing
+      //angle). The ground baseline mesh is excluded — it carries its own offset.
+      casterBias: {k: csm.cfg.casterBias.k,
+                   slopeClamp: csm.cfg.casterBias.slopeClamp,
+                   constant: csm.cfg.casterBias.constant},
+      //⚠⚠ READ THIS BEFORE BELIEVING ANY CASTER-SIDE KNOB — IT IS THE ONLY HONEST HALF OF THIS
+      //REPORT. Everything above is CONFIG (what you asked for); this is what the moments now in
+      //the texture were actually WRITTEN with. They differ for one frame after every caster-side
+      //knob, because csmTune returns synchronously while the re-render happens next frame — so
+      //`matchesConfig: false` means "call csmTune() again", not "the knob is broken". If it is
+      //STILL false on the second call, the knob really is not reaching the pass, and that is a
+      //bug to chase in the code rather than a picture to squint at.
+      asRendered: csm.cascades.map(function(cc){
+        var r = cc.asRendered;
+        if(!r) return 'never rendered';
+        var alt = Math.asin(Math.max(-1, Math.min(1, csm._sunDir ? csm._sunDir.y : 1)));
+        var texelM = cc.cfg.extent / cc.cfg.mapSize;
+        return {
+          //4 taps of reach at the stride this pass used, in cm on the GROUND along the sun —
+          //the number you can actually see, and the one blurMinFrac is supposed to move.
+          blurGroundCm: +(4 * r.blurY * texelM * 100 /
+                          Math.max(Math.sin(alt), 1e-4)).toFixed(2),
+          blurStrideXY: [+r.blurX.toFixed(3), +r.blurY.toFixed(3)],
+          //null means no caster carried the uniform — a pre-2026-08-28 material, or a pass in
+          //which the only caster was the (deliberately unbiased) ground baseline.
+          casterK: r.casterK, expC: r.expC, passes: r.passes,
+          matchesConfig: r.expC === csm.cfg.expC &&
+                         r.blurStride === csm.cfg.blurStride &&
+                         r.blurMinFrac === csm.cfg.blurMinFrac &&
+                         (r.casterK == null || r.casterK === csm.cfg.casterBias.k)
+        };
+      }),
+      //THE HERO CASCADE — one character's own self-shadow. `null` means none is registered,
+      //which is also what you see if the character's own side was never wired: it needs BOTH
+      //director.setHeroShadowCaster(root, height) and, on his material,
+      //ObjectMaterial.applyPhotometry(shader, {sunShadow: true, hero: true}).
+      hero: (function(){
+        var h = csm.hero;
+        if(!h) return null;
+        if(!h.rendered) return 'registered, but no pass yet — is he also an addShadowCaster?';
+        var texelCm = h.texelM * 100;
+        return {
+          extentM: h.extent, mapSize: h.cfg.mapSize,
+          texelCm: +texelCm.toFixed(3),
+          slabM: +h.slabM.toFixed(2),
+          passes: h.passes,
+          //⚠⚠ THE NUMBER THAT SAYS WHETHER THIS IS WORKING. The box is centred on his anchor,
+          //so a steady anchor means his cloth keeps its sub-texel phase — which is the entire
+          //mechanism (see core/csm.DEFAULTS.hero). Read it in TEXELS: below ~0.5 the snap is
+          //doing its job and any twitch left is his cloth deforming, which no snap can fix.
+          //Above that the anchor is moving faster than the grid can hold and you are getting
+          //little or nothing — the usual cause is passing an ANIMATED node as the root.
+          anchorDriftTexels: +((h.anchorDriftM || 0) / Math.max(h.texelM, 1e-9)).toFixed(2),
+          anchorDriftWorstTexels: +((h.anchorDriftMax || 0) / Math.max(h.texelM, 1e-9)).toFixed(2),
+          //His body is lifted out of the ordinary cascades for his OWN lookup by this much, so
+          //that his blocky cascade-0 self-shadow does not survive alongside the good one.
+          selfBiasM: +(h.heightM * ((h.cfg.selfBiasScale == null)
+            ? C.DEFAULTS.hero.selfBiasScale : h.cfg.selfBiasScale)).toFixed(2),
+          //vs cascade 0, the thing it is replacing for him
+          finerThanCascade0: +((csm.cascades[0].cfg.extent / csm.cascades[0].cfg.mapSize * 100)
+                               / texelCm).toFixed(1) + 'x'
+        };
       })(),
       storage: 'float32 (THREE.FloatType)',
       expCCeiling: {float16: 5.54, float32: 44.36},
@@ -1694,6 +2112,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
                        Math.min(sc.y - margin, (1 - margin) - sc.y));
       var fade = Math.max(0, Math.min(1, d / (u.params[3] * (0.5 - margin))));
       var cfg = csm.cascades[i].cfg;
+      var asR = csm.cascades[i].asRendered;
       var texelM = cfg.extent / cfg.mapSize;
       rows.push({
         cascade: i,
@@ -1706,10 +2125,17 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         //THE NUMBER THAT MATTERS. The map is seen edge-on at a low sun, so this is what a
         //texel actually measures across the grass.
         groundTexelCm: +(texelM * 100 / sinA).toFixed(1),
-        blurGroundCm: +(4 * C.blurStrides({x: 1, y: 0, z: 0},
-                                          {x: 0, y: Math.cos(alt), z: Math.sin(alt)},
-                                          csm._sunDir, csm.cfg.blurStride, csm.cfg.blurMinFrac).y
-                        * texelM * 100 / sinA).toFixed(1)
+        //⚠ FROM THE LAST RENDER WHEN THERE HAS BEEN ONE, not from cfg. Deriving it from cfg
+        //made this number agree with any knob you had just turned even while the texture still
+        //held the old kernel. `blurFrom` says which you are reading; 'config' means the cascade
+        //has not re-rendered yet, so ask again before drawing a conclusion from it.
+        blurGroundCm: +(4 * (asR ? asR.blurY
+                                 : C.blurStrides({x: 1, y: 0, z: 0},
+                                                 {x: 0, y: Math.cos(alt), z: Math.sin(alt)},
+                                                 csm._sunDir, csm.cfg.blurStride,
+                                                 csm.cfg.blurMinFrac).y)
+                        * texelM * 100 / sinA).toFixed(1),
+        blurFrom: asR ? 'last render' : 'config (never rendered)'
       });
       if(chosen === null && inside) chosen = i;
     }
@@ -1765,7 +2191,25 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
                this.cascades[1] ? (this.cascades[1].texelM || 0) : 0,
                this.cascades[2] ? (this.cascades[2].texelM || 0) : 0],
       //(sun angular diameter, max mip) — the two knobs of the softening itself.
-      soften: [C.SUN_ANGULAR, C.MAX_PENUMBRA_MIP]
+      soften: [C.SUN_ANGULAR, C.MAX_PENUMBRA_MIP],
+
+      //THE HERO CASCADE. `heroMat` is handed out BY REFERENCE, not copied, and that is
+      //deliberate: it is re-derived every frame (the box rides the character), so a receiver
+      //that copied it would need re-publishing 60 times a second, which for the terrain means
+      //walking every patch's uniform block. Sharing the Matrix4 instance costs nothing and the
+      //bus already works this way. ⚠ It is exactly the sharing THREE.UniformsUtils.merge()
+      //destroys by deep-copying — anything that merges these uniforms gets a frozen pose.
+      heroOn: (this.hero && this.hero.rendered) ? 1 : 0,
+      heroMap: this.hero ? this.hero.target.texture : null,
+      heroMat: this.hero ? this.hero.matrix : null,
+      heroSize: this.hero ? this.hero.cfg.mapSize : 1,
+      heroSlab: this.hero ? (this.hero.slabM || 0) : 0,
+      heroTexel: this.hero ? (this.hero.texelM || 0) : 0,
+      //Metres. Lifts him out of the ordinary cascades' occluder set for his OWN lookup only.
+      heroSelfBias: this.hero
+        ? this.hero.heightM * ((this.hero.cfg.selfBiasScale == null)
+            ? C.DEFAULTS.hero.selfBiasScale : this.hero.cfg.selfBiasScale)
+        : 0
     };
   };
 

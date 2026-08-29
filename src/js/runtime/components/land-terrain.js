@@ -161,6 +161,17 @@ AFRAME.registerComponent('land-terrain', {
         },
         addShadowCaster: function(mesh){ return self.director.addShadowCaster(mesh); },
         removeShadowCaster: function(mesh){ return self.director.removeShadowCaster(mesh); },
+        //ONE character's self-shadow, in a cascade of his own. He must ALSO be registered with
+        //addShadowCaster — this map is his self-shadow only, and his shadow on the ground still
+        //comes from the ordinary cascades. Pass his STABLE ROOT (the object locomotion moves),
+        //never an animated node: the box is centred on it, and that is the whole mechanism.
+        //His material opts in separately, with
+        //  ObjectMaterial.applyPhotometry(shader, {sunShadow: true, hero: true})
+        //— the map without the define shadows nothing, the define without the map is inert.
+        //Pass null to clear. See core/csm.DEFAULTS.hero for what it buys and why.
+        setHeroShadowCaster: function(mesh, heightM){
+          return self.director.setHeroShadowCaster(mesh, heightM);
+        },
         sunShadowStats: function(){ return self.director.sunShadowStats(); },
         invalidateSunShadowMaps: function(through){
           return self.director.invalidateSunShadowMaps(through);

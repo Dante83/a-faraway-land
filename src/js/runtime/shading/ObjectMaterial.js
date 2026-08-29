@@ -84,6 +84,18 @@ ALand.runtime = ALand.runtime || {};
     u_alandCsmTexel:  {value: new THREE.Vector3(0, 0, 0)},
     u_alandCsmSoften: {value: new THREE.Vector2(0.0093, 5.0)},
     u_alandCsmOn:     {value: 0},
+    //THE HERO CASCADE — one character's own self-shadow (core/csm.DEFAULTS.hero). Present on
+    //the bus for everybody, DECLARED in GLSL only under ALAND_HERO, and therefore read only by
+    //the material that asked for it. A uniform nothing declares costs a null location lookup.
+    //⚠ u_alandHeroMat holds the SunCSM's live Matrix4 BY REFERENCE, because the box rides the
+    //character and the matrix is re-derived every frame. Do not switch this to .copy().
+    u_alandHeroMap:   {value: null},
+    u_alandHeroMat:   {value: new THREE.Matrix4()},
+    u_alandHeroSize:  {value: 1},
+    u_alandHeroSlab:  {value: 0},
+    u_alandHeroTexel: {value: 0},
+    u_alandHeroSelfBias: {value: 0},
+    u_alandHeroOn:    {value: 0},
 
     //THE SKY'S MAGNITUDE, AND THE SUN'S, IN SI. The twins of terrain.frag's u_envScale /
     //u_sunLuxRGB — and they have to be twins, or a tree and the ground under it disagree about
@@ -305,6 +317,16 @@ ALand.runtime = ALand.runtime || {};
     'uniform vec3 u_alandCsmSlab;',
     'uniform vec3 u_alandCsmTexel;',
     'uniform vec2 u_alandCsmSoften;',   // sun angular diameter, max mip
+    //Only the hero's own material compiles these — see applyPhotometry's `hero` option.
+    '#ifdef ALAND_HERO',
+    'uniform sampler2D u_alandHeroMap;',
+    'uniform mat4 u_alandHeroMat;',
+    'uniform float u_alandHeroSize;',
+    'uniform float u_alandHeroSlab;',
+    'uniform float u_alandHeroTexel;',
+    'uniform float u_alandHeroSelfBias;',   // metres; see alandCsmCascades
+    'uniform float u_alandHeroOn;',
+    '#endif',
     '',
     'uniform vec3 u_alandEnvScale;',
     'uniform vec3 u_alandSunLuxRGB;',
@@ -380,11 +402,33 @@ ALand.runtime = ALand.runtime || {};
     '  return clamp(d / (u_alandCsmParams.w * (0.5 - margin)), 0.0, 1.0);',
     '}',
     '',
-    'float alandObjectSunShadow(vec3 wpos) {',
-    '  if (u_alandCsmOn < 0.5) return 1.0;',
+    //The ordinary three-cascade walk. Split out of alandObjectSunShadow so the hero cascade can
+    //fall back into it at its own edge. ⚠ Untouched by the hero work, and receiver parity
+    //(sun-csm.test.js §5) compares alandCsmSample/Cheb/Fade, not this — but keep the two
+    //receivers' cascade logic the same shape anyway; a future 4th cascade belongs in BOTH.
+    'float alandCsmCascades(vec3 wpos) {',
     '  vec3 sc0 = (u_alandCsmMat0 * vec4(wpos, 1.0)).xyz;',
     '  vec3 sc1 = (u_alandCsmMat1 * vec4(wpos, 1.0)).xyz;',
     '  vec3 sc2 = (u_alandCsmMat2 * vec4(wpos, 1.0)).xyz;',
+    //⚠⚠ THE HERO IS A CASTER IN THESE CASCADES TOO, and he has to be — that is where his shadow
+    //ON THE GROUND comes from. So for a fragment on his own body the cascade lookup already
+    //answers "does his clothing shadow this", in the blocky 0.39 cm form the hero cascade exists
+    //to replace. Combining the two naively re-applies it: multiplying keeps the acne (and
+    //darkens it), while letting the hero map REPLACE the cascades loses every real shadow cast
+    //onto him — a tree, a wall, the side of a house — because none of that renders into his box.
+    //
+    //So neither. Push HIS cascade comparison depth toward the light by his own half-thickness:
+    //he stops occluding himself here, while anything further away than that still does. The two
+    //terms then multiply cleanly, each answering a question the other cannot.
+    //⚠ The cost is that an occluder closer to him than u_alandHeroSelfBias metres stops
+    //shadowing him. At half his height that is something he is touching.
+    '#ifdef ALAND_HERO',
+    '  if (u_alandHeroOn > 0.5) {',
+    '    sc0.z -= u_alandHeroSelfBias / max(u_alandCsmSlab.x, 1e-4);',
+    '    sc1.z -= u_alandHeroSelfBias / max(u_alandCsmSlab.y, 1e-4);',
+    '    sc2.z -= u_alandHeroSelfBias / max(u_alandCsmSlab.z, 1e-4);',
+    '  }',
+    '#endif',
     '  float m0 = u_alandCsmBlur / u_alandCsmSize.x;',
     '  float m1 = u_alandCsmBlur / u_alandCsmSize.y;',
     '  float m2 = u_alandCsmBlur / u_alandCsmSize.z;',
@@ -407,6 +451,35 @@ ALand.runtime = ALand.runtime || {};
     '    return mix(1.0, s2, alandCsmFade(sc2, m2));',   //past the last cascade, dissolve to lit
     '  }',
     '  return 1.0;',
+    '}',
+    '',
+    //THE HERO CASCADE, TRIED FIRST. It holds only the registered character, so inside its box
+    //it is the better answer for him at 4x the texel density — and, far more importantly, it is
+    //STABLE: its grid is centred on him rather than on a world lattice, so walking no longer
+    //re-quantizes his cloth. See core/csm.DEFAULTS.hero for the measurement.
+    //
+    //⚠ IT IS NOT A REPLACEMENT FOR THE CASCADES, IT IS A LAYER IN FRONT OF THEM. He must still
+    //be shadowed by the world — a wall, a tree, the hill he is standing behind — and none of
+    //that renders into his box. So the two MULTIPLY: the hero map answers "does his own clothing
+    //shadow this fragment", the cascades answer "does anything else". That is only sound because
+    //alandCsmCascades lifts his own body out of the cascade term first — read the note there
+    //before changing either half, because the naive version of this silently keeps the acne.
+    'float alandObjectSunShadow(vec3 wpos) {',
+    '  if (u_alandCsmOn < 0.5) return 1.0;',
+    '  float world = alandCsmCascades(wpos);',
+    '#ifdef ALAND_HERO',
+    '  if (u_alandHeroOn > 0.5) {',
+    '    vec3 sh = (u_alandHeroMat * vec4(wpos, 1.0)).xyz;',
+    '    float mh = u_alandCsmBlur / u_alandHeroSize;',
+    '    if (alandCsmIn(sh, mh)) {',
+    '      float self = alandCsmSample(u_alandHeroMap, sh, u_alandHeroSlab, u_alandHeroTexel);',
+    //Fade to 1.0 (no self-shadow) at the box edge rather than cutting: an arm swung past the
+    //edge would otherwise pop between "self-shadowed" and "not" on a single frame.
+    '      return world * mix(1.0, self, alandCsmFade(sh, mh));',
+    '    }',
+    '  }',
+    '#endif',
+    '  return world;',
     '}',
     '',
     'float alandHzSlice(float k, vec2 uv) {',
@@ -2334,6 +2407,9 @@ ALand.runtime = ALand.runtime || {};
       //a hill will stay lit and nothing will say why.
       //
       //  opts.sunShadow  true to receive the horizon self-shadow AND the EVSM cascades
+      //  opts.hero       true ONLY for the character registered with SunCSM.setHero — his own
+      //                  high-resolution self-shadow cascade. Wrong for anything else: it also
+      //                  lifts the material out of the ordinary cascades' self-occlusion.
       //  opts.worldPos   OPTIONAL name of a world-position varying the caller already has.
       //                  Omit it and this adds its own — see below. SUN_GLSL references no
       //                  varyings at all (it takes the position as an argument), so any name
@@ -2417,7 +2493,16 @@ ALand.runtime = ALand.runtime || {};
         }
       }
 
-      shader.fragmentShader = (wantSun ? SUN_GLSL : [
+      //THE HERO CASCADE, opt-in per material. ⚠ A #define, PREPENDED to the source, rather than
+      //material.defines — this runs inside onBeforeCompile, by which point three has already
+      //built the program key and the defines block, so a late defines write reaches nothing and
+      //the branch silently compiles out. (The failure looks exactly like the hero cascade not
+      //working, which is a bad afternoon.) Only the character registered with SunCSM.setHero
+      //should get this: it makes his material read his own map AND lift him out of the ordinary
+      //cascades, both of which are wrong for anything that is not him.
+      var heroDef = (wantSun && opts && opts.hero) ? '#define ALAND_HERO\n' : '';
+
+      shader.fragmentShader = heroDef + (wantSun ? SUN_GLSL : [
         'uniform vec3 u_alandSunLuxRGB;',
         'uniform float u_alandSunLuxOn;',
         'uniform vec3 u_alandEnvScale;'
@@ -2537,6 +2622,18 @@ ALand.runtime = ALand.runtime || {};
       if(s.slabs) u.u_alandCsmSlab.value.set(s.slabs[0], s.slabs[1], s.slabs[2]);
       if(s.texels) u.u_alandCsmTexel.value.set(s.texels[0], s.texels[1], s.texels[2]);
       if(s.soften) u.u_alandCsmSoften.value.set(s.soften[0], s.soften[1]);
+      //THE HERO CASCADE. ⚠ The matrix is taken BY REFERENCE (see the bus): it is re-derived
+      //every frame as the box rides the character, and copying it here would need this whole
+      //function called 60 times a second — which for the terrain half means walking every
+      //patch's uniform block. The scalars are stable (the extent is quantized) so they only
+      //move when a hero is registered or replaced.
+      u.u_alandHeroMap.value = s.heroMap || null;
+      if(s.heroMat) u.u_alandHeroMat.value = s.heroMat;
+      u.u_alandHeroSize.value = s.heroSize || 1;
+      u.u_alandHeroSlab.value = s.heroSlab || 0;
+      u.u_alandHeroTexel.value = s.heroTexel || 0;
+      u.u_alandHeroSelfBias.value = s.heroSelfBias || 0;
+      u.u_alandHeroOn.value = s.heroOn ? 1 : 0;
       u.u_alandCsmOn.value = 1;
     },
 

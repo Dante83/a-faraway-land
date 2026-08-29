@@ -1254,7 +1254,12 @@ function near(a, b, eps, msg){ ok(Math.abs(a - b) <= eps, msg + ` (${a} vs ${b})
     ok(gm.length > 500, 'the ground baseline mesh exists');
     //ORDER: baseline first, casters after, both depth-tested — EVSM wants the NEAREST occluder,
     //so a caster standing on the ground has to win the depth test against it.
-    const seq = csmSrc.slice(csmSrc.indexOf('renderer.render(this._fillScene'));
+    //⚠ SCOPED TO _renderCascades. This used to slice from the file's first _fillScene render,
+    //which silently stopped meaning "the cascade pass" the moment a second pass that paints the
+    //same baseline was added above it (the hero cascade, 2026-08-29) — the assertion then read
+    //the wrong function and failed for the right reason in the wrong place.
+    const rc = csmSrc.slice(csmSrc.indexOf('SunCSM.prototype._renderCascades'));
+    const seq = rc.slice(rc.indexOf('renderer.render(this._fillScene'));
     const iGround = seq.indexOf('renderer.render(this._groundScene');
     const iCast = seq.indexOf('renderer.render(this.scene, cam)');
     ok(iGround > 0 && iCast > iGround,
@@ -1460,6 +1465,409 @@ function near(a, b, eps, msg){ ok(Math.abs(a - b) <= eps, msg + ` (${a} vs ${b})
        'the height sample lattice is snapped to the world, not carried under the camera');
     ok(/var n = 11, [\s\S]{0,200}var spacing = extent \/ 8;/.test(td),
        '...and is one ring wider than the footprint so the snap cannot uncover its edge');
+  }
+})();
+
+//--- 15. A CASTER MUST NOT SHADOW ITSELF (2026-08-28, Liam's cloth) -----------------------
+//THE TWIN OF SECTION 6, AND IT PULLS THE OTHER WAY. Section 6 says the filter must be narrow
+//enough that a small caster keeps its shadow; this one says the caster's depth must be biased
+//enough that a FLAT surface does not invent one. Between them they fence the bias in from both
+//sides, which is the only reason a future tuning pass can be trusted not to break one to fix
+//the other.
+//
+//THE BUG. A shadow map texel stores ONE depth for its whole footprint, and the rasterizer keeps
+//the fragment nearest the light. On a surface tilted in light space that stored value is up to
+//half a texel of slope IN FRONT of the receiver reading it back, so the surface shadows itself.
+//Measured on flat cloth with nothing casting on it: 0.409 lit at a 10 degree grazing angle.
+//It only ever showed on a CHARACTER because every other shadow in a-land is object-onto-GROUND
+//— two different surfaces — and Liam is the first caster that is also its own receiver.
+(function(){
+  const alt14 = 14.4 * Math.PI / 180;
+
+  //One cascade-0 lane of the shadow map, along the light's `up` axis: rasterize a cloth surface
+  //at grazing angle `th`, blur the moments with the shipped kernel, read it back BILINEARLY —
+  //which is what the GPU does, and getting it wrong here manufactures an artifact that is not
+  //in the pipeline (it cost me a wrong diagnosis before this test existed).
+  function lane(altRad, th, k, bumpM){
+    const sa = Math.sin(altRad), ca = Math.cos(altRad);
+    const b = C.basis({x: ca, y: sa, z: 0});
+    const stride = C.blurStrides(b.right, b.up, b.fwd).y;
+    const ext = C.DEFAULTS.cascades[0].extent, ms = C.DEFAULTS.cascades[0].mapSize;
+    const texel = ext / ms, slab = 2 * (ext / 2 * (ca / sa) + 5.1);
+    const si = Math.sin(th), co = Math.cos(th);
+    const q = s => bumpM ? Math.max(0, 1 - Math.abs(s) / bumpM) * bumpM : 0;
+    const U = s => s * si + q(s) * co, F = s => s * co - q(s) * si;
+
+    //The caster biases its own depth by k texels of slope. On this surface the depth changes by
+    //texel*cot(th) per texel, which is exactly what dFdx(gl_FragCoord.z) reports in the shader.
+    const slope = texel * (co / si);
+    const zc = s => C.casterBias(0.5 + F(s) / slab, slope / slab,
+                                 {k: k, slopeClamp: 1, constant: 0});
+    const zr = s => 0.5 + F(s) / slab;
+
+    const N = 4000, u0 = -1.0, pos = u => (u - u0) / texel;
+    const map = new Array(N).fill(null).map(() => C.moments(1.0));
+    for(let i = 0; i <= 200000; i++){
+      const s = -1 + 2 * i / 200000, j = Math.round(pos(U(s)));
+      if(j < 0 || j >= N) continue;
+      const m = C.moments(zc(s));
+      if(m[0] < map[j][0]) map[j] = m;
+    }
+    const lerp = (arr, x) => {
+      const i = Math.floor(x), f = x - i;
+      const a = arr[Math.max(0, Math.min(N - 1, i))], c = arr[Math.max(0, Math.min(N - 1, i + 1))];
+      return [0, 1, 2, 3].map(n => a[n] * (1 - f) + c[n] * f);
+    };
+    const W = C.DEFAULTS.blurWeights;
+    const blur = map.map((_, i) => {
+      const o = [0, 0, 0, 0];
+      for(let n = -(W.length - 1); n <= W.length - 1; n++){
+        const wt = W[Math.abs(n)], t = lerp(map, i + n * stride);
+        for(let c = 0; c < 4; c++) o[c] += t[c] * wt;
+      }
+      return o;
+    });
+    return {read: s => C.evsmShadow(lerp(blur, pos(U(s))), zr(s)), texel: texel};
+  }
+
+  //--- (a) FLAT CLOTH MUST STAY LIT. Nothing is casting; every sample must read 1.0.
+  const K = C.DEFAULTS.casterBias.k;
+  let worst = 1, worstAt = '';
+  for(const altDeg of [8, 14.4, 30, 50]){
+    for(const thDeg of [6, 10, 15, 20, 30, 45, 60]){
+      const L = lane(altDeg * Math.PI / 180, thDeg * Math.PI / 180, K, 0);
+      for(let s = -0.25; s <= 0.25; s += 0.005){
+        const v = L.read(s);
+        if(v < worst){ worst = v; worstAt = `sun ${altDeg} / surface ${thDeg}`; }
+      }
+    }
+  }
+  ok(worst > 0.999,
+     `flat cloth does not shadow itself at any sun/surface angle (worst ${worst.toFixed(3)} at ${worstAt})`);
+
+  //And the same sweep at k=0 MUST fail, or this test is asserting nothing. This is the
+  //measurement that named the bug: it is not a regression guard, it is the evidence.
+  let unbiased = 1;
+  for(let s = -0.25; s <= 0.25; s += 0.005){
+    unbiased = Math.min(unbiased, lane(alt14, 10 * Math.PI / 180, 0, 0).read(s));
+  }
+  ok(unbiased < 0.5,
+     `...and with the bias off it DOES shadow itself, which is the bug (${unbiased.toFixed(3)} lit)`);
+
+  //--- (b) THE BIAS MAY NOT EAT A REAL FOLD. The other fence: section 6's law applied to cloth.
+  //A 20 mm fold at a 30 degree grazing angle is the feature Dante is actually looking at.
+  const th30 = 30 * Math.PI / 180, fold = 0.02, len = fold / Math.tan(th30);
+  const F = lane(alt14, th30, K, fold);
+  let core = 0, n = 0;
+  for(let t = 0.05; t <= 0.6; t += 0.01){ core += F.read(fold + len * t); n++; }
+  core /= n;
+  ok(core < 0.35, `a 20 mm cloth fold still casts a real shadow through the bias (core ${core.toFixed(3)})`);
+
+  //STATE THE BUDGET EXPLICITLY, so raising k trips this instead of quietly erasing his clothes.
+  //Measured: k 0.5 -> core 0.198, 0.6 -> 0.213, 1.0 -> 0.277, and at k=1 a 5 mm fold is GONE.
+  ok(K >= 0.5 && K <= 0.8,
+     `casterBias.k stays inside the measured window (0.5 = acne threshold, 0.8 = cost ceiling), is ${K}`);
+
+  //--- (c) THE GLSL TRANSCRIBES C.casterBias. Same contract as the receiver parity test above:
+  //the shader half runs on a surface no test can reach, so pin the arithmetic token-for-token.
+  const src = fs.readFileSync(path.resolve(ROOT, 'src/js/runtime/terrain/TerrainSunCSM.js'), 'utf8');
+  ok(/min\(max\(abs\(dFdx\(z\)\), abs\(dFdy\(z\)\)\), u_casterBias\.y\)/.test(src),
+     'the caster takes the per-texel depth slope from derivatives, clamped by slopeClamp');
+  ok(/clamp\(z \+ u_casterBias\.x \* slope \+ u_casterBias\.z, 0\.0, 1\.0\)/.test(src),
+     '...and applies k*slope + constant, clamped into the slab like C.casterBias does');
+  //⚠ A no-op on A-Frame 1.7's three (no pragma is emitted; WebGL1 is gone) — kept as the
+  //declaration that this material depends on derivatives at all.
+  ok(/mat\.extensions\.derivatives = true;/.test(src),
+     'the caster material declares the derivatives it depends on');
+  //⚠ THE GROUND BASELINE ALREADY HAS AN OFFSET (GROUND_BIAS_PER_M). Two biases on one surface
+  //is the peter-pan that rounds 10c-15 closed.
+  ok(/_groundBaselineMaterial = function\(\)\{[\s\S]{0,400}u_casterBias\.value\.x = 0;/.test(src),
+     'the ground baseline mesh is built with the caster bias OFF, so it is not double-biased');
+  ok(/this\._groundMat = this\._groundBaselineMaterial\(\)/.test(src),
+     '...and the ground mesh actually uses that material, not the plain caster one');
+  //⚠ cfg is a SHALLOW copy of DEFAULTS; casterBias is the only object in there.
+  ok(/this\.cfg\.casterBias = \{k: this\.cfg\.casterBias\.k,/.test(src),
+     'casterBias is deep-copied out of DEFAULTS, so csmTune cannot write the global');
+  //⚠ Stored moments were written at the OLD bias and mean nothing under the new one.
+  ok(/if\(opts\.casterBias != null\)\{[\s\S]{0,700}csm\.invalidateShadows\(\);/.test(src),
+     'csmTune({casterBias}) re-renders every cascade, like expC does');
+})();
+
+//--- 16. EVERY CASTER-SIDE csmTune KNOB MUST RE-RENDER (2026-08-28) -----------------------
+//SIX OF THEM DID NOT, and it cost Dante a browser round: he set blurMinFrac and reported "I
+//don't think that one did anything", which was exactly right — the blur runs at RENDER time and
+//nothing had asked for a render. A knob that silently does nothing does not just waste the
+//experiment, it produces a WRONG conclusion about whatever else changed that session.
+//
+//The split: receiver-side constants travel as uniforms and are read fresh every frame, so
+//setting them is enough. Caster-side ones are baked into the stored moments or applied by the
+//blur pass, so they need the cascades re-rendered.
+(function(){
+  const src = fs.readFileSync(path.resolve(ROOT, 'src/js/runtime/terrain/TerrainSunCSM.js'), 'utf8');
+
+  //The branch body for one knob: from `if(opts.X != null){` to its `changed.push(`.
+  function branch(knob){
+    const i = src.indexOf('if(opts.' + knob + ' != null){');
+    if(i < 0) return null;
+    const j = src.indexOf('changed.push(', i);
+    return (j < 0) ? null : src.slice(i, j);
+  }
+
+  //⚠ BAKED INTO THE MOMENTS, or applied by the blur pass at render time.
+  for(const knob of ['expC', 'blurStride', 'blurMinFrac', 'groundFill', 'fillMargin',
+                     'maxFillPeterPanM']){
+    const b = branch(knob);
+    ok(b !== null, `csmTune still has a ${knob} branch`);
+    ok(b !== null && /invalidateShadows\(\)/.test(b),
+       `csmTune({${knob}}) re-renders the cascades — it is CASTER-SIDE and inert without it`);
+  }
+
+  //...and the receiver-side ones must NOT pay for a re-render they do not need: these travel as
+  //uniforms, so invalidating would throw away every cascade for nothing on each sweep.
+  for(const knob of ['lightBleed', 'minVariance', 'maxMip']){
+    const b = branch(knob);
+    ok(b !== null && !/invalidateShadows\(\)/.test(b),
+       `csmTune({${knob}}) does NOT re-render — it is receiver-side and read every frame`);
+  }
+})();
+
+//--- 17. THE REPORT MUST NAME WHAT WAS RENDERED, NOT WHAT WAS ASKED FOR (2026-08-29) -------
+//Section 16 fixed the knobs; this fixes the INSTRUMENT that failed to catch them. Every
+//caster-side number in the csmTune/csmAt reports was derived from `cfg`, so the report echoed
+//back whatever had just been set whether or not the map had re-rendered with it. `blurMinFrac`
+//read back as 0.7 while the texture still held 0.35 — the knob was unfalsifiable from its own
+//report, which is why six of them survived to be A/B'd by eye across several browser rounds.
+//
+//The rule: a caster-side number in a report is sourced from the RENDER, and says so.
+(function(){
+  const src = fs.readFileSync(path.resolve(ROOT, 'src/js/runtime/terrain/TerrainSunCSM.js'), 'utf8');
+
+  //The pass records its own provenance, at the same place it marks itself rendered — so the
+  //two can never disagree about which pass the numbers came from.
+  const rec = src.slice(src.indexOf('c.asRendered = {'), src.indexOf('c.rendered = true;'));
+  ok(rec.length > 0, 'the cascade render records what it used (c.asRendered)');
+  for(const field of ['blurX', 'blurY', 'blurStride', 'blurMinFrac', 'expC', 'casterK']){
+    ok(new RegExp('\\b' + field + ':').test(rec),
+       `the render records ${field} — a caster-side value the report must not re-derive`);
+  }
+
+  //`casterK` comes off a real caster material, not off cfg: cfg is what a csmTune write set,
+  //the material is where it had to ARRIVE, and the gap between those is the whole bug class.
+  ok(/kUsed[\s\S]{0,400}uniforms\.u_casterBias\.value\.x/.test(src),
+     'the recorded casterK is read off a caster material, not off cfg');
+  ok(/kUsed === null[\s\S]{0,400}_alandNoCasterBias/.test(src),
+     'the ground baseline is skipped when sampling casterK — it is deliberately unbiased');
+
+  //The report compares render against config instead of reprinting config.
+  const rep = src.slice(src.indexOf('asRendered: csm.cascades.map'),
+                        src.indexOf("storage: 'float32"));
+  ok(rep.length > 0, 'csmTune reports asRendered per cascade');
+  ok(/matchesConfig/.test(rep),
+     'the report says whether the texture matches the config — the one line that makes a knob falsifiable');
+  ok(/r\.blurMinFrac === csm\.cfg\.blurMinFrac/.test(rep),
+     'matchesConfig covers blurMinFrac — the knob that started this');
+  ok(/r\.blurY/.test(rep) && !/C\.blurStrides/.test(rep),
+     'the reported blur reach comes from the render, not from a fresh C.blurStrides on cfg');
+
+  //csmAt carries the same honesty, and labels which source it used.
+  const at = src.slice(src.indexOf('blurGroundCm: +(4 * (asR'), src.indexOf('blurFrom:') + 200);
+  ok(at.length > 0 && /asR \? asR\.blurY/.test(at),
+     'csmAt reads the rendered stride when there has been a render');
+  ok(/blurFrom: asR \? 'last render'/.test(at),
+     "csmAt names its source, so 'config (never rendered)' cannot be mistaken for a measurement");
+})();
+
+//--- 18. THE HERO CASCADE MUST RIDE THE CHARACTER (2026-08-29, Liam, round 17) ------------
+//What was left after the caster bias killed the acne was a temporal fizz — "twitching a lot
+//like a static". It is SUB-TEXEL PHASE NOISE: cascade 0 snaps its texel grid to a WORLD
+//lattice (right for static contents and a moving camera), so a walking character crosses that
+//grid continuously, his cloth re-quantizes every frame, and his self-shadow boils. Measured as
+//the fraction of his surface changing by more than 0.05 a frame, on 10 mm corrugated cloth:
+//
+//   cascade 0 as shipped                             26.2%
+//   + a tighter depth slab                           40.5%   <- WORSE, and this was the
+//                                                               standing theory for two rounds
+//   + a 4x finer texel                                9.6%
+//   + the grid centred on HIM, nothing else changed    0.0%
+//
+//So the cure is the SNAP, and the resolution is a bonus. That makes the one line below the
+//whole point of the feature, and it is precisely the line a later reader "fixes" by making it
+//match C.fit.
+(function(){
+  const sun = (deg) => { const a = deg * Math.PI / 180;
+                         return {x: Math.cos(a), y: Math.sin(a), z: 0}; };
+  const L = sun(14.4);
+
+  //--- (a) THE HEADLINE: a point at a fixed offset from the character lands on the SAME
+  //shadow-map texel wherever he stands. That is phase stability, stated exactly.
+  //Where a WORLD point lands in a fit's shadow map, in UV. The point has to be given in world
+  //terms, not as an offset from each fit's own centre — measuring it from the centre makes any
+  //fit look stable, including the snapped one, which is the whole thing under test.
+  function uvOf(fit, extent, p){
+    const b = fit.basis, c = fit.centre;
+    const d = {x: p.x - c.x, y: p.y - c.y, z: p.z - c.z};
+    return [(d.x * b.right.x + d.y * b.right.y + d.z * b.right.z) / extent + 0.5,
+            (d.x * b.up.x    + d.y * b.up.y    + d.z * b.up.z)    / extent + 0.5];
+  }
+  const at = (i) => ({x: 2047.68 + i * 0.0257, y: -5.23, z: 2049.15 + i * 0.0161});
+  const off = {x: 0.13, y: 0.41, z: -0.07};        //a fold on his sleeve, in his own frame
+  const world = (i) => ({x: at(i).x + off.x, y: at(i).y + off.y, z: at(i).z + off.z});
+  let worst = 0;
+  const a0 = C.fitHero(at(0), 1.25, L);
+  const uv0 = uvOf(a0, a0.extent, world(0));
+  //Walk him a metre in irrational sub-texel steps — the worst case for a snapped grid.
+  for(let i = 1; i <= 40; i++){
+    const f = C.fitHero(at(i), 1.25, L);
+    const uv = uvOf(f, f.extent, world(i));
+    worst = Math.max(worst, Math.abs(uv[0] - uv0[0]), Math.abs(uv[1] - uv0[1]));
+  }
+  ok(worst < 1e-12,
+     `a point on the character keeps the same shadow-map texel as he walks (drift ${worst})`);
+
+  //...and the contrast that says why this needed its own fit: C.fit, doing the right thing for
+  //the cascades, moves that same point by a large fraction of a texel as the lattice snaps.
+  const EXT0 = C.DEFAULTS.cascades[0].extent;
+  let camWorst = 0;
+  const c0 = C.fit(C.DEFAULTS.cascades[0], L, at(0), {relief: 5});
+  const cuv0 = uvOf(c0, EXT0, world(0));
+  for(let i = 1; i <= 40; i++){
+    const f = C.fit(C.DEFAULTS.cascades[0], L, at(i), {relief: 5});
+    const uv = uvOf(f, EXT0, world(i));
+    camWorst = Math.max(camWorst, Math.abs(uv[0] - cuv0[0]), Math.abs(uv[1] - cuv0[1]));
+  }
+  ok(camWorst * C.DEFAULTS.cascades[0].mapSize > 0.25,
+     'the world-snapped cascade moves that same point across texels — which is the artifact');
+
+  //--- (b) THE EXTENT MUST NOT BREATHE. It sets the texel, so an extent that tracked a live
+  //bounding box would rescale the grid and put the phase noise straight back, in a form that
+  //looks like the whole feature simply not working.
+  const ex = [];
+  for(let i = 0; i <= 40; i++) ex.push(C.fitHero(at(i), 1.25, L).extent);
+  for(const d of [2, 8, 30, 60]) ex.push(C.fitHero(at(3), 1.25, sun(d)).extent);
+  ok(new Set(ex).size === 1,
+     `the box is sized by his DECLARED height alone — never by where he stands, how he is ` +
+     `posed, or where the sun is (got ${[...new Set(ex)].join(', ')})`);
+  ok(ex[0] % C.DEFAULTS.hero.extentStep < 1e-9, 'the extent is quantized to extentStep');
+  //⚠ QUANTIZING NARROWS THE RISK, IT DOES NOT REMOVE IT: heights either side of a step
+  //boundary still give different boxes, so heightM must be DECLARED ONCE and not re-measured
+  //per frame. Pinning the boundary here so that stays a deliberate choice.
+  ok(C.fitHero(at(0), 1.259, L).extent !== C.fitHero(at(0), 1.260, L).extent,
+     'heights across a quantization step DO differ — so heightM must be declared, not measured');
+
+  //--- (c) IT MUST STILL CONTAIN HIM, and the slab must be metres rather than the ~72 m
+  //cascade 0 needs to reach its far-edge ground receivers.
+  const f = C.fitHero({x: 0, y: 0, z: 0}, 1.25, L);
+  ok(f.extent >= 1.25, `the box is at least as wide as he is tall (${f.extent} m)`);
+  ok(f.texel > 0 && f.texel < 0.002, `the hero texel is sub-2 mm (${(f.texel * 100).toFixed(3)} cm)`);
+  const slab = f.far - f.near;
+  ok(slab > 1.25 && slab < 8, `the hero slab holds him and little else (${slab.toFixed(2)} m)`);
+  //At a low sun the box must not start growing with cot(altitude) the way C.fit's does — it
+  //has no ground receivers to reach, and a slab that tracked the horizon would throw away the
+  //depth precision that is the second reason this cascade exists.
+  const low = C.fitHero({x: 0, y: 0, z: 0}, 1.25, sun(2));
+  ok(Math.abs((low.far - low.near) - slab) < 1e-9,
+     'the hero slab does not stretch as the sun sets — it holds a character, not a footprint');
+
+  //--- (d) the render pass, and the traps it shares with _renderCascades -------------------
+  const csmSrc = fs.readFileSync(path.resolve(ROOT, 'src/js/runtime/terrain/TerrainSunCSM.js'), 'utf8');
+  const rh = csmSrc.slice(csmSrc.indexOf('SunCSM.prototype._renderHero'),
+                          csmSrc.indexOf('SunCSM.prototype._casterMaterial'));
+  ok(rh.length > 500, '_renderHero exists');
+  //Every one of these is a bug _renderCascades already paid for. This pass calls
+  //renderer.render on the same live scene, so it inherits all of them.
+  ok(/this\.scene\.background = null/.test(rh),
+     'the hero pass drops scene.background — a Color background FORCE-clears the moments');
+  ok(/renderer\.autoClear = false/.test(rh), 'the hero pass turns autoClear off');
+  ok(/shadowMap\.autoUpdate = false/.test(rh) && /shadowMap\.needsUpdate = false/.test(rh),
+     "the hero pass suppresses three's own shadow pass (both flags, not just autoUpdate)");
+  ok(/prevBg/.test(rh) && /prevAutoClear/.test(rh) && /prevTarget/.test(rh),
+     'and it restores every one of them');
+  const ih = rh.indexOf('renderer.render(this._fillScene');
+  const ic = rh.indexOf('renderer.render(this.scene, cam)');
+  ok(ih > 0 && ic > ih, 'the hero pass paints its far-plane baseline BEFORE the character');
+  //`enable`, never `set`: set() drops layer 0 and he vanishes from the main camera.
+  const sh = csmSrc.slice(csmSrc.indexOf('SunCSM.prototype.setHero'),
+                          csmSrc.indexOf('SunCSM.prototype.clearHero'));
+  //The camera SETS the layer (it must draw nothing else); the meshes only ever ENABLE it,
+  //keeping layer 0 so the main camera still draws him.
+  ok(/cam\.layers\.set\(HERO_LAYER\)/.test(sh),
+     'the hero camera SETS the layer — enable() would let it draw the whole world into his box');
+  ok(!/layers\.enable\(HERO_LAYER\)/.test(sh),
+     'setHero does NOT stamp the layer on every mesh under him — see below');
+  //⚠ THE LAYER AND THE CASTER MATERIAL MUST COVER THE SAME SET. The camera draws whatever
+  //carries the layer, and anything drawn WITHOUT the EVSM caster material writes its albedo
+  //into the moments buffer — four unrelated floats read as a depth distribution. Liam already
+  //has such a mesh: his real hair casts nothing (a decimated proxy casts for it), so it sits
+  //under his root and is not a caster.
+  const swap = rh.slice(rh.indexOf('var swapped ='), rh.indexOf('renderer.setRenderTarget(h.target)'));
+  ok(/e\.mesh\.material = e\.mat;/.test(swap) && /e\.mesh\.layers\.enable\(HERO_LAYER\)/.test(swap),
+     'the layer is stamped on exactly the meshes that just got caster materials');
+  ok(/swapped\[k\]\.mesh\.layers\.disable\(HERO_LAYER\)/.test(rh),
+     'and taken off again with them, so nothing leaks into the next frame');
+  ok(/layers\.disable\(HERO_LAYER\)/.test(csmSrc.slice(csmSrc.indexOf('SunCSM.prototype.clearHero'))),
+     'clearHero takes the layer back off too');
+  //Rendered unconditionally: he animates in place, so cascade staleness is the wrong question.
+  ok(/this\._renderHero\(renderer\);/.test(csmSrc.slice(csmSrc.indexOf('SunCSM.prototype.render ='))),
+     'the hero cascade renders every frame, not only when a cascade goes stale');
+  //Same shallow-copy trap casterBias has: two SunCSM instances must not share one cfg.hero.
+  ok(/this\.cfg\.hero = \{mapSize:/.test(csmSrc),
+     'cfg.hero is copied, not shared with DEFAULTS (the casterBias trap)');
+
+  //--- (e) the receiver: the two terms must MULTIPLY, and he must be lifted out of the
+  //cascades' own occluder set first. Getting this wrong is silent — the naive version keeps
+  //the acne it was built to remove and looks like the cascade doing nothing.
+  const om = fs.readFileSync(path.resolve(ROOT, 'src/js/runtime/shading/ObjectMaterial.js'), 'utf8');
+  ok(/#ifdef ALAND_HERO/.test(om), 'the hero path is behind ALAND_HERO, so only he compiles it');
+  ok(/u_alandHeroSelfBias \/ max\(u_alandCsmSlab\.x/.test(om),
+     'the hero is lifted out of cascade 0 for his OWN lookup — else his acne survives here');
+  ok(/return world \* mix\(1\.0, self, alandCsmFade/.test(om),
+     'the world term and the self term multiply — replacing the cascades would lose every ' +
+     'shadow cast ONTO him, none of which renders into his box');
+  //⚠ AND IT HAS TO BE REACHABLE. The director's method is useless to the sibling that needs
+  //it unless land-terrain's api object exposes it — the hero cascade shipped once with the
+  //director half done and the api half missing, which reads as `hero: null` forever.
+  const lt = fs.readFileSync(path.resolve(ROOT, 'src/js/runtime/components/land-terrain.js'), 'utf8');
+  ok(/setHeroShadowCaster: function\(mesh, heightM\)/.test(lt),
+     'land-terrain exposes setHeroShadowCaster — the director method alone is unreachable');
+
+  ok(/#define ALAND_HERO/.test(om),
+     'the define is PREPENDED to the source — material.defines is already consumed at ' +
+     'onBeforeCompile time and would compile the branch out silently');
+  //--- (f) A NEGATIVE RESULT MUST BE DIAGNOSABLE. §17's rule applied to the hero cascade: if
+  //the static survives, the report has to say WHICH of the three possibilities it is — never
+  //registered, registered but never rendered, or rendering with an anchor that moves anyway.
+  //Without that, "it did not help" is unfalsifiable, which is the failure this whole branch
+  //started from.
+  const hrep = csmSrc.slice(csmSrc.indexOf('hero: (function(){'),
+                            csmSrc.indexOf("storage: 'float32"));
+  ok(hrep.length > 300, 'csmTune reports the hero cascade');
+  ok(/registered, but no pass yet/.test(hrep),
+     'the report separates "no hero" from "a hero that has never rendered"');
+  ok(/anchorDriftTexels/.test(hrep) && /anchorDriftWorstTexels/.test(hrep),
+     'it reports how far his anchor moves per pass, IN TEXELS — the number that says whether ' +
+     'the snap is actually holding his phase');
+  //Drift is measured at render, from the anchor the pass used — not re-derived from the mesh
+  //afterwards, which would sample a different frame's transform.
+  ok(/h\.anchorDriftM = _heroAnchor\.distanceTo\(h\.lastAnchor\)/.test(csmSrc),
+     'the drift is measured inside the pass, against the anchor the previous pass used');
+
+  //⚠ THE SUN IS THE SECOND DOOR THE PHASE NOISE COMES BACK THROUGH. The light basis orients the
+  //box, so a sun that moves every frame rotates it every frame — which re-quantizes his cloth
+  //just as a world-snapped grid does. The cascades are immune only because they re-render when
+  //the sun passes sunEpsDeg; this pass renders EVERY frame, so it must hold the sun itself.
+  //Invisible at 15 deg/hour, total under an accelerated day cycle.
+  ok(/C\.sunMoved\(h\.sun, this\._sunDir, this\.cfg\.sunEpsDeg\)/.test(rh),
+     'the hero pass HOLDS the sun until it has moved past sunEpsDeg, rather than re-fitting ' +
+     'the box from a live sun every frame');
+  ok(/C\.fitHero\(_heroAnchor, h\.heightM, h\.sun/.test(rh),
+     'and the fit uses that held sun, not the live one');
+  ok(/C\.blurStrides\(_blurRight, _blurUp, h\.sun/.test(rh),
+     'so do the blur strides — they correct for the stretch of the basis actually drawn');
+
+  //Declared under the ifdef, but present on the bus for everyone: an undeclared uniform is
+  //harmless, an unbound declared SAMPLER is where three binds texture unit 0.
+  for(const u of ['u_alandHeroMap', 'u_alandHeroMat', 'u_alandHeroSelfBias', 'u_alandHeroOn']){
+    ok(om.indexOf(u + ':') > 0, `${u} is on the shared uniform bus`);
   }
 })();
 

@@ -162,6 +162,37 @@ ALand.core = ALand.core || {};
     //The floor under the elevation correction above, as a fraction of blurStride. 0.35 keeps
     //cascade 0 at 1.4 texels of reach with the sun on the horizon — still wider than the grid
     //it exists to hide — while letting the correction do its full work down to ~20 degrees.
+    //
+    //⚠ THIS IS ALSO THE ONLY FREE LEVER ON THE CHARACTER "STATIC" (2026-08-29, Liam, round 17).
+    //Once the acne was biased away what was left was a temporal fizz, and it is SUB-TEXEL PHASE
+    //NOISE: a moving caster re-renders cascade 0 every frame (TerrainDirector.invalidateSun-
+    //ShadowMaps), so his cloth rasterizes at a different sub-texel offset each frame and the
+    //stored depth at a texel changes with it. Measured on 10 mm corrugated cloth at 30 mm pitch,
+    //sun 14.4 deg, surface 20 deg to the light, with RANDOM phase steps (a walking character
+    //covers several texels a frame, so consecutive frames are uncorrelated):
+    //
+    //                          per-frame jump   surface twitching >0.05   fold shadows
+    //   shipped (0.35)              0.049              27.7%              —
+    //   0.70  (= blur x2)           0.033              24.3%              unchanged
+    //   1.00  (= blur x3)           0.045              49.3%              washing out
+    //   texel halved                0.039              22.7%              unchanged
+    //   casterBias k=2              0.032              13.3%              WASHED OUT
+    //
+    //So doubling the along-sun kernel is the best move that costs nothing, and THERE IS AN
+    //OPTIMUM NEAR 2x — tripling it is worse than shipping, because a kernel that spans several
+    //folds mixes depths the Chebyshev bound cannot separate. Do not simply crank it.
+    //⚠ IT IS NOT FREE ON THE GROUND, and that is why this is not just raised here: the whole
+    //point of the elevation correction is that at a low sun the kernel smears along the grass
+    //and reads as peter-panning (rounds 10c-15). Raising the floor gives some of that back.
+    //Watch csmTune().groundMesh[].shadowLostM while A/B-ing it.
+    //
+    //RULED OUT BY MEASUREMENT, do not re-try: the unsnapped depth origin (C.fit's `pf`, which
+    //now re-evaluates every frame — a 2 cm camera move moves the read by 0.0008); the slab
+    //breathing with local relief (20% of slab depth = 0.0007 per frame); and RECEIVER NORMAL
+    //OFFSET, which is worse at every magnitude (0.5-1 texel: 34-55% twitching). Normal offset
+    //fails here for a structural reason worth keeping: at a 20 degree grazing angle the offset
+    //needed to clear depth quantization is comparable to the CLOTH'S OWN FEATURE SIZE, so it
+    //reads the shadow off a neighbouring fold instead of stabilizing this one.
     blurMinFrac: 0.35,
     blurWeights: [0.227027, 0.194595, 0.121622, 0.054054, 0.016216],   //9 taps, reach 4 texels
     //Reach in texels (4), plus a texel of slack: the inset that keeps a fragment's kernel
@@ -193,6 +224,54 @@ ALand.core = ALand.core || {};
     //floors to a hard binary compare and goes blocky. The pad, like the relief, wants to be
     //the honest minimum — see TerrainSunCSM._rebuildCasters and the director's reliefProvider.
     slabPad: 64.0,
+    //--- THE CASTER'S OWN DEPTH BIAS (2026-08-28, Liam's self-shadow) ----------------------
+    //THE ONLY BIAS IN THIS SYSTEM, AND IT EXISTS BECAUSE A CASTER CAN BE ITS OWN RECEIVER.
+    //
+    //A shadow map texel stores ONE depth for a whole texel's footprint, and the rasterizer
+    //writes the fragment that won the depth test — so on a surface TILTED in light space the
+    //stored value is up to half a texel of slope NEARER THE LIGHT than the receiver reading it
+    //back. Every point on that surface then reads "something is in front of me": the surface
+    //shadows itself. Measured on a FLAT cloth panel with nothing casting on it at all, the
+    //shadow it reads (1.000 = correctly lit):
+    //
+    //    surface angle to the light   10deg   20deg   30deg   45deg   60deg
+    //    no bias (what shipped)       0.409   0.783   0.905   0.967   0.989
+    //
+    //⚠ WHY THIS NEVER SHOWED UP BEFORE: every other shadow in an a-land scene is object-onto-
+    //GROUND — two different surfaces, and the ground baseline carries its own offset
+    //(GROUND_BIAS_PER_M, a different quantity for a different reason). A CHARACTER is the first
+    //caster that is also its own receiver, so it is the first thing the missing bias reaches.
+    //⚠ AND IT IS WHY EVERY KNOB TRIED ON IT DID NOTHING — expC, lightBleed, the fill, the mesh,
+    //the slab. None of them is a bias. Do not go back around that loop.
+    //
+    //`k` is in TEXELS OF DEPTH SLOPE: the caster adds k * (depth change per texel) to its own
+    //depth. Slope-scaled, so it is ~0 for a face square to the sun and only acts where the acne
+    //is. Measured worst-case acne over 9 sun elevations x 13 surface angles, against what the
+    //bias COSTS a real cloth fold (shadow core, 0 = solid black, 1 = erased):
+    //
+    //      k     worst acne      5 mm fold   10 mm fold   20 mm fold
+    //    0.00      0.313           0.691       0.320        0.133
+    //    0.40      0.944           0.867       0.464        0.184
+    //    0.50      1.000  <- gone  0.904       0.504        0.198
+    //    0.60      1.000           0.936       0.546        0.213   <- shipped, 20% margin
+    //    1.00      1.000           1.000       0.723        0.277   <- erases 5 mm detail
+    //
+    //⚠ 0.50 IS THE MEASURED THRESHOLD AND THE COST IS REAL ABOVE IT — do NOT "add margin" by
+    //doubling it. At k=1 a 5 mm fold is gone entirely and a 10 mm one is more than half erased.
+    //0.6 is the threshold plus 20%. Half a texel is also the value theory predicts (the stored
+    //depth is the nearest sample in the texel), which is why the knee is so sharp.
+    //⚠ The 5 mm fold is already 0.691 at k=0 — that one is eaten by the BLUR REACH, not the
+    //bias. See blurWeights above; raising the bias is not what lost it.
+    casterBias: {
+      k: 0.6,
+      //Ceiling on the per-texel slope, in the same units. `side: DoubleSide` on thin cloth means
+      //a derivative taken across a SILHOUETTE spans two surfaces and reports a slope that is not
+      //a slope; unclamped, that punches a bias-shaped hole through the caster's own edge.
+      slopeClamp: 0.01,
+      //Flat term, for a face square to the light where the slope term vanishes. Float32 depth
+      //over these slabs has precision to spare, so this is 0 until something says otherwise.
+      constant: 0.0
+    },
     //THE TEXEL IS THE WHOLE GAME, and a-land's casters are SMALL. a-water's cascades are sized
     //for wave crests — metres wide, so a 5 cm texel is luxury. Our caster is a 30 cm pot on a
     //hillside, and it has to survive both the blur (above) and the eye. My first cut inherited
@@ -247,7 +326,74 @@ ALand.core = ALand.core || {};
       {extent: 16.0,   mapSize: 4096},   //0.39 cm/texel — 2.0 cm blur reach: grass, fingers
       {extent: 96.0,   mapSize: 4096},   //2.34 cm/texel — trees, walls, mid distance
       {extent: 1024.0, mapSize: 8192}    //12.5 cm/texel — distant rocks/buildings, to 1 km
-    ]
+    ],
+
+    //--- the HERO cascade: one character's own self-shadow (2026-08-29, round 17) --------
+    //A cascade that belongs to ONE character instead of to the camera, holding only his own
+    //meshes and read only by his own material. Off unless a hero is registered.
+    //
+    //⚠⚠ THE POINT IS THE SNAP, NOT THE RESOLUTION, and getting that backwards wastes the
+    //whole cascade. Cascade 0 snaps its texel grid to a WORLD lattice, which is right when the
+    //contents are static and the camera moves. A character is the other case: he moves and his
+    //cloth is the content, so a world lattice means his sub-texel phase changes every frame,
+    //his cloth re-quantizes, and the self-shadow fizzes like static. Measured on 10 mm
+    //corrugated cloth, sun 14.4 deg, surface 20 deg, as the fraction of the surface changing
+    //by more than 0.05 a frame:
+    //
+    //   cascade 0 as shipped (grid on the world, he walks)      26.2%
+    //   + a tighter depth slab                                  40.5%   <- WORSE
+    //   + a 4x finer texel                                       9.6%
+    //   + the grid snapped to HIM, nothing else changed           0.0%
+    //
+    //So `C.fitHero` deliberately does NOT snap: the box is centred exactly on his anchor, the
+    //grid rides with him, and translation stops changing his phase at all. What is left is his
+    //cloth deforming RELATIVE TO HIS ROOT, which no snap can remove — about 12% at this
+    //mapSize for a 1 mm/frame deformation, against today's 26%.
+    //
+    //⚠ AND THAT IS WHY `extent` IS QUANTIZED OFF A DECLARED HEIGHT, not measured from a live
+    //bounding box. An extent that breathes with his animation changes `texel`, which rescales
+    //the grid, which changes the phase — reintroducing exactly the artifact this exists to
+    //remove, in a form that would look like the fix simply not working.
+    //
+    //⚠ ROTATION IS NOT COVERED. The box is axis-aligned to the LIGHT basis, so a character
+    //turning on the spot does re-quantize. Real motion, much rarer than walking, and the
+    //alternative (rolling the box about the sun axis) does not track a yaw in general.
+    hero: {
+      mapSize: 2048,        //0.098 cm/texel over a 2 m box — 4x finer than cascade 0, 64 MB
+      fitScale: 1.35,       //box width as a multiple of his height: arms out, cloth swinging
+      pad: 0.15,            //metres of margin beyond that, so the blur kernel is never clipped
+      extentStep: 0.25,     //extent is quantized to this, so it cannot breathe (see above)
+      minExtent: 1.0,
+      maxExtent: 8.0,
+      slabPad: 0.25,        //metres beyond the box depth; the slab holds only HIM, ~2.5 m
+      //How far his cascade comparison depth is pushed toward the light, as a fraction of his
+      //height, so that he stops shadowing HIMSELF in the ordinary cascades — where he still has
+      //to be a caster, because that is where his shadow on the ground comes from. See the long
+      //note in ObjectMaterial's alandCsmCascades. Half his height (0.63 m for a 1.25 m
+      //character) is well past his own thickness along the light at any sun angle, and the cost
+      //is that an occluder he is practically touching stops shadowing him.
+      selfBiasScale: 0.5
+    }
+  };
+
+  //--- the caster's depth bias (caster side, BEFORE the warp) ---------------------------
+  //THE GLSL IN TerrainSunCSM's CASTER_FRAG TRANSCRIBES THIS. Keep them identical; the Node
+  //suite is the only thing that can check the arithmetic, because the shader half runs on a
+  //surface no test can see.
+  //
+  //`slope` is the depth change across one texel of the shadow map — dFdx/dFdy of gl_FragCoord.z
+  //in the shader, which is already per-texel because the shadow map IS the raster grid. See
+  //DEFAULTS.casterBias for the measured table and for why 0.6 rather than 1.0.
+  //
+  //Clamped to [0,1] at the end: a caster pushed past the far plane would wrap to a NEAR depth
+  //and shadow the whole cascade, which is a far louder failure than the acne this fixes.
+  C.casterBias = function(z, slope, cfg){
+    var b = (cfg == null) ? C.DEFAULTS.casterBias : cfg;
+    var s = Math.abs(slope);
+    if(!(s >= 0)) s = 0;                       //NaN slope (a degenerate triangle) biases by 0
+    if(s > b.slopeClamp) s = b.slopeClamp;
+    var out = z + b.k * s + b.constant;
+    return out < 0 ? 0 : (out > 1 ? 1 : out);
   };
 
   //--- the moments (caster side) --------------------------------------------------------
@@ -533,6 +679,41 @@ ALand.core = ALand.core || {};
       groundPlane: (opts.groundPlane == null) ? null : opts.groundPlane,
       //The snapped lattice coordinates: the amortization key. Same key = same cascade.
       key: {r: Math.round(pr / texel), u: Math.round(pu / texel)}
+    };
+  };
+
+  //Fit the hero cascade to one character. `anchor` is a STABLE world point that moves with
+  //him (his root, not his animated bounding-box centre — a centre that wanders with his arms
+  //would drag the grid with it and put the phase noise straight back). `heightM` is his
+  //declared height, the same number `userData._alandCasterHeight` carries.
+  //
+  //⚠ NOTHING IS SNAPPED HERE, and that is the entire design — see DEFAULTS.hero. The centre is
+  //his anchor exactly, so the texel grid is rigidly attached to him and walking does not change
+  //his sub-texel phase. Do not "fix" this by adding the Math.round that C.fit has.
+  C.fitHero = function(anchor, heightM, sunDir, cfg){
+    var h = cfg || C.DEFAULTS.hero;
+    var b = C.basis(sunDir);
+    var want = Math.max(h.minExtent, (heightM > 0 ? heightM : 1.0) * h.fitScale + h.pad * 2);
+    //Quantized, and quantized UP: a stable texel is worth more than a tight fit.
+    var extent = Math.min(h.maxExtent, Math.ceil(want / h.extentStep) * h.extentStep);
+    var texel = extent / h.mapSize;
+    //The slab holds only him, so it is metres rather than the 72 m cascade 0 needs to reach
+    //its far-edge ground receivers. ⚠ A tight slab is NOT what fixes the static (it measured
+    //worse on its own) — it is here because a cascade holding one character has no reason to
+    //be deeper, and the depth precision helps his contact shadows.
+    var halfDepth = extent * 0.5 + h.slabPad;
+    var dist = halfDepth + 10.0;
+    return {
+      basis: b,
+      centre: {x: anchor.x, y: anchor.y, z: anchor.z},
+      position: {x: anchor.x + sunDir.x * dist,
+                 y: anchor.y + sunDir.y * dist,
+                 z: anchor.z + sunDir.z * dist},
+      near: dist - halfDepth,
+      far: dist + halfDepth,
+      halfExtent: extent * 0.5,
+      extent: extent,
+      texel: texel
     };
   };
 

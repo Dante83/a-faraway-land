@@ -4140,27 +4140,65 @@ window.ALandEditor = window.ALandEditor || {};
       var e = B._ensureRouteSolve ? B._ensureRouteSolve(defs[k]) : null;
       if(!e || !e.solve) continue;
       var sv = e.solve;
+      //⚠ THE REACH IS THE ROAD, not a fixed 3 m. The snap is measured to the CENTERLINE, so a
+      //flat radius means a wide road can only be joined by clicking down its middle: on an
+      //8 m road, every click on the outer 2.5 m of visible cobbles recorded no join, built no
+      //junction, and left two ribbons silently overlapping — which looks exactly like the
+      //feature not working. Reaching half a width (plus a little) makes "click on the road"
+      //mean what it looks like it means.
+      var owW = ((defs[k].params && defs[k].params.widthM) || 3) / 2 + 1;
+      var reach = Math.max(ROUTE_SNAP_M, owW);
       for(var q = 0; q < sv.n; q++){
         var qx = sv.x[q] - x, qz = sv.z[q] - z, qd2 = qx * qx + qz * qz;
-        if(qd2 < ROUTE_SNAP_M * ROUTE_SNAP_M && (!best || qd2 < best.d2)){
+        if(qd2 < reach * reach && (!best || qd2 < best.d2)){
           best = { x: sv.x[q], z: sv.z[q], toPath: k, atS: sv.s[q], d2: qd2 };
         }
       }
     }
     return best;
   }
+  //EVERY node, not just the ends. Endpoints were the only ones that could join while joins
+  //were an inert annotation; now that PathJunction builds real geometry from them, a node
+  //dropped mid-route onto another road is as much a junction as one at the end — that is
+  //what a crossroads IS, and restricting it to endpoints meant a road could only ever meet
+  //another by terminating at it.
   function _computeRouteJoins(points, excludePathId){
-    var joins = [], ends = points.length > 1 ? [0, points.length - 1] : [0];
-    for(var i = 0; i < ends.length; i++){
-      var p = points[ends[i]], s = _snapRouteNode(p.x, p.z, excludePathId);
+    var joins = [];
+    for(var i = 0; i < points.length; i++){
+      var p = points[i], s = _snapRouteNode(p.x, p.z, excludePathId);
       if(!s) continue;
-      var j = { node: ends[i], toPath: s.toPath };
+      var j = { node: i, toPath: s.toPath };
       if(s.toNode != null) j.toNode = s.toNode;
       if(s.atS != null) j.atS = s.atS;
       joins.push(j);
     }
     return joins.length ? joins : null;
   }
+  //A route whose own two ends land on each other IS a loop, whatever the draw gesture did.
+  //Closing it is not cosmetic: an open route anchors BOTH ends to the ground independently,
+  //fades both out over endFadeM, and never quantizes its tiling — so a ring drawn by clicking
+  //back round to the start shows a seam with a height step, a pair of faded ends and a
+  //half-brick jump in the pattern. Closed, the profile is periodic, there are no ends to fade,
+  //and PathSolve.tilingFor stretches the repeat by up to half a tile so the texture meets
+  //itself exactly.
+  //
+  //Reach is the road's own width plus a stride, the same rule junctions use — ending "on" the
+  //start is what it looks like. The Line/Loop toggle in the inspector overrides it either way.
+  function _shouldClose(points, params){
+    if(!points || points.length < 3) return false;
+    var w = (params && params.widthM) || 3;
+    var reach = Math.max(ROUTE_SNAP_M, w / 2 + 2.5);
+    var a = points[0], b = points[points.length - 1];
+    var dx = b.x - a.x, dz = b.z - a.z;
+    return (dx * dx + dz * dz) <= reach * reach;
+  }
+  B._shouldCloseRoute = _shouldClose;
+
+  //Recompute a route's joins against every OTHER route — the shape transform/duplicate need,
+  //where the points have moved and the old records name places the route no longer touches.
+  B._recomputeRouteJoins = function(points, selfPathId){
+    return _computeRouteJoins(points, selfPathId);
+  };
 
   //Pick a route at the pointer: node SPHERES first (screen-precise grab, nodeIndex set),
   //else the nearest solved centerline within grab range of the terrain hit (whole route).
@@ -4548,7 +4586,7 @@ window.ALandEditor = window.ALandEditor || {};
 
   //--- routes (Paths chunk) -----------------------------------------------------
   //The road tool's params, snapshotted onto the route def (re-solve/re-carve on a node
-  //edit reuses these, independent of live tool state). carveDepth slider is cm → metres.
+  //edit reuses these, independent of live tool state). Height sliders are cm → metres.
   function _routeParams(){
     var tv = B.ui.toolValues || {};
     //Surface mode gates WHICH pickers apply: a Texture route carries no kit, a Mesh route
@@ -4558,10 +4596,20 @@ window.ALandEditor = window.ALandEditor || {};
     return {
       widthM:      (typeof tv.pathWidth === 'number') ? tv.pathWidth : 3,
       maxGradePct: (typeof tv.pathGrade === 'number') ? tv.pathGrade : 8,
-      carveDepthM: (typeof tv.carveDepth === 'number') ? tv.carveDepth / 100 : 0.08,
+      //SIGNED, in cm on the slider: negative sinks the finished surface into its bed (a
+      //dirt path worn into a hollow), positive crowns it above grade (a road or sidewalk,
+      //which also gets a kerb face on the strip). Routes drawn before this was signed carry
+      //carveDepthM instead; PathSolve._params migrates those to -carveDepthM, so nothing
+      //here needs to know about them.
+      surfaceOffsetM: (typeof tv.surfaceOffset === 'number') ? tv.surfaceOffset / 100 : -0.08,
       cutBias:     (typeof tv.cutBias === 'number') ? tv.cutBias / 100 : 0.75,
       featherM:    (typeof tv.pathBlend === 'number') ? tv.pathBlend : 2,
       blendM:      (typeof tv.pathBlend === 'number') ? tv.pathBlend : 2,
+      //The earthworks bank, separate from the paint blend above: a wide embankment should
+      //not drag the painted ribbon out with it. Null = fall back to featherM (old routes).
+      shoulderM:   (typeof tv.pathShoulder === 'number' && tv.pathShoulder > 0) ? tv.pathShoulder : null,
+      //How far the road peters out into the terrain at each end instead of stopping dead.
+      endFadeM:    (typeof tv.endFade === 'number') ? tv.endFade : 3,
       surface:     mode.toLowerCase(),
       materialId:  mode === 'Mesh' ? null : (tv.pathMaterial || null),
       kitId:       mode === 'Texture' ? null : (tv.kit || null),
@@ -4631,15 +4679,19 @@ window.ALandEditor = window.ALandEditor || {};
   };
   //Commit a freshly drawn route: def + solve + spans + kit instances, then layer-bridge
   //files the whole thing (path op + grouped carve op + ribbon texture layer).
-  function _commitRoute(points){
+  function _commitRoute(points, closed){
     if(!points || points.length < 2 || !B._commitRouteAll || !B._ensureRouteSolve) return;
     var def = {
       pathId: 'route-' + (B._routeSeq = (B._routeSeq || 0) + 1) + '-' + ((Math.random() * 1e6) | 0),
       points: points.map(function(p){ return { x: p.x, y: p.y || 0, z: p.z }; }),
       curve: 'curve', seed: (Math.random() * 2147483647) | 0,
+      //A ring, not a line: closed by clicking back on its own first point — or simply by
+      //ending where it started, which is the same thing drawn less precisely.
+      closed: (!!closed || _shouldClose(points, _routeParams())) && points.length >= 3,
       params: _routeParams()
     };
-    def.joins = _computeRouteJoins(def.points, null);
+    //A loop has no free ends to join to anything, so it records no joins.
+    def.joins = def.closed ? null : _computeRouteJoins(def.points, null);
     var e = B._ensureRouteSolve(def);
     if(!e){ console.warn('[a-land editor] route: solve failed (terrain not ready / degenerate line?)'); return; }
     def.spans = e.solve.spans;
@@ -4998,9 +5050,11 @@ window.ALandEditor = window.ALandEditor || {};
     //Finish the in-progress ROUTE draw: solve + file (carve, ribbon, kit meshes) as one
     //undo group. Cancel just drops the clicked points. Both clear the ghost.
     function finishRoute(){
-      var pts = routeSession ? routeSession.points : null; routeSession = null;
+      var pts = routeSession ? routeSession.points : null;
+      var wasClosed = !!(routeSession && routeSession.closed);
+      routeSession = null;
       B._routeGhostPoints = null; B._routeGhostCursor = null;
-      if(pts && pts.length >= 2) _commitRoute(pts);
+      if(pts && pts.length >= 2) _commitRoute(pts, wasClosed);
       _updateRouteOverlay();
       if(B.onChange) B.onChange();
     }
@@ -5030,11 +5084,23 @@ window.ALandEditor = window.ALandEditor || {};
         }
       }
       if(!routeSession) routeSession = { points: [] };
+      //CLOSE THE LOOP: clicking back on the route's own FIRST point finishes it as a ring
+      //rather than adding a point on top of it. Three points minimum, because two points and
+      //a closure is a line drawn twice. The solver then wraps its grade envelopes and skips
+      //endpoint anchoring, and the surface tiling quantizes so the pattern meets itself —
+      //see PathSolve.tilingFor.
+      var pts = routeSession.points, first = pts[0];
+      if(first && pts.length >= 3 &&
+         Math.abs(hit.worldX - first.x) + Math.abs(hit.worldZ - first.z) <= ROUTE_SNAP_M){
+        routeSession.closed = true;
+        finishRoute();
+        return;
+      }
       //Endpoint snapping: a click near another route's node lands EXACTLY on it (the
       //commit records the join — the intersections pass builds junctions from these).
       var snap = _snapRouteNode(hit.worldX, hit.worldZ, null);
       var px2 = snap ? snap.x : hit.worldX, pz2 = snap ? snap.z : hit.worldZ;
-      var pts = routeSession.points, last = pts[pts.length - 1];
+      var last = pts[pts.length - 1];
       if(!last || Math.abs(px2 - last.x) + Math.abs(pz2 - last.z) > 2) pts.push({ x: px2, z: pz2 });
       B._routeGhostPoints = pts;
       B._routeGhostCursor = null;

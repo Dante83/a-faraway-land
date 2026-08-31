@@ -33,7 +33,25 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   var DEFAULTS = {
     widthM: 3,           //walkable surface width (metres)
     featherM: 2,         //carve shoulder: metres beyond the half-width to blend back to ground
-    carveDepthM: 0.08,   //indent below the roadbed profile ("carved out" look; ≈ paver depth)
+    //Where the finished surface sits relative to the roadbed profile, SIGNED. Negative =
+    //recessed (a dirt path worn into a hollow, which is what every route used to be);
+    //positive = raised (a road or sidewalk crowned above grade on its own bed). This is a
+    //surface TREATMENT laid on top of the solved profile, not part of it — the earthworks
+    //budgets above shape the profile, this rides it — so a deliberate raise is never eaten
+    //by maxFillM and a deliberate sink never spends cut budget.
+    surfaceOffsetM: -0.08,
+    carveDepthM: 0.08,   //LEGACY: a def with no surfaceOffsetM reads -carveDepthM (see _params)
+    //Width of the earthworks bank either side of the surface: the cut bank when recessed,
+    //the embankment when raised. Null falls back to featherM — which is ALSO the ribbon's
+    //paint blend, so old routes keep their exact shoulder while new ones can shape a wide
+    //embankment without smearing paint that far out.
+    shoulderM: null,
+    //How far from each end the road peters OUT instead of stopping dead. A route used to end
+    //on a blunt cross-section: full-width cobbles one row, bare grass the next. Over this
+    //distance the paint fades, the carve relaxes back to untouched ground, and the surface
+    //dives under the terrain — so the road runs out beneath the grass instead of being
+    //guillotined. 0 disables it. A closed route has no ends and ignores it entirely.
+    endFadeM: 3,
     maxGradePct: 8,      //profile grade limit (%): 0 = hug the ground exactly
     //Earthworks budgets — ASYMMETRIC, because paths mostly SINK: you dig a bench and feet
     //wear the dirt away; nobody hauls much dirt IN. Cutting is cheap (a deep bench through
@@ -63,26 +81,40 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     maxSamples: 4096     //centerline sample budget (a 4 km route still samples ≈ every metre)
   };
 
-  //Merge opts over DEFAULTS (shallow; missing/NaN falls back).
+  //Merge opts over DEFAULTS (shallow; missing/NaN falls back), then migrate the legacy
+  //carve depth. Routes authored before the surface offset was signed carry only
+  //carveDepthM (always an INDENT, i.e. downward), so a def that names carveDepthM without
+  //surfaceOffsetM means -carveDepthM. An explicit surfaceOffsetM always wins. This is the
+  //ONE place the migration lives, so live solves, packSolve round-trips and old saves all
+  //land on the same bed — unpackSolve runs its stored params back through here.
   function _params(p){
-    var out = {}, k;
+    var out = {}, k, gave = {};
     for(k in DEFAULTS) if(DEFAULTS.hasOwnProperty(k)) out[k] = DEFAULTS[k];
-    if(p) for(k in p) if(p.hasOwnProperty(k) && p[k] != null && !(typeof p[k] === 'number' && isNaN(p[k]))) out[k] = p[k];
+    if(p) for(k in p) if(p.hasOwnProperty(k) && p[k] != null && !(typeof p[k] === 'number' && isNaN(p[k]))){ out[k] = p[k]; gave[k] = 1; }
+    if(!gave.surfaceOffsetM && gave.carveDepthM) out.surfaceOffsetM = -out.carveDepthM;
+    //Keep the legacy field consistent with the offset so anything still reading
+    //carveDepthM (an old packed solve replayed by an old build) sees the sunken depth.
+    out.carveDepthM = out.surfaceOffsetM < 0 ? -out.surfaceOffsetM : 0;
+    if(out.shoulderM == null || !(out.shoulderM > 0)) out.shoulderM = out.featherM;
     return out;
   }
 
   //Densify control points ([{x,y,z}]) into an ~stepM-spaced centerline. 'curve' runs the
   //shared centripetal Catmull-Rom (core/curve); 'line' walks the straight segments. Both
   //return [[x,y,z], …] including both endpoints.
-  function _densify(points, curveKind, stepM, cap){
+  function _densify(points, curveKind, stepM, cap, closed){
     var raw = [], i;
     for(i = 0; i < points.length; i++) raw.push([points[i].x, points[i].y || 0, points[i].z]);
     if(curveKind === 'curve' && raw.length >= 3){
-      return ALand.core.curve.catmullRom(raw, stepM, cap);
+      return ALand.core.curve.catmullRom(raw, stepM, cap, closed);
     }
     var out = [];
-    for(i = 0; i < raw.length - 1; i++){
-      var a = raw[i], b = raw[i + 1];
+    //A closed polyline walks one extra segment, last → first, and ends back on the start.
+    //(nSegs, not nSeg — the inner subdivision count below already owns that name, and `var`
+    //is function-scoped, so sharing it silently rewrites this loop's bound mid-flight.)
+    var nSegs = (closed && raw.length >= 3) ? raw.length : raw.length - 1;
+    for(i = 0; i < nSegs; i++){
+      var a = raw[i], b = raw[(i + 1) % raw.length];
       var dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
       var len = Math.sqrt(dx * dx + dy * dy + dz * dz);
       var nSeg = Math.max(1, Math.ceil(len / stepM));
@@ -91,7 +123,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         out.push([a[0] + dx * t, a[1] + dy * t, a[2] + dz * t]);
       }
     }
-    out.push(raw[raw.length - 1].slice());
+    out.push(((closed && raw.length >= 3) ? raw[0] : raw[raw.length - 1]).slice());
     return out;
   }
 
@@ -168,6 +200,11 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //answered — the carve and the texture ribbon must agree, or the ground under a deck
   //ends up painted like a road while being shaped like a gully (which is exactly what
   //it did before ribbonSampler learned about spans).
+  //Floor on how far a junction anchor's correction is spread along the route. Long enough that
+  //a metre-odd of reconciliation is a ramp rather than a step; short enough that a junction
+  //does not restate the whole road's profile. Bigger corrections buy more length — see below.
+  var ANCHOR_DECAY_M = 14;
+
   var BR_FEATHER = 2;
   function _bridgeMask(spans){
     var bridges = [];
@@ -199,7 +236,10 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //per-sample arrays over the densified centerline; y is the roadbed profile.
     solve: function(opts){
       var P = _params(opts.params);
-      var pts = _densify(opts.points || [], opts.curve || 'curve', P.stepM, P.maxSamples);
+      //A CLOSED route is a loop: it has no ends to anchor, its grade envelopes wrap, and its
+      //arc length is a full perimeter that the surface tiling has to divide evenly.
+      var closed = !!opts.closed && (opts.points || []).length >= 3;
+      var pts = _densify(opts.points || [], opts.curve || 'curve', P.stepM, P.maxSamples, closed);
       var n = pts.length;
       if(n < 2) return null;
       var x = new Float32Array(n), z = new Float32Array(n), s = new Float32Array(n);
@@ -226,15 +266,51 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         y.set(g);                            //grade limit off → the roadbed IS the ground
       } else {
         var U = Float64Array.from(g), Lo = Float64Array.from(g);
-        for(i = 1; i < n; i++){
-          var up = maxSlope * (s[i] - s[i - 1]);
-          if(U[i] > U[i - 1] + up) U[i] = U[i - 1] + up;
-          if(Lo[i] < Lo[i - 1] - up) Lo[i] = Lo[i - 1] - up;
-        }
-        for(i = n - 2; i >= 0; i--){
-          var dn = maxSlope * (s[i + 1] - s[i]);
-          if(U[i] > U[i + 1] + dn) U[i] = U[i + 1] + dn;
-          if(Lo[i] < Lo[i + 1] - dn) Lo[i] = Lo[i + 1] - dn;
+        //ON A LOOP THE ENVELOPES MUST WRAP. These sweeps are a distance transform: each pass
+        //propagates a constraint forward, and the backward pass brings it home. On an open
+        //route that is the whole story, but on a loop a rise just past the seam has to
+        //constrain the samples just BEFORE it, and a one-pass sweep never carries a
+        //constraint across s=0 — the profile would meet itself at a step exactly where the
+        //route is meant to be seamless.
+        //
+        //Sweeping the array THREE TIMES round and keeping the middle lap gives periodicity
+        //for free: by the time the middle lap runs, every constraint has already travelled a
+        //full perimeter from either direction. Still O(n), still the same two sweeps, and it
+        //reduces to the existing behaviour exactly when the route is open (laps = 1).
+        //⚠ THE SEAM SAMPLE IS A DUPLICATE. A closed densification ends ON its start point, so
+        //index n−1 and index 0 are the same place. The sample BEFORE 0 is therefore n−2, not
+        //n−1 — wrapping to n−1 makes index 0 its own predecessor, the closing step never gets
+        //constrained at all, and the grade cap silently fails on exactly one step: the seam.
+        //`m` is the count of DISTINCT samples, and the duplicate is restored at the end.
+        var m = closed ? n - 1 : n;
+        var seamDs = closed ? (s[n - 1] - s[n - 2]) : 0;   //length of the closing step
+        if(closed){
+          for(var lap = 0; lap < 3; lap++){
+            for(i = 0; i < m; i++){
+              var ip = (i === 0) ? m - 1 : i - 1;
+              var up = maxSlope * ((i === 0) ? seamDs : (s[i] - s[i - 1]));
+              if(U[i] > U[ip] + up) U[i] = U[ip] + up;
+              if(Lo[i] < Lo[ip] - up) Lo[i] = Lo[ip] - up;
+            }
+            for(i = m - 1; i >= 0; i--){
+              var iq = (i === m - 1) ? 0 : i + 1;
+              var dn = maxSlope * ((i === m - 1) ? seamDs : (s[i + 1] - s[i]));
+              if(U[i] > U[iq] + dn) U[i] = U[iq] + dn;
+              if(Lo[i] < Lo[iq] - dn) Lo[i] = Lo[iq] - dn;
+            }
+          }
+          U[n - 1] = U[0]; Lo[n - 1] = Lo[0];
+        } else {
+          for(i = 1; i < n; i++){
+            var up2 = maxSlope * (s[i] - s[i - 1]);
+            if(U[i] > U[i - 1] + up2) U[i] = U[i - 1] + up2;
+            if(Lo[i] < Lo[i - 1] - up2) Lo[i] = Lo[i - 1] - up2;
+          }
+          for(i = n - 2; i >= 0; i--){
+            var dn2 = maxSlope * (s[i + 1] - s[i]);
+            if(U[i] > U[i + 1] + dn2) U[i] = U[i + 1] + dn2;
+            if(Lo[i] < Lo[i + 1] - dn2) Lo[i] = Lo[i + 1] - dn2;
+          }
         }
         var bias = Math.max(0, Math.min(1, P.cutBias != null ? P.cutBias : 0.75));
         for(i = 0; i < n; i++) y[i] = bias * U[i] + (1 - bias) * Lo[i];
@@ -300,7 +376,11 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         }
         //Anchor the ends to the ground with a decaying correction (a route must meet the
         //terrain where it starts/ends; mid-route the envelopes own the shape).
-        var anchor = Math.min(length / 2, 30);
+        //
+        //A LOOP HAS NO ENDS, so it gets none of this. Anchoring a closed route would drag
+        //the profile toward the ground on both sides of an arbitrary seam and put a visible
+        //dent in a road that is supposed to run round without a start.
+        var anchor = closed ? 0 : Math.min(length / 2, 30);
         var c0 = g[0] - y[0], c1 = g[n - 1] - y[n - 1];
         if(anchor > 1e-3){
           for(i = 0; i < n; i++){
@@ -309,13 +389,28 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
             if(w1 > 0) y[i] += c1 * w1;
           }
         }
-        //Soften the clamp/anchor creases: two 3-sample box passes, endpoints pinned.
+        //Soften the clamp/anchor creases: two 3-sample box passes. Endpoints are pinned on an
+        //open route (they are anchored to the ground and must stay there); on a loop the
+        //filter wraps instead, or the one sample at the seam keeps a crease the whole point
+        //of closing the route was to remove.
         for(var pass = 0; pass < 2; pass++){
-          var prev = y[0];
-          for(i = 1; i < n - 1; i++){
-            var cur = y[i];
-            y[i] = (prev + cur + y[i + 1]) / 3;
-            prev = cur;
+          if(closed){
+            //Same duplicate-seam rule as the envelopes: smooth the m DISTINCT samples with
+            //modular neighbours, then restore the duplicate.
+            var mS = n - 1, firstS = y[0], prevC = y[mS - 1];
+            for(i = 0; i < mS; i++){
+              var curC = y[i];
+              y[i] = (prevC + curC + (i === mS - 1 ? firstS : y[i + 1])) / 3;
+              prevC = curC;
+            }
+            y[n - 1] = y[0];              //the seam is one place; keep it one value
+          } else {
+            var prev = y[0];
+            for(i = 1; i < n - 1; i++){
+              var cur = y[i];
+              y[i] = (prev + cur + y[i + 1]) / 3;
+              prev = cur;
+            }
           }
         }
         //Re-clamp: smoothing across steep gully/bench walls averages the roadbed back
@@ -461,8 +556,98 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         }
       }
 
+      //── junction anchors ── the LAST word on the roadbed, after grade, budgets, endpoint
+      //anchoring and state shaping have all had theirs.
+      //
+      //Where roads meet they must arrive at ONE height. A trunk benched 4 m into a hillside
+      //and a branch starting at grade on the lip above it are each individually correct and
+      //together are a 4 m step — the junction cap then spans the gap and reads as a gash. So
+      //the junction computes an agreed height and hands it back here as an anchor, and each
+      //incident route bends to meet it over `decayM`, exactly as bridge decks re-anchor to
+      //their rims.
+      //
+      //Applied after the budget clamps ON PURPOSE, alongside the authored per-node offsets:
+      //both are authored intent, and a junction that the earthworks budget was allowed to
+      //veto would simply not be a junction. The correction decays to nothing, so it costs
+      //grade only where it is spent.
+      var anchors = opts.anchors || null;
+      if(anchors && anchors.length){
+        //── HOW MUCH ROAD EACH ANCHOR MAY CLAIM ──
+        //
+        //⚠ ANCHORS ARE APPLIED IN SEQUENCE, so an anchor whose ramp reaches another anchor's
+        //position UNDOES IT. With a fixed 14 m decay that almost never happened; once the ramp
+        //is sized to the correction it happens constantly, because a metre of reconciliation at
+        //8% buys nineteen metres of road and several metres buys hundreds. A route through four
+        //junctions then has four global corrections fighting, the last one written wins near
+        //its own point, and every earlier junction is left metres out — which is a road that
+        //arrives at a crossing at the wrong height and folds to get there.
+        //
+        //A road between two junctions is SHARED, so neither may spend more of it than the
+        //distance to its neighbour. At exactly that distance the smoothstep weight is zero, so
+        //each anchor has no influence whatever at any other's position, every `err` below is
+        //measured on ground no other anchor has moved, and the order stops mattering.
+        var ord = [];
+        for(var oi = 0; oi < anchors.length; oi++){
+          if(anchors[oi] && anchors[oi].s != null && anchors[oi].y != null) ord.push(anchors[oi]);
+        }
+        ord.sort(function(p, q){ return p.s - q.s; });
+        var span = [];
+        for(oi = 0; oi < ord.length; oi++){
+          var before = (oi > 0) ? ord[oi].s - ord[oi - 1].s
+                     : (closed && ord.length > 1 ? length - (ord[ord.length - 1].s - ord[oi].s) : Infinity);
+          var after = (oi < ord.length - 1) ? ord[oi + 1].s - ord[oi].s
+                    : (closed && ord.length > 1 ? length - (ord[oi].s - ord[0].s) : Infinity);
+          span.push(Math.max(1, Math.min(before, after)));
+        }
+        anchors = ord;
+        for(var an = 0; an < anchors.length; an++){
+          var aS = anchors[an].s, aY = anchors[an].y;
+          if(aS == null || aY == null) continue;
+          //What the roadbed says there now — the error we have to remove at s, and only there.
+          var loc = _locate({ n: n, s: s, length: length }, Math.max(0, Math.min(length, aS)));
+          var have = _lerpAt(y, loc.i, loc.t);
+          var err = aY - have;
+          if(!err) continue;
+          //── HOW MUCH ROAD THE CORRECTION GETS TO USE ──
+          //
+          //A fixed decay is wrong in both directions: a centimetre of reconciliation does not
+          //need fourteen metres, and eleven metres of it needs far more than fourteen — that is
+          //a 118% grade, which is not a road diving to meet another road but a funnel in the
+          //terrain, since the carve follows the roadbed down. A smoothstep ramp's steepest
+          //point is 1.5·err/decay, so invert that against the route's own grade limit.
+          //
+          //⚠ DERIVED HERE, FROM THIS SOLVE'S OWN PRE-ANCHOR PROFILE — and that is the whole
+          //point. The obvious place to compute it is PathJunction, which knows how far apart
+          //the arms are; but the junction only sees roadbeds that have ALREADY been anchored,
+          //so its error shrinks to nothing after the first round and the decay it derives
+          //collapses from hundreds of metres to the floor. That changes the profile, which
+          //moves the junction height, which changes the error again: the settle loop stops
+          //converging and the junction walks uphill a little further on every pass. `have` here
+          //is the un-anchored profile, which is the same every round, so this is stable by
+          //construction. An explicit decayM still overrides, for callers that know better.
+          var decay = anchors[an].decayM;
+          if(!(decay > 0)){
+            var lim = Math.max(0.02, maxSlope > 0 ? maxSlope : 0.08);
+            decay = Math.max(ANCHOR_DECAY_M, Math.min(1.5 * Math.abs(err) / lim, length));
+          }
+          //Never past a neighbouring anchor, whatever the correction wants (see above). Two
+          //junctions close together simply leave each other less road to ramp in, which is the
+          //truth about the road rather than something this can paper over.
+          decay = Math.min(decay, span[an]);
+          if(!(decay > 0)) continue;
+          for(i = 0; i < n; i++){
+            var dS = Math.abs(s[i] - aS);
+            //On a loop the short way round may be across the seam.
+            if(closed) dS = Math.min(dS, length - dS);
+            if(dS >= decay) continue;
+            var w = 1 - dS / decay;
+            y[i] += err * (w * w * (3 - 2 * w));   //smoothstep, so the ramp has no kink at either end
+          }
+        }
+      }
+
       return { n: n, s: s, x: x, z: z, ground: g, y: y, tanX: tanX, tanZ: tanZ,
-               spans: outSpans, length: length, params: P };
+               spans: outSpans, length: length, closed: closed, params: P };
     },
 
     //Rasterize the roadbed as a region-scoped height-DELTA grid (world units — the caller
@@ -470,11 +655,17 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //the span, matching LayerReplay.applyBakeAssetToTile's sampling.
     //  opts = { sampleHeight(x,z)→worldY  — the surface the delta is measured against
     //           (pass the PRE-CARVE surface on a re-edit, or the carve creeps),
-    //           gridSpacing (default 1 m), capCells (default 4 M) }
+    //           gridSpacing (default 1 m), capCells (default 4 M),
+    //           mask(s)→0..1        — an extra per-arc-length weight (PathJunction.mask):
+    //                                 0 inside a junction disc, so the junction cuts that
+    //                                 ground once instead of every arm cutting it again }
     rasterizeCarve: function(sv, opts){
       opts = opts || {};
       var P = sv.params;
-      var halfW = P.widthM / 2, feather = Math.max(0.01, P.featherM);
+      //The carve bank is the SHOULDER (cut bank when recessed, embankment when raised) —
+      //deliberately not featherM, which is the ribbon's paint blend. _params defaults the
+      //shoulder to featherM, so a route that never set one is unchanged.
+      var halfW = P.widthM / 2, feather = Math.max(0.01, P.shoulderM != null ? P.shoulderM : P.featherM);
       var reach = halfW + feather;
       var pad = 2, i;
       var minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
@@ -495,6 +686,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var bins = _binSegments(sv, reach);
       //Bridge spans do NO earthworks — a deck flies over the gully, it doesn't fill it.
       var carveW = _bridgeMask(sv.spans);
+      var extraW = opts.mask || null;
+      var fadeW = PathSolve.endFade(sv);
       var delta = new Float32Array(w * h);
       for(var py = 0; py < h; py++){
         var wz = originZ + (py + 0.5) / h * spanZ;
@@ -502,10 +695,29 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           var wx = originX + (px + 0.5) / w * spanX;
           var hit = bins.nearest(wx, wz);
           if(!hit || hit.d > reach) continue;
-          var profY = _lerpAt(sv.y, hit.i, hit.t) - P.carveDepthM;
+          //SIGNED: negative sinks the finished surface into the bed (a worn dirt rut),
+          //positive crowns it above (a road or sidewalk on its own bed). The delta below is
+          //signed either way, so a positive offset simply fills instead of cutting and the
+          //shoulder smoothstep becomes an embankment rather than a bank.
+          //
+          //⚠ THE END FADE SCALES THE OFFSET, NOT THE WHOLE DELTA. Fading the delta would mean
+          //the terrain stops being shaped to the roadbed near an end — and a compiled build
+          //could then never reconstruct the bed, because working out how much shaping was
+          //skipped needs the PRE-CARVE ground, which packSolve deliberately does not ship.
+          //Scaling the offset keeps `carved == roadbed + offset·fade` exactly, which is a
+          //closed form _baseSampler can evaluate from the packed solve alone. It is also the
+          //truer reading: what should fade out is the road's SURFACE treatment, not the
+          //earthworks — and the roadbed is already anchored to the ground at its endpoints, so
+          //the cut relaxes to nothing there on its own.
+          var atSp = _lerpAt(sv.s, hit.i, hit.t);
+          var profY = _lerpAt(sv.y, hit.i, hit.t) + P.surfaceOffsetM * (fadeW ? fadeW(atSp) : 1);
           var t = hit.d <= halfW ? 1 : 1 - (hit.d - halfW) / feather;
           t = t * t * (3 - 2 * t);                   //smoothstep the shoulder
-          t *= carveW(_lerpAt(sv.s, hit.i, hit.t));
+          var atS = _lerpAt(sv.s, hit.i, hit.t);
+          t *= carveW(atS);
+          //The junction mask is RADIAL — it takes world position, not arc length, so that the
+          //ground an arm gives up is exactly the ground the junction's disc claims back.
+          if(extraW) t *= extraW(wx, wz);
           if(t <= 0) continue;
           delta[py * w + px] = (profY - opts.sampleHeight(wx, wz)) * t;
         }
@@ -518,12 +730,34 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //ground beneath a deck is whatever it was, not road (the carve has always skipped
     //those spans; the paint used to be a pure distance function and didn't).
     //Carries .aabb so callers can cheap-reject tiles.
-    ribbonSampler: function(sv, widthM, blendM){
+    //`mask(x, z)` is the same optional junction weight rasterizeCarve takes — world position,
+    //not arc length. The paint and the carve must agree about which ground the junction owns,
+    //or the disc ends up shaped like a road and painted like a field (or the reverse).
+    //How present the road is at arc position `at`: 1 through the middle, smoothstepping to 0
+    //over endFadeM at each end, or null when there is nothing to fade. ONE function, shared by
+    //the paint, the carve and the mesh — three separate falloffs would drift, and you would
+    //get paint with no road under it or a cut with no road in it.
+    endFade: function(sv, fadeM){
+      var f = (fadeM != null ? fadeM : (sv.params && sv.params.endFadeM));
+      if(!sv || sv.closed || !(f > 0) || !(sv.length > 0)) return null;
+      var L = sv.length;
+      f = Math.min(f, L / 2);          //a short route fades from both ends, never past its middle
+      return function(at){
+        var d = Math.min(at, L - at);
+        if(d >= f) return 1;
+        if(d <= 0) return 0;
+        var t = d / f;
+        return t * t * (3 - 2 * t);
+      };
+    },
+
+    ribbonSampler: function(sv, widthM, blendM, mask){
       var halfW = (widthM != null ? widthM : sv.params.widthM) / 2;
       var blend = Math.max(0.01, blendM != null ? blendM : sv.params.featherM);
       var reach = halfW + blend;
       var bins = _binSegments(sv, reach);
       var deckW = _bridgeMask(sv.spans);
+      var fadeW = PathSolve.endFade(sv);
       var minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
       for(var i = 0; i < sv.n; i++){
         if(sv.x[i] < minX) minX = sv.x[i]; if(sv.x[i] > maxX) maxX = sv.x[i];
@@ -532,7 +766,10 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var fn = function(wx, wz){
         var hit = bins.nearest(wx, wz);
         if(!hit || hit.d > reach) return 0;
-        var air = deckW(_lerpAt(sv.s, hit.i, hit.t));
+        var atS = _lerpAt(sv.s, hit.i, hit.t);
+        var air = deckW(atS);
+        if(mask) air *= mask(wx, wz);
+        if(fadeW) air *= fadeW(atS);
         if(air <= 0) return 0;
         if(hit.d <= halfW) return air;
         var t = 1 - (hit.d - halfW) / blend;
@@ -683,6 +920,23 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //no caller uses it), and it is the one array that is purely an input record.
     //
     //Rounding is deliberate and asymmetric: positions to the millimetre (any finer is below
+    //THE TILING A CLOSED ROUTE MUST USE, so its surface pattern meets itself at the seam.
+    //
+    //A strip's V runs in world metres over the repeat length, so after a loop of length L the
+    //pattern has advanced L/tilingM repeats — a fraction, almost always, which lands the last
+    //row mid-brick against the first and puts a visible jump at the one place a loop has no
+    //excuse for one. Rounding the repeat COUNT to a whole number and dividing back gives a
+    //repeat length that divides L exactly; the pattern stretches by at most half a repeat,
+    //which nobody can see, and the seam closes, which everybody can.
+    //
+    //Open routes are returned unchanged: they have two ends and no seam to satisfy.
+    tilingFor: function(sv, tilingM){
+      var til = (tilingM > 0) ? tilingM : 8;
+      if(!sv || !sv.closed || !(sv.length > 0)) return til;
+      var reps = Math.max(1, Math.round(sv.length / til));
+      return sv.length / reps;
+    },
+
     //what the height pyramid itself resolves), tangents to 1e-4 (they are unit vectors — 4
     //decimals is ~0.006° of heading, invisible across a 2 m sample).
     packSolve: function(sv){
@@ -693,7 +947,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         return out;
       }
       return {
-        n: sv.n, length: sv.length,
+        n: sv.n, length: sv.length, closed: !!sv.closed,
         s: r(sv.s, 3), x: r(sv.x, 3), z: r(sv.z, 3), y: r(sv.y, 3),
         tanX: r(sv.tanX, 4), tanZ: r(sv.tanZ, 4),
         spans: (sv.spans || []).map(function(sp){
@@ -712,7 +966,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       function f(arr){ return arr ? Float32Array.from(arr) : new Float32Array(doc.n); }
       var y = f(doc.y);
       return {
-        n: doc.n, length: doc.length,
+        n: doc.n, length: doc.length, closed: !!doc.closed,
         s: f(doc.s), x: f(doc.x), z: f(doc.z), y: y, ground: y,
         tanX: f(doc.tanX), tanZ: f(doc.tanZ),
         spans: doc.spans || [],

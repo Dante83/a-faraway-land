@@ -65,7 +65,8 @@ ALand.runtime.layers = ALand.runtime.layers || {};
             pathIds[pid] = owned;
             paths[pid] = { pathId: pid, points: p.points || [], curve: p.curve || 'curve',
                            seed: p.seed || 0, params: p.params || {}, palette: p.palette || [],
-                           spans: p.spans || null, joins: p.joins || null };
+                           spans: p.spans || null, joins: p.joins || null,
+                           closed: !!p.closed };
           }
         } else if(op.kind === 'erase'){
           var ids = (op.payload && op.payload.removedIds) || [];

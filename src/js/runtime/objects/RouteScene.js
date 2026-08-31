@@ -48,14 +48,20 @@ ALand.runtime = ALand.runtime || {};
     //permanently untextured (grey placeholder ribbon) with nothing to retry it. Wait for
     //director.materialsReady; the kit pieces would not have cared, but they are cheap to wait
     //with. `|| null` covers a world with no materials, where the promise was never created.
-    render: function(director, routes, resolve){
+    //`junctions` is objects.json's resolved junction list — the ANSWER, shipped, exactly as
+    //each route's solve is. It could be re-derived here (where roads meet is a pure function
+    //of their solves plus their joins), but that would mean shipping every route's control
+    //points and join records purely to recompute something the compiler already knew, and
+    //giving the build a second chance to disagree with the editor. Same reasoning as
+    //packSolve: ship the answer.
+    render: function(director, routes, resolve, junctions){
       var self = this;
       return Promise.resolve(director && director.materialsReady).then(function(){
-        return self._build(director, routes, resolve);
-      }, function(){ return self._build(director, routes, resolve); });
+        return self._build(director, routes, resolve, junctions);
+      }, function(){ return self._build(director, routes, resolve, junctions); });
     },
 
-    _build: function(director, routes, resolve){
+    _build: function(director, routes, resolve, junctions){
       var out = {routes: 0, kitPieces: 0, strips: 0};
       var PS = ALand.runtime.terrain && ALand.runtime.terrain.PathSolve;
       var RMB = ALand.runtime.RouteMeshBuilder;
@@ -77,6 +83,10 @@ ALand.runtime = ALand.runtime || {};
           //download — it is the same material the ribbon under it was painted with.
           surface: RMB.surfaceMaterialFor(director, (r.params && r.params.materialId) || null)
         });
+        //How far this road's surface is drawn above its bed — the navmesh needs it to put the
+        //avatar ON the road rather than in it. Same function the mesh uses, so the two cannot
+        //drift apart.
+        list[list.length - 1].liftM = RMB.surfaceLiftFor(list[list.length - 1].surface);
         out.routes++;
         if(list[list.length - 1].surface) out.strips++;
         out.kitPieces += (r.placements || []).length;
@@ -87,7 +97,24 @@ ALand.runtime = ALand.runtime || {};
       //which in a build is both exact and immediate — see _baseSampler. Sampling the live
       //heightfield instead would read whatever lod had streamed in by load time, and routes
       //are built once.
-      RMB.sync(director, list, {resolveAsset: resolve || function(){ return null; }});
+      RMB.sync(director, list, {resolveAsset: resolve || function(){ return null; },
+                                junctions: junctions || null});
+
+      //And tell the navmesh the roads exist. A build has no live solve cache, so without
+      //this the avatar falls through every road it can see unless someone happened to export
+      //a navmesh bake — the geometry above is drawn and the ground under it is not. `list`
+      //is already exactly the shape PathNav wants (pathId + unpacked solve + params), so
+      //this is a handoff, not a second unpack. Null-safe like everything else here: a world
+      //with no navmesh runtime just keeps the roads it drew.
+      //⚠ STASH FIRST, THEN OFFER. getNavmesh() returns null until the director is ready, and
+      //routes render off materialsReady — two clocks that are not the same one. If the navmesh
+      //runtime does not exist at this instant the roads are simply never handed over, and the
+      //symptom is indistinguishable from stale code: the road draws, the avatar walks the
+      //terrain under it. Leaving them on the director means whoever builds the runtime picks
+      //them up, whichever order the two happen in.
+      director._pendingRoutes = { list: list, junctions: junctions || null };
+      var nav = director.getNavmesh && director.getNavmesh();
+      if(nav && nav.setRoutes) nav.setRoutes(list, junctions || null);
       return out;
     },
 

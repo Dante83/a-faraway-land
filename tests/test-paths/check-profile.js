@@ -242,4 +242,51 @@ function line(z0, z1){ return [{ x: 0, y: 0, z: z0 }, { x: 0, y: 0, z: (z0 + z1)
   }
 }
 
+//Junction anchors: EVERY one is honoured, not just the last one written.
+//
+//An anchor bends the roadbed to a height a junction agreed on, over a ramp long enough that the
+//correction is a grade rather than a step. Anchors are applied in SEQUENCE, so the moment a
+//ramp is long enough to reach a neighbouring anchor it undoes it — and once the ramp is sized
+//to the correction (a metre at 8% buys nineteen metres of road; several metres buys hundreds)
+//that is the normal case, not an edge case. A road through four junctions had four global
+//corrections fighting: whichever was written last won near its own point and every earlier
+//junction was left metres out, which on screen is a road arriving at a crossing at the wrong
+//height and folding to get there.
+{
+  const ground = (x, z) => 0.10 * z;
+  const P = { widthM: 3, featherM: 2, shoulderM: 2, surfaceOffsetM: -0.08, maxGradePct: 8 };
+  const pts = [{ x: 500, y: 0, z: 0 }, { x: 500, y: 0, z: 200 }, { x: 500, y: 0, z: 400 }];
+
+  for(const gap of [400, 150, 60, 25]){
+    const s0 = 200 - gap / 2, s1 = 200 + gap / 2;
+    //Two junctions pulling in opposite directions: one wants the road 4 m down, the other 3 m up.
+    const anchors = [{ s: s0, y: ground(500, s0) - 4 }, { s: s1, y: ground(500, s1) + 3 }];
+    const sv = PS.solve({ points: pts, curve: 'line', sampleHeight: ground, params: P, anchors });
+    const miss0 = Math.abs(PS.frameAt(sv, s0).y - anchors[0].y);
+    const miss1 = Math.abs(PS.frameAt(sv, s1).y - anchors[1].y);
+    assert(miss0 < 0.05 && miss1 < 0.05,
+      `two anchors ${gap} m apart are BOTH honoured (missed by ${miss0.toFixed(2)} / ` +
+      `${miss1.toFixed(2)} m) — unbounded, the second one's ramp sweeps over the first and the ` +
+      `road arrives at that junction metres out`);
+  }
+
+  //And the clamp is load-bearing: at 25 m apart, each correction WANTS far more road than it
+  //can have, so without a bound they would overlap heavily.
+  const want = 1.5 * 4 / 0.08;
+  assert(want > 25 * 2,
+    `(a 4 m correction at an 8% limit asks for ${want.toFixed(0)} m of ramp, so at 25 m apart ` +
+    `the bound is what stops them fighting)`);
+
+  //Order must not matter once they cannot reach each other.
+  const a = [{ s: 140, y: ground(500, 140) - 3 }, { s: 260, y: ground(500, 260) + 2 }];
+  const fwd = PS.solve({ points: pts, curve: 'line', sampleHeight: ground, params: P, anchors: a });
+  const rev = PS.solve({ points: pts, curve: 'line', sampleHeight: ground, params: P,
+                         anchors: a.slice().reverse() });
+  let worst = 0;
+  for(let i = 0; i < fwd.n; i++) worst = Math.max(worst, Math.abs(fwd.y[i] - rev.y[i]));
+  assert(worst < 1e-9,
+    `and the order they are applied in stops mattering (${worst.toExponential(1)} m difference) — ` +
+    `which is the real statement of "they no longer interfere"`);
+}
+
 console.log(process.exitCode ? 'check-profile: FAILURES' : 'check-profile: all ok');

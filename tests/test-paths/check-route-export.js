@@ -19,7 +19,7 @@
 //
 //Run: node tests/test-paths/check-route-export.js   (exit 0 = all pass)
 
-const { loadALand, loadSolver, mulberry32, ramp, gully, assert, approx } = require('./common');
+const { loadALand, loadSolver, loadMeshBuilder, mulberry32, ramp, gully, assert, approx } = require('./common');
 
 const PS = loadSolver();
 
@@ -95,12 +95,20 @@ console.log('--- unpackSolve is null-safe ---');
 
 console.log('--- the carve invariant RouteMeshBuilder rebuilds from ---');
 {
+  const RMB = loadMeshBuilder();
   //Ground with a gully in it, so the route has both earthbound and (potentially) airborne
   //stretches — the invariant must hold on the former and must NOT be applied to the latter.
   const ground = gully(70, 30, 9, 20);
-  const sv = route(ground, {carveDepthM: 0.08, widthM: 6, featherM: 2});
+  //Run the invariant for BOTH signs of the surface offset. The sunken case is the historical
+  //one; the raised case is the one that would silently pass if the builder still subtracted
+  //carveDepthM, because a raised route's carveDepthM is 0 — the road would sit a full
+  //offset BELOW its own bed in every compiled build and nothing here would notice.
+  for(const params of [{surfaceOffsetM: -0.08}, {surfaceOffsetM: 0.15}]){
+  const off = params.surfaceOffsetM;
+  const label = off < 0 ? 'sunken' : 'raised';
+  const sv = route(ground, Object.assign({widthM: 6, featherM: 2}, params));
   const carve = PS.rasterizeCarve(sv, {sampleHeight: ground, gridSpacing: 0.5});
-  assert(!!carve && carve.w > 0, 'the carve rasterizes (' + carve.w + '×' + carve.h + ' cells)');
+  assert(!!carve && carve.w > 0, 'the ' + label + ' carve rasterizes (' + carve.w + '×' + carve.h + ' cells)');
 
   //Compare AT THE CELL CENTRES, not at the centerline. Reading the delta at the cell nearest
   //a centerline point and adding it to the ground under that POINT mixes two different
@@ -122,10 +130,16 @@ console.log('--- the carve invariant RouteMeshBuilder rebuilds from ---');
             s: sv.s[best.i] + (sv.s[best.i + 1] - sv.s[best.i]) * best.t};
   };
 
+  const fadeAt = PS.endFade(sv);
   const bridgeSpans = (sv.spans || []).filter(s => s.state === 'bridge');
   const onBridge = at => bridgeSpans.some(s => at >= s.s0 - 4 && at <= s.s1 + 4);
 
-  let worst = 0, checked = 0;
+  //The compiled-build reconstruction, driven from Node against a packed→unpacked solve —
+  //exactly the path RouteScene takes, offset included. Both ends get measured in the SAME
+  //cell-centre loop below, because that is the only place the two are comparable.
+  const base = RMB.baseSamplerForTest(PS.unpackSolve(PS.packSolve(sv)), null);
+
+  let worst = 0, worstBuild = 0, checked = 0;
   for(let pz = 0; pz < carve.h; pz++){
     const wz = carve.originZ + (pz + 0.5) / carve.h * carve.spanZ;
     for(let px = 0; px < carve.w; px++){
@@ -137,15 +151,30 @@ console.log('--- the carve invariant RouteMeshBuilder rebuilds from ---');
       if(onBridge(hit.s)) continue;         //a deck flies; the ground under it is untouched
       checked++;
       const carved = ground(wx, wz) + carve.delta[pz * carve.w + px];
-      worst = Math.max(worst, Math.abs(carved - (hit.y - sv.params.carveDepthM)));
+      //The identity includes the END FADE: rasterizeCarve scales its whole delta by it, so
+      //within endFadeM of an open route's ends the bed rises back toward untouched ground.
+      worst = Math.max(worst, Math.abs(carved - (hit.y + off * (fadeAt ? fadeAt(hit.s) : 1))));
+      //...and what the BUILDER thinks the bed is at that same cell's arc position. Read it
+      //through the cell's own projection for the reason spelled out above the projector: a
+      //centerline sample and the cell nearest it are two different places, and on this
+      //gully's wall the difference is ~9 cm of pure sampling error that has nothing to do
+      //with whether the two formulas agree.
+      worstBuild = Math.max(worstBuild, Math.abs(base(hit.s) - carved));
     }
   }
-  assert(checked > 200, 'sampled the road surface in earnest (' + checked + ' cells)');
+  assert(checked > 200, 'sampled the ' + label + ' road surface in earnest (' + checked + ' cells)');
   assert(worst < 1e-3,
-    'off a deck, the CARVED ground is EXACTLY the roadbed minus carveDepthM (max deviation ' +
-    worst.toFixed(6) + ' m). RouteMeshBuilder reconstructs its base height from exactly this ' +
-    'identity when no live ground sampler is available — which is every compiled build — so ' +
-    'a change to the carve profile that does not change the builder floats every road.');
+    'off a deck, the CARVED ' + label + ' ground is EXACTLY the roadbed PLUS surfaceOffsetM (' +
+    off.toFixed(2) + ' m, max deviation ' + worst.toFixed(6) + ' m).');
+  //THIS is the check that pins the two ends together. The one above only compares the carve
+  //against a restatement of its own formula, so it still passes when the builder drifts;
+  //this one drives the real RouteMeshBuilder and fails when only one side changes.
+  assert(worstBuild < 1e-3,
+    'and RouteMeshBuilder rebuilds that exact bed from the packed solve alone (' + label +
+    ', max deviation ' + worstBuild.toFixed(6) + ' m). rasterizeCarve and _baseSampler are ONE ' +
+    'identity read from two ends — with no live ground sampler, which is every compiled ' +
+    'build, a change to one and not the other floats or sinks every road by the difference.');
+  }
 }
 
 console.log('--- RouteScene names the kit assets ---');

@@ -19,7 +19,12 @@ ALand.core.curve = {
   //  cap:    max output points (default 256 — a gizmo/export budget, not a physics knob)
   //Returns fresh arrays (safe to mutate); consecutive duplicate controls are dropped first
   //(zero-length segments would collapse the knot spacing).
-  catmullRom: function(points, resM, cap){
+  //`closed` wraps the spline into a LOOP: the phantom endpoints become the real points from
+  //the other end instead of mirrors, and the closing segment (last → first) is emitted, so
+  //the curve is C1 across the seam instead of meeting itself at a corner. The returned
+  //polyline ENDS on the start point — a closed route's arc length is its full perimeter, and
+  //every arc-length consumer (frameAt, _locate, the strip's rows) then wraps for free.
+  catmullRom: function(points, resM, cap, closed){
     if(!points || points.length < 3){
       var copy = []; for(var c = 0; c < (points ? points.length : 0); c++) copy.push(points[c].slice());
       return copy;
@@ -37,13 +42,22 @@ ALand.core.curve = {
     function mirror(a, b){ return [2 * a[0] - b[0], 2 * a[1] - b[1], 2 * a[2] - b[2]]; }
     function dist(a, b){ var dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2]; return Math.sqrt(dx * dx + dy * dy + dz * dz); }
     function lerp(a, b, t){ return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
-    //Phantom endpoints by mirroring so the spline passes through the real ends.
-    var ext = [mirror(pts[0], pts[1])].concat(pts, [mirror(pts[pts.length - 1], pts[pts.length - 2])]);
+    //A loop whose first and last control points are the same place has one redundant point;
+    //dropping it keeps the closing segment from being zero-length (which would divide by a
+    //zero knot spacing and fall back to a straight hop across the seam).
+    if(closed && pts.length > 3 && dist(pts[0], pts[pts.length - 1]) < 1e-6) pts = pts.slice(0, -1);
+    var nP = pts.length;
+    //Phantom endpoints: mirrored for an open curve so it passes through the real ends;
+    //WRAPPED for a closed one so the seam sees its true neighbours and stays smooth.
+    var ext = closed
+      ? [pts[nP - 1]].concat(pts, [pts[0], pts[1]])
+      : [mirror(pts[0], pts[1])].concat(pts, [mirror(pts[nP - 1], pts[nP - 2])]);
+    var nSegTotal = closed ? nP : nP - 1;
     var lens = [], total = 0;
-    for(i = 1; i < pts.length; i++){ var L = dist(pts[i - 1], pts[i]); lens.push(L); total += L; }
-    var budget = Math.min(CAP, Math.max(pts.length, Math.ceil(total / res) + pts.length));
+    for(i = 0; i < nSegTotal; i++){ var L = dist(pts[i], pts[(i + 1) % nP]); lens.push(L); total += L; }
+    var budget = Math.min(CAP, Math.max(nP, Math.ceil(total / res) + nP));
     var out = [pts[0].slice()];
-    for(var s = 0; s < pts.length - 1; s++){
+    for(var s = 0; s < nSegTotal; s++){
       var p0 = ext[s], p1 = ext[s + 1], p2 = ext[s + 2], p3 = ext[s + 3];
       //Centripetal knots: successive sqrt(chord) spacings.
       var t0 = 0;
@@ -62,7 +76,9 @@ ALand.core.curve = {
         out.push(lerp(B1, B2, (t - t1) / (t2 - t1)));
       }
     }
-    out[out.length - 1] = pts[pts.length - 1].slice();   //exact final endpoint (kill fp drift)
+    //Exact final point (kill fp drift). A closed loop lands back on its START — the polyline
+    //ends where it began, which is what makes its arc length the full perimeter.
+    out[out.length - 1] = (closed ? pts[0] : pts[nP - 1]).slice();
     return out;
   },
 

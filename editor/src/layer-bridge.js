@@ -1969,6 +1969,10 @@
       //cache key). No routes → an empty sig, and the layer folds as transparent.
       if(tx.fromRoutes){
         var routes = [], rsig = '', all = B._allRouteDefs ? B._allRouteDefs() : [];
+        //Junctions FIRST: resolving them can publish new height anchors and stale the very
+        //solves this loop is about to cache samplers from. Settle them, then read the solves.
+        var PJm = ALand.runtime.terrain && ALand.runtime.terrain.PathJunction;
+        var jl = (PJm && B._routeJunctions) ? (B._routeJunctions() || []) : [];
         for(var r = 0; r < all.length; r++){
           var rd = all[r].def, rp = rd.params || {};
           if(rp.materialId !== tx.materialId) continue;
@@ -1976,6 +1980,29 @@
           if(!se) continue;
           routes.push(se.sampler);
           rsig += rd.pathId + '@' + (se.covSig || se.sig) + ';';
+        }
+        //AND THE GROUND WHERE THEY MEET. A junction owns its disc — the arms are trimmed out
+        //of it and the cap is laid over it — so without a sampler of its own that ground is
+        //painted by nobody, and a crossing is a hole in the road texture with grass showing
+        //through. It goes in as one more coverage source because the compositor combines them
+        //with MAX: the disc simply unions with the roads that reach it, no complement needed.
+        //The disc paints with the material its CAP wears (the widest arm's), so the mesh and
+        //the ground under it agree.
+        if(PJm && jl.length){
+          var mine = [];
+          for(var jq = 0; jq < jl.length; jq++){
+            if(jl[jq] && jl[jq].materialId === tx.materialId) mine.push(jl[jq]);
+          }
+          var ds = mine.length ? PJm.paintSampler(mine) : null;
+          if(ds){
+            routes.push(ds);
+            for(var jm = 0; jm < mine.length; jm++){
+              //The SHAPE is part of the key: two junctions can share a centre and a footprint
+              //and still cover different ground once the roads around them move.
+              rsig += 'j' + mine[jm].id + '@' + mine[jm].x.toFixed(1) + ',' +
+                      mine[jm].z.toFixed(1) + ',' + _boundarySig(mine[jm]) + ';';
+            }
+          }
         }
         entry.routes = routes;
         entry.routesSig = rsig;
@@ -2297,6 +2324,8 @@
     }
     var ctx = _objectReplayCtx();
     ctx.groundAt = function(x, z){ return B.director.getHeightAt(x, z); };
+    //Where the roads meet, so the builder can cap the discs its ribbons were trimmed out of.
+    ctx.junctions = B._routeJunctions ? B._routeJunctions() : null;
     RMB.sync(B.director, routes, ctx);
   }
   function _scheduleRouteMeshes(){
@@ -5348,7 +5377,15 @@
   //building (texture fold), the overlay, and node drags don't re-solve unchanged routes.
   B._routeSolves = B._routeSolves || {};
   function _routeSig(def){
-    var s = (def.curve || 'curve') + ';';
+    //Joins are part of the signature now: they decide where junctions land, junctions trim
+    //the ribbon and the carve, so a route whose joins changed must re-solve and re-file even
+    //when its own points did not move.
+    //Junction height anchors are part of the signature: they are an input to the roadbed, so a
+    //route whose junction moved (or appeared) has to re-solve even though its own points did
+    //not budge. This is also what drives the junction pass's second round to completion.
+    var s = (def.curve || 'curve') + (def.closed ? ':loop' : '') +
+            ';j' + JSON.stringify(def.joins || null) +
+            ';a' + JSON.stringify((B._routeAnchors && B._routeAnchors[def.pathId]) || null) + ';';
     var pts = def.points || [];
     for(var i = 0; i < pts.length; i++) s += pts[i].x.toFixed(2) + ',' + (pts[i].y || 0).toFixed(2) + ',' + pts[i].z.toFixed(2) + '|';
     //Every param is solve- or ribbon-relevant; fingerprint them all so a retarget always
@@ -5356,33 +5393,137 @@
     s += ';' + JSON.stringify(def.params || {});
     return s;
   }
-  //Ground sampler for a route's solve/carve: the live composite MINUS this route's own
-  //current carve delta. Solving against the already-carved ground would anchor the new
-  //roadbed to the old one and creep downward on every edit; subtracting the stored delta
-  //recovers the pre-carve surface exactly (the delta IS what the carve added).
+  //Ground sampler for a route's solve/carve: the live composite MINUS the carve delta of
+  //EVERY route. Solving against already-carved ground would anchor the new roadbed to the old
+  //one and creep downward on every edit; subtracting the stored deltas recovers the pre-carve
+  //surface exactly (a delta IS what its carve added).
+  //
+  //⚠ EVERY route, not just this one. Subtracting only its own delta was correct while routes
+  //were islands, and wrong the moment two of them share ground: route B solves against a
+  //surface route A has already cut, sinks its bed to match, and cuts again from there — then
+  //editing A reads B's cut and sinks further. Crossings ratcheted downward, a little more on
+  //every edit. Junctions make shared ground the normal case rather than an accident, so the
+  //sampler has to answer the question it was always meant to: what did this ground look like
+  //before ANY road touched it.
   function _routeGroundSampler(routeId){
     var d = B.director;
-    var asset = _routeCarveAsset(routeId);
-    if(!asset || !asset.delta) return function(x, z){ return d.getHeightAt(x, z); };
+    //Every stored route carve, this route's included. `routeId` is kept in the signature
+    //because callers name the route they are solving, but the answer no longer depends on it:
+    //the pre-carve surface is the same surface for everyone.
+    var assets = _allRouteCarveAssets();
+    if(!assets.length) return function(x, z){ return d.getHeightAt(x, z); };
     var vr = ALand.core.heightEncoding(d.mapJson);
     var vScale = (vr[1] - vr[0]) || 1;
-    var g = asset.delta, gw = asset.w, gh = asset.h;
-    var ox = asset.originX || 0, oz = asset.originZ || 0;
-    var sx = asset.spanX || 1, sz = asset.spanZ || 1;
     return function(x, z){
       var hy = d.getHeightAt(x, z);
-      if(x < ox || x > ox + sx || z < oz || z > oz + sz) return hy;
-      var fx = (x - ox) / sx * gw - 0.5, fz = (z - oz) / sz * gh - 0.5;
-      if(fx < 0) fx = 0; else if(fx > gw - 1) fx = gw - 1;
-      if(fz < 0) fz = 0; else if(fz > gh - 1) fz = gh - 1;
-      var x0 = fx | 0, z0 = fz | 0;
-      var x1 = x0 < gw - 1 ? x0 + 1 : x0, z1 = z0 < gh - 1 ? z0 + 1 : z0;
-      var tx = fx - x0, tz = fz - z0;
-      var dv = g[z0 * gw + x0] * (1 - tx) * (1 - tz) + g[z0 * gw + x1] * tx * (1 - tz) +
+      var sub = 0;
+      for(var a = 0; a < assets.length; a++){
+        var A = assets[a];
+        var g = A.delta, gw = A.w, gh = A.h;
+        var ox = A.originX || 0, oz = A.originZ || 0;
+        var sx = A.spanX || 1, sz = A.spanZ || 1;
+        if(x < ox || x > ox + sx || z < oz || z > oz + sz) continue;
+        var fx = (x - ox) / sx * gw - 0.5, fz = (z - oz) / sz * gh - 0.5;
+        if(fx < 0) fx = 0; else if(fx > gw - 1) fx = gw - 1;
+        if(fz < 0) fz = 0; else if(fz > gh - 1) fz = gh - 1;
+        var x0 = fx | 0, z0 = fz | 0;
+        var x1 = x0 < gw - 1 ? x0 + 1 : x0, z1 = z0 < gh - 1 ? z0 + 1 : z0;
+        var tx = fx - x0, tz = fz - z0;
+        sub += g[z0 * gw + x0] * (1 - tx) * (1 - tz) + g[z0 * gw + x1] * tx * (1 - tz) +
                g[z1 * gw + x0] * (1 - tx) * tz + g[z1 * gw + x1] * tx * tz;
-      return hy - dv * vScale;
+      }
+      return hy - sub * vScale;
     };
   }
+  //EVERY junction in the world, resolved from the routes' `joins` records. Cached against a
+  //signature of every route's shape, because the ribbon coverage rebuild asks for these per
+  //tile and resolving them walks every solve.
+  //
+  //⚠ REENTRANCY. Building junctions needs every route SOLVED. The flag below stops a solve
+  //triggered from inside the resolve from asking for the junctions it is in the middle of
+  //computing. Solves themselves never depend on junctions (a junction only trims what a
+  //route CARVES, never where its roadbed runs), so there is no fixed point to iterate toward.
+  //The ribbon SAMPLER no longer depends on them either — a road paints through a junction,
+  //and the disc's own paint is added beside it in the texture fold (PathJunction.discSampler)
+  //rather than subtracted from every arm.
+  var _junctionsBuilding = false;
+  B._routeJunctions = function(){
+    var PJ = ALand.runtime.terrain && ALand.runtime.terrain.PathJunction;
+    if(!PJ || _junctionsBuilding || !B._allRouteDefs) return B._junctionCache ? B._junctionCache.list : [];
+    var defs = B._allRouteDefs(), sig = '', i;
+    for(i = 0; i < defs.length; i++) sig += _routeSig(defs[i].def) + '#';
+    if(B._junctionCache && B._junctionCache.sig === sig) return B._junctionCache.list;
+
+    _junctionsBuilding = true;
+    var routes = [];
+    try {
+      for(i = 0; i < defs.length; i++){
+        var def = defs[i].def;
+        var e = B._ensureRouteSolve(def);
+        if(!e || !e.solve) continue;
+        //layerId rides along so the junction pass can treat a separate paths layer as
+        //"this is its own piece of infrastructure" — an overpass, not a crossroads.
+        routes.push({ pathId: def.pathId, solve: e.solve, params: def.params || {},
+                      points: def.points || [], joins: def.joins || null,
+                      layerId: defs[i].layerId });
+      }
+    } finally { _junctionsBuilding = false; }
+
+    var list = PJ.build(routes);
+    B._junctionCache = { sig: sig, list: list, solves: (function(){
+      var m = {};
+      for(var q = 0; q < routes.length; q++) m[routes[q].pathId] = routes[q].solve;
+      return m;
+    })() };
+
+    //PASS TWO. The solves above knew nothing about junctions, so each arm arrived at its own
+    //height and `list` holds the height they SHOULD share. Publishing those anchors changes
+    //every incident route's signature (see _routeSig), so the next _ensureRouteSolve re-solves
+    //it bending to meet the junction.
+    //
+    //This settles in one round rather than oscillating: once each arm lands exactly on yJ, the
+    //width-weighted mean of the arms IS yJ, so the next build proposes the same anchors and
+    //the signature stops moving.
+    var anchors = {};
+    for(i = 0; i < routes.length; i++){
+      var aa = PJ.anchorsFor(routes[i].pathId, list);
+      if(aa.length) anchors[routes[i].pathId] = aa;
+    }
+    var prevA = B._routeAnchors || {};
+    B._routeAnchors = anchors;
+    //Drop the solve of anything whose anchors moved.
+    for(var k in B._routeSolves){
+      if(!B._routeSolves.hasOwnProperty(k) || !B._routeSolves[k]) continue;
+      if(JSON.stringify(prevA[k] || null) !== JSON.stringify(anchors[k] || null)){
+        B._routeSolves[k].stale = true;
+        //Its ROADBED just moved, so the terrain cut to the old one is now wrong. Remember it;
+        //_syncJunctionCarves re-files the carve. Without this, drawing a new road that meets
+        //an existing one silently leaves the existing road's excavation at its old depth —
+        //the new junction agrees on a height that only one of the two roads is dug to.
+        (B._anchorDirty || (B._anchorDirty = {}))[k] = true;
+      }
+    }
+    return list;
+  };
+  //The junction height anchors a route must honour, in the shape PathSolve.solve takes.
+  function _routeAnchorsFor(pathId){
+    return (B._routeAnchors && B._routeAnchors[pathId]) || null;
+  }
+  //The junction weight for ONE ROUTE'S CARVE: 0 inside the ground a junction owns, ramping
+  //back to 1 across that junction's own feather. Null while junctions are being resolved (see
+  //above) and for a route that meets nothing.
+  //
+  //⚠ CARVE ONLY. It used to multiply the ribbon's PAINT as well, and that was the bug behind
+  //"no road texture at the crossings": the disc was masked out of every arm and painted by
+  //nobody. Heights have to be cut exactly once (hence the complement); coverage is
+  //max-combined, so it simply wants the union of every road that meets there plus the disc.
+  function _routeJunctionMask(pathId){
+    var PJ = ALand.runtime.terrain && ALand.runtime.terrain.PathJunction;
+    if(!PJ || _junctionsBuilding) return null;
+    return PJ.mask(pathId, B._routeJunctions());
+  }
+  B._routeJunctionMask = _routeJunctionMask;
+
   //Solve (or reuse) a route def. Returns { solve, sampler } or null (terrain not ready /
   //degenerate route). `sampler` is the texture ribbon weight fn (PathSolve.ribbonSampler).
   B._ensureRouteSolve = function(def){
@@ -5391,12 +5532,32 @@
     if(!PS || !d || !d.getHeightAt || !def) return null;
     var sig = _routeSig(def);
     var e = B._routeSolves[def.pathId];
-    if(e && e.sig === sig && !e.stale) return e;
+    if(e && e.sig === sig && !e.stale){
+      //The solve stands; only its ribbon sampler may have been dropped, by a junction
+      //resolve that had to build it before it knew where the junctions were. Rebuild that
+      //alone — re-solving here would throw away a correct roadbed to recover a mask.
+      if(!e.sampler){
+        var pr = def.params || {};
+        e.sampler = PS.ribbonSampler(e.solve, pr.widthM,
+                                     (pr.blendM != null ? pr.blendM : pr.featherM));
+      }
+      return e;
+    }
     var p = def.params || {};
     var solve = PS.solve({
       points: def.points, curve: def.curve || 'curve',
+      closed: !!def.closed,
+      //Null while junctions are being resolved (the first pass has to solve SOMETHING before
+      //there is a height to agree on); real on every pass after.
+      anchors: _junctionsBuilding ? null : _routeAnchorsFor(def.pathId),
       sampleHeight: _routeGroundSampler(def.pathId),
+      //surfaceOffsetM is SIGNED (below grade for a worn dirt path, above for a road or
+      //sidewalk on its own bed); carveDepthM rides along so PathSolve._params can migrate a
+      //route drawn before the offset was signed. Both are forwarded because a def may carry
+      //either — _params resolves which wins, and this whitelist must not be the thing that
+      //decides it.
       params: { widthM: p.widthM, featherM: p.featherM, carveDepthM: p.carveDepthM,
+                surfaceOffsetM: p.surfaceOffsetM, shoulderM: p.shoulderM, endFadeM: p.endFadeM,
                 maxGradePct: p.maxGradePct, cutBias: p.cutBias,
                 maxCutM: p.maxCutM, maxFillM: p.maxFillM, stepRiseM: p.stepRiseM,
                 maxDeckM: p.maxDeckM,
@@ -5410,6 +5571,8 @@
     });
     if(!solve) return null;
     e = { sig: sig, covSig: sig + '#' + _spansSig(solve), solve: solve,
+          //No junction mask: a road paints straight through a junction (see
+          //_routeJunctionMask). The disc's own paint rides beside the ribbons in the fold.
           sampler: PS.ribbonSampler(solve, p.widthM, (p.blendM != null ? p.blendM : p.featherM)) };
     B._routeSolves[def.pathId] = e;
     return e;
@@ -5467,6 +5630,31 @@
     if(B.layers._bump) B.layers._bump();
     return l.id;
   }
+  //The newest carve asset for EVERY route that has one — the set the fold currently applies.
+  //Mirrors the fold's own supersede rule (newest bake per routeId wins, Operation.effectiveOps
+  //`lastByRoute`), so what this subtracts is exactly what the terrain carries.
+  function _allRouteCarveAssets(){
+    var stack = B.layers && B.layers._stack;
+    if(!stack) return [];
+    var newest = {}, order = [], ls = stack.layers;
+    for(var i = 0; i < ls.length; i++){
+      var l = ls[i];
+      if(l.kind !== 'terrain' || l.name !== ROUTE_CARVE_LAYER || !l.opLog) continue;
+      for(var j = 0; j < l.opLog.ops.length; j++){
+        var op = l.opLog.ops[j], p = op && op.payload;
+        if(!op || op.kind !== 'bake' || !p || !p.routeId) continue;
+        if(!newest.hasOwnProperty(p.routeId)) order.push(p.routeId);
+        newest[p.routeId] = p.bakeId || null;      //later ops supersede earlier ones
+      }
+    }
+    var out = [];
+    for(var k = 0; k < order.length; k++){
+      var id = newest[order[k]];
+      var a = (id && B._bakeAssets) ? B._bakeAssets[id] : null;
+      if(a && a.delta) out.push(a);
+    }
+    return out;
+  }
   //The newest carve asset for a route (the one the fold currently applies), or null.
   function _routeCarveAsset(routeId){
     var stack = B.layers._stack, ls = stack.layers;
@@ -5482,6 +5670,301 @@
     }
     return null;
   }
+  //File the junctions' own earthworks, and retire the ones whose junction is gone.
+  //
+  //A junction carve rides the SAME 'Route carves' layer and the same supersede-by-routeId
+  //rule as a route's, under the synthetic id 'junction:<id>' — so it folds, undoes, and gets
+  //subtracted by the pre-carve sampler with no special cases anywhere downstream.
+  //
+  //Called after any route change, once the junctions have settled. Cheap when nothing moved:
+  //a disc's grid is a few thousand cells and unchanged junctions are skipped by fingerprint.
+  var JUNCTION_CARVE_PREFIX = 'junction:';
+  //A junction's SHAPE as a short string. The carve is re-filed (and the ribbon coverage
+  //rebuilt) when this changes, so it has to describe the region rather than a radius — a
+  //junction whose neighbouring road moved keeps its centre and its extent and covers quite
+  //different ground.
+  function _boundarySig(jn){
+    //⚠ THE TILT IS PART OF THE SHAPE. A junction whose plane changed but whose outline did not
+    //(a road either side of it re-graded) carves to a different SURFACE, and without this in
+    //the key the old carve stands and the crossing keeps the step we just removed.
+    var out = 'g' + (jn.gradeX || 0).toFixed(4) + ',' + (jn.gradeZ || 0).toFixed(4) + '|';
+    for(var a = 0; a < (jn.arms || []).length; a++){
+      out += (jn.arms[a].yTrim != null ? jn.arms[a].yTrim.toFixed(2) : '-') + ',';
+    }
+    out += '|';
+    if(!jn.boundary || !jn.boundary.length) return out + 'r' + (jn.footprintM || jn.radiusM).toFixed(2);
+    for(var i = 0; i < jn.boundary.length; i += 3) out += jn.boundary[i].r.toFixed(1) + '.';
+    return out;
+  }
+  function _syncJunctionCarves(group){
+    var PJ = ALand.runtime.terrain && ALand.runtime.terrain.PathJunction;
+    var d = B.director, size = B.getWorldSize();
+    if(!PJ || !d || !size || !B._routeJunctions) return;
+    var list = B._routeJunctions() || [];
+    var layerId = _ensureRouteCarveLayer();
+    var vr = ALand.core.heightEncoding(d.mapJson);
+    var vScale = (vr[1] - vr[0]) || 1;
+
+    //Which junction carves the layer currently holds (newest op per routeId wins, as the fold
+    //sees it), so we can retire the stale ones.
+    var held = {}, ls = B.layers._stack.layers;
+    for(var li = 0; li < ls.length; li++){
+      var l = ls[li];
+      if(l.kind !== 'terrain' || l.name !== ROUTE_CARVE_LAYER || !l.opLog) continue;
+      for(var oi = 0; oi < l.opLog.ops.length; oi++){
+        var pl = l.opLog.ops[oi] && l.opLog.ops[oi].payload;
+        if(pl && pl.routeId && pl.routeId.indexOf(JUNCTION_CARVE_PREFIX) === 0){
+          held[pl.routeId] = !!pl.bakeId;
+        }
+      }
+    }
+
+    //Routes whose roadbed moved because a junction anchor changed: re-cut the ground to the
+    //bed they now have. _commitRouteCarve is deliberate here rather than _refileRoute — the
+    //route's own definition has not changed, only its solved height, and _refileRoute would
+    //re-enter this function.
+    var dirty = B._anchorDirty || null;
+    if(dirty){
+      B._anchorDirty = null;
+      var rdefs = B._routeDefs();
+      for(var dk in dirty){
+        if(!dirty.hasOwnProperty(dk) || !rdefs[dk]) continue;
+        var de = B._ensureRouteSolve(rdefs[dk]);
+        if(de && de.solve) _commitRouteCarve(rdefs[dk], de, group);
+      }
+    }
+
+    var prev = B._junctionCarveSig || {}, next = {};
+    for(var j = 0; j < list.length; j++){
+      var jn = list[j];
+      var rid = JUNCTION_CARVE_PREFIX + jn.id;
+      //Surface offset comes from the WIDEST arm — the same road whose material the cap wears,
+      //so the disc is dug to the depth that road is dug to.
+      var widest = null;
+      for(var a = 0; a < jn.arms.length; a++) if(!widest || jn.arms[a].halfW > widest.halfW) widest = jn.arms[a];
+      var wDef = widest ? (B._routeDefs()[widest.pathId] || null) : null;
+      var off = (wDef && wDef.params && wDef.params.surfaceOffsetM);
+      if(off == null && wDef && wDef.params && wDef.params.carveDepthM != null) off = -wDef.params.carveDepthM;
+      if(off == null) off = -0.08;
+      //⚠ THE FEATHER COMES OFF THE JUNCTION RECORD, and it is not a free parameter here.
+      //PathJunction.mask ramps each arm's carve 0->1 across the same band this ramps the disc
+      //1->0 across, so the two sum to 1 and the ground is cut exactly once. This used to pass
+      //the widest arm's shoulder while mask() used a hardcoded 1.5 m — and where those two
+      //disagree the weights do not sum to 1, which put a ring of over-cut ground around every
+      //junction exactly where the cap meets the ribbons. build() now settles ONE number (the
+      //widest arm's shoulder, for the reason the old comment gives: the roads either side ramp
+      //their earthworks out over shoulderM, and feathering over less leaves a step all the way
+      //round the cap) and both halves read it from there.
+      var feather = (jn.featherM != null ? jn.featherM : 2);
+      var sig = jn.x.toFixed(2) + ',' + jn.z.toFixed(2) + ',' + jn.y.toFixed(3) + ',' +
+                _boundarySig(jn) + ',' + off.toFixed(3) + ',' + feather.toFixed(2);
+      next[rid] = sig;
+      if(prev[rid] === sig && held[rid]) continue;          //unchanged and already filed
+
+      var grid = PJ.rasterizeCarve(jn, {
+        sampleHeight: _routeGroundSampler(rid), gridSpacing: 1, surfaceOffsetM: off
+      });
+      if(!grid) continue;
+      for(var q = 0; q < grid.delta.length; q++) grid.delta[q] /= vScale;
+      var bakeId = B._storeGridAsset({
+        delta: grid.delta, w: grid.w, h: grid.h, worldX: size[0], worldZ: size[1],
+        originX: grid.originX, originZ: grid.originZ, spanX: grid.spanX, spanZ: grid.spanZ
+      }, 'route');
+      B.layers.appendLayerOp(layerId, L.Operation({
+        layerId: layerId, kind: 'bake', toolId: 'route', group: (group != null ? group : null),
+        params: {}, payload: { routeId: rid, bakeId: bakeId,
+                               region: { originX: grid.originX, originZ: grid.originZ,
+                                         spanX: grid.spanX, spanZ: grid.spanZ } }
+      }));
+    }
+
+    //Retire junctions that no longer exist: a null-bake supersede, the same way a deleted
+    //route's carve stops folding. Without it, deleting one road leaves a disc of levelled
+    //ground floating in the grass where the crossing used to be.
+    for(var oldId in held){
+      if(!held.hasOwnProperty(oldId) || next[oldId] || !held[oldId]) continue;
+      B.layers.appendLayerOp(layerId, L.Operation({
+        layerId: layerId, kind: 'bake', toolId: 'route', group: (group != null ? group : null),
+        params: {}, payload: { routeId: oldId, bakeId: null }
+      }));
+    }
+    B._junctionCarveSig = next;
+    _afterDeltaCommit();
+  }
+  B._syncJunctionCarves = _syncJunctionCarves;
+
+  //--- the junction readout -----------------------------------------------------------
+  //ALand.debug.junctionReport()  — every junction, on numbers.
+  //
+  //Junctions have now been debugged twice from screenshots, and both rounds turned on
+  //quantities nobody could see: how far the cap reaches versus how far the carve flattens,
+  //and whether a disc's carve was actually filed. A screenshot cannot distinguish "the cap is
+  //30 cm under the terrain" from "the cap is missing", and it certainly cannot say which of
+  //eleven junctions is the bad one. So the same rule the csmTune rounds ended on applies here:
+  //a knob must be falsifiable from its own report.
+  //
+  //The line that matters is `under` — how far the terrain stands OVER the cap, sampled at
+  //every cap vertex against the live carved ground. It should be ~0 everywhere. Anything
+  //positive is the mesh sinking into the hill; anything strongly negative is the cap floating.
+  ALand.debug = ALand.debug || {};
+  ALand.debug.junctionReport = function(){
+    var PJ = ALand.runtime.terrain && ALand.runtime.terrain.PathJunction;
+    var RMB = ALand.runtime.RouteMeshBuilder;
+    var PS = ALand.runtime.terrain && ALand.runtime.terrain.PathSolve;
+    var d = B.director;
+    if(!PJ || !RMB || !PS || !d || !B._routeJunctions){
+      console.warn('[a-land] junctionReport: routes/junctions not loaded'); return null;
+    }
+    var list = B._routeJunctions() || [];
+    var solves = (B._junctionCache && B._junctionCache.solves) || {};
+    var defs = B._routeDefs ? B._routeDefs() : {};
+
+    //Which junction carves the fold is currently applying (newest bake op per routeId wins,
+    //null-bake = retired), so "the disc was never dug" is visible instead of inferred.
+    var filed = {}, ls = B.layers._stack.layers;
+    for(var li = 0; li < ls.length; li++){
+      var l = ls[li];
+      if(l.kind !== 'terrain' || l.name !== ROUTE_CARVE_LAYER || !l.opLog) continue;
+      for(var oi = 0; oi < l.opLog.ops.length; oi++){
+        var pl = l.opLog.ops[oi] && l.opLog.ops[oi].payload;
+        if(pl && pl.routeId && pl.routeId.indexOf(JUNCTION_CARVE_PREFIX) === 0){
+          filed[pl.routeId.slice(JUNCTION_CARVE_PREFIX.length)] = !!pl.bakeId;
+        }
+      }
+    }
+    //Which materials actually have a route texture layer to paint into.
+    var painted = {};
+    for(li = 0; li < ls.length; li++){
+      var tl = ls[li];
+      if(tl.kind === 'texture' && tl.texture && tl.texture.fromRoutes && tl.visible){
+        painted[tl.texture.materialId] = tl.id;
+      }
+    }
+
+    var rows = [], worstUnder = -Infinity, worstId = null;
+    for(var i = 0; i < list.length; i++){
+      var jn = list[i];
+      var outline = PJ.capOutline(jn, solves);
+      var row = {
+        id: jn.id,
+        at: jn.x.toFixed(1) + ', ' + jn.z.toFixed(1) + ' @ ' + jn.y.toFixed(2) + ' m',
+        arms: jn.arms.length,
+        //A junction is a SHAPE. These two only bound it: the narrowest and widest reach of
+        //the measured boundary. A big gap between them is a shallow merge (long and thin),
+        //which is correct; what would be wrong is a `shape` of DISC, meaning the region came
+        //back empty and it fell back to a circle.
+        shape: (jn.boundary && jn.boundary.length) ? 'region (' + jn.boundary.length + ')' : 'DISC fallback',
+        narrow: +jn.radiusM.toFixed(2),
+        wide: +(jn.footprintM || jn.radiusM).toFixed(2),
+        //The junction's own tilt. A junction on a hill MUST be graded — level it and the road's
+        //descent across the crossing is deleted, leaving a plateau with a ramp at each end.
+        //0.0% on a junction that sits on a visible slope is the bug, not the fix.
+        grade: (Math.sqrt((jn.gradeX || 0) * (jn.gradeX || 0) +
+                          (jn.gradeZ || 0) * (jn.gradeZ || 0)) * 100).toFixed(1) + '%',
+        feather: +(jn.featherM != null ? jn.featherM : 0).toFixed(2),
+        carve: filed[jn.id] === true ? 'filed' : (filed[jn.id] === false ? 'RETIRED' : 'MISSING'),
+        material: jn.materialId || '(none)',
+        paint: jn.materialId ? (painted[jn.materialId] ? 'layer ' + painted[jn.materialId] : 'NO LAYER')
+                             : 'n/a'
+      };
+      //Per arm: which way it leaves, how wide it is, and how far the junction swallows it.
+      //The trims being DIFFERENT on the two arms of one road is the point of a shape — that
+      //asymmetry is exactly what a radius could not express.
+      row.arms_detail = jn.arms.map(function(a){
+        return a.pathId + (a.sign > 0 ? '+' : '-') + ' ' +
+               Math.round(Math.atan2(a.dirZ, a.dirX) * 180 / Math.PI) + '°/' +
+               a.halfW.toFixed(1) + 'm/trim ' + (a.trimM != null ? a.trimM.toFixed(1) : '?') + 'm';
+      }).join('  ');
+
+      //THE APPROACH. How far each arm has to move to reach the agreed height, and how steep the
+      //ramp that gets it there is. This is the funnel detector: a road meeting one in a deep
+      //cutting used to be dragged metres over a fixed 14 m of decay — a 30%+ grade, which reads
+      //as the terrain caving in around the crossing rather than as a road descending to meet
+      //another. `over limit` means the route is too SHORT to make its own descent at its own
+      //grade limit; the road wants more length, not a different junction.
+      var steep = 0, steepArm = null, moved = 0;
+      for(var ai = 0; ai < jn.arms.length; ai++){
+        var ar = jn.arms[ai];
+        var err = Math.abs(jn.y - ar.y);
+        var dec = ar.anchorDecayM || 14;
+        var pk = 1.5 * err / dec;
+        if(err > moved) moved = err;
+        if(pk > steep){ steep = pk; steepArm = ar; }
+      }
+      row.drop = moved.toFixed(2) + ' m';
+      row.approach = (steep * 100).toFixed(1) + '%' +
+        (steepArm && steepArm.maxGradePct != null && steep > steepArm.maxGradePct / 100 + 1e-6
+          ? ' (over limit ' + steepArm.maxGradePct + '%)' : '');
+
+      if(!outline){ row.cap = 'NO OUTLINE'; rows.push(row); continue; }
+      row.capPts = outline.length;
+
+      //STAR-SHAPED? Walking the ring, the bearing about the centre must increase every step
+      //but one. Two or more descents means adjacent arms' corners interleaved and the fan
+      //folds through itself — which renders as a hole, not as something subtly wrong.
+      var desc = 0;
+      for(var q = 0; q < outline.length; q++){
+        var b0 = Math.atan2(outline[q].z - jn.z, outline[q].x - jn.x);
+        var b1 = Math.atan2(outline[(q + 1) % outline.length].z - jn.z,
+                            outline[(q + 1) % outline.length].x - jn.x);
+        if(b1 - b0 < 0) desc++;
+      }
+      row.cap = (desc === 1 ? 'simple' : 'SELF-INTERSECTING (' + desc + ' descents)');
+
+      //THE MEASUREMENT. Build the cap exactly as sync() does — same sampler, same lift — and
+      //ask the live ground how far it stands over each vertex.
+      var widest = jn.arms[0];
+      for(q = 1; q < jn.arms.length; q++) if(jn.arms[q].halfW > widest.halfW) widest = jn.arms[q];
+      var oSolve = solves[widest.pathId];
+      var mat = (widest.materialId && B._routeSurfaceMaterial) ? B._routeSurfaceMaterial(widest.materialId) : null;
+      if(!oSolve){ row.under = 'no solve'; rows.push(row); continue; }
+      var of2 = PS.frameAt(oSolve, widest.s);
+      var wDef2 = defs[widest.pathId] || null;
+      var A = RMB.capArraysForTest(jn, outline, {
+        groundAt: function(x, z){ return d.getHeightAt(x, z); },
+        lift: ((mat && mat._dispM != null) ? mat._dispM : 0.15) * 0.5,
+        surfaceOffsetM: (oSolve.params && oSolve.params.surfaceOffsetM) || 0,
+        sinkM: (wDef2 && wDef2.params && wDef2.params.sinkM) || 0,
+        tilingM: 8, uvRot: 0,
+        frame: { x: of2.x, z: of2.z, s: widest.s, rightX: of2.rightX, rightZ: of2.rightZ,
+                 tanX: of2.tanX, tanZ: of2.tanZ }
+      });
+      if(!A){ row.under = 'no cap'; rows.push(row); continue; }
+      var rings = Math.max(2, Math.min(8, Math.ceil((jn.footprintM || jn.radiusM || 4) / 2)));
+      var nSurf = 1 + outline.length * rings;         //hub + rings; the skirt is meant to be buried
+      //⚠ SUBTRACT THE LIFT THE CAP IS SUPPOSED TO HAVE. Every road surface rides STRIP_LIFT plus
+      //half the material's vertex-displacement amplitude above the ground on purpose (the
+      //terrain's GPU relief is zero-mean around what getHeightAt reports, so without the
+      //allowance it pokes through). Reporting the raw difference made a perfectly placed cap
+      //read as "floating by 0.245 m" on every junction in the world — the same number every
+      //time, which is the tell: a constant is a convention, not a measurement.
+      var lift = ((mat && mat._dispM != null) ? mat._dispM : 0.15) * 0.5 + 0.02;
+      var lo = Infinity, hi = -Infinity;
+      for(q = 0; q < nSurf; q++){
+        var u = d.getHeightAt(A.pos[q * 3], A.pos[q * 3 + 2]) - (A.pos[q * 3 + 1] - lift);
+        if(u < lo) lo = u; if(u > hi) hi = u;
+      }
+      row.under = lo.toFixed(3) + ' … ' + hi.toFixed(3) + ' m';
+      if(hi > worstUnder){ worstUnder = hi; worstId = jn.id; }
+      rows.push(row);
+    }
+
+    if(console.table) console.table(rows); else console.log(rows);
+    void 0;
+    console.log('[a-land] ' + list.length + ' junction(s). `under` is terrain minus cap, at every ' +
+      'cap vertex, with the road surface\'s own lift already taken off: ~0 is flush, positive ' +
+      'is buried, negative is floating. `shape` should read region — DISC fallback means the ' +
+      'roads shared no ground and it drew a circle instead. `grade` 0.0% on a junction that ' +
+      'sits on a visible slope is a bug. `approach` is the ramp the worst arm needs to reach ' +
+      'the agreed height — tens of percent there is the funnel, not a road.' +
+      (worstId ? ' Worst: ' + worstId + ' at +' + worstUnder.toFixed(3) + ' m.' : ''));
+    return rows;
+  };
+  //The same report under the editor's own namespace. `ALand.debug` is shared with the runtime
+  //modules and is the documented home, but ALandEditor is what is already in reach in an editor
+  //console — and a diagnostic nobody can find is a diagnostic that does not exist.
+  B.junctionReport = ALand.debug.junctionReport;
+
   //Rasterize + file one route's carve. `group` ties the op to the route's path op so a
   //single undo reverts vector + terrain together. An entry with no solve (route deleted)
   //files a null-bake supersede — the previous carve stops folding.
@@ -5494,7 +5977,13 @@
     if(solveEntry && solveEntry.solve){
       var vr = ALand.core.heightEncoding(d.mapJson);
       var vScale = (vr[1] - vr[0]) || 1;
-      var grid = PS.rasterizeCarve(solveEntry.solve, { sampleHeight: _routeGroundSampler(def.pathId), gridSpacing: 1 });
+      //The junction mask goes in here too, and it must be the SAME mask the ribbon paint
+      //uses: the disc a junction owns has to be cut once and painted once, by the junction.
+      //Cut it per-arm and a crossing sinks twice; paint it per-arm and the shapes disagree.
+      var grid = PS.rasterizeCarve(solveEntry.solve, {
+        sampleHeight: _routeGroundSampler(def.pathId), gridSpacing: 1,
+        mask: _routeJunctionMask(def.pathId)
+      });
       for(var i = 0; i < grid.delta.length; i++) grid.delta[i] /= vScale;   //world m → normalized height
       payload.bakeId = B._storeGridAsset({
         delta: grid.delta, w: grid.w, h: grid.h, worldX: size[0], worldZ: size[1],
@@ -5563,6 +6052,10 @@
     var op = B._placeRoute(next, toolId);
     if(!op) return false;
     _commitRouteCarve(next, e, op.action);
+    //Junctions last: this route's arm carve has just been filed with the disc masked out of
+    //it, so the disc has to be cut by its junction in the same undo group or the crossing is
+    //left as a plug of untouched ground between two benched roads.
+    _syncJunctionCarves(op.action);
     if(next.params && next.params.materialId) B._ensureRouteTextureLayer(next.params.materialId);
     return true;
   }
@@ -5571,9 +6064,14 @@
   B._editRoute = function(pathId, newPoints, joins){
     var defs = B._routeDefs(), def = defs[pathId];
     if(!def || !newPoints || newPoints.length < 2) return false;
+    var pts2 = newPoints.map(function(p){ return { x: p.x, y: p.y || 0, z: p.z }; });
+    //Dragging a node until the two ends meet closes the ring, and dragging one away reopens
+    //it — the shape follows the geometry rather than whatever it was when it was drawn. An
+    //explicit Line/Loop choice still overrides, since it is stored on the def.
     var next = { pathId: pathId, curve: def.curve, seed: def.seed, params: def.params, palette: def.palette,
                  joins: (joins !== undefined ? joins : def.joins) || null,
-                 points: newPoints.map(function(p){ return { x: p.x, y: p.y || 0, z: p.z }; }) };
+                 closed: !!(B._shouldCloseRoute && B._shouldCloseRoute(pts2, def.params)),
+                 points: pts2 };
     return _refileRoute(next, 'route-edit');
   };
   //Retarget selected routes: merge a params PATCH ({materialId} / {kitId} / {widthM…})
@@ -5588,9 +6086,30 @@
       for(k in def.params){ if(def.params.hasOwnProperty(k)) params[k] = def.params[k]; }
       for(k in patch){ if(patch.hasOwnProperty(k)) params[k] = patch[k]; }
       var next = { pathId: def.pathId, curve: def.curve, seed: def.seed, palette: def.palette,
-                   joins: def.joins || null, params: params,
+                   joins: def.joins || null, closed: !!def.closed, params: params,
                    points: def.points.map(function(p){ return { x: p.x, y: p.y || 0, z: p.z }; }) };
       if(_refileRoute(next, 'route-retarget')) n++;
+    }
+    return n;
+  };
+  //Open or close selected routes: a ring instead of a line, or back again. Not a params
+  //patch — `closed` is a property of the route's SHAPE, and the solver reads it off the def
+  //to decide whether to wrap its grade envelopes and skip endpoint anchoring. Closing needs
+  //three points; below that there is no shape to close.
+  B._setRouteClosed = function(pathIds, closed){
+    var defs = B._routeDefs(), n = 0;
+    for(var i = 0; i < (pathIds || []).length; i++){
+      var def = defs[pathIds[i]];
+      if(!def) continue;
+      var want = !!closed && (def.points || []).length >= 3;
+      if(!!def.closed === want) continue;
+      var next = { pathId: def.pathId, curve: def.curve, seed: def.seed, palette: def.palette,
+                   params: def.params, closed: want,
+                   //A ring has no free ends, so closing drops the joins its ends carried;
+                   //re-opening leaves it to the next edit to find them again.
+                   joins: want ? null : (def.joins || null),
+                   points: def.points.map(function(p){ return { x: p.x, y: p.y || 0, z: p.z }; }) };
+      if(_refileRoute(next, 'route-close')) n++;
     }
     return n;
   };
@@ -5610,7 +6129,12 @@
                  z: pvz + sc * (sa * ox + ca * oz) + (xp.dz || 0) };
       });
       var next = { pathId: def.pathId, curve: def.curve, seed: def.seed, params: def.params,
-                   palette: def.palette, joins: null, points: pts };   //a moved route drops its joins
+                   palette: def.palette, closed: !!def.closed, points: pts,
+                   //A moved route's old joins name places it no longer touches, so they are
+                   //RE-FOUND against its new position rather than dropped. Dropping them was
+                   //fine while joins were inert; now it would silently dissolve the junction
+                   //at the far end of a road you nudged by a metre.
+                   joins: B._recomputeRouteJoins ? B._recomputeRouteJoins(pts, def.pathId) : null };
       if(_refileRoute(next, 'route-xform')) n++;
     }
     return n;
@@ -5623,7 +6147,10 @@
       var def = defs[pathIds[i]];
       if(!def) continue;
       var next = { pathId: 'route-' + (B._routeSeq = (B._routeSeq || 0) + 1) + '-' + ((Math.random() * 1e6) | 0),
-                   curve: def.curve, seed: def.seed, params: def.params, palette: def.palette, joins: null,
+                   curve: def.curve, seed: def.seed, params: def.params, palette: def.palette,
+                   closed: !!def.closed,
+                   //Same as a transform: the copy sits somewhere else, so it finds its own.
+                   joins: null,
                    points: def.points.map(function(p){ return { x: p.x + (dx || 0), y: p.y || 0, z: p.z + (dz || 0) }; }) };
       if(_refileRoute(next, 'route-duplicate')) out.push(next.pathId);
     }
@@ -5663,6 +6190,9 @@
     var op = B._placeRoute(def, toolId);
     if(!op) return false;
     _commitRouteCarve(def, solveEntry, op.action);
+    //A freshly drawn route may have just CREATED a junction (that is what its joins are), so
+    //the discs get cut in the same undo group as the road that made them.
+    _syncJunctionCarves(op.action);
     if(def.params && def.params.materialId) B._ensureRouteTextureLayer(def.params.materialId);
     return true;
   };
@@ -6226,86 +6756,51 @@
     return out;
   }
 
-  //Bridge-deck chords from the solved routes: spans tagged 'bridge' become elevated
-  //deck ribbons (the ground pass deliberately skips them — the gully stays open).
-  function _gatherNavDecks(){
-    var PS = ALand.runtime.terrain && ALand.runtime.terrain.PathSolve;
-    if(!PS || !B._allRouteDefs || !B._ensureRouteSolve) return [];
+  //Every solved route in the shape PathNav consumes. This is the editor's half of the
+  //editor/build split: here the solves come from the live cache, and in a shipped world
+  //NavmeshRuntime builds the same array from the packed solves in objects.json — so both
+  //ends put the SAME geometry into the navmesh instead of the build putting none.
+  function _navRoutes(){
+    if(!B._allRouteDefs || !B._ensureRouteSolve) return [];
     var out = [], defs = B._allRouteDefs();
     for(var r = 0; r < defs.length; r++){
-      var def = defs[r].def, prm = def.params || {};
+      var def = defs[r].def;
       var e = B._ensureRouteSolve(def);
       if(!e || !e.solve) continue;
-      var sv = e.solve, spans = sv.spans || [];
-      for(var i = 0; i < spans.length; i++){
-        if(spans[i].state !== 'bridge') continue;
-        //Segment the span into ~16 m chunks: one long diagonal ribbon used to blow the
-        //patch's 256-cell cap so its raster coarsened to metre-scale sawtooth, and a
-        //single rim-to-rim chord straight-lined under a CURVED route. Short segments
-        //keep the native 0.5 m cell and follow the centerline (frameAt y is the solved
-        //deck profile, so the height rides the chorded roadbed either way).
-        var s0 = spans[i].s0, s1 = spans[i].s1;
-        var nSeg = Math.max(1, Math.ceil((s1 - s0) / 16));
-        var wM = (prm.widthM != null ? prm.widthM : sv.params.widthM);
-        for(var k = 0; k < nSeg; k++){
-          var sa = s0 + (s1 - s0) * (k / nSeg), sb = s0 + (s1 - s0) * ((k + 1) / nSeg);
-          var f0 = PS.frameAt(sv, sa), f1 = PS.frameAt(sv, sb);
-          out.push({ id: def.pathId + ':' + i + ':' + k,
-                     x0: f0.x, z0: f0.z, y0: f0.y, x1: f1.x, z1: f1.z, y1: f1.y,
-                     widthM: wM, tag: 'wood' });
-        }
-      }
+      //How far this road's surface is DRAWN above its bed. The bake writes walk heights, so
+      //without it a baked world puts the avatar under its own roads — the same identity the
+      //runtime honours, read from the same function the mesh lays its vertices with.
+      var RMBn = ALand.runtime && ALand.runtime.RouteMeshBuilder;
+      var mat = (def.params && def.params.materialId && B._routeSurfaceMaterial)
+              ? B._routeSurfaceMaterial(def.params.materialId) : null;
+      out.push({ pathId: def.pathId, solve: e.solve, params: def.params || {},
+                 liftM: (RMBn && RMBn.surfaceLiftFor) ? RMBn.surfaceLiftFor(mat) : 0 });
     }
     return out;
   }
 
-  //Rasterize every solved route into bake-resolution roadbed grids { cover, y, state }
-  //(state 1 surface / 2 stairs / 3 bridge). Walks each centerline at half-cell steps
-  //stamping a widthM/2 (+feather) disc — O(length·width), no per-cell nearest-segment
-  //search. y is the ROADBED profile (terraced stairs, chorded decks), which is exactly
-  //what the walk surface is.
+  //Elevated ribbons from the solved routes — the stretches that need a real multi-level
+  //surface patch because they do NOT coincide with the ground. PathNav owns the rule; this
+  //just hands it the live solves and a ground sampler to measure against.
+  function _gatherNavDecks(){
+    var PN = ALand.runtime.terrain && ALand.runtime.terrain.PathNav;
+    var d = B.director;
+    if(!PN) return [];
+    //Give PathNav a real ground sampler so it can catch stretches that stand OFF the
+    //terrain — not just bridge decks, but any roadbed the carve has not (or cannot) put
+    //the ground under. Without one it emits bridges only, which is what this used to do.
+    return PN.surfaceChords(_navRoutes(), {
+      terrainAt: (d && d.getHeightAt) ? function(x, z){ return d.getHeightAt(x, z); } : null
+    });
+  }
+
+  //The roadbed grids { cover, y, state } the bake reads slope and flags from. PathNav owns
+  //the rasterization (see there for why y is the roadbed profile and not the heightfield).
   function _rasterizeNavPathGrids(nq, size){
-    var PS = ALand.runtime.terrain && ALand.runtime.terrain.PathSolve;
-    if(!PS || !B._allRouteDefs || !B._ensureRouteSolve) return null;
-    var defs = B._allRouteDefs();
-    if(!defs.length) return null;
-    var N = nq * nq;
-    var out = { cover: new Float32Array(N), y: new Float32Array(N), state: new Uint8Array(N) };
-    var cellX = size[0] / nq, cellZ = size[1] / nq;
-    var any = false;
-    var STATE_CODE = { surface: 1, stairs: 2, bridge: 3 };
-    for(var r = 0; r < defs.length; r++){
-      var def = defs[r].def, p = def.params || {};
-      var e = B._ensureRouteSolve(def);
-      if(!e || !e.solve || e.solve.n < 2) continue;
-      var sv = e.solve;
-      any = true;
-      var halfW = (p.widthM != null ? p.widthM : sv.params.widthM) / 2;
-      var blend = Math.max(0.01, (p.blendM != null ? p.blendM : (p.featherM != null ? p.featherM : sv.params.featherM)));
-      var reach = halfW + blend;
-      var stepS = Math.min(cellX, cellZ) * 0.5;
-      var spans = sv.spans || [], si = 0;
-      for(var s = 0; s <= sv.length; s += stepS){
-        while(si < spans.length - 1 && s > spans[si].s1) si++;
-        var state = STATE_CODE[(spans[si] && spans[si].state) || 'surface'] || 1;
-        var f = PS.frameAt(sv, s);
-        var cx0 = Math.max(0, Math.floor((f.x - reach) / cellX - 0.5));
-        var cx1 = Math.min(nq - 1, Math.ceil((f.x + reach) / cellX - 0.5));
-        var cz0 = Math.max(0, Math.floor((f.z - reach) / cellZ - 0.5));
-        var cz1 = Math.min(nq - 1, Math.ceil((f.z + reach) / cellZ - 0.5));
-        for(var cz = cz0; cz <= cz1; cz++){
-          for(var cx = cx0; cx <= cx1; cx++){
-            var dx = (cx + 0.5) * cellX - f.x, dz = (cz + 0.5) * cellZ - f.z;
-            var dist = Math.sqrt(dx * dx + dz * dz);
-            if(dist > reach) continue;
-            var w = dist <= halfW ? 1 : (function(t){ return t * t * (3 - 2 * t); })(1 - (dist - halfW) / blend);
-            var i = cz * nq + cx;
-            if(w > out.cover[i]){ out.cover[i] = w; out.y[i] = f.y; out.state[i] = state; }
-          }
-        }
-      }
-    }
-    return any ? out : null;
+    var PN = ALand.runtime.terrain && ALand.runtime.terrain.PathNav;
+    if(!PN) return null;
+    return PN.rasterizeGrids(_navRoutes(), { n: nq, worldX: size[0], worldZ: size[1],
+                                            junctions: B._routeJunctions ? B._routeJunctions() : null });
   }
 
   //Fingerprint of every navmesh-RELEVANT input: all layer op logs + visibility (navmesh
@@ -6326,6 +6821,27 @@
     if(size) parts.push('w' + size[0] + 'x' + size[1]);
     var S = B._waterSolve;
     parts.push('water:' + (S && S.stats ? (S.stats.wetCells || 0) + ',' + (S.bodies ? S.bodies.length : 0) : 'none'));
+    //Routes by their SOLVED ROADBED, not by their layer's op count. The roadbed is a
+    //function of the ground under it, so sculpting terrain beneath a road moves where the
+    //road walks while the paths layer's op log — and _routeSig, which only sees points and
+    //params — stay byte-identical. The bake went stale and nothing said so, and the heatmap
+    //kept drawing the old roadbed until someone re-baked by hand.
+    //
+    //Digest the profile itself rather than the def: it is the one thing that changes in
+    //every case that matters (edited route, retargeted params, re-sculpted ground). Strided
+    //so a 4 km route costs a few dozen adds, and the solve is cached, so a fingerprint check
+    //that finds nothing stale does no solving at all.
+    if(B._allRouteDefs && B._ensureRouteSolve){
+      var rdefs = B._allRouteDefs();
+      for(var q = 0; q < rdefs.length; q++){
+        var re = B._ensureRouteSolve(rdefs[q].def);
+        if(!re || !re.solve){ parts.push('route:none'); continue; }
+        var rsv = re.solve, acc = 0, stride = Math.max(1, rsv.n >> 5);
+        for(var t = 0; t < rsv.n; t += stride) acc += Math.round(rsv.y[t] * 100);
+        parts.push('route:' + rdefs[q].def.pathId + ':' + rsv.n + ':' + acc +
+                   ':' + _spansSig(rsv));
+      }
+    }
     return parts.join(';');
   }
   B._navmeshBakeStale = function(){

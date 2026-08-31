@@ -17,6 +17,12 @@ echo
 echo "=== check-states ==="
 node check-states.js
 echo
+echo "=== check-closed ==="
+node check-closed.js
+echo
+echo "=== check-junction ==="
+node check-junction.js
+echo
 echo "=== check-fold ==="
 node check-fold.js
 echo

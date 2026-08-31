@@ -1454,7 +1454,7 @@ window.ALandEditor = window.ALandEditor || {};
       for(var si = 0; si < surfs.length; si++){
         var sp = surfs[si];
         surfMeta.push({
-          id: sp.id, kind: sp.kind, tag: sp.tag, traction: sp.traction,
+          id: sp.id, kind: sp.kind, tag: sp.tag, traction: sp.traction, flags: sp.flags || 0,
           originX: sp.originX, originZ: sp.originZ, spanX: sp.spanX, spanZ: sp.spanZ,
           w: sp.w, h: sp.h, edges: sp.edges,
           byteOffset: surfOff, byteLength: sp.y.byteLength

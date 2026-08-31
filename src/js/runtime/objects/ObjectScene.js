@@ -150,7 +150,7 @@ ALand.runtime = ALand.runtime || {};
         //geometry — no per-frame work — so this is the last thing the objects load does. It
         //waits on the material library internally, hence the extra hop.
         if(!routes) return report;
-        return RS.render(director, routes, function(id){ return byId[id] || null; })
+        return RS.render(director, routes, function(id){ return byId[id] || null; }, doc.junctions || null)
           .then(function(rr){
             report.routes = rr;
             console.info('[a-land] routes: ' + rr.routes + ' route(s), ' +

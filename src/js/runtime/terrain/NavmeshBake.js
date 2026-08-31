@@ -469,6 +469,12 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       p.id = 'deck:' + (dk.id != null ? dk.id : o);
       p.kind = 'bridgeDeck';
       p.tag = dk.tag || 'wood';
+      //Carry the route's footing bits onto the patch. Without these a raised road reads as
+      //a bare object surface and loses the engineered-footing exemption every path cell on
+      //the GROUND already gets — the capsule would tumble off a sidewalk it walks calmly
+      //along the moment the sidewalk stands on an embankment. Chords with no state at all
+      //(an object deck, not a route) keep flags 0, as before.
+      p.flags = dk.state ? (FLAG.PATH | (dk.state === 'stairs' ? FLAG.STAIRS : 0)) : 0;
       out.push(p);
     }
 
@@ -494,6 +500,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       }
       p.edges = _patchEdges(p, groundY, ref);
       p.traction = 1;                            //engineered footing; tag carries feel
+      if(p.flags == null) p.flags = 0;
       delete p.cellS;                            //spanX/spanZ + w/h encode it
     }
 

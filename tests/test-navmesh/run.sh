@@ -28,5 +28,8 @@ echo
 echo "=== check-impression ==="
 node check-impression.js
 echo
+echo "=== check-path-nav ==="
+node check-path-nav.js
+echo
 echo "=== check-manifest ==="
 node check-manifest.js

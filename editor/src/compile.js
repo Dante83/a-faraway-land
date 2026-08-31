@@ -99,7 +99,8 @@
     //anyway: it is 4 KB, it is PathSolve's densifier, and a shipped file with an unshipped
     //dependency is exactly the class of hole check-compile's symbol resolver exists to catch.
     //RouteScene must follow ObjectScene, which drives it.
-    'core/curve.js', 'runtime/terrain/PathSolve.js', 'runtime/objects/RouteMeshBuilder.js',
+    'core/curve.js', 'runtime/terrain/PathSolve.js', 'runtime/terrain/PathNav.js', 'runtime/terrain/PathJunction.js',
+    'runtime/objects/RouteMeshBuilder.js',
     'runtime/objects/RouteScene.js',
     //The LIVE half of the placed lights. lights.json was already being copied into every
     //build and read by nobody — the only thing that turns those records into THREE lights
@@ -409,6 +410,22 @@
     });
 
     var routes = routeRecords(layers, used);
+    //WHERE THE ROADS MEET, resolved once here and shipped as the answer — the same rule as
+    //each route's packed solve. It could be re-derived in the viewer (a junction is a pure
+    //function of the solves plus the joins), but that would mean shipping every route's
+    //control points and join records just to recompute what the compiler already has, and
+    //giving the build its own chance to disagree with what was on screen.
+    var junctions = B._routeJunctions ? B._routeJunctions() : [];
+    if(routes.length && junctions.length){
+      //Only junctions every arm of which actually shipped: a junction with an arm on a route
+      //that failed to solve would cap a hole.
+      var shipped = {};
+      for(var ri = 0; ri < routes.length; ri++) shipped[routes[ri].pathId] = 1;
+      junctions = junctions.filter(function(jn){
+        for(var a = 0; a < jn.arms.length; a++) if(!shipped[jn.arms[a].pathId]) return false;
+        return true;
+      });
+    } else junctions = [];
     if(!total && !routes.length) return null;
 
     //Only assets something places. The build ships every imported GLB (they are the library),
@@ -427,8 +444,9 @@
       //Distinguishes this from the AUTHORING objects.json (an asset library with no
       //placements), which has the same filename and a different shape and never ships.
       kind: 'aland-objects-scene',
-      assets: assets, layers: out, routes: routes,
-      counts: {layers: out.length, instances: total, assets: assets.length, routes: routes.length}
+      assets: assets, layers: out, routes: routes, junctions: junctions,
+      counts: {layers: out.length, instances: total, assets: assets.length, routes: routes.length,
+               junctions: junctions.length}
     };
   }
 

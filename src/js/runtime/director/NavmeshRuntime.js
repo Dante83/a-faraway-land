@@ -23,8 +23,16 @@ ALand.runtime.director = ALand.runtime.director || {};
     this.manifest = null;
     this.available = false;                     //true once navmesh.json validated
     this.surfaces = [];                         //object walkable patches (multi-level pass)
+    this._routeSurfaces = [];                   //path patches built from the shipped routes
+    this._routeCover = null;                    //(x,z) → { y, state } on a route, else null
     this._liveField = null;
     this._liveSampler = null;
+    //Routes that rendered before this runtime existed (see RouteScene): take them now.
+    if(director && director._pendingRoutes){
+      var pr = director._pendingRoutes;
+      var self0 = this;
+      setTimeout(function(){ self0.setRoutes(pr.list, pr.junctions); }, 0);
+    }
     this._tiles = new Map();                    //tileKey → {t, data} | 'missing' | 'loading'
     this._max = 32;
     var mj = director && director.mapJson;
@@ -61,7 +69,8 @@ ALand.runtime.director = ALand.runtime.director || {};
               var y = new Float32Array(buf, meta.byteOffset, meta.byteLength / 4);
               built.push(_mkSurface(meta, y));
             }
-            self.surfaces = built;
+            self._bakedSurfaces = built;
+            self._syncSurfaces();
           })['catch'](function(){ /* surfaces stay empty */ });
       }
     })['catch'](function(){ /* stay live-derive */ });
@@ -87,10 +96,108 @@ ALand.runtime.director = ALand.runtime.director || {};
       return nv === nv ? nv : null;
     };
     return { id: meta.id, kind: meta.kind, tag: meta.tag,
+             flags: meta.flags || 0,     //PATH/STAIRS on a route's raised stretches
              traction: meta.traction != null ? meta.traction : 1,
              edges: meta.edges || [], sampleY: sampleY,
              originX: meta.originX, originZ: meta.originZ, spanX: meta.spanX, spanZ: meta.spanZ,
              w: w, h: h, y: y };
+  }
+
+  //THE BUILD'S PATHS. Without this a shipped world knew nothing about its own roads: the
+  //editor gathered roadbed grids and deck chords from its live solve cache, a build has no
+  //such cache, and NavmeshQueryCore.deriveLive is explicitly terrain-only ("paint/paths/
+  //objects only exist baked"). So unless someone had exported a navmesh bake, every path in
+  //every shipped world was a ghost — you fell through the road you could see, which is
+  //exactly what it looked like.
+  //
+  //A build already ships everything needed to fix that: objects.json carries each route's
+  //PACKED SOLVE, and RouteScene unpacks it to draw the road. Handing that same list here
+  //costs one extra pass over data already in memory and gives the avatar the same two
+  //answers the editor has — elevated stretches as real multi-level patches, and a roadbed
+  //sampler so a road standing proud of a coarse heightfield is still solid underfoot.
+  //
+  //  routes = [{ pathId, solve, params }]   (solve already unpacked)
+  NavmeshRuntime.prototype.setRoutes = function(routes, junctions){
+    var PN = ALand.runtime.terrain && ALand.runtime.terrain.PathNav;
+    var d = this.director;
+    this._routeSurfaces = [];
+    this._routeCover = null;
+    if(!PN || !routes || !routes.length){ this._syncSurfaces(); return; }
+    this._routes = routes;
+
+    //Elevated stretches → surface patches, measured against the real terrain so a road whose
+    //carve landed contributes nothing (the terrain height is already right) and only the
+    //stretches that genuinely stand clear cost a patch.
+    var terrainAt = (d && d.getHeightAt) ? function(x, z){ return d.getHeightAt(x, z); } : null;
+    var chords = PN.surfaceChords(routes, { terrainAt: terrainAt });
+    var built = [];
+    for(var i = 0; i < chords.length; i++){
+      var sf = _surfaceFromChord(chords[i]);
+      if(sf) built.push(sf);
+    }
+    this._routeSurfaces = built;
+
+    //The roadbed answer, for the case with no bake at all: the routes' own surface, so live
+    //derivation can read a road's grade instead of the hillside's — and its HEIGHT, so the
+    //avatar stands on the road rather than on the ground it was cut into.
+    //
+    //⚠ ASKED OF THE ROUTES, NOT OF A GRID. This used to rasterize into a field sized to the
+    //WORLD (max(size)/4, capped at 1024), which on a 4 km world is 4 m cells — and a 3 m path
+    //is narrower than one cell. A road stamped a sparse dotted line and whether you were on it
+    //depended on where you happened to stand. PathNav.pointSampler has no resolution, costs
+    //memory proportional to the roads rather than to the world, and reports the road's true
+    //grade off its own profile instead of a finite difference across cells.
+    this._routeCover = PN.pointSampler ? PN.pointSampler(routes, { junctions: junctions || null })
+                                       : null;
+    this._syncSurfaces();
+  };
+
+  //Baked patches and route patches are two sources of the same thing, arriving at different
+  //times (the surfaces bin over fetch, the routes after objects.json), so the one list the
+  //query ctx reads is rebuilt from both rather than being whatever loaded last.
+  //
+  //A BAKE OUTRANKS THE ROUTES. When a bake is present it already extracted this world's
+  //deck ribbons from the same solves — the editor's live field always does, and an exported
+  //navmesh.json does too — so adding route patches on top would just stack a second copy of
+  //every deck at the same height. The route pass exists for the case that had NO answer at
+  //all: a build shipped without a navmesh bake, where the surfaces list would otherwise be
+  //empty and every road a ghost. Same precedent as the surfaces bin, which already stands
+  //down for a live field.
+  NavmeshRuntime.prototype._syncSurfaces = function(){
+    var baked = this._bakedSurfaces || [];
+    this.surfaces = baked.length ? baked : (this._routeSurfaces || []);
+  };
+
+  //One elevated chord → a QueryCore surface, without going through the bake's patch
+  //rasterizer (which is editor-side and wants a whole grid). The ribbon is a straight
+  //widthM-wide segment lerping y0→y1, so sampleY can be computed analytically: project onto
+  //the segment, reject beyond the ends or outside the half-width, lerp the height.
+  function _surfaceFromChord(dk){
+    var ddx = dk.x1 - dk.x0, ddz = dk.z1 - dk.z0;
+    var len = Math.sqrt(ddx * ddx + ddz * ddz);
+    if(!(len > 0.01)) return null;
+    var ux = ddx / len, uz = ddz / len;
+    var halfW = (dk.widthM || 3) / 2;
+    var y0 = dk.y0, dy = dk.y1 - dk.y0;
+    var FL = { PATH: 16, STAIRS: 32 };
+    return {
+      id: 'route:' + dk.id,
+      kind: dk.state === 'bridge' ? 'bridgeDeck' : 'routeBed',
+      tag: dk.tag || 'default',
+      flags: FL.PATH | (dk.state === 'stairs' ? FL.STAIRS : 0),
+      traction: 1,
+      edges: [],
+      originX: Math.min(dk.x0, dk.x1) - halfW, originZ: Math.min(dk.z0, dk.z1) - halfW,
+      spanX: Math.abs(ddx) + 2 * halfW, spanZ: Math.abs(ddz) + 2 * halfW,
+      sampleY: function(x, z){
+        var rx = x - dk.x0, rz = z - dk.z0;
+        var t = rx * ux + rz * uz;
+        if(t < 0 || t > len) return null;
+        var lat = rx * -uz + rz * ux;
+        if(lat < -halfW || lat > halfW) return null;
+        return y0 + dy * (t / len);
+      }
+    };
   }
 
   //The editor parks its fresh bake here (and the debug capsule reads through it).
@@ -98,13 +205,15 @@ ALand.runtime.director = ALand.runtime.director || {};
     var QC = ALand.runtime.terrain.NavmeshQueryCore;
     this._liveField = result || null;
     this._liveSampler = (result && QC) ? QC.fieldSampler(result) : null;
-    this.surfaces = [];
+    var built = [];
     if(result && result.surfaces){
       for(var i = 0; i < result.surfaces.length; i++){
         var p = result.surfaces[i];
-        this.surfaces.push(_mkSurface(p, p.y));
+        built.push(_mkSurface(p, p.y));
       }
     }
+    this._bakedSurfaces = built;
+    this._syncSurfaces();
   };
 
   //Baked navmesh texel at a world point, or null (missing/loading → derive live).
@@ -181,6 +290,11 @@ ALand.runtime.director = ALand.runtime.director || {};
       getMaterialMaskAt: function(x, z){ return d.getMaterialMaskAt(x, z); },
       getWaterAt: function(x, z){ return d.getWaterAt(x, z); },
       navAt: function(x, z){ return self.navAt(x, z); },
+      //Only offered when there is no baked field to answer from. A bake already folded the
+      //roadbed into every path cell it wrote, so handing deriveLive a second opinion there
+      //would just be a slower way to get the same number — and would quietly override the
+      //bake on any cell where the two disagreed.
+      getPathAt: (self._liveSampler || self._wrote) ? null : self._routeCover,
       surfaces: this.surfaces,
       refProfile: ref
     };
@@ -211,6 +325,62 @@ ALand.runtime.director = ALand.runtime.director || {};
     }
     for(var j = 0; j < all.length; j++) if(all[j].valid !== false && all[j].kind !== 'trigger') return all[j];
     return all[0] || null;
+  };
+
+  //--- the footing readout ------------------------------------------------------------
+  //ALand.debug.roadFooting()  — why am I standing where I am standing?
+  //
+  //Three rounds of "still clipping through the road" turned on quantities nobody could see, and
+  //twice the answer was that the code under test was not the code running. So this reports the
+  //whole chain at one point: what the terrain says, what the ROAD says, whether the routes were
+  //ever handed to the navmesh at all, and which of those getGroundAt actually returned.
+  //
+  //⚠ ITS ABSENCE IS ITSELF THE ANSWER. If `ALand.debug.roadFooting` is undefined, the page is
+  //running an older copy of a-land's sources and nothing below it can be trusted.
+  ALand.debug = ALand.debug || {};
+  ALand.debug.roadFooting = function(x, z, director){
+    if(!director && typeof document !== 'undefined'){
+      var el = document.querySelector('a-land-terrain') || document.querySelector('[land-terrain]');
+      var c = el && el.components && el.components['land-terrain'];
+      director = (c && c.director) || null;
+    }
+    if(!director){ console.warn('[a-land] roadFooting: no director'); return null; }
+    //Default to wherever the avatar is, since that is always the question being asked.
+    if(x == null || z == null){
+      var liam = (typeof window !== 'undefined') && window.liam;
+      var comp = liam && liam.components && liam.components['liam-character'];
+      if(comp && comp.state){ x = comp.state.x; z = comp.state.z; }
+    }
+    if(x == null || z == null){ console.warn('[a-land] roadFooting: give it (x, z)'); return null; }
+
+    var nr = director.getNavmesh && director.getNavmesh();
+    var out = {
+      at: x.toFixed(1) + ', ' + z.toFixed(1),
+      terrain: +director.getHeightAt(x, z).toFixed(3),
+      navmesh: nr ? 'live' : 'NONE — getGroundAt cannot answer at all',
+      //Were the roads ever handed over? This is the ordering failure that looks exactly like
+      //stale code: the road draws, and the avatar walks the terrain under it.
+      routesHandedOver: nr ? (nr._routes ? nr._routes.length + ' routes' : 'NO — setRoutes never ran')
+                           : 'n/a',
+      roadbedField: nr ? (nr._routeCover ? 'live point sampler'
+                          : (nr._liveSampler ? 'suppressed (a live navmesh field outranks it)'
+                             : (nr._wrote ? 'suppressed (a navmesh BAKE outranks it)' : 'NONE'))) : 'n/a',
+      surfacePatches: nr ? (nr.surfaces || []).length : 0
+    };
+    var pc = (nr && nr._routeCover) ? nr._routeCover(x, z) : null;
+    out.road = pc ? ('surface ' + pc.y.toFixed(3) + ' m, ' + Math.round(pc.w * 100) + '% road, ' +
+                     'state ' + pc.state) : 'not on a road here';
+    var g = director.getGroundAt(x, z, { fromY: director.getHeightAt(x, z) });
+    out.standsAt = g ? +g.y.toFixed(3) : null;
+    out.via = g ? g.surfaceId : 'null';
+    if(g && pc){
+      var miss = pc.y - g.y;
+      out.verdict = Math.abs(miss) < 0.02
+        ? 'ON the road'
+        : (miss > 0 ? 'SUNK ' + miss.toFixed(3) + ' m into it' : 'FLOATING ' + (-miss).toFixed(3) + ' m over it');
+    } else out.verdict = g ? 'on open ground' : 'no answer';
+    console.log('[a-land] road footing:', out);
+    return out;
   };
 
   ALand.runtime.director.NavmeshRuntime = NavmeshRuntime;

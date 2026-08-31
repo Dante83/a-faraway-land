@@ -32,13 +32,30 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
 (function(){
 
   var ZONE = { WALK: 0, WADE: 1, SWIM: 2, BLOCKED: 3, DEEPSINK: 4 };
+  //Flag bits, mirroring NavmeshBake's FLAG (they ride the same packed byte through the
+  //tiles, so the two must not drift).
+  var FLAG_PAINTED = 8, FLAG_PATH = 16, FLAG_STAIRS = 32;
+  //"Someone built this to be walked on" — the footing that never tumbles you.
+  var FLAG_ENGINEERED = FLAG_PAINTED | FLAG_PATH | FLAG_STAIRS;
   var MIN_WADE_DEPTH = 0.02;
 
   function _MV(){ return ALand.core && ALand.core.movement; }
 
+  //Path friction floor — the same number NavmeshBake applies to a baked path cell. A road is
+  //engineered footing whatever it was cut through.
+  var PATH_MU = 0.9;
+
   //Derive the navmesh texel live — the missing-tile path. Mirrors NavmeshBake's cell
-  //derivation (steps 1-6) minus paint/paths/objects (those only exist baked; painted
+  //derivation (steps 1-6) minus paint and objects (those only exist baked; painted
   //overrides without a bake simply aren't visible, which the contract documents).
+  //
+  //PATHS ARE THE EXCEPTION, and deliberately so. They used to be in that "baked only" list,
+  //which meant a build shipped without a navmesh bake derived every road from the TERRAIN
+  //normal it was cut into — a switchback benched flat across a 50° hillside reported the
+  //hillside's traction and slid you off a road you were standing squarely on. A build does
+  //ship its routes' solved roadbeds (objects.json → RouteScene → NavmeshRuntime.setRoutes),
+  //so unlike paint there is real data here to answer from; ctx.getPathAt exposes it and
+  //stays null wherever there is none.
   function deriveLive(ctx, x, z, profile){
     var MV = _MV();
     if(!MV) return null;
@@ -49,13 +66,27 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     if(!mov) mov = MV.resolveMovement({});
     var muS = mov.staticFriction, muK = mov.kineticFriction;
 
+    //On a road: ITS grade is the walk surface, not the ground's. Bridge cells are skipped —
+    //a deck is elevated, so the ground beneath keeps its own hostile character and the deck
+    //itself answers through a surface patch in groundAt.
+    var pFlags = 0, onPath = null;
+    if(ctx.getPathAt){
+      onPath = ctx.getPathAt(x, z);
+      if(onPath && onPath.state !== 3){
+        tanT = onPath.tanT;
+        pFlags = FLAG_PATH | (onPath.state === 2 ? FLAG_STAIRS : 0);
+        if(muS < PATH_MU) muS = PATH_MU;
+        if(muK < PATH_MU * 0.8) muK = PATH_MU * 0.8;
+      }
+    }
+
     var water = ctx.getWaterAt ? ctx.getWaterAt(x, z) : null;
     var depth = water ? water.depth : 0;
     var swimDepth = MV.swimDepthFor(ref);
     var zone = ZONE.WALK;
     if(depth >= swimDepth){
       return { traction: 0, slideMag: 0, slideX: 0, slideZ: 0,
-               sinkM: 0, zone: ZONE.SWIM, flags: 0, movement: mov, water: water };
+               sinkM: 0, zone: ZONE.SWIM, flags: pFlags, movement: mov, water: water };
     }
     if(depth > MIN_WADE_DEPTH){
       zone = ZONE.WADE;
@@ -68,12 +99,22 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     var slide = MV.slideAccelG(tanT, muK);
     var sx = 0, sz = 0;
     if(slide > 0){
+      //Direction still comes from the terrain normal even on a road: the roadbed grid has no
+      //stored gradient direction, only a magnitude, and downhill on a road runs the same way
+      //downhill on the ground it was cut into. The MAGNITUDE above is the road's, which is
+      //the part that decides whether you slide at all.
       var hl = Math.sqrt(nm.x * nm.x + nm.z * nm.z);
       if(hl > 1e-9){ sx = nm.x / hl * slide; sz = nm.z / hl * slide; }
     }
     if(zone === ZONE.WALK && sink > 0.12 * ref.heightM && traction > 0) zone = ZONE.DEEPSINK;
-    return { traction: traction, slideMag: slide, slideX: sx, slideZ: sz,
-             sinkM: sink, zone: zone, flags: 0, movement: mov, water: water,
+    //`pathY` rides out with the rest: the height of the road's own SURFACE here, which is not
+    //the terrain's. groundAt puts the avatar on it — see there for why it is not optional.
+    return { pathY: (onPath && onPath.state !== 3) ? onPath.y : null,
+             //How much of this ground is road: 1 across the top, easing to 0 as the strip
+             //buries its edge. groundAt blends by it so a road has no kerb of its own.
+             pathW: (onPath && onPath.state !== 3) ? (onPath.w != null ? onPath.w : 1) : 0,
+             traction: traction, slideMag: slide, slideX: sx, slideZ: sz,
+             sinkM: sink, zone: zone, flags: pFlags, movement: mov, water: water,
              slideKind: MV.slideKindFor ? MV.slideKindFor(tanT, slide) : undefined };
   }
 
@@ -117,7 +158,13 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     }
     var out = { traction: t.traction, slideMag: t.slideMag,
                 slide: { x: t.slideX || 0, z: t.slideZ || 0, mag: t.slideMag },
-                sinkM: t.sinkM, zone: t.zone, flags: t.flags };
+                sinkM: t.sinkM, zone: t.zone, flags: t.flags,
+                //The road's own surface height, where a live derivation found one, and how
+                //much of this ground is road. Null off a road and null from a tile read — a
+                //bake folds the roadbed into the height it writes, so there is nothing to
+                //carry there.
+                pathY: (t.pathY != null ? t.pathY : null),
+                pathW: (t.pathW != null ? t.pathW : 0) };
     //Baked slide direction is carried in the field; a tile read (which stores only the
     //magnitude) reconstructs direction from the live normal — the contract's clause.
     if(t.slideX == null && t.slideMag > 0 && ctx.getNormalAt){
@@ -131,7 +178,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     if(t.slideKind != null){
       out.slideKind = t.slideKind;
     } else if(MV && MV.slideKindFor){
-      var engineered = !!(out.flags & 56);       //PAINTED(8) | PATH(16) | STAIRS(32)
+      var engineered = !!(out.flags & FLAG_ENGINEERED);
       if(out.zone === ZONE.BLOCKED) out.slideKind = 'none';
       else if(engineered) out.slideKind = out.slideMag > 0.01 ? 'slide' : 'none';
       else if(ctx.getNormalAt){
@@ -168,6 +215,18 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //THE ground query. opts = { profile?, fromY? }: candidates are the terrain plus every
   //walkable surface patch covering (x,z); pick the HIGHEST whose y is reachable from
   //fromY (y ≤ fromY + stepUp). fromY omitted → topmost surface (you are dropped in).
+  //How far above the terrain a road's drawn surface may be and still be treated as footing you
+  //stand on rather than a structure you walk under.
+  //
+  //A road whose carve landed sits within PathNav.LIFT_M (0.3) of the ground; one standing clearly
+  //proud earns a surface patch, which is checked first and against the step-up. This is the
+  //belt-and-braces for the gap between those two — and it must be roomy, because an EMBANKED
+  //road is the normal case and not an exotic one: measured on Dante's world the drawn surface
+  //stood 0.73 m over the terrain, a cap of 0.6 m rejected it, and he stood in the road again.
+  //A stride and a half is generous for footing and still refuses to hoist anyone onto a chord
+  //flying metres over a gully — that is a structure, and structures answer through patches.
+  var PATH_FOOTING_M = 1.25;
+
   function groundAt(ctx, x, z, opts){
     opts = opts || {};
     var MV = _MV();
@@ -189,8 +248,13 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     if(bestSurf){
       //On an object surface: flat-ish engineered footing; material = the surface's tag.
       var mov = (MV && MV.resolveMovement) ? MV.resolveMovement({ surfaceType: bestSurf.tag }) : null;
+      //flags come from the patch, not a constant. A route's raised stretches carry PATH
+      //(and STAIRS on a terraced one) so they get the same engineered-footing treatment as
+      //the same road does where it lies on the ground — the capsule's no-tumble exemption
+      //reads exactly these bits, and a hardcoded 0 made a sidewalk on an embankment behave
+      //like a bare rooftop. Object patches still report 0.
       out = { y: bestY, normal: { x: 0, y: 1, z: 0 }, surfaceId: bestId,
-              zone: ZONE.WALK, flags: 0, slideKind: 'none',
+              zone: ZONE.WALK, flags: bestSurf.flags || 0, slideKind: 'none',
               traction: bestSurf.traction != null ? bestSurf.traction : 1,
               slide: { x: 0, z: 0, mag: 0 }, sinkM: 0,
               movement: mov, materialMask: null, water: null,
@@ -198,7 +262,35 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     } else {
       var nv = navmeshAt(ctx, x, z, opts.profile);
       if(!nv) return null;
-      out = { y: terrainY, normal: ctx.getNormalAt(x, z), surfaceId: 'terrain',
+      //⚠ STAND ON THE ROAD, NOT IN IT. A road's surface is DRAWN above the ground it is carved
+      //into — the strip clears the terrain's GPU relief by half its amplitude, which on a 0.45
+      //relief material is a quarter of a metre. deriveLive already reads the roadbed for slope
+      //and friction; taking the terrain's height alongside it put the avatar knee-deep in a
+      //road that looked perfectly solid, and the deeper the material's relief the worse it got.
+      //
+      //Bounded by the step-up the profile allows, so a deck far overhead is still a thing you
+      //walk UNDER rather than something that teleports you onto it — that case is a surface
+      //patch's job (see the bridge branch above), not this one.
+      //Bounded, but NOT by the step-up: a road's surface is not a ledge you climb, it is the
+      //footing you are already standing within the width of, and refusing it leaves you buried
+      //in it — which is a deadlock, because from down there the road is further above you than
+      //a step and you can never accept it. Bounded instead by what a road on the ground CAN be:
+      //its bed sits within PathNav.LIFT_M of the terrain (past that it earns a real surface
+      //patch, handled in the branch above) and its surface is drawn a little over that again.
+      //Anything higher is a deck, and a deck is a patch's job, not this one.
+      //
+      //⚠ BLENDED BY pathW, NOT SWITCHED ON IT. Taking the road's height across a hard band and
+      //the terrain's a millimetre outside builds a kerb the height of the road's draw-lift
+      //around every road in the world: a wall you cannot step up on one side, and on the other
+      //a drop into ground that still has road drawn over it — "I can't get onto the road but I
+      //can fall through it". The strip's own edge dives into the dirt over its last 0.4 m;
+      //this is that same dive, so the footing meets the terrain exactly where the road does.
+      var footY = terrainY;
+      if(nv.pathY != null && nv.pathY > terrainY && (nv.pathY - terrainY) <= PATH_FOOTING_M){
+        var w = (nv.pathW != null) ? nv.pathW : 1;
+        if(w > 0) footY = terrainY + (nv.pathY - terrainY) * w;
+      }
+      out = { y: footY, normal: ctx.getNormalAt(x, z), surfaceId: 'terrain',
               zone: nv.zone, flags: nv.flags || 0, slideKind: nv.slideKind || 'none',
               traction: nv.traction, slide: nv.slide, sinkM: nv.sinkM,
               movement: nv.movement,

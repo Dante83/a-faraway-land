@@ -22,6 +22,40 @@ function loadSolver(){
   return loadALand(['core/curve.js', 'runtime/terrain/PathSolve.js']).runtime.terrain.PathSolve;
 }
 
+//RouteMeshBuilder's PURE halves (the compiled-build base sampler, the index packing).
+//The module builds one THREE.Matrix4 at load time as a scratch cache; everything else that
+//touches THREE is inside a geometry builder we never call from Node. So a one-field stub is
+//enough to load it, and the parts under test stay the real production code.
+function loadMeshBuilder(){
+  //The stub is installed and LEFT installed. The exported builders are called long after the
+  //module loads — a strip or a cap is built inside the check, not at load time — so tearing
+  //it down again in a finally would only make those calls throw.
+  //Enough THREE to let the geometry builders actually RUN and hand back their buffers: a
+  //scratch Matrix4 at load time, plus the BufferGeometry/BufferAttribute pair the strip and
+  //cap builders fill. Nothing here computes anything — the arrays under test are the real
+  //production ones, this just gives them somewhere to land.
+  global.THREE = {
+    Matrix4: function(){},
+    BufferAttribute: function(array, itemSize){ this.array = array; this.itemSize = itemSize; },
+    BufferGeometry: function(){
+      this.attributes = {}; this.index = null;
+      this.setAttribute = function(n, a){ this.attributes[n] = a; return this; };
+      this.setIndex = function(a){ this.index = a; return this; };
+      this.computeVertexNormals = function(){};
+      this.dispose = function(){};
+    }
+  };
+  return loadALand(['core/curve.js', 'runtime/terrain/PathSolve.js',
+                    'runtime/terrain/PathJunction.js',
+                    'runtime/objects/RouteMeshBuilder.js']).runtime.RouteMeshBuilder;
+}
+
+//The junction resolver, with the solver it reads.
+function loadJunction(){
+  return loadALand(['core/curve.js', 'runtime/terrain/PathSolve.js',
+                    'runtime/terrain/PathJunction.js']).runtime.terrain.PathJunction;
+}
+
 //The layer fold (path-op supersede / removed / payload cache checks).
 function loadLayers(){
   return loadALand([
@@ -64,4 +98,4 @@ function assert(cond, msg){
 }
 function approx(a, b, eps){ return Math.abs(a - b) <= (eps == null ? 1e-4 : eps); }
 
-module.exports = { loadALand, loadSolver, loadLayers, mulberry32, flat, ramp, gully, assert, approx };
+module.exports = { loadALand, loadSolver, loadMeshBuilder, loadJunction, loadLayers, mulberry32, flat, ramp, gully, assert, approx };

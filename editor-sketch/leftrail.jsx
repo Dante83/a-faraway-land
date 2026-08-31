@@ -264,8 +264,8 @@ const TOOL_OPTS = {
   flowPaint: { title: "Flow Paint",       sub: "WTR·07", fields: ["direction","flowSpeed","size","brush"] },
 
   // ── Paths — each route type shapes terrain itself; grade/blend are per-route settings ──
-  road:      { title: "Road / Trail",       sub: "PTH·01", fields: ["pathWidth","surfaceMode","pathMaterial","texRot","kit","pathGrade","cutBias","carveDepth","pathSink","autoStairs","stepRise","autoBridge","maxDeck","pathBlend"],
-               note: "Click to drop route points; double-click or Enter to finish, Esc to cancel. The route levels the terrain under itself (Max Grade), indents it (Indent), paints its material along the ribbon, and lays the kit's pieces end-to-end. With Stairs on, too-steep spans terrace into steps (Step Rise). Bridges are OFF by default — on rolling ground every dale reads as a gap; turn them on for a route with Bridge bits in its kit and drops chord as decks (no carve, no paint below). Drag a control point to reshape; Alt-click a point to delete the route." },
+  road:      { title: "Road / Trail",       sub: "PTH·01", fields: ["pathWidth","surfaceMode","pathMaterial","texRot","kit","pathGrade","cutBias","surfaceOffset","pathShoulder","endFade","pathSink","autoStairs","stepRise","autoBridge","maxDeck","pathBlend"],
+               note: "Click to drop route points; double-click or Enter to finish, Esc to cancel. The route levels the terrain under itself (Max Grade), sets it above or below grade (Surface Height), paints its material along the ribbon, and lays the kit's pieces end-to-end. With Stairs on, too-steep spans terrace into steps (Step Rise). Bridges are OFF by default — on rolling ground every dale reads as a gap; turn them on for a route with Bridge bits in its kit and drops chord as decks (no carve, no paint below). Drag a control point to reshape; Alt-click a point to delete the route." },
   stairs:    { title: "Stairs / Switchback", sub: "PTH·02", fields: ["mWidth","mesh","stepRise","grade"],
                note: "Stairs are LIVE as an auto-detected state: draw with Road / Trail (Stairs: Auto) and steep spans terrace into steps (one stretched Stairs bit per tread). This dedicated tool (forcing a stairs span by hand) is a later pass." },
   autoBridge:{ title: "Bridge",              sub: "PTH·03", fields: ["mWidth","deck","pierSpacing","spanTrigger"],
@@ -1544,7 +1544,16 @@ function ToolOptions({ toolId, state, setState }) {
       // over every dip). Worn paths live high on this slider — dirt gets dug and worn
       // away far more than it gets hauled in.
       case "cutBias":   return <Slider key={f} label="Cut ▸ Fill" value={v.cutBias ?? 75} min={0} max={100} onChange={(x) => set("cutBias", x)} unit="% cut" />;
-      case "carveDepth":return <Slider key={f} label="Indent" value={v.carveDepth ?? 8} min={0} max={50} onChange={(x) => set("carveDepth", x)} unit="cm" />;
+      // SIGNED. Below grade is a dirt path worn into a hollow; above grade is a road or
+      // sidewalk crowned on its own bed (the strip grows a kerb face to match). This used to
+      // be a 0..50 "Indent" that could only ever dig.
+      case "surfaceOffset": return <Slider key={f} label="Surface Height" value={v.surfaceOffset ?? -8} min={-50} max={50} onChange={(x) => set("surfaceOffset", x)} unit="cm" />;
+      // The earthworks bank — the cut bank when sunk, the embankment when raised. Separate
+      // from Blend (the paint feather) so a wide embankment doesn't smear paint out with it.
+      case "pathShoulder": return <Slider key={f} label="Shoulder" value={v.pathShoulder ?? 2} min={0.5} max={12} onChange={(x) => set("pathShoulder", x)} unit="m" />;
+      // The road runs out under the grass over this distance instead of ending on a blunt
+      // full-width edge. 0 = the old hard stop.
+      case "endFade": return <Slider key={f} label="End Fade" value={v.endFade ?? 3} min={0} max={20} onChange={(x) => set("endFade", x)} unit="m" />;
       // How buried the surface reads: kit meshes settle bodily into the bed by this much;
       // a texture strip keeps its surface on the ground and tucks its EDGES this much
       // deeper instead (dirt rolled in from the sides).
@@ -2038,10 +2047,21 @@ function RouteInspector() {
           </>
         );
       })()}
+      {/* A ring instead of a line. Shape, not a param: the solver wraps its grade envelopes
+          and skips endpoint anchoring, and the surface tiling quantizes so the pattern meets
+          itself at the seam. Needs 3+ nodes; you can also close a route while drawing it by
+          clicking back on its first point. */}
+      {routes.length === 1 && (routes[0].points || []).length >= 3 && (
+        <Seg label="Shape" options={["Line", "Loop"]}
+             value={routes[0].closed ? "Loop" : "Line"}
+             onChange={(x) => { if (B._setRouteClosed) B._setRouteClosed([routes[0].pathId], x === "Loop"); force(); }} />
+      )}
       <Slider label="Width" value={common("widthM") ?? 3} min={1} max={30} unit="m" onCommit={(x) => patch({ widthM: x })} />
       <Slider label="Max Grade" value={common("maxGradePct") ?? 8} min={0} max={40} unit="%" onCommit={(x) => patch({ maxGradePct: x })} />
       <Slider label="Cut ▸ Fill" value={Math.round((common("cutBias") ?? 0.75) * 100)} min={0} max={100} unit="% cut" onCommit={(x) => patch({ cutBias: x / 100 })} />
-      <Slider label="Indent" value={Math.round((common("carveDepthM") ?? 0.08) * 100)} min={0} max={50} unit="cm" onCommit={(x) => patch({ carveDepthM: x / 100 })} />
+      <Slider label="Surface Height" value={Math.round((common("surfaceOffsetM") ?? -(common("carveDepthM") ?? 0.08)) * 100)} min={-50} max={50} unit="cm" onCommit={(x) => patch({ surfaceOffsetM: x / 100 })} />
+      <Slider label="Shoulder" value={common("shoulderM") ?? common("featherM") ?? 2} min={0.5} max={12} unit="m" onCommit={(x) => patch({ shoulderM: x })} />
+      <Slider label="End Fade" value={common("endFadeM") ?? 3} min={0} max={20} unit="m" onCommit={(x) => patch({ endFadeM: x })} />
       <Slider label="Sink" value={Math.round((common("sinkM") ?? 0.04) * 100)} min={0} max={30} unit="cm" onCommit={(x) => patch({ sinkM: x / 100 })} />
       {/* Auto-states, each its own opt-in — see the road tool's field renderers for why
           bridges default off. Their tuning sliders only show while the state is on. */}

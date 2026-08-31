@@ -86,7 +86,8 @@ ALand.runtime = ALand.runtime || {};
         //How far this road's surface is drawn above its bed — the navmesh needs it to put the
         //avatar ON the road rather than in it. Same function the mesh uses, so the two cannot
         //drift apart.
-        list[list.length - 1].liftM = RMB.surfaceLiftFor(list[list.length - 1].surface);
+        list[list.length - 1].liftM = RMB.surfaceLiftFor(list[list.length - 1].surface,
+                                                        RMB.worstReliefFor(director));
         out.routes++;
         if(list[list.length - 1].surface) out.strips++;
         out.kitPieces += (r.placements || []).length;
@@ -97,6 +98,16 @@ ALand.runtime = ALand.runtime || {};
       //which in a build is both exact and immediate — see _baseSampler. Sampling the live
       //heightfield instead would read whatever lod had streamed in by load time, and routes
       //are built once.
+      //
+      //⚠ ONE KNOWN COST, recorded rather than papered over: without a sampler the BURIED LIPS
+      //(the ribbon's outer columns and the cap's skirt ring) fall back to their fixed drop
+      //instead of reaching for the ground — see _skirtY. On level ground that is identical; on
+      //an embankment or a crest, where the ground falls away faster than the lip does, a build
+      //keeps the mid-air edge the editor no longer has. Fixing it needs ground OUTBOARD of the
+      //road, which the packed solve deliberately does not carry (it holds the centreline
+      //profile, not a cross-section of the hillside). Handing this one call `director.getHeightAt`
+      //would work and is tempting, and it is exactly the hole that lets a coarse lod decide a
+      //road's geometry — which is the rule this comment exists to keep.
       RMB.sync(director, list, {resolveAsset: resolve || function(){ return null; },
                                 junctions: junctions || null});
 

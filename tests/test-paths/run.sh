@@ -1,6 +1,7 @@
 #!/bin/bash
 # run.sh — Node checks for the Paths chunk: PathSolve (roadbed profile, carve grid,
-# ribbon sampler, kit walk), the route-op fold semantics, and what survives a compile
+# ribbon sampler, kit walk), whether baking twice moves the ground, the route-op fold
+# semantics, and what survives a compile
 # (solve packing + the carve invariant a build's road mesh is rebuilt from). Pure
 # compute, no deps.
 set -e
@@ -10,6 +11,15 @@ node check-profile.js
 echo
 echo "=== check-carve ==="
 node check-carve.js
+echo
+echo "=== check-fixpoint ==="
+node check-fixpoint.js
+echo
+echo "=== check-overlap ==="
+node check-overlap.js
+echo
+echo "=== check-settle ==="
+node check-settle.js
 echo
 echo "=== check-ribbon-kit ==="
 node check-ribbon-kit.js

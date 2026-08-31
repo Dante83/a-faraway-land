@@ -34,6 +34,29 @@ ALand.runtime = ALand.runtime || {};
   var STRIP_LIFT = 0.02;     //strip floats a hair over the carved bed (kills z-fight with ground)
   var STRIP_SKIRT = 0.45;    //how far the strip's edge columns bend down into the dirt
   var STRIP_STEP = 2;        //metres between strip cross-section rows (bend resolution)
+  //How far past the ground a lip may reach when the ground has fallen away under it. A skirt is
+  //there to be BURIED, and a fixed drop only buries it where the ground is roughly level with the
+  //surface it hangs from — on an embankment, a raised road, or a junction on a crest, the ground
+  //drops faster than 0.45 m and the lip ends in mid-air with daylight under the road. So the
+  //skirt reaches for the real ground as well as dropping its fixed amount, and takes whichever is
+  //lower. Capped, because beyond a few metres the road is on a structure and no lip is going to
+  //hide that — it wants an embankment or a bridge, and a 40 m curtain of road texture hanging off
+  //a clifftop is not an improvement on a visible edge.
+  var SKIRT_REACH_M = 3.0;
+
+  //The Y a buried lip should sit at, given the surface it hangs from and (where we can sample it)
+  //the ground beneath it. `burial` is how far under the ground it has to get to stay hidden —
+  //the same draw-lift the surface rides ABOVE the ground, because that is exactly the terrain
+  //relief excursion that could otherwise expose it.
+  function _skirtY(surfaceY, fixedDrop, groundY, burial){
+    var y = surfaceY - fixedDrop;
+    if(groundY != null){
+      var under = groundY - burial;
+      if(under < y) y = under;
+    }
+    var floor = surfaceY - fixedDrop - SKIRT_REACH_M;
+    return y < floor ? floor : y;
+  }
 
   function _group(director){
     if(director._routeMeshGroup) return director._routeMeshGroup;
@@ -319,8 +342,9 @@ ALand.runtime = ALand.runtime || {};
   //road top). Two shapes, chosen by which way the surface sits relative to the ground.
   //
   //RECESSED (surfaceOffsetM <= 0, every route before the offset was signed): the historical
-  //7-column lattice, unchanged byte for byte — road top across the width, skirt columns
-  //0.4 m outboard buried STRIP_SKIRT + sink below it.
+  //7-column lattice — road top across the width, skirt columns 0.4 m outboard buried
+  //STRIP_SKIRT + sink below the BED (the row sits `lift` above it, and the drop takes `lift`
+  //back off, so the burial depth is the same whatever the lift grows to).
   //
   //RAISED (a road or sidewalk crowned above grade): the terrain's shoulder is a smoothstep
   //over shoulderM, which is a soft ramp — it cannot read as a kerb. So the MESH supplies the
@@ -338,12 +362,17 @@ ALand.runtime = ALand.runtime || {};
     if(off <= KERB_MIN_M){
       var edge = STRIP_SKIRT + sink + lift;  //skirts reach the same burial depth regardless of lift
       return { lat:  [-half - 0.4, -half, -half / 2, 0, half / 2, half, half + 0.4],
-               drop: [edge, 0, 0, 0, 0, 0, edge] };
+               drop: [edge, 0, 0, 0, 0, 0, edge],
+               //Which columns are the BURIED SKIRT rather than the road surface. Named rather
+               //than inferred from the drop, because a raised road's kerb columns also have a
+               //nonzero drop and are emphatically not skirt: they are a visible vertical face.
+               buried: [1, 0, 0, 0, 0, 0, 1] };
     }
     var k = Math.min(KERB_FACE_M, half * 0.25);
     var edgeR = off + STRIP_SKIRT + sink + lift;
     return { lat:  [-half - 0.4, -half - k, -half, -half / 2, 0, half / 2, half, half + k, half + 0.4],
-             drop: [edgeR, off, 0, 0, 0, 0, 0, off, edgeR] };
+             drop: [edgeR, off, 0, 0, 0, 0, 0, off, edgeR],
+             buried: [1, 0, 0, 0, 0, 0, 0, 0, 1] };
   }
 
   //The texture surface: a strip of quads down the route, riding the REAL ground (see
@@ -351,9 +380,9 @@ ALand.runtime = ALand.runtime || {};
   //edge — the Sink slider deepens the tuck on a strip (a zero-thickness surface sunk
   //bodily would just vanish; kit meshes have thickness and DO settle bodily).
   //UVs are (lateral/tiling, s/tiling): square texels that FOLLOW the curve.
-  //`lift` rides above STRIP_LIFT by half the material's vertex-displacement amplitude —
-  //the terrain's GPU relief is zero-mean around the macro surface getHeightAt reports,
-  //so without the allowance it pokes through the strip in elliptical patches.
+  //`lift` is the WHOLE draw-lift from RouteMeshBuilder.surfaceLiftFor — STRIP_LIFT plus half
+  //the worst relief the terrain can displace by. It is not added to here: one definition, and a
+  //caller that forgets STRIP_LIFT is a road 2 cm into its own bed.
   //params.uvRot (0|90) swaps the UV axes for materials authored across instead of along.
   //`trims` are the arc-length intervals junctions swallow on this route ({s0, s1}, from
   //PathJunction.trims). The strip has to STOP at each one: the junction lays a cap over that
@@ -384,7 +413,7 @@ ALand.runtime = ALand.runtime || {};
     var rot = params.uvRot === 90;
     var fadeAt = PS.endFade(solve);
     var xs = _crossSection(solve, params, lift);
-    var lat = xs.lat, drop = xs.drop;
+    var lat = xs.lat, drop = xs.drop, buried = xs.buried || [];
     var cols = lat.length;
     //Row count: on a loop, a whole number of rows PER REPEAT, so the final row lands exactly
     //on s = length (= a whole number of repeats) rather than a fraction of a step past the
@@ -432,7 +461,7 @@ ALand.runtime = ALand.runtime || {};
     for(r = 0; r < nRows; r++){
       var at = ats[r];
       var f = PS.frameAt(solve, at);
-      var y = groundAtS(at) + STRIP_LIFT + lift;
+      var y = groundAtS(at) + lift;
       //END FADE. Near an open route's ends the surface DIVES under the terrain, so the road
       //runs out beneath the grass instead of stopping on a blunt full-width cross-section.
       //Geometry, not alpha: the strip has none by design (its edges are buried, which is the
@@ -448,8 +477,14 @@ ALand.runtime = ALand.runtime || {};
       var perCol = groundAtXZ && dl.length && _isEdge(at);
       for(var c = 0; c < cols; c++){
         var vx = f.x + f.rightX * lat[c], vz = f.z + f.rightZ * lat[c];
+        var top = perCol ? groundAtXZ(vx, vz) + lift : y;
         posA[o3]     = vx;
-        posA[o3 + 1] = (perCol ? groundAtXZ(vx, vz) + STRIP_LIFT + lift : y) - drop[c];
+        //A BURIED COLUMN REACHES FOR THE GROUND, it does not merely drop a fixed distance. Where
+        //a road runs along an embankment the ground falls away faster than the lip does, and the
+        //edge ends in mid-air with daylight under the road. See _skirtY.
+        posA[o3 + 1] = buried[c]
+          ? _skirtY(top, drop[c], groundAtXZ ? groundAtXZ(vx, vz) : null, lift)
+          : top - drop[c];
         posA[o3 + 2] = vz;
         o3 += 3;
         if(rot){ uvA[o2] = at / til; uvA[o2 + 1] = lat[c] / til; }
@@ -488,56 +523,251 @@ ALand.runtime = ALand.runtime || {};
     return geo;
   }
 
+  //══ A PLANAR TRIANGULATOR, so a junction cap stops being a radial fan ═══════════════════════
+  //
+  //The cap used to be parameterized RADIALLY: a hub, concentric rings copied inward from the
+  //boundary, stitched by walking bearings. Every defect it had was a consequence of that one
+  //choice, and each got its own fix on top of the last —
+  //  • rings copied from a 20-vertex rim crowd to 5 cm slivers near the hub, so they had to be
+  //    decimated by radius; but decimating smooths a radial notch, and a smoothed ring can end
+  //    up OUTSIDE the rim vertex it is stitched to and fold, so decimation had to be gated to
+  //    the inner half;
+  //  • two rings with different vertex counts cannot be stitched by index, so the band walk
+  //    became a bearing merge with a runtime "did this triangle come out facing the sky" test;
+  //  • and ALL of it is valid only for a boundary that is monotone in bearing about the centre,
+  //    which forced capOutline to DELETE boundary vertices that did not advance — silently
+  //    unsealing the cap against the very ribbons it exists to meet.
+  //
+  //None of those are tuning problems. They are the price of parameterizing a general polygon by
+  //angle. So: triangulate it properly instead. Ear-clip the boundary, drop interior points in on
+  //a uniform lattice, then Delaunay-flip. What that buys is guarantees rather than tunings —
+  //every boundary vertex survives (watertight by construction), no slivers (uniform spacing plus
+  //the Delaunay criterion), no folds (a Delaunay triangulation of a planar point set cannot
+  //invert), and the boundary need not be star-shaped at all.
+  //
+  //Pure — no THREE, no ALand — so tests/test-paths/check-junction.js drives it from Node.
+  //
+  //⚠ ORIENTATION, ONCE AND ONLY HERE. a-land is y-up, and a cap lies in the XZ plane, so
+  //"faces the sky" is NOT standard 2D counter-clockwise in (x, z) — it is clockwise. Rather than
+  //carry that inversion through every predicate (which is how the winding got fixed four separate
+  //times on the old fan), map to v = -z once on the way in: standard CCW in (x, -z) IS
+  //faces-up in (x, y, z), and every triangle this returns is wound that way.
+  var TRI_EPS = 1e-9;
+
+  //Twice the signed area of (a, b, c) in the (x, -z) plane. Positive = CCW there = faces up.
+  function _area2(pts, a, b, c){
+    return (pts[b].x - pts[a].x) * (-(pts[c].z) - -(pts[a].z)) -
+           (pts[c].x - pts[a].x) * (-(pts[b].z) - -(pts[a].z));
+  }
+  function _inTri(pts, a, b, c, p){
+    var d1 = _area2(pts, a, b, p), d2 = _area2(pts, b, c, p), d3 = _area2(pts, c, a, p);
+    return (d1 >= -TRI_EPS && d2 >= -TRI_EPS && d3 >= -TRI_EPS) ||
+           (d1 <= TRI_EPS && d2 <= TRI_EPS && d3 <= TRI_EPS);
+  }
+  //Is d strictly inside the circumcircle of (a, b, c)? (a, b, c) must be CCW. The standard
+  //determinant, which is what makes the result Delaunay and therefore sliver-averse.
+  function _inCircle(pts, a, b, c, d){
+    var ax = pts[a].x - pts[d].x, ay = -(pts[a].z) - -(pts[d].z);
+    var bx = pts[b].x - pts[d].x, by = -(pts[b].z) - -(pts[d].z);
+    var cx = pts[c].x - pts[d].x, cy = -(pts[c].z) - -(pts[d].z);
+    return (ax * ax + ay * ay) * (bx * cy - by * cx) -
+           (bx * bx + by * by) * (ax * cy - ay * cx) +
+           (cx * cx + cy * cy) * (ax * by - ay * bx) > TRI_EPS;
+  }
+
+  //Longest edge over the height dropped onto it — 1 is equilateral, large is a splinter. Used to
+  //pick ears, so the triangulation is chosen for shape and not merely for validity.
+  function _aspect(pts, a, b, c){
+    var e = [Math.hypot(pts[a].x - pts[b].x, pts[a].z - pts[b].z),
+             Math.hypot(pts[b].x - pts[c].x, pts[b].z - pts[c].z),
+             Math.hypot(pts[c].x - pts[a].x, pts[c].z - pts[a].z)];
+    var longest = Math.max(e[0], e[1], e[2]);
+    var area = Math.abs(_area2(pts, a, b, c)) / 2;
+    if(area < 1e-12) return Infinity;
+    return longest * longest / (2 * area);
+  }
+
+  //Ear clipping of a simple polygon given as indices into `pts`, in CCW order in (x, -z).
+  //O(n²), and n is a junction boundary — tens of points.
+  function _earClip(pts, poly){
+    var out = [], v = poly.slice(), guard = 0;
+    while(v.length > 3 && guard++ < 4000){
+      //⚠ THE BEST EAR, NOT THE FIRST ONE. Taking the first valid ear is the textbook version and
+      //it triangulates correctly — but a junction boundary is a ring of ~25 points around a
+      //roughly convex region, and clipping it in ring order shaves a spiral of long thin
+      //triangles off one side. Correct, and a crumpled mess to look at. Scoring each candidate
+      //by its worst aspect and taking the best is O(n) more work on a polygon of tens of points,
+      //and it is the difference between 90:1 splinters and something you would call a mesh.
+      var bestI = -1, bestScore = Infinity;
+      for(var i = 0; i < v.length; i++){
+        var a = v[(i + v.length - 1) % v.length], b = v[i], c = v[(i + 1) % v.length];
+        if(_area2(pts, a, b, c) <= TRI_EPS) continue;          //reflex or degenerate: not an ear
+        var ok = true;
+        for(var j = 0; j < v.length; j++){
+          var p = v[j];
+          if(p === a || p === b || p === c) continue;
+          if(_inTri(pts, a, b, c, p)){ ok = false; break; }
+        }
+        if(!ok) continue;
+        var score = _aspect(pts, a, b, c);
+        if(score < bestScore){ bestScore = score; bestI = i; }
+      }
+      //A polygon that admits no ear is self-intersecting or degenerate. Take what we have
+      //rather than spin: the caller checks the triangle count and can fall back.
+      if(bestI < 0) break;
+      out.push(v[(bestI + v.length - 1) % v.length], v[bestI], v[(bestI + 1) % v.length]);
+      v.splice(bestI, 1);
+    }
+    if(v.length === 3 && _area2(pts, v[0], v[1], v[2]) > TRI_EPS) out.push(v[0], v[1], v[2]);
+    return out;
+  }
+
+  //Insert one point by splitting the triangle that contains it into three.
+  function _insertPoint(pts, tris, p){
+    for(var t = 0; t < tris.length; t += 3){
+      var a = tris[t], b = tris[t + 1], c = tris[t + 2];
+      if(!_inTri(pts, a, b, c, p)) continue;
+      //Degenerate splits (the point sits on an edge of this triangle) would make a zero-area
+      //sliver; the flip pass cannot remove one, so skip the point rather than plant it.
+      if(_area2(pts, a, b, p) <= TRI_EPS || _area2(pts, b, c, p) <= TRI_EPS ||
+         _area2(pts, c, a, p) <= TRI_EPS) return false;
+      tris[t] = a; tris[t + 1] = b; tris[t + 2] = p;
+      tris.push(b, c, p, c, a, p);
+      return true;
+    }
+    return false;
+  }
+
+  //Delaunay edge flips. Only edges INTERIOR to the mesh are candidates — a boundary edge is a
+  //constraint (it is where the cap meets a ribbon or hangs its skirt) and flipping one would
+  //cut the corner off the polygon.
+  //⚠ RUN TO THE FIXPOINT, NOT FOR A FIXED NUMBER OF PASSES. A cap of a hundred-odd triangles
+  //routinely needs several dozen flips to converge, and stopping early leaves exactly the
+  //slivers the flips existed to remove — 140:1 splinters that read as a crumpled junction, from
+  //a triangulation that was merely unfinished rather than wrong. The budget is a runaway guard
+  //only; `moved` is what actually ends it.
+  function _flipToDelaunay(pts, tris, constrained){
+    var pass, moved = true;
+    for(pass = 0; pass < 2000 && moved; pass++){
+      moved = false;
+      //Edge → the (triangle, opposite vertex) pairs that share it.
+      var map = {};
+      for(var t = 0; t < tris.length; t += 3){
+        for(var e = 0; e < 3; e++){
+          var u = tris[t + e], w = tris[t + (e + 1) % 3], o = tris[t + (e + 2) % 3];
+          var key = u < w ? u + ':' + w : w + ':' + u;
+          (map[key] || (map[key] = [])).push({ t: t, u: u, w: w, o: o });
+        }
+      }
+      //Flip everything the map says to flip, skipping any edge whose triangles an earlier flip
+      //in this pass already rewrote — those entries are stale, and re-reading one would corrupt
+      //the mesh. Flipping ONE edge and rebuilding the map is the obviously-correct version and
+      //it costs a full O(triangles) rebuild per flip; a cap needs dozens of flips, so the pass
+      //loop was most of the cap's build time. Batching per pass is the same fixpoint, reached in
+      //a handful of rebuilds instead of one per flip.
+      var dirty = {};
+      for(var key in map){
+        if(!map.hasOwnProperty(key)) continue;
+        var pair = map[key];
+        if(pair.length !== 2) continue;                       //boundary edge, or non-manifold
+        if(constrained[key]) continue;
+        var A = pair[0], B = pair[1];
+        if(dirty[A.t] || dirty[B.t]) continue;                //rewritten already this pass
+        //A is (u, w, o) CCW; B shares (w, u) with opposite p. The quad is (o, u, p, w).
+        var o1 = A.o, o2 = B.o, u2 = A.u, w2 = A.w;
+        if(!_inCircle(pts, u2, w2, o1, o2)) continue;
+        //Only flip if the quad is convex, or the flip makes an inverted triangle.
+        if(_area2(pts, o1, u2, o2) <= TRI_EPS || _area2(pts, o1, o2, w2) <= TRI_EPS) continue;
+        tris[A.t] = o1; tris[A.t + 1] = u2; tris[A.t + 2] = o2;
+        tris[B.t] = o1; tris[B.t + 1] = o2; tris[B.t + 2] = w2;
+        dirty[A.t] = 1; dirty[B.t] = 1;
+        moved = true;
+      }
+    }
+  }
+
+  //THE ENTRY POINT. `boundary` is the cap's rim in order (either winding); `interior` are the
+  //lattice points to plant inside it. Returns { tris } — index triples into
+  //boundary.concat(interior), every one wound to face the sky.
+  function _triangulate(boundary, interior){
+    var n = boundary.length;
+    if(n < 3) return null;
+    var pts = boundary.concat(interior || []);
+    //Normalize the boundary to CCW in (x, -z) so ear clipping and every predicate agree. The
+    //RETURNED indices still address the caller's own order — only the ring walked here is
+    //reversed — because the boundary's order is what carries `edgeOpen` and the skirt.
+    var poly = [], i;
+    for(i = 0; i < n; i++) poly.push(i);
+    var area = 0;
+    for(i = 0; i < n; i++){
+      var j = (i + 1) % n;
+      area += boundary[i].x * -(boundary[j].z) - boundary[j].x * -(boundary[i].z);
+    }
+    if(area < 0) poly.reverse();
+    var tris = _earClip(pts, poly);
+    if(tris.length < 3) return null;
+    //Boundary edges are constraints and never flip.
+    var constrained = {};
+    for(i = 0; i < n; i++){
+      var a = i, b = (i + 1) % n;
+      constrained[a < b ? a + ':' + b : b + ':' + a] = 1;
+    }
+    for(i = n; i < pts.length; i++) _insertPoint(pts, tris, i);
+    _flipToDelaunay(pts, tris, constrained);
+    return { tris: tris, points: pts };
+  }
+
   //THE JUNCTION CAP: the piece of road where two or more of them meet.
   //
-  //Its boundary vertices ARE the arms' trimmed cross-section corners (PathJunction.capOutline
-  //returns exactly those), so the cap meets each ribbon on that ribbon's own vertices. That is
-  //what makes it watertight — no alpha to feather, and no coplanar overlap to z-fight, which
-  //is precisely what two crossing ribbons used to do to each other (both carrying the same
+  //Its boundary vertices ARE the arms' trimmed cross-sections (PathJunction.capOutline returns
+  //exactly those columns), so the cap meets each ribbon on that ribbon's own vertices. That is
+  //what makes it watertight — no alpha to feather, and no coplanar overlap to z-fight, which is
+  //precisely what two crossing ribbons used to do to each other (both carrying the same
   //polygonOffset, neither yielding).
   //
-  //A triangle fan from the centre. The outline is already sorted by bearing about that centre,
-  //so the fan is well-formed for any junction whose arms leave in distinct directions — which
-  //is every junction that is not degenerate.
+  //THE SURFACE IS A TRIANGULATED POLYGON, not a fan and not rings. See _triangulate above for
+  //why the radial parameterization had to go: everything it needed — decimation, gated
+  //decimation, a bearing-walked band stitch, a runtime fold test, and a boundary filter that
+  //DELETED cap vertices to keep the ring monotone — was a consequence of parameterizing a
+  //general polygon by angle. Ear-clip + lattice + Delaunay gives all of it back as guarantees.
   //
-  //UVs are PLANAR WORLD XZ over the tiling, not arc length. An arm's UVs run along its own
-  //centerline and there is no single arc length through a confluence — three arms arrive with
-  //three different ideas of "along". Projecting flat means the cap's pattern is continuous
-  //with the ground it sits on and every arm keeps unbroken tiling right up to the boundary,
-  //which is the whole reason a junction gets its own patch instead of bending someone's UVs
-  //through the turn. Real junctions are a patch of differently-worn surface anyway.
-  //Split out from _buildCap so the arrays — and in particular the TRIANGLE WINDING — can be
-  //driven from Node without THREE. Winding is not a detail here: the fan lies flat in the XZ
-  //plane, so getting it backwards does not look subtly wrong, it makes every junction an
-  //invisible hole (back faces are culled, and you would be looking at the underside of a
-  //horizontal disc from above). That is a browser-only symptom with a one-line cause, which
-  //is exactly the kind worth pinning in a test instead of finding by eye.
-  //THE JUNCTION CAP's arrays. Pure and THREE-free so the winding, the UVs and the skirt can
-  //all be driven from Node.
-  //
-  //Three things it has to get right, each of which was wrong on its own first:
+  //Four things it has to get right, each of which was wrong on its own first:
   //
   //1. IT RIDES THE REAL GROUND, exactly as the ribbons do. A strip sits at
   //   `groundAt(x,z) + lift`, where groundAt is the live carved terrain; the cap was built
   //   from the SOLVE instead (`junction.y + offset + lift`). Those two agree only when the
   //   carve has landed perfectly, and when they disagree the cap sinks under the roads it is
   //   supposed to join — you get three ribbon ends around a hole. Same sampler, same answer,
-  //   no divergence possible. With no sampler (a compiled build) it falls back to the solve,
-  //   which is the identity _baseSampler uses for exactly the same reason.
+  //   no divergence possible. With no sampler (a compiled build) it falls back to the solve —
+  //   the identity _baseSampler uses, for exactly the same reason.
   //
-  //2. IT HAS A SKIRT. Every ribbon buries its edge by bending its outer columns down; the cap
-  //   had no such ring, so its outer boundary between the arms was a raw open edge you could
-  //   see under and through. The skirt is a second ring pushed radially outward and dropped,
-  //   which is the strip's trick one axis around.
+  //2. IT FOLLOWS THE TERRAIN INSIDE, NOT JUST AT ITS RIM. A cap joined straight across is a
+  //   chord, and a junction is rarely flat: the ground between the arms rises or falls and pokes
+  //   through the middle, which reads as a hole. The interior lattice samples the ground for
+  //   itself on an EVEN grid — the old concentric rings sampled it on radii, which is what
+  //   crowded them into slivers near the middle in the first place.
   //
-  //3. ITS UVs CONTINUE THE DOMINANT ARM. World-planar UVs kept every arm's own tiling intact
+  //3. IT HAS A SKIRT, on its open sides only. Every ribbon buries its edge by bending its outer
+  //   columns down; the cap's outer boundary between the arms needs the same or you can see
+  //   under and through it. A side that is an arm's MOUTH must NOT be skirted — the road carries
+  //   on through there, and a buried lip across it walls off the very opening the cap serves.
+  //
+  //4. ITS UVs CONTINUE THE DOMINANT ARM. World-planar UVs kept every arm's own tiling intact
   //   but left the cap's pattern in a different orientation from all of them, so the texture
   //   visibly stopped mixing at the boundary. Taking the widest arm's frame instead — lateral
   //   across, arc length along, the strip's own convention — runs THAT road's courses straight
   //   through the junction unbroken, and the side roads butt into them at an angle. Which is
   //   what a real cobbled junction does.
   //
-  //  opts = { groundAt(x,z)|null, lift, surfaceOffsetM, sinkM, tilingM, uvRot, frame }
+  //Pure and THREE-free, so the winding, the UVs, the lattice and the skirt can all be driven
+  //from Node. It also RETURNS ITS OWN LAYOUT (`nSurface`, `rimCount`, `skirtStart`) — the editor's
+  //junctionReport used to recompute the vertex layout by hand from a copy of the ring formula,
+  //the copy drifted (`/2` against `/1.0`), and the `under` column it prints has therefore never
+  //once sampled the rim: the single place the cap meets the ribbons and the only place the
+  //complaint has ever been. A report that can disagree with the thing it measures is not a report.
+  //
+  //  opts = { groundAt(x,z)|null, solveY(x,z)|null, lift, surfaceOffsetM, sinkM,
+  //           tilingM, uvRot, frame, latticeM }
   function _capArrays(junction, outline, opts){
     var nOut = outline.length;
     if(nOut < 3) return null;
@@ -550,11 +780,18 @@ ALand.runtime = ALand.runtime || {};
     var fr = opts.frame || null;
     var rot = opts.uvRot === 90;
     var skirt = STRIP_SKIRT + sink + lift;
+    var i, j2;
 
-    //Surface height at a world point: the live carved ground where we have it, else the
-    //solve's own reconstruction of it.
-    function surfaceY(x, z, solveY){
-      return (groundAt ? groundAt(x, z) : (solveY + off)) + STRIP_LIFT + lift;
+    //The junction's own surface where no arm speaks for it: the caller's warped surface if it
+    //has one (PathJunction.heightAt — what the carve actually wrote), else the fitted plane,
+    //which every shipped junction record carries. Never a level: a level junction deletes a
+    //road's descent across the crossing and leaves a plateau with a ramp at each end.
+    var solveY = opts.solveY || function(x, z){
+      return junction.y + (junction.gradeX || 0) * (x - junction.x) +
+                          (junction.gradeZ || 0) * (z - junction.z);
+    };
+    function surfaceY(x, z, sy){
+      return (groundAt ? groundAt(x, z) : ((sy != null ? sy : solveY(x, z)) + off)) + lift;
     }
     //UVs in the dominant arm's frame, so its pattern runs unbroken through the cap. Falls back
     //to a world-planar projection when there is no frame to borrow.
@@ -568,141 +805,135 @@ ALand.runtime = ALand.runtime || {};
       if(rot){ uvA[o2] = v; uvA[o2 + 1] = u; } else { uvA[o2] = u; uvA[o2 + 1] = v; }
     }
 
-    //RINGS, not a bare fan. A hub joined straight to the rim is a set of long flat triangles,
-    //and a junction is rarely flat: the ground between the centre and the arms rises or falls,
-    //and a chord across it puts the cap UNDER the terrain in the middle — the ground pokes
-    //through and the crossing reads as a hole. It only became obvious once miter radii made
-    //junctions large. Intermediate rings each sample the ground for themselves, so the cap
-    //follows the terrain the way the ribbons do. Scaled to the junction: a small crossing
-    //needs almost none, a long shallow merge needs several.
-    //Rings scale with how far the cap reaches, and are what let the cap FOLLOW the terrain
-    //instead of chording across it. Spaced to match the RIM's own vertex spacing (the mouths
-    //carry a column every half-width/2), so the ring bands come out as roughly square quads
-    //rather than as slivers stretched one way or the other.
-    //── RINGS THAT KEEP THEIR SPACING ──
-    //
-    //The rim carries a vertex for every column of every arm's mouth plus the gap fill — twenty
-    //of them on an ordinary crossroads. Running all twenty inward to a single hub, as
-    //concentric copies of the rim, crowds them: at a third of the radius they are a third as
-    //far apart, so the innermost band is a fan of 5 cm slivers around one point while the
-    //radial step is still 60 cm. Sliver triangles each sample the warped junction surface for
-    //themselves, and the shading breaks up into facets — a junction that reads as a crumpled
-    //mess even though every vertex is exactly on the ground.
-    //
-    //So each ring carries vertices in proportion to its OWN radius, which keeps the arc spacing
-    //roughly equal to the radial spacing all the way in, and consecutive rings are stitched by
-    //walking both around together. The rim keeps every boundary vertex exactly — that is what
-    //makes the cap watertight against the ribbons — and only the interior thins out.
-    var rings = Math.max(2, Math.min(8, Math.ceil((junction.footprintM || junction.radiusM || 4) / 1.0)));
-    var i, rg, j2;
-
-    //Vertex count per ring: proportional to the radius, never below a triangle's worth, and
-    //exactly the boundary at the rim.
-    //⚠ DECIMATE ONLY WELL INSIDE. Thinning a ring smooths the boundary it is a copy of, and a
-    //junction's boundary can have a sharp radial NOTCH — one arm reaching much further than its
-    //neighbours leaves a dip of 3.4 m between spikes of 4.4 and 5.8. A ring at five-sixths of
-    //the radius that has smoothed that notch away sits FURTHER OUT than the rim vertex in the
-    //dip, and the band between them folds. Deep inside there is no such risk (half of even the
-    //longest spike clears the shortest dip) and it is exactly where the crowding is, so that is
-    //where the thinning is spent.
-    var DECIMATE_BELOW = 0.5;
-    var counts = [], starts = [], bears = [], nV = 1;
-    for(rg = 1; rg <= rings; rg++){
-      //⚠ NOT `fr` — `var` is function-scoped, and `fr` is the UV FRAME twenty lines up. Naming
-      //the ring fraction that overwrote it with a number before a single vertex was placed, and
-      //every UV on the cap came out NaN. (Caught by the hub-UV assertion, which is the whole
-      //reason that check names an exact value instead of merely checking the tiling.)
-      var ringFrac = rg / rings;
-      var cnt = (ringFrac > DECIMATE_BELOW) ? nOut
-              : Math.max(3, Math.min(nOut, Math.round(nOut * ringFrac)));
-      counts.push(cnt); starts.push(nV); nV += cnt;
+    //── the rim, in the caller's own order (it is what carries edgeOpen and the skirt) ──
+    var rim = [];
+    for(i = 0; i < nOut; i++){
+      var p = outline[i];
+      //THE RIM SAMPLES WHERE THE RIBBON SAMPLES. With a live ground that is this vertex's own
+      //position: the junction's surface is warped, not flat across an arm, and _buildStrip
+      //samples its junction-edge rows per column for exactly this reason. Both therefore ask the
+      //same question at the same point and share an edge.
+      //
+      //With NO sampler (a compiled build, which reconstructs the bed from the solve rather than
+      //sampling a heightfield that has not streamed in yet) there is no warp to follow: the
+      //reconstruction is flat across, so the arm's CENTRELINE height at the trim is the right
+      //answer and the ribbon's own reconstruction gives the same one.
+      var y = groundAt ? surfaceY(p.x, p.z, p.y)
+                       : surfaceY(p.cx != null ? p.cx : p.x, p.cz != null ? p.cz : p.z, p.y);
+      //A RAISED road's profile hangs two kerb columns below its top, and the mouth carries them
+      //(see PathJunction._mouthColumns). Drop them here so the cap's rim reproduces the kerb face
+      //the ribbon draws, instead of meeting it on five vertices out of seven.
+      rim.push({ x: p.x, z: p.z, y: y - (p.dropM || 0) });
     }
-    var skirtBase = nV; nV += nOut;
 
+    //── interior lattice ──
+    //An EVEN grid at the rim's own vertex spacing, clipped to the polygon and held back from its
+    //edge. Even, because the whole sliver problem was rings whose arc spacing shrank with their
+    //radius while the radial step stayed put; a lattice has one spacing everywhere. Held back,
+    //because a lattice point that lands a centimetre inside an edge makes a triangle the flip
+    //pass cannot repair — the Delaunay criterion is about circumcircles, not about aspect ratio,
+    //and a point on an edge is degenerate whatever its neighbours do.
+    //⚠ THE LATTICE MATCHES THE RIM'S SPACING, not the junction's size. Sizing it from the
+    //footprint (reach/4) gave a 2.2 m lattice against a 1.0 m boundary on a wide junction: six
+    //interior points inside a 28-vertex ring, so the triangulation had nothing to work with in
+    //the middle and ear-clipping spanned it with 66:1 splinters. The rim's own edge length is
+    //the right scale by definition — it is what the arms' cross-sections and the fillets were
+    //both sampled at — and the median is robust against the one short edge a dedupe leaves.
+    var elen = [];
+    for(i = 0; i < nOut; i++){
+      var nb = (i + 1) % nOut;
+      elen.push(Math.hypot(rim[nb].x - rim[i].x, rim[nb].z - rim[i].z));
+    }
+    elen.sort(function(a, b){ return a - b; });
+    var step = opts.latticeM > 0 ? opts.latticeM
+             : Math.max(0.4, Math.min(3, elen[elen.length >> 1] || 1));
+    var x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for(i = 0; i < nOut; i++){
+      if(rim[i].x < x0) x0 = rim[i].x; if(rim[i].x > x1) x1 = rim[i].x;
+      if(rim[i].z < z0) z0 = rim[i].z; if(rim[i].z > z1) z1 = rim[i].z;
+    }
+    //Point-in-polygon (ray crossing) and distance-to-boundary, both over the rim as it stands —
+    //no star-shape assumption anywhere, which is the point of the rewrite.
+    function inside(px, pz){
+      var hit = false;
+      for(var a = 0, b = nOut - 1; a < nOut; b = a++){
+        if(((rim[a].z > pz) !== (rim[b].z > pz)) &&
+           (px < (rim[b].x - rim[a].x) * (pz - rim[a].z) / (rim[b].z - rim[a].z) + rim[a].x)) hit = !hit;
+      }
+      return hit;
+    }
+    function edgeDist(px, pz){
+      var best = Infinity;
+      for(var a = 0; a < nOut; a++){
+        var b = (a + 1) % nOut;
+        var ex = rim[b].x - rim[a].x, ez = rim[b].z - rim[a].z;
+        var l2 = ex * ex + ez * ez;
+        var t = l2 > 0 ? ((px - rim[a].x) * ex + (pz - rim[a].z) * ez) / l2 : 0;
+        t = t < 0 ? 0 : (t > 1 ? 1 : t);
+        var dx = px - (rim[a].x + ex * t), dz = pz - (rim[a].z + ez * t);
+        var d = dx * dx + dz * dz;
+        if(d < best) best = d;
+      }
+      return Math.sqrt(best);
+    }
+    var interior = [], keepOut = step * 0.5;
+    //Anchored on the junction centre rather than on the AABB, so the lattice does not shift
+    //under a junction when an arm is edited and its bounding box moves.
+    var gi0 = Math.floor((x0 - junction.x) / step), gi1 = Math.ceil((x1 - junction.x) / step);
+    var gj0 = Math.floor((z0 - junction.z) / step), gj1 = Math.ceil((z1 - junction.z) / step);
+    for(var gi = gi0; gi <= gi1; gi++){
+      for(var gj = gj0; gj <= gj1; gj++){
+        var px = junction.x + gi * step, pz = junction.z + gj * step;
+        if(!inside(px, pz) || edgeDist(px, pz) < keepOut) continue;
+        interior.push({ x: px, z: pz, y: surfaceY(px, pz, null) });
+      }
+    }
+
+    var T = _triangulate(rim, interior);
+    if(!T) return null;
+
+    var nSurface = nOut + interior.length;
+    var skirtBase = nSurface;
+    var nV = nSurface + nOut;
     var posA = new Float32Array(nV * 3);
     var uvA = new Float32Array(nV * 2);
-
-    posA[0] = junction.x; posA[1] = surfaceY(junction.x, junction.z, junction.y); posA[2] = junction.z;
-    uvAt(junction.x, junction.z, 0, uvA);
-
-    //A point on the boundary at fractional index `t`, so a thinned ring can carry a different
-    //number of vertices from the rim.
-    //
-    //⚠ INTERPOLATED, NOT A SUBSET OF THE BOUNDARY'S VERTICES. Taking every k-th vertex is
-    //tempting — the bearings would then line up exactly with the ring outside and the band
-    //would stitch into clean fans, which is worth about 20:1 of aspect ratio on one junction in
-    //twenty. But a subset SKIPS vertices, and the ones it skips are exactly where a notch is:
-    //the ring then cuts the corner and, where the smoothing error beats the radial gap to the
-    //ring outside it, ends up on the wrong side and folds. Following the chord cannot do that.
-    //A splinter is a blemish; a fold is a hole.
-    function bAt(t){
-      var n0 = Math.floor(t) % nOut, n1 = (n0 + 1) % nOut, ft = t - Math.floor(t);
-      var A = outline[n0], B = outline[n1];
-      return { x: A.x + (B.x - A.x) * ft, z: A.z + (B.z - A.z) * ft,
-               y: (A.y != null ? A.y : junction.y) +
-                  ((B.y != null ? B.y : junction.y) - (A.y != null ? A.y : junction.y)) * ft };
+    for(i = 0; i < nSurface; i++){
+      var q = T.points[i];
+      posA[i * 3] = q.x; posA[i * 3 + 1] = q.y; posA[i * 3 + 2] = q.z;
+      uvAt(q.x, q.z, i * 2, uvA);
     }
 
-    for(rg = 1; rg <= rings; rg++){
-      var f = rg / rings, m = counts[rg - 1], base = starts[rg - 1], rb = [];
-      for(i = 0; i < m; i++){
-        var px, pz, y;
-        if(rg === rings){
-          var p = outline[i];
-          px = p.x; pz = p.z;
-          //THE RIM SAMPLES WHERE THE RIBBON SAMPLES. With a live ground that is this vertex's
-          //own position: the junction's surface is warped, not flat across an arm, and
-          //_buildStrip samples its junction-edge rows per column for exactly this reason. Both
-          //therefore ask the same question at the same point and share an edge.
-          //
-          //With NO sampler (a compiled build, which reconstructs the bed from the solve rather
-          //than sampling a heightfield that has not streamed in yet) there is no warp to
-          //follow: the reconstruction is flat across, so the arm's CENTRELINE height at the
-          //trim is the right answer and the ribbon's own reconstruction gives the same one.
-          y = groundAt ? surfaceY(p.x, p.z, p.y != null ? p.y : junction.y)
-                       : surfaceY(p.cx != null ? p.cx : p.x, p.cz != null ? p.cz : p.z,
-                                  p.y != null ? p.y : junction.y);
-        } else {
-          var b = bAt(i * nOut / m);
-          px = junction.x + (b.x - junction.x) * f;
-          pz = junction.z + (b.z - junction.z) * f;
-          y = surfaceY(px, pz, junction.y + (b.y - junction.y) * f);
-        }
-        var vi = base + i;
-        posA[vi * 3] = px; posA[vi * 3 + 1] = y; posA[vi * 3 + 2] = pz;
-        uvAt(px, pz, vi * 2, uvA);
-        rb.push(Math.atan2(pz - junction.z, px - junction.x));
-      }
-      bears.push(rb);
-    }
-
-    //Skirt ring, hung off the rim.
-    var rimBase = starts[rings - 1];
+    //Skirt ring, hung off the rim: pushed radially outward and dropped, which is the strip's
+    //buried-edge trick one axis around. The drop is from the RIM VERTEX'S OWN height, so it
+    //follows the warped cap rather than a global plane.
     for(i = 0; i < nOut; i++){
-      var rp = rimBase + i;
-      var rx = posA[rp * 3], ry = posA[rp * 3 + 1], rz = posA[rp * 3 + 2];
+      var rx = posA[i * 3], ry = posA[i * 3 + 1], rz = posA[i * 3 + 2];
       var ox = rx - junction.x, oz = rz - junction.z;
       var ol = Math.sqrt(ox * ox + oz * oz) || 1;
       var sx = rx + (ox / ol) * 0.4, sz = rz + (oz / ol) * 0.4;
       var si = skirtBase + i;
-      posA[si * 3] = sx; posA[si * 3 + 1] = ry - skirt; posA[si * 3 + 2] = sz;
+      posA[si * 3] = sx;
+      //Reaches for the ground where the ground has fallen away — the same rule the ribbon's own
+      //buried columns follow, and the reason a junction on a crest no longer has a lip hanging in
+      //mid-air with daylight under it.
+      posA[si * 3 + 1] = _skirtY(ry, skirt, groundAt ? groundAt(sx, sz) : null, lift);
+      posA[si * 3 + 2] = sz;
       uvAt(sx, sz, si * 2, uvA);
     }
 
     //Which boundary segments get a skirt: the OPEN sides only. A segment whose two ends belong
     //to the same arm is that arm's MOUTH — the road carries on through there, and hanging a
-    //buried lip across it would wall off the very opening the cap exists to serve (and fight
-    //the ribbon's own skirt for the same pixels). The gaps BETWEEN arms are the sides that face
-    //bare terrain, and those are the ones that need burying.
+    //buried lip across it would wall off the very opening the cap exists to serve (and fight the
+    //ribbon's own skirt for the same pixels). The gaps BETWEEN arms face bare terrain, and those
+    //are the ones that need burying.
     var band = [], nBand = 0;
     for(i = 0; i < nOut; i++){
       j2 = (i + 1) % nOut;
       //capOutline says so directly (`edgeOpen`), because it is the only place that knows: a
       //corner FUSED between two overlapping arms belongs to both mouths at once, and no
-      //per-vertex key can express that — keyed on armKey alone, both of those mouths read as
-      //open and got skirted shut. The key rule stays as the fallback for an outline built by an
-      //older caller: keyed on the ARM, not the route, since a road passing through contributes
-      //two arms with the same pathId and the side between them is open ground.
+      //per-vertex key can express that. The key rule stays as the fallback for an outline built
+      //by an older caller: keyed on the ARM, not the route, since a road passing through
+      //contributes two arms with the same pathId and the side between them is open ground.
       var open;
       if(outline[i].edgeOpen != null) open = !!outline[i].edgeOpen;
       else {
@@ -713,81 +944,34 @@ ALand.runtime = ALand.runtime || {};
       band.push(open); if(open) nBand++;
     }
 
-    var nTri = counts[0];                          //the hub fan
-    for(rg = 1; rg < rings; rg++) nTri += counts[rg - 1] + counts[rg];
-    nTri += nBand * 2;
+    var nTri = T.tris.length / 3 + nBand * 2;
     var idxA = new (nV > 65535 ? Uint32Array : Uint16Array)(nTri * 3);
     var oi = 0;
-
-    //Centre fan: hub to the innermost ring. (hub, next, current) — the outline is sorted by
-    //increasing bearing, and (hub, P_a, P_b) for a < b has normal (0, sin(a-b), 0), which
-    //points DOWN.
-    var m0 = counts[0], b0i = starts[0];
-    for(i = 0; i < m0; i++){
-      j2 = (i + 1) % m0;
-      idxA[oi++] = 0; idxA[oi++] = b0i + j2; idxA[oi++] = b0i + i;
-    }
-
-    //Bands between successive rings. The two rings may carry different vertex counts, so walk
-    //them together and advance whichever is behind — the general form of the quad band, and it
-    //degenerates to exactly that when the counts match.
-    //⚠ WINDING, for the fourth time on this mesh: every triangle is wound outward-from-the-hub,
-    //next-vertex-first. Backface culling makes the wrong winding invisible in the buffers and
-    //an obvious hole on screen.
-    //⚠ WALKED BY BEARING, NOT BY INDEX. Pairing the two rings by their position in the list
-    //assumes both are sampled evenly, and they are not: the rim carries the boundary's own
-    //vertices, whose radii can double from one to the next (a road that stops short leaves the
-    //region much longer down its own arm than across it). Pair those by index and an inner
-    //vertex can end up further out than the rim vertex it is joined to — a triangle folded
-    //back through the cap. Both rings are monotone in bearing about the same centre and the
-    //inner one is a radial shrink of the outer, so pairing by bearing cannot invert.
-    for(rg = 1; rg < rings; rg++){
-      var mA = counts[rg - 1], aB = starts[rg - 1], bA = bears[rg - 1];
-      var mB = counts[rg], bB = starts[rg], bBr = bears[rg];
-      var nextA = function(k){ return k + 1 < mA ? bA[k + 1] : bA[0] + 2 * Math.PI; };
-      var nextB = function(k){ return k + 1 < mB ? bBr[k + 1] : bBr[0] + 2 * Math.PI; };
-      //Does this triple come out facing the sky? Two monotone rings, one strictly inside the
-      //other, always admit a valid strip — so where the bearing rule would fold a triangle
-      //(which it can, exactly where the boundary radius jumps between neighbours: a road that
-      //stops short leaves the region nearly twice as long down its own arm as across it), the
-      //OTHER advance is the right one. Cheaper to ask than to reason about, and it cannot be
-      //wrong: a fold here is a triangle of cap facing the ground.
-      var upXZ = function(i0, i1, i2){
-        var ax = posA[i0 * 3], az = posA[i0 * 3 + 2];
-        return (posA[i1 * 3 + 2] - az) * (posA[i2 * 3] - ax) -
-               (posA[i1 * 3] - ax) * (posA[i2 * 3 + 2] - az) > 0;
-      };
-      var ia = 0, ib = 0;
-      while(ia < mA || ib < mB){
-        var na = ia < mA ? nextA(ia) : Infinity, nb = ib < mB ? nextB(ib) : Infinity;
-        var takeA = (ib >= mB) || (ia < mA && na <= nb);
-        if(ia < mA && ib < mB){
-          var okA = upXZ(aB + (ia % mA), aB + ((ia + 1) % mA), bB + (ib % mB));
-          var okB = upXZ(aB + (ia % mA), bB + ((ib + 1) % mB), bB + (ib % mB));
-          if(takeA && !okA && okB) takeA = false;
-          else if(!takeA && !okB && okA) takeA = true;
-        }
-        if(takeA){
-          idxA[oi++] = aB + (ia % mA); idxA[oi++] = aB + ((ia + 1) % mA); idxA[oi++] = bB + (ib % mB);
-          ia++;
-        } else {
-          idxA[oi++] = aB + (ia % mA); idxA[oi++] = bB + ((ib + 1) % mB); idxA[oi++] = bB + (ib % mB);
-          ib++;
-        }
-      }
-    }
+    //⚠ WINDING. _triangulate emits every triangle facing the sky (see its orientation note), so
+    //there is now ONE place that decides this instead of the four the fan needed. Backface
+    //culling makes the wrong winding invisible in the buffers and an obvious hole on screen.
+    for(i = 0; i < T.tris.length; i++) idxA[oi++] = T.tris[i];
 
     for(i = 0; i < nOut; i++){
       if(!band[i]) continue;
       j2 = (i + 1) % nOut;
-      var r0 = rimBase + i, r1 = rimBase + j2, k0 = skirtBase + i, k1 = skirtBase + j2;
+      var r0 = i, r1 = j2, k0 = skirtBase + i, k1 = skirtBase + j2;
       //(rim, rim, skirt) — NOT (rim, skirt, rim). With the outline in increasing-bearing order
       //the latter faces INWARD and is culled from outside, which is why the skirt was there in
-      //the buffers and invisible on screen. Same trap the cap fan fell into.
+      //the buffers and invisible on screen.
       idxA[oi++] = r0; idxA[oi++] = r1; idxA[oi++] = k0;
       idxA[oi++] = r1; idxA[oi++] = k1; idxA[oi++] = k0;
     }
-    return { pos: posA, uv: uvA, idx: idxA };
+    return { pos: posA, uv: uvA, idx: idxA,
+             //The layout, so no caller has to reconstruct it. `nSurface` is what a "does the
+             //terrain stand over the cap" measurement must walk; the skirt is meant to be buried
+             //and reads as buried.
+             nSurface: nSurface, rimStart: 0, rimCount: nOut,
+             interiorStart: nOut, interiorCount: interior.length,
+             skirtStart: skirtBase, latticeM: step,
+             //Triangles are surface-first, then the skirt bands — so `surfaceTris` also names
+             //where in `idx` one ends and the other begins.
+             surfaceTris: T.tris.length / 3, skirtTris: nBand * 2 };
   }
 
   function _buildCap(junction, outline, opts){
@@ -891,6 +1075,9 @@ ALand.runtime = ALand.runtime || {};
       var junctions = (ctx && ctx.junctions) || null;
       var PJ0 = ALand.runtime.terrain && ALand.runtime.terrain.PathJunction;
       var PS0 = ALand.runtime.terrain.PathSolve;
+      //ONE lift for every surface this call lays — strips and caps alike — sized for the worst
+      //relief the terrain can displace by anywhere in this world (see surfaceLiftFor).
+      var worstRelief = this.worstReliefFor(director);
       var solveById = {};
       for(var q = 0; q < (routes || []).length; q++){
         if(routes[q] && routes[q].solve) solveById[routes[q].pathId] = routes[q].solve;
@@ -912,9 +1099,9 @@ ALand.runtime = ALand.runtime || {};
           if(ALand.runtime.ObjectMaterial){
             ALand.runtime.ObjectMaterial.adopt(route.surface, director && director.materialExtensions);
           }
-          var dispLift = (route.surface._dispM != null ? route.surface._dispM : 0.15) * 0.5;
+          var stripLift = this.surfaceLiftFor(route.surface, worstRelief);
           var sgeo = _buildStrip(route.solve, route.params || {}, route.surface._tilingM || 8,
-                                 groundAtS, dispLift,
+                                 groundAtS, stripLift,
                                  PJ0 ? PJ0.trims(route.pathId, junctions || []) : null,
                                  groundAt);
           if(!sgeo) continue;                   //the whole run is swallowed by a junction
@@ -992,7 +1179,12 @@ ALand.runtime = ALand.runtime || {};
         var oFrame = PS0.frameAt(oSolve, widest.s);
         var cgeo = _buildCap(jn, outline, {
           groundAt: groundAt,                    //the SAME sampler the ribbons ride
-          lift: (owner.surface._dispM != null ? owner.surface._dispM : 0.15) * 0.5,
+          //With no live ground (a compiled build) the interior lattice still has to know the
+          //junction's own graded surface — the plane WARPED back to each arm, which is what the
+          //carve wrote. Without it the cap would reconstruct off the bare plane and step at every
+          //mouth by (cross-slope x half-width).
+          solveY: function(x, z){ return PJ.heightAt(jn, x, z); },
+          lift: this.surfaceLiftFor(owner.surface, worstRelief),
           surfaceOffsetM: (oSolve.params && oSolve.params.surfaceOffsetM) || 0,
           sinkM: (owner.params && owner.params.sinkM) || 0,
           tilingM: PS0.tilingFor(oSolve, owner.surface._tilingM || 8),
@@ -1047,18 +1239,52 @@ ALand.runtime = ALand.runtime || {};
       }
     },
 
-    //HOW FAR A ROAD'S SURFACE IS DRAWN ABOVE ITS ROADBED. ⚠ ONE DEFINITION, TWO READERS: the
-    //strip and cap lay their vertices at `bed + this`, and the navmesh reports `bed + this` as
-    //the height you stand at. They were not one definition, and the difference was the bug:
-    //a 0.45 relief material lifts the road 0.245 m, the avatar walked the macro heightfield
-    //underneath it, and stood buried to the knee in a road that looked perfectly solid.
+    //HOW FAR A ROAD'S SURFACE IS DRAWN ABOVE ITS ROADBED. ⚠ ONE DEFINITION, FOUR READERS: the
+    //strip, the cap, the navmesh (`bed + this` is the height you stand at) and junctionReport
+    //all call THIS. They were not one definition, and the difference was the bug: a 0.45 relief
+    //material lifts the road 0.245 m, the avatar walked the macro heightfield underneath it, and
+    //stood buried to the knee in a road that looked perfectly solid. It had drifted back into
+    //four inline copies of `_dispM * 0.5` since; there is one again, and it returns the WHOLE
+    //lift (STRIP_LIFT included) so a caller cannot forget half of it.
     //
-    //The lift is not decoration. The terrain's GPU relief is zero-mean about the macro surface
-    //getHeightAt reports, so a strip laid exactly on that surface has the ground's own bumps
-    //coming through it in elliptical patches. Half the amplitude clears them.
-    surfaceLiftFor: function(material){
+    //The lift is not decoration. terrain.vert displaces the ground by Σ wᵢ·(hᵢ−0.5)·reliefᵢ —
+    //zero-mean about the macro surface getHeightAt reports — so a strip laid exactly on that
+    //surface has the ground's own bumps coming through it in elliptical patches. Clearing them
+    //needs HALF THE RELIEF OF WHATEVER IS PAINTED THERE.
+    //
+    //⚠ AND THAT IS NOT THE ROAD'S OWN MATERIAL. This used to allow `0.5 · reliefRoad`, which is
+    //exact only where the splat is 100% road — true down the middle of a ribbon and false at its
+    //edge, where the paint feathers out and a neighbour's relief blends in. A 0.45-relief dirt
+    //beside a 0.15-relief cobble pokes 0.225 m up through a 0.075 m allowance, and the terrain
+    //visibly laps over the outer metre of the road on any cross-slope. `worstReliefM` is the
+    //largest relief the terrain can displace by anywhere (the director's material library max),
+    //and the lift is sized for it. Omitted, it falls back to the material's own — the old
+    //behaviour, for a caller that has no library to ask.
+    surfaceLiftFor: function(material, worstReliefM){
       var disp = (material && material._dispM != null) ? material._dispM : 0.15;
+      if(worstReliefM > disp) disp = worstReliefM;
       return STRIP_LIFT + disp * 0.5;
+    },
+
+    //The largest vertex-displacement amplitude any terrain material in this world can apply,
+    //which is the excursion a road surface has to clear. Cached on the director and invalidated
+    //by the library's material count — relief only changes on import or in the material editor,
+    //both of which go through addMaterial/updateMaterial.
+    worstReliefFor: function(director){
+      var lib = director && director.materialLibrary;
+      if(!lib || !lib.dispScale) return 0;
+      var n = lib.materials ? lib.materials.length : lib.dispScale.length;
+      var c = director._routeWorstRelief;
+      if(c && c.n === n && c.ref === lib) return c.v;
+      var worst = 0;
+      for(var i = 0; i < n; i++){
+        //A material with no height map displaces nothing, whatever its stored amplitude says.
+        if(lib.hasHeight && !lib.hasHeight[i]) continue;
+        var d = lib.dispScale[i];
+        if(d > worst) worst = d;
+      }
+      director._routeWorstRelief = { n: n, ref: lib, v: worst };
+      return worst;
     },
 
     //Pure, so the index packing can be pinned from Node. This IS the function _bendProto calls.
@@ -1077,6 +1303,13 @@ ALand.runtime = ALand.runtime || {};
     //The junction cap's raw arrays (positions, UVs, indices), pure and THREE-free — so the
     //fan's winding and its planar UVs can be pinned from Node.
     capArraysForTest: _capArrays,
+
+    //The buried-lip depth rule, pure, so "the skirt stops in mid-air" can be pinned.
+    skirtYForTest: _skirtY,
+
+    //The cap's planar triangulator, pure, so its winding and its shape quality can be driven
+    //from Node without a junction to wrap around it.
+    triangulateForTest: _triangulate,
     buildCapForTest: _buildCap,
 
     //The texture strip itself, so the junction TRIM can be pinned on real geometry rather

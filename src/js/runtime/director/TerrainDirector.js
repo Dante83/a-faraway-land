@@ -1881,6 +1881,22 @@ function _alSampleTile(tile, worldX, worldZ, minX, minZ, maxX, maxZ, vr){
   return vr[0] + raw * (vr[1] - vr[0]);
 }
 
+//Which lod getHeightAt would answer from HERE: the finest resident tile covering the point, or
+//null if nothing is resident at all. Same walk as getHeightAt above, and it exists so that
+//callers who have to INVERT a height edit (the route carve recovering its pre-carve ground) can
+//do the arithmetic at the resolution the height was actually read off, instead of assuming lod 0
+//and being wrong by the difference wherever the world had not streamed in that far.
+ALand.runtime.director.TerrainDirector.prototype.residentLodAt = function(worldX, worldZ){
+  if(!this._ready) return null;
+  var src = this.heightSource, tileMath = ALand.core.tileMath;
+  var tp = this._rlp || (this._rlp = { x: 0, y: 0 });
+  for(var lod = 0; lod <= src.maxLod; lod++){
+    tileMath.worldToTileInto(worldX, worldZ, lod, src.tileSize, tp);
+    if(this.heightCache.get(tileMath.tileId(lod, tp.x, tp.y))) return lod;
+  }
+  return null;
+};
+
 //Drop the memoised tile by hand. Residency changes are caught automatically via
 //TileCache.version, so this is only for a caller that knows something the cache does not.
 ALand.runtime.director.TerrainDirector.prototype._invalidateHeightMemo = function(){

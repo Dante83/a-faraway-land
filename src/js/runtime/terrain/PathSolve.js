@@ -226,6 +226,25 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     };
   }
 
+  //How sharply a road's surface out-votes a neighbour's shoulder when two corridors overlap.
+  //Not a look knob: it is set by the requirement that a road's own top stays at its own bed. At
+  //8, a full surface against a mid-shoulder resolves 99.6% to the surface (4 mm on a 1 m bed
+  //difference — under the carve grid's own precision), while two shoulders of equal weight still
+  //meet exactly halfway. Lower it and roads steal each other's surfaces; raise it and nothing
+  //improves, because the case it governs is already resolved.
+  var ARBITRATE_P = 8;
+
+  //ONE definition of the carve's cross-section falloff: full cut out to the road's edge plus
+  //one grid cell (see the plateau note in rasterizeCarve), then a smoothstepped shoulder.
+  //rasterizeCarve writes it and carveWeight reports it; a copy in either would put a seam
+  //exactly where two roads have to agree.
+  function _carveT(d, halfW, plateau, feather){
+    var t = d <= halfW + plateau ? 1 : 1 - (d - halfW - plateau) / feather;
+    if(t <= 0) return 0;
+    if(t >= 1) return 1;
+    return t * t * (3 - 2 * t);
+  }
+
   var PathSolve = {
     DEFAULTS: DEFAULTS,
 
@@ -570,6 +589,19 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       //both are authored intent, and a junction that the earthworks budget was allowed to
       //veto would simply not be a junction. The correction decays to nothing, so it costs
       //grade only where it is spent.
+      //⚠ KEEP THE PRE-ANCHOR PROFILE. This is the roadbed this route arrives at on its OWN —
+      //its own earthworks, before any junction told it where to be — and two things downstream
+      //have to read it rather than the bent result:
+      //  · the ramp length below, which is sized from the error it has to remove; and
+      //  · PathJunction._armWeight, which decides WHOSE height a junction takes by how much hill
+      //    each road has already moved.
+      //Both are unstable measured on the anchored bed, and the second was: after one settle every
+      //arm has been dragged to the same height, so every arm reports the SAME depth below natural
+      //ground, the earthworks weighting cancels itself out completely (5.9 against 6.0 on a road
+      //cut two metres deeper than its neighbour) and the agreement collapses to the width-weighted
+      //mean it was written to replace. A road benched deep into a hillside then gets no more say
+      //than one drawn across the surface beside it.
+      var y0 = y.slice();
       var anchors = opts.anchors || null;
       if(anchors && anchors.length){
         //── HOW MUCH ROAD EACH ANCHOR MAY CLAIM ──
@@ -646,7 +678,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         }
       }
 
-      return { n: n, s: s, x: x, z: z, ground: g, y: y, tanX: tanX, tanZ: tanZ,
+      return { n: n, s: s, x: x, z: z, ground: g, y: y, y0: y0, tanX: tanX, tanZ: tanZ,
                spans: outSpans, length: length, closed: closed, params: P };
     },
 
@@ -659,6 +691,41 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //           mask(s)→0..1        — an extra per-arc-length weight (PathJunction.mask):
     //                                 0 inside a junction disc, so the junction cuts that
     //                                 ground once instead of every arm cutting it again }
+    //THE CARVE'S OWN FALLOFF at a world point, 0..1 — the exact weight rasterizeCarve applies,
+    //exported so one road can ask how much of a point another road already speaks for. It is the
+    //same shape as ribbonSampler is for the PAINT, and it exists for the same reason the junction
+    //mask does: ground must be cut exactly once, and that can only be arranged if each carve can
+    //see the others. Pass `mask` (the route's junction complement) so the answer matches what
+    //that route's own grid actually wrote.
+    carveWeight: function(sv, opts){
+      opts = opts || {};
+      var P = sv.params;
+      var halfW = P.widthM / 2, feather = Math.max(0.01, P.shoulderM != null ? P.shoulderM : P.featherM);
+      //The plateau is one grid cell, exactly as rasterizeCarve sizes it — a peer that measured a
+      //narrower road than the one that got written would leave a seam one cell wide.
+      var plateau = opts.gridSpacing || 1;
+      var reach = halfW + plateau + feather;
+      var bins = _binSegments(sv, reach);
+      var carveW = _bridgeMask(sv.spans);
+      var extraW = opts.mask || null;
+      var minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+      for(var i = 0; i < sv.n; i++){
+        if(sv.x[i] < minX) minX = sv.x[i]; if(sv.x[i] > maxX) maxX = sv.x[i];
+        if(sv.z[i] < minZ) minZ = sv.z[i]; if(sv.z[i] > maxZ) maxZ = sv.z[i];
+      }
+      var fn = function(x, z){
+        if(x < minX - reach || x > maxX + reach || z < minZ - reach || z > maxZ + reach) return 0;
+        var hit = bins.nearest(x, z);
+        if(!hit || hit.d > reach) return 0;
+        var t = _carveT(hit.d, halfW, plateau, feather);
+        t *= carveW(_lerpAt(sv.s, hit.i, hit.t));
+        if(extraW) t *= extraW(x, z);
+        return t > 0 ? t : 0;
+      };
+      fn.aabb = { minX: minX - reach, maxX: maxX + reach, minZ: minZ - reach, maxZ: maxZ + reach };
+      return fn;
+    },
+
     rasterizeCarve: function(sv, opts){
       opts = opts || {};
       var P = sv.params;
@@ -666,27 +733,50 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       //deliberately not featherM, which is the ribbon's paint blend. _params defaults the
       //shoulder to featherM, so a route that never set one is unchanged.
       var halfW = P.widthM / 2, feather = Math.max(0.01, P.shoulderM != null ? P.shoulderM : P.featherM);
-      var reach = halfW + feather;
       var pad = 2, i;
       var minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
       for(i = 0; i < sv.n; i++){
         if(sv.x[i] < minX) minX = sv.x[i]; if(sv.x[i] > maxX) maxX = sv.x[i];
         if(sv.z[i] < minZ) minZ = sv.z[i]; if(sv.z[i] > maxZ) maxZ = sv.z[i];
       }
-      var originX = minX - reach - pad, originZ = minZ - reach - pad;
-      var spanX = (maxX - minX) + 2 * (reach + pad), spanZ = (maxZ - minZ) + 2 * (reach + pad);
-      var spacing = opts.gridSpacing || 1;
       var capCells = opts.capCells || 4194304;
-      var w = Math.ceil(spanX / spacing), h = Math.ceil(spanZ / spacing);
-      if(w * h > capCells){                          //giant route → coarser grid, never a giant alloc
-        var scale = Math.sqrt((w * h) / capCells);
-        spacing *= scale;
+      //⚠ THE FULL-CUT PLATEAU RUNS ONE CELL PAST THE ROAD'S EDGE, and that is not slack.
+      //This grid is a SAMPLED field: applyBakeAssetToTile reconstructs it BILINEARLY between
+      //cell centres. Hold t = 1 only out to halfW, as this did, and the last full cell sits
+      //half a cell INSIDE the road while the first shoulder cell sits half a cell outside — so
+      //the reconstruction is already ramping down before it reaches the road's own edge, and the
+      //ground there is left standing by (cross-slope x half a cell). On a 6 m road across a 30%
+      //slope that is 8 cm of un-cut hillside along the uphill shoulder, which is precisely the
+      //terrain seen lapping over the outer metre of the ribbon.
+      //
+      //Extending the plateau by one cell puts a fully-cut sample on BOTH sides of d = halfW, so
+      //the reconstruction is flat right through it. The shoulder keeps its whole length — it
+      //starts one cell further out rather than being compressed — so the bank's shape is
+      //unchanged, and the extra metre of flattening lives under the strip's buried edge where
+      //nothing can see it.
+      //
+      //Sizing is a fixpoint: the plateau is one cell, the reach includes the plateau, the grid
+      //extent follows the reach, and a giant route's grid coarsens to fit the cell cap — which
+      //makes the cell bigger again. Two rounds settle it (coarsening only ever grows the cell,
+      //and a bigger cell shrinks the count), and the loop is cheap.
+      var spacing = opts.gridSpacing || 1, plateau = spacing, reach = halfW + plateau + feather;
+      var originX, originZ, spanX, spanZ, w, h;
+      for(var pass = 0; pass < 3; pass++){
+        originX = minX - reach - pad; originZ = minZ - reach - pad;
+        spanX = (maxX - minX) + 2 * (reach + pad); spanZ = (maxZ - minZ) + 2 * (reach + pad);
         w = Math.ceil(spanX / spacing); h = Math.ceil(spanZ / spacing);
+        if(w * h <= capCells) break;                 //giant route → coarser grid, never a giant alloc
+        spacing *= Math.sqrt((w * h) / capCells);
+        plateau = spacing; reach = halfW + plateau + feather;
       }
       var bins = _binSegments(sv, reach);
       //Bridge spans do NO earthworks — a deck flies over the gully, it doesn't fill it.
       var carveW = _bridgeMask(sv.spans);
       var extraW = opts.mask || null;
+      //Other routes' carve weights at a world point (PathSolve.carveWeight). Null for a lone
+      //road, and for every caller that has not been taught to pass them — in which case this
+      //behaves exactly as it always did.
+      var peers = (opts.peers && opts.peers.length) ? opts.peers : null;
       var fadeW = PathSolve.endFade(sv);
       var delta = new Float32Array(w * h);
       for(var py = 0; py < h; py++){
@@ -711,14 +801,49 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           //the cut relaxes to nothing there on its own.
           var atSp = _lerpAt(sv.s, hit.i, hit.t);
           var profY = _lerpAt(sv.y, hit.i, hit.t) + P.surfaceOffsetM * (fadeW ? fadeW(atSp) : 1);
-          var t = hit.d <= halfW ? 1 : 1 - (hit.d - halfW) / feather;
-          t = t * t * (3 - 2 * t);                   //smoothstep the shoulder
+          var t = _carveT(hit.d, halfW, plateau, feather);
           var atS = _lerpAt(sv.s, hit.i, hit.t);
           t *= carveW(atS);
           //The junction mask is RADIAL — it takes world position, not arc length, so that the
           //ground an arm gives up is exactly the ground the junction's disc claims back.
           if(extraW) t *= extraW(wx, wz);
           if(t <= 0) continue;
+          //⚠⚠ SHARE THE POINT WITH EVERY OTHER ROAD THAT REACHES IT. Each route's delta is an
+          //ABSOLUTE instruction — "bring the ground from where it is to MY bed" — but the grids
+          //are applied by ADDING them. So two corridors that overlap each subtract the whole
+          //difference and the ground ends up cut twice: measured 2.37 m BELOW both roadbeds
+          //eight metres from a shallow crossing, in the lens where the two corridors overlap.
+          //That lens is long and elliptical at a shallow angle, and it is the "weird ellipse"
+          //of over-cut ground around every junction.
+          //
+          //The junction's complementary mask solves this INSIDE the disc only — outside it,
+          //nothing did. Normalising by the total weight makes every point cut exactly once and
+          //lands overlapping roads on the weighted mean of their beds, which is what a merge
+          //looks like. Where one road is alone the sum is ≤ 1 and nothing changes at all.
+          if(peers){
+            //⚠ SHARING BY RAW WEIGHT GIVES A ROAD'S OWN SURFACE AWAY. A point ON road A's top
+            //(w = 1) that is also inside road B's SHOULDER (w = 0.5) would split two-to-one and
+            //land a third of the way toward B's bed — 0.36 m out, measured. But `carved ground ==
+            //roadbed + surfaceOffsetM` is not a nicety: it is the identity a compiled build
+            //reconstructs every road mesh from (_baseSampler, pinned by check-route-export), so a
+            //surface that is only approximately at its bed floats or sinks in a build.
+            //
+            //So arbitrate on a SHARPENED weight while blending with the real one: a surface beats
+            //a shoulder outright, two shoulders still meet in the middle, and a road on its own is
+            //untouched (its own share is the whole of the sum). Continuous everywhere — the
+            //sharpening changes who wins, never the shape of the bank.
+            var ai = t, sum;
+            for(var q2 = 1; q2 < ARBITRATE_P; q2++) ai *= t;
+            sum = ai;
+            for(var pk = 0; pk < peers.length; pk++){
+              var pw = peers[pk](wx, wz);
+              if(pw <= 0) continue;
+              var ap = pw;
+              for(var q3 = 1; q3 < ARBITRATE_P; q3++) ap *= pw;
+              sum += ap;
+            }
+            if(sum > ai) t *= ai / sum;
+          }
           delta[py * w + px] = (profY - opts.sampleHeight(wx, wz)) * t;
         }
       }
@@ -791,6 +916,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       return {
         x: _lerpAt(sv.x, loc.i, loc.t), z: _lerpAt(sv.z, loc.i, loc.t),
         y: _lerpAt(sv.y, loc.i, loc.t), ground: _lerpAt(sv.ground, loc.i, loc.t),
+        //The bed BEFORE any junction anchor bent it — absent on a packed solve (a build ships
+        //the finished roadbed and re-agrees nothing), so every reader must tolerate null.
+        y0: sv.y0 ? _lerpAt(sv.y0, loc.i, loc.t) : null,
         tanX: tx, tanZ: tz,
         rightX: tz, rightZ: -tx
       };

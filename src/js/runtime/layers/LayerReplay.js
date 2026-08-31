@@ -251,6 +251,62 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   }
   L.LayerReplay.applyBakeAssetToTile = applyBakeAssetToTile;
 
+  //THE INVERSE OF THE WRITE ABOVE, evaluated at a world point: what did this asset's delta
+  //actually ADD to the ground here, as the ground can actually report it?
+  //
+  //⚠ THIS IS NOT "sample the delta grid at (x,z)", AND THE DIFFERENCE IS METRES.
+  //applyBakeAssetToTile does not add a continuous field to a continuous surface. It adds the
+  //grid, resampled onto the TEXEL LATTICE, to a heightfield that only exists at texels — and
+  //getHeightAt then reads that lattice back bilinearly. A carve delta has creases in it (the
+  //road's edge, the shoulder's shoulder), and a crease resampled from a 1 m carve grid onto a
+  //~1 m texel lattice is NOT the crease you started with.
+  //
+  //So anyone recovering the pre-carve surface as `getHeightAt − delta` must subtract THE SAME
+  //RESAMPLED FIELD, or the surface they recover is wrong by the resampling — measured at 0.67 m
+  //on an ordinary hillside road, in a groove down one side and a ridge down the other. That
+  //phantom ground is then what the next bake carves against. Hence tests/test-paths/check-fixpoint.js:
+  //bake it twice, get the same grid.
+  //
+  //`lod` must be the lod getHeightAt would answer from here (director.residentLodAt), because
+  //that is the lattice the height was read off; the box radius `gr` grows with it exactly as the
+  //write's does, so the inversion is exact at any resolution — which is why residency stops
+  //mattering rather than having to be forced.
+  function appliedDeltaAt(director, asset, worldX, worldZ, opacity, lod){
+    if(!asset || !asset.delta) return 0;
+    var op = (opacity != null ? opacity : 1); if(op <= 0) return 0;
+    var tileSize = (director && director.heightSource) ? director.heightSource.tileSize : 256;
+    var L = lod > 0 ? lod : 0;
+    var wpp = (tileSize * (1 << L)) / (tileSize - 1);
+    var dg = asset.delta, gw = asset.w, gh = asset.h;
+    var rox = asset.originX || 0, roz = asset.originZ || 0;
+    var rsx = asset.spanX || asset.worldX || 1, rsz = asset.spanZ || asset.worldZ || 1;
+    if(worldX < rox - wpp || worldX > rox + rsx + wpp ||
+       worldZ < roz - wpp || worldZ > roz + rsz + wpp) return 0;
+    var gr = (wpp * gw) / (2 * rsx);
+    //The texel lattice is GLOBAL: a tile's origin is tx*(tileSize-1)*wpp, so texel centres land
+    //on multiples of wpp world-wide and a point's four neighbours are the same four whichever
+    //tile answers for it.
+    var fi = worldX / wpp, fj = worldZ / wpp;
+    var i0 = Math.floor(fi), j0 = Math.floor(fj);
+    var tx = fi - i0, tz = fj - j0, acc = 0;
+    for(var dj = 0; dj <= 1; dj++){
+      var wz = (j0 + dj) * wpp, wy = dj ? tz : 1 - tz;
+      if(wy <= 0) continue;
+      //A texel outside the asset's region was SKIPPED by the write (no edge smear), so it
+      //contributes nothing here either — clamping into the grid instead would invent a delta the
+      //ground never received.
+      if(wz < roz || wz > roz + rsz) continue;
+      var fy = (wz - roz) / rsz * gh - 0.5;
+      for(var di = 0; di <= 1; di++){
+        var wx = (i0 + di) * wpp, w = (di ? tx : 1 - tx) * wy;
+        if(w <= 0 || wx < rox || wx > rox + rsx) continue;
+        acc += w * _sampleGridArea(dg, gw, gh, (wx - rox) / rsx * gw - 0.5, fy, gr);
+      }
+    }
+    return acc * op;
+  }
+  L.LayerReplay.appliedDeltaAt = appliedDeltaAt;
+
   //Apply a stored erosion delta grid over EVERY cached LOD tile, the layer-isolated way:
   //the tiles were just reset to base, so adding the delta yields base+delta (this layer's
   //absolute height).

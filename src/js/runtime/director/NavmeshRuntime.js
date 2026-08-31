@@ -383,6 +383,174 @@ ALand.runtime.director = ALand.runtime.director || {};
     return out;
   };
 
+  //--- the clearance readout ----------------------------------------------------------
+  //ALand.debug.roadClearance()  — is the ground about to come up through this road?
+  //
+  //roadFooting answers "why am I standing where I am standing". This answers the other half:
+  //why is there DIRT ON THE ROAD. They are different questions with different causes — the
+  //footing is about the navmesh agreeing with the mesh, this is about the mesh clearing the
+  //terrain's GPU relief — and conflating them cost a round.
+  //
+  //terrain.vert displaces the ground by Σ wᵢ·(hᵢ−0.5)·reliefᵢ over whatever the splat says is
+  //painted there: zero-mean, so its worst upward excursion is HALF the blended relief, and
+  //getHeightAt cannot see any of it. The road surface clears that with a fixed lift. Down the
+  //middle of a ribbon the splat is pure road and the two match exactly; at its EDGE the paint
+  //feathers and a neighbouring material's relief blends in, and if that neighbour is deeper the
+  //terrain comes up through the road.
+  //
+  //`margin` is the line that matters: lift minus the worst excursion. Negative is the bug, and
+  //it should go negative as you sweep laterally toward the edge, which is the shape of it.
+  ALand.debug.roadClearance = function(x, z, director){
+    if(!director && typeof document !== 'undefined'){
+      var el = document.querySelector('a-land-terrain') || document.querySelector('[land-terrain]');
+      var c = el && el.components && el.components['land-terrain'];
+      director = (c && c.director) || null;
+    }
+    if(!director){ console.warn('[a-land] roadClearance: no director'); return null; }
+    if(x == null || z == null){
+      var liam = (typeof window !== 'undefined') && window.liam;
+      var comp = liam && liam.components && liam.components['liam-character'];
+      if(comp && comp.state){ x = comp.state.x; z = comp.state.z; }
+    }
+    if(x == null || z == null){ console.warn('[a-land] roadClearance: give it (x, z)'); return null; }
+    var PS = ALand.runtime.terrain && ALand.runtime.terrain.PathSolve;
+    var RMB = ALand.runtime.RouteMeshBuilder;
+    if(!PS || !RMB){ console.warn('[a-land] roadClearance: paths runtime not loaded'); return null; }
+    //WHERE THE ROUTES LIVE DEPENDS ON WHICH APP THIS IS, and reading only one of the two is why
+    //this said "no routes in this world" in an editor with four junctions on screen. A compiled
+    //build hands its routes to the navmesh runtime (RouteScene.setRoutes) and that is the only
+    //copy; the EDITOR keeps the live solve cache on the bridge and only hands the navmesh a
+    //flattened form once it exists. Ask the navmesh first, fall back to the bridge.
+    var nr = director.getNavmesh && director.getNavmesh();
+    var routes = (nr && nr._routes) || [];
+    if(!routes.length && typeof window !== 'undefined' && window.ALandEditor &&
+       window.ALandEditor._routeSolves){
+      var B = window.ALandEditor, defs = B._routeDefs ? B._routeDefs() : {};
+      routes = [];
+      for(var rk in B._routeSolves){
+        if(!B._routeSolves.hasOwnProperty(rk)) continue;
+        var ent = B._routeSolves[rk];
+        if(!ent || !ent.solve) continue;
+        routes.push({ pathId: rk, solve: ent.solve,
+                      params: (defs[rk] && defs[rk].params) || {} });
+      }
+    }
+    if(!routes.length){
+      console.warn('[a-land] roadClearance: no routes reachable — neither the navmesh runtime ' +
+        'nor the editor bridge has any. In a build that means setRoutes never ran.');
+      return null;
+    }
+
+    //Which route is under this point, and how far off its centreline. Nearest by lateral
+    //distance, so a crossing answers for the road you are actually on.
+    var best = null;
+    for(var i = 0; i < routes.length; i++){
+      var rt = routes[i];
+      if(!rt || !rt.solve) continue;
+      var sv = rt.solve, bestD = Infinity, bestAt = 0;
+      //Coarse walk down the arc, then the frame there — enough for a readout.
+      var step = Math.max(0.5, sv.length / 400);
+      for(var at = 0; at <= sv.length; at += step){
+        var f = PS.frameAt(sv, at);
+        var dx = x - f.x, dz = z - f.z, d = Math.sqrt(dx * dx + dz * dz);
+        if(d < bestD){ bestD = d; bestAt = at; }
+      }
+      if(!best || bestD < best.d) best = { rt: rt, d: bestD, at: bestAt };
+    }
+    if(!best){ console.warn('[a-land] roadClearance: no route near this point'); return null; }
+
+    //The route's own surface material, from the mesh that was actually built (not re-derived).
+    var mat = null, grp = director._routeMeshGroup;
+    for(var g = 0; grp && g < grp.children.length; g++){
+      var ch = grp.children[g];
+      if(ch.userData && ch.userData.pathId === best.rt.pathId &&
+         ch.userData.routeSurface === 'strip'){ mat = ch.material; break; }
+    }
+    var params = best.rt.params || {};
+    var halfW = (params.widthM || 3) / 2;
+    var worst = RMB.worstReliefFor(director);
+    var reliefRoad = (mat && mat._dispM != null) ? mat._dispM : 0.15;
+    var lift = RMB.surfaceLiftFor(mat, worst);
+    //How much of this texel the road actually paints — the same sampler the texture fold uses,
+    //so this is the blend the shader will really see rather than a guess at it.
+    var cover = PS.ribbonSampler(best.rt.solve, params.widthM, params.featherM)(x, z);
+    var poke = 0.5 * (cover * reliefRoad + (1 - cover) * worst);
+    var bed = RMB.baseSamplerForTest(best.rt.solve, function(px, pz){
+      return director.getHeightAt(px, pz);
+    })(best.at);
+
+    var out = {
+      at: x.toFixed(1) + ', ' + z.toFixed(1),
+      route: best.rt.pathId,
+      latM: +best.d.toFixed(2) + ' of ' + halfW.toFixed(2) + ' half-width' +
+            (best.d > halfW ? ' (OFF the road top)' : ''),
+      macro: +director.getHeightAt(x, z).toFixed(3),
+      bed: +bed.toFixed(3),
+      stripY: +(bed + lift).toFixed(3),
+      //Split, because "0.245" is a convention and its two halves are two different decisions.
+      lift: lift.toFixed(3) + ' m (0.020 float + ' + (lift - 0.02).toFixed(3) + ' relief allowance)',
+      roadCover: Math.round(cover * 100) + '% road paint here',
+      reliefRoad: +reliefRoad.toFixed(3),
+      reliefWorst: +worst.toFixed(3),
+      pokeWorst: +poke.toFixed(3),
+      margin: +(lift - poke).toFixed(3)
+    };
+    out.verdict = (lift - poke) >= 0
+      ? 'CLEAR — the road stands over the deepest relief that can be painted here'
+      : 'DIRT ON THE ROAD by ' + (poke - lift).toFixed(3) + ' m — the lift is sized for a ' +
+        'shallower material than the splat is blending in';
+    console.log('[a-land] road clearance:', out);
+    return out;
+  };
+
+  //A lateral sweep across the road at one arc position, which is the shape the failure has:
+  //fine in the middle, negative at the edges. Prints a table.
+  ALand.debug.roadClearanceSweep = function(x, z, director){
+    var mid = ALand.debug.roadClearance(x, z, director);
+    if(!mid) return null;
+    var PS = ALand.runtime.terrain.PathSolve;
+    if(!director && typeof document !== 'undefined'){
+      var el = document.querySelector('a-land-terrain') || document.querySelector('[land-terrain]');
+      var c = el && el.components && el.components['land-terrain'];
+      director = (c && c.director) || null;
+    }
+    var nr2 = director.getNavmesh && director.getNavmesh();
+    var rt = null, routes = (nr2 && nr2._routes) || [];
+    if(!routes.length && typeof window !== 'undefined' && window.ALandEditor &&
+       window.ALandEditor._routeSolves){
+      var B2 = window.ALandEditor, defs2 = B2._routeDefs ? B2._routeDefs() : {};
+      routes = [];
+      for(var rk2 in B2._routeSolves){
+        if(!B2._routeSolves.hasOwnProperty(rk2)) continue;
+        var e2 = B2._routeSolves[rk2];
+        if(e2 && e2.solve) routes.push({ pathId: rk2, solve: e2.solve,
+                                         params: (defs2[rk2] && defs2[rk2].params) || {} });
+      }
+    }
+    for(var i = 0; i < routes.length; i++) if(routes[i].pathId === mid.route) rt = routes[i];
+    if(!rt) return null;
+    var halfW = ((rt.params && rt.params.widthM) || 3) / 2;
+    //Find the arc position again, then step across the frame's right vector.
+    var bestD = Infinity, at = 0, f;
+    for(var s = 0; s <= rt.solve.length; s += Math.max(0.5, rt.solve.length / 400)){
+      f = PS.frameAt(rt.solve, s);
+      var d = Math.hypot(x - f.x, z - f.z);
+      if(d < bestD){ bestD = d; at = s; }
+    }
+    f = PS.frameAt(rt.solve, at);
+    var rows = [];
+    for(var lat = -halfW - 0.5; lat <= halfW + 0.5 + 1e-9; lat += halfW / 4){
+      var r = ALand.debug.roadClearance(f.x + f.rightX * lat, f.z + f.rightZ * lat, director);
+      if(r) rows.push({ lat: +lat.toFixed(2), roadCover: r.roadCover, pokeWorst: r.pokeWorst,
+                        margin: r.margin, verdict: r.margin >= 0 ? 'clear' : 'DIRT' });
+    }
+    if(console.table) console.table(rows); else console.log(rows);
+    console.log('[a-land] lateral sweep across ' + mid.route + ' at s=' + at.toFixed(1) +
+      '. `margin` going negative toward |lat| = half-width is the paint feathering a deeper ' +
+      'material in under the road\'s edge.');
+    return rows;
+  };
+
   ALand.runtime.director.NavmeshRuntime = NavmeshRuntime;
   if(typeof module !== 'undefined' && module.exports) module.exports = NavmeshRuntime;
 })();

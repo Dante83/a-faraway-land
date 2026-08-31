@@ -2601,8 +2601,29 @@ window.ALandEditor = window.ALandEditor || {};
   }
 
   function _bakeTiles(director){
+    var B = window.ALandEditor;
     var halfIds = _splatHalfIds(director);
-    return _bakeHeightPyramid(director)
+    //⚠ EVERY HEIGHT TILE THAT STREAMS IN DURING THIS IS SUSPECT. tiles/height is being
+    //overwritten with the bake's output while the pristine index that would redirect reads to
+    //tiles/height-src is only written at the end — so a tile fetched meanwhile arrives holding
+    //the edits and then gets the journal and the carve grids applied on top of them. The flag
+    //stops those tiles being stamped as pristine-sourced, and the sweep below re-sources exactly
+    //them (idempotent, and a no-op when nothing streamed).
+    B._heightBakeInFlight = true;
+    return _bakeHeightPyramid(director)['catch'](function(err){
+        B._heightBakeInFlight = false;      //a failed bake must not leave every tile unstamped
+        throw err;
+      })
+      .then(function(nHeight){
+        B._heightBakeInFlight = false;
+        return (B._repristineHeightTiles ? B._repristineHeightTiles() : Promise.resolve(0))
+          ['catch'](function(err){
+            console.warn('[a-land editor] post-bake re-source failed — tiles that streamed in ' +
+                         'during the bake may render at double height until reload:', err);
+            return 0;
+          })
+          .then(function(){ return nHeight; });
+      })
       .then(function(nHeight){
         //Baseline FIRST, so the per-tile writes below land on top of it with the real
         //per-texel ids rather than being flattened by the constant fill.

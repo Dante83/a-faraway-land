@@ -19,27 +19,17 @@ function mk(pathId, pts, widthM, joins){
                            params: { widthM, featherM: 2 } });
   return { pathId, solve, params: { widthM }, points: pts, joins: joins || null };
 }
-//Ring count for a junction's cap, mirroring _capArrays' own sizing. Driven by the FOOTPRINT
-//(the ground the cap covers), not by radiusM (where the arms are merely trimmed).
-function ringsFor(j){
-  return Math.max(2, Math.min(8, Math.ceil((j.footprintM || j.radiusM || 4) / 1.0)));
-}
-//The cap's vertex layout, mirroring _capArrays. Rings carry vertices in proportion to their own
-//radius (so the arc spacing stays near the radial spacing instead of crowding at the hub), and
-//only well inside, where thinning cannot smooth a boundary notch out past the rim.
-function capLayout(j, outline){
-  const nOut = outline.length, rings = ringsFor(j);
-  const counts = [], starts = [];
-  let v = 1;
-  for(let rg = 1; rg <= rings; rg++){
-    const fr = rg / rings;
-    const cnt = fr > 0.5 ? nOut : Math.max(3, Math.min(nOut, Math.round(nOut * fr)));
-    counts.push(cnt); starts.push(v); v += cnt;
-  }
-  let tris = counts[0];
-  for(let rg = 1; rg < rings; rg++) tris += counts[rg - 1] + counts[rg];
-  return { nOut, rings, counts, starts, rimBase: starts[rings - 1], skirtBase: v,
-           nSurfV: v, nVerts: v + nOut, surfTris: tris };
+//The cap's vertex layout — READ OFF THE BUILT ARRAYS, never recomputed here.
+//
+//This used to be a hand-written mirror of _capArrays' ring sizing, and the editor's
+//junctionReport carried a third copy. The copies drifted (the report's ring count was
+//`ceil(footprint / 2)` against the builder's `ceil(footprint / 1.0)`), so the `under` column it
+//printed never once sampled the RIM — the single place the cap meets the ribbons and the only
+//place anyone has ever complained about. _capArrays returns its own layout now, and nothing
+//downstream is allowed to guess at it.
+function capLayout(A){
+  return { nOut: A.rimCount, rimBase: A.rimStart, skirtBase: A.skirtStart,
+           nSurfV: A.nSurface, nVerts: A.pos.length / 3, surfTris: A.surfaceTris };
 }
 //Arc position of a world point on a solve — how the editor turns a mid-span snap into `atS`.
 function sAt(sv, x, z){
@@ -427,7 +417,11 @@ console.log('--- the cap: faces the sky, rides the ground, and buries its edge -
   const outline = PJ.capOutline(js[0], solves);
   const widest = js[0].arms.reduce((a, b) => b.halfW > a.halfW ? b : a);
   const wf = PS.frameAt(solves[widest.pathId], widest.s);
-  const TIL = 8, LIFT = 0.02;
+  //⚠ `lift` IS THE WHOLE DRAW-LIFT NOW (RouteMeshBuilder.surfaceLiftFor returns STRIP_LIFT plus
+  //half the worst terrain relief). It used to be the relief half alone with the builder adding
+  //STRIP_LIFT itself, which is how four inline copies of `_dispM * 0.5` grew out of one
+  //definition. 0.04 = 0.02 STRIP_LIFT + 0.02 of allowance, so this test's arithmetic is unchanged.
+  const TIL = 8, LIFT = 0.04;
   const opts = {
     groundAt: null, lift: LIFT, surfaceOffsetM: -0.08, sinkM: 0.04, tilingM: TIL, uvRot: 0,
     frame: { x: wf.x, z: wf.z, s: widest.s, rightX: wf.rightX, rightZ: wf.rightZ,
@@ -438,10 +432,10 @@ console.log('--- the cap: faces the sky, rides the ground, and buries its edge -
 
   const nOut = outline.length;
   const vx = (i) => [A.pos[i * 3], A.pos[i * 3 + 1], A.pos[i * 3 + 2]];
-  //Vertex layout: hub, then the rings (thinning inward), then the skirt ring. The outermost
-  //ring IS the rim. Mirrors _capArrays' own sizing.
-  const L = capLayout(js[0], outline);
-  const rings = L.rings, rimBase = L.rimBase, skirtBase = L.skirtBase, surfTris = L.surfTris;
+  //Vertex layout: the RIM (the outline's own vertices, in its own order), then the interior
+  //lattice, then the skirt ring hung off the rim. Read off the arrays, never recomputed.
+  const L = capLayout(A);
+  const rimBase = L.rimBase, skirtBase = L.skirtBase, surfTris = L.surfTris;
   const nyOf = (t) => {
     const p0 = vx(A.idx[t]), p1 = vx(A.idx[t + 1]), p2 = vx(A.idx[t + 2]);
     const u = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
@@ -453,22 +447,33 @@ console.log('--- the cap: faces the sky, rides the ground, and buries its edge -
   let up = 0, down = 0;
   for(let t = 0; t < surfTris * 3; t += 3){ const ny = nyOf(t); if(ny > 1e-9) up++; else if(ny < -1e-9) down++; }
   assert(down === 0 && up === surfTris,
-    `every cap surface triangle faces UP (${up} up, ${down} down, across ${rings} rings) — wound ` +
+    `every cap surface triangle faces UP (${up} up, ${down} down, of ${surfTris}) — wound ` +
     `the other way, each junction renders as a hole you can see the road stop around`);
 
-  //── the skirt ──
-  assert(A.pos.length / 3 === L.nVerts,
-    `hub + ${rings} rings + skirt ring (${A.pos.length / 3} vertices, expected ${L.nVerts})`);
-  //The inner rings carry FEWER vertices than the rim, in proportion to their radius. Running
-  //all of the rim's inward as concentric copies crowds them into slivers around the hub, and
-  //sliver triangles each sample the warped junction surface for themselves — which is a cap
-  //that shades as a crumpled mess even with every vertex exactly on the ground.
-  assert(L.counts[0] < L.nOut,
-    `and the innermost ring is thinned (${L.counts[0]} of ${L.nOut}) so it does not crowd the hub`);
-  //The interior rings are what let the cap FOLLOW the terrain. A hub joined straight to the rim
+  //── the rim is the outline, vertex for vertex ──
+  //⚠ THIS IS THE WATERTIGHT PROPERTY, and it is the one the old radial cap could not offer: its
+  //boundary had to be monotone in bearing, so capOutline DELETED any vertex that was not — and
+  //a deleted boundary vertex is a deleted place where a ribbon meets the cap.
+  let rimOff = 0;
+  for(let i = 0; i < nOut; i++){
+    const r = vx(rimBase + i);
+    const d = Math.hypot(r[0] - outline[i].x, r[2] - outline[i].z);
+    if(d > rimOff) rimOff = d;
+  }
+  //Float32 positions, so "the same point" is sub-millimetre, not exact.
+  assert(rimOff < 1e-3,
+    `every rim vertex IS its outline point (worst ${(rimOff * 1000).toFixed(3)} mm off) — the cap ` +
+    `and the ribbon share these, or they do not meet`);
+  assert(A.rimCount === nOut, `every one of the ${nOut} outline points is a rim vertex`);
+  //The INTERIOR lattice is what lets the cap FOLLOW the terrain. Joined straight across, the cap
   //is one long flat chord, and on anything but level ground the middle of a wide junction ends
-  //up under the terrain it is supposed to cover.
-  assert(rings >= 2, `a junction of radius ${js[0].radiusM.toFixed(1)} m gets ${rings} rings`);
+  //up under the terrain it is supposed to cover. Even spacing, not radial rings — rings crowd
+  //toward the middle and shade as a crumpled mess however exactly their heights are placed.
+  assert(A.interiorCount > 0,
+    `a junction ${(js[0].footprintM || js[0].radiusM).toFixed(1)} m across gets an interior ` +
+    `lattice (${A.interiorCount} points at ${A.latticeM.toFixed(2)} m)`);
+  assert(A.pos.length / 3 === L.nVerts,
+    `rim + lattice + skirt (${A.pos.length / 3} vertices)`);
   assert(A.idx.length > nOut * 3, 'and a triangle band joining rim to skirt');
   let buried = 0, pushedOut = 0;
   for(let i = 0; i < nOut; i++){
@@ -486,7 +491,7 @@ console.log('--- the cap: faces the sky, rides the ground, and buries its edge -
   //THE SKIRT MUST FACE OUTWARD, or it is in the buffers and invisible on screen — which is
   //exactly how it looked. Same trap the cap fan fell into: with the outline in
   //increasing-bearing order, (rim, skirt, rim) faces INWARD and gets culled.
-  const hub = vx(0);
+  const hub = [js[0].x, 0, js[0].z];
   let outward = 0, inward = 0, bandTris = 0;
   for(let t = surfTris * 3; t < A.idx.length; t += 3){
     bandTris++;
@@ -517,32 +522,47 @@ console.log('--- the cap: faces the sky, rides the ground, and buries its edge -
   for(let i = 0; i < nOut; i++){
     if(outline[i].edgeOpen) openSides++; else mouthSides++;
   }
-  //A mouth is the arm's whole cross-section, not just its two corners — one vertex per road-top
+  //A mouth is the arm's whole cross-section, not just its two corners — one vertex per profile
   //column, so the cap meets the ribbon's edge row on every one of ITS vertices rather than only
   //the outer two. So each arm contributes (columns - 1) closed edges.
-  const perMouth = PJ.mouthFracs.length - 1;
-  assert(mouthSides === js[0].arms.length * perMouth,
-    `every arm keeps its whole mouth open (${mouthSides} closed sides = ${js[0].arms.length} arms ` +
-    `x ${perMouth} column edges)`);
+  const mouthCols = js[0].arms.map(a => PJ.mouthColumnsFor(solves[a.pathId], a).length);
+  const expectClosed = mouthCols.reduce((n, c) => n + c - 1, 0);
+  assert(mouthSides === expectClosed,
+    `every arm keeps its whole mouth open (${mouthSides} closed sides = ` +
+    `${mouthCols.map(c => c - 1).join(' + ')} column edges)`);
   assert(openSides === nOut - mouthSides && openSides > 0,
     `and the rest of the ring fills the gaps between them (${openSides} open sides of ${nOut}) — ` +
     `a polygon of corners alone chords across the flattened ground and leaves bare earth in the ` +
     `middle of the crossing`);
 
-  //⚠ THE MOUTH COLUMNS ARE ONE IDENTITY, READ FROM TWO ENDS. PathJunction places the cap's mouth
-  //vertices at these fractions of the half-width; RouteMeshBuilder._crossSection lays the
-  //ribbon's road TOP at the same ones. Drift and the two stop sharing vertices — seven on the
-  //ribbon's edge row against two on the cap's, with a chord between them and a warped surface
-  //underneath for the terrain to come through.
+  //⚠ THE MOUTH COLUMNS ARE ONE IDENTITY, AND NOW THERE IS ONLY ONE OF IT. PathJunction used to
+  //carry its own list of fractions (`MOUTH_FRACS`) which this test pinned against
+  //_crossSection — a pin that held for a RECESSED road and said nothing at all about a raised
+  //one, whose profile also carries two kerb columns the cap never reproduced. mouthColumnsFor
+  //READS the profile now, so the two cannot disagree; what is left to check is that it reads it
+  //correctly, in both shapes.
   {
-    const xs = RMB.crossSectionForTest({ params: { widthM: 8, surfaceOffsetM: -0.08 } },
-                                       { widthM: 8 }, 0);
-    const half = 4;
-    const tops = xs.lat.filter(v => Math.abs(v) <= half + 1e-9).map(v => v / half);
-    assert(tops.length === PJ.mouthFracs.length &&
-           tops.every((v, i) => Math.abs(v - PJ.mouthFracs[i]) < 1e-9),
-      `the cap's mouth columns ARE the ribbon's road-top columns ` +
-      `([${PJ.mouthFracs.join(', ')}] vs [${tops.join(', ')}])`);
+    for(const off of [-0.08, 0.14]){
+      const sv = { params: { widthM: 8, surfaceOffsetM: off } };
+      const xs = RMB.crossSectionForTest(sv, { widthM: 8 }, 0);
+      const cols = PJ.mouthColumnsFor(sv, { halfW: 4 });
+      //Everything but the two buried SKIRT columns — the cap hangs its own skirt off its rim,
+      //and two buried lips in the same place fight for the same pixels.
+      const want = xs.lat.slice(1, -1);
+      assert(cols.length === want.length &&
+             cols.every((c, i) => Math.abs(c.lat - want[i]) < 1e-9 &&
+                                  Math.abs(c.drop - xs.drop[i + 1]) < 1e-9),
+        `the mouth's columns ARE the ribbon's profile at surfaceOffsetM ${off} ` +
+        `(${cols.length} columns: [${cols.map(c => c.lat).join(', ')}])`);
+    }
+    //And the raised profile really does carry more than the recessed one, or the case above is
+    //testing nothing: a kerbed road's mouth is 7 columns, not 5.
+    const flatCols = PJ.mouthColumnsFor({ params: { widthM: 8, surfaceOffsetM: -0.08 } }, { halfW: 4 });
+    const kerbCols = PJ.mouthColumnsFor({ params: { widthM: 8, surfaceOffsetM: 0.14 } }, { halfW: 4 });
+    assert(kerbCols.length === flatCols.length + 2 &&
+           kerbCols.some(c => c.drop > 0.1),
+      `(control: a RAISED road's mouth carries its two kerb columns too — ${kerbCols.length} ` +
+      `against ${flatCols.length} — which is what the old constant could never express)`);
   }
   assert(bandTris === openSides * 2,
     `the skirt covers the open sides only, not the arms' mouths (${bandTris / 2} of ${nOut} segments)`);
@@ -569,36 +589,53 @@ console.log('--- the cap: faces the sky, rides the ground, and buries its edge -
   const HIGH = 40;
   const B2 = RMB.capArraysForTest(js[0], outline, Object.assign({}, opts, { groundAt: () => HIGH }));
   for(let i = 0; i < L.nSurfV; i++){
-    assert(approx(B2.pos[i * 3 + 1], HIGH + 0.02 + LIFT, 1e-4),
+    assert(approx(B2.pos[i * 3 + 1], HIGH + LIFT, 1e-4),
       'every cap vertex sits on the live carved ground, exactly as the ribbons do');
   }
   //And with NO sampler it falls back to the solve — the compiled-build path.
-  assert(approx(A.pos[1], js[0].y + (-0.08) + 0.02 + LIFT, 1e-4),
+  assert(approx(A.pos[1], js[0].y + (-0.08) + LIFT, 1e-4),
     'with no sampler it reconstructs from the solve, the identity _baseSampler uses');
 
   //── UVs continue the dominant arm ──
   //Two points that differ only ALONG the dominant road must differ only in V, by exactly the
   //distance over the tiling. That is what makes its courses run through the junction unbroken.
   const uvOf = (i) => [A.uv[i * 2], A.uv[i * 2 + 1]];
-  const hubUV = uvOf(0);
-  let alongOk = true, acrossOk = true;
-  for(let i = 0; i < nOut; i++){
-    const p = vx(1 + i), uv = uvOf(1 + i);
+  let alongOk = true, acrossOk = true, checkedUV = 0;
+  //EVERY surface vertex — rim and interior lattice alike. There is no hub any more, and there is
+  //no ring structure to walk: the cap is a triangulated polygon, so the UV rule has to hold
+  //pointwise or not at all.
+  for(let i = 0; i < L.nSurfV; i++){
+    const p = vx(i), uv = uvOf(i);
     const dx = p[0] - wf.x, dz = p[2] - wf.z;
     const wantU = (dx * wf.rightX + dz * wf.rightZ) / TIL;
     const wantV = (widest.s + dx * wf.tanX + dz * wf.tanZ) / TIL;
     if(Math.abs(uv[0] - wantU) > 1e-5) acrossOk = false;
     if(Math.abs(uv[1] - wantV) > 1e-5) alongOk = false;
+    checkedUV++;
   }
-  assert(acrossOk && alongOk,
-    'cap UVs are the dominant arm\'s own (lateral, arc-length) frame — so that road\'s pattern ' +
-    'runs straight through the junction instead of the cap sitting in its own orientation');
-  assert(Math.abs(hubUV[1] - widest.s / TIL) < 1e-5,
-    `and the hub's V is the arm's arc position there (${hubUV[1].toFixed(4)} vs ${(widest.s / TIL).toFixed(4)}), ` +
-    `which is what makes it CONTINUOUS with the ribbon rather than merely parallel`);
+  assert(checkedUV > 10 && acrossOk && alongOk,
+    `cap UVs are the dominant arm's own (lateral, arc-length) frame at all ${checkedUV} surface ` +
+    `vertices — so that road's pattern runs straight through the junction instead of the cap ` +
+    `sitting in its own orientation`);
+  //And they are CONTINUOUS with the ribbon, not merely parallel to it: a point on the dominant
+  //arm's centreline at the trim carries that arm's own arc position as its V.
+  {
+    let best = null, bd = Infinity;
+    for(let i = 0; i < L.nSurfV; i++){
+      const p = vx(i);
+      const dx = p[0] - wf.x, dz = p[2] - wf.z;
+      const lat = Math.abs(dx * wf.rightX + dz * wf.rightZ);
+      const along = Math.abs(dx * wf.tanX + dz * wf.tanZ);
+      if(lat + along < bd){ bd = lat + along; best = i; }
+    }
+    const v = uvOf(best)[1];
+    assert(Math.abs(v - widest.s / TIL) < 2e-3,
+      `and the vertex on the dominant arm's centreline at its trim carries that arm's own arc ` +
+      `position as V (${v.toFixed(4)} vs ${(widest.s / TIL).toFixed(4)})`);
+  }
 
   assert(RMB.capArraysForTest(js[0], outline.slice(0, 2), opts) === null,
-    'fewer than three boundary points builds nothing rather than a degenerate fan');
+    'fewer than three boundary points builds nothing rather than a degenerate cap');
 }
 
 console.log('--- cap rim and ribbon end land on the SAME vertices ---');
@@ -652,8 +689,8 @@ console.log('--- cap rim and ribbon end land on the SAME vertices ---');
     //Every cap rim vertex belonging to this arm must coincide with a ribbon vertex.
     for(let i = 0; i < outline.length; i++){
       if(outline[i].pathId !== r.pathId) continue;
-      //The rim is the OUTERMOST ring, not the first one after the hub.
-      const rb = capLayout(js[0], outline).rimBase;
+      //The rim is the outline's own vertices, first in the buffer — read off the arrays.
+      const rb = capLayout(A).rimBase;
       const cx = A.pos[(rb + i) * 3], cy = A.pos[(rb + i) * 3 + 1], cz = A.pos[(rb + i) * 3 + 2];
       let best = Infinity;
       for(let v = 0; v < pos.length; v += 3){
@@ -678,7 +715,7 @@ console.log('--- cap rim and ribbon end land on the SAME vertices ---');
       return groundAt(f.x, f.z);
     }, LIFT, trims);                       //no world sampler → flat rows, the old behaviour
     const pos = geo.attributes.position.array;
-    const rb = capLayout(js[0], outline).rimBase;
+    const rb = capLayout(A).rimBase;
     for(let i = 0; i < outline.length; i++){
       if(outline[i].pathId !== r.pathId) continue;
       const cx = A.pos[(rb + i) * 3], cy = A.pos[(rb + i) * 3 + 1], cz = A.pos[(rb + i) * 3 + 2];
@@ -865,7 +902,7 @@ console.log('--- a shallow merge caps flat, instead of folding through itself --
       frame: { x: wf.x, z: wf.z, s: j.arms[0].s, rightX: wf.rightX, rightZ: wf.rightZ,
                tanX: wf.tanX, tanZ: wf.tanZ }
     });
-    const surfTris = capLayout(j, outline).surfTris;
+    const surfTris = capLayout(arrays).surfTris;
     let down = 0, degen = 0;
     for(let t = 0; t < surfTris * 3; t += 3){
       const g = (k) => [arrays.pos[arrays.idx[t + k] * 3], arrays.pos[arrays.idx[t + k] * 3 + 1],
@@ -963,7 +1000,7 @@ console.log('--- the cap stands on the ground the carve actually leaves ---');
   });
   //Surface vertices only — the skirt ring is DELIBERATELY buried below the rim, so counting it
   //here reports the burial we asked for as if it were a fault.
-  const nSurf = capLayout(j, outline).nSurfV;
+  const nSurf = capLayout(A).nSurfV;
   let worst = 0, buriedAt = null;
   for(let i = 0; i < nSurf; i++){
     const x = A.pos[i * 3], y = A.pos[i * 3 + 1], z = A.pos[i * 3 + 2];
@@ -1402,8 +1439,22 @@ console.log('--- the settle loop reaches a fixed point, and stays there ---');
   assert(Math.abs(ys[7] - ys[1]) < 0.5,
     `landing within half a metre of where the first round put it (${ys[1].toFixed(2)} → ${ys[7].toFixed(2)} m)`);
 
-  //THE CONTROL: publish a ramp length derived from the arms' disagreement — the thing that
-  //looks obviously right and is the bug — and the loop stops converging.
+  //THE RAMP DERIVED FROM THE ARMS' DISAGREEMENT — the thing that looks obviously right, and
+  //which used to be the bug.
+  //
+  //⚠ THIS WAS A CONTROL AND IS NOT ONE ANY MORE. It measured 3.42 m of walk against 0.04 m,
+  //because the junction only ever sees roadbeds it has already moved, so its idea of the error
+  //collapsed after round one and the ramp collapsed with it. That instability needed TWO moving
+  //parts, and the second one is now nailed down: _armWeight reads each road's OWN pre-anchor
+  //profile (arm.y0) instead of its anchored bed, so the weights no longer shift as the arms bend.
+  //With the weights fixed the loop converges even when the decay is derived the naive way —
+  //measured 0.02 m of walk, i.e. BETTER than the good path's 0.06 m.
+  //
+  //So this block now pins the fact rather than pretending to separate two behaviours it cannot:
+  //both converge. The rule that the decay comes from the pre-anchor profile still stands (it is
+  //what keeps the ramp LENGTH honest — see PathSolve), and the controls that still bite are in
+  //check-settle.js: anchors thrown away during the build (1.885 m for ever), and depth measured
+  //on the anchored bed (every arm equally deep, spread 0.01 m).
   let badAnchors = null, badYs = [];
   for(let round = 0; round < 8; round++){
     const routes = settle(badAnchors);
@@ -1420,10 +1471,10 @@ console.log('--- the settle loop reaches a fixed point, and stays there ---');
     }
   }
   const badWalk = Math.abs(badYs[7] - badYs[1]), goodWalk = Math.abs(ys[7] - ys[1]);
-  assert(badWalk > goodWalk * 3,
-    `(control: sizing the ramp from the arms' disagreement instead walks the junction ` +
-    `${badWalk.toFixed(2)} m over the same rounds, against ${goodWalk.toFixed(2)} m — the ` +
-    `junction only ever sees roadbeds it has already moved)`);
+  assert(badWalk < 0.5 && goodWalk < 0.5,
+    `with the weights pinned to each road's own earthworks the settle converges either way ` +
+    `(naive decay ${badWalk.toFixed(2)} m of walk, derived decay ${goodWalk.toFixed(2)} m) — ` +
+    `this used to be 3.42 m against 0.04 m, and closing the weighting's feedback is what fixed it`);
 }
 
 console.log('--- a NETWORK settles: routes through several junctions each, all of them honoured ---');
@@ -1526,7 +1577,7 @@ console.log('--- the cap is a well-shaped mesh, not just a correctly-wound one -
       frame: { x: wf.x, z: wf.z, s: widest.s, rightX: wf.rightX, rightZ: wf.rightZ,
                tanX: wf.tanX, tanZ: wf.tanZ }
     });
-    const L = capLayout(j, outline);
+    const L = capLayout(A);
     for(let t = 0; t < L.surfTris * 3; t += 3){
       const p = [0, 1, 2].map(k => {
         const v = A.idx[t + k];
@@ -1564,6 +1615,261 @@ console.log('--- the cap is a well-shaped mesh, not just a correctly-wound one -
     `and no triangle is a splinter (worst aspect ${worstAspect.toFixed(1)}:1) — running every rim ` +
     `vertex inward to one hub reached 53:1, which shades as a crumpled mess however exactly the ` +
     `heights are placed`);
+}
+
+
+//--- THE DRAW-LIFT HAS EXACTLY ONE DEFINITION ------------------------------------------------
+//
+//`surfaceLiftFor` carries a ⚠ ONE DEFINITION banner because the mesh and the navmesh disagreeing
+//about it is the bug where the avatar walked the macro heightfield under a road that looked
+//perfectly solid — knee-deep in cobbles. It still grew four inline copies of `_dispM * 0.5`:
+//two in RouteMeshBuilder.sync, two in the editor's junctionReport. Nothing in a unit test can
+//see a duplicated expression, so this reads the sources.
+//
+//A grep, not a computation, and deliberately so: the failure mode is textual (someone writes the
+//formula out again rather than calling the function), and no amount of driving the function
+//catches that.
+{
+  const fs = require('fs'), path = require('path');
+  const root = path.resolve(__dirname, '..', '..');
+  const files = ['src/js/runtime/objects/RouteMeshBuilder.js',
+                 'src/js/runtime/objects/RouteScene.js',
+                 'editor/src/layer-bridge.js'];
+  let copies = [];
+  for(const rel of files){
+    const src = fs.readFileSync(path.join(root, rel), 'utf8').split('\n');
+    src.forEach((line, i) => {
+      if(line.trim().startsWith('//')) return;
+      //The formula itself, anywhere but inside surfaceLiftFor: `_dispM` next to a halving.
+      if(/_dispM/.test(line) && /(\*\s*0\.5|\/\s*2)/.test(line)) copies.push(`${rel}:${i + 1}`);
+    });
+  }
+  assert(copies.length === 0,
+    `the draw-lift formula appears in no source but surfaceLiftFor` +
+    (copies.length ? ` — found at ${copies.join(', ')}` : '') +
+    ` (four copies of it is how the mesh and the navmesh drifted apart)`);
+
+  //And the one definition still answers what the callers assume: the WHOLE lift, STRIP_LIFT
+  //included, sized by the worst relief rather than the road's own.
+  const RMB = loadMeshBuilder();
+  const cobble = { _dispM: 0.15 };
+  assert(approx(RMB.surfaceLiftFor(cobble), 0.02 + 0.075, 1e-9),
+    `with no worst-relief given it falls back to the material's own (${RMB.surfaceLiftFor(cobble)})`);
+  assert(approx(RMB.surfaceLiftFor(cobble, 0.45), 0.02 + 0.225, 1e-9),
+    `and sizes for the WORST relief when told one — a 0.45 dirt beside a 0.15 cobble pokes ` +
+    `0.225 m up, and 0.075 m of allowance is what let the terrain lap over the road's edge`);
+  assert(approx(RMB.surfaceLiftFor({ _dispM: 0.6 }, 0.45), 0.02 + 0.3, 1e-9),
+    `a road whose own relief is the deepest keeps its own allowance (never the smaller of the two)`);
+}
+
+console.log('--- the cap is SEALED: every side that faces dirt is buried, on every junction ---');
+//
+//An outline point that gets dropped must hand its `edgeOpen` flag to the point before it, or the
+//survivor is left marked closed — and a closed side gets no skirt, i.e. an open edge you can see
+//under and through. Two places used to get that wrong: the near-coincident dedupe did
+//`prev.edgeOpen = prev.edgeOpen && dropped.edgeOpen` (an AND, when the answer is simply the
+//dropped point's), and the monotone-bearing filter dropped points without transferring the flag
+//at all, under a comment saying it did.
+//
+//⚠ BOTH WERE LATENT. Driving each of them both ways — over ordinary crossings and over 0.4 m
+//paths where the dedupe really does fire — produced identical outlines, because at the points
+//where either drop happens the two flags agree. They are fixed because they are wrong, not
+//because a screenshot was traced to them. What this section pins is the PROPERTY, which is worth
+//having whether or not any particular way of breaking it has been seen.
+//
+//⚠ THIS TEST DOES NOT RESTATE THE RULE. Asserting "closed sides == sum of mouth columns minus
+//one" would just be capOutline's own arithmetic written twice, and would have passed throughout
+//the bug. Ask the GEOMETRY instead: step off each boundary edge, outward, by the skirt's own
+//reach — if you land on bare ground rather than on a road, that side needs burying.
+{
+  const RMB = loadMeshBuilder();
+  const hill = (x, z) => 9 * Math.sin(x / 190) + 7 * Math.cos(z / 160);
+  const PP = { widthM: 6, featherM: 2, shoulderM: 2, surfaceOffsetM: -0.08, maxGradePct: 9 };
+  const defs = [
+    { pathId: 'a', points: [{ x: -140, y: 0, z: -40 }, { x: -20, y: 0, z: 10 },
+                            { x: 100, y: 0, z: 60 }, { x: 220, y: 0, z: 40 }] },
+    { pathId: 'b', points: [{ x: 30, y: 0, z: -130 }, { x: 20, y: 0, z: -20 },
+                            { x: 10, y: 0, z: 90 }, { x: 0, y: 0, z: 200 }] },
+    { pathId: 'c', points: [{ x: -80, y: 0, z: 140 }, { x: -10, y: 0, z: 70 },
+                            { x: 70, y: 0, z: 20 }, { x: 160, y: 0, z: -60 }] }
+  ];
+  const settle = (anchors) => defs.map(d => ({
+    pathId: d.pathId, points: d.points, params: PP, joins: null,
+    solve: PS.solve({ points: d.points, curve: 'curve', sampleHeight: hill, params: PP,
+                      anchors: (anchors && anchors[d.pathId]) || null })
+  }));
+  let anchors = null, routes, js;
+  for(let r = 0; r < 3; r++){
+    routes = settle(anchors); js = PJ.build(routes);
+    anchors = {};
+    for(const rt of routes){ const a = PJ.anchorsFor(rt.pathId, js); if(a.length) anchors[rt.pathId] = a; }
+  }
+  const solves = {}; routes.forEach(r => solves[r.pathId] = r.solve);
+  assert(js.length >= 2, `setup: ${js.length} junctions across ${routes.length} crossing roads`);
+
+  //Is this world point on a ROAD (any arm's corridor, or inside the junction itself)? The road
+  //corridor is what a mouth opens onto; anything else is dirt.
+  function onRoad(j, x, z){
+    if(PJ.contains(j, x, z)) return true;
+    for(const rt of routes){
+      const half = rt.params.widthM / 2;
+      const sv = rt.solve;
+      for(let i = 0; i + 1 < sv.n; i++){
+        const ax = sv.x[i], az = sv.z[i], bx = sv.x[i + 1], bz = sv.z[i + 1];
+        const ex = bx - ax, ez = bz - az, l2 = ex * ex + ez * ez;
+        let t = l2 > 0 ? ((x - ax) * ex + (z - az) * ez) / l2 : 0;
+        t = t < 0 ? 0 : (t > 1 ? 1 : t);
+        if(Math.hypot(x - (ax + ex * t), z - (az + ez * t)) <= half) return true;
+      }
+    }
+    return false;
+  }
+
+  let dirtSides = 0, dirtUnskirted = 0, roadSides = 0, roadWalled = 0, simple = 0, repaired = 0;
+  let coveredWorst = 0, checkedJ = 0;
+  for(const j of js){
+    const outline = PJ.capOutline(j, solves);
+    if(!outline) continue;
+    checkedJ++;
+    if(PJ.isSimpleRing(outline)) simple++;
+    repaired += j._capRepaired || 0;
+    const widest = j.arms.reduce((a, b) => b.halfW > a.halfW ? b : a);
+    const wf = PS.frameAt(solves[widest.pathId], widest.s);
+    const groundAt = (x, z) => PJ.contains(j, x, z) ? PJ.heightAt(j, x, z) : hill(x, z);
+    const A = RMB.capArraysForTest(j, outline, {
+      groundAt, lift: 0.04, surfaceOffsetM: -0.08, sinkM: 0, tilingM: 8, uvRot: 0,
+      frame: { x: wf.x, z: wf.z, s: widest.s, rightX: wf.rightX, rightZ: wf.rightZ,
+               tanX: wf.tanX, tanZ: wf.tanZ }
+    });
+    //Which sides actually got a skirt, read off the index buffer rather than off the flags: the
+    //skirt bands are the triangles after the surface, and each one names its rim vertex.
+    const skirted = new Set();
+    for(let t = A.surfaceTris * 3; t < A.idx.length; t += 3){
+      for(let k = 0; k < 3; k++) if(A.idx[t + k] < A.rimCount) skirted.add(A.idx[t + k]);
+    }
+    for(let i = 0; i < outline.length; i++){
+      const nb = (i + 1) % outline.length;
+      //Midpoint of this edge, stepped OUTWARD from the junction centre by the skirt's reach.
+      const mx = (outline[i].x + outline[nb].x) / 2, mz = (outline[i].z + outline[nb].z) / 2;
+      const ox = mx - j.x, oz = mz - j.z, ol = Math.hypot(ox, oz) || 1;
+      const px = mx + (ox / ol) * 0.4, pz = mz + (oz / ol) * 0.4;
+      const has = skirted.has(i) && skirted.has(nb);
+      if(onRoad(j, px, pz)){ roadSides++; if(has) roadWalled++; }
+      else { dirtSides++; if(!has) dirtUnskirted++; }
+    }
+    //And every outline vertex is used by the SURFACE, not merely present in the buffer — a rim
+    //vertex no triangle references is a place the ribbon meets nothing at all.
+    const used = new Set();
+    for(let t = 0; t < A.surfaceTris * 3; t++) used.add(A.idx[t]);
+    let unused = 0;
+    for(let i = 0; i < A.rimCount; i++) if(!used.has(i)) unused++;
+    coveredWorst = Math.max(coveredWorst, unused);
+  }
+
+  assert(dirtSides > 0 && roadSides > 0,
+    `setup: ${dirtSides} boundary sides face dirt and ${roadSides} open onto a road, so both ` +
+    `halves of the rule are actually exercised`);
+  assert(dirtUnskirted === 0,
+    `every side that faces bare terrain is buried (${dirtUnskirted} of ${dirtSides} were not) — ` +
+    `an unskirted one is the hole you can see under the cap, and losing a single edgeOpen flag ` +
+    `in the dedupe is all it takes`);
+  assert(roadWalled === 0,
+    `and no side that opens onto a road is walled off (${roadWalled} of ${roadSides}) — a buried ` +
+    `lip across a mouth blocks the very opening the cap exists to serve`);
+  assert(coveredWorst === 0,
+    `every rim vertex is used by a surface triangle (worst junction left ${coveredWorst} ` +
+    `unreferenced) — the cap and the ribbon share those vertices or they do not meet`);
+  assert(simple === checkedJ,
+    `every junction's boundary is a simple ring (${simple}/${checkedJ}) — which is all the ` +
+    `triangulator needs, and far weaker than the bearing-monotone condition the old radial cap ` +
+    `required and DELETED vertices to satisfy`);
+  assert(repaired === 0,
+    `and none of them needed the monotone repair (${repaired} vertices dropped across ` +
+    `${checkedJ} junctions) — the repair is a fallback for nearly-parallel merges, not a ` +
+    `routine part of building a cap`);
+}
+
+
+console.log('--- a buried lip REACHES the ground, it does not drop a fixed 45 cm at it ---');
+//
+//"The skirt doesn't even reach the ground" — a road running along an embankment, photographed
+//with daylight under its edge. Both skirts (the ribbon's outer columns and the cap's ring) hung
+//a FIXED distance below the surface they came off, which buries them only where the ground is
+//roughly level with that surface. It is not, wherever a road is raised, on a shoulder, or on a
+//crest — which is most of the places a skirt is the thing you notice.
+{
+  const RMB = loadMeshBuilder();
+  const S = RMB.skirtYForTest;
+  const LIFT = 0.245, DROP = 0.45 + LIFT;
+
+  //Level ground: unchanged, byte for byte. The fixed drop already buries it, and a road on the
+  //flat must not suddenly grow a longer lip.
+  assert(approx(S(10 + LIFT, DROP, 10, LIFT), 10 + LIFT - DROP, 1e-12),
+    `on level ground the lip drops exactly as it always did (${S(10 + LIFT, DROP, 10, LIFT).toFixed(3)})`);
+  //No sampler at all (a compiled build reconstructing from the solve): also unchanged.
+  assert(approx(S(10 + LIFT, DROP, null, LIFT), 10 + LIFT - DROP, 1e-12),
+    'and with no ground to sample it falls back to the fixed drop rather than guessing');
+
+  //Ground fallen away 1.2 m — an embankment. The fixed drop would leave the lip 0.5 m in the air.
+  {
+    const surf = 10 + LIFT, ground = 8.8;
+    const fixed = surf - DROP, got = S(surf, DROP, ground, LIFT);
+    assert(fixed > ground,
+      `(control: the fixed drop really does end ${(fixed - ground).toFixed(2)} m ABOVE the ground ` +
+      `here, so this case can actually fail)`);
+    assert(got <= ground - LIFT + 1e-9,
+      `the lip reaches under the fallen ground instead (${got.toFixed(3)} against ground ` +
+      `${ground}) — and by the draw-lift, which is exactly the relief excursion that would ` +
+      `otherwise expose it`);
+  }
+
+  //A cliff. The lip must NOT become a 40 m curtain of road texture: past a few metres the road is
+  //on a structure and wants an embankment or a bridge, not a longer skirt.
+  {
+    const surf = 10 + LIFT, got = S(surf, DROP, -50, LIFT);
+    assert(got > surf - DROP - 3.01 && got < surf - DROP - 2.99,
+      `and stops reaching after ${(surf - DROP - got).toFixed(1)} m when the ground falls off a ` +
+      `cliff (${got.toFixed(2)}) rather than hanging a curtain off it`);
+  }
+
+  //And it is the SAME rule in the real geometry, both places. A ribbon on a hillside whose
+  //outboard side drops away, and a junction on a crest.
+  const cross = (x, z) => 20 - 0.45 * x;          //45% side-slope
+  const sv = PS.solve({ points: [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 60 }, { x: 0, y: 0, z: 120 }],
+                        curve: 'line', sampleHeight: cross,
+                        params: { widthM: 6, featherM: 2, surfaceOffsetM: -0.08, maxGradePct: 8 } });
+  //A ribbon laid flat at its centreline over that slope: the downhill lip is the one at risk.
+  const geo = RMB.buildStripForTest(sv, { widthM: 6 }, 8,
+    (at) => PS.frameAt(sv, at).y, LIFT, null, (x, z) => cross(x, z));
+  const pos = geo.attributes.position.array;
+  let hanging = 0, lips = 0;
+  for(let v = 0; v < pos.length; v += 3){
+    const x = pos[v], y = pos[v + 1], z = pos[v + 2];
+    //The buried columns sit at |lat| = half + 0.4 = 3.4 m.
+    if(Math.abs(Math.abs(x) - 3.4) > 0.05) continue;
+    lips++;
+    if(y > cross(x, z) - 1e-6) hanging++;
+  }
+  assert(lips > 20, `setup: ${lips} buried lip vertices along a 45% side-slope`);
+  assert(hanging === 0,
+    `every one of them is under the ground it hangs over (${hanging} were not) — on a 45% ` +
+    `cross-slope the downhill lip has 1.5 m of air to cross and a 0.7 m drop never made it`);
+  //THE CONTROL, on the real geometry rather than on the rule: build the same ribbon with no world
+  //sampler, which is the old fixed-drop behaviour, and count the lips left in the air.
+  {
+    const g2 = RMB.buildStripForTest(sv, { widthM: 6 }, 8,
+      (at) => PS.frameAt(sv, at).y, LIFT, null, null);
+    const p2 = g2.attributes.position.array;
+    let air = 0;
+    for(let v = 0; v < p2.length; v += 3){
+      const x = p2[v], y = p2[v + 1], z = p2[v + 2];
+      if(Math.abs(Math.abs(x) - 3.4) > 0.05) continue;
+      if(y > cross(x, z) - 1e-6) air++;
+    }
+    assert(air > lips / 4,
+      `(control: with only the fixed drop, ${air} of ${lips} lips hang above the ground — so the ` +
+      `assertion above is measuring something)`);
+  }
 }
 
 console.log(process.exitCode ? 'check-junction: FAILURES' : 'check-junction: all ok');

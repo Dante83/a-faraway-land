@@ -417,7 +417,16 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //correction behaves exactly as it always did.
   var ANCHOR_MIN_DECAY_M = 14;
   function _armWeight(arm){
-    var depth = (arm.ground != null) ? Math.abs(arm.y - arm.ground) : 0;
+    //⚠ THE ROAD'S OWN EARTHWORKS, NOT THE ONES A JUNCTION GAVE IT. Measured on `arm.y` (the
+    //anchored bed) this weighting DESTROYS ITSELF: one settle drags every arm to the agreed
+    //height, so they all report the same depth below the natural ground, and a road benched two
+    //metres deeper than its neighbour scored 6.0 against 5.9 — a width-weighted mean wearing an
+    //earthworks costume. `y0` is the pre-anchor profile (PathSolve keeps it for exactly this and
+    //for the ramp length), so the answer is the same on every round and a road that has already
+    //moved a mountain keeps its say. Falls back to the anchored bed for a shipped junction record
+    //whose packed solve carries no y0 — a build re-agrees nothing, so the weight is never read.
+    var bed = (arm.y0 != null) ? arm.y0 : arm.y;
+    var depth = (arm.ground != null) ? Math.abs(bed - arm.ground) : 0;
     var k = depth / DEPTH_REF_M;
     return (arm.halfW > 0 ? arm.halfW : 1) * (1 + k * k);
   }
@@ -490,6 +499,37 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       //data's middle whatever the gradient ended up being.
       var mx = Sx / Sw, mz = Sz / Sw, my = Sy / Sw;
       a0 = my - gx * mx - gz * mz;
+    }
+    //⚠⚠ AND IT MAY NOT SIT ABOVE EVERY ROAD THAT MEETS IT, OR BELOW EVERY ONE.
+    //
+    //Dante, from a screenshot: "an average is always going to be between road a and road b, not
+    //above road a and b. What is above both of those roads is land." Exactly so — and this fit is
+    //not an average. The plane is least-squares through the arms' MOUTHS and then read at the
+    //junction CENTRE, which is an extrapolation: `a0 = my − gx·mx − gz·mz`, so a tilted plane
+    //whose fit points are off-centre (a T, a skew crossing, arms with different trims) lands the
+    //centre outside the span of every point it was fitted to. On flat ground the gradient is zero
+    //and it cannot happen, which is precisely why this only ever showed on a hillside.
+    //Measured before this clamp: 20 of 25 junctions across a sweep of grades and crossing angles
+    //agreed on a height outside their own arms' range — one with every arm at 20.69 m and the
+    //junction at 20.84 m, a plug standing 15 cm proud of every road leaving it.
+    //
+    //Clamping the intercept shifts the plane bodily; the TILT is untouched, so a road running
+    //through on a grade still carries its descent across the crossing. It is the one thing about
+    //an agreed height that needs no argument: it has to be a height some road could be at.
+    //⚠ BOUNDED BY THE ARMS AT THE CROSSING, NOT AT THEIR MOUTHS. The fit points are sampled out
+    //at each arm's trim, so on a graded road they sit (grade x trim) away from where that road
+    //actually is where the roads meet — clamping to those let the centre stay above every arm and
+    //changed nothing. `arm.y` is each road's own bed AT the junction, which is the height Dante
+    //is comparing when he says the plug stands above both roads.
+    var yLo = Infinity, yHi = -Infinity;
+    for(i = 0; i < arms.length; i++){
+      var ay = arms[i].y;
+      if(ay == null) continue;
+      if(ay < yLo) yLo = ay;
+      if(ay > yHi) yHi = ay;
+    }
+    if(yLo <= yHi){
+      if(a0 < yLo) a0 = yLo; else if(a0 > yHi) a0 = yHi;
     }
     return { y: a0, gx: gx, gz: gz };
   }
@@ -578,15 +618,61 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     return base * (1 - U) + (acc / wsum) * U;
   }
 
-  //⚠ THE MOUTH'S OWN COLUMNS — one identity, read from two ends. RouteMeshBuilder._crossSection
-  //lays a ribbon's road TOP across five columns at these fractions of the half-width, and the
-  //cap's mouth has to carry the same ones or the two meet on their corners only: seven vertices
-  //on the ribbon's edge row against two on the cap's, with nothing but a straight chord between
-  //them and a warped surface underneath for the terrain to poke through. It is also what makes
-  //the rim spacing uniform — a 3 m mouth edge beside a 2 cm gap edge is a 53:1 sliver, and a
-  //cap of those is the crumpled mess a junction reads as on screen.
-  //(check-junction drives crossSectionForTest and asserts these two agree.)
-  var MOUTH_FRACS = [-1, -0.5, 0, 0.5, 1];
+  //⚠ THE MOUTH'S OWN COLUMNS — ONE identity, not two copies of it. The cap's mouth has to carry
+  //exactly the columns the ribbon's edge row carries, or the two meet on their corners only:
+  //seven vertices on the ribbon against two on the cap, with a straight chord between them and a
+  //warped surface underneath for the terrain to poke through.
+  //
+  //This used to be a local constant, `[-1, -0.5, 0, 0.5, 1]`, pinned against _crossSection by a
+  //test. It held for a RECESSED road and was quietly wrong for a raised one, whose profile also
+  //carries two KERB columns at ±(half+k) dropped by the full surface offset. So ask the profile
+  //instead of restating it: there is one _crossSection and both ends read it.
+  //
+  //`lift` is passed as 0 because the cap applies its own; all this wants is the lateral offsets
+  //and how far each hangs below the road top. The buried SKIRT columns (the outermost pair, at
+  //±(half+0.4)) are excluded — the cap hangs its own skirt off its rim, and including the
+  //ribbon's would put two buried lips in the same place fighting for the same pixels.
+  function _mouthColumns(RMB, sv, arm){
+    var half = arm.halfW > 0 ? arm.halfW : 1;
+    var xs = (RMB && RMB.crossSectionForTest)
+           ? RMB.crossSectionForTest(sv, { widthM: half * 2, sinkM: 0 }, 0) : null;
+    if(!xs || !xs.lat || xs.lat.length < 3){
+      //No mesh builder loaded (a partial runtime, or a Node caller driving the junction module
+      //alone): the historical five road-top columns, which is what a recessed road has.
+      return [{ lat: -half, drop: 0 }, { lat: -half / 2, drop: 0 }, { lat: 0, drop: 0 },
+              { lat: half / 2, drop: 0 }, { lat: half, drop: 0 }];
+    }
+    var out = [];
+    for(var i = 1; i < xs.lat.length - 1; i++) out.push({ lat: xs.lat[i], drop: xs.drop[i] });
+    return out;
+  }
+
+  //Does this ring cross itself? O(n²) over a boundary of tens of points, which is nothing, and it
+  //is the condition the triangulator actually requires — far weaker than the bearing-monotone
+  //one the old radial cap needed, and that difference is what lets every boundary vertex survive.
+  function _segHit(ax, az, bx, bz, cx2, cz2, dx2, dz2){
+    function side(px, pz, qx, qz, rx, rz){
+      var v = (qx - px) * (rz - pz) - (qz - pz) * (rx - px);
+      return v > 1e-12 ? 1 : (v < -1e-12 ? -1 : 0);
+    }
+    var d1 = side(ax, az, bx, bz, cx2, cz2), d2 = side(ax, az, bx, bz, dx2, dz2);
+    var d3 = side(cx2, cz2, dx2, dz2, ax, az), d4 = side(cx2, cz2, dx2, dz2, bx, bz);
+    return d1 * d2 < 0 && d3 * d4 < 0;
+  }
+  function _isSimple(ring){
+    var n = ring.length;
+    if(n < 4) return true;
+    for(var i = 0; i < n; i++){
+      var i2 = (i + 1) % n;
+      for(var j = i + 1; j < n; j++){
+        var j2 = (j + 1) % n;
+        if(j === i || j2 === i || i2 === j) continue;      //shares an endpoint
+        if(_segHit(ring[i].x, ring[i].z, ring[i2].x, ring[i2].z,
+                   ring[j].x, ring[j].z, ring[j2].x, ring[j2].z)) return false;
+      }
+    }
+    return true;
+  }
   //Boundary points nearer than this to their neighbour are the same point as far as a mesh is
   //concerned, and keeping both only buys a sliver.
   var MIN_EDGE_M = 0.12;
@@ -998,6 +1084,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
                       //difference is how much hill this road has already moved, which is what
                       //decides whose height a junction takes (see _armWeight).
                       ground: f.ground,
+                      //The bed before any junction bent it — what _armWeight must weigh.
+                      y0: (f.y0 != null ? f.y0 : null),
                       maxGradePct: _paramOf(rt, 'maxGradePct'),
                       routeLenM: sv.length,
                       shoulderM: _shoulderOf(rt), blendM: _blendOf(rt),
@@ -1252,49 +1340,52 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
 
     //The cap's boundary polygon, in bearing order about the junction centre.
     //
-    //Each arm is trimmed at radiusM, and its cross-section there has two corners. Those
-    //corners are the ribbons' OWN vertices, so where the cap meets a road it is watertight —
-    //no alpha to feather and no coplanar overlap to z-fight (which is what two ribbons
-    //crossing did, both carrying the same polygonOffset).
+    //Each arm is trimmed at its own reach, and its cross-section there becomes part of the
+    //boundary. Those points are the ribbons' OWN vertices, so where the cap meets a road it is
+    //watertight — no alpha to feather and no coplanar overlap to z-fight (which is what two
+    //ribbons crossing did, both carrying the same polygonOffset).
     //
-    //⚠ THE CORNERS ARE NOT THE WHOLE BOUNDARY, and treating them as one was two bugs.
+    //⚠ THE MOUTH IS THE WHOLE CROSS-SECTION, READ FROM THE RIBBON'S OWN PROFILE. It used to be a
+    //local copy of the column fractions (`MOUTH_FRACS = [-1,-0.5,0,0.5,1]`), pinned against
+    //_crossSection by a test — which held for a RECESSED road and quietly failed for a raised
+    //one, whose profile also carries two kerb columns at ±(half+k) dropped by the full offset.
+    //The cap had no such columns, so a kerbed road's mouth met the cap on five vertices out of
+    //seven with an open notch at each corner. Asking _crossSection directly cannot drift: there
+    //is one profile and both ends read it.
     //
-    //1. BETWEEN the arms, a polygon of corners alone CHORDS — on a crossroads the straight
-    //   line from one road's corner to the next passes far inside the flattened region, so the
-    //   ground the junction levelled (and now paints) had no road over it: bare earth in the
-    //   middle of the crossing. The gaps are filled with an ARC at footprintM instead, which
-    //   is the rounded corner a real junction has anyway.
+    //BETWEEN the arms the boundary is a FILLET, not a chord and not a circular arc. A chord from
+    //one road's corner to the next passes far inside the flattened region, so the ground the
+    //junction levelled (and now paints) has no road over it — bare earth in the middle of the
+    //crossing. The fillet is a quadratic Bézier whose control point is chosen so the curve passes
+    //exactly through the MEASURED region boundary at the gap's mid-bearing: for a quadratic,
+    //B(0.5) = (a + 2c + b)/4, so c = 2P − (a+b)/2 puts B(0.5) on P with no knob to tune. (The
+    //shape is the idea from Unity-SplineRoadUtils' intersection builder; sourcing P from the
+    //measured region rather than from a per-corner slider is ours, because a-land already knows
+    //where the shared ground actually reaches.)
     //
-    //2. SORTING RAW CORNERS BY BEARING IS NOT SAFE. A corner sits atan(halfW/radiusM) off its
-    //   arm's bearing; once the miter is capped (any merge under ~19 degrees) that exceeds
-    //   half the angle between the arms, so adjacent arms' corners INTERLEAVE and the sorted
-    //   polygon self-intersects. The fan and the ring bands then fold back through themselves
-    //   — the hole at the top of every shallow Y-merge. Sorting ARMS and keeping each arm's
-    //   pair together makes the outline star-shaped about the centre by construction, and a
-    //   star-shaped polygon cannot fold a hub fan.
+    //Sampled by ARC LENGTH at the mouth's own column spacing, so every boundary edge is about
+    //the same length. Uneven edges are what made a cap of slivers: a 3 m gap edge beside a 2 cm
+    //one is 53:1 however well the interior is triangulated.
     //
-    //Each point carries `edgeOpen`: whether the edge from it to the NEXT point faces bare
-    //terrain (and so wants a buried skirt) or is a road's mouth (and must stay open, or the
-    //cap walls off the very road it exists to serve). Derived here, where the arms are known,
-    //rather than re-inferred from vertex keys downstream — a merged corner belongs to two
-    //arms at once and no key can say that.
+    //Each point carries `edgeOpen`: whether the edge from it to the NEXT point faces bare terrain
+    //(and so wants a buried skirt) or is a road's mouth (and must stay open, or the cap walls off
+    //the very road it exists to serve). Derived here, where the arms are known, rather than
+    //re-inferred from vertex keys downstream — a merged corner belongs to two arms at once and no
+    //key can say that.
     //
-    //→ [{ x, z, cx, cz, y, pathId, armKey, s, edgeOpen }] or null when degenerate.
+    //→ [{ x, z, cx, cz, y, dropM, pathId, armKey, s, edgeOpen }] or null when degenerate.
     capOutline: function(junction, solves){
       var PS = ALand.runtime.terrain.PathSolve;
+      var RMB = ALand.runtime && ALand.runtime.RouteMeshBuilder;
       if(!junction || !junction.arms || junction.arms.length < 2) return null;
       var cx = junction.x, cz = junction.z;
       var i;
-      //The gap between two arms is filled by the REGION's own boundary, sampled at the same
-      //bearings the carve levels — so the cap covers exactly the ground that was flattened,
-      //neither chording inside it (bare earth in the middle of the crossing) nor reaching past
-      //it (a corner standing in the feather band, which is how it sank into the hill).
       var bnd = (junction.boundary && junction.boundary.length) ? junction.boundary : null;
       var fallbackR = junction.footprintM > 0 ? junction.footprintM : junction.radiusM;
       var radAt = function(ang){ return bnd ? _radiusAt(bnd, ang) : fallbackR; };
 
-      //── each arm's mouth: its two trimmed corners, ordered by bearing about the centre ──
-      var mouths = [];
+      //── each arm's mouth: the ribbon's own cross-section there, ordered by bearing ──
+      var mouths = [], spacing = Infinity;
       for(i = 0; i < junction.arms.length; i++){
         var arm = junction.arms[i];
         var sv = solves[arm.pathId];
@@ -1302,73 +1393,69 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         //Where this arm's ribbon stops: as far along it as the region reaches, away from the
         //junction. Per-arm, so a merge's two sides are trimmed by their own overlap — and
         //resolved to an arc position in build(), where the centre's offset along this arm is
-        //known (see mouthS: `s` and the trim only share an origin when the centre is on this
-        //route, which a road that stopped short is not).
+        //known (`s` and the trim only share an origin when the centre is on this route, which a
+        //road that stopped short is not).
         var at = (arm.mouthS != null) ? arm.mouthS
                : Math.max(0, Math.min(sv.length, arm.s + arm.sign * (arm.trimM != null ? arm.trimM : fallbackR)));
         var f = PS.frameAt(sv, at);
-        //cx/cz — the arm's CENTERLINE at the trim. The ribbon lays each row flat at its
-        //centerline height (one ground sample for the whole cross-section), so the cap has to
-        //ask the same question at the same place. Sampling the ground under the rim CORNER
-        //instead puts it half a road-width off to the side, and on any cross-slope the cap's
-        //edge and the ribbon's last row then sit at different heights and visibly fail to meet.
+        //THE RIBBON'S PROFILE, not a copy of it. `lift` is 0 here on purpose: the cap applies its
+        //own lift, and all this needs from the profile is the lateral columns and which of them
+        //stand on the road top (drop 0) versus hang down a kerb face.
+        var cols = _mouthColumns(RMB, sv, arm);
         //`armKey` identifies the ARM, not the route. A road passing THROUGH a junction has two
-        //arms with the same pathId leaving in opposite directions, and the gap between them is
-        //an open side of the cap like any other.
+        //arms with the same pathId leaving in opposite directions, and the gap between them is an
+        //open side of the cap like any other.
         var key = arm.pathId + '#' + arm.sign;
-        var mk = function(frac){
-          var sx = f.x + f.rightX * arm.halfW * frac, sz = f.z + f.rightZ * arm.halfW * frac;
-          return { x: sx, z: sz, cx: f.x, cz: f.z, pathId: arm.pathId, armKey: key,
-                   s: at, y: f.y, bearing: Math.atan2(sz - cz, sx - cx) };
-        };
-        //THE WHOLE CROSS-SECTION, not just its two corners — see MOUTH_FRACS.
-        var run = [], mfi;
-        for(mfi = 0; mfi < MOUTH_FRACS.length; mfi++) run.push(mk(MOUTH_FRACS[mfi]));
+        var run = [], ci;
+        for(ci = 0; ci < cols.length; ci++){
+          var sx = f.x + f.rightX * cols[ci].lat, sz = f.z + f.rightZ * cols[ci].lat;
+          run.push({ x: sx, z: sz, cx: f.x, cz: f.z, pathId: arm.pathId, armKey: key,
+                     s: at, y: f.y, dropM: cols[ci].drop,
+                     bearing: Math.atan2(sz - cz, sx - cx) });
+        }
+        if(run.length < 2) continue;
+        //The rim's own vertex spacing, which is what the gap fills and the interior lattice both
+        //match so that no edge is an order of magnitude off its neighbour.
+        var sp = arm.halfW / 2;
+        if(sp > 0.1 && sp < spacing) spacing = sp;
         var p0 = run[0], p1 = run[run.length - 1];
         var mb = Math.atan2(f.z - cz, f.x - cx);
-        //Which corner LEADS: the one at the lower bearing about the centre. Both are compared
-        //as signed offsets from the mouth's own bearing, so the +-pi wrap never picks the
-        //wrong one — and so it still holds when the two do NOT straddle that bearing, which
-        //happens whenever the centre sits off this arm's centerline (it is the running mean of
-        //the join proposals, so two roads ending near each other put it between them).
+        //Which corner LEADS: the one at the lower bearing about the centre. Both are compared as
+        //signed offsets from the mouth's own bearing, so the ±pi wrap never picks the wrong one —
+        //and so it still holds when the two do NOT straddle that bearing, which happens whenever
+        //the centre sits off this arm's centerline (it is the running mean of the join proposals,
+        //so two roads ending near each other put it between them).
         var d0 = _delta(p0.bearing, mb), d1 = _delta(p1.bearing, mb);
         if(d0 > d1){ run.reverse(); var dt = d0; d0 = d1; d1 = dt; }
         mouths.push({ b: mb, run: run, a: run[0], z2: run[run.length - 1], da: d0, dz: d1 });
       }
       if(mouths.length < 2) return null;
+      if(!(spacing < Infinity)) spacing = 1;
       mouths.sort(function(p, q){ return p.b - q.b; });
 
       //── pass 1: fuse the mouths that overlap, and measure the gaps that remain ──
-      //Two passes because a fusion is shared: the corner it produces belongs to the mouth
-      //before it AND the mouth after it, so it has to be settled before either is emitted —
-      //emitting as we walk pushed the shared corner twice and every duplicate became a
-      //sliver triangle in the fan.
+      //Two passes because a fusion is shared: the corner it produces belongs to the mouth before
+      //it AND the mouth after it, so it has to be settled before either is emitted — emitting as
+      //we walk pushed the shared corner twice and every duplicate became a sliver triangle.
       for(i = 0; i < mouths.length; i++){
         var m = mouths[i], nx = mouths[(i + 1) % mouths.length];
-        //Sweep from this mouth's trailing corner round to the next mouth's leading one.
-        //
-        //⚠ MEASURED FROM THE ARMS, NOT BETWEEN THE CORNERS. The corner-to-corner difference
-        //is ambiguous once a gap exceeds half a turn — two roads leaving 30 degrees apart
-        //have a 330 degree gap on the other side — and wrapping it into (-pi, pi] reads that
-        //as an overlap and fuses a corner across the wide-open side. Take the arms' own gap
+        //⚠ MEASURED FROM THE ARMS, NOT BETWEEN THE CORNERS. The corner-to-corner difference is
+        //ambiguous once a gap exceeds half a turn — two roads leaving 30 degrees apart have a
+        //330 degree gap on the other side — and wrapping it into (-pi, pi] reads that as an
+        //overlap and fuses a corner across the wide-open side. Take the arms' own gap
         //(unambiguous, they are sorted) and subtract how far each corner splays off its arm.
-        //A mouth spans [b + da, b + dz] about the centre; the gap that follows it runs from
-        //its trailing corner to the NEXT mouth's leading one. Signed throughout — a leading
-        //corner is normally clockwise of its own arm, but need not be.
         var gapArm = _wrap2pi(nx.b - m.b);
         var sweep = gapArm + nx.da - m.dz;
         var startAng = m.b + m.dz;
         if(sweep <= 1e-3){
           //THE ARMS OVERLAP (the capped-miter case, and any pair too close to separate). Their
-          //corners are out of order, which is exactly the interleave that folded the cap. Fuse
-          //the two into ONE point between them: the ring stays monotone in bearing, and the
-          //shared corner belongs to both mouths, so neither gets skirted shut.
+          //corners are out of order. Fuse the two into ONE point between them: the shared corner
+          //belongs to both mouths, so neither gets skirted shut.
           var mid = startAng + sweep / 2;
           var rr = Math.min(radAt(mid), Math.max(_rad(m.z2, cx, cz), _rad(nx.a, cx, cz)));
           m.fuse = { x: cx + Math.cos(mid) * rr, z: cz + Math.sin(mid) * rr,
                      cx: m.z2.cx, cz: m.z2.cz, pathId: m.z2.pathId, armKey: m.z2.armKey,
-                     s: m.z2.s, y: m.z2.y, bearing: mid, edgeOpen: false };
-          //This mouth ends on the shared corner, and the next one starts from it.
+                     s: m.z2.s, y: m.z2.y, dropM: m.z2.dropM, bearing: mid, edgeOpen: false };
           m.run[m.run.length - 1] = m.fuse; m.z2 = m.fuse; m.dz = _delta(mid, m.b);
           nx.run[0] = m.fuse; nx.a = m.fuse; nx.da = _delta(mid, nx.b);
           nx.skipA = true;                          //emitted once, by this mouth
@@ -1377,35 +1464,48 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         m.gap = { at: startAng, sweep: sweep };
       }
 
-      //── pass 2: emit the ring — mouth, gap, mouth, gap … ──
+      //── pass 2: emit the ring — mouth, fillet, mouth, fillet … ──
       var out = [];
       for(i = 0; i < mouths.length; i++){
         m = mouths[i];
-        //The mouth's own columns. Every edge WITHIN the run is that road's mouth (closed);
-        //only the last one can face bare ground.
+        var nxm = mouths[(i + 1) % mouths.length];
+        //The mouth's own columns. Every edge WITHIN the run is that road's mouth (closed); only
+        //the last one can face bare ground.
         for(var ri = (m.skipA ? 1 : 0); ri < m.run.length; ri++){
           m.run[ri].edgeOpen = (ri === m.run.length - 1) ? !!m.gap : false;
           out.push(m.run[ri]);
         }
         if(!m.gap) continue;                        //fused: the next mouth starts here
-        //GAP FILL along the region's boundary. One segment per ~10 degrees, at whatever radius
-        //the shared ground actually reaches there — a square corner on a crossroads, a long
-        //taper on a merge — instead of the circular arc a disc had to draw.
-        var steps = Math.ceil(m.gap.sweep / (Math.PI / 18));
+        var A = m.z2, Bp = nxm.a;
+        var midAng = m.gap.at + m.gap.sweep / 2, rmid = radAt(midAng);
+        var Px = cx + Math.cos(midAng) * rmid, Pz = cz + Math.sin(midAng) * rmid;
+        //c = 2P − (a+b)/2 puts the quadratic exactly through P at t = 0.5.
+        var Cx = 2 * Px - (A.x + Bp.x) / 2, Cz = 2 * Pz - (A.z + Bp.z) / 2;
+        //Steps from the control polygon's length — the standard cheap over-estimate of a
+        //quadratic's arc length, so the samples are never sparser than the mouth's columns.
+        var ctrlLen = Math.sqrt((Cx - A.x) * (Cx - A.x) + (Cz - A.z) * (Cz - A.z)) +
+                      Math.sqrt((Bp.x - Cx) * (Bp.x - Cx) + (Bp.z - Cz) * (Bp.z - Cz));
+        //⚠ max(1, …), NOT max(2, …). Forcing at least one interior sample means a 5 cm gap between
+        //two arms gets a point planted in the middle of it, and the boundary grows a 2 cm spike —
+        //two vertices that are neighbours-but-one and 4 cm apart, which the consecutive-pairs
+        //dedupe below cannot see. Every triangle touching that spike is a splinter. A gap shorter
+        //than the rim's own spacing wants no samples at all: it is one straight edge.
+        var steps = Math.max(1, Math.min(48, Math.ceil(ctrlLen / spacing)));
         for(var k = 1; k < steps; k++){
-          var ang = m.gap.at + m.gap.sweep * (k / steps);
-          var rg = radAt(ang);
-          out.push({ x: cx + Math.cos(ang) * rg, z: cz + Math.sin(ang) * rg,
-                     //No arm to borrow a centreline from: a gap-fill point stands on the
-                     //junction's own graded surface, which is what the carve levelled it to.
-                     cx: null, cz: null, pathId: null, armKey: null, s: null,
-                     y: _surfaceY(junction, cx + Math.cos(ang) * rg, cz + Math.sin(ang) * rg),
-                     bearing: ang, edgeOpen: true });
+          var t = k / steps, it = 1 - t, w = it * it, wc = 2 * it * t, wb = t * t;
+          var fx = w * A.x + wc * Cx + wb * Bp.x, fz = w * A.z + wc * Cz + wb * Bp.z;
+          out.push({ x: fx, z: fz,
+                     //No arm to borrow a centreline from: a fillet point stands on the junction's
+                     //own graded surface, which is what the carve levelled it to.
+                     cx: null, cz: null, pathId: null, armKey: null, s: null, dropM: 0,
+                     y: _surfaceY(junction, fx, fz),
+                     bearing: Math.atan2(fz - cz, fx - cx), edgeOpen: true });
         }
       }
-      //DEDUPE. Fused corners and gap samples can land on top of each other, and a boundary with
-      //a 2 cm edge beside a 3 m one triangulates into slivers whatever the ring count. Drop the
-      //later of any near-coincident pair, keeping whichever carries a mouth — an arm's own
+
+      //DEDUPE. Fused corners and fillet samples can land on top of each other, and a boundary
+      //with a 2 cm edge beside a 3 m one triangulates into slivers whatever else is done. Drop
+      //the later of any near-coincident pair, keeping whichever carries a mouth — an arm's own
       //vertex is the one that has to survive, because the ribbon meets the cap there.
       var packed = [];
       for(i = 0; i < out.length; i++){
@@ -1415,8 +1515,29 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
             out[i].edgeOpen = prev.edgeOpen;
             packed[packed.length - 1] = out[i];
           } else {
-            prev.edgeOpen = prev.edgeOpen && out[i].edgeOpen;
+            //⚠ THE SURVIVOR INHERITS THE DROPPED POINT'S EDGE, IT DOES NOT AND IT WITH IT.
+            //Dropping out[i] means the edge that used to run out[i] → next now runs prev → next,
+            //and whether THAT faces bare ground is out[i]'s answer, not prev's. This was `&&`,
+            //which can only ever close a side that should be open — and a closed side gets no
+            //skirt, i.e. an open edge you can see under.
+            //⚠ HONESTLY: latent, not observed. Driving it both ways over ordinary crossings and
+            //over 0.4 m paths produced identical outlines — where the dedupe actually fires, the
+            //two flags happen to agree, so `&&` and this were the same answer. It is fixed
+            //because it is wrong, not because it was the bug in anyone's screenshot. Do not go
+            //looking for a symptom that was never demonstrated.
+            prev.edgeOpen = out[i].edgeOpen;
           }
+          continue;
+        }
+        //AND THE SPIKES, which a consecutive-pairs test cannot see. A boundary point whose two
+        //NEIGHBOURS are within MIN_EDGE_M of each other is a hairpin: the ring goes out and comes
+        //straight back, and every triangle that touches it is a splinter however good the
+        //triangulation is. Drop the middle one and let its edge fall to the point before it.
+        if(packed.length >= 2 &&
+           _dist(out[i].x, out[i].z, packed[packed.length - 2].x, packed[packed.length - 2].z) < MIN_EDGE_M){
+          packed[packed.length - 2].edgeOpen = prev.edgeOpen && out[i].edgeOpen ? true : prev.edgeOpen;
+          packed.pop();
+          packed[packed.length - 1].edgeOpen = out[i].edgeOpen;
           continue;
         }
         packed.push(out[i]);
@@ -1424,42 +1545,55 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       while(packed.length > 3 &&
             _dist(packed[0].x, packed[0].z,
                   packed[packed.length - 1].x, packed[packed.length - 1].z) < MIN_EDGE_M){
+        packed[packed.length - 2].edgeOpen = packed[packed.length - 1].edgeOpen;
         packed.pop();
       }
 
-      //⚠ STAR-SHAPED OR NOTHING. Everything downstream rests on the ring's bearing increasing
-      //all the way round exactly once: the hub fan, the ring bands and the point-in-region
-      //lookup are all valid only for a boundary that is monotone about the centre. Fusing
-      //overlapping arms keeps that true when a mouth is two points wide, but a mouth is FIVE
-      //points wide now, and where two arms leave at a hair's angle — two nearly-parallel roads
-      //merging — more than one column can cross over its neighbour's. Two of them did, and the
-      //fan folded: sixteen triangles facing the ground.
+      //⚠ SIMPLE, NOT STAR-SHAPED. The cap is triangulated as a polygon now, so nothing downstream
+      //needs the ring's bearing to increase monotonically — it needs the ring not to cross
+      //itself. That is a far weaker condition, and the difference matters: the old monotone
+      //filter DELETED every point that failed it, and deleting a boundary vertex is deleting the
+      //place a ribbon meets the cap. (It also dropped the point's `edgeOpen` on the floor, which
+      //is the second half of the same hole.)
       //
-      //So enforce it rather than assume it. Start at the lowest bearing and keep only what
-      //advances; a column dropped here belongs to a mouth that is overlapping another road
-      //anyway, and a cap that is merely coarse there beats one that is inside out.
-      var lo = 0, k;
-      for(k = 1; k < packed.length; k++){
-        if(Math.atan2(packed[k].z - cz, packed[k].x - cx) <
-           Math.atan2(packed[lo].z - cz, packed[lo].x - cx)) lo = k;
-      }
-      var ring = [], last = -Infinity;
-      for(k = 0; k < packed.length; k++){
-        var pt = packed[(lo + k) % packed.length];
-        var bg = Math.atan2(pt.z - cz, pt.x - cx);
-        if(bg <= last + 1e-6) continue;
-        //The dropped point's edge is inherited: if it faced bare ground, so does the one before.
-        ring.push(pt); last = bg;
-      }
-      for(k = 0; k < ring.length; k++){
-        if(ring[k].edgeOpen == null) continue;
-      }
+      //So test for what is actually required. In the overwhelming majority of junctions the ring
+      //is already simple and every vertex survives; only where two nearly-parallel roads merge
+      //can a mouth column cross its neighbour's, and there the monotone filter comes back as a
+      //REPAIR — carrying `edgeOpen` forward this time — because a cap that is merely coarse
+      //there beats one that is inside out.
+      var ring = packed;
+      if(!_isSimple(packed)){
+        var lo = 0, k2;
+        for(k2 = 1; k2 < packed.length; k2++){
+          if(Math.atan2(packed[k2].z - cz, packed[k2].x - cx) <
+             Math.atan2(packed[lo].z - cz, packed[lo].x - cx)) lo = k2;
+        }
+        ring = []; var last = -Infinity, pending = null;
+        for(k2 = 0; k2 < packed.length; k2++){
+          var pt = packed[(lo + k2) % packed.length];
+          var bg = Math.atan2(pt.z - cz, pt.x - cx);
+          if(bg <= last + 1e-6){ pending = pt.edgeOpen; continue; }
+          //A point dropped just before this one hands its edge to the point BEFORE it — the edge
+          //that now spans the gap is the dropped one's.
+          if(pending != null && ring.length){ ring[ring.length - 1].edgeOpen = pending; }
+          pending = null;
+          ring.push(pt); last = bg;
+        }
+        if(pending != null && ring.length) ring[ring.length - 1].edgeOpen = pending;
+        junction._capRepaired = packed.length - ring.length;
+      } else junction._capRepaired = 0;
       return ring.length >= 3 ? ring : null;
     },
 
-    //The mouth column fractions, exported so the identity with RouteMeshBuilder._crossSection
-    //can be pinned rather than trusted.
-    mouthFracs: MOUTH_FRACS
+    //The mouth's columns for one arm, exported so the identity with RouteMeshBuilder's own
+    //cross-section can be pinned rather than trusted. (It used to be a bare list of fractions
+    //here and a profile there; now there is one profile and this reads it.)
+    mouthColumnsFor: function(sv, arm){
+      return _mouthColumns(ALand.runtime && ALand.runtime.RouteMeshBuilder, sv, arm);
+    },
+    //Whether a ring crosses itself — the condition the cap's triangulator requires, exported so
+    //a test can assert every junction's boundary meets it instead of assuming it.
+    isSimpleRing: _isSimple
   };
 
   ALand.runtime.terrain.PathJunction = PathJunction;

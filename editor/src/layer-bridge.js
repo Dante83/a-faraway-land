@@ -535,6 +535,19 @@
       //without this hook it conformed to the PRE-fold ground and sat wrong until the next
       //unrelated rebuild — the floating/buried strips in Dante's screenshots).
       if(B._scheduleRouteMeshes) B._scheduleRouteMeshes();
+      //And the crossings, for the same reason one step further on: a junction's disc is carved
+      //from `getHeightAt − Σ(filed deltas)`, which only means anything once the ground the
+      //ledger describes is the ground that is loaded. _syncJunctionCarves defers to here rather
+      //than reading a terrain that is a fold behind its own op log.
+      //⚠ Only once the ground has actually stopped moving. `_foldDirty` means more ops landed
+      //while this fold was in flight, so the terrain is behind its ledger AGAIN and carving a
+      //disc against it now would file exactly the wrong grid this deferral exists to prevent.
+      //Stay armed; the rerun below fires us.
+      if(_pendingJunctionSync && !_foldDirty){
+        var pjs = _pendingJunctionSync; _pendingJunctionSync = null;
+        try { _fileJunctionCarves(pjs.group); }
+        catch(eJ){ console.error('[a-land] junction carve after fold failed:', eJ); }
+      }
       if(B.onChange) B.onChange();
       if(_foldDirty){ _foldDirty = false; _scheduleRecompute(); }
     });
@@ -818,9 +831,23 @@
   //loaded by then says nothing about where those bytes came from.
   var _staleHeightFetches = null;
   var _repristineAgain = null;
+  //⚠ A BAKE IS THE SAME RACE AS BOOT, AND IT LASTS LONGER. The bake overwrites tiles/height with
+  //its output as it goes but saves the pristine INDEX last, so for its whole duration
+  //hasPristineHeight cannot say that a tile has a pristine copy — and a tile that streams in
+  //meanwhile is fetched from tiles/height, which by then already contains the edits, and then has
+  //the journal and every carve grid applied on top of them. Every edit lands TWICE: a road cut
+  //five metres deep renders ten metres deep, and its shoulder is still only two metres wide, so
+  //the cut bank becomes a vertical wall. That is Dante's canyon, from a bake he did not touch.
+  //
+  //Tiles fetched in that window are left UNSTAMPED, exactly like the boot-race ones, and
+  //save.js sweeps them with _repristineHeightTiles once the index is written. Not swept during
+  //the bake: tiles/height-src is still being filled, so there is nothing correct to re-source
+  //from yet.
+  B._heightBakeInFlight = false;
   B._stampHeightTileSource = function(tile, id){
     //Called from the streamer hook: record whether the index was knowable at FETCH time.
     if(!tile || !B._manifestLoaded) return;
+    if(B._heightBakeInFlight) return;
     if(_staleHeightFetches && _staleHeightFetches.has(id)){
       _staleHeightFetches['delete'](id);
       //Left unstamped on purpose → the sweep will re-source it. Debounced, because these
@@ -5414,23 +5441,23 @@
     if(!assets.length) return function(x, z){ return d.getHeightAt(x, z); };
     var vr = ALand.core.heightEncoding(d.mapJson);
     var vScale = (vr[1] - vr[0]) || 1;
+    var LRep = ALand.runtime.layers.LayerReplay;
+    //⚠ THIS SUBTRACTION MUST BE THE EXACT INVERSE OF THE WRITE, and for a long time it was not.
+    //It read each delta grid bilinearly at (x, z) — the obvious thing, and wrong by metres. The
+    //ground never received that field: applyBakeAssetToTile resampled the grid onto the TEXEL
+    //LATTICE first, and getHeightAt reads that lattice back. A carve's creases do not survive
+    //that resampling unchanged, so `getHeightAt − bilinear(delta)` recovers a pre-carve surface
+    //with a groove down one side of the road and a ridge down the other (measured: 0.67 m on an
+    //ordinary hillside), and the NEXT bake carves against that phantom. That is a re-bake moving
+    //ground nobody touched. LayerReplay.appliedDeltaAt inverts the write instead, at the lod
+    //getHeightAt actually answered from — see tests/test-paths/check-fixpoint.js, which bakes
+    //three times and demands the same grid each time.
     return function(x, z){
       var hy = d.getHeightAt(x, z);
+      var lod = d.residentLodAt ? d.residentLodAt(x, z) : 0;
       var sub = 0;
       for(var a = 0; a < assets.length; a++){
-        var A = assets[a];
-        var g = A.delta, gw = A.w, gh = A.h;
-        var ox = A.originX || 0, oz = A.originZ || 0;
-        var sx = A.spanX || 1, sz = A.spanZ || 1;
-        if(x < ox || x > ox + sx || z < oz || z > oz + sz) continue;
-        var fx = (x - ox) / sx * gw - 0.5, fz = (z - oz) / sz * gh - 0.5;
-        if(fx < 0) fx = 0; else if(fx > gw - 1) fx = gw - 1;
-        if(fz < 0) fz = 0; else if(fz > gh - 1) fz = gh - 1;
-        var x0 = fx | 0, z0 = fz | 0;
-        var x1 = x0 < gw - 1 ? x0 + 1 : x0, z1 = z0 < gh - 1 ? z0 + 1 : z0;
-        var tx = fx - x0, tz = fz - z0;
-        sub += g[z0 * gw + x0] * (1 - tx) * (1 - tz) + g[z0 * gw + x1] * tx * (1 - tz) +
-               g[z1 * gw + x0] * (1 - tx) * tz + g[z1 * gw + x1] * tx * tz;
+        sub += LRep.appliedDeltaAt(d, assets[a], x, z, 1, lod);
       }
       return hy - sub * vScale;
     };
@@ -5547,9 +5574,21 @@
     var solve = PS.solve({
       points: def.points, curve: def.curve || 'curve',
       closed: !!def.closed,
-      //Null while junctions are being resolved (the first pass has to solve SOMETHING before
-      //there is a height to agree on); real on every pass after.
-      anchors: _junctionsBuilding ? null : _routeAnchorsFor(def.pathId),
+      //⚠⚠ THESE USED TO BE NULLED WHILE THE JUNCTION PASS WAS RUNNING, AND THAT IS WHY A ROAD
+      //NETWORK NEVER SETTLED. Publishing anchors marks every incident solve stale, so the NEXT
+      //junction build re-solves them — inside the build, where the anchors were being thrown
+      //away. The build therefore always measured UN-ANCHORED roadbeds, always proposed the same
+      //height, and the signature never moved again: a stable fixpoint at the wrong answer. The
+      //junction sits at the height the roads had before they were told to meet it, and the plug
+      //stands proud of every road leaving it — which is exactly what a new road joining an
+      //established network looked like.
+      //Measured on a three-road network over a hill: honouring the anchors settles the worst
+      //arm-to-plane error from 1.885 m to 0.019 m in one round; nulling them holds it at
+      //1.885 m for ever. tests/test-paths/check-settle.js pins both.
+      //The reentrancy guard's job is to stop _routeJunctions() recursing (see the flag's own
+      //note), not to discard the previous round's agreement — and on the very first pass there
+      //are no anchors to read anyway, so "solve something first" still holds.
+      anchors: _routeAnchorsFor(def.pathId),
       sampleHeight: _routeGroundSampler(def.pathId),
       //surfaceOffsetM is SIGNED (below grade for a worn dirt path, above for a road or
       //sidewalk on its own bed); carveDepthM rides along so PathSolve._params can migrate a
@@ -5651,7 +5690,10 @@
     for(var k = 0; k < order.length; k++){
       var id = newest[order[k]];
       var a = (id && B._bakeAssets) ? B._bakeAssets[id] : null;
-      if(a && a.delta) out.push(a);
+      //Label it with the route it belongs to. In-memory only (bake assets are rebuilt from the
+      //op log on load), and it is what lets carveAudit name WHICH carve is ratcheting instead of
+      //printing an anonymous list of grids.
+      if(a && a.delta){ a._alandRouteId = order[k]; out.push(a); }
     }
     return out;
   }
@@ -5696,7 +5738,107 @@
     for(var i = 0; i < jn.boundary.length; i += 3) out += jn.boundary[i].r.toFixed(1) + '.';
     return out;
   }
+  //Surface offset for a junction's own earthworks: the WIDEST arm's — the same road whose
+  //material the cap wears, so the disc is dug to the depth that road is dug to.
+  //
+  //⚠ ONE DEFINITION. The carve fingerprint, the bake and carveAudit's re-solve all read this;
+  //an audit that computes the depth itself is measuring its own arithmetic, not the bake's.
+  function _junctionSurfaceOffset(jn){
+    var widest = null;
+    for(var a = 0; a < (jn.arms || []).length; a++){
+      if(!widest || jn.arms[a].halfW > widest.halfW) widest = jn.arms[a];
+    }
+    var wDef = widest ? (B._routeDefs()[widest.pathId] || null) : null;
+    var off = (wDef && wDef.params && wDef.params.surfaceOffsetM);
+    if(off == null && wDef && wDef.params && wDef.params.carveDepthM != null) off = -wDef.params.carveDepthM;
+    if(off == null) off = -0.08;
+    return off;
+  }
+  //PHASE A: the arms. Routes whose roadbed moved get re-cut here, synchronously, because their
+  //carves are what the discs will be measured against — and then the discs themselves WAIT for
+  //the fold (see the note at the end of this function).
+  //Run the junction agreement to a FIXPOINT before anything is carved.
+  //
+  //One build publishes anchors and marks every incident route stale; the roads only actually
+  //bend on the NEXT solve, and the junction only sees the bent beds on the build after that. Do
+  //one round and stop — which is what happened — and the route carves are cut to round-1 beds
+  //while the discs are cut to a round-2 plane, so every crossing carries the difference as a
+  //step, and the leftover dirt is drained by whatever the user does next instead of by this
+  //edit. Two rounds is the norm (the agreement is a mean, so once each arm lands on it the mean
+  //is unchanged); the cap is a guard, not a budget.
+  var SETTLE_ROUNDS = 5;
+  function _settleJunctions(){
+    var prev = JSON.stringify(B._routeAnchors || {});
+    for(var r = 0; r < SETTLE_ROUNDS; r++){
+      B._routeJunctions();                       //builds, publishes anchors, stales the solves
+      var defs = B._routeDefs();
+      for(var id in defs){                       //…and re-solve NOW, so the next build sees the bend
+        if(defs.hasOwnProperty(id)) B._ensureRouteSolve(defs[id]);
+      }
+      var now = JSON.stringify(B._routeAnchors || {});
+      if(now === prev) return r;
+      prev = now;
+    }
+    console.warn('[a-land] junction heights did not settle in ' + SETTLE_ROUNDS + ' rounds — ' +
+                 'the crossings are carved to a moving agreement. ALand.debug.junctionReport() ' +
+                 '`drop` names which arm is not arriving.');
+    return SETTLE_ROUNDS;
+  }
+  B._settleJunctions = _settleJunctions;
+
   function _syncJunctionCarves(group){
+    var PJ = ALand.runtime.terrain && ALand.runtime.terrain.PathJunction;
+    var d = B.director, size = B.getWorldSize();
+    if(!PJ || !d || !size || !B._routeJunctions) return;
+
+    //Agree on the heights BEFORE cutting anything to them; the settle marks every route whose
+    //bed moved, which is what the drain below re-carves.
+    _settleJunctions();
+
+    //Routes whose roadbed moved because a junction anchor changed: re-cut the ground to the
+    //bed they now have. _commitRouteCarve is deliberate here rather than _refileRoute — the
+    //route's own definition has not changed, only its solved height, and _refileRoute would
+    //re-enter this function.
+    var dirty = B._anchorDirty || null;
+    if(dirty){
+      B._anchorDirty = null;
+      var rdefs = B._routeDefs();
+      _carveCascading = true;
+      for(var dk in dirty){
+        if(!dirty.hasOwnProperty(dk) || !rdefs[dk]) continue;
+        var de = B._ensureRouteSolve(rdefs[dk]);
+        if(de && de.solve) _commitRouteCarve(rdefs[dk], de, group);
+      }
+      _carveCascading = false;
+    }
+
+    //⚠⚠ THE JUNCTION CARVES WAIT FOR THE FOLD. THIS IS THE WHOLE BUG IN DANTE'S SCREENSHOT.
+    //
+    //Everything below samples the PRE-CARVE ground, which is `getHeightAt − Σ(filed deltas)`.
+    //That subtraction is only meaningful while the terrain and the ledger agree — and the route
+    //carve this function was called after has just been APPENDED, while the fold that applies it
+    //is scheduled on a requestAnimationFrame and may run off-thread. So in this tick the ground
+    //still holds the PREVIOUS carve (the unmasked one, cutting straight through the crossing)
+    //while Σδ already counts the new masked one that gives the crossing away. `pre` comes back
+    //low by the road's entire cut — measured at a junction whose recovered pre-carve ground was
+    //13.87 m when the real one was 17.94 m — and the junction dutifully carves a disc that needs
+    //no cutting at all. A frame later the fold lands, the crossing springs back up to the
+    //original hill, and the cap rides up over it: a cobbled fin standing four metres above both
+    //roads at the one place they are supposed to meet.
+    //
+    //So file the discs AFTER the fold. Deferred, not raced: the group id rides along so the
+    //crossing still undoes with the road that made it.
+    if(_pending || _foldRunning){
+      _pendingJunctionSync = { group: (group != null ? group : null) };
+      return;
+    }
+    _fileJunctionCarves(group);
+  }
+  //Armed by _syncJunctionCarves when a fold is in flight; fired by _runRecompute's completion
+  //hook. Null whenever no crossing is waiting on the ground to settle.
+  var _pendingJunctionSync = null;
+  //PHASE B: the discs themselves, against a ground that now matches the ledger.
+  function _fileJunctionCarves(group){
     var PJ = ALand.runtime.terrain && ALand.runtime.terrain.PathJunction;
     var d = B.director, size = B.getWorldSize();
     if(!PJ || !d || !size || !B._routeJunctions) return;
@@ -5704,9 +5846,6 @@
     var layerId = _ensureRouteCarveLayer();
     var vr = ALand.core.heightEncoding(d.mapJson);
     var vScale = (vr[1] - vr[0]) || 1;
-
-    //Which junction carves the layer currently holds (newest op per routeId wins, as the fold
-    //sees it), so we can retire the stale ones.
     var held = {}, ls = B.layers._stack.layers;
     for(var li = 0; li < ls.length; li++){
       var l = ls[li];
@@ -5718,34 +5857,11 @@
         }
       }
     }
-
-    //Routes whose roadbed moved because a junction anchor changed: re-cut the ground to the
-    //bed they now have. _commitRouteCarve is deliberate here rather than _refileRoute — the
-    //route's own definition has not changed, only its solved height, and _refileRoute would
-    //re-enter this function.
-    var dirty = B._anchorDirty || null;
-    if(dirty){
-      B._anchorDirty = null;
-      var rdefs = B._routeDefs();
-      for(var dk in dirty){
-        if(!dirty.hasOwnProperty(dk) || !rdefs[dk]) continue;
-        var de = B._ensureRouteSolve(rdefs[dk]);
-        if(de && de.solve) _commitRouteCarve(rdefs[dk], de, group);
-      }
-    }
-
     var prev = B._junctionCarveSig || {}, next = {};
     for(var j = 0; j < list.length; j++){
       var jn = list[j];
       var rid = JUNCTION_CARVE_PREFIX + jn.id;
-      //Surface offset comes from the WIDEST arm — the same road whose material the cap wears,
-      //so the disc is dug to the depth that road is dug to.
-      var widest = null;
-      for(var a = 0; a < jn.arms.length; a++) if(!widest || jn.arms[a].halfW > widest.halfW) widest = jn.arms[a];
-      var wDef = widest ? (B._routeDefs()[widest.pathId] || null) : null;
-      var off = (wDef && wDef.params && wDef.params.surfaceOffsetM);
-      if(off == null && wDef && wDef.params && wDef.params.carveDepthM != null) off = -wDef.params.carveDepthM;
-      if(off == null) off = -0.08;
+      var off = _junctionSurfaceOffset(jn);
       //⚠ THE FEATHER COMES OFF THE JUNCTION RECORD, and it is not a free parameter here.
       //PathJunction.mask ramps each arm's carve 0->1 across the same band this ramps the disc
       //1->0 across, so the two sum to 1 and the ground is cut exactly once. This used to pass
@@ -5761,6 +5877,7 @@
       next[rid] = sig;
       if(prev[rid] === sig && held[rid]) continue;          //unchanged and already filed
 
+      //⚠ carveAudit re-runs this one too — see the note on the route carve above.
       var grid = PJ.rasterizeCarve(jn, {
         sampleHeight: _routeGroundSampler(rid), gridSpacing: 1, surfaceOffsetM: off
       });
@@ -5899,17 +6016,26 @@
       if(!outline){ row.cap = 'NO OUTLINE'; rows.push(row); continue; }
       row.capPts = outline.length;
 
-      //STAR-SHAPED? Walking the ring, the bearing about the centre must increase every step
-      //but one. Two or more descents means adjacent arms' corners interleaved and the fan
-      //folds through itself — which renders as a hole, not as something subtly wrong.
-      var desc = 0;
-      for(var q = 0; q < outline.length; q++){
+      //⚠ NOT A STAR-SHAPE TEST ANY MORE. This used to count bearing descents around the ring and
+      //call anything but one "SELF-INTERSECTING", because the old radial cap genuinely required a
+      //monotone boundary. The cap is a triangulated polygon now and requires only that the ring
+      //not cross itself — a far weaker condition — so the descent count would flag perfectly good
+      //boundaries. `row.boundary` below asks the question that is actually load-bearing.
+      var q, turn = 0;
+      for(q = 0; q < outline.length; q++){
         var b0 = Math.atan2(outline[q].z - jn.z, outline[q].x - jn.x);
         var b1 = Math.atan2(outline[(q + 1) % outline.length].z - jn.z,
                             outline[(q + 1) % outline.length].x - jn.x);
-        if(b1 - b0 < 0) desc++;
+        var dd = b1 - b0;
+        while(dd > Math.PI) dd -= 2 * Math.PI;
+        while(dd < -Math.PI) dd += 2 * Math.PI;
+        turn += dd;
       }
-      row.cap = (desc === 1 ? 'simple' : 'SELF-INTERSECTING (' + desc + ' descents)');
+      //One full turn about the centre: the ring encloses it exactly once, which is what the cap
+      //covering the junction means. Anything else is a ring that doubles back on itself.
+      row.cap = Math.abs(Math.abs(turn) - 2 * Math.PI) < 0.2
+              ? 'encloses the centre once'
+              : 'WINDS ' + (turn / (2 * Math.PI)).toFixed(2) + ' TURNS';
 
       //THE MEASUREMENT. Build the cap exactly as sync() does — same sampler, same lift — and
       //ask the live ground how far it stands over each vertex.
@@ -5922,7 +6048,7 @@
       var wDef2 = defs[widest.pathId] || null;
       var A = RMB.capArraysForTest(jn, outline, {
         groundAt: function(x, z){ return d.getHeightAt(x, z); },
-        lift: ((mat && mat._dispM != null) ? mat._dispM : 0.15) * 0.5,
+        lift: RMB.surfaceLiftFor(mat, RMB.worstReliefFor(d)),
         surfaceOffsetM: (oSolve.params && oSolve.params.surfaceOffsetM) || 0,
         sinkM: (wDef2 && wDef2.params && wDef2.params.sinkM) || 0,
         tilingM: 8, uvRot: 0,
@@ -5930,40 +6056,581 @@
                  tanX: of2.tanX, tanZ: of2.tanZ }
       });
       if(!A){ row.under = 'no cap'; rows.push(row); continue; }
-      var rings = Math.max(2, Math.min(8, Math.ceil((jn.footprintM || jn.radiusM || 4) / 2)));
-      var nSurf = 1 + outline.length * rings;         //hub + rings; the skirt is meant to be buried
+      //⚠ THE LAYOUT COMES FROM THE CAP, NOT FROM A COPY OF ITS SIZING RULE. This used to
+      //recompute the ring count here — `ceil(footprint / 2)` against the builder's
+      //`ceil(footprint / 1.0)`, and blind to the fact that inner rings carried fewer vertices
+      //than the rim. So `nSurf` was wrong twice over and the walk below never reached the RIM:
+      //the one place the cap meets the ribbons, and the only place anyone has ever complained
+      //about. The report agreed with itself for months while measuring the wrong vertices.
+      //_capArrays returns its own layout now and this reads it.
+      var nSurf = A.nSurface;
       //⚠ SUBTRACT THE LIFT THE CAP IS SUPPOSED TO HAVE. Every road surface rides STRIP_LIFT plus
-      //half the material's vertex-displacement amplitude above the ground on purpose (the
-      //terrain's GPU relief is zero-mean around what getHeightAt reports, so without the
-      //allowance it pokes through). Reporting the raw difference made a perfectly placed cap
-      //read as "floating by 0.245 m" on every junction in the world — the same number every
-      //time, which is the tell: a constant is a convention, not a measurement.
-      var lift = ((mat && mat._dispM != null) ? mat._dispM : 0.15) * 0.5 + 0.02;
-      var lo = Infinity, hi = -Infinity;
+      //half the worst terrain relief above the ground on purpose (the terrain's GPU relief is
+      //zero-mean around what getHeightAt reports, so without the allowance it pokes through).
+      //Reporting the raw difference made a perfectly placed cap read as "floating by 0.245 m" on
+      //every junction in the world — the same number every time, which is the tell: a constant
+      //is a convention, not a measurement.
+      var lift = RMB.surfaceLiftFor(mat, RMB.worstReliefFor(d));
+      //⚠⚠ THIS USED TO BE A TAUTOLOGY, AND IT REPORTED −0.000 … 0.000 m ON A JUNCTION BURIED
+      //UNDER FOUR METRES OF HILL. The cap above is built with `groundAt: getHeightAt`, so every
+      //vertex y IS `getHeightAt + lift` — and subtracting the lift back off and comparing to
+      //getHeightAt gives zero at every vertex of every junction in every world, forever. Zero
+      //spread across four junctions and 180 vertices was the tell; it is a convention, not a
+      //measurement, and it is why the caps passed clean while the crossings looked wrong.
+      //
+      //The question worth asking is whether the GROUND arrived where the junction asked it to:
+      //terrain minus the junction's own solved surface (PathJunction.heightAt + the arm's
+      //surface offset), which is exactly what the carve writes. Positive means the crossing is
+      //still buried in the hill the carve was supposed to take out of it — and because the cap
+      //and the ribbons both ride the live ground here, the whole crossing simply rides up over
+      //the hill with it rather than cutting through, which is what "icky" has been all along.
+      var offW = (oSolve.params && oSolve.params.surfaceOffsetM) || 0;
+      var lo = Infinity, hi = -Infinity, rimLo = Infinity, rimHi = -Infinity;
       for(q = 0; q < nSurf; q++){
-        var u = d.getHeightAt(A.pos[q * 3], A.pos[q * 3 + 2]) - (A.pos[q * 3 + 1] - lift);
+        var vxq = A.pos[q * 3], vzq = A.pos[q * 3 + 2];
+        var u = d.getHeightAt(vxq, vzq) - (PJ.heightAt(jn, vxq, vzq) + offW);
         if(u < lo) lo = u; if(u > hi) hi = u;
+        //Called out separately because the rim is where the complaint lives: a cap whose middle
+        //is perfect and whose rim is 20 cm under the hill is three ribbon ends around a hole.
+        if(q >= A.rimStart && q < A.rimStart + A.rimCount){
+          if(u < rimLo) rimLo = u; if(u > rimHi) rimHi = u;
+        }
       }
       row.under = lo.toFixed(3) + ' … ' + hi.toFixed(3) + ' m';
+      row.underRim = rimLo.toFixed(3) + ' … ' + rimHi.toFixed(3) + ' m';
+      //THE CLIFF INSIDE THE JUNCTION. _surfaceY warps from the agreed plane at the centre to
+      //each arm's own roadbed at its mouth, over that arm's trim — a couple of metres. So an arm
+      //that never came to meet the agreed height does not just read as a big `drop`: it puts
+      //that whole difference INSIDE the crossing, as a ramp `drop / trim` steep. 3.7 m over
+      //2.1 m of trim is a 176% grade in the middle of a junction, and no amount of triangulation
+      //quality makes that look like a road. Read this beside `approach`: `approach` is the ramp
+      //OUTSIDE the junction that was supposed to remove the difference, and `cliff` is what is
+      //left inside it because that ramp did not.
+      var cliff = 0, cliffArm = null;
+      for(var ci = 0; ci < jn.arms.length; ci++){
+        var ca = jn.arms[ci];
+        if(!(ca.trimM > 0) || ca.yTrim == null) continue;
+        var g2 = Math.abs(ca.yTrim - jn.y) / ca.trimM;
+        if(g2 > cliff){ cliff = g2; cliffArm = ca; }
+      }
+      //⚠ WHICH LOD THE GROUND UNDER THIS CROSSING WAS READ OFF. A carve delta is applied to every
+      //resident tile at that tile's own resolution — bilinear at lod 0, BOX-AVERAGED above it
+      //(LayerReplay._sampleGridArea, radius growing with lod). A junction's disc is only a few
+      //metres across, so box-averaging it over a coarse tile flattens the very peak of the cut:
+      //the crossing comes out shallower than it was carved, buried by a fraction of its own
+      //depth, and only where there is real relief to lose. That is one of exactly two ways
+      //`under` can be positive; the other is that the disc was never re-cut to a plane that has
+      //since moved. This column separates them without another round trip.
+      row.lod = (d.residentLodAt ? d.residentLodAt(jn.x, jn.z) : null);
+      row.lod = (row.lod == null) ? '(nothing resident)'
+              : (row.lod === 0 ? '0' : row.lod + ' ⚠ BOX-FILTERED');
+      row.cliff = (cliff * 100).toFixed(0) + '%' +
+        (cliffArm && cliff > 0.30 ? ' ⚠ ' + cliffArm.pathId + ' meets the plane ' +
+          Math.abs(cliffArm.yTrim - jn.y).toFixed(2) + ' m out over ' + cliffArm.trimM.toFixed(1) + ' m'
+         : '');
+      //── mesh SHAPE, which no report has ever carried and which is what "icky" actually meant ──
+      //Correct is not the same as well-shaped: every junction can pass winding, height and
+      //watertightness and still read as a crumpled mess if its triangles are splinters.
+      var worstAsp = 0, folded = 0;
+      for(q = 0; q < A.surfaceTris * 3; q += 3){
+        var i0 = A.idx[q], i1 = A.idx[q + 1], i2 = A.idx[q + 2];
+        var ax = A.pos[i0 * 3], az = A.pos[i0 * 3 + 2];
+        var bx = A.pos[i1 * 3], bz = A.pos[i1 * 3 + 2];
+        var cx2 = A.pos[i2 * 3], cz2 = A.pos[i2 * 3 + 2];
+        var ny = (bz - az) * (cx2 - ax) - (bx - ax) * (cz2 - az);
+        if(ny < -1e-9) folded++;
+        var e0 = Math.hypot(bx - ax, bz - az), e1 = Math.hypot(cx2 - bx, cz2 - bz),
+            e2 = Math.hypot(ax - cx2, az - cz2);
+        var area = Math.abs(ny) / 2, lng = Math.max(e0, e1, e2);
+        if(area > 1e-9){
+          var asp = lng * lng / (2 * area);
+          if(asp > worstAsp) worstAsp = asp;
+        }
+      }
+      row.tris = A.surfaceTris + ' surf / ' + A.rimCount + ' rim / ' + A.interiorCount +
+                 ' lattice @ ' + A.latticeM.toFixed(2) + ' m';
+      row.slivers = worstAsp.toFixed(1) + ':1' + (folded ? '  ⚠ ' + folded + ' FOLDED' : '');
+      //Is the ring simple, and did the outline have to be repaired to make it so? A repair drops
+      //boundary vertices, and a dropped boundary vertex is a place a ribbon no longer meets the cap.
+      row.boundary = (PJ.isSimpleRing && PJ.isSimpleRing(outline) ? 'simple' : 'SELF-INTERSECTING') +
+                     (jn._capRepaired ? ' (repaired, ' + jn._capRepaired + ' dropped)' : '');
+      //Every open side must carry a skirt, or you can see under the cap. This is the invariant
+      //the two edgeOpen bugs broke, and it is one subtraction.
+      var openSides = 0;
+      for(q = 0; q < outline.length; q++) if(outline[q].edgeOpen) openSides++;
+      row.skirt = (A.skirtTris / 2) + ' of ' + openSides + ' open sides' +
+                  (A.skirtTris / 2 === openSides ? '' : '  ⚠ UNSKIRTED');
       if(hi > worstUnder){ worstUnder = hi; worstId = jn.id; }
       rows.push(row);
     }
 
     if(console.table) console.table(rows); else console.log(rows);
     void 0;
-    console.log('[a-land] ' + list.length + ' junction(s). `under` is terrain minus cap, at every ' +
-      'cap vertex, with the road surface\'s own lift already taken off: ~0 is flush, positive ' +
-      'is buried, negative is floating. `shape` should read region — DISC fallback means the ' +
-      'roads shared no ground and it drew a circle instead. `grade` 0.0% on a junction that ' +
-      'sits on a visible slope is a bug. `approach` is the ramp the worst arm needs to reach ' +
-      'the agreed height — tens of percent there is the funnel, not a road.' +
+    console.log('[a-land] ' + list.length + ' junction(s). `under` is the LIVE TERRAIN minus the ' +
+      'junction\'s own solved surface, at every cap vertex: ~0 means the carve landed, positive ' +
+      'means the crossing is still buried in the hill it was supposed to cut through (and since ' +
+      'cap and ribbons both ride the live ground, the whole crossing rides up over that hill ' +
+      'rather than cutting it). `underRim` is the same at the RIM alone, where the cap meets the ' +
+      'ribbons. ⚠ THIS USED TO COMPARE THE CAP TO THE GROUND IT WAS BUILT FROM and so read ' +
+      '−0.000 … 0.000 m on a junction buried under four metres. `cliff` is the grade INSIDE the ' +
+      'crossing: the junction surface warps from the agreed plane at its centre to each arm\'s ' +
+      'own roadbed at its mouth, so an arm that never came to meet the agreed height leaves that ' +
+      'whole difference as a ramp a couple of metres long. Over ~30% is not a junction, it is a ' +
+      'step. ' +
+      '`slivers` is the worst triangle aspect (under ~8:1 reads as a surface; 50:1 reads as a ' +
+      'crumpled mess however exactly the heights are placed). `skirt` must cover every open ' +
+      'side or you can see under the cap. `boundary` repaired means outline vertices were ' +
+      'DROPPED to make the ring simple, and a dropped one is a place a ribbon no longer meets ' +
+      'the cap. `shape` should read region — DISC fallback means the roads shared no ground and ' +
+      'it drew a circle instead. `grade` 0.0% on a junction that sits on a visible slope is a ' +
+      'bug. `approach` is the ramp the worst arm needs to reach the agreed height — tens of ' +
+      'percent there is the funnel, not a road.' +
       (worstId ? ' Worst: ' + worstId + ' at +' + worstUnder.toFixed(3) + ' m.' : ''));
     return rows;
   };
+  //--- the carve audit -----------------------------------------------------------------
+  //ALand.debug.carveAudit()  — WOULD THE NEXT BAKE MOVE THE GROUND?
+  //
+  //A road that rendered correctly grew a trench down one side and a fin out of the middle after
+  //nothing but a REBUILD. The solve did not change and the mesh did not move, so the suspect is
+  //the carve failing to be a fixpoint: bake it twice, get two different grounds.
+  //
+  //⚠⚠ THE FIRST VERSION OF THIS MEASURED NOTHING AND REPORTED 0.0000 m OVER 24 139 PROBES.
+  //It computed `residual = getHeightAt − (preCarve + Σδ)` with `preCarve` supplied by
+  //_routeGroundSampler, which IS `getHeightAt − Σδ` read by a bilinear copy of the same loop.
+  //So it evaluated `h − (h − Σδ + Σδ)`: zero by algebra, on any world, however hard the carve
+  //ratchets. That zero was written up as a falsified hypothesis. It was an untested one.
+  //A CONTROL THAT CANNOT FAIL IS NOT A CONTROL — the same trap check-carve fell into.
+  //
+  //What is measured now is the question the next ⌘B actually asks: re-solve every filed carve
+  //against the ground AS IT STANDS, and compare the delta grid that comes out with the delta
+  //grid that is filed. Identical grids mean a re-bake is a no-op. Where they differ, `drift` is
+  //exactly the metres the next bake will add, and `driftAt` is where to fly. A signed drift band
+  //along one side of a road is what shot 4's trench-and-fin looks like from above.
+  //
+  //It is a FIXPOINT test, deliberately: each carve is re-solved against the current sum rather
+  //than against the sum as it would stand mid-bake. If every carve reproduces itself here, the
+  //whole set is a fixpoint and the order does not matter.
+  ALand.debug.carveAudit = function(opts){
+    opts = opts || {};
+    var d = B.director;
+    if(!d || !B.layers){ console.warn('[a-land] carveAudit: no director'); return null; }
+    var PS = ALand.runtime.terrain && ALand.runtime.terrain.PathSolve;
+    var PJ = ALand.runtime.terrain && ALand.runtime.terrain.PathJunction;
+    var assets = _allRouteCarveAssets();
+    if(!assets.length){ console.log('[a-land] carveAudit: no route carves filed.'); return []; }
+    var vr = ALand.core.heightEncoding(d.mapJson);
+    var vScale = (vr[1] - vr[0]) || 1;
+    //A carve grid is ~1 m, so 2 m of stride is plenty and keeps a long road to a few thousand
+    //probes. Pass { strideM: 1 } to walk every cell of a suspect carve.
+    var stride = opts.strideM > 0 ? opts.strideM : 2;
+
+    //Bilinear read of a delta grid at a world point, in world metres. `scale` is 1 for a grid
+    //the rasterizer just handed back (already metres) and vScale for a filed one (normalised).
+    //Outside the grid's own region the answer is 0 — a point the new carve no longer reaches is
+    //a real difference, not a clamp.
+    function gridAt(g, x, z, scale){
+      var ox = g.originX || 0, oz = g.originZ || 0, sx = g.spanX || 1, sz = g.spanZ || 1;
+      if(x < ox || x > ox + sx || z < oz || z > oz + sz) return 0;
+      var gw = g.w, gh = g.h, a = g.delta;
+      var fx = (x - ox) / sx * gw - 0.5, fz = (z - oz) / sz * gh - 0.5;
+      if(fx < 0) fx = 0; else if(fx > gw - 1) fx = gw - 1;
+      if(fz < 0) fz = 0; else if(fz > gh - 1) fz = gh - 1;
+      var x0 = fx | 0, z0 = fz | 0;
+      var x1 = x0 < gw - 1 ? x0 + 1 : x0, z1 = z0 < gh - 1 ? z0 + 1 : z0;
+      var tx = fx - x0, tz = fz - z0;
+      return (a[z0 * gw + x0] * (1 - tx) * (1 - tz) + a[z0 * gw + x1] * tx * (1 - tz) +
+              a[z1 * gw + x0] * (1 - tx) * tz       + a[z1 * gw + x1] * tx * tz) * scale;
+    }
+
+    //Re-run the rasterizer for one filed carve exactly as the bake runs it — same sampler, same
+    //spacing, same mask, same junction depth (via _junctionSurfaceOffset, which the bake reads
+    //too). Returns a grid in WORLD METRES, or { gone: true } for a carve whose route or junction
+    //no longer exists (which is a bookkeeping finding of its own: it is still being subtracted).
+    function resolveCarve(routeId){
+      if(routeId.indexOf(JUNCTION_CARVE_PREFIX) === 0){
+        if(!PJ || !B._routeJunctions) return null;
+        var jid = routeId.slice(JUNCTION_CARVE_PREFIX.length);
+        var list = B._routeJunctions() || [], jn = null;
+        for(var i = 0; i < list.length; i++) if(String(list[i].id) === jid) jn = list[i];
+        if(!jn) return { gone: true };
+        return PJ.rasterizeCarve(jn, { sampleHeight: _routeGroundSampler(routeId), gridSpacing: 1,
+                                       surfaceOffsetM: _junctionSurfaceOffset(jn) });
+      }
+      if(!PS || !B._routeDefs) return null;
+      var def = B._routeDefs()[routeId] || null;
+      if(!def) return { gone: true };
+      var e = B._ensureRouteSolve(def);
+      if(!e || !e.solve) return { gone: true };
+      return PS.rasterizeCarve(e.solve, { sampleHeight: _routeGroundSampler(routeId), gridSpacing: 1,
+                                          mask: _routeJunctionMask(routeId) });
+    }
+
+    //Which lod actually answered here — asked the way getHeightAt asks it, off the director's own
+    //tileMath and heightCache, rather than guessing at a tile store's key shape the way the first
+    //version did (it found nothing and printed `(unknown)` on every row of a real world, which
+    //reads as a clean column and is not one).
+    var tileMath = ALand.core.tileMath, hsrc = d.heightSource, hcache = d.heightCache;
+    var lodLive = !!(tileMath && hsrc && hcache && hcache.get);
+    var _tp = { x: 0, y: 0 };
+    function lodAt(x, z){
+      if(!lodLive) return null;
+      for(var lod = 0; lod <= hsrc.maxLod; lod++){
+        tileMath.worldToTileInto(x, z, lod, hsrc.tileSize, _tp);
+        if(hcache.get(tileMath.tileId(lod, _tp.x, _tp.y))) return lod;
+      }
+      return null;
+    }
+
+    var rows = [], worst = 0, worstAt = null, worstId = null, coarse = 0, probes = 0, gone = 0;
+    var railedAll = 0;
+    for(var a2 = 0; a2 < assets.length; a2++){
+      var A2 = assets[a2], id = A2._alandRouteId || ('#' + a2);
+      var fresh = null, note = '';
+      try { fresh = resolveCarve(id); }
+      catch(err){ note = 'RE-SOLVE THREW: ' + (err && err.message ? err.message : err); }
+      if(fresh && fresh.gone){ gone++; note = '⚠ still filed, but its route/junction is GONE'; fresh = null; }
+      else if(fresh && !fresh.delta){ note = 're-solve produced no grid'; fresh = null; }
+      else if(fresh && (fresh.originX !== A2.originX || fresh.spanX !== A2.spanX ||
+                        fresh.w !== A2.w || fresh.h !== A2.h)){
+        note = 'REGRIDDED ' + A2.w + 'x' + A2.h + ' → ' + fresh.w + 'x' + fresh.h;
+      }
+      var dLo = Infinity, dHi = -Infinity, lods = {}, n = 0, wLocal = 0, wLocalAt = null, over = 0;
+      var railed = 0;
+      for(var wz = A2.originZ; wz <= A2.originZ + A2.spanZ; wz += stride){
+        for(var wx = A2.originX; wx <= A2.originX + A2.spanX; wx += stride){
+          var stored = gridAt(A2, wx, wz, vScale);
+          var now = fresh ? gridAt(fresh, wx, wz, 1) : 0;
+          if(stored > -1e-6 && stored < 1e-6 && now > -1e-6 && now < 1e-6) continue;  //untouched
+          if(stored < dLo) dLo = stored; if(stored > dHi) dHi = stored;
+          if(fresh){
+            var dr = now - stored;
+            if(Math.abs(dr) > 0.01) over++;
+            if(Math.abs(dr) > Math.abs(wLocal)){ wLocal = dr; wLocalAt = [wx, wz]; }
+          }
+          //⚠ THE ENCODING RAIL. applyBakeAssetToTile writes `data[i] + dv` CLAMPED to [0,1]
+          //(LayerReplay.js), so a cut that would drive the ground below the encoding floor is
+          //silently truncated. The height that comes back is then NOT (pre-carve + delta), and
+          //_routeGroundSampler recovers a pre-carve surface too HIGH by exactly what was
+          //truncated — so the next bake cuts deeper from it, clips again, and ratchets. Ground
+          //sitting on either rail under a non-zero carve is that mechanism firing.
+          var norm = (d.getHeightAt(wx, wz) - vr[0]) / vScale;
+          if(norm <= 1e-5 || norm >= 1 - 1e-5) railed++;
+          var L = lodAt(wx, wz);
+          if(L != null){ lods[L] = (lods[L] || 0) + 1; if(L > 0) coarse++; }
+          n++; probes++;
+        }
+      }
+      if(!n) continue;
+      var lodStr = Object.keys(lods).sort().map(function(k){
+        return 'lod ' + k + ': ' + Math.round(lods[k] / n * 100) + '%';
+      }).join(', ');
+      rows.push({
+        carve: id,
+        cells: A2.w + 'x' + A2.h,
+        probes: n,
+        delta: dLo.toFixed(2) + ' … ' + dHi.toFixed(2) + ' m',
+        drift: fresh ? (wLocal >= 0 ? '+' : '') + wLocal.toFixed(4) + ' m' : '(not re-solved)',
+        over1cm: fresh ? Math.round(over / n * 100) + '%' : '-',
+        driftAt: wLocalAt ? wLocalAt[0].toFixed(0) + ', ' + wLocalAt[1].toFixed(0) : '-',
+        railed: railed ? railed + ' (' + Math.round(railed / n * 100) + '%)' : '0',
+        resident: lodLive ? (lodStr || '(no tile answered)') : '⚠ PROBE DEAD',
+        note: note
+      });
+      railedAll += railed;
+      if(Math.abs(wLocal) > Math.abs(worst)){ worst = wLocal; worstAt = wLocalAt; worstId = id; }
+    }
+
+    if(console.table) console.table(rows); else console.log(rows);
+    console.log('[a-land] carveAudit: ' + assets.length + ' filed carve(s), ' + probes + ' probes. ' +
+      '`drift` is the filed carve re-solved against the ground as it stands MINUS the carve that ' +
+      'is filed: 0 means the next bake is a no-op, and anything else is the metres it will move ' +
+      'the ground. `resident` should be lod 0 everywhere under a carve — coarser means the solve ' +
+      'is reading a box-filtered ground and cutting a road into it. ' +
+      (worstAt ? 'Worst drift ' + worst.toFixed(4) + ' m on ' + worstId + ' at ' +
+                 worstAt[0].toFixed(0) + ', ' + worstAt[1].toFixed(0) + ' — fly there.'
+               : 'No drift: every carve reproduced itself.') +
+      (coarse ? '  ⚠ ' + coarse + ' probe(s) answered off a COARSE tile.' : '') +
+      (railedAll ? '  ⚠ ' + railedAll + ' probe(s) sit ON THE ENCODING RAIL under a carve: the ' +
+                   'height write clamps to [0,1], so those metres were never applied and the ' +
+                   'pre-carve surface recovered by subtraction is too high by the truncation. ' +
+                   'That ratchets every bake.' : '') +
+      (gone ? '  ⚠ ' + gone + ' carve(s) are still filed and still subtracted, but their route or ' +
+              'junction no longer exists.' : '') +
+      (lodLive ? '' : '  ⚠ THE RESIDENCY COLUMN IS DEAD: no tileMath/heightCache on this director, ' +
+                      'so `resident` says NOTHING — it is not a pass.') +
+      ((_pending || _foldRunning)
+        ? '  ⚠ A FOLD IS IN FLIGHT: the loaded terrain is behind its own op log right now, so ' +
+          'every figure above is provisional. Re-run once it settles.' : ''));
+    return rows;
+  };
+  B.carveAudit = ALand.debug.carveAudit;
+
+  //ALand.debug.carvePoint(x, z) — EVERY TERM THAT DECIDES THE GROUND AT ONE POINT.
+  //
+  //carveAudit says which carve will move and by how much; this says why. The scheme is that the
+  //ground is cut EXACTLY ONCE: inside a junction's region the arms' carves ramp to zero and the
+  //junction's own carve does the whole cut, and the two weights sum to 1 across the feather. If
+  //that ever stops holding — an arm's FILED grid still cutting ground its mask now gives away,
+  //say — then the junction's carve is computed against a surface something else already lowered,
+  //and each re-bake claims the same metres again. `mask now` against `contributes` is that check:
+  //a route with a zero mask here and a non-zero contribution is a stale grid, and the difference
+  //is the ratchet.
+  ALand.debug.carvePoint = function(x, z){
+    var d = B.director;
+    if(!d || !B.layers){ console.warn('[a-land] carvePoint: no director'); return null; }
+    var PJ = ALand.runtime.terrain && ALand.runtime.terrain.PathJunction;
+    var LRep = ALand.runtime.layers.LayerReplay;
+    var vr = ALand.core.heightEncoding(d.mapJson), vScale = (vr[1] - vr[0]) || 1;
+    var assets = _allRouteCarveAssets();
+    var lod = d.residentLodAt ? d.residentLodAt(x, z) : 0;
+    var macro = d.getHeightAt(x, z);
+    var junctions = (B._routeJunctions && B._routeJunctions()) || [];
+
+    //What each filed carve is contributing here, and — for a route — what weight its mask says
+    //it should be carrying at this point at all.
+    var rows = [], sum = 0;
+    for(var a = 0; a < assets.length; a++){
+      var A = assets[a], id = A._alandRouteId || ('#' + a);
+      var dv = LRep.appliedDeltaAt(d, A, x, z, 1, lod) * vScale;
+      sum += dv;
+      var maskNow = '-';
+      if(PJ && id.indexOf(JUNCTION_CARVE_PREFIX) !== 0){
+        var mf = PJ.mask(id, junctions);
+        maskNow = mf ? mf(x, z).toFixed(3) : '1.000 (meets nothing)';
+      }
+      rows.push({ carve: id, contributes: dv.toFixed(3) + ' m', 'mask now': maskNow,
+                  suspect: (PJ && id.indexOf(JUNCTION_CARVE_PREFIX) !== 0 && Math.abs(dv) > 0.05 &&
+                            maskNow !== '-' && parseFloat(maskNow) < 0.05)
+                           ? '⚠ CUTS GROUND ITS MASK GAVE AWAY' : '' });
+    }
+    var pre = macro - sum;
+    if(console.table) console.table(rows); else console.log(rows);
+
+    //Every junction that reaches this point: what surface it is cutting to, and what that costs
+    //from the recovered pre-carve ground versus from the ground as it stands.
+    var jrows = [];
+    for(var j = 0; j < junctions.length; j++){
+      var jn = junctions[j];
+      var over = PJ.outsideBy(jn, x, z);
+      var feather = (jn.featherM != null ? jn.featherM : 2);
+      if(over > feather) continue;
+      var off = _junctionSurfaceOffset(jn);
+      var target = PJ.heightAt(jn, x, z) + off;
+      var t = 1;
+      if(over > 0){ var u = 1 - over / feather; t = u * u * (3 - 2 * u); }
+      //What the junction's own FILED carve is contributing right here, so the two can be read
+      //against each other: if `cut from pre` and `filed` disagree by metres while `pre` is
+      //steady, it is the junction's PLANE that moved since the carve was filed, not the ground.
+      var mine = null;
+      for(var q = 0; q < assets.length; q++){
+        if(assets[q]._alandRouteId === JUNCTION_CARVE_PREFIX + jn.id) mine = assets[q];
+      }
+      var filedHere = mine ? LRep.appliedDeltaAt(d, mine, x, z, 1, lod) * vScale : null;
+      //And how far each arm's own roadbed sits from the height they were made to agree on: the
+      //same `drop` junctionReport prints. A junction whose arms never came to meet it is cutting
+      //ground toward a plane no road actually uses.
+      var drop = 0;
+      for(var ai = 0; ai < jn.arms.length; ai++){
+        var e2 = Math.abs(jn.y - jn.arms[ai].y);
+        if(e2 > drop) drop = e2;
+      }
+      jrows.push({ junction: jn.id, outsideBy: over.toFixed(2) + ' m', weight: t.toFixed(3),
+                   'plane y': jn.y.toFixed(3) + ' m', 'arm drop': drop.toFixed(2) + ' m',
+                   surface: target.toFixed(3) + ' m',
+                   'cut from pre': ((target - pre) * t).toFixed(3) + ' m',
+                   filed: filedHere == null ? '(not filed)' : filedHere.toFixed(3) + ' m',
+                   'cut from live': ((target - macro) * t).toFixed(3) + ' m' });
+    }
+    if(jrows.length){ if(console.table) console.table(jrows); else console.log(jrows); }
+
+    console.log('[a-land] carvePoint ' + x.toFixed(1) + ', ' + z.toFixed(1) +
+      ': live ground ' + macro.toFixed(3) + ' m (read off lod ' + lod + '), filed carves sum to ' +
+      sum.toFixed(3) + ' m, so the recovered PRE-CARVE ground is ' + pre.toFixed(3) + ' m. ' +
+      'A junction re-solve cuts from the PRE-CARVE figure — so if an arm is still contributing ' +
+      'metres here while its mask reads 0, those metres get cut a second time, every bake.' +
+      ((_pending || _foldRunning)
+        ? '  ⚠ A FOLD IS IN FLIGHT: the ground is behind its own op log, so `pre` is provisional.'
+        : ''));
+    return { macro: macro, lod: lod, sum: sum, pre: pre, carves: rows, junctions: jrows };
+  };
+  B.carvePoint = ALand.debug.carvePoint;
+
+  //ALand.debug.tileAudit(x, z)  — IS THE GROUND ON SCREEN THE GROUND THE OP LOG DESCRIBES?
+  //
+  //Every report so far has taken the loaded terrain as the truth and asked whether the roads sit
+  //on it correctly. This asks the other question, and it is the one behind "just the bake did
+  //this": rebuild the tile under a point from PRISTINE bytes plus the journal plus every visible
+  //grid — the exact composition composeCoherentHeightTile uses for a tile that is not resident,
+  //and therefore the composition the bake itself exports — and compare it with the tile that is
+  //actually loaded.
+  //
+  //⚠ THE FAILURE THIS IS FOR. `tiles/height` holds the LAST BAKE'S OUTPUT (pristine + Σδ), while
+  //`tiles/height-src` holds the write-once pristine copy. A tile that streams in from the baked
+  //pyramid and then has the journal and the carve grids applied on top carries every edit TWICE:
+  //a road cut five metres deep renders ten metres deep, and its shoulder — still only two metres
+  //wide — becomes a vertical wall. There is a boot repair for the load-time version of this race
+  //(_repristineHeightTiles); a tile that re-streams around a BAKE, mid-session, is the same race
+  //with no such sweep. `live − rebuilt ≈ −(the carve)` at a road is that, and `pristine` names
+  //which source answered, which is the thing to fix.
+  ALand.debug.tileAudit = function(x, z, opts){
+    opts = opts || {};
+    var d = B.director;
+    if(!d || !d._ready){ console.warn('[a-land] tileAudit: no director'); return null; }
+    var tileMath = ALand.core.tileMath, src = d.heightSource;
+    var lod = opts.lod != null ? opts.lod : (d.residentLodAt ? d.residentLodAt(x, z) : 0);
+    if(lod == null){ console.warn('[a-land] tileAudit: nothing resident at ' + x + ', ' + z); return null; }
+    var tp = { x: 0, y: 0 };
+    tileMath.worldToTileInto(x, z, lod, src.tileSize, tp);
+    var id = tileMath.tileId(lod, tp.x, tp.y);
+    var live = d.heightCache.get(id);
+    if(!live || !live.data){ console.warn('[a-land] tileAudit: tile ' + id + ' is not loaded'); return null; }
+    var vr = ALand.core.heightEncoding(d.mapJson), vScale = (vr[1] - vr[0]) || 1;
+    var ts = src.tileSize;
+
+    //The same pristine ladder composeCoherentHeightTile walks, reported rather than assumed —
+    //which source answered is half the finding.
+    var snap = d._compBase && d._compBase[id];
+    var got;
+    if(snap && snap.length === ts * ts){
+      got = Promise.resolve({ data: snap.slice(), from: '_compBase (this session\'s pre-edit snapshot)' });
+    } else {
+      var hasSrc = B.hasPristineHeight(lod, tp.x, tp.y) === true;
+      var url = hasSrc ? B.projectUrl('tiles/height-src/' + lod + '/' + tp.x + '_' + tp.y + '.png')
+                       : d._urlForTile('height', lod, tp.x, tp.y);
+      got = ALand.runtime.streaming.decodeHeightmapPng(url).then(function(res){
+        if(res.texture && res.texture.dispose) res.texture.dispose();
+        return { data: res.data, from: (hasSrc ? 'tiles/height-src' : 'tiles/height ⚠ NO PRISTINE COPY — ' +
+                 'if this world has been baked, these bytes ALREADY CONTAIN the edits') };
+      });
+    }
+    return got.then(function(pris){
+      var rebuilt = _composeHeightTileFromPristine(
+        { data: pris.data, width: ts, height: ts, lod: lod, x: tp.x, y: tp.y }, id);
+      var lo = Infinity, hi = -Infinity, worst = 0, wi = -1, n = 0;
+      for(var i = 0; i < live.data.length; i++){
+        var dv = (live.data[i] - rebuilt.data[i]) * vScale;
+        if(dv < lo) lo = dv; if(dv > hi) hi = dv;
+        if(Math.abs(dv) > Math.abs(worst)){ worst = dv; wi = i; }
+        if(Math.abs(dv) > 0.01) n++;
+      }
+      var lws = ts * (1 << lod), wpp = lws / (ts - 1);
+      var wx = tp.x * lws + (wi % ts) * wpp, wz = tp.y * lws + ((wi / ts) | 0) * wpp;
+      var out = {
+        tile: 'lod ' + lod + ' / ' + tp.x + ', ' + tp.y,
+        pristine: pris.from,
+        'live − rebuilt': lo.toFixed(3) + ' … ' + hi.toFixed(3) + ' m',
+        worst: worst.toFixed(3) + ' m at ' + wx.toFixed(0) + ', ' + wz.toFixed(0),
+        'texels off by >1cm': n + ' of ' + live.data.length +
+                              ' (' + Math.round(n / live.data.length * 100) + '%)'
+      };
+      console.table ? console.table([out]) : console.log(out);
+      console.log('[a-land] tileAudit: the loaded tile minus the same tile rebuilt from pristine ' +
+        'bytes + journal + every visible grid — which is what the BAKE exports. Zero means the ' +
+        'screen and the op log agree. A band of negative metres along a road means the carve is ' +
+        'in there TWICE: the tile streamed from tiles/height (which holds the last bake\'s output) ' +
+        'and then had the grids applied on top again. Fly to `worst` to see it.' +
+        ((_pending || _foldRunning) ? '  ⚠ A FOLD IS IN FLIGHT — re-run once it settles.' : ''));
+      return out;
+    }, function(err){
+      console.warn('[a-land] tileAudit: could not read the pristine tile:', err);
+      return null;
+    });
+  };
+  B.tileAudit = ALand.debug.tileAudit;
+
+  //ALand.debug.recarveRoutes()  — re-cut every road to the CURRENT rules, once.
+  //
+  //A route's carve is only re-filed when that route is edited or a junction moves its bed. So a
+  //world carved under older rules keeps those grids indefinitely: the roads look settled, every
+  //junction reports `drop 0.00 m`, and the ground beside them is still shaped the old way. It
+  //shows up as carveAudit `drift` on the ROUTE rows — the metres the next bake would move — while
+  //the junction rows sit at 0.0000, and as junctionReport `under` going positive at exactly the
+  //junctions whose arms drifted, because the cap rides the live ground and the live ground is
+  //whatever the arms last cut.
+  //
+  //This re-files every route in ONE undo group and then re-agrees and re-cuts the crossings, so
+  //the whole network lands on one set of rules. Verify with carveAudit: every row should come back
+  //to ~0 drift afterwards, and that is the check, not this function's own say-so.
+  ALand.debug.recarveRoutes = function(){
+    var d = B.director;
+    if(!d || !B.layers || !B._routeDefs){ console.warn('[a-land] recarveRoutes: no director'); return 0; }
+    var defs = B._routeDefs(), ids = [], id;
+    for(id in defs) if(defs.hasOwnProperty(id)) ids.push(id);
+    if(!ids.length){ console.log('[a-land] recarveRoutes: no routes.'); return 0; }
+    //Agree on the heights FIRST, so every carve is cut to a settled bed rather than to one that
+    //the junction pass is about to move.
+    var rounds = _settleJunctions();
+    var group = null, n = 0;
+    //One group so the whole re-cut is a single Ctrl+Z, and the cascade guard is on because we
+    //are already re-carving everything — letting each commit dirty its neighbours would just
+    //re-file the same roads again behind us.
+    _carveCascading = true;
+    try {
+      for(var i = 0; i < ids.length; i++){
+        var def = defs[ids[i]];
+        var e = B._ensureRouteSolve(def);
+        if(!e || !e.solve) continue;
+        _commitRouteCarve(def, e, group);
+        n++;
+      }
+    } finally { _carveCascading = false; }
+    //And the discs, which wait for the fold (see _syncJunctionCarves).
+    _syncJunctionCarves(group);
+    console.log('[a-land] recarveRoutes: re-cut ' + n + ' route(s) to the current rules ' +
+      '(junction heights settled in ' + rounds + ' round(s)); the crossings follow once the fold ' +
+      'lands. Re-run ALand.debug.carveAudit() when it settles — every row should read ~0 drift, ' +
+      'and junctionReport\'s `under` should come back to ~0 wherever the arms were the cause.');
+    return n;
+  };
+  B.recarveRoutes = ALand.debug.recarveRoutes;
+
   //The same report under the editor's own namespace. `ALand.debug` is shared with the runtime
   //modules and is the documented home, but ALandEditor is what is already in reach in an editor
   //console — and a diagnostic nobody can find is a diagnostic that does not exist.
   B.junctionReport = ALand.debug.junctionReport;
+
+  //Every OTHER route's carve weight (PathSolve.carveWeight), junction masks included, so
+  //rasterizeCarve can SHARE a point rather than cutting it once per road that reaches it.
+  //
+  //⚠ Without this two crossing roads each subtract the whole difference to their own bed and the
+  //deltas ADD: measured 2.37 m of ground cut below BOTH roadbeds eight metres from a shallow
+  //crossing. The over-cut region is the lens where the corridors overlap, which at a shallow
+  //angle is long and elliptical — the "weird ellipse" Dante was smoothing out by hand.
+  function _carvePeersFor(pathId){
+    var PS = ALand.runtime.terrain && ALand.runtime.terrain.PathSolve;
+    if(!PS || !PS.carveWeight || !B._routeDefs) return null;
+    var defs = B._routeDefs(), out = [];
+    for(var id in defs){
+      if(!defs.hasOwnProperty(id) || id === pathId) continue;
+      var e = B._ensureRouteSolve(defs[id]);
+      if(!e || !e.solve) continue;
+      out.push(PS.carveWeight(e.solve, { gridSpacing: 1, mask: _routeJunctionMask(id) }));
+    }
+    return out.length ? out : null;
+  }
+  //⚠ THE SHARE IS ONLY RIGHT IF BOTH SIDES KNOW ABOUT IT. Road A carved with B as a peer takes
+  //half the lens; if B's own grid is a stale one that still takes all of it, the pair sum to 1.5
+  //and the ground is over-cut by half instead of by all. So a carve that lands on ground another
+  //route also reaches makes that route dirty, and phase A re-cuts it in the same commit.
+  //`_carveCascading` stops the favour being returned forever: the re-cut routes do not re-dirty
+  //the one that asked.
+  var _carveCascading = false;
+  function _dirtyOverlappingRoutes(pathId, solve){
+    var PS = ALand.runtime.terrain && ALand.runtime.terrain.PathSolve;
+    if(_carveCascading || !PS || !PS.carveWeight || !solve || !B._routeDefs) return;
+    var mine = PS.carveWeight(solve, { gridSpacing: 1 }).aabb;
+    var defs = B._routeDefs();
+    for(var id in defs){
+      if(!defs.hasOwnProperty(id) || id === pathId) continue;
+      var e = B._routeSolves[id];
+      if(!e || !e.solve) continue;
+      var box = PS.carveWeight(e.solve, { gridSpacing: 1 }).aabb;
+      if(box.maxX < mine.minX || box.minX > mine.maxX ||
+         box.maxZ < mine.minZ || box.minZ > mine.maxZ) continue;
+      (B._anchorDirty || (B._anchorDirty = {}))[id] = true;
+    }
+  }
 
   //Rasterize + file one route's carve. `group` ties the op to the route's path op so a
   //single undo reverts vector + terrain together. An entry with no solve (route deleted)
@@ -5980,9 +6647,12 @@
       //The junction mask goes in here too, and it must be the SAME mask the ribbon paint
       //uses: the disc a junction owns has to be cut once and painted once, by the junction.
       //Cut it per-arm and a crossing sinks twice; paint it per-arm and the shapes disagree.
+      //⚠ carveAudit RE-RUNS THIS CALL to ask whether a re-bake would move the ground. Change the
+      //options here and change resolveCarve with them, or the audit measures a carve nobody bakes.
       var grid = PS.rasterizeCarve(solveEntry.solve, {
         sampleHeight: _routeGroundSampler(def.pathId), gridSpacing: 1,
-        mask: _routeJunctionMask(def.pathId)
+        mask: _routeJunctionMask(def.pathId),
+        peers: _carvePeersFor(def.pathId)
       });
       for(var i = 0; i < grid.delta.length; i++) grid.delta[i] /= vScale;   //world m → normalized height
       payload.bakeId = B._storeGridAsset({
@@ -5994,6 +6664,7 @@
     var op = L.Operation({ layerId: layerId, kind: 'bake', toolId: 'route', group: (group != null ? group : null),
                            params: def.params || {}, payload: payload });
     B.layers.appendLayerOp(layerId, op);
+    if(solveEntry && solveEntry.solve) _dirtyOverlappingRoutes(def.pathId, solveEntry.solve);
     _afterDeltaCommit();
   }
 
@@ -6252,21 +6923,15 @@
     if(!asset || !asset.delta) return function(x, z){ return d.getHeightAt(x, z); };
     var vr = ALand.core.heightEncoding(d.mapJson);
     var vScale = (vr[1] - vr[0]) || 1;
-    var g = asset.delta, gw = asset.w, gh = asset.h;
-    var ox = asset.originX || 0, oz = asset.originZ || 0;
-    var sx = asset.spanX || 1, sz = asset.spanZ || 1;
+    var LRep = ALand.runtime.layers.LayerReplay;
+    //Through the same inverse the route carve uses, and for the same reason: the mound the ground
+    //received is the grid RESAMPLED ONTO THE TEXEL LATTICE, so subtracting a bilinear read of the
+    //grid leaves a rim of residue around every shaped object — which the next recompute mounds
+    //again. See LayerReplay.appliedDeltaAt and tests/test-paths/check-fixpoint.js.
     return function(x, z){
       var hy = d.getHeightAt(x, z);
-      if(x < ox || x > ox + sx || z < oz || z > oz + sz) return hy;
-      var fx = (x - ox) / sx * gw - 0.5, fz = (z - oz) / sz * gh - 0.5;
-      if(fx < 0) fx = 0; else if(fx > gw - 1) fx = gw - 1;
-      if(fz < 0) fz = 0; else if(fz > gh - 1) fz = gh - 1;
-      var x0 = fx | 0, z0 = fz | 0;
-      var x1 = x0 < gw - 1 ? x0 + 1 : x0, z1 = z0 < gh - 1 ? z0 + 1 : z0;
-      var tx = fx - x0, tz = fz - z0;
-      var dv = g[z0 * gw + x0] * (1 - tx) * (1 - tz) + g[z0 * gw + x1] * tx * (1 - tz) +
-               g[z1 * gw + x0] * (1 - tx) * tz + g[z1 * gw + x1] * tx * tz;
-      return hy - dv * vScale;
+      var lod = d.residentLodAt ? d.residentLodAt(x, z) : 0;
+      return hy - LRep.appliedDeltaAt(d, asset, x, z, 1, lod) * vScale;
     };
   }
 
@@ -6774,7 +7439,8 @@
       var mat = (def.params && def.params.materialId && B._routeSurfaceMaterial)
               ? B._routeSurfaceMaterial(def.params.materialId) : null;
       out.push({ pathId: def.pathId, solve: e.solve, params: def.params || {},
-                 liftM: (RMBn && RMBn.surfaceLiftFor) ? RMBn.surfaceLiftFor(mat) : 0 });
+                 liftM: (RMBn && RMBn.surfaceLiftFor)
+                          ? RMBn.surfaceLiftFor(mat, RMBn.worstReliefFor(B.director)) : 0 });
     }
     return out;
   }

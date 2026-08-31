@@ -251,4 +251,110 @@ function gridAt(grid, wx, wz){
   assert(shortFade(shortSv.length / 2) > 0, 'and leaves something of the road in the middle');
 }
 
+
+//── THE ROAD IS FLAT AT ITS OWN EDGE, AFTER RECONSTRUCTION ────────────────────────────────────
+//
+//Every assertion above reads the delta grid at CELL CENTRES, which is not how the terrain ever
+//sees it. applyBakeAssetToTile reconstructs the grid BILINEARLY between centres (LayerReplay.js
+//:228 — the box radius comes out at ~0.5 cells at LOD 0, which is bilinear), and that is the
+//surface the ribbon has to sit on.
+//
+//Testing the analytic weight instead of its reconstruction is a control that passes trivially:
+//`t = 1` for `d <= halfW` is trivially true, and was true all the way through the bug. With the
+//plateau ending exactly at the road's edge, the last fully-cut sample sits half a cell INSIDE
+//the road and the first shoulder sample half a cell outside, so the reconstruction is already
+//ramping at d = halfW and the uphill shoulder is left standing by (cross-slope x half a cell).
+//That is the terrain lapping over the outer metre of a road on a cross-slope.
+//
+//So: carve a road across a 30% CROSS-slope (the case that shows it; on the flat every profile
+//looks perfect), reconstruct the way the terrain does, and ask whether the finished ground is
+//the roadbed all the way out to the edge.
+{
+  const CROSS = 0.30;                        //30% side-slope, rising with +x
+  const cross = (x, z) => 40 + CROSS * x;
+  //Down +z, so the slope runs straight across the road.
+  const sv = PS.solve({ points: [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 60 }, { x: 0, y: 0, z: 120 }],
+                        curve: 'line', sampleHeight: cross,
+                        params: { widthM: 6, featherM: 2, surfaceOffsetM: -0.08, maxGradePct: 8 } });
+  const SPACING = 1;                          //what the editor actually files (layer-bridge: gridSpacing 1)
+  const grid = PS.rasterizeCarve(sv, { sampleHeight: cross, gridSpacing: SPACING });
+
+  //applyBakeAssetToTile's own addressing and its own reconstruction.
+  function reconstruct(wx, wz){
+    const fx = (wx - grid.originX) / grid.spanX * grid.w - 0.5;
+    const fz = (wz - grid.originZ) / grid.spanZ * grid.h - 0.5;
+    const cx = Math.max(0, Math.min(grid.w - 1, fx)), cz = Math.max(0, Math.min(grid.h - 1, fz));
+    const x0 = Math.floor(cx), z0 = Math.floor(cz);
+    const x1 = Math.min(grid.w - 1, x0 + 1), z1 = Math.min(grid.h - 1, z0 + 1);
+    const tx = cx - x0, tz = cz - z0;
+    return grid.delta[z0 * grid.w + x0] * (1 - tx) * (1 - tz) +
+           grid.delta[z0 * grid.w + x1] * tx * (1 - tz) +
+           grid.delta[z1 * grid.w + x0] * (1 - tx) * tz +
+           grid.delta[z1 * grid.w + x1] * tx * tz;
+  }
+
+  const AT = 60, halfW = 3;
+  const bed = PS.frameAt(sv, AT).y + sv.params.surfaceOffsetM;
+  //Across the road top, edge to edge, at the resolution the strip lays its own columns.
+  let worst = 0, worstX = 0;
+  for(let lat = -halfW; lat <= halfW + 1e-9; lat += 0.25){
+    const carved = cross(lat, AT) + reconstruct(lat, AT);
+    const err = carved - bed;                 //positive: ground standing OVER the roadbed
+    if(err > worst){ worst = err; worstX = lat; }
+  }
+  assert(worst < 0.01,
+    `the carved ground is the roadbed all the way to the road's edge on a ${(CROSS * 100)}% ` +
+    `cross-slope (worst ${(worst * 100).toFixed(1)} cm standing proud, at lat ${worstX.toFixed(2)} m) ` +
+    `— measured through the BILINEAR reconstruction the terrain uses, not at cell centres`);
+
+  //The control, and it is the whole point: with the plateau stopping at the road's edge the same
+  //measurement fails. Re-weight the grid by hand to the old rule and confirm it does.
+  {
+    const feather = 2;
+    const old = new Float32Array(grid.delta.length);
+    for(let py = 0; py < grid.h; py++){
+      const wz = grid.originZ + (py + 0.5) / grid.h * grid.spanZ;
+      for(let px = 0; px < grid.w; px++){
+        const wx = grid.originX + (px + 0.5) / grid.w * grid.spanX;
+        const d = Math.abs(wx);               //the route runs down x = 0
+        if(d > halfW + feather) continue;
+        let t = d <= halfW ? 1 : 1 - (d - halfW) / feather;
+        t = t * t * (3 - 2 * t);
+        const profY = PS.frameAt(sv, wz).y + sv.params.surfaceOffsetM;
+        old[py * grid.w + px] = (profY - cross(wx, wz)) * t;
+      }
+    }
+    const keep = grid.delta; grid.delta = old;
+    let oldWorst = 0;
+    for(let lat = -halfW; lat <= halfW + 1e-9; lat += 0.25){
+      const err = cross(lat, AT) + reconstruct(lat, AT) - bed;
+      if(err > oldWorst) oldWorst = err;
+    }
+    grid.delta = keep;
+    assert(oldWorst > 0.04,
+      `(control: the old plateau — full cut only out to halfW — leaves ` +
+      `${(oldWorst * 100).toFixed(1)} cm of hillside standing on the road's uphill edge, so this ` +
+      `test can actually fail)`);
+  }
+
+  //And the shoulder is not COMPRESSED by the plateau — the bank starts one cell further out, it
+  //does not get steeper. Its two ends are both smeared by reconstruction (they sit between a
+  //fully-weighted cell and a partial one), so what is worth pinning is the run between them:
+  //the bank climbs monotonically from the roadbed back to the untouched hillside, and takes the
+  //shoulder's whole width plus the reconstruction's own cell to do it.
+  let prev = -1e9, monoBank = true, regained = null;
+  for(let lat = halfW; lat <= halfW + SPACING + 2 + SPACING + 1e-9; lat += 0.25){
+    const carved = cross(lat, AT) + reconstruct(lat, AT);
+    if(carved < prev - 1e-6) monoBank = false;
+    prev = carved;
+    if(regained === null && Math.abs(carved - cross(lat, AT)) < 0.005) regained = lat;
+  }
+  assert(monoBank, 'the uphill bank climbs monotonically from the roadbed back to grade — a dip ' +
+    'in it is the plateau eating into the shoulder rather than displacing it');
+  assert(regained != null && regained >= halfW + SPACING + 2 - 0.5,
+    `and takes the shoulder's whole 2 m to do it, starting a cell out rather than being ` +
+    `squeezed into what the plateau left (back at grade by lat ${regained} m, ` +
+    `road edge ${halfW} m)`);
+}
+
 console.log(process.exitCode ? 'check-carve: FAILURES' : 'check-carve: all ok');

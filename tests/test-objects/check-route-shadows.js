@@ -40,7 +40,13 @@ global.window.THREE = THREE;
 ALand.runtime.terrain = ALand.runtime.terrain || {};
 //A dead-straight route down +Z at y = 0. sync() only ever asks for frames and a length.
 ALand.runtime.terrain.PathSolve = {
-  frameAt: function(solve, at){ return { x: 0, y: 0, z: at, rightX: 1, rightZ: 0 }; }
+  frameAt: function(solve, at){ return { x: 0, y: 0, z: at, rightX: 1, rightZ: 0 }; },
+  //sync() also asks the solve for its end fade and its tiling. Both are genuinely optional
+  //behaviours (an unfaded route, a material's own tiling), so a stub that answers "none" is the
+  //faithful one — and without them this whole file threw on load, which is a failing test that
+  //says nothing about route shadows.
+  endFade: function(){ return null; },
+  tilingFor: function(solve, tilingM){ return tilingM; }
 };
 const SOLVE = { length: 40, spans: [] };
 

@@ -731,25 +731,8 @@
     var tileMath = ALand.core.tileMath;
     var src = d.heightSource, tileSize = src.tileSize;
 
-    var getTile = function(tx, ty){
-      var id = tileMath.tileId(0, tx, ty);
-      var cached = d.heightCache.get(id);
-      if(cached && cached.data) return cached;
-      return ALand.runtime.streaming.decodeHeightmapPng(d._urlForTile('height', 0, tx, ty))
-        .then(function(res){
-          //Transient decode: dispose the DataTexture the decoder makes (never rendered)
-          //and do NOT insert into the render cache (no eviction churn, no side effects).
-          if(res.texture && res.texture.dispose) res.texture.dispose();
-          var tile = { data: res.data, width: res.width, height: res.height, lod: 0, x: tx, y: ty };
-          var stub = { _heightJournal: d._heightJournal, heightSource: d.heightSource };
-          d._applyHeightJournalToTile.call(stub, tile);
-          var bakes = _visibleBakeEntries();
-          for(var i = 0; i < bakes.length; i++){
-            ALand.runtime.layers.LayerReplay.applyBakeAssetToTile(stub, tile, id, bakes[i].asset, bakes[i].opacity);
-          }
-          return tile;
-        }, function(){ return null; });   //missing/corrupt tile → assembler falls back
-    };
+    //ONE recipe, shared with the route carve's lod-0 ground (see _composedLod0Tile below).
+    var getTile = function(tx, ty){ return _composedLod0Tile(tx, ty); };
 
     //Failed-fetch fallback: best-cached-LOD clamped bilinear (soft, but only ever used
     //where the LOD-0 tile itself is unreadable). −1 = unknown, assembler diffuses.
@@ -776,6 +759,270 @@
       n: n, worldX: size[0], worldZ: size[1], tileSize: tileSize,
       getTile: getTile, fallbackAt: fallbackAt, concurrency: 4, onProgress: onProgress || null
     });
+  };
+
+  //--- LOD-0 AUTHORING GROUND ---------------------------------------------------------
+  //⚠⚠ AN AUTHORING OP MUST NEVER READ A COARSE TILE. Every streamed lod above 0 is a
+  //BOX-FILTERED derivation of lod 0 — correct to look at, wrong to solve against — and
+  //`director.getHeightAt` answers from the FINEST RESIDENT lod, i.e. from wherever the
+  //camera has been. A road carve writes `delta = roadbed − sampleHeight(x,z)` and the bake
+  //applies that grid to the LOD-0 tiles, so if sampleHeight answered off a lod-2 tile the
+  //finished ground lands at `H0 + (bed − Hcoarse)` = the roadbed plus `H0 − Hcoarse`. The
+  //road sits at its bed; the ground under it does not, and WHICH road it happens to is
+  //decided by where you flew.
+  //
+  //Measured on Dante's greenfield, lod-0 vs lod-2 ground along the three roads' corridors
+  //(and, as a control that cannot inherit a road's own cut, in a band 40-80 m to either
+  //side): rms 0.36-0.59 m, worst 2.7-8.7 m, 12-24% of points off by more than half a metre.
+  //`ALand.debug.carveAudit()` had route-1-618227 at lod 0: 5% / lod 1: 43% / lod 2: 52%
+  //with drift +3.97 m, and every carve that WAS lod-0 resident was a fixpoint.
+  //
+  //The cure is the one nine other bakes in this editor already use (erosion, insolation,
+  //horizon, smooth, shore, water, acoustic, lighting, navmesh — all through
+  //sampleHeightGridUniform → BakeInputAssembler, whose header names this exact failure):
+  //do not wait for the camera, and do not force residency either. Fetch the tile pristine,
+  //compose it the way a stream-in composes it, and keep it OUT of the render cache.
+  //Forcing residency instead was considered and rejected: heightCache holds 192 tiles, a
+  //diagonal corridor's AABB is up to 36 of them, and TileCache has no pin — they can be
+  //evicted mid-operation.
+  //
+  //`_ground0Src` holds decoded PRISTINE bytes and is never invalidated (pristine is
+  //write-once, and _urlForTile routes these reads to tiles/height-src). `_ground0` holds the
+  //COMPOSED result and is stamped with `_ground0Gen`, which every terrain edit bumps —
+  //because the composition is `pristine + journal + every visible grid asset`, and the carve
+  //sampler subtracts exactly that grid set back out. If the two ever disagreed about which
+  //grids are in play we would be back to recovering a phantom pre-carve surface.
+  var _ground0Src = {};          //tileId -> { data, width, height } | null   (pristine, immutable)
+  var _ground0 = {};             //tileId -> { tile, gen }                    (composed)
+  var _ground0Pend = {};         //tileId -> Promise                          (fetch in flight)
+  var _ground0Gen = 1;
+  var _g0tp = { x: 0, y: 0 }, _g0b = { minX: 0, minZ: 0, maxX: 0, maxZ: 0 };
+  //Whether the last run of samplers actually got lod-0 ground, so a report can say which
+  //surface answered rather than which lod happens to be RESIDENT — those are different
+  //questions now, and printing the second while meaning the first is how this line of work
+  //has produced three reports that could not fail.
+  //`nan` counts samples where NO tile answered at any lod. It is not decoration: a commit
+  //compares it before and after rasterizing and REFUSES to file a carve that read a hole,
+  //because the alternative is getHeightAt's default of 0 m and a road that digs a pit to
+  //sea level through terrain nobody has loaded.
+  B._ground0Stats = { lod0: 0, fallback: 0, worstFallbackLod: -1, nan: 0 };
+  B.resetGround0Stats = function(){
+    var st = B._ground0Stats;
+    st.lod0 = 0; st.fallback = 0; st.worstFallbackLod = -1; st.nan = 0;
+  };
+
+  //Every terrain edit changes `journal + visible grids`, so every composed tile is stale.
+  //Called from _invalidateRouteSolves, which the terrain-edit hooks already fire. The composed
+  //buffers are dropped with the generation rather than left to accumulate — a 256-texel tile is
+  //256 KB and a session that carves its way across a world would otherwise keep every stale
+  //composition of every tile it ever touched.
+  B._invalidateGround0 = function(){
+    _ground0Gen++;
+    _ground0 = {};
+  };
+  //Pristine bytes are worth keeping (they never change, and re-fetching is a network round trip),
+  //but not without a bound: a 4096 m world is 256 lod-0 tiles and 64 MB of Float32. Oldest first,
+  //which for this access pattern is "the corridor you finished editing longest ago".
+  var GROUND0_SRC_CAP = 160, _ground0Order = [];
+  function _ground0Park(id, rec){
+    if(!_ground0Src.hasOwnProperty(id)) _ground0Order.push(id);
+    _ground0Src[id] = rec;
+    while(_ground0Order.length > GROUND0_SRC_CAP){
+      var old = _ground0Order.shift();
+      delete _ground0Src[old];
+      delete _ground0[old];
+    }
+  }
+
+  //Pristine LOD-0 bytes, fetched once per tile per session. Resolves null (and REMEMBERS
+  //the null) when the tile is missing or corrupt on disk, so a hole is not re-fetched on
+  //every sample. Same pristine ladder composeCoherentHeightTile uses, minus its resident
+  //branch (see _ground0Tile for why): this session's pre-edit snapshot, then tiles/height-src,
+  //then tiles/height — which is itself still pristine until a bake overwrites it.
+  //⚠ `park` IS NOT AN OPTIMISATION KNOB. The carve sampler is synchronous and needs these bytes
+  //to still be there on the next call, so its warms park them. The WHOLE-FIELD bake input
+  //(sampleHeightGridUniform → erosion, navmesh, water …) walks every tile in the world once —
+  //256 of them on a 4096 m map, 64 MB of Float32 — and has always streamed them transiently.
+  //Parking those would trade a bounded transient for a lasting one, for a tile nothing will ask
+  //about again.
+  function _ground0Fetch(tx, ty, park){
+    var d = B.director, id = ALand.core.tileMath.tileId(0, tx, ty);
+    if(_ground0Src.hasOwnProperty(id)) return Promise.resolve(_ground0Src[id]);
+    if(_ground0Pend[id]) return _ground0Pend[id];
+    var ts = d.heightSource ? d.heightSource.tileSize : 0;
+    var snap = d._compBase && d._compBase[id];
+    if(snap && ts && snap.length === ts * ts){
+      var srec = { data: snap, width: ts, height: ts };
+      if(park) _ground0Park(id, srec);
+      return Promise.resolve(srec);
+    }
+    var url = (B.hasPristineHeight && B.hasPristineHeight(0, tx, ty) === true)
+      ? B.projectUrl('tiles/height-src/0/' + tx + '_' + ty + '.png')
+      : d._urlForTile('height', 0, tx, ty);
+    var p = ALand.runtime.streaming.decodeHeightmapPng(url)
+      .then(function(res){
+        //Transient decode: dispose the DataTexture the decoder makes (never rendered) and
+        //do NOT insert into the render cache (no eviction churn, no side effects).
+        if(res.texture && res.texture.dispose) res.texture.dispose();
+        var rec = { data: res.data, width: res.width, height: res.height };
+        if(park) _ground0Park(id, rec);
+        delete _ground0Pend[id];
+        return rec;
+      }, function(){
+        if(park) _ground0Park(id, null);
+        delete _ground0Pend[id];
+        return null;
+      });
+    _ground0Pend[id] = p;
+    return p;
+  }
+
+  //A correct LOD-0 tile whether or not the camera ever went there. A resident tile IS the
+  //live composite (the fold and the stream-in hook keep it on the LOD-coherence invariant),
+  //so it is returned as-is; anything else is composed from pristine through
+  //_composeHeightTileFromPristine — the SAME recipe the bake exporter uses. Returns a tile
+  //synchronously, or a Promise of one (or null).
+  //⚠ This is the WHOLE-FIELD bake input (erosion, navmesh, water …), where a resident tile is
+  //the right answer and cheaper. The CARVE sampler must not take that branch — see _ground0Tile.
+  function _composedLod0Tile(tx, ty){
+    var d = B.director, id = ALand.core.tileMath.tileId(0, tx, ty);
+    var live = d.heightCache.get(id);
+    if(live && live.data) return live;
+    return _ground0Fetch(tx, ty).then(function(rec){
+      return rec ? _ground0Compose(rec, tx, ty) : null;
+    });
+  }
+
+  function _ground0Compose(rec, tx, ty){
+    var id = ALand.core.tileMath.tileId(0, tx, ty);
+    return _composeHeightTileFromPristine(
+      { data: new Float32Array(rec.data), width: rec.width, height: rec.height,
+        lod: 0, x: tx, y: ty }, id);
+  }
+
+  //Synchronous: the composed LOD-0 tile if we already have its bytes, else null. Recomposes
+  //(from bytes already in hand — no I/O) when the grid set has moved under it.
+  //
+  //⚠⚠ IT NEVER READS THE RENDER CACHE, AND THAT IS DELIBERATE. A resident tile looks like the
+  //cheaper answer, and it is the answer sampleHeightGridUniform takes — but the carve sampler
+  //subtracts `Σ(filed carve deltas)` off this surface, and the ledger of filed deltas moves the
+  //instant an op is appended while the fold that applies it is a requestAnimationFrame away, or
+  //in a worker. Mixing the two would leave tiles that happen to be resident behind the ledger
+  //and tiles that are not exactly in step with it — a seam down the middle of a corridor, and
+  //for the tiles that lag, the recovered pre-carve ground is low by an entire road cut. That is
+  //the measured 13.87 m where the ground was really 17.94 m, and the cobbled fin four metres
+  //above both roads at every crossing. Composing from pristine every time means this surface is
+  //`pristine + journal + exactly the grids the ledger names`, always, fold or no fold.
+  function _ground0Tile(tx, ty){
+    var id = ALand.core.tileMath.tileId(0, tx, ty);
+    var e = _ground0[id];
+    if(e && e.gen === _ground0Gen) return e.tile;
+    var rec = _ground0Src[id];
+    if(!rec) return null;
+    var tile = _ground0Compose(rec, tx, ty);
+    _ground0[id] = { tile: tile, gen: _ground0Gen };
+    return tile;
+  }
+
+  //Warm the LOD-0 ground over a world box. Await this before FILING anything solved against
+  //the ground; fire it (unawaited) when a drag starts so the preview is lod-0 too.
+  //A road's corridor is a handful of tiles — route-1-618227 spans 817 x 1251 m, a 4x5 box of
+  //256 m tiles — so this is ~12-20 PNG decodes once, against a commit that already spends
+  //seconds in the fold.
+  B.ensureGround0 = function(minX, minZ, maxX, maxZ){
+    var d = B.director;
+    if(!d || !d.heightSource || !d._ready) return Promise.resolve(0);
+    var size = B.getWorldSize();
+    if(!size) return Promise.resolve(0);
+    var ts = d.heightSource.tileSize || 256;
+    var nx = Math.max(1, Math.round(size[0] / ts)), nz = Math.max(1, Math.round(size[1] / ts));
+    var x0 = Math.max(0, Math.floor(minX / ts)), x1 = Math.min(nx - 1, Math.floor(maxX / ts));
+    var z0 = Math.max(0, Math.floor(minZ / ts)), z1 = Math.min(nz - 1, Math.floor(maxZ / ts));
+    var jobs = [];
+    for(var ty = z0; ty <= z1; ty++){
+      for(var tx = x0; tx <= x1; tx++){
+        var id = ALand.core.tileMath.tileId(0, tx, ty);
+        if(_ground0Src.hasOwnProperty(id)) continue;
+        jobs.push([tx, ty]);
+      }
+    }
+    return _ground0Warm(jobs);
+  };
+
+  //Warm only the tiles a CORRIDOR actually touches. A road runs diagonally more often than
+  //not, and its bounding box is then mostly empty — the same pathology _clusterTiles was
+  //written to dodge in the fold ("ten tiles stepping across the map merged into one cluster
+  //whose box wanted 195 of 341 tiles"). Walking the solve's own stations instead keeps a
+  //1.2 km road to the dozen tiles it is actually on.
+  B.ensureGround0Along = function(xs, zs, reachM){
+    var d = B.director;
+    if(!d || !d.heightSource || !d._ready || !xs || !xs.length) return Promise.resolve(0);
+    var size = B.getWorldSize();
+    if(!size) return Promise.resolve(0);
+    var ts = d.heightSource.tileSize || 256, r = reachM > 0 ? reachM : 0;
+    var nx = Math.max(1, Math.round(size[0] / ts)), nz = Math.max(1, Math.round(size[1] / ts));
+    var seen = {}, jobs = [];
+    for(var i = 0; i < xs.length; i++){
+      //Corner-sample the station's reach box: a station is at most one tile wide, so its four
+      //corners name every tile it can touch.
+      for(var c = 0; c < 4; c++){
+        var wx = xs[i] + ((c & 1) ? r : -r), wz = zs[i] + ((c & 2) ? r : -r);
+        var tx = Math.floor(wx / ts), ty = Math.floor(wz / ts);
+        if(tx < 0 || ty < 0 || tx >= nx || ty >= nz) continue;
+        var id = ALand.core.tileMath.tileId(0, tx, ty);
+        if(seen[id]) continue;
+        seen[id] = 1;
+        if(_ground0Src.hasOwnProperty(id)) continue;
+        jobs.push([tx, ty]);
+      }
+    }
+    return _ground0Warm(jobs);
+  };
+
+  function _ground0Warm(jobs){
+    if(!jobs.length) return Promise.resolve(0);
+    var next = 0, done = 0;
+    return new Promise(function(resolve){
+      function pump(){
+        if(next >= jobs.length){ if(done >= jobs.length) resolve(jobs.length); return; }
+        var j = jobs[next++];
+        _ground0Fetch(j[0], j[1], true)['catch'](function(){ return null; }).then(function(){
+          done++;
+          if(done >= jobs.length) resolve(jobs.length); else pump();
+        });
+      }
+      for(var c = 0; c < 4 && c < jobs.length; c++) pump();
+    });
+  }
+
+  //THE AUTHORING GROUND READ. Bilinear over the LOD-0 tile, through the director's OWN
+  //_alSampleTile (exported as ALand.runtime.director.sampleHeightTile) so this and
+  //getHeightAt cannot drift apart by a reconstruction filter.
+  //
+  //⚠ `miss`. getHeightAt's default is 0 m, which TerrainDirector calls "a lie that looks
+  //like data" — a finite, plausible height an aggregating caller cannot tell from real
+  //ground at sea level. A carve that reads it targets y=0 and digs a pit. Callers here pass
+  //NaN and refuse.
+  B.ground0At = function(x, z, miss){
+    var d = B.director;
+    if(!d || !d.heightSource) return (miss === undefined ? 0 : miss);
+    var tm = ALand.core.tileMath, ts = d.heightSource.tileSize || 256;
+    tm.worldToTileInto(x, z, 0, ts, _g0tp);
+    var tile = _ground0Tile(_g0tp.x, _g0tp.y);
+    var S = ALand.runtime.director.sampleHeightTile;
+    if(tile && S){
+      tm.tileBoundsInto(_g0tp.x, _g0tp.y, 0, ts, _g0b);
+      B._ground0Stats.lod0++;
+      return S(tile, x, z, _g0b.minX, _g0b.minZ, _g0b.maxX, _g0b.maxZ,
+               ALand.core.heightEncoding(d.mapJson));
+    }
+    //Not warmed (or unreadable on disk). Degrade to the old finest-resident read rather than
+    //refuse — but COUNT it, and record how coarse it got, so the reports can say so.
+    var st = B._ground0Stats;
+    st.fallback++;
+    var lod = d.residentLodAt ? d.residentLodAt(x, z) : null;
+    if(lod != null && lod > st.worstFallbackLod) st.worstFallbackLod = lod;
+    return d.getHeightAt(x, z, miss);
   };
 
   //Coherent height tile at ANY lod, for the bake exporter. A tile resident in the render
@@ -5438,7 +5685,11 @@
     //because callers name the route they are solving, but the answer no longer depends on it:
     //the pre-carve surface is the same surface for everyone.
     var assets = _allRouteCarveAssets();
-    if(!assets.length) return function(x, z){ return d.getHeightAt(x, z); };
+    if(!assets.length) return function(x, z){
+      var h = B.ground0At(x, z, NaN);
+      if(h !== h) B._ground0Stats.nan++;
+      return h;
+    };
     var vr = ALand.core.heightEncoding(d.mapJson);
     var vScale = (vr[1] - vr[0]) || 1;
     var LRep = ALand.runtime.layers.LayerReplay;
@@ -5452,12 +5703,21 @@
     //ground nobody touched. LayerReplay.appliedDeltaAt inverts the write instead, at the lod
     //getHeightAt actually answered from — see tests/test-paths/check-fixpoint.js, which bakes
     //three times and demands the same grid each time.
+    //⚠⚠ BOTH HALVES READ THE LOD-0 LATTICE, AND THAT IS WHAT MAKES THEM INVERSES.
+    //The subtraction was already residency-exact (appliedDeltaAt inverts the write at the lod
+    //getHeightAt answered from), but the BASE TERM was `d.getHeightAt`, which answers off the
+    //finest RESIDENT tile — a box-filtered derivation wherever the camera had not been. A road
+    //solved against that is a road cut into a smoothed hill: measured 12-24% of a corridor off
+    //by more than half a metre at lod 2, worst 3.8 m, and carveAudit had one road at
+    //lod 0: 5% with drift +3.97 m while every lod-0 carve was a fixpoint. B.ground0At composes
+    //the LOD-0 tile off disk instead of waiting for the camera, so the answer no longer
+    //depends on where you flew — and the inversion is therefore pinned at lod 0 to match.
     return function(x, z){
-      var hy = d.getHeightAt(x, z);
-      var lod = d.residentLodAt ? d.residentLodAt(x, z) : 0;
+      var hy = B.ground0At(x, z, NaN);
+      if(hy !== hy){ B._ground0Stats.nan++; return NaN; }   //no ground: the caller must refuse
       var sub = 0;
       for(var a = 0; a < assets.length; a++){
-        sub += LRep.appliedDeltaAt(d, assets[a], x, z, 1, lod);
+        sub += LRep.appliedDeltaAt(d, assets[a], x, z, 1, 0);
       }
       return hy - sub * vScale;
     };
@@ -5571,6 +5831,8 @@
       return e;
     }
     var p = def.params || {};
+    //How much of this solve had to read the finest-RESIDENT tile instead of LOD-0 ground.
+    var fell0 = B._ground0Stats.fallback;
     var solve = PS.solve({
       points: def.points, curve: def.curve || 'curve',
       closed: !!def.closed,
@@ -5609,13 +5871,41 @@
                 autoStairs: p.autoStairs !== false }
     });
     if(!solve) return null;
+    var fell = B._ground0Stats.fallback;
     e = { sig: sig, covSig: sig + '#' + _spansSig(solve), solve: solve,
           //No junction mask: a road paints straight through a junction (see
           //_routeJunctionMask). The disc's own paint rides beside the ribbons in the fold.
           sampler: PS.ribbonSampler(solve, p.widthM, (p.blendM != null ? p.blendM : p.featherM)) };
     B._routeSolves[def.pathId] = e;
+    //⚠ THE WARM LIVES HERE, NOT IN THE UI. A solve is what every gesture funnels through —
+    //selecting a route, dragging a node, drawing through one, retargeting params — so warming
+    //from here covers all of them without a single hook in the tool layer, and it happens on the
+    //FIRST solve of a gesture, which is hundreds of milliseconds before the user lets go.
+    //Fire-and-forget: the fetch marks the solve stale when it lands and the overlay's next
+    //pointermove re-solves on lod-0 ground, so the road does not visibly settle on release.
+    if(fell > fell0) _warmSolveGround(def.pathId, sig, solve);
     return e;
   };
+
+  //One corridor warm per route at a time, and only while it is still doing some good: a route
+  //whose LOD-0 tiles are genuinely unreadable would otherwise re-request them on every
+  //pointermove for ever. The "give up" flag is keyed by the route's SIGNATURE, not its id — drag
+  //the road somewhere else and it is over new tiles, which deserve one more try.
+  var _solveWarming = {}, _solveWarmDead = {};
+  function _warmSolveGround(pathId, sig, solve){
+    if(_solveWarming[pathId] || _solveWarmDead[pathId] === sig || !solve || !solve.x) return;
+    var P = solve.params || {};
+    var reach = (P.widthM || 3) / 2 + 1 +
+                Math.max(0.01, P.shoulderM != null ? P.shoulderM : (P.featherM != null ? P.featherM : 2)) + 2;
+    _solveWarming[pathId] = true;
+    B.ensureGround0Along(solve.x, solve.z, reach).then(function(n){
+      delete _solveWarming[pathId];
+      if(!n){ _solveWarmDead[pathId] = sig; return; }    //nothing left to fetch; stop asking
+      var e = B._routeSolves[pathId];
+      if(e) e.stale = true;                              //re-solve on the ground we now have
+      if(B.onChange) B.onChange();
+    }, function(){ delete _solveWarming[pathId]; _solveWarmDead[pathId] = sig; });
+  }
   //Cache key for the ribbon COVERAGE, which depends on the solved spans as well as the
   //geometry+params `sig` — the sampler masks itself off under bridge decks. A stale-flag
   //re-solve keeps the same sig (same points, same params) but can move or drop a deck
@@ -5632,6 +5922,10 @@
   //blanket invalidation (solves are fast); called from the terrain-edit hooks below.
   B._invalidateRouteSolves = function(){
     for(var k in B._routeSolves){ if(B._routeSolves.hasOwnProperty(k)) B._routeSolves[k].stale = true; }
+    //The composed LOD-0 authoring ground is `pristine + journal + every visible grid asset`,
+    //so a terrain edit stales it for exactly the same reason it stales a solve. Only the
+    //COMPOSITION is dropped — the pristine bytes stay, so this costs a recompose, not I/O.
+    B._invalidateGround0();
   };
   //Same, but scoped to a world box — for the streamer, which fires PER TILE. Flying the
   //camera lands dozens of tiles a second, and a blanket invalidation there re-solves every
@@ -5767,21 +6061,61 @@
   //edit. Two rounds is the norm (the agreement is a mean, so once each arm lands on it the mean
   //is unchanged); the cap is a guard, not a budget.
   var SETTLE_ROUNDS = 5;
+  //⚠⚠ THIS USED TO TEST `JSON.stringify(anchors)` FOR EXACT EQUALITY, WHICH CANNOT TELL A
+  //METRE FROM A MICRON. On smooth ground the iteration lands on bit-identical doubles and the
+  //test passes; the moment the ground has real detail under it — which is what solving against
+  //LOD-0 rather than a box-filtered surface put back — the last bits wobble and the same test
+  //says "did not settle" in a warning that names no number. A convergence check with no
+  //tolerance and no measurement is exactly the kind of report this line of work keeps having to
+  //retract: it cannot distinguish the failure it warns about from success.
+  //So: converge on a TOLERANCE, and when it does not, say by how much and where.
+  //⚠ 1 cm, NOT 0.1 mm, AND THE NUMBER IS MEASURED NOT GUESSED. The iteration converges
+  //geometrically rather than terminating: measured in Dante's world it decayed 6.9 → 6.0 →
+  //4.0 mm per round, so a 0.1 mm target needs ~15 rounds and each round re-solves every route
+  //(127 000 ground samples). One centimetre is well inside the carve's own noise floor — the
+  //grid is 1 m cells reconstructed bilinearly and the junction rows already carry ±4 cm from
+  //that — and `drop 0.00 m` / `approach 0.0%` say the arms have arrived. The residual tail is
+  //printed either way (B._settleTail), so it can never go quiet.
+  var ANCHOR_SETTLE_M = 0.01;
+  //The largest metres any junction anchor moved between two rounds. Infinity when the SET of
+  //anchors changed (a junction appeared or a route stopped meeting one), because that is not a
+  //small movement, it is a different problem.
+  function _anchorDelta(a, b){
+    var worst = 0, where = null, keys = {}, k;
+    for(k in (a || {})) keys[k] = 1;
+    for(k in (b || {})) keys[k] = 1;
+    for(k in keys){
+      if(!keys.hasOwnProperty(k)) continue;
+      var A = (a && a[k]) || [], Bv = (b && b[k]) || [];
+      if(A.length !== Bv.length) return { m: Infinity, where: k + ' gained/lost an anchor' };
+      for(var i = 0; i < A.length; i++){
+        var dy = Math.abs((Bv[i].y || 0) - (A[i].y || 0));
+        if(dy > worst){ worst = dy; where = k + ' at s=' + (Bv[i].s || 0).toFixed(0) + ' m'; }
+      }
+    }
+    return { m: worst, where: where };
+  }
   function _settleJunctions(){
-    var prev = JSON.stringify(B._routeAnchors || {});
+    var prev = B._routeAnchors || {}, moved = null;
     for(var r = 0; r < SETTLE_ROUNDS; r++){
       B._routeJunctions();                       //builds, publishes anchors, stales the solves
       var defs = B._routeDefs();
       for(var id in defs){                       //…and re-solve NOW, so the next build sees the bend
         if(defs.hasOwnProperty(id)) B._ensureRouteSolve(defs[id]);
       }
-      var now = JSON.stringify(B._routeAnchors || {});
-      if(now === prev) return r;
+      var now = B._routeAnchors || {};
+      moved = _anchorDelta(prev, now);
+      B._settleTail = moved;
+      if(moved.m <= ANCHOR_SETTLE_M) return r;
       prev = now;
     }
-    console.warn('[a-land] junction heights did not settle in ' + SETTLE_ROUNDS + ' rounds — ' +
-                 'the crossings are carved to a moving agreement. ALand.debug.junctionReport() ' +
-                 '`drop` names which arm is not arriving.');
+    console.warn('[a-land] junction heights did not settle in ' + SETTLE_ROUNDS + ' rounds — the ' +
+      'crossings are carved to a moving agreement. Worst anchor still moving ' +
+      (moved && moved.m === Infinity ? 'a WHOLE ANCHOR (' + moved.where + ')'
+                                     : (moved ? moved.m.toFixed(4) + ' m on ' + moved.where : '?')) +
+      ' per round. Under a centimetre is a numerical tail and harmless; metres means an arm ' +
+      'cannot reach the height it is being asked for — ALand.debug.junctionReport() `drop` and ' +
+      '`cliff` name which one.');
     return SETTLE_ROUNDS;
   }
   B._settleJunctions = _settleJunctions;
@@ -5838,7 +6172,26 @@
   //hook. Null whenever no crossing is waiting on the ground to settle.
   var _pendingJunctionSync = null;
   //PHASE B: the discs themselves, against a ground that now matches the ledger.
+  //Warm the LOD-0 ground under every disc first, for the same reason the arms do: a crossing
+  //agreed on a box-filtered hill is a plug at the wrong height. Cheap — a junction is metres
+  //across, so this is one or two tiles each and almost always already in hand from the arms.
   function _fileJunctionCarves(group){
+    var PJ = ALand.runtime.terrain && ALand.runtime.terrain.PathJunction;
+    var d = B.director;
+    if(!PJ || !d || !B._routeJunctions) return;
+    var list = B._routeJunctions() || [];
+    var xs = [], zs = [], reach = 0;
+    for(var w = 0; w < list.length; w++){
+      var j = list[w];
+      var ext = (j.footprintM > 0 ? j.footprintM : j.radiusM) + (j.featherM != null ? j.featherM : 2) + 2;
+      xs.push(j.x); zs.push(j.z);
+      if(ext > reach) reach = ext;
+    }
+    if(!xs.length){ _fileJunctionCarvesNow(group); return; }
+    B.ensureGround0Along(xs, zs, reach).then(function(){ _fileJunctionCarvesNow(group); },
+                                             function(){ _fileJunctionCarvesNow(group); });
+  }
+  function _fileJunctionCarvesNow(group){
     var PJ = ALand.runtime.terrain && ALand.runtime.terrain.PathJunction;
     var d = B.director, size = B.getWorldSize();
     if(!PJ || !d || !size || !B._routeJunctions) return;
@@ -6121,9 +6474,15 @@
       //depth, and only where there is real relief to lose. That is one of exactly two ways
       //`under` can be positive; the other is that the disc was never re-cut to a plane that has
       //since moved. This column separates them without another round trip.
+      //⚠ THIS IS ABOUT THE WRITE, NOT THE SOLVE. Since B.ground0At, a junction is SOLVED against
+      //LOD-0 ground composed off disk whatever the cache holds (carveAudit's `ground` column is
+      //the one that reports that). What this still measures is the other half: the disc's delta
+      //being box-averaged INTO a coarse resident tile, which flattens the peak of a cut only a
+      //few metres across and buries the crossing under a fraction of its own depth — visible
+      //here, gone on a re-bake, since the export composes lod 0.
       row.lod = (d.residentLodAt ? d.residentLodAt(jn.x, jn.z) : null);
       row.lod = (row.lod == null) ? '(nothing resident)'
-              : (row.lod === 0 ? '0' : row.lod + ' ⚠ BOX-FILTERED');
+              : (row.lod === 0 ? '0' : row.lod + ' ⚠ delta BOX-FILTERED into a coarse tile');
       row.cliff = (cliff * 100).toFixed(0) + '%' +
         (cliffArm && cliff > 0.30 ? ' ⚠ ' + cliffArm.pathId + ' meets the plane ' +
           Math.abs(cliffArm.yTrim - jn.y).toFixed(2) + ' m out over ' + cliffArm.trimM.toFixed(1) + ' m'
@@ -6211,7 +6570,24 @@
   //It is a FIXPOINT test, deliberately: each carve is re-solved against the current sum rather
   //than against the sum as it would stand mid-bake. If every carve reproduces itself here, the
   //whole set is a fixpoint and the order does not matter.
+  //⚠ ASYNC, AND FOR A REASON THAT MATTERS: this re-solves every filed carve, and a solve reads
+  //the LOD-0 authoring ground. On a fresh page load none of that is fetched yet, so an audit that
+  //ran straight away would report every carve as having fallen back to the resident read — a
+  //verdict about the AUDIT'S OWN COLD CACHE, printed in a column that looks like a verdict about
+  //the world. Warm each carve's own region first. `await ALand.debug.carveAudit()`.
   ALand.debug.carveAudit = function(opts){
+    var assets0 = _allRouteCarveAssets();
+    var chain = Promise.resolve();
+    assets0.forEach(function(A){
+      chain = chain.then(function(){
+        return B.ensureGround0(A.originX || 0, A.originZ || 0,
+                               (A.originX || 0) + (A.spanX || 0), (A.originZ || 0) + (A.spanZ || 0));
+      });
+    });
+    return chain.then(function(){ return _carveAuditNow(opts); },
+                      function(){ return _carveAuditNow(opts); });
+  };
+  function _carveAuditNow(opts){
     opts = opts || {};
     var d = B.director;
     if(!d || !B.layers){ console.warn('[a-land] carveAudit: no director'); return null; }
@@ -6247,6 +6623,12 @@
     //spacing, same mask, same junction depth (via _junctionSurfaceOffset, which the bake reads
     //too). Returns a grid in WORLD METRES, or { gone: true } for a carve whose route or junction
     //no longer exists (which is a bookkeeping finding of its own: it is still being subtracted).
+    //⚠ WHICH LOD IS RESIDENT AND WHICH GROUND THE SOLVE READ ARE NOW DIFFERENT QUESTIONS.
+    //The carve is solved against LOD-0 ground composed off disk (B.ground0At), so the render
+    //cache can be all coarse under a perfectly-cut road. Reporting `resident` while MEANING
+    //"what did the solve read" is exactly the kind of column that reads as a verdict and
+    //measures nothing — so `ground` below reports the sampler's own tally, and `resident`
+    //keeps its literal meaning as context.
     function resolveCarve(routeId){
       if(routeId.indexOf(JUNCTION_CARVE_PREFIX) === 0){
         if(!PJ || !B._routeJunctions) return null;
@@ -6262,8 +6644,7 @@
       if(!def) return { gone: true };
       var e = B._ensureRouteSolve(def);
       if(!e || !e.solve) return { gone: true };
-      return PS.rasterizeCarve(e.solve, { sampleHeight: _routeGroundSampler(routeId), gridSpacing: 1,
-                                          mask: _routeJunctionMask(routeId) });
+      return PS.rasterizeCarve(e.solve, _routeCarveOpts(routeId));
     }
 
     //Which lod actually answered here — asked the way getHeightAt asks it, off the director's own
@@ -6283,12 +6664,20 @@
     }
 
     var rows = [], worst = 0, worstAt = null, worstId = null, coarse = 0, probes = 0, gone = 0;
-    var railedAll = 0;
+    var railedAll = 0, fellBackAll = 0;
     for(var a2 = 0; a2 < assets.length; a2++){
       var A2 = assets[a2], id = A2._alandRouteId || ('#' + a2);
       var fresh = null, note = '';
+      B.resetGround0Stats();
       try { fresh = resolveCarve(id); }
       catch(err){ note = 'RE-SOLVE THREW: ' + (err && err.message ? err.message : err); }
+      var g0 = B._ground0Stats, gTotal = g0.lod0 + g0.fallback;
+      var groundStr = !gTotal ? '(not re-solved)'
+        : (!g0.fallback ? 'lod 0: 100%'
+           : ('lod 0: ' + Math.round(g0.lod0 / gTotal * 100) + '%, ⚠ FELL BACK ' +
+              Math.round(g0.fallback / gTotal * 100) + '% (worst lod ' + g0.worstFallbackLod + ')'));
+      if(g0.nan) groundStr += ' ⚠ ' + g0.nan + ' NO-TILE';
+      if(g0.fallback) fellBackAll++;
       if(fresh && fresh.gone){ gone++; note = '⚠ still filed, but its route/junction is GONE'; fresh = null; }
       else if(fresh && !fresh.delta){ note = 're-solve produced no grid'; fresh = null; }
       else if(fresh && (fresh.originX !== A2.originX || fresh.spanX !== A2.spanX ||
@@ -6334,6 +6723,7 @@
         over1cm: fresh ? Math.round(over / n * 100) + '%' : '-',
         driftAt: wLocalAt ? wLocalAt[0].toFixed(0) + ', ' + wLocalAt[1].toFixed(0) : '-',
         railed: railed ? railed + ' (' + Math.round(railed / n * 100) + '%)' : '0',
+        ground: groundStr,
         resident: lodLive ? (lodStr || '(no tile answered)') : '⚠ PROBE DEAD',
         note: note
       });
@@ -6345,12 +6735,17 @@
     console.log('[a-land] carveAudit: ' + assets.length + ' filed carve(s), ' + probes + ' probes. ' +
       '`drift` is the filed carve re-solved against the ground as it stands MINUS the carve that ' +
       'is filed: 0 means the next bake is a no-op, and anything else is the metres it will move ' +
-      'the ground. `resident` should be lod 0 everywhere under a carve — coarser means the solve ' +
-      'is reading a box-filtered ground and cutting a road into it. ' +
+      'the ground. `ground` is what the SOLVE read — it should say lod 0: 100%; anything else is ' +
+      'a road being cut into a box-filtered hill, and `await recarveRoutes()` once the tiles are warm is ' +
+      'the cure. `resident` is a different question (what the RENDER cache holds) and is context ' +
+      'only: a road solved off disk is correct however coarse the cache is. ' +
       (worstAt ? 'Worst drift ' + worst.toFixed(4) + ' m on ' + worstId + ' at ' +
                  worstAt[0].toFixed(0) + ', ' + worstAt[1].toFixed(0) + ' — fly there.'
                : 'No drift: every carve reproduced itself.') +
-      (coarse ? '  ⚠ ' + coarse + ' probe(s) answered off a COARSE tile.' : '') +
+      (fellBackAll ? '  ⚠ ' + fellBackAll + ' carve(s) FELL BACK to the resident read for part of ' +
+                     'their length — see `ground`. Those stretches are solved against box-filtered ' +
+                     'terrain; re-run `await recarveRoutes()` (it warms every corridor first).' : '') +
+      (coarse ? '  (' + coarse + ' probe(s) sit over a coarse render tile — context, not a fault.)' : '') +
       (railedAll ? '  ⚠ ' + railedAll + ' probe(s) sit ON THE ENCODING RAIL under a carve: the ' +
                    'height write clamps to [0,1], so those metres were never applied and the ' +
                    'pre-carve surface recovered by subtraction is too high by the truncation. ' +
@@ -6363,7 +6758,7 @@
         ? '  ⚠ A FOLD IS IN FLIGHT: the loaded terrain is behind its own op log right now, so ' +
           'every figure above is provisional. Re-run once it settles.' : ''));
     return rows;
-  };
+  }
   B.carveAudit = ALand.debug.carveAudit;
 
   //ALand.debug.carvePoint(x, z) — EVERY TERM THAT DECIDES THE GROUND AT ONE POINT.
@@ -6376,7 +6771,15 @@
   //and each re-bake claims the same metres again. `mask now` against `contributes` is that check:
   //a route with a zero mask here and a non-zero contribution is a stale grid, and the difference
   //is the ratchet.
+  //⚠ ASYNC for the same reason carveAudit is: it reports the ground the SOLVE reads, and on a
+  //cold cache that would be the resident read wearing the solve ground's label.
+  //`await ALand.debug.carvePoint(x, z)`.
   ALand.debug.carvePoint = function(x, z){
+    return B.ensureGround0(x - 1, z - 1, x + 1, z + 1)
+      .then(function(){ return _carvePointNow(x, z); },
+            function(){ return _carvePointNow(x, z); });
+  };
+  function _carvePointNow(x, z){
     var d = B.director;
     if(!d || !B.layers){ console.warn('[a-land] carvePoint: no director'); return null; }
     var PJ = ALand.runtime.terrain && ALand.runtime.terrain.PathJunction;
@@ -6385,6 +6788,15 @@
     var assets = _allRouteCarveAssets();
     var lod = d.residentLodAt ? d.residentLodAt(x, z) : 0;
     var macro = d.getHeightAt(x, z);
+    //⚠ TWO GROUNDS, AND THEY ARE NOT THE SAME QUESTION. `macro` is what you are LOOKING at —
+    //the finest resident tile, box-filtered wherever the camera has not been. `ground0` is what
+    //the carve SOLVES against: the LOD-0 tile, composed off disk. Where they differ, that
+    //difference is the metres a re-bake would move the ground if the solve read `macro` —
+    //which is exactly the bug B.ground0At exists to close, so seeing a gap here is expected
+    //and is not itself a fault.
+    B.resetGround0Stats();
+    var ground0 = B.ground0At(x, z, NaN);
+    var g0Fell = B._ground0Stats.fallback > 0;
     var junctions = (B._routeJunctions && B._routeJunctions()) || [];
 
     //What each filed carve is contributing here, and — for a route — what weight its mask says
@@ -6392,7 +6804,8 @@
     var rows = [], sum = 0;
     for(var a = 0; a < assets.length; a++){
       var A = assets[a], id = A._alandRouteId || ('#' + a);
-      var dv = LRep.appliedDeltaAt(d, A, x, z, 1, lod) * vScale;
+      //At LOD 0, because that is the lattice ground0 reads and the two must stay inverses.
+      var dv = LRep.appliedDeltaAt(d, A, x, z, 1, 0) * vScale;
       sum += dv;
       var maskNow = '-';
       if(PJ && id.indexOf(JUNCTION_CARVE_PREFIX) !== 0){
@@ -6404,7 +6817,7 @@
                             maskNow !== '-' && parseFloat(maskNow) < 0.05)
                            ? '⚠ CUTS GROUND ITS MASK GAVE AWAY' : '' });
     }
-    var pre = macro - sum;
+    var pre = (ground0 === ground0 ? ground0 : macro) - sum;
     if(console.table) console.table(rows); else console.log(rows);
 
     //Every junction that reaches this point: what surface it is cutting to, and what that costs
@@ -6445,15 +6858,24 @@
     if(jrows.length){ if(console.table) console.table(jrows); else console.log(jrows); }
 
     console.log('[a-land] carvePoint ' + x.toFixed(1) + ', ' + z.toFixed(1) +
-      ': live ground ' + macro.toFixed(3) + ' m (read off lod ' + lod + '), filed carves sum to ' +
-      sum.toFixed(3) + ' m, so the recovered PRE-CARVE ground is ' + pre.toFixed(3) + ' m. ' +
+      ': live ground ' + macro.toFixed(3) + ' m (read off lod ' + lod + '), SOLVE ground ' +
+      (ground0 === ground0 ? ground0.toFixed(3) + ' m' : 'NO TILE') +
+      (g0Fell ? ' ⚠ (lod-0 tile not warm — this fell back to the resident read, which is the bug)'
+              : ' (lod 0)') +
+      (ground0 === ground0 && Math.abs(ground0 - macro) > 0.01
+        ? ', a ' + (ground0 - macro).toFixed(3) + ' m gap between what you see and what the carve ' +
+          'solves against — expected wherever the render cache is coarse here'
+        : '') +
+      '. Filed carves sum to ' + sum.toFixed(3) + ' m, so the recovered PRE-CARVE ground is ' +
+      pre.toFixed(3) + ' m. ' +
       'A junction re-solve cuts from the PRE-CARVE figure — so if an arm is still contributing ' +
       'metres here while its mask reads 0, those metres get cut a second time, every bake.' +
       ((_pending || _foldRunning)
         ? '  ⚠ A FOLD IS IN FLIGHT: the ground is behind its own op log, so `pre` is provisional.'
         : ''));
-    return { macro: macro, lod: lod, sum: sum, pre: pre, carves: rows, junctions: jrows };
-  };
+    return { macro: macro, lod: lod, ground0: ground0, ground0FellBack: g0Fell,
+             sum: sum, pre: pre, carves: rows, junctions: jrows };
+  }
   B.carvePoint = ALand.debug.carvePoint;
 
   //ALand.debug.tileAudit(x, z)  — IS THE GROUND ON SCREEN THE GROUND THE OP LOG DESCRIBES?
@@ -6552,15 +6974,48 @@
   //This re-files every route in ONE undo group and then re-agrees and re-cuts the crossings, so
   //the whole network lands on one set of rules. Verify with carveAudit: every row should come back
   //to ~0 drift afterwards, and that is the check, not this function's own say-so.
+  //⚠ ASYNC NOW, and it has to be: a road is solved against LOD-0 ground fetched off disk, not
+  //against whatever the camera left in the render cache, so the corridors have to be warm before
+  //anything is cut. `await ALand.debug.recarveRoutes()`.
   ALand.debug.recarveRoutes = function(){
     var d = B.director;
-    if(!d || !B.layers || !B._routeDefs){ console.warn('[a-land] recarveRoutes: no director'); return 0; }
+    if(!d || !B.layers || !B._routeDefs){ console.warn('[a-land] recarveRoutes: no director'); return Promise.resolve(0); }
     var defs = B._routeDefs(), ids = [], id;
     for(id in defs) if(defs.hasOwnProperty(id)) ids.push(id);
-    if(!ids.length){ console.log('[a-land] recarveRoutes: no routes.'); return 0; }
+    if(!ids.length){ console.log('[a-land] recarveRoutes: no routes.'); return Promise.resolve(0); }
     //Agree on the heights FIRST, so every carve is cut to a settled bed rather than to one that
-    //the junction pass is about to move.
+    //the junction pass is about to move. (The settle solves against the ground too, so it runs
+    //again below once the corridors are warm — the second pass is cheap and it is the one that
+    //counts.)
+    _settleJunctions();
+    return _warmRouteCorridors(ids).then(function(warmed){
+      return _recarveRoutesNow(ids, warmed);
+    });
+  };
+
+  //Warm the LOD-0 ground under every named route's corridor.
+  function _warmRouteCorridors(ids){
+    var defs = B._routeDefs(), chain = Promise.resolve(0), total = 0;
+    ids.forEach(function(id){
+      chain = chain.then(function(){
+        var def = defs[id];
+        if(!def) return 0;
+        var e = B._ensureRouteSolve(def);
+        if(!e || !e.solve) return 0;
+        var P = e.solve.params || {};
+        var reach = (P.widthM || 3) / 2 + 1 +
+                    Math.max(0.01, P.shoulderM != null ? P.shoulderM : (P.featherM != null ? P.featherM : 2)) + 2;
+        return B.ensureGround0Along(e.solve.x, e.solve.z, reach);
+      }).then(function(n){ total += (n || 0); return total; });
+    });
+    return chain;
+  }
+
+  function _recarveRoutesNow(ids, warmed){
+    var defs = B._routeDefs();
+    //Re-settle on the ground we now have: the first settle ran against whatever was resident.
     var rounds = _settleJunctions();
+    B.resetGround0Stats();
     var group = null, n = 0;
     //One group so the whole re-cut is a single Ctrl+Z, and the cascade guard is on because we
     //are already re-carving everything — letting each commit dirty its neighbours would just
@@ -6577,12 +7032,20 @@
     } finally { _carveCascading = false; }
     //And the discs, which wait for the fold (see _syncJunctionCarves).
     _syncJunctionCarves(group);
+    var st = B._ground0Stats;
     console.log('[a-land] recarveRoutes: re-cut ' + n + ' route(s) to the current rules ' +
-      '(junction heights settled in ' + rounds + ' round(s)); the crossings follow once the fold ' +
-      'lands. Re-run ALand.debug.carveAudit() when it settles — every row should read ~0 drift, ' +
+      '(fetched ' + warmed + ' NEW lod-0 tile(s) — 0 is normal, carveAudit warms the same ' +
+      'corridors; junction heights settled in ' + rounds + ' round(s)); ' +
+      'the crossings follow once the fold lands. Anchor tail ' +
+      ((B._settleTail && B._settleTail.m !== Infinity) ? (B._settleTail.m * 1000).toFixed(1) + ' mm' : 'n/a') +
+      '. Ground read: ' + st.lod0 + ' sample(s) off lod 0, ' +
+      st.fallback + ' fell back' +
+      (st.fallback ? ' (worst lod ' + st.worstFallbackLod + ') ⚠ those stretches are still solved ' +
+                     'against box-filtered ground' : '') + '. ' +
+      'Re-run `await ALand.debug.carveAudit()` when it settles — every row should read ~0 drift, ' +
       'and junctionReport\'s `under` should come back to ~0 wherever the arms were the cause.');
     return n;
-  };
+  }
   B.recarveRoutes = ALand.debug.recarveRoutes;
 
   //The same report under the editor's own namespace. `ALand.debug` is shared with the runtime
@@ -6632,6 +7095,28 @@
     }
   }
 
+  //⚠⚠ ONE OPTION SET FOR A ROUTE'S CARVE, AND IT HAS TO BE ONE FUNCTION, NOT ONE COMMENT.
+  //The old code said "carveAudit RE-RUNS THIS CALL — change the options here and change
+  //resolveCarve with them, or the audit measures a carve nobody bakes", and then the two drifted
+  //anyway: the bake passed `peers` and the audit did not. `peers` is what makes two overlapping
+  //corridors SHARE a cut instead of each subtracting the whole difference (the 3.96 m double-cut
+  //lens), so an audit without it re-solves a deeper carve than the one on disk and reports the
+  //difference as drift — concentrated in the overlap lens, i.e. exactly around the junctions,
+  //which is precisely where a real fault would show too. Measured in Dante's world: −1.31 m and
+  //−1.33 m of "drift" on the two routes that meet others, with `over1cm` at 1-7%, on carves that
+  //had just been re-cut. Two callers, one function; there is nothing left to keep in step.
+  //
+  //The junction mask belongs here too, and it must be the SAME mask the ribbon paint uses: the
+  //disc a junction owns has to be cut once and painted once, by the junction. Cut it per-arm and
+  //a crossing sinks twice; paint it per-arm and the shapes disagree.
+  function _routeCarveOpts(pathId){
+    return {
+      sampleHeight: _routeGroundSampler(pathId), gridSpacing: 1,
+      mask: _routeJunctionMask(pathId),
+      peers: _carvePeersFor(pathId)
+    };
+  }
+
   //Rasterize + file one route's carve. `group` ties the op to the route's path op so a
   //single undo reverts vector + terrain together. An entry with no solve (route deleted)
   //files a null-bake supersede — the previous carve stops folding.
@@ -6641,19 +7126,24 @@
     if(!PS || !d || !size) return;
     var layerId = _ensureRouteCarveLayer();
     var payload = { routeId: def.pathId, bakeId: null };
+    //What the sampler had to fall back on, measured across THIS rasterize (see the note on
+    //_armGroundRecarve). Snapshot, not reset: a caller may be measuring a whole batch.
+    var st = B._ground0Stats, fell0 = st.fallback, nan0 = st.nan;
     if(solveEntry && solveEntry.solve){
       var vr = ALand.core.heightEncoding(d.mapJson);
       var vScale = (vr[1] - vr[0]) || 1;
-      //The junction mask goes in here too, and it must be the SAME mask the ribbon paint
-      //uses: the disc a junction owns has to be cut once and painted once, by the junction.
-      //Cut it per-arm and a crossing sinks twice; paint it per-arm and the shapes disagree.
-      //⚠ carveAudit RE-RUNS THIS CALL to ask whether a re-bake would move the ground. Change the
-      //options here and change resolveCarve with them, or the audit measures a carve nobody bakes.
-      var grid = PS.rasterizeCarve(solveEntry.solve, {
-        sampleHeight: _routeGroundSampler(def.pathId), gridSpacing: 1,
-        mask: _routeJunctionMask(def.pathId),
-        peers: _carvePeersFor(def.pathId)
-      });
+      var grid = PS.rasterizeCarve(solveEntry.solve, _routeCarveOpts(def.pathId));
+      //⚠ A HOLE IS NOT GROUND. ground0At was asked with miss = NaN precisely so this could
+      //not quietly become getHeightAt's default of 0 m — a carve solved against that digs the
+      //road down to sea level through terrain nobody has loaded. Refuse; the route keeps
+      //whatever carve it had and the arm below re-files it once the ground is in.
+      if(st.nan > nan0){
+        console.warn('[a-land] route ' + def.pathId + ': ' + (st.nan - nan0) + ' ground sample(s) ' +
+                     'found NO tile at any lod — carve NOT filed. Re-run once the world is loaded ' +
+                     '(`await ALand.debug.recarveRoutes()`).');
+        _armGroundRecarve(def.pathId, group, solveEntry.solve);
+        return;
+      }
       for(var i = 0; i < grid.delta.length; i++) grid.delta[i] /= vScale;   //world m → normalized height
       payload.bakeId = B._storeGridAsset({
         delta: grid.delta, w: grid.w, h: grid.h, worldX: size[0], worldZ: size[1],
@@ -6664,8 +7154,49 @@
     var op = L.Operation({ layerId: layerId, kind: 'bake', toolId: 'route', group: (group != null ? group : null),
                            params: def.params || {}, payload: payload });
     B.layers.appendLayerOp(layerId, op);
-    if(solveEntry && solveEntry.solve) _dirtyOverlappingRoutes(def.pathId, solveEntry.solve);
+    if(solveEntry && solveEntry.solve){
+      _dirtyOverlappingRoutes(def.pathId, solveEntry.solve);
+      //Provisional if any sample fell through to the finest-RESIDENT read: that is a road cut
+      //into a box-filtered hill, which is the bug this whole path exists to stop. Warm the
+      //corridor and re-file into the same undo group.
+      if(st.fallback > fell0) _armGroundRecarve(def.pathId, group, solveEntry.solve);
+    }
     _afterDeltaCommit();
+  }
+
+  //⚠ A CARVE FILED AGAINST GROUND THAT WAS NOT WARM IS PROVISIONAL, AND SAYING SO IS NOT
+  //ENOUGH — a world's shape must not depend on how long the user waited. So: file it (the
+  //gesture stays responsive), fetch the corridor's LOD-0 tiles, and re-file into the SAME undo
+  //group when they land. Exactly the shape _pendingJunctionSync uses for the discs, and for the
+  //same reason: a reading taken before the world agrees with itself is not a reading.
+  //Once per route per commit — the retry itself must find the ground warm, and if it somehow
+  //does not, one warning beats an unbounded loop.
+  var _groundRecarving = {};
+  function _armGroundRecarve(pathId, group, solve){
+    if(_groundRecarving[pathId] || !solve) return;
+    var P = solve.params || {};
+    var halfW = (P.widthM || 3) / 2;
+    var feather = Math.max(0.01, P.shoulderM != null ? P.shoulderM : (P.featherM != null ? P.featherM : 2));
+    var reach = halfW + 1 + feather + 2;          //+plateau (one 1 m cell) +pad, as rasterizeCarve sizes it
+    _groundRecarving[pathId] = true;
+    B.ensureGround0Along(solve.x, solve.z, reach).then(function(n){
+      try {
+        var def = B._routeDefs()[pathId];
+        if(!def) return;
+        var e = B._routeSolves[pathId];
+        if(e) e.stale = true;                     //the ground moved under it; re-solve on the new one
+        e = B._ensureRouteSolve(def);
+        if(!e || !e.solve) return;
+        var st = B._ground0Stats, fell = st.fallback;
+        _commitRouteCarve(def, e, group);
+        if(st.fallback > fell){
+          console.warn('[a-land] route ' + pathId + ' still read non-LOD-0 ground after warming ' +
+                       n + ' tile(s) — its carve is provisional. `await ALand.debug.carveAudit()` `ground` ' +
+                       'says how much of it, and recarveRoutes() re-cuts once the tiles are readable.');
+        }
+        _syncJunctionCarves(group);
+      } finally { delete _groundRecarving[pathId]; }
+    }, function(){ delete _groundRecarving[pathId]; });
   }
 
   //--- route texture layer (the ribbon) ----------------------------------------
@@ -6920,7 +7451,11 @@
   function _objectShapeGroundSampler(shapeLayerId){
     var d = B.director;
     var asset = _objectShapeAsset(shapeLayerId);
-    if(!asset || !asset.delta) return function(x, z){ return d.getHeightAt(x, z); };
+    if(!asset || !asset.delta) return function(x, z){
+      var h = B.ground0At(x, z, NaN);
+      if(h !== h) B._ground0Stats.nan++;
+      return h;
+    };
     var vr = ALand.core.heightEncoding(d.mapJson);
     var vScale = (vr[1] - vr[0]) || 1;
     var LRep = ALand.runtime.layers.LayerReplay;
@@ -6928,10 +7463,13 @@
     //received is the grid RESAMPLED ONTO THE TEXEL LATTICE, so subtracting a bilinear read of the
     //grid leaves a rim of residue around every shaped object — which the next recompute mounds
     //again. See LayerReplay.appliedDeltaAt and tests/test-paths/check-fixpoint.js.
+    //Same LOD-0 pin as the route carve, for the same reason — and this one rasterizes at
+    //0.5 m cells (ObjectShaping.rasterize below), so reading a surface that may be 16 m per
+    //texel is the bug at four times the resolution.
     return function(x, z){
-      var hy = d.getHeightAt(x, z);
-      var lod = d.residentLodAt ? d.residentLodAt(x, z) : 0;
-      return hy - LRep.appliedDeltaAt(d, asset, x, z, 1, lod) * vScale;
+      var hy = B.ground0At(x, z, NaN);
+      if(hy !== hy){ B._ground0Stats.nan++; return NaN; }
+      return hy - LRep.appliedDeltaAt(d, asset, x, z, 1, 0) * vScale;
     };
   }
 
@@ -6978,11 +7516,20 @@
 
     var layerId = _ensureObjectShapeLayer();
     var payload = { shapeLayerId: objectsLayerId, bakeId: null };
+    var st = B._ground0Stats, fell0 = st.fallback, nan0 = st.nan;
     if(items.length){
       var grid = OS.rasterize(items, {
         sampleHeight: _objectShapeGroundSampler(objectsLayerId),
         gridSpacing: 0.5
       });
+      //Same refusal as the route carve: a mound solved against getHeightAt's default of 0 m is
+      //a crater, not a mound. See _commitRouteCarve.
+      if(st.nan > nan0){
+        console.warn('[a-land] object shaping on layer ' + objectsLayerId + ': ' + (st.nan - nan0) +
+                     ' ground sample(s) found NO tile at any lod — NOT filed.');
+        _warmObjectShapeGround(objectsLayerId, items, group, true);
+        return;
+      }
       if(grid){
         var vr = ALand.core.heightEncoding(d.mapJson);
         var vScale = (vr[1] - vr[0]) || 1;
@@ -6998,7 +7545,30 @@
     var op = L.Operation({ layerId: layerId, kind: 'bake', toolId: 'objshape',
                            group: (group != null ? group : null), params: {}, payload: payload });
     B.layers.appendLayerOp(layerId, op);
+    //Provisional if any sample read a box-filtered tile — a 0.5 m shaping grid off a surface that
+    //may be 16 m per texel. Warm the footprints and re-file into the same undo group.
+    if(items.length && st.fallback > fell0) _warmObjectShapeGround(objectsLayerId, items, group, false);
     _afterDeltaCommit();
+  }
+
+  //Fetch the LOD-0 ground under a layer's shaped footprints. `refile` re-runs the commit when it
+  //lands (the provisional/refused case); otherwise this is the speculative warm fired from
+  //_scheduleObjectShaping, which has the 250 ms debounce window to work in.
+  var _shapeWarming = {};
+  function _warmObjectShapeGround(objectsLayerId, items, group, refile){
+    if(!items || !items.length) return;
+    if(_shapeWarming[objectsLayerId]) return;
+    var xs = [], zs = [], reach = 0;
+    for(var i = 0; i < items.length; i++){
+      xs.push(items[i].x); zs.push(items[i].z);
+      var r = (items[i].radiusM || 0) + 2;
+      if(r > reach) reach = r;
+    }
+    _shapeWarming[objectsLayerId] = true;
+    B.ensureGround0Along(xs, zs, reach).then(function(n){
+      delete _shapeWarming[objectsLayerId];
+      if(refile && n) _commitObjectShaping(objectsLayerId, group);
+    }, function(){ delete _shapeWarming[objectsLayerId]; });
   }
 
   //Coalesce: a scatter stroke files one op but an erase drag files several, and each re-rasterize
@@ -7028,6 +7598,15 @@
     }
     if(group != null) _shapeGroup = group;
     if(_shapeTimer) clearTimeout(_shapeTimer);
+    //Warm inside the debounce window, so the flush 250 ms from now reads LOD-0 ground rather than
+    //filing a provisional grid and re-filing it. _flushObjectShaping stays SYNCHRONOUS — callers
+    //flush it before mutating a layer, and an async flush would file the old action's grid against
+    //the new instance list (see its own note).
+    for(var pid in _shapePending){
+      if(!_shapePending.hasOwnProperty(pid)) continue;
+      var pl = B.layers._stack.find(pid);
+      if(pl) _warmObjectShapeGround(pid, _objectShapeItems(pl), null, false);
+    }
     _shapeTimer = setTimeout(_flushObjectShaping, 250);
   }
   B._scheduleObjectShaping = _scheduleObjectShaping;

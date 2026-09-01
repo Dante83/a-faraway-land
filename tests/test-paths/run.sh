@@ -15,6 +15,9 @@ echo
 echo "=== check-fixpoint ==="
 node check-fixpoint.js
 echo
+echo "=== check-lod-ground ==="
+node check-lod-ground.js
+echo
 echo "=== check-overlap ==="
 node check-overlap.js
 echo

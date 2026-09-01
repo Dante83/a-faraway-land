@@ -802,7 +802,20 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
               var sB = sb.s[q] + (sb.s[q + 1] - sb.s[q]) * hit.u;
               //A route crossing itself is a real shape (a figure-of-eight), but only when the
               //two passes are far apart along its own length.
-              if(selfPair && Math.abs(sA - sB) < SELF_MIN_SEP_M) continue;
+              //
+              //⚠⚠ ARC LENGTH ON A LOOP IS CYCLIC, AND READING IT LINEARLY INVENTS A JUNCTION AT
+              //THE SEAM OF EVERY CLOSED ROUTE. s = 0 and s = length are the SAME PLACE; a plain
+              //|sA − sB| calls them the whole perimeter apart, sails past this guard, and the
+              //road's own start point is declared a crossing of the road with itself. Measured
+              //in Dante's world: a 2549 m ring reported a fifth junction at (2126.4, 2368.0)
+              //where its two "passes" were 0.04 m apart in space and 2.8° apart in bearing — the
+              //fingerprint being **2 arms, 184° apart**, i.e. one road going straight on, where a
+              //real crossing gives 4 and a T gives 3. It cut a disc, laid a cap and painted a
+              //plug in the middle of an untroubled stretch of road. Dante counted the junctions
+              //in his world and got four.
+              var sepS = Math.abs(sA - sB);
+              if(selfPair && sa.closed) sepS = Math.min(sepS, sa.length - sepS);
+              if(selfPair && sepS < SELF_MIN_SEP_M) continue;
               //The crossing point, taken along A (t is A's parameter; B's u gives the same
               //place, which is what makes it a crossing).
               var fx = sa.x[p] + (sa.x[p + 1] - sa.x[p]) * hit.t;

@@ -1881,6 +1881,13 @@ function _alSampleTile(tile, worldX, worldZ, minX, minZ, maxX, maxZ, vr){
   return vr[0] + raw * (vr[1] - vr[0]);
 }
 
+//The same bilinear read, exported. An authoring caller that has resolved a tile ITSELF —
+//the route carve's lod-0 ground, which composes a non-resident tile off disk rather than
+//waiting for the camera to fly there — must read it with the identical arithmetic, or the
+//ground it solves against and the ground getHeightAt reports disagree by the reconstruction
+//filter. One producer; do not hand-roll a second bilinear.
+ALand.runtime.director.sampleHeightTile = _alSampleTile;
+
 //Which lod getHeightAt would answer from HERE: the finest resident tile covering the point, or
 //null if nothing is resident at all. Same walk as getHeightAt above, and it exists so that
 //callers who have to INVERT a height edit (the route carve recovering its pre-carve ground) can

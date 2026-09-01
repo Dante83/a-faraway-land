@@ -8,9 +8,13 @@
 //    arbitrary seam;
 //  * the surface tiling advances in world metres, so after a perimeter that isn't a whole
 //    number of repeats the pattern lands mid-brick against its own start.
-const { loadSolver, loadMeshBuilder, flat, ramp, assert, approx } = require('./common');
+//  * and — the one that ships a visible defect rather than a subtle one — arc length on a ring
+//    is CYCLIC, so any code that measures "how far apart are these two places along the road"
+//    with a plain subtraction thinks s=0 and s=length are a whole perimeter apart when they are
+//    the same point. PathJunction's self-crossing guard did exactly that (§seam below).
+const { loadSolver, loadPaths, loadMeshBuilder, flat, ramp, assert, approx } = require('./common');
 
-const PS = loadSolver();
+const PS = loadPaths().runtime.terrain.PathSolve;
 
 //A ring of `n` control points on a circle of radius R about (cx, cz).
 function ring(n, R, cx, cz){
@@ -247,6 +251,49 @@ console.log('--- degenerate closures are refused, not built ---');
   assert(Math.abs(til - 8) < 8 * 0.5 / Math.round(reps) + 1e-9,
     `by stretching each tile under half a repeat (${til.toFixed(4)} m vs the authored 8 m)`);
   assert(PS.tilingFor(open, 8) === 8, 'while the open route keeps the authored tiling and its seam');
+}
+
+//--- THE SEAM IS NOT A JUNCTION ----------------------------------------------------------------
+//⚠ A LOOP'S START POINT IS AN ARBITRARY PLACE ON AN OTHERWISE UNREMARKABLE ROAD. PathJunction
+//looks for a route crossing itself (a figure-of-eight is a real shape) and rejects passes that
+//are close together along the road — with `Math.abs(sA - sB) < SELF_MIN_SEP_M`. On a ring the
+//densified centreline's last sample IS its first, so that subtraction returns the whole
+//perimeter, the guard lets it through, and the road's own seam is declared a crossing of the
+//road with itself: a disc carved, a cap laid and a plug painted in the middle of a straight run.
+//Measured in Dante's world on a 2549 m ring — a fifth junction at (2126.4, 2368.0) whose two
+//"passes" were 0.04 m apart and 2.8° apart in bearing.
+//⚠ THE FINGERPRINT IS THE ARM COUNT: a crossing gives 4 arms, a T gives 3, and this gave **2,
+//184° apart** — which is what a road going straight on looks like.
+{
+  const PJ = loadPaths().runtime.terrain.PathJunction;
+  function junctionsFor(defs){
+    const routes = defs.map(d => ({
+      pathId: d.pathId, layerId: 1, def: { params: d.params },
+      solve: PS.solve({ points: d.points, curve: 'curve', closed: !!d.closed,
+                        sampleHeight: rolling, params: d.params })
+    }));
+    return PJ.build(routes, { groundAt: rolling }) || [];
+  }
+  const P = { widthM: 5, maxGradePct: 8 };
+
+  //A plain ring. It meets nothing, and it does not meet itself.
+  const loop = junctionsFor([{ pathId: 'loop', points: ring(8, 90, 200, 200), closed: true, params: P }]);
+  assert(loop.length === 0,
+    `a closed route's seam is not a junction (got ${loop.length}: ` +
+    `${loop.map(j => j.id + ' with ' + j.arms.length + ' arm(s)').join(', ') || 'none'})`);
+
+  //The control, and it is what makes the assertion above mean something: a route that really
+  //does cross itself still gets its junction. A figure-of-eight, open so no seam is involved.
+  const eight = [];
+  for(let i = 0; i <= 32; i++){
+    const t = i / 32 * 2 * Math.PI;
+    eight.push({ x: 200 + 90 * Math.sin(t), y: 0, z: 200 + 90 * Math.sin(t) * Math.cos(t) });
+  }
+  const fig = junctionsFor([{ pathId: 'eight', points: eight, closed: false, params: P }]);
+  assert(fig.length === 1 && fig[0].arms.length === 4,
+    `(control: a figure-of-eight DOES cross itself and still builds one 4-arm junction — ` +
+    `got ${fig.length} junction(s), ${fig.length ? fig[0].arms.length : 0} arm(s) — so the ` +
+    `check above is not passing just because self-crossings stopped working)`);
 }
 
 console.log(process.exitCode ? 'check-closed: FAILURES' : 'check-closed: all ok');

@@ -862,6 +862,64 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //over endFadeM at each end, or null when there is nothing to fade. ONE function, shared by
     //the paint, the carve and the mesh — three separate falloffs would drift, and you would
     //get paint with no road under it or a cut with no road in it.
+    //⚠⚠ THE SECOND HALF OF "HOW HIGH IS THIS ROAD". The first half — the DRAW-LIFT — was made
+    //one definition long ago (RouteMeshBuilder.surfaceLiftFor); this half never was, and it is
+    //why the avatar walks above his own roads.
+    //
+    //A road's finished surface is `solve.y + surfaceOffsetAt(at) + lift`. The middle term is
+    //the identity this whole subsystem is built on and states three times over in this file:
+    //`carved == roadbed + surfaceOffsetM·endFade`, off a deck. `surfaceOffsetM` DEFAULTS TO
+    //−0.08 m (a road is sunk into its bed unless you say otherwise), and every navmesh product
+    //— pointSampler, rasterizeGrids, surfaceChords — simply used `solve.y`, so on a default
+    //road the walk surface stood 8 cm over the stones on every road in every world, always.
+    //Nothing caught it because each end tested itself against a restatement of its own formula.
+    //
+    //Three factors, and each is load-bearing:
+    //  off        signed — negative sinks the surface into the bed, positive crowns it.
+    //  endFade    the offset fades out toward an open route's ends, because the SURFACE
+    //             treatment fades there while the earthworks do not (see rasterizeCarve).
+    //  bridgeMask 0 under a deck: the carve writes nothing there, so the chord `solve.y` IS
+    //             the surface and no offset applies. THE SAME MASK THE CARVE USES — a second
+    //             copy with its own feather constant is how the abutments end up disagreeing.
+    //The deck mask itself, so a caller that needs "is this stretch airborne" (the mesh
+    //crossfading onto a chord, say) reads the same answer the carve did instead of keeping a
+    //copy with its own feather. 1 on the earth, 0 under a deck.
+    bridgeWeight: function(sv){ return _bridgeMask(sv && sv.spans); },
+
+    surfaceOffsetAt: function(sv){
+      var off = (sv && sv.params && sv.params.surfaceOffsetM) || 0;
+      if(!off) return function(){ return 0; };
+      var fade = PathSolve.endFade(sv);
+      var mask = _bridgeMask(sv.spans);
+      return function(at){
+        return off * (fade ? fade(at) : 1) * mask(at);
+      };
+    },
+
+    //THE OTHER WAY A RIBBON LEAVES ITS BED: near an open route's ends the drawn surface DIVES,
+    //so the road runs out beneath the grass instead of stopping on a blunt full-width
+    //cross-section. Geometry, not alpha (_buildStrip). It is `(1 − endFade)·diveM`, and `diveM`
+    //is the ribbon's own burial depth — `RouteMeshBuilder.endDiveFor(params)`, passed in rather
+    //than known here, because how deep a strip tucks its edge is a DRAWING decision and this
+    //module owns the roadbed, not the mesh.
+    //
+    //⚠ IT IS NOT PART OF THE CARVE IDENTITY. `carved == roadbed + surfaceOffsetM·endFade` stays
+    //exactly as it was — the ground is still shaped to the bed at the ends; it is the SURFACE
+    //that ducks under it. So this is deliberately NOT folded into surfaceOffsetAt (which
+    //_baseSampler reads to reconstruct the bed), and a caller wanting the walk surface adds both.
+    //
+    //Nothing in the navmesh modelled this at all, so for the whole life of the feature the
+    //footing near an open road's end stood up to `STRIP_SKIRT + sinkM` (0.45 m and up) over a
+    //ribbon that had already dived under the terrain. Closed loops have no ends and never showed
+    //it. Once the footing dives too it falls below the terrain, groundAt stops preferring it, and
+    //you simply walk onto the grass — which is what the road is drawn as doing.
+    endDiveAt: function(sv, diveM){
+      if(!(diveM > 0)) return function(){ return 0; };
+      var fade = PathSolve.endFade(sv);
+      if(!fade) return function(){ return 0; };
+      return function(at){ return (1 - fade(at)) * diveM; };
+    },
+
     endFade: function(sv, fadeM){
       var f = (fadeM != null ? fadeM : (sv.params && sv.params.endFadeM));
       if(!sv || sv.closed || !(f > 0) || !(sv.length > 0)) return null;

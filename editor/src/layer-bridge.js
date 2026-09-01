@@ -2597,10 +2597,59 @@
       });
     }
     var ctx = _objectReplayCtx();
-    ctx.groundAt = function(x, z){ return B.director.getHeightAt(x, z); };
+    //⚠⚠ THE RIBBON RIDES LOD-0 GROUND, NOT THE RENDER CACHE. This was `getHeightAt`, which
+    //answers from the FINEST RESIDENT lod — and route meshes are rebuilt on a route change, a
+    //fold, or an asset load, NEVER on tile stream-in. So a road whose corridor was resident at
+    //lod 2 when it was last synced keeps a box-filtered surface for ever: it is DRAWN at
+    //`H_coarse + lift` while the carve, the navmesh, the paint and every compiled build ride
+    //`H0 + lift`. The gap is the avatar floating over (or sunk into) a road that looks solid,
+    //and on this world H0 − H_lod2 was measured at rms 0.59 m, worst 3.76 m — which is a great
+    //deal more than the 0.245 m lift the whole footing argument is about.
+    //Same read the carve was moved onto in `2b58783`, and RouteScene's own comment already
+    //names this exact hole ("the hole that lets a coarse lod decide a road's geometry").
+    //⚠ A MESH MUST ALWAYS HAVE A NUMBER: ground0At is asked with NaN so an unwarmed tile is
+    //visible rather than silently plausible, but a vertex cannot be NaN, so the last resort is
+    //the old answer. The warm below re-runs this sync once the pristine tiles land.
+    ctx.groundAt = function(x, z){
+      var h = B.ground0At ? B.ground0At(x, z, NaN) : NaN;
+      return h === h ? h : B.director.getHeightAt(x, z);
+    };
     //Where the roads meet, so the builder can cap the discs its ribbons were trimmed out of.
     ctx.junctions = B._routeJunctions ? B._routeJunctions() : null;
     RMB.sync(B.director, routes, ctx);
+    _warmRouteMeshGround(routes, ctx.junctions);
+  }
+
+  //Compose the lod-0 tiles every route (and every junction cap) needs, then rebuild once they
+  //land. Fire-and-forget: the sync above has already drawn with whatever was warm, so this is
+  //the settle, not the draw. Same shape as `_ensureRouteSolve`'s warm — one flight at a time,
+  //and a rebuild only when tiles were ACTUALLY newly composed, which is what terminates it.
+  var _routeMeshWarming = false;
+  function _warmRouteMeshGround(routes, junctions){
+    if(_routeMeshWarming || !B.ensureGround0Along) return;
+    var xs = [], zs = [], reach = 0, i;
+    for(i = 0; i < routes.length; i++){
+      var sv = routes[i].solve, p = routes[i].params || {};
+      if(!sv || !sv.n) continue;
+      //The ribbon's own reach: half-width, the shoulder its buried columns sample across, and
+      //a metre of slack. The cap needs more, which the junctions below ask for.
+      var r = ((p.widthM || 3) / 2) + Math.max(p.blendM || 0, p.featherM || 0, 2) + 1;
+      if(r > reach) reach = r;
+      for(var k = 0; k < sv.n; k++){ xs.push(sv.x[k]); zs.push(sv.z[k]); }
+    }
+    for(i = 0; i < (junctions || []).length; i++){
+      var jn = junctions[i];
+      if(!jn) continue;
+      xs.push(jn.x); zs.push(jn.z);
+      var jr = (jn.footprintM || jn.radiusM || 0) + 1;
+      if(jr > reach) reach = jr;
+    }
+    if(!xs.length) return;
+    _routeMeshWarming = true;
+    B.ensureGround0Along(xs, zs, reach).then(function(n){
+      _routeMeshWarming = false;
+      if(n > 0) _scheduleRouteMeshes();
+    }, function(){ _routeMeshWarming = false; });
   }
   function _scheduleRouteMeshes(){
     if(_routeMeshPending) return; _routeMeshPending = true;
@@ -8019,7 +8068,10 @@
               ? B._routeSurfaceMaterial(def.params.materialId) : null;
       out.push({ pathId: def.pathId, solve: e.solve, params: def.params || {},
                  liftM: (RMBn && RMBn.surfaceLiftFor)
-                          ? RMBn.surfaceLiftFor(mat, RMBn.worstReliefFor(B.director)) : 0 });
+                          ? RMBn.surfaceLiftFor(mat, RMBn.worstReliefFor(B.director)) : 0,
+                 //...and the end dive, so the footing runs out under the grass exactly where
+                 //the ribbon does instead of standing half a metre over a buried road.
+                 diveM: (RMBn && RMBn.endDiveFor) ? RMBn.endDiveFor(def.params || {}) : 0 });
     }
     return out;
   }

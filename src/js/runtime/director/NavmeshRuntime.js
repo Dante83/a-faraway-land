@@ -327,13 +327,109 @@ ALand.runtime.director = ALand.runtime.director || {};
     return all[0] || null;
   };
 
+  //--- shared debug plumbing ----------------------------------------------------------
+  //WHERE THE ROUTES LIVE DEPENDS ON WHICH APP THIS IS, and reading only one of the two is why
+  //these readouts once said "no routes in this world" in an editor with four junctions on
+  //screen. A compiled build hands its routes to the navmesh runtime (RouteScene.setRoutes) and
+  //that is the only copy; the EDITOR keeps the live solve cache on the bridge and only hands
+  //the navmesh a flattened form once it exists. Ask the navmesh first, fall back to the bridge.
+  //⚠ ONE definition, because two readouts that disagree about which roads exist cannot be
+  //compared with each other — and comparing them is the entire point of having both.
+  function _debugRoutes(director){
+    var nr = director && director.getNavmesh && director.getNavmesh();
+    var routes = (nr && nr._routes) || [];
+    if(routes.length) return routes;
+    var B = (typeof window !== 'undefined') && window.ALandEditor;
+    if(!B || !B._routeSolves) return [];
+    var defs = B._routeDefs ? B._routeDefs() : {};
+    routes = [];
+    for(var rk in B._routeSolves){
+      if(!B._routeSolves.hasOwnProperty(rk)) continue;
+      var ent = B._routeSolves[rk];
+      if(!ent || !ent.solve) continue;
+      routes.push({ pathId: rk, solve: ent.solve,
+                    params: (defs[rk] && defs[rk].params) || {} });
+    }
+    return routes;
+  }
+
+  //Which route is under this point, and how far off its centreline. Nearest by LATERAL
+  //distance, so a crossing answers for the road you are actually on. Coarse walk down the arc
+  //(400 steps) — enough for a readout, and it is one console call, not a hot path.
+  function _nearestRoute(routes, x, z){
+    var PS = ALand.runtime.terrain && ALand.runtime.terrain.PathSolve;
+    if(!PS) return null;
+    var best = null;
+    for(var i = 0; i < routes.length; i++){
+      var rt = routes[i];
+      if(!rt || !rt.solve || !rt.solve.length) continue;
+      var sv = rt.solve, bestD = Infinity, bestAt = 0;
+      var step = Math.max(0.5, sv.length / 400);
+      for(var at = 0; at <= sv.length; at += step){
+        var f = PS.frameAt(sv, at);
+        var dx = x - f.x, dz = z - f.z, d = Math.sqrt(dx * dx + dz * dz);
+        if(d < bestD){ bestD = d; bestAt = at; }
+      }
+      if(!best || bestD < best.d) best = { rt: rt, d: bestD, at: bestAt };
+    }
+    return best;
+  }
+
+  //--- the drawn surface -------------------------------------------------------------
+  //THE HEIGHT OF THE ROAD YOU CAN SEE, by firing a ray straight down through the meshes
+  //RouteMeshBuilder actually put in the scene.
+  //
+  //⚠⚠ THIS IS THE ONLY LINE IN EITHER READOUT BELOW THAT IS NOT A RECOMPUTATION. Everything
+  //else asks a formula a second time, and two formulas can agree with each other and both be
+  //wrong about the road on screen — which is the exact shape of "I am floating over it": the
+  //navmesh rides the SOLVED bed (`solve.y + lift`, what a compiled build reconstructs and what
+  //the carve wrote), while in the editor the ribbon is laid on the LIVE ground it samples. They
+  //are the same number only where the carve landed AND the corridor is resident at lod 0. A ray
+  //hits the triangles the GPU rasterized, so it cannot be talked out of its answer.
+  //
+  //Returns { y, kind, of } or null. The ray starts well above the terrain and takes the FIRST
+  //hit, which is the surface — a strip's outer columns dive into the dirt and a cap's skirt
+  //ring hangs below it, and neither is what you stand on.
+  function _drawnRoadAt(director, x, z){
+    var THREE = (typeof window !== 'undefined') && window.THREE;
+    var grp = director && director._routeMeshGroup;
+    if(!THREE || !grp || !grp.children.length) return null;
+    //A-Frame parents a-land's world under an entity that may carry a transform of its own, so
+    //the ray is built in world space and the hit is brought back — never assume identity.
+    var root = director.parentObject3D || grp.parent || grp;
+    root.updateMatrixWorld(true);
+    var top = director.getHeightAt(x, z) + 200;
+    var o = new THREE.Vector3(x, top, z), b = new THREE.Vector3(x, top - 1, z);
+    root.localToWorld(o); root.localToWorld(b);
+    var rc = new THREE.Raycaster(o, b.sub(o).normalize(), 0, 1000);
+    //⚠ CAST AGAINST BOTH SIDES. three skips back faces, and a readout that answers "no road
+    //here" because of a winding convention would be indistinguishable from the road genuinely
+    //not being drawn — which is one of the things this is here to tell apart. Restored on the
+    //way out, in a finally, because leaving a strip double-sided would change the render.
+    var saved = [], k;
+    for(k = 0; k < grp.children.length; k++){
+      var m = grp.children[k].material;
+      if(m && m.side !== undefined){ saved.push([m, m.side]); m.side = THREE.DoubleSide; }
+    }
+    var hits;
+    try { hits = rc.intersectObjects(grp.children, false); }
+    finally { for(k = 0; k < saved.length; k++) saved[k][0].side = saved[k][1]; }
+    if(!hits || !hits.length) return null;
+    var pt = hits[0].point.clone();
+    root.worldToLocal(pt);
+    var ud = hits[0].object.userData || {};
+    return { y: pt.y, kind: ud.routeSurface || 'route mesh',
+             of: ud.pathId || ud.junctionId || '?' };
+  }
+
   //--- the footing readout ------------------------------------------------------------
   //ALand.debug.roadFooting()  — why am I standing where I am standing?
   //
   //Three rounds of "still clipping through the road" turned on quantities nobody could see, and
   //twice the answer was that the code under test was not the code running. So this reports the
-  //whole chain at one point: what the terrain says, what the ROAD says, whether the routes were
-  //ever handed to the navmesh at all, and which of those getGroundAt actually returned.
+  //whole chain at one point: what the terrain says, what the ROAD says, what is actually DRAWN
+  //there, whether the routes were ever handed to the navmesh at all, and which of those
+  //getGroundAt returned.
   //
   //⚠ ITS ABSENCE IS ITSELF THE ANSWER. If `ALand.debug.roadFooting` is undefined, the page is
   //running an older copy of a-land's sources and nothing below it can be trusted.
@@ -373,12 +469,50 @@ ALand.runtime.director = ALand.runtime.director || {};
     var g = director.getGroundAt(x, z, { fromY: director.getHeightAt(x, z) });
     out.standsAt = g ? +g.y.toFixed(3) : null;
     out.via = g ? g.surfaceId : 'null';
+    //THE ROAD ON SCREEN. Everything above is arithmetic; this is the mesh.
+    var dr = _drawnRoadAt(director, x, z);
+    out.drawn = dr ? (dr.y.toFixed(3) + ' m (' + dr.kind + ' of ' + dr.of + ')')
+                   : 'no route mesh over this point';
+    //And the two inputs that make them differ, named so the answer is not a guess:
+    //  bed      what the SOLVE says the roadbed is here (what the navmesh rides)
+    //  terrain  what the heightfield says (what the editor's ribbon is laid on)
+    //Their gap is a float you can walk on. It has two causes and they are told apart by the
+    //ground0 row: a carve that has not landed (the two disagree at lod 0 too), or a corridor
+    //that was resident at a COARSE lod when the mesh was last built — route meshes rebuild on
+    //route/fold/asset changes and never on tile stream-in.
+    var PS0 = ALand.runtime.terrain && ALand.runtime.terrain.PathSolve;
+    var nearR = PS0 ? _nearestRoute(_debugRoutes(director), x, z) : null;
+    if(nearR){
+      var fr = PS0.frameAt(nearR.rt.solve, nearR.at);
+      var offR = (nearR.rt.solve.params && nearR.rt.solve.params.surfaceOffsetM) || 0;
+      out.bed = +(fr.y + offR).toFixed(3);
+      out.bedMinusTerrain = +(fr.y + offR - out.terrain).toFixed(3);
+    }
+    if(director.residentLodAt) out.residentLod = director.residentLodAt(x, z);
+    var B0 = (typeof window !== 'undefined') && window.ALandEditor;
+    if(B0 && B0.ground0At){
+      var h0 = B0.ground0At(x, z, NaN);
+      out.ground0 = (h0 === h0) ? +h0.toFixed(3) : 'not warmed here';
+      if(h0 === h0) out.ground0MinusTerrain = +(h0 - out.terrain).toFixed(3);
+    }
+    //THE VERDICT IS AGAINST THE MESH, because that is what the complaint is about: the boots
+    //are over the stones or in them. The field verdict below is the older question — whether
+    //the navmesh agrees with the road sampler — and the two now have separate lines because
+    //they had separate causes and conflating them cost a round.
+    if(g && dr){
+      var over = g.y - dr.y;
+      out.verdict = Math.abs(over) < 0.02
+        ? 'ON the drawn road'
+        : (over > 0 ? 'FLOATING ' + over.toFixed(3) + ' m over the road that is drawn here'
+                    : 'SUNK ' + (-over).toFixed(3) + ' m into it');
+    } else out.verdict = g ? 'no drawn road here to stand on — this is open ground' : 'no answer';
     if(g && pc){
       var miss = pc.y - g.y;
-      out.verdict = Math.abs(miss) < 0.02
-        ? 'ON the road'
-        : (miss > 0 ? 'SUNK ' + miss.toFixed(3) + ' m into it' : 'FLOATING ' + (-miss).toFixed(3) + ' m over it');
-    } else out.verdict = g ? 'on open ground' : 'no answer';
+      out.fieldVerdict = Math.abs(miss) < 0.02
+        ? 'the navmesh and the road sampler agree'
+        : (miss > 0 ? 'the navmesh is ' + miss.toFixed(3) + ' m BELOW the road field'
+                    : 'the navmesh is ' + (-miss).toFixed(3) + ' m ABOVE the road field');
+    }
     console.log('[a-land] road footing:', out);
     return out;
   };
@@ -416,47 +550,13 @@ ALand.runtime.director = ALand.runtime.director || {};
     var PS = ALand.runtime.terrain && ALand.runtime.terrain.PathSolve;
     var RMB = ALand.runtime.RouteMeshBuilder;
     if(!PS || !RMB){ console.warn('[a-land] roadClearance: paths runtime not loaded'); return null; }
-    //WHERE THE ROUTES LIVE DEPENDS ON WHICH APP THIS IS, and reading only one of the two is why
-    //this said "no routes in this world" in an editor with four junctions on screen. A compiled
-    //build hands its routes to the navmesh runtime (RouteScene.setRoutes) and that is the only
-    //copy; the EDITOR keeps the live solve cache on the bridge and only hands the navmesh a
-    //flattened form once it exists. Ask the navmesh first, fall back to the bridge.
-    var nr = director.getNavmesh && director.getNavmesh();
-    var routes = (nr && nr._routes) || [];
-    if(!routes.length && typeof window !== 'undefined' && window.ALandEditor &&
-       window.ALandEditor._routeSolves){
-      var B = window.ALandEditor, defs = B._routeDefs ? B._routeDefs() : {};
-      routes = [];
-      for(var rk in B._routeSolves){
-        if(!B._routeSolves.hasOwnProperty(rk)) continue;
-        var ent = B._routeSolves[rk];
-        if(!ent || !ent.solve) continue;
-        routes.push({ pathId: rk, solve: ent.solve,
-                      params: (defs[rk] && defs[rk].params) || {} });
-      }
-    }
+    var routes = _debugRoutes(director);
     if(!routes.length){
       console.warn('[a-land] roadClearance: no routes reachable — neither the navmesh runtime ' +
         'nor the editor bridge has any. In a build that means setRoutes never ran.');
       return null;
     }
-
-    //Which route is under this point, and how far off its centreline. Nearest by lateral
-    //distance, so a crossing answers for the road you are actually on.
-    var best = null;
-    for(var i = 0; i < routes.length; i++){
-      var rt = routes[i];
-      if(!rt || !rt.solve) continue;
-      var sv = rt.solve, bestD = Infinity, bestAt = 0;
-      //Coarse walk down the arc, then the frame there — enough for a readout.
-      var step = Math.max(0.5, sv.length / 400);
-      for(var at = 0; at <= sv.length; at += step){
-        var f = PS.frameAt(sv, at);
-        var dx = x - f.x, dz = z - f.z, d = Math.sqrt(dx * dx + dz * dz);
-        if(d < bestD){ bestD = d; bestAt = at; }
-      }
-      if(!best || bestD < best.d) best = { rt: rt, d: bestD, at: bestAt };
-    }
+    var best = _nearestRoute(routes, x, z);
     if(!best){ console.warn('[a-land] roadClearance: no route near this point'); return null; }
 
     //The route's own surface material, from the mesh that was actually built (not re-derived).
@@ -514,19 +614,7 @@ ALand.runtime.director = ALand.runtime.director || {};
       var c = el && el.components && el.components['land-terrain'];
       director = (c && c.director) || null;
     }
-    var nr2 = director.getNavmesh && director.getNavmesh();
-    var rt = null, routes = (nr2 && nr2._routes) || [];
-    if(!routes.length && typeof window !== 'undefined' && window.ALandEditor &&
-       window.ALandEditor._routeSolves){
-      var B2 = window.ALandEditor, defs2 = B2._routeDefs ? B2._routeDefs() : {};
-      routes = [];
-      for(var rk2 in B2._routeSolves){
-        if(!B2._routeSolves.hasOwnProperty(rk2)) continue;
-        var e2 = B2._routeSolves[rk2];
-        if(e2 && e2.solve) routes.push({ pathId: rk2, solve: e2.solve,
-                                         params: (defs2[rk2] && defs2[rk2].params) || {} });
-      }
-    }
+    var rt = null, routes = _debugRoutes(director);
     for(var i = 0; i < routes.length; i++) if(routes[i].pathId === mid.route) rt = routes[i];
     if(!rt) return null;
     var halfW = ((rt.params && rt.params.widthM) || 3) / 2;

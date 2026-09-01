@@ -6,11 +6,28 @@
 //ghost — the road drew, and you fell through it. PathNav is the shared answer both ends now
 //go through, so these checks drive it the way each end does and assert they agree.
 const { loadALand, assert, near, finish } = require('./common');
+//⚠⚠ THE MESH BUILDER'S OWN BASE SAMPLER, DRIVEN FROM NODE. The checks below used to say the
+//walk height is `solve.y + lift` — which is the navmesh's formula restated, so they could only
+//ever confirm that PathNav agreed with itself. A road's DRAWN surface is
+//`solve.y + surfaceOffsetM·endFade + lift`, and the middle term (DEFAULT −0.08 m) was missing
+//from every navmesh product for as long as they existed: the avatar stood 8 cm over the stones
+//on every road in every world and no test could see it. Pinning against RouteMeshBuilder's real
+//`_baseSampler` — the function a compiled build reconstructs each ribbon with — is the same
+//two-ends-one-identity trick check-route-export already uses for the carve.
+const RMB = require('../test-paths/common').loadMeshBuilder();
+const drawnBase = (sv) => RMB.baseSamplerForTest(sv, null);
 
+//⚠ PathJunction GOES IN THE SAME NAMESPACE AS PathNav. PathNav reaches for it at call time
+//(`ALand.runtime.terrain.PathJunction`) and null-checks it, so loading it into a namespace of
+//its own — which this file used to do — leaves every junction branch in PathNav silently
+//UNREACHABLE: the discs never fire in pointSampler and rasterizeGrids stamps a plain circle
+//instead of the junction's region. The tests below passed either way, which is the tell.
 const A = loadALand(['src/js/core/curve.js', 'src/js/runtime/terrain/PathSolve.js',
+                     'src/js/runtime/terrain/PathJunction.js',
                      'src/js/runtime/terrain/PathNav.js']);
 const PS = A.runtime.terrain.PathSolve;
 const PN = A.runtime.terrain.PathNav;
+const PJ = A.runtime.terrain.PathJunction;
 
 const WORLD = 256;
 //A hillside rising steeply along +x: tan 50° ≈ 1.19 m per metre. A road benched across it
@@ -194,8 +211,6 @@ console.log('--- the junction cap is walkable too ---');
   //Every arm's ribbon is trimmed out of the junction disc so the junction can own that ground
   //and carve it once. That makes the cap the one piece of road at risk of having no navmesh
   //under it — you would walk the road fine and drop through the middle of the crossroads.
-  const PJ = loadALand(['src/js/core/curve.js', 'src/js/runtime/terrain/PathSolve.js',
-                        'src/js/runtime/terrain/PathJunction.js']).runtime.terrain.PathJunction;
   const flatG = () => 0;
   const trunkPts = [{ x: 100, y: 0, z: 40 }, { x: 100, y: 0, z: 128 }, { x: 100, y: 0, z: 216 }];
   const trunk = PS.solve({ points: trunkPts, curve: 'line', sampleHeight: flatG, params: { widthM: 8 } });
@@ -217,9 +232,16 @@ console.log('--- the junction cap is walkable too ---');
   const n = 256;
   const withJ = PN.rasterizeGrids(routes, { n, worldX: WORLD, worldZ: WORLD, junctions: js });
   const sample = PN.gridSampler(withJ, { n, worldX: WORLD, worldZ: WORLD });
+  //The cap is built at `PathJunction.heightAt + surfaceOffsetM + lift`, and the offset is the
+  //WIDEST arm's — the trunk here (8 m against the branch's 5 m). It is the shipped default
+  //−0.08 m, which is precisely the term the discs used to drop.
+  const capOff = trunk.params.surfaceOffsetM;
+  near(capOff, -0.08, 1e-9, 'setup: the widest arm is sunk by the default offset');
   const at = sample(js[0].x, js[0].z);
   assert(at != null, 'the centre of the junction reads as walkable ground');
-  near(at.y, js[0].y, 1e-3, 'and at the junction\'s own agreed height — the height the cap is built at');
+  near(at.y, js[0].y + capOff, 1e-3,
+    'and at the junction\'s own agreed SURFACE — heightAt plus the widest arm\'s offset, which ' +
+    'is what _capArrays lays the cap at');
   assert(at.state === 1, `stamped as ordinary surface (state ${at && at.state})`);
 
   //And it really is the discs doing it, not the arms happening to cover the middle: the
@@ -256,11 +278,65 @@ console.log('--- the junction cap is walkable too ---');
 
   //Passing no junctions leaves the grids exactly as they were — this is additive.
   const noJ = PN.rasterizeGrids(routes, { n, worldX: WORLD, worldZ: WORLD });
-  let diff = 0;
-  for(let i = 0; i < noJ.cover.length; i++) if(noJ.cover[i] !== withJ.cover[i]) diff++;
-  assert(diff > 0, `the junction really does add cover (${diff} cells)`);
   assert(PN.rasterizeGrids(routes, { n, worldX: WORLD, worldZ: WORLD, junctions: [] }) !== null,
     'and an empty junction list is not a crash');
+  //⚠ AND IT ADDS NO COVER ON THIS FIXTURE, WHICH IS CORRECT AND USED TO BE ASSERTED BACKWARDS.
+  //A T of an 8 m road and a 5 m one has its whole REGION inside the arms' own full-cover
+  //ribbons (rasterizeGrids does not trim the arms), so the disc changes ownership, not extent.
+  //The old check demanded new cells and passed only because PathJunction was loaded into a
+  //namespace PathNav could not see, so `contains` was skipped and a plain CIRCLE got stamped —
+  //a control that measured the test's own wiring.
+  let diff = 0;
+  for(let i = 0; i < noJ.cover.length; i++) if(noJ.cover[i] !== withJ.cover[i]) diff++;
+  assert(diff === 0, `the junction's region lies inside its own arms here (${diff} cells differ)`);
+  //So prove ownership the way that cannot be confused with the arms: move the junction's
+  //surface and watch the middle of the crossing follow IT, not the roads through it.
+  const raised = PN.rasterizeGrids(routes, { n, worldX: WORLD, worldZ: WORLD,
+    junctions: [Object.assign({}, js[0], { y: js[0].y + 3, gradeX: 0, gradeZ: 0 })] });
+  const atR = PN.gridSampler(raised, { n, worldX: WORLD, worldZ: WORLD })(js[0].x, js[0].z);
+  //Not exactly +3: PathJunction.heightAt WARPS the junction's surface back to each arm, so a
+  //cell a metre off the hub is already easing toward the roads. Well clear of them is the
+  //claim, and it is the whole claim.
+  assert(atR.y > js[0].y + 2.5,
+    `the cells inside the junction are written by the DISC, not by the arms crossing there ` +
+    `(${atR.y.toFixed(2)} m against the arms' ${js[0].y.toFixed(2)} m)`);
+
+  //⚠⚠ AND THE CAP CARRIES THE DRAW-LIFT, IN BOTH PRODUCTS. A cap is BUILT at `ground + lift`
+  //(RouteMeshBuilder._capArrays.surfaceY) exactly as a ribbon is. rasterizeGrids stamped the
+  //bare bed, so a world that BAKED its navmesh buried the avatar by the whole lift in the
+  //middle of every crossing while the roads either side of it were right — and nothing here
+  //could see it, because the fixture above passes no liftM at all and 0 == 0.
+  //
+  //The two products are pinned TOGETHER rather than each against a restatement of its own
+  //formula: the bake grid and the live point sampler are two answers to one question, and the
+  //failure was that they were two different answers.
+  const LIFT_J = 0.245;
+  const lifted = routes.map(r => Object.assign({}, r, { liftM: LIFT_J }));
+  const gL = PN.rasterizeGrids(lifted, { n, worldX: WORLD, worldZ: WORLD, junctions: js });
+  const sampleL = PN.gridSampler(gL, { n, worldX: WORLD, worldZ: WORLD });
+  const atL = sampleL(js[0].x, js[0].z);
+  assert(atL != null, 'the lifted junction is still walkable');
+  near(atL.y, js[0].y + capOff + LIFT_J, 1e-3,
+    `the BAKE stamps the cap's drawn surface (${atL.y.toFixed(3)} m), not its bed ` +
+    `(${js[0].y.toFixed(3)} m) — the gap is the avatar's knees`);
+  const liveJ = PN.pointSampler(lifted, { junctions: js })(js[0].x, js[0].z);
+  assert(liveJ != null, 'and the live sampler answers there too');
+  near(liveJ.y, atL.y, 1e-3,
+    'and both products agree at the junction — a baked world and a bake-less one put the ' +
+    'avatar on the same cap');
+
+  //A route whose solve is degenerate is skipped when the lanes are built, so a lane index is
+  //NOT a route index — the arm lookup used to walk `lanes.length` while indexing `routes[]`
+  //and from the first skipped route onward it read the wrong road's lift (or none).
+  //Put the lift on the LAST route only, so an off-by-one that stops short never sees it.
+  const withDud = [{ pathId: 'dud', solve: { n: 0, x: [], z: [], y: [], s: [], length: 0 },
+                     params: { widthM: 3 }, liftM: 0 },
+                   Object.assign({}, routes[0], { liftM: 0 }),
+                   Object.assign({}, routes[1], { liftM: LIFT_J })];
+  const liveDud = PN.pointSampler(withDud, { junctions: js })(js[0].x, js[0].z);
+  assert(liveDud != null, 'a degenerate route does not take the junction down with it');
+  near(liveDud.y, js[0].y + capOff + LIFT_J, 1e-3,
+    'and the junction still reads ITS OWN arms\' lift, not whichever route the index landed on');
 }
 
 console.log('--- you stand ON the road, not in it ---');
@@ -283,6 +359,8 @@ console.log('--- you stand ON the road, not in it ---');
   assert(!!pathAt, 'the routes answer point queries directly');
 
   const bed = PS.frameAt(sv, sv.length / 2).y;
+  //The surface the ribbon is actually built at, from the builder itself.
+  const drawnMid = drawnBase(sv)(sv.length / 2) + LIFT;
 
   //THE TERRAIN A ROAD ACTUALLY SITS ON. Not the raw hillside: rasterizeCarve cuts the ground
   //flat across the road's full width and ramps it back out over the shoulder, so the terrain
@@ -307,14 +385,18 @@ console.log('--- you stand ON the road, not in it ---');
     surfaces: [],
     refProfile: MV.REFERENCE
   };
+  near(drawnMid, carved(128, 120) + LIFT, 1e-6,
+    'setup: the fixture\'s carved ground IS what the builder reconstructs — a road sunk by its ' +
+    'own default surfaceOffsetM, which is what the terrain under a road really looks like');
+
   const p = pathAt(128, 120);
   assert(p, 'the sampler finds the road under the avatar');
-  near(p.y, bed + LIFT, 1e-6,
+  near(p.y, drawnMid, 1e-6,
     'and reports the road SURFACE, not its bed — the height the strip is actually drawn at');
 
   const g = QC.groundAt(ctx, 128, 120, { fromY: carved(128, 120) });
   assert(g, 'groundAt answers on the road');
-  near(g.y, bed + LIFT, 1e-6,
+  near(g.y, drawnMid, 1e-6,
     `you stand on the drawn road (${g.y.toFixed(3)} m), not on the carved bed under it ` +
     `(${carved(128, 120).toFixed(3)} m) — the difference is what buried the avatar to the knee`);
 
@@ -324,7 +406,7 @@ console.log('--- you stand ON the road, not in it ---');
   //you could never accept it. A road is footing you are standing within the width of, not a
   //ledge you climb.
   const deep = QC.groundAt(ctx, 128, 120, { fromY: carved(128, 120) - 0.49 });
-  near(deep.y, bed + LIFT, 1e-6,
+  near(deep.y, drawnMid, 1e-6,
     'even standing well below it, which is exactly where the bug leaves you');
 
   //Beside the road, the terrain is still the answer.
@@ -348,7 +430,7 @@ console.log('--- you stand ON the road, not in it ---');
     const g2 = QC.groundAt(ctx, x, zz, { fromY: carved(x, zz) });
     if(prev != null && Math.abs(g2.y - prev) > Math.abs(worst)){ worst = g2.y - prev; worstAt = d; }
     prev = g2.y;
-    if(Math.abs(d) < 1.0) sawRoad = sawRoad || Math.abs(g2.y - (bed + LIFT)) < 1e-6;
+    if(Math.abs(d) < 1.0) sawRoad = sawRoad || Math.abs(g2.y - drawnMid) < 1e-6;
     if(Math.abs(d) > 3.6) sawGround = sawGround || Math.abs(g2.y - carved(x, zz)) < 1e-6;
   }
   assert(sawRoad && sawGround, 'setup: the traverse crosses the road and reaches the ground beside it');
@@ -382,9 +464,10 @@ console.log('--- you stand ON the road, not in it ---');
     for(const c of chords){
       worstChord = Math.max(worstChord, Math.abs(c.y0 - (PS.frameAt(sv, 0).y + LIFT)) > 1e9 ? 0 : 0);
       //Each chord end must sit at the DRAWN surface of the roadbed it came from.
-      const bedAt = (x, zz) => { let b = 0, bd = Infinity;
+      const base = drawnBase(sv);
+      const bedAt = (x, zz) => { let bs = 0, bd = Infinity;
         for(let i = 0; i < sv.n; i++){ const d = Math.hypot(sv.x[i] - x, sv.z[i] - zz);
-          if(d < bd){ bd = d; b = sv.y[i]; } } return b; };
+          if(d < bd){ bd = d; bs = sv.s[i]; } } return base(bs); };
       worstChord = Math.max(worstChord, Math.abs(c.y0 - (bedAt(c.x0, c.z0) + LIFT)));
       worstChord = Math.max(worstChord, Math.abs(c.y1 - (bedAt(c.x1, c.z1) + LIFT)));
     }
@@ -400,6 +483,137 @@ console.log('--- you stand ON the road, not in it ---');
                             { fromY: carved(128, 120) });
   near(under.y, carved(128, 120), 1e-6,
     'you walk UNDER a deck, not on top of it — bridges answer through a surface patch');
+}
+
+console.log('--- every navmesh product agrees with the ribbon that is drawn ---');
+{
+  //⚠⚠ THE BUG DANTE SAW: Liam's boots in mid-air over the slabs, by 8 cm, on every road.
+  //
+  //A road's surface is `roadbed + surfaceOffsetM·endFade + lift`. `surfaceLiftFor` was made ONE
+  //definition years of rounds ago; the OFFSET never was, and all three navmesh producers simply
+  //used `solve.y`. surfaceOffsetM DEFAULTS TO −0.08 m — a road is sunk into its own bed unless
+  //you say otherwise — so out of the box the walk surface stood 8 cm above the stones
+  //everywhere, in the editor and in a build alike, independent of lod and of whether the carve
+  //had landed. It is now PathSolve.surfaceOffsetAt and everyone reads it.
+  //
+  //Driven from BOTH ends: the wanted height comes from RouteMeshBuilder's own `_baseSampler`
+  //(what a compiled build reconstructs every ribbon with), never from a restatement of PathNav's
+  //arithmetic — which is the only reason this went unseen.
+  const LIFT = 0.245;
+  const gridWorst = [];
+  for(const off of [-0.08, 0.3, 0]){
+    const sv = PS.solve({
+      points: [{ x: 128, y: 0, z: 20 }, { x: 128, y: 0, z: 120 }, { x: 128, y: 0, z: 220 }],
+      curve: 'line', sampleHeight: (_x, z) => 0.06 * z,
+      params: { widthM: 6, featherM: 2, surfaceOffsetM: off,
+                maxGradePct: 15, maxCutM: 400, maxFillM: 400 }
+    });
+    const routes = [{ pathId: 'r', solve: sv, params: { widthM: 6 }, liftM: LIFT }];
+    const base = RMB.baseSamplerForTest(sv, null);
+    const pt = PN.pointSampler(routes);
+    const n = 256;
+    const grid = PN.gridSampler(PN.rasterizeGrids(routes, { n, worldX: WORLD, worldZ: WORLD }),
+                                { n, worldX: WORLD, worldZ: WORLD });
+    //Mid-route, where the end fade is 1 and the only term in play is the offset itself.
+    let worstPt = 0, worstGrid = 0, took = 0;
+    for(let at = 30; at < sv.length - 30; at += 1){
+      const f = PS.frameAt(sv, at);
+      const want = base(at) + LIFT;
+      const a = pt(f.x, f.z), b = grid(f.x, f.z);
+      if(a){ worstPt = Math.max(worstPt, Math.abs(a.y - want)); took++; }
+      if(b) worstGrid = Math.max(worstGrid, Math.abs(b.y - want));
+    }
+    assert(took > 50, `setup: sampled the road in earnest at offset ${off} m (${took} points)`);
+    assert(worstPt < 1e-4,
+      `pointSampler puts the avatar on the drawn ribbon at surfaceOffsetM ${off} m ` +
+      `(worst ${worstPt.toFixed(4)} m) — the live answer a bake-less build walks on`);
+    //⚠ THE BAKE GRID CANNOT BE HELD TO THE SAME TOLERANCE — it is one value per cell on a
+    //sloping road, so a couple of cells of stair-stepping is the floor and has nothing to do
+    //with the offset. The cross-offset check below is what actually catches a bias.
+    gridWorst.push(worstGrid);
+    assert(worstGrid < 0.15,
+      `and the BAKE writes the same surface (worst ${worstGrid.toFixed(4)} m, which is cell ` +
+      `quantisation) at ${off} m`);
+  }
+  //⚠⚠ THE ONE THAT WOULD HAVE CAUGHT IT. A missing offset term is a CONSTANT bias, so it moves
+  //with surfaceOffsetM while cell quantisation does not. Identical worst-cases across three very
+  //different offsets means there is nothing offset-shaped left in the grid; before the fix these
+  //read 0.080 / 0.300 / 0.000 — the setting itself, printed straight out.
+  near(gridWorst[0], gridWorst[1], 1e-6,
+    `the bake's error does not follow surfaceOffsetM (${gridWorst.map(v => v.toFixed(4)).join(' / ')} ` +
+    `at −0.08 / +0.30 / 0 m) — quantisation is blind to it, a dropped term is not`);
+  near(gridWorst[1], gridWorst[2], 1e-6, 'and the same at a zero offset, which is the trivial case');
+
+  //THE CONTROL, and it is the shipped default: drop the term and the avatar floats by exactly
+  //the offset. Stated as a measurement so a future reader knows what 8 cm looks like.
+  {
+    const sv = PS.solve({
+      points: [{ x: 128, y: 0, z: 20 }, { x: 128, y: 0, z: 220 }],
+      curve: 'line', sampleHeight: () => 10,
+      params: { widthM: 6, featherM: 2, maxGradePct: 15, maxCutM: 400, maxFillM: 400 }
+    });
+    near(sv.params.surfaceOffsetM, -0.08, 1e-9,
+      '(control: a road nobody configured is sunk 0.08 m into its own bed by default — this is ' +
+      'not an exotic setting, it is every road)');
+    const at = sv.length / 2;
+    const drawn = RMB.baseSamplerForTest(sv, null)(at);
+    near(PS.frameAt(sv, at).y - drawn, 0.08, 1e-6,
+      '(control: so the old `solve.y` answer stood 0.080 m above the ribbon — the gap in the ' +
+      'screenshot, on every road in the world)');
+  }
+}
+
+console.log('--- a road runs out under the grass, and so does its footing ---');
+{
+  //⚠ THE RIBBON DIVES AT AN OPEN ROUTE'S ENDS by `(1 − endFade)·(STRIP_SKIRT + sinkM)` — 0.45 m
+  //and up — so the road disappears under the terrain instead of stopping on a blunt full-width
+  //cross-section. NO NAVMESH PRODUCT MODELLED THAT AT ALL, so for the whole life of the feature
+  //the footing near every open road end stood up to half a metre over a ribbon that was already
+  //buried. Closed loops have no ends, which is why Dante's world never showed it.
+  const LIFT = 0.245, DIVE = 0.45;
+  const sv = PS.solve({
+    points: [{ x: 128, y: 0, z: 20 }, { x: 128, y: 0, z: 120 }, { x: 128, y: 0, z: 220 }],
+    curve: 'line', sampleHeight: () => 10,
+    params: { widthM: 6, featherM: 2, endFadeM: 12, maxGradePct: 15, maxCutM: 400, maxFillM: 400 }
+  });
+  assert(!sv.closed && PS.endFade(sv) != null, 'setup: an OPEN route, so it has ends to fade');
+  const routes = [{ pathId: 'r', solve: sv, params: { widthM: 6 }, liftM: LIFT, diveM: DIVE }];
+  const base = RMB.baseSamplerForTest(sv, null);
+  const pt = PN.pointSampler(routes);
+
+  //Mid-route nothing has changed: the dive is zero wherever endFade is 1.
+  const mid = PS.frameAt(sv, sv.length / 2);
+  near(pt(mid.x, mid.z).y, base(sv.length / 2) + LIFT, 1e-6,
+    'away from the ends the footing is exactly where it was — the dive is zero there');
+
+  //At the very end the ribbon is a full DIVE under its bed, and the footing goes with it.
+  const end = PS.frameAt(sv, 0);
+  const atEnd = pt(end.x, end.z);
+  assert(atEnd, 'the sampler still answers at the route\'s end');
+  near(atEnd.y, base(0) + LIFT - DIVE, 1e-6,
+    `the footing dives with the ribbon (${atEnd.y.toFixed(3)} m, ${DIVE} m under its bed) — ` +
+    `without this it stood ${DIVE.toFixed(2)} m over a road that is drawn below the grass`);
+
+  //AND THAT IS THE POINT OF IT: once the road's surface is under the terrain, groundAt stops
+  //preferring it and you simply walk onto the grass, which is what the ribbon is drawn as doing.
+  const Q = loadALand(['src/js/core/movement.js', 'src/js/runtime/terrain/NavmeshQueryCore.js']);
+  const MV = Q.core.movement;
+  const ctx = {
+    getHeightAt: () => 10, getNormalAt: () => ({ x: 0, y: 1, z: 0 }),
+    getMovementAt: () => MV.resolveMovement({ surfaceType: 'grass' }),
+    getPathAt: pt, surfaces: [], refProfile: MV.REFERENCE
+  };
+  const gEnd = Q.runtime.terrain.NavmeshQueryCore.groundAt(ctx, end.x, end.z, { fromY: 10 });
+  near(gEnd.y, 10, 1e-6,
+    'so at the very end you stand on the TERRAIN — the road has run out, and the footing knows it');
+  const gMid = Q.runtime.terrain.NavmeshQueryCore.groundAt(ctx, mid.x, mid.z, { fromY: 10 });
+  near(gMid.y, pt(mid.x, mid.z).y, 1e-6,
+    `(control: and mid-route you are still ON the road, ${(gMid.y - 10).toFixed(3)} m over the ` +
+    `same flat terrain — so the check above is the fade, not a sampler that stopped answering)`);
+
+  //Sink deepens the tuck, and the navmesh takes it from the same function the mesh does.
+  near(RMB.endDiveFor({ sinkM: 0.2 }) - RMB.endDiveFor({}), 0.2, 1e-9,
+    'endDiveFor carries sinkM — one definition, read by the ribbon and the footing alike');
 }
 
 console.log('--- the road you stand on is the road, to its own edge and its own height ---');
@@ -452,18 +666,23 @@ console.log('--- the road you stand on is the road, to its own edge and its own 
   let worstFine = 0, worstCoarse = 0, steps = 0;
   for(let s2 = 8; s2 < climb.length - 8; s2 += 0.5){
     const p = PS.frameAt(climb, s2);
-    const want = p.y + 0.245;
+    const want = drawnBase(climb)(s2) + 0.245;
     const a = cFine(p.x, p.z), b = cCoarse(p.x, p.z);
     if(a) worstFine = Math.max(worstFine, Math.abs(a.y - want));
-    if(b) worstCoarse = Math.max(worstCoarse, Math.abs(b.y + 0.245 - want));
+    if(b) worstCoarse = Math.max(worstCoarse, Math.abs(b.y - want));
     steps++;
   }
   assert(worstFine < 0.02,
     `and its height is the roadbed's own, everywhere along it (worst ${worstFine.toFixed(3)} m ` +
     `over ${steps} steps)`);
-  assert(worstCoarse > worstFine * 3,
+  //⚠ THIS CONTROL USED TO BE UNFAILABLE. It compared `b.y + 0.245` against a `want` that
+  //already carried the lift, so a constant 0.245 m sat in `worstCoarse` whatever the grid did —
+  //the control passed on the constant, not on the quantisation it names. Both sides read the
+  //same surface now, so the number below is the cell-stepping and nothing else.
+  assert(worstCoarse > worstFine * 3 && worstCoarse > 0.05,
     `(control: one value per ${cell} m cell is out by up to ${worstCoarse.toFixed(3)} m on the ` +
-    `same road — a slope quantised into cell-sized steps)`);
+    `same road — a slope quantised into cell-sized steps, against ${worstFine.toFixed(3)} m ` +
+    `asking the route directly)`);
 
   //③ And it is cheap enough to ask every frame: memory follows the ROADS, not the world.
   const t0 = Date.now();

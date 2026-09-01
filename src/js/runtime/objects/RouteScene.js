@@ -83,11 +83,13 @@ ALand.runtime = ALand.runtime || {};
           //download — it is the same material the ribbon under it was painted with.
           surface: RMB.surfaceMaterialFor(director, (r.params && r.params.materialId) || null)
         });
-        //How far this road's surface is drawn above its bed — the navmesh needs it to put the
-        //avatar ON the road rather than in it. Same function the mesh uses, so the two cannot
-        //drift apart.
+        //How far this road's surface is drawn above its bed, and how far it DIVES at an open
+        //route's ends — the navmesh needs both to put the avatar on the road rather than in it,
+        //and over grass rather than over a ribbon that has ducked under the terrain. Same two
+        //functions the mesh lays its vertices with, so they cannot drift apart.
         list[list.length - 1].liftM = RMB.surfaceLiftFor(list[list.length - 1].surface,
                                                         RMB.worstReliefFor(director));
+        list[list.length - 1].diveM = RMB.endDiveFor(r.params || {});
         out.routes++;
         if(list[list.length - 1].surface) out.strips++;
         out.kitPieces += (r.placements || []).length;

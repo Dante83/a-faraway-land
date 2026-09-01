@@ -262,6 +262,34 @@ function gridDiff(a, b){
     check(/appliedDeltaAt\([^)]*,\s*1,\s*0\)/.test(b) || !/appliedDeltaAt/.test(b),
           `${name}'s appliedDeltaAt is pinned to lod 0`);
   }
+
+  //⚠⚠ AND THE ROAD THAT IS DRAWN, NOT ONLY THE ROAD THAT IS SOLVED. The carve moved to lod-0
+  //ground; the MESH did not, and it is the half you can see. `_runRouteMeshSync` handed
+  //RouteMeshBuilder `ctx.groundAt = getHeightAt` — the finest RESIDENT surface — and route
+  //meshes are rebuilt on a route change, a fold or an asset load, NEVER on tile stream-in. So a
+  //ribbon built while its corridor sat at lod 2 keeps a box-filtered surface for ever: DRAWN at
+  //`H_coarse + lift` while the navmesh, the carve and every compiled build ride `H0 + lift`.
+  //That gap is the avatar floating over a road that looks solid, and on this world H0 − H_lod2
+  //was measured at rms 0.59 m — several times the lift the whole footing argument is about.
+  {
+    const b = body('_runRouteMeshSync');
+    check(b != null, '_runRouteMeshSync still exists in editor/src/layer-bridge.js');
+    if(b){
+      check(/ctx\.groundAt\s*=/.test(b),
+            '_runRouteMeshSync gives RouteMeshBuilder a ground sampler at all');
+      check(/B\.ground0At\(/.test(b),
+            'the DRAWN route surface is laid on the LOD-0 authoring ground (B.ground0At) — the ' +
+            'same surface the carve, the navmesh and a compiled build all use');
+      //getHeightAt survives only as the last resort behind a NaN test: a vertex must have a
+      //number even where no pristine tile could be composed. Anything else is the bug back.
+      const gh = (b.match(/getHeightAt\(/g) || []).length;
+      check(gh <= 1,
+            `and reaches for director.getHeightAt at most once, as the no-tile fallback ` +
+            `(${gh} occurrence(s))`);
+      check(/ensureGround0Along|_warmRouteMeshGround/.test(b),
+            'and warms the corridor so the fallback is transient rather than permanent');
+    }
+  }
 }
 
 console.log(failures ? `\n${failures} check(s) FAILED` : '\nall checks passed');

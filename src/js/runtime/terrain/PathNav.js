@@ -65,6 +65,47 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     return Math.max(0.01, b || 2);
   }
 
+  //The draw-lift a junction's CAP is built with: the largest of its arms'. RouteMeshBuilder
+  //gives every surface it lays in one sync the SAME lift (sized for the worst relief anywhere
+  //in the world), so on a real world these are all equal and the max is simply the one of them
+  //that exists; taking the max is what keeps a cap from being laid under an arm if they ever
+  //are not.
+  //⚠ WALK THE ROUTES, NOT A PARALLEL ARRAY. pointSampler used to index `routes[q]` while
+  //looping `lanes.length` — and a route with a degenerate solve is SKIPPED when lanes are
+  //built, so from the first such route onward the two are off by one and an arm's lift reads
+  //as some other road's, or as zero.
+  function _junctionLift(jn, routes){
+    var lift = 0;
+    for(var a = 0; a < (jn.arms || []).length; a++){
+      for(var q = 0; q < routes.length; q++){
+        var rq = routes[q];
+        if(rq && rq.pathId === jn.arms[a].pathId && (rq.liftM || 0) > lift) lift = rq.liftM || 0;
+      }
+    }
+    return lift;
+  }
+
+  //⚠ AND THE CAP'S OWN surfaceOffsetM, which the discs dropped exactly as the arms did.
+  //`_capArrays.surfaceY` is `(PathJunction.heightAt + surfaceOffsetM) + lift` and the offset it
+  //uses is the WIDEST arm's — the same arm whose material gives the cap its look and its lift
+  //(RouteMeshBuilder.sync picks it by halfW). So the middle of every crossing was 8 cm out on a
+  //default world even after the arms were fixed. No end fade here: a junction is never at a
+  //route's end, and _capArrays applies the raw offset.
+  function _junctionOffset(jn, routes){
+    var widest = null, arms = jn.arms || [];
+    for(var a = 0; a < arms.length; a++){
+      if(!widest || arms[a].halfW > widest.halfW) widest = arms[a];
+    }
+    if(!widest) return 0;
+    for(var q = 0; q < routes.length; q++){
+      var rq = routes[q];
+      if(rq && rq.pathId === widest.pathId){
+        return (rq.solve && rq.solve.params && rq.solve.params.surfaceOffsetM) || 0;
+      }
+    }
+    return 0;
+  }
+
   var PathNav = {
 
     STATE_CODE: STATE_CODE,
@@ -91,9 +132,14 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         any = true;
         var halfW = _widthOf(rt) / 2, blend = _blendOf(rt);
         var reach = halfW + blend;
-        //The DRAWN surface, as everywhere else: a bake writes walk heights, and writing the bed
-        //puts the avatar under the road in exactly the worlds that took the trouble to bake.
+        //THE DRAWN SURFACE = roadbed + surfaceOffsetAt + lift. Two terms, and for a long time
+        //only the second was here: `solve.y` is the ROADBED, and what is drawn on it sits
+        //`surfaceOffsetM·endFade` away (DEFAULT −0.08 m — a road is sunk into its bed unless you
+        //say otherwise). See PathSolve.surfaceOffsetAt.
         var drawnY = rt.liftM || 0;
+        var offAt = PS.surfaceOffsetAt(sv);
+        //...and the END DIVE, the other way the ribbon leaves its bed. See PathSolve.endDiveAt.
+        var diveAt = PS.endDiveAt(sv, rt.diveM || 0);
         var stepS = Math.min(cellX, cellZ) * 0.5;
         var spans = _routeSpans(rt), si = 0;
         for(var s = 0; s <= sv.length; s += stepS){
@@ -112,7 +158,11 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
               var t = dist <= halfW ? 1 : 1 - (dist - halfW) / blend;
               var w = dist <= halfW ? 1 : t * t * (3 - 2 * t);
               var i = cz * n + cx;
-              if(w > out.cover[i]){ out.cover[i] = w; out.y[i] = f.y + drawnY; out.state[i] = state; }
+              if(w > out.cover[i]){
+                out.cover[i] = w;
+                out.y[i] = f.y + offAt(s) - diveAt(s) + drawnY;
+                out.state[i] = state;
+              }
             }
           }
         }
@@ -126,6 +176,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var jns = opts.junctions || [];
       for(var jq = 0; jq < jns.length; jq++){
         var jn = jns[jq];
+        var jLift = _junctionLift(jn, routes), jOff = _junctionOffset(jn, routes);
         //THE REGION, not a circle. footprintM is only the circumscribed radius — it bounds the
         //cells worth testing; PathJunction.contains says which of them the cap actually covers.
         //Stamp the circle instead and the avatar walks on a ring of grass around every junction
@@ -149,8 +200,15 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
             //Its GRADED height, not the junction's centre height — a junction on a hill tilts
             //with the roads through it, and walking a level patch across a sloping crossing is
             //the same bug the carve had.
+            //⚠ PLUS THE DRAW-LIFT, exactly as the arms above get theirs. A cap is BUILT at
+            //`ground + lift` (RouteMeshBuilder._capArrays.surfaceY) and pointSampler answers
+            //`heightAt + lift` live — this line alone wrote the bare bed, so every world that
+            //took the trouble to BAKE its navmesh buried the avatar by the whole lift in the
+            //middle of every crossing while the roads on either side of it were right. The
+            //comment here used to claim this was "exactly the height the cap mesh is built at";
+            //it was not, and a claim in a comment is not a measurement.
             out.cover[ji] = 1; out.state[ji] = 1;
-            out.y[ji] = (PJ && PJ.heightAt) ? PJ.heightAt(jn, jwx, jwz) : jn.y;
+            out.y[ji] = ((PJ && PJ.heightAt) ? PJ.heightAt(jn, jwx, jwz) : jn.y) + jOff + jLift;
           }
         }
       }
@@ -232,6 +290,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           }
         }
         lanes.push({ sv: sv, halfW: halfW, edge: edge, lift: lift, spans: _routeSpans(rt),
+                     offAt: PS.surfaceOffsetAt(sv),
+                     diveAt: PS.endDiveAt(sv, rt.diveM || 0),
                      bx0: bx0, bz0: bz0, gw: gw, gh: gh, cell: cell, bins: bins });
         if(bx0 < minX) minX = bx0; if(bx1 > maxX) maxX = bx1;
         if(bz0 < minZ) minZ = bz0; if(bz1 > maxZ) maxZ = bz1;
@@ -244,15 +304,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       for(i = 0; i < junctions.length; i++){
         var jn = junctions[i];
         if(!jn) continue;
-        var dl = 0;
-        for(var a = 0; a < (jn.arms || []).length; a++){
-          for(var q = 0; q < lanes.length; q++){
-            if(routes[q] && routes[q].pathId === jn.arms[a].pathId && (routes[q].liftM || 0) > dl){
-              dl = routes[q].liftM || 0;
-            }
-          }
-        }
-        discs.push({ jn: jn, lift: dl, r: (jn.footprintM > 0 ? jn.footprintM : jn.radiusM) });
+        discs.push({ jn: jn, lift: _junctionLift(jn, routes), off: _junctionOffset(jn, routes),
+                     r: (jn.footprintM > 0 ? jn.footprintM : jn.radiusM) });
       }
 
       var fn = function(x, z){
@@ -267,7 +320,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           var tj = Math.sqrt((D.jn.gradeX || 0) * (D.jn.gradeX || 0) +
                              (D.jn.gradeZ || 0) * (D.jn.gradeZ || 0));
           void gx;
-          return { state: 1, y: g + D.lift, w: 1, tanT: tj };
+          return { state: 1, y: g + D.off + D.lift, w: 1, tanT: tj };
         }
         var best = null, bestD = Infinity;
         for(var L = 0; L < lanes.length; L++){
@@ -301,12 +354,13 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
             var s0 = sv2.s[k2], s1 = sv2.s[k2 + 1];
             var y0 = sv2.y[k2], y1 = sv2.y[k2 + 1];
             var ds = s1 - s0;
+            var sAt = s0 + (ds * t);
             var st = 1, sp = ln.spans;
             for(var q2 = 0; q2 < sp.length; q2++){
-              var sAt = s0 + (ds * t);
               if(sAt >= sp[q2].s0 && sAt <= sp[q2].s1){ st = STATE_CODE[sp[q2].state] || 1; break; }
             }
-            best = { state: st, y: y0 + (y1 - y0) * t + ln.lift, w: wEdge,
+            best = { state: st, w: wEdge,
+                     y: y0 + (y1 - y0) * t + ln.offAt(sAt) - ln.diveAt(sAt) + ln.lift,
                      tanT: ds > 1e-6 ? Math.abs(y1 - y0) / ds : 0 };
           }
         }
@@ -374,6 +428,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         //That is where Dante was standing — `via: route:...:2:24`, sunk 0.29 m — while the
         //roadbed field beside it had the right answer and never got asked.
         var drawn = rt.liftM || 0;
+        var offAt = PS.surfaceOffsetAt(sv);
+        var diveAt = PS.endDiveAt(sv, rt.diveM || 0);
         var spans = _routeSpans(rt);
         for(var i = 0; i < spans.length; i++){
           var isBridge = spans[i].state === 'bridge';
@@ -387,13 +443,17 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
             //A segment is elevated if EITHER end clears the ground — a ramp onto an
             //embankment is airborne at its high end and flush at its low one, and dropping
             //it because the average is small is how you fall through the far half of it.
+            //⚠ MEASURE THE BED THE CARVE ACTUALLY WROTE, not the raw profile: a sunken road's
+            //ground is `y + off`, so comparing `y` against it reports every default road as
+            //standing 8 cm proud of its own carve and hands out patches nobody needs.
+            var o0 = offAt(sa) - diveAt(sa), o1 = offAt(sb) - diveAt(sb);
             if(!isBridge){
-              var d0 = f0.y - terrainAt(f0.x, f0.z), d1 = f1.y - terrainAt(f1.x, f1.z);
+              var d0 = f0.y + o0 - terrainAt(f0.x, f0.z), d1 = f1.y + o1 - terrainAt(f1.x, f1.z);
               if(!(d0 > lift || d1 > lift)) continue;
             }
             out.push({ id: rt.pathId + ':' + i + ':' + k,
-                       x0: f0.x, z0: f0.z, y0: f0.y + drawn,
-                       x1: f1.x, z1: f1.z, y1: f1.y + drawn,
+                       x0: f0.x, z0: f0.z, y0: f0.y + o0 + drawn,
+                       x1: f1.x, z1: f1.z, y1: f1.y + o1 + drawn,
                        widthM: wM,
                        //A deck is built of the kit's material; a raised roadbed is still the
                        //road's own surface, so it keeps the path's footing rather than

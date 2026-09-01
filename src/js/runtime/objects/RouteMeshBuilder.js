@@ -34,6 +34,12 @@ ALand.runtime = ALand.runtime || {};
   var STRIP_LIFT = 0.02;     //strip floats a hair over the carved bed (kills z-fight with ground)
   var STRIP_SKIRT = 0.45;    //how far the strip's edge columns bend down into the dirt
   var STRIP_STEP = 2;        //metres between strip cross-section rows (bend resolution)
+
+  //How far the ribbon buries itself: its outer columns drop this far into the dirt, and at an
+  //open route's END the whole surface tucks to the same depth so the road runs out under the
+  //grass. Module-level because _buildStrip needs it before the public object below exists;
+  //exported as RouteMeshBuilder.endDiveFor so the navmesh can dive with the mesh.
+  function _endDiveFor(params){ return STRIP_SKIRT + ((params && params.sinkM) || 0); }
   //How far past the ground a lip may reach when the ground has fallen away under it. A skirt is
   //there to be BURIED, and a fixed drop only buries it where the ground is roughly level with the
   //surface it hangs from — on an embankment, a raised road, or a junction on a crest, the ground
@@ -118,20 +124,12 @@ ALand.runtime = ALand.runtime || {};
   //`groundAt` is optional — see the branch below for what a build does without one.
   function _baseSampler(solve, groundAt){
     var PS = ALand.runtime.terrain.PathSolve;
-    var BRIDGE_MIX = 3;
-    var bridges = [];
-    for(var i = 0; i < (solve.spans || []).length; i++){
-      if(solve.spans[i].state === 'bridge') bridges.push(solve.spans[i]);
-    }
-    function bridgeW(at){
-      var w = 0;
-      for(var b = 0; b < bridges.length; b++){
-        var edge = Math.min(at - bridges[b].s0, bridges[b].s1 - at);   //− outside, + inside
-        var t = Math.max(0, Math.min(1, (edge + BRIDGE_MIX) / (2 * BRIDGE_MIX)));
-        if(t > w) w = t;
-      }
-      return w;
-    }
+    //⚠ ONE BRIDGE MASK, AND IT IS THE CARVE'S. This used to be a private copy with its own
+    //feather constant (3 m against PathSolve's 2 m), so the mesh crossfaded onto a deck over a
+    //different distance than the ground it abuts was shaped over. `carveWeight` → 0 under a
+    //deck is the definition of "airborne here" and both ends now read it.
+    var deckW = PS.bridgeWeight(solve);
+    function bridgeW(at){ return 1 - deckW(at); }
     //NO LIVE GROUND SAMPLER → RECONSTRUCT THE CARVED BED FROM THE SOLVE. This is the
     //compiled-build path, and it is not a degraded one: rasterizeCarve writes the terrain to
     //`y + surfaceOffsetM` at full weight everywhere inside the road width and skips bridge
@@ -150,18 +148,16 @@ ALand.runtime = ALand.runtime || {};
       //_params has already migrated a legacy carveDepthM-only def to a signed offset, so
       //reading surfaceOffsetM here covers old saves too. The `|| 0` is for a hand-built
       //solve whose params never went through _params at all.
-      var off = (solve.params && solve.params.surfaceOffsetM) || 0;
-      //The end fade is part of the identity too. rasterizeCarve multiplies its whole delta by
-      //endFade, so within endFadeM of an open route's ends the ground is progressively LESS
-      //carved and finally untouched — while the roadbed is anchored to that same ground there.
-      //Reconstructing `y + off` regardless would put the bed a full offset out at exactly the
-      //ends, which is the one place the road is trying to disappear gracefully.
-      var fadeAt = PS.endFade(solve);
+      //⚠ THE OFFSET TERM IS PathSolve.surfaceOffsetAt AND NOTHING ELSE. It carries the end
+      //fade and the deck mask, both of which are part of the identity: rasterizeCarve multiplies
+      //its whole delta by endFade, so within endFadeM of an open route's ends the ground is
+      //progressively LESS carved and finally untouched — while the roadbed is anchored to that
+      //same ground there — and under a deck it writes nothing at all. Reconstructing `y + off`
+      //regardless would put the bed a full offset out at exactly the ends, which is the one
+      //place the road is trying to disappear gracefully.
+      var offAt = PS.surfaceOffsetAt(solve);
       return function(at){
-        var fr = PS.frameAt(solve, at);
-        var wb = bridges.length ? bridgeW(at) : 0;
-        var fw = fadeAt ? fadeAt(at) : 1;
-        return fr.y + off * (1 - wb) * fw;
+        return PS.frameAt(solve, at).y + offAt(at);
       };
     }
     var cache = {};
@@ -170,7 +166,7 @@ ALand.runtime = ALand.runtime || {};
       var got = cache[key];
       if(got !== undefined) return got;
       var f = PS.frameAt(solve, at);
-      var w = bridges.length ? bridgeW(at) : 0;
+      var w = bridgeW(at);
       got = (w >= 1) ? f.y : (w <= 0) ? groundAt(f.x, f.z)
           : groundAt(f.x, f.z) * (1 - w) + f.y * w;
       cache[key] = got;
@@ -405,13 +401,12 @@ ALand.runtime = ALand.runtime || {};
   function _buildStrip(solve, params, tilingM, groundAtS, lift, trims, groundAtXZ){
     var PS = ALand.runtime.terrain.PathSolve;
     var half = (params.widthM || 3) / 2;
-    var sink = params.sinkM || 0;
     //On a LOOP the repeat length is quantized so the pattern divides the perimeter exactly
     //and meets itself at the seam (PathSolve.tilingFor); on an open route this is the
     //material's own tiling, unchanged.
     var til = PS.tilingFor(solve, tilingM);
     var rot = params.uvRot === 90;
-    var fadeAt = PS.endFade(solve);
+    var diveAt = PS.endDiveAt(solve, _endDiveFor(params));
     var xs = _crossSection(solve, params, lift);
     var lat = xs.lat, drop = xs.drop, buried = xs.buried || [];
     var cols = lat.length;
@@ -461,17 +456,14 @@ ALand.runtime = ALand.runtime || {};
     for(r = 0; r < nRows; r++){
       var at = ats[r];
       var f = PS.frameAt(solve, at);
-      var y = groundAtS(at) + lift;
       //END FADE. Near an open route's ends the surface DIVES under the terrain, so the road
       //runs out beneath the grass instead of stopping on a blunt full-width cross-section.
       //Geometry, not alpha: the strip has none by design (its edges are buried, which is the
       //same trick one axis over), and the terrain occluding it is free. The paint and the
       //carve fade over exactly the same distance through PathSolve.endFade, so the cobbles
       //thin out as the surface sinks rather than sliding under a rectangle of paint.
-      if(fadeAt){
-        var fw = fadeAt(at);
-        if(fw < 1) y -= (1 - fw) * (STRIP_SKIRT + sink);
-      }
+      //⚠ ONE DEFINITION, because the navmesh has to dive with it — see PathSolve.endDiveAt.
+      var y = groundAtS(at) + lift - diveAt(at);
       //A junction's edge row follows the junction's own surface across the road (see above);
       //every other row is flat at its centreline, byte for byte as before.
       var perCol = groundAtXZ && dl.length && _isEdge(at);
@@ -1265,6 +1257,14 @@ ALand.runtime = ALand.runtime || {};
       if(worstReliefM > disp) disp = worstReliefM;
       return STRIP_LIFT + disp * 0.5;
     },
+
+    //HOW FAR THE RIBBON'S SURFACE DIVES AT AN OPEN ROUTE'S ENDS, so the road runs out under the
+    //grass instead of stopping on a blunt cross-section. Companion to surfaceLiftFor and here for
+    //the same reason: the navmesh has to know the shape the ribbon is actually drawn in, and
+    //STRIP_SKIRT is this module's constant. PathSolve.endDiveAt applies the fade to it.
+    //⚠ The whole burial depth, sink included — the outer columns and the ends tuck to the same
+    //place, which is what makes the end of a road look like its edge seen end-on.
+    endDiveFor: function(params){ return _endDiveFor(params); },
 
     //The largest vertex-displacement amplitude any terrain material in this world can apply,
     //which is the excursion a road surface has to clear. Cached on the director and invalidated

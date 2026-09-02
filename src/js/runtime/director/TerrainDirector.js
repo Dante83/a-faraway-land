@@ -806,6 +806,11 @@ ALand.runtime.director.TerrainDirector.prototype._tickSunShadows = function(){
                 spread: spread};
       },
 
+      //THE TERRAIN'S OWN CASTERS. The live patch list, so the cascade pass can swap each drawn
+      //patch to its EVSM twin and rasterize the ground exactly as terrain.vert draws it — see
+      //core/csm.DEFAULTS.terrainCaster. Handing over the array itself (not a copy) is
+      //deliberate: it is read once per cascade render and the director mutates it constantly.
+      patchProvider: function(){ return self.patches; },
       casterProvider: function(){
         var out = [], i, inst = self._objectInstancer;
         if(inst && inst._byAsset){
@@ -972,6 +977,13 @@ ALand.runtime.director.TerrainDirector.prototype.invalidateSunShadowMaps = funct
 
 //The object world changed: every cascade's caster set is stale. Called by ObjectInstancer
 //after a rebuild — placing one tree re-renders three cascades over the next three frames.
+//The DRAWN TERRAIN changed: a tile streamed in, or a patch took a new node or lod. Only the
+//cascades that rasterize terrain are stale, and only in content — see SunCSM.invalidateTerrain
+//for why this must not borrow the sun's "all cascades this frame" escalation.
+ALand.runtime.director.TerrainDirector.prototype.invalidateTerrainShadows = function(){
+  if(this.sunCSM && this.sunCSM.invalidateTerrain) this.sunCSM.invalidateTerrain();
+};
+
 ALand.runtime.director.TerrainDirector.prototype.invalidateSunShadows = function(){
   if(this.sunCSM) this.sunCSM.invalidateCasters();
   //Every reason the cascades are stale — a caster appeared, moved, or went away — is the same
@@ -1698,6 +1710,13 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
     var tb = tileMath.tileBounds(pn.tile.x, pn.tile.y, pn.tile.lod, tileSize);
     var ownIdx = self._idxTexturesFor(pn.tileIdInt);
     var patch = self._acquirePatch();
+    //⚠ THE TERRAIN IS A CASTER NOW, so the patch SET is part of the shadow map's input the way
+    //the object set is. A cascade re-renders when the sun turns or the camera crosses one of
+    //its texels — neither of which happens when a tile finishes STREAMING while the camera
+    //stands still, and the map would then hold ground that is no longer what is drawn.
+    //Marking is cheap (a key, not a render) and the schedule still amortizes one cascade a
+    //frame, so a burst of patch assignments costs one re-render, not one each.
+    self.invalidateTerrainShadows();
     patch.setTile({
       lod: n.lod,
       x: n.x,

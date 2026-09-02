@@ -276,6 +276,10 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     this.heightAt = opts.heightAt || null;
     //Returns the current caster meshes. Called only when the caster set is invalidated.
     this.casterProvider = opts.casterProvider || function(){ return []; };
+    //Returns the director's live CDLODPatch list, for the terrain caster pass. Each entry needs
+    //`.mesh` and `.material` (the bare ShaderMaterial, whose userData carries the caster twin).
+    //Absent, the terrain casts nothing and the baselines below stand as they were.
+    this.patchProvider = opts.patchProvider || null;
 
     this.cfg = {};
     var d = C.DEFAULTS, k;
@@ -455,6 +459,22 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     var last = (through == null) ? this.cascades.length - 1
                                  : Math.min(through, this.cascades.length - 1);
     for(var i = 0; i <= last; i++) this.cascades[i].rendered = false;
+  };
+
+  //THE DRAWN TERRAIN CHANGED — a tile streamed in, a patch took a new node or lod. Only the
+  //cascades that rasterize terrain care, and only their CONTENT is stale, not their fit.
+  //
+  //⚠ IT CLEARS THE KEY, NOT `rendered`, AND THAT IS THE WHOLE POINT. `rendered = false` reads
+  //as `sunOld` in tick(), which sets `sunStale`, which tells C.schedule to render EVERY stale
+  //cascade in the same frame (right for a sun move: the receiver cross-fades neighbours and
+  //mismatched cascades tear in the fade band). Terrain streaming has no such constraint and
+  //fires in bursts, so borrowing the sun's escalation would re-render the 8192 cascade every
+  //frame a tile lands. A null key is stale in the ordinary way: one cascade per frame,
+  //round-robin, which is what the amortizer is for.
+  SunCSM.prototype.invalidateTerrain = function(){
+    for(var i = 0; i < this.cascades.length; i++){
+      if(this._terrainCasterCovers(this.cascades[i])) this.cascades[i].key = null;
+    }
   };
 
   SunCSM.prototype.setEnabled = function(on){
@@ -1037,6 +1057,104 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     return g.mesh;
   };
 
+  //--- THE TERRAIN, AS ITS OWN CASTER AND ITS OWN BASELINE --------------------------------
+  //⚠⚠ THIS IS THE THING THE PLANE AND THE GRID WERE BOTH APPROXIMATING. See core/csm.DEFAULTS
+  //.terrainCaster for the argument; the short version is that the only description of the drawn
+  //terrain that cannot disagree with the drawn terrain is the drawn terrain, and a patch is one
+  //material swap away from being a caster.
+  //
+  //⚠ THE SWAP IS THE WHOLE MECHANISM, and it works only because the twin SHARES the patch's
+  //uniforms object (TerrainMaterial). Same u_cameraPos, so the same CDLOD morph; same tile and
+  //parent heightmaps, so the same displacement; same everything. There is no bias to tune here
+  //because there is no sampling error to clear — contrast _groundMesh's 0.15 m floor, which was
+  //paying for the difference between getHeightAt and what terrain.vert actually draws.
+  //
+  //⚠ AND IT MAKES THE TERRAIN SHADOW ITSELF, which is a behaviour change and not a baseline
+  //detail: a ridge occludes the valley floor for real, inside every cascade that draws it. The
+  //horizon atlas still multiplies on top (terrain.frag) and still owns everything past the last
+  //cascade that draws terrain — 4 m per cell is coarse near the camera and exactly right at a
+  //kilometre.
+  //
+  //Layers only, no second scene: the cascade camera is layers.set(CASTER_LAYER) and the patches
+  //are already in the scene it renders, so enabling that layer for the pass folds them into the
+  //SAME renderer.render call that draws the object casters.
+  SunCSM.prototype._beginTerrainCasters = function(c, fit){
+    //core/csm, per the rule the suite enforces: every prototype method that touches C declares
+    //it, so no method depends on another having run first.
+    var C = ALand.core.csm;
+    c.terrainStats = null;
+    if(!this._terrainCasterCovers(c)) return 0;
+    var patches = this.patchProvider() || [];
+    if(!patches.length) return 0;
+
+    var fp = C.groundFootprint(c.cfg.extent, fit.basis, this._sunDir.y);
+    //ONE write for the whole world: the twins share these two uniform entries by reference.
+    //⚠ expC has to be the SAME number the receivers and the prefill quad use, or the moments in
+    //this map are in a different warp from the one the shader inverts. Pushed every pass rather
+    //than at build time so a csmTune sweep reaches the terrain along with everything else.
+    var TM = ALand.runtime && ALand.runtime.TerrainMaterial;
+    var kT = (this.cfg.terrainCasterBias == null)
+      ? this.cfg.casterBias.k : this.cfg.terrainCasterBias;
+    if(TM && TM.setCasterParams){
+      TM.setCasterParams(this.cfg.expC, {k: kT,
+                                         slopeClamp: this.cfg.casterBias.slopeClamp,
+                                         constant: this.cfg.casterBias.constant});
+    }
+
+    var swapped = this._terrainSwapped || (this._terrainSwapped = []);
+    swapped.length = 0;
+    for(var i = 0; i < patches.length; i++){
+      var p = patches[i];
+      if(!p || !p.mesh || !p.mesh.visible || !p.material) continue;
+      var u = p.material.uniforms;
+      var twin = p.material.userData && p.material.userData.alandCasterMaterial;
+      //A patch with no twin is not an error: a trimmed build, or a material this director did
+      //not construct. It simply does not cast, exactly as before this existed.
+      if(!twin || !u || !u.u_patchOrigin || !u.u_patchSize) continue;
+      //⚠ THE NODE RECT, NOT THE TILE RECT. A sub-tile node renders a fraction of its tile's
+      //world area; culling by the tile would keep patches whose geometry is nowhere near.
+      var ox = u.u_patchOrigin.value.x, oz = u.u_patchOrigin.value.y;
+      var sz = u.u_patchSize.value;
+      if(!(sz > 0)) continue;
+      if(!C.footprintHitsRect(fp, fit.centre.x, fit.centre.z, ox, oz, ox + sz, oz + sz)) continue;
+      swapped.push(p.mesh, p.mesh.material);
+      p.mesh.material = twin;
+      p.mesh.layers.enable(CASTER_LAYER);
+    }
+    var drawn = swapped.length / 2;
+    if(!drawn) return 0;
+    //WHAT THIS PASS ACTUALLY RASTERIZED, not what cfg says it would — the same rule
+    //`asRendered` follows, and the reason six knobs once survived inert for a week.
+    c.terrainStats = {patches: drawn,
+                      footprintM: +(2 * fp.halfR).toFixed(1) + 'x' + (2 * fp.halfA).toFixed(1),
+                      casterK: kT, expC: this.cfg.expC};
+    return drawn;
+  };
+
+  //Undo it: every mesh back to its lit material, off the caster layer. Called unconditionally
+  //at the end of the pass, in the same place the object casters are restored — a patch left on
+  //layer 7 with a moments shader on it would render the SCENE as EVSM garbage.
+  SunCSM.prototype._endTerrainCasters = function(){
+    var sw = this._terrainSwapped;
+    if(!sw || !sw.length) return;
+    for(var i = 0; i < sw.length; i += 2){
+      sw[i].material = sw[i + 1];
+      sw[i].layers.disable(CASTER_LAYER);
+    }
+    sw.length = 0;
+  };
+
+  //True when the terrain will draw itself into this cascade, so the two OLDER baselines — the
+  //fitted plane and the sampled ground mesh — must stand down. All three are alternatives, and
+  //painting more than one puts a wronger baseline over the right one.
+  SunCSM.prototype._terrainCasterCovers = function(c){
+    var C = ALand.core.csm;
+    if(this.cfg.terrainCaster === false || !this.patchProvider) return false;
+    var cap = (this.cfg.terrainCasterMaxExtent == null)
+      ? C.DEFAULTS.terrainCasterMaxExtent : this.cfg.terrainCasterMaxExtent;
+    return c.cfg.extent <= cap;
+  };
+
   var C_GROUND_MAX_EXTENT = 32;   //cascade 0 (16 m) yes; 96 m and 1024 m keep the far plane
 
   SunCSM.prototype._padFor = function(extent){
@@ -1346,10 +1464,14 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       //geometry the fitted plane has nothing left to do, and painting both would put a second,
       //WRONGER baseline over the right one. The plane survives only for the cascades the mesh
       //declines (the wide ones), where it is what shipped.
-      var meshWillDraw = !!(this.heightAt && this.cfg.groundFill !== false &&
+      //⚠ THREE ALTERNATIVES NOW, STILL NOT LAYERS. The terrain drawing itself supersedes both
+      //older baselines wherever it reaches, for the same reason the plane superseded the far
+      //plane: a wronger baseline painted over the right one is worse than either alone.
+      var terrainWillDraw = this._terrainCasterCovers(c);
+      var meshWillDraw = !terrainWillDraw && !!(this.heightAt && this.cfg.groundFill !== false &&
                             c.cfg.extent <= ((this.cfg.groundMeshMaxExtent == null)
                               ? C_GROUND_MAX_EXTENT : this.cfg.groundMeshMaxExtent));
-      var fillZ = (this.cfg.groundFill === false || meshWillDraw) ? null
+      var fillZ = (this.cfg.groundFill === false || meshWillDraw || terrainWillDraw) ? null
                 : C.groundFillZ(fit, fit.groundPlane, fit.floorSpread);
       //⚠⚠ AND DECLINE IT WHEN IT COSTS MORE THAN IT IS WORTH. The baseline spans +/- s around
       //the plane, so it reaches s metres toward the light; on the outer cascades the honest
@@ -1398,7 +1520,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       //is the fitted plane's replacement, and it is the real ground rather than a model of it.
       //Depth-tested and depth-writing, unlike the prefill quad, so a caster standing on it wins
       //— which is exactly what EVSM wants, the NEAREST occluder.
-      var gm = this._groundMesh(c, fit);
+      var gm = terrainWillDraw ? null : this._groundMesh(c, fit);
       c.groundOn = !!gm;
       if(gm){
         if(!this._groundScene){ this._groundScene = new THREE.Scene(); }
@@ -1408,7 +1530,13 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         }
         renderer.render(this._groundScene, cam);
       }
+      //⚠ BEFORE THE SCENE RENDER, AND FOLDED INTO IT. The patches join the object casters on
+      //layer 7 for the duration of this one call rather than getting a render of their own:
+      //one pass, one depth buffer, and a caster standing on the ground wins the depth test
+      //against it — which is what EVSM wants, the nearest occluder.
+      c.terrainOn = this._beginTerrainCasters(c, fit) > 0;
       renderer.render(this.scene, cam);
+      this._endTerrainCasters();
 
       //Same-size scratch: no resampling in the ping-pong (see _blurs).
       var scratch = this._blurs[c.cfg.mapSize];
@@ -1469,6 +1597,10 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       c.rendered = true;
     }
 
+    //Belt and braces: the loop restores after each cascade's render, and this catches a pass
+    //that left early. A patch left on layer 7 with a moments shader on it draws the SCENE as
+    //EVSM garbage, which is a loud enough failure to be worth two lines.
+    this._endTerrainCasters();
     this.scene.background = prevBg;
     renderer.autoClear = prevAutoClear;
     renderer.shadowMap.autoUpdate = prevAuto;
@@ -1651,6 +1783,30 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //  csmTune({groundMeshMaxExtent: 128})   — let cascade 1 have one too
     //  csmTune({groundMeshSpacingM: 0.5})    — denser grid, if the baseline looks stepped
     //  csmTune({groundBiasM: 0.01})          — closer behind the ground; contact vs acne
+    //THE TERRAIN AS ITS OWN BASELINE AND ITS OWN CASTER. This is the A/B that says whether the
+    //terrain-on-terrain shadow — and the penumbra that comes with a real baseline — is what
+    //changed. `0` hands every cascade back to the ground mesh and the fitted plane.
+    //  csmTune({terrainCaster: 0})            — the pre-2026-09-01 baselines back
+    //  csmTune({terrainCasterMaxExtent: 128}) — cascades 0 and 1 only; backs the far one out
+    //  csmTune({terrainCasterBias: 0})        — the terrain's own acne back, to see it
+    //Read `terrain[i]` back for what each cascade actually rasterized.
+    if(opts.terrainCaster != null){
+      csm.cfg.terrainCaster = !!(+opts.terrainCaster);
+      csm.invalidateShadows();
+      changed.push('terrainCaster=' + csm.cfg.terrainCaster);
+    }
+    if(opts.terrainCasterMaxExtent != null){
+      csm.cfg.terrainCasterMaxExtent = Math.max(0, +opts.terrainCasterMaxExtent);
+      csm.invalidateShadows();
+      changed.push('terrainCasterMaxExtent=' + csm.cfg.terrainCasterMaxExtent);
+    }
+    //A NEGATIVE VALUE HANDS IT BACK TO casterBias.k, the same way groundBiasM works.
+    if(opts.terrainCasterBias != null){
+      csm.cfg.terrainCasterBias = (+opts.terrainCasterBias < 0)
+        ? null : Math.max(0, Math.min(8, +opts.terrainCasterBias));
+      csm.invalidateShadows();
+      changed.push('terrainCasterBias=' + csm.cfg.terrainCasterBias);
+    }
     if(opts.groundMeshMaxExtent != null){
       csm.cfg.groundMeshMaxExtent = Math.max(0, +opts.groundMeshMaxExtent);
       csm.invalidateShadows();
@@ -1767,6 +1923,23 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       //⚠ THE BASELINE IS EITHER THIS OR `fillZ`, NEVER BOTH — a cascade drawing the ground as
       //geometry has no fitted plane, and `fillZ` will read null for it. That is not the same
       //null as "the provider named no floor".
+      //WHAT THE TERRAIN CASTER PASS ACTUALLY DREW. First question anyone asks of this path is
+      //"is it on for this cascade", and the picture cannot answer it: terrain shadowing terrain
+      //looks like terrain. ⚠ Same one-frame lag as every caster-side number below.
+      terrain: csm.cascades.map(function(cc){
+        if(!cc.rendered) return 'stale — not re-rendered yet, call csmTune() again';
+        if(!cc.terrainOn){
+          if(csm.cfg.terrainCaster === false) return 'off (terrainCaster)';
+          if(!csm.patchProvider) return 'off (no patchProvider — the embedder wired none)';
+          //⚠ THE DEFAULT BY REFERENCE, not a copy of the number. A report that disagrees with
+          //the gate it is reporting on is the exact failure csmTune exists to not have.
+          return cc.cfg.extent > (csm.cfg.terrainCasterMaxExtent == null
+                ? C.DEFAULTS.terrainCasterMaxExtent : csm.cfg.terrainCasterMaxExtent)
+            ? 'off (cascade too wide — keeps the far-plane constant)'
+            : 'off (no patch in the footprint, or no caster twin on their materials)';
+        }
+        return cc.terrainStats || {on: true};
+      }),
       groundMesh: csm.cascades.map(function(cc){
         //⚠⚠ THE REPORT CAN BE ONE FRAME BEHIND A CHANGE, and that is not cosmetic: csmTune
         //returns synchronously while invalidateShadows only marks the cascade to re-render on

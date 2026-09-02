@@ -292,5 +292,10 @@ ALand.runtime.CDLODPatch.prototype.setVisible = function(visible){
 };
 
 ALand.runtime.CDLODPatch.prototype.dispose = function(){
+  //The sun-cascade caster twin goes with it: same patch, second program. It hangs off userData
+  //because the director's factory keeps only the ShaderMaterial (see TerrainMaterial).
+  if(this.material.userData && this.material.userData.alandCasterMaterial){
+    this.material.userData.alandCasterMaterial.dispose();
+  }
   this.material.dispose();
 };

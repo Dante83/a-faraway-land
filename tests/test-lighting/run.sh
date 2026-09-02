@@ -6,7 +6,7 @@
 # The contract these enforce is documented in src/js/core/schema.js's `lighting` block.
 set -e
 cd "$(dirname "$0")"
-for t in lighting light-bake horizon-shadow horizon-runtime foreign-sun-anchor sun-csm sun-cycle sky-environment sky-photometry object-photometry check-export; do
+for t in lighting light-bake horizon-shadow horizon-runtime foreign-sun-anchor sun-csm terrain-caster sun-cycle sky-environment sky-photometry object-photometry check-export; do
   f="$t.test.js"; [ -f "$f" ] || f="$t.js"
   echo "=== $t ==="
   node "$f"

@@ -543,6 +543,60 @@ function near(a, b, eps, msg){ ok(Math.abs(a - b) <= eps, msg + ` (${a} vs ${b})
   //And it is capped: past this the filter starts pulling in occluders from outside the
   //penumbra, which reads as the shadow leaking sideways rather than softening.
   ok(C.penumbraMip(1e6, D.blurTexels) === C.MAX_PENUMBRA_MIP, 'softening is capped');
+
+  //--- THE CAP MUST NOT BITE BEFORE THE PHYSICS DOES ---------------------------------------
+  //A 100 m occluder-receiver gap casts 100 * SUN_ANGULAR = 93 cm of penumbra. Cascade 0's base
+  //blur reaches blurTexels * texel = 2 cm, so expressing 93 cm needs log2(0.93 / 0.02) ~ 5.5
+  //mips. At a cap of 5 the widest REAL penumbras were clipped back to sharp, which is the
+  //"a tree 100 m away still casts knife-sharp leaves" complaint in one number.
+  {
+    const t0 = C.DEFAULTS.cascades[0].extent / C.DEFAULTS.cascades[0].mapSize;
+    const needed = C.penumbraTexels(0.5, 0.5 - 100 / slab, slab, t0);
+    const raw = Math.log2(needed / D.blurTexels);
+    ok(raw > 5.0, `a 100 m gap wants more than 5 mips of softening (${raw.toFixed(2)})`);
+    ok(C.MAX_PENUMBRA_MIP >= raw,
+       'and the cap is set above it, so the physics decides the width, not the cap');
+  }
+
+  //--- THE BLOCKER SEARCH READS THE SAME NUMBER --------------------------------------------
+  //⚠ Both receivers estimate the blocker at textureLod(map, uv, u_csmSoften.y) — the softening
+  //cap doubling as the search radius. The widest shadow drawable is exactly the widest region
+  //that can hold an occluder worth finding; keeping it one constant is what stops the pair
+  //drifting, and what makes csmTune({maxMip: 0}) turn BOTH off in one A/B.
+  ok(C.blockerSearchMip() === C.MAX_PENUMBRA_MIP, 'the search radius IS the softening cap');
+  //The two materials SEED the uniform before the director ever pushes it, so a stale seed is a
+  //frame (or a whole page, if the push is missed) of the two receivers disagreeing.
+  {
+    const seeds = ['src/js/runtime/shading/TerrainMaterial.js',
+                   'src/js/runtime/shading/ObjectMaterial.js']
+      .map(f => fs.readFileSync(path.resolve(ROOT, f), 'utf8'))
+      .map(src => (src.match(/Vector2\(0\.0093,\s*([0-9.]+)\)/) || [])[1]);
+    ok(seeds.every(v => v !== undefined && parseFloat(v) === C.MAX_PENUMBRA_MIP),
+       `both receivers seed u_csmSoften at the cap (${seeds.join(', ')})`);
+  }
+  ok(C.blockerSearchMip(2) === 2, '...and follows it when it is overridden');
+
+  //--- THE OUTER HALF OF THE PENUMBRA EXISTS ----------------------------------------------
+  //THE BUG THIS CLOSES, as arithmetic. csmMip bails when the footprint reads lit (pLit > 0.99),
+  //and a fragment OUTSIDE the hard core reads lit at level 0 — that is what being outside it
+  //means. So the whole outer half of every penumbra was drawn at mip 0, knife-sharp, with a
+  //ring where neighbouring fragments flipped between mip 0 and a wide one. Estimating from a
+  //WIDE sample is what lets such a fragment find its occluder at all.
+  {
+    const c = D.expC, zr = 0.5, zb = zr - 20 / slab;      //a 20 m gap: metres of penumbra
+    const dW = Math.exp(c * zr);
+    //Level 0, one texel outside the hard edge: the sharp footprint is essentially all lit.
+    ok(C.blockerDepth(dW * 0.999 + 1e-9, 0.999, dW, c) === null,
+       'at level 0 a fragment just outside the shadow finds no blocker — the old bail');
+    //The same fragment through a wide search sample, where the footprint is (say) 40% occluded:
+    //M1 = pLit*E[lit] + (1-pLit)*E[occluded], which is the mixture the algebra inverts.
+    const pLit = 0.6, m1 = pLit * dW + (1 - pLit) * Math.exp(c * zb);
+    const est = C.blockerDepth(m1, pLit, dW, c);
+    ok(est !== null && Math.abs(est - zb) < 1e-6,
+       'a wide sample recovers the occluder depth exactly, from the same algebra');
+    ok(C.penumbraMip(C.penumbraTexels(zr, est, slab, texel), D.blurTexels) > 0,
+       '...so the fragment outside the hard core gets a real penumbra width');
+  }
 }
 
 
@@ -1264,11 +1318,19 @@ function near(a, b, eps, msg){ ok(Math.abs(a - b) <= eps, msg + ` (${a} vs ${b})
     const iCast = seq.indexOf('renderer.render(this.scene, cam)');
     ok(iGround > 0 && iCast > iGround,
        'the ground is drawn after the prefill quad and BEFORE the casters');
-    //⚠ THE PLANE AND THE MESH ARE ALTERNATIVES. Painting both puts a second, wronger baseline
-    //over the right one.
-    ok(/meshWillDraw \) \? null/.test(csmSrc.replace(/\s+/g, ' ')) ||
-       /groundFill === false \|\| meshWillDraw\) \? null/.test(csmSrc),
+    //⚠ THE PLANE, THE MESH AND THE TERRAIN ARE ALTERNATIVES — three now, since the drawn
+    //terrain became a baseline of its own (2026-09-01). Painting any two puts a wronger
+    //baseline over the right one, so each new one has to stand the older ones down.
+    const fillTernary = csmSrc.replace(/\s+/g, ' ')
+      .match(/var fillZ = \([^)]*\) \? null/);
+    ok(!!fillTernary && /meshWillDraw/.test(fillTernary[0]),
        'the fitted plane stands down for any cascade the mesh draws');
+    ok(!!fillTernary && /terrainWillDraw/.test(fillTernary[0]),
+       'the fitted plane stands down for any cascade the terrain draws');
+    ok(/var meshWillDraw = !terrainWillDraw &&/.test(csmSrc),
+       'the ground mesh stands down for any cascade the terrain draws');
+    ok(/var gm = terrainWillDraw \? null : this\._groundMesh\(c, fit\)/.test(csmSrc),
+       '...and is not even built there');
     //⚠ ALONG THE LIGHT, NOT DOWNWARD: a vertical drop is d/sin(altitude) of depth, so the same
     //number would mean four times as much peter-panning at dusk as at noon.
     ok(/this\._sunDir\.x \* -bias/.test(gm) && /this\._sunDir\.y \* -bias/.test(gm),

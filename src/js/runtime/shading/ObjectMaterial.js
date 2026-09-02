@@ -82,7 +82,7 @@ ALand.runtime = ALand.runtime || {};
     u_alandCsmBlur:   {value: 9.0},
     u_alandCsmSlab:   {value: new THREE.Vector3(0, 0, 0)},
     u_alandCsmTexel:  {value: new THREE.Vector3(0, 0, 0)},
-    u_alandCsmSoften: {value: new THREE.Vector2(0.0093, 5.0)},
+    u_alandCsmSoften: {value: new THREE.Vector2(0.0093, 6.0)},
     u_alandCsmOn:     {value: 0},
     //THE HERO CASCADE — one character's own self-shadow (core/csm.DEFAULTS.hero). Present on
     //the bus for everybody, DECLARED in GLSL only under ALAND_HERO, and therefore read only by
@@ -368,17 +368,21 @@ ALand.runtime = ALand.runtime || {};
     '}',
     '',
     'float alandCsmSample(sampler2D map, vec3 sc, float slabM, float texelM) {',
-    //Level 0 for the blocker estimate: a wide mip would report an occluder averaged over
-    //ground that is not shadowing this fragment, and the penumbra would feed on its own
-    //softness and bloom outward.
-    '  vec4 m0 = textureLod(map, sc.xy, 0.0);',
-    '  float pLit0 = 1.0;',
-    '  if (m0.x >= 0.999) {',
-    '    pLit0 = min(alandCsmCheb(m0.xy,  exp( u_alandCsmParams.x * sc.z)),',
-    '               alandCsmCheb(m0.zw, -exp(-u_alandCsmParams.x * sc.z)));',
+    //THE BLOCKER SEARCH, AT A FIXED WIDE MIP. The twin of terrain.frag's csmSample, which
+    //carries the full argument: estimating the blocker at level 0 meant csmMip's `pLit > 0.99`
+    //bail fired for every fragment OUTSIDE the hard core — which is every fragment in the outer
+    //half of the penumbra — so that half was drawn at mip 0 and came out knife-sharp, ringed
+    //where the mip flipped between neighbours. A FIXED search mip cannot feed on its own
+    //softness the way a varying one can; it is PCSS's search region, for one textureLod.
+    '  float searchLod = u_alandCsmSoften.y;',
+    '  vec4 mS = textureLod(map, sc.xy, searchLod);',
+    '  float pLitS = 1.0;',
+    '  if (mS.x >= 0.999) {',
+    '    pLitS = min(alandCsmCheb(mS.xy,  exp( u_alandCsmParams.x * sc.z)),',
+    '               alandCsmCheb(mS.zw, -exp(-u_alandCsmParams.x * sc.z)));',
     '  }',
-    '  float lod = alandCsmMip(m0, sc, slabM, texelM, pLit0);',
-    '  vec4 m = lod > 0.0 ? textureLod(map, sc.xy, lod) : m0;',
+    '  float lod = alandCsmMip(mS, sc, slabM, texelM, pLitS);',
+    '  vec4 m = textureLod(map, sc.xy, lod);',
     //A real occluder always has M1 = E[exp(c*z)] >= 1 (z in [0,1], and the blur is a convex
     //average, which preserves the floor). M1 < 1 can therefore ONLY be the empty-target
     //clear baseline — read it as lit. See core/csm.evsmShadow for the long version.

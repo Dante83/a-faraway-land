@@ -118,6 +118,54 @@ ALand.core = ALand.core || {};
     //is enabled everywhere it is cheap and stands down only as the sun gets low enough for it
     //to cost real shadow — which is exactly when anyone would notice.
     maxFillPeterPanM: 2.0,
+    //--- the ground baseline as THE TERRAIN ITSELF (TerrainSunCSM._renderTerrainCasters) ---
+    //⚠ THIS SUPERSEDES BOTH BASELINES BELOW, and it is the answer to the question the fitted
+    //plane and then the sampled grid were both approximations of: what is the ground doing
+    //under this cascade? A plane could not describe 64 m of hills (d014868); a CPU grid of
+    //getHeightAt could not describe what the VERTEX SHADER draws, because terrain.vert morphs
+    //between three lods and displaces per material, so it disagreed by ~15 cm and had to be
+    //pushed 0.15 m out of its own way, costing 1.4 m of a 4.9 m shadow (3882ffb).
+    //
+    //The drawn patch, rasterized with a caster twin of its own material, disagrees with the
+    //drawn terrain by nothing at all: same vertex shader, same uniforms object, same
+    //u_cameraPos, so the same morph and the same displacement. That removes the bias, the
+    //shadowLostM it cost, and the camera-following square its extrapolation drew.
+    //
+    //⚠⚠ AND IT MAKES THE TERRAIN CAST ON ITSELF, which is a REAL behaviour change, not a
+    //baseline detail: a ridge now shadows the valley floor inside every cascade that draws it.
+    //Before this, the only terrain-on-terrain shadow was the horizon atlas at 4 m per cell
+    //(HorizonShadow), plus whatever cascade 0's ground mesh did by accident inside its 16 m
+    //box — which is why a ditch's shadow used to stop a few metres ahead of the player and
+    //the cut-off walked with him.
+    //⚠ AND IT TOOK THE "DARK SLOPES" WITH IT, which is worth recording because the symptom did
+    //not look like a shadow bug and was very nearly chased into the lighting balance instead.
+    //Back-slopes at a grazing sun read as flat black without being in anyone's shadow. The
+    //cause was the CPU baseline's 0.15 m offset ALONG THE LIGHT: on a face turned away from
+    //the sun that offset is nearly parallel to the surface, so it separates the baseline from
+    //the ground by almost nothing in depth and the slope shadowed ITSELF. The drawn terrain
+    //needs no offset at all — it is not an approximation of the surface, it is the surface —
+    //so the whole failure mode goes away rather than being tuned around. (Dante confirmed it
+    //on the island, 2026-09-01: "I'm not sure I see any dark black slopes left".)
+    terrainCaster: true,
+    //Cascades wider than this keep the far-plane baseline. 2048 covers all three, so terrain
+    //shadows terrain out to the last cascade's kilometre rather than stopping at tree distance.
+    //
+    //⚠ CASCADE 2 WAS HELD OUT OF THE FIRST VERSION ON COST, AND THE COST DID NOT MATERIALIZE.
+    //The worry was real and worth writing down: its texel is 12.5 cm, so its snapped key
+    //changes ~9 times a second at walking pace, and its footprint at a low sun is kilometres of
+    //ground at 33k triangles a patch. What makes it affordable is that the patch set it draws
+    //is the set already being DRAWN — the quadtree has coarsened it long before a kilometre —
+    //and the pass is vertex work into a tiny fragment shader, amortized one cascade a frame.
+    //(Dante, 2026-09-01, walking the island at 2048: "seems to still run good".)
+    //⚠ IT IS STILL THE FIRST THING TO BACK OFF if a weaker card ever struggles here, and the
+    //way to do that is csmTune({terrainCasterMaxExtent: 128}) — cascades 0 and 1 alone still
+    //carry the near ridge shadow and the whole penumbra out to ~48 m. Check sunShadowStats()
+    //before and after; the far cascade is the only one whose cost is in question.
+    terrainCasterMaxExtent: 2048,
+    //Slope-scaled caster bias for the terrain twins, in texels — null takes casterBias.k.
+    //Separate from the object one because the surfaces differ: terrain is a continuous
+    //heightfield seen at grazing angles, foliage is thin doubled quads.
+    terrainCasterBias: null,
     //--- the ground baseline as GEOMETRY (TerrainSunCSM._groundMesh) ---------------------
     //⚠ THESE LIVE HERE BECAUSE THE CONSTRUCTOR ONLY COPIES KEYS IT FINDS IN DEFAULTS. A knob
     //added to the config and not to this object is silently ignored, which is a quiet way to
@@ -472,7 +520,23 @@ ALand.core = ALand.core || {};
   C.SUN_ANGULAR = 0.0093;
   //Never soften past this. Mips beyond it buy nothing visible and start pulling in
   //occluders from far outside the penumbra, which reads as a shadow leaking sideways.
-  C.MAX_PENUMBRA_MIP = 5.0;
+  //
+  //⚠⚠ IT IS ALSO THE BLOCKER-SEARCH RADIUS, and the two are one number on purpose. Both
+  //receivers estimate the blocker from `textureLod(map, uv, u_csmSoften.y)` — the widest
+  //shadow this pipeline will draw is exactly the widest region that can hold an occluder
+  //worth finding, so naming it twice would only let the pair drift. csmTune({maxMip: 0})
+  //turns the search AND the softening off together, which is what makes the A/B honest.
+  //
+  //6, not 5: cascade 0's base blur reaches 2 cm, and 2^6 x that is 1.28 m — enough to cover
+  //the 93 cm penumbra a 100 m occluder-receiver gap actually casts (gap x SUN_ANGULAR). At 5
+  //the cap bit before the physics did, so the widest real penumbras were clipped SHARP.
+  C.MAX_PENUMBRA_MIP = 6.0;
+
+  //The mip the blocker search reads, given the softening cap. One line, so the coupling above
+  //is something a test can pin rather than a comment anyone can quietly break.
+  C.blockerSearchMip = function(maxMip){
+    return (maxMip == null) ? C.MAX_PENUMBRA_MIP : maxMip;
+  };
 
   //Average occluder depth in [0,1], or null when the footprint has no usable occluder.
   //`dWarped` is the receiver's depth through the same warp the moments used.
@@ -746,6 +810,35 @@ ALand.core = ALand.core || {};
       ax: ax / al, az: az / al, halfA: extent * 0.5 / sinA,
       stretch: 1 / sinA
     };
+  };
+
+  //--- does a cascade's ground footprint touch an axis-aligned world rect? ---------------
+  //The cull for the terrain caster pass. A CDLOD patch mesh is frustumCulled = false — its
+  //geometry is a flat unit grid displaced in terrain.vert, so its bounding sphere describes a
+  //surface that does not exist and three's own culling would drop the wrong patches. So the
+  //footprint test IS the cull, and without it every patch in the world rasterizes into every
+  //cascade.
+  //
+  //Separating-axis on four axes: the footprint's own two (it is an oriented box, `halfR`
+  //across the sun by `halfA` along it) and the world's two. Both shapes are boxes, so each
+  //projection is a centre plus a radius and no corner enumeration is needed. Conservative by
+  //construction — it can only ever answer "maybe" too often, which costs a patch draw, never
+  //a missing shadow.
+  C.footprintHitsRect = function(fp, cx, cz, minX, minZ, maxX, maxZ){
+    if(!fp) return false;
+    var bx = (minX + maxX) * 0.5, bz = (minZ + maxZ) * 0.5;
+    var hx = (maxX - minX) * 0.5, hz = (maxZ - minZ) * 0.5;
+    var dx = bx - cx, dz = bz - cz;
+    var axes = [fp.rx, fp.rz, fp.ax, fp.az, 1, 0, 0, 1];
+    for(var i = 0; i < axes.length; i += 2){
+      var nx = axes[i], nz = axes[i + 1];
+      var dist = Math.abs(dx * nx + dz * nz);
+      var rFp = fp.halfR * Math.abs(fp.rx * nx + fp.rz * nz) +
+                fp.halfA * Math.abs(fp.ax * nx + fp.az * nz);
+      var rBox = hx * Math.abs(nx) + hz * Math.abs(nz);
+      if(dist > rFp + rBox) return false;      //a gap on this axis: they cannot touch
+    }
+    return true;
   };
 
   //--- the "nothing is here" baseline --------------------------------------------------

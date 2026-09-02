@@ -60,6 +60,47 @@ var _envUniforms = {
   u_sunLuxOn:  {value: 0.0}
 };
 
+//THE EVSM CASTER PARAMS, shared by reference across every patch material — same trick as the
+//u_env* block above and for the same reason: TerrainSunCSM writes them ONCE per pass, not once
+//per patch. They are read only by the caster twin (see below); the lit material carries the
+//entries and never looks at them.
+//
+//⚠ expC MUST MATCH the value the receivers and the object casters were given, or the moments
+//in the map are in a different warp from the ones the shader inverts and every shadow reads
+//fully lit or fully black. TerrainSunCSM.setTerrainCaster() is the one writer.
+var _casterUniforms = {
+  u_expC:       {value: 5.0},
+  //(k, slopeClamp, constant) — core/csm.DEFAULTS.casterBias, transcribed by CASTER_FRAG_GLSL3.
+  u_casterBias: {value: null}   //THREE.Vector3 at first use — no THREE at load time here
+};
+
+//The caster twin's fragment stage, GLSL3.
+//
+//⚠ IT CANNOT REUSE TerrainSunCSM.CASTER_FRAG, which is GLSL1 and writes gl_FragColor. Three
+//r173 emits the `pc_fragColor` shim ONLY for non-GLSL3 materials (WebGLProgram: the
+//`layout(location = 0) out highp vec4 pc_fragColor` / `#define gl_FragColor` pair is skipped
+//when glslVersion === GLSL3), and the terrain vertex shader is GLSL3 — so this half declares
+//its own output. The arithmetic below is otherwise the same shader, and sun-csm.test.js pins
+//the two token-for-token against core/csm.casterBias.
+var CASTER_FRAG_GLSL3 = [
+  'uniform float u_expC;',
+  'uniform vec3 u_casterBias;',
+  'layout(location = 0) out vec4 alandCasterOut;',
+  'void main(){',
+  '  float z = gl_FragCoord.z;',
+  //Identical to the object caster: dFdx/dFdy of gl_FragCoord.z IS depth-change-per-texel,
+  //because the shadow map is the raster grid, so u_casterBias.x is a pure texel count.
+  //⚠ THE CLAMP IS LOAD-BEARING HERE TOO, and more so: side is DoubleSide (see the material),
+  //so a derivative taken across a ridge silhouette spans two surfaces and reports a slope
+  //that is not a slope.
+  '  float slope = min(max(abs(dFdx(z)), abs(dFdy(z))), u_casterBias.y);',
+  '  z = clamp(z + u_casterBias.x * slope + u_casterBias.z, 0.0, 1.0);',
+  '  float pos = exp(u_expC * z);',
+  '  float neg = -exp(-u_expC * z);',
+  '  alandCasterOut = vec4(pos, pos * pos, neg, neg * neg);',
+  '}'
+].join('\n');
+
 ALand.runtime.TerrainMaterial = function(opts){
   opts = opts || {};
 
@@ -227,7 +268,7 @@ ALand.runtime.TerrainMaterial = function(opts){
       //metres sizes the occluder-receiver gap, the texel in metres turns it into a mip.
       u_csmSlab:            {value: new THREE.Vector3(0, 0, 0)},
       u_csmTexel:           {value: new THREE.Vector3(0, 0, 0)},
-      u_csmSoften:          {value: new THREE.Vector2(0.0093, 5.0)},
+      u_csmSoften:          {value: new THREE.Vector2(0.0093, 6.0)},
 
       //Splat WEIGHT tiles (set by director once loaded). Eight normalized weights
       //per texel: slots 0-3 in u_splatmap's RGBA, slots 4-7 in u_splatmap2's.
@@ -335,6 +376,12 @@ ALand.runtime.TerrainMaterial = function(opts){
   this.uniforms.u_envScale   = _envUniforms.u_envScale;
   this.uniforms.u_sunLuxRGB  = _envUniforms.u_sunLuxRGB;
   this.uniforms.u_sunLuxOn   = _envUniforms.u_sunLuxOn;
+  //...and the caster twin's two, by the same reference-sharing rule. Added AFTER the merge for
+  //exactly the reason the env block documents: UniformsUtils.merge() deep-copies, and a private
+  //copy per patch would mean TerrainSunCSM's single write reached nobody.
+  if(!_casterUniforms.u_casterBias.value) _casterUniforms.u_casterBias.value = new THREE.Vector3(0.6, 0.01, 0);
+  this.uniforms.u_expC       = _casterUniforms.u_expC;
+  this.uniforms.u_casterBias = _casterUniforms.u_casterBias;
 
   var vertexSrc = ALand.runtime.shaders.terrainVert;
   var fragmentSrc = ALand.runtime.shaders.terrainFrag;
@@ -381,6 +428,49 @@ ALand.runtime.TerrainMaterial = function(opts){
   this.material.customProgramCacheKey = function(){
     return ALand.runtime.TerrainMaterial.starryFogVariant();
   };
+
+  //--- THE CASTER TWIN -----------------------------------------------------------------------
+  //The same patch, rasterized into a sun cascade as EVSM moments instead of shaded. This is
+  //what lets the terrain be its own shadow baseline (TerrainSunCSM._renderTerrainCasters).
+  //
+  //⚠⚠ IT SHARES `this.uniforms` BY IDENTITY, and that is the whole point. A patch's morph reads
+  //u_cameraPos — the SCENE camera, pushed by the director one statement before the shadow tick
+  //— plus u_patchOrigin, the two parent heightmaps and both morph bands. Clone any of that and
+  //the caster displaces to a different surface than the one being drawn, which is precisely the
+  //mismatch the CPU ground mesh had to spend 0.15 m of bias (and 1.4 m of shadow) covering.
+  //Sharing it means the caster IS the drawn terrain, at every lod, mid-morph included.
+  //
+  //⚠ THE VERTEX SHADER IS UNCHANGED — same source, same defines, same lights/fog flags, so it
+  //compiles the same chunks and takes the same branches. terrain.vert's outs (v_worldPos,
+  //v_worldXZ, v_morphT, v_morphT2, plus whatever shadowmap_pars_vertex and fog_vertex declare)
+  //simply go unread: a vertex `out` with no matching fragment `in` is legal in GLSL ES 3.0.
+  //
+  //⚠ DoubleSide, unlike the lit material. The cascade camera looks ALONG the sun, so every slope
+  //facing away from it is back-facing to that camera; culled, those texels would keep the
+  //far-plane prefill and the blur would average real ground against it — the depth cliff this
+  //whole path exists to remove, re-drawn along every ridge line. The depth test still keeps the
+  //nearest surface to the light, which is the occluder EVSM wants.
+  var casterDefines = {};
+  for(var ck in defines) if(defines.hasOwnProperty(ck)) casterDefines[ck] = defines[ck];
+  this.casterMaterial = new THREE.ShaderMaterial({
+    uniforms: this.uniforms,          //BY IDENTITY. See above.
+    defines: casterDefines,
+    vertexShader: vertexSrc,
+    fragmentShader: CASTER_FRAG_GLSL3,
+    side: THREE.DoubleSide,
+    glslVersion: THREE.GLSL3,
+    fog: true,                        //terrain.vert includes fog_vertex; the flag makes USE_FOG
+    lights: true                      //...and shadowmap_pars_vertex needs the light counts
+  });
+  //Same key as the lit material: the shared VERTEX shader is what a-starry-sky's chunk override
+  //lands in, so this program has to be re-cached on the same variants.
+  this.casterMaterial.customProgramCacheKey = function(){
+    return ALand.runtime.TerrainMaterial.starryFogVariant();
+  };
+  //⚠ THE ONLY WAY BACK TO THE TWIN. TerrainDirector's patch factory returns `m.material` and
+  //drops this wrapper on the floor, so CDLODPatch never sees a TerrainMaterial — it holds the
+  //bare ShaderMaterial. userData is how TerrainSunCSM finds the caster for a patch it is handed.
+  this.material.userData.alandCasterMaterial = this.casterMaterial;
 };
 
 //The cube size SkyEnvironment must produce for the compiled-in CubeUV defines to be right.
@@ -434,6 +524,25 @@ ALand.runtime.TerrainMaterial.setSunLux = function(rgb){
   _envUniforms.u_sunLuxRGB.value.set(rgb[0], rgb[1], rgb[2]);
   _envUniforms.u_sunLuxOn.value = 1.0;
   return true;
+};
+
+//The EVSM warp constant and slope-scaled bias every patch's CASTER twin rasterizes with.
+//Written once per shadow pass by TerrainSunCSM; shared by reference, so this is two writes for
+//the whole world rather than two per patch. Returns false when the caster path is standing down.
+ALand.runtime.TerrainMaterial.setCasterParams = function(expC, bias){
+  if(!_casterUniforms.u_casterBias.value) _casterUniforms.u_casterBias.value = new THREE.Vector3(0.6, 0.01, 0);
+  if(expC == null || !bias) return false;
+  _casterUniforms.u_expC.value = expC;
+  _casterUniforms.u_casterBias.value.set(bias.k, bias.slopeClamp, bias.constant || 0);
+  return true;
+};
+
+//What the twins will actually rasterize with, for csmTune's report — the same
+//falsifiable-from-its-own-report rule the cascade stats follow.
+ALand.runtime.TerrainMaterial.casterParams = function(){
+  var b = _casterUniforms.u_casterBias.value;
+  return {expC: _casterUniforms.u_expC.value,
+          k: b ? b.x : null, slopeClamp: b ? b.y : null, constant: b ? b.z : null};
 };
 
 ALand.runtime.TerrainMaterial.starryFogActive = function(){

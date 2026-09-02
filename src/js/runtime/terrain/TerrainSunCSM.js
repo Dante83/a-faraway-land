@@ -1117,17 +1117,51 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var sz = u.u_patchSize.value;
       if(!(sz > 0)) continue;
       if(!C.footprintHitsRect(fp, fit.centre.x, fit.centre.z, ox, oz, ox + sz, oz + sz)) continue;
-      swapped.push(p.mesh, p.mesh.material);
+      swapped.push(p.mesh, p.mesh.material, u, u.u_skirtDepth ? u.u_skirtDepth.value : 0);
       p.mesh.material = twin;
       p.mesh.layers.enable(CASTER_LAYER);
+      //⚠⚠ THE SKIRT MUST NOT CAST, and it is the one part of the drawn patch that is NOT the
+      //drawn surface. terrain.vert hangs a vertical wall u_skirtDepth (1.5 m) straight down off
+      //every patch edge to plug hairline cracks between neighbouring lods, and pins its SHADING
+      //to the edge above it so the wall is invisible in the lit image. To a light camera it is
+      //not invisible at all: a vertical wall projects to a strip 1.5*cos(altitude) wide in the
+      //map, its depth runs BEHIND the edge it hangs from, and wherever the ground falls away
+      //down-sun faster than the light descends it wins the depth test against real terrain and
+      //shadows a band 1.5/(tan(slope) - tan(altitude)) metres wide — metres, at a low sun —
+      //along every patch boundary. Boundaries are rings around the camera, so that reads as
+      //dark bands at mid distance, and they are worst exactly where the patches are biggest:
+      //a high camera.
+      //
+      //Zero is not an approximation of "no skirt": the ring duplicates the perimeter vertices
+      //exactly (CDLODPatch's geometry), so with no drop it collapses onto them and the wall
+      //triangles are degenerate — no crack, no wall, nothing rasterized. And a crack would be
+      //harmless here anyway: a sub-texel gap in the caster is closed by the blur, while the
+      //wall is a metres-wide phantom occluder.
+      if(u.u_skirtDepth && !this.cfg.terrainCasterSkirts) u.u_skirtDepth.value = 0;
     }
-    var drawn = swapped.length / 2;
+    var drawn = swapped.length / 4;
     if(!drawn) return 0;
     //WHAT THIS PASS ACTUALLY RASTERIZED, not what cfg says it would — the same rule
     //`asRendered` follows, and the reason six knobs once survived inert for a week.
+    //WHAT THE BIAS COSTS, IN METRES, because it is the one number that says whether it is too
+    //big — and it cannot be read off `casterK`, which is a texel count in a slab whose depth
+    //changes with the sun. A caster pushed down-sun by k*slope fails to shadow anything within
+    //that distance of its own surface, so a ridge's shadow STARTS LATE by:
+    //  lostM  — on level ground, k * extent * cot(altitude) / mapSize. The everyday number.
+    //  capM   — at the slope clamp, i.e. a face nearly parallel to the light. The ceiling, and
+    //           the clamp is a silhouette guard rather than a terrain slope, so real ground
+    //           should sit nowhere near it. If it does, the clamp is the knob, not k.
+    var sinA = Math.max(this._sunDir.y, 0.02);
+    var lift = Math.sqrt(Math.max(0, 1 - sinA * sinA)) / sinA;
+    var slabM = (fit.far > fit.near) ? fit.far - fit.near : 0;
     c.terrainStats = {patches: drawn,
                       footprintM: +(2 * fp.halfR).toFixed(1) + 'x' + (2 * fp.halfA).toFixed(1),
-                      casterK: kT, expC: this.cfg.expC};
+                      casterK: kT, expC: this.cfg.expC,
+                      skirts: !!this.cfg.terrainCasterSkirts,
+                      biasFrom: this.cfg.terrainCasterBias == null ? 'casterBias.k (object bias)'
+                                                                  : 'terrainCasterBias',
+                      lostM: +(kT * c.cfg.extent * lift / c.cfg.mapSize).toFixed(3),
+                      capM: +(kT * this.cfg.casterBias.slopeClamp * slabM).toFixed(2)};
     return drawn;
   };
 
@@ -1137,9 +1171,11 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   SunCSM.prototype._endTerrainCasters = function(){
     var sw = this._terrainSwapped;
     if(!sw || !sw.length) return;
-    for(var i = 0; i < sw.length; i += 2){
+    for(var i = 0; i < sw.length; i += 4){
       sw[i].material = sw[i + 1];
       sw[i].layers.disable(CASTER_LAYER);
+      //And the skirt, or the patch draws with no crack plug for the rest of the frame.
+      if(sw[i + 2].u_skirtDepth) sw[i + 2].u_skirtDepth.value = sw[i + 3];
     }
     sw.length = 0;
   };
@@ -1630,6 +1666,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //  ALand.debug.csmTune({fillMargin: 0.1})     — softer edge, at the risk of a phantom in a dip
   //  ALand.debug.csmTune({blurMinFrac: 0.2})    — less sunset peter-panning, nearer to aliasing
   //  ALand.debug.csmTune({casterBias: 0})       — the self-shadow acne back, to see it
+  //  ALand.debug.csmTune({shadowMorphEps: 1})   — let the terrain's morph go stale (the old bug)
+  //  ALand.debug.csmTune({terrainCasterSkirts: 1}) — the patch-edge skirt walls back as casters
   //  ALand.debug.csmTune()                      — just report what is set now
   //
   //⚠ ONE EXPONENT SERVES BOTH MOMENTS HERE — exp(c z) and -exp(-c z). Raising it sharpens the
@@ -1789,6 +1827,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //  csmTune({terrainCaster: 0})            — the pre-2026-09-01 baselines back
     //  csmTune({terrainCasterMaxExtent: 128}) — cascades 0 and 1 only; backs the far one out
     //  csmTune({terrainCasterBias: 0})        — the terrain's own acne back, to see it
+    //  csmTune({terrainCasterBias: -1})       — hand it back to the OBJECT bias (0.6), the
+    //                                           quantity 19f5940 shipped and the wrong one
     //Read `terrain[i]` back for what each cascade actually rasterized.
     if(opts.terrainCaster != null){
       csm.cfg.terrainCaster = !!(+opts.terrainCaster);
@@ -1799,6 +1839,25 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       csm.cfg.terrainCasterMaxExtent = Math.max(0, +opts.terrainCasterMaxExtent);
       csm.invalidateShadows();
       changed.push('terrainCasterMaxExtent=' + csm.cfg.terrainCasterMaxExtent);
+    }
+    //THE SKIRT WALLS, AS CASTERS. See C.DEFAULTS.terrainCasterSkirts: they are a crack plug for
+    //the LIT image and a metres-wide phantom occluder for a low sun.
+    //  csmTune({terrainCasterSkirts: 1})  — the walls back in the map, to see the bands
+    if(opts.terrainCasterSkirts != null){
+      csm.cfg.terrainCasterSkirts = !!(+opts.terrainCasterSkirts);
+      csm.invalidateShadows();
+      changed.push('terrainCasterSkirts=' + csm.cfg.terrainCasterSkirts);
+    }
+    //HOW STALE THE TERRAIN'S OWN MORPH MAY GET BEFORE THE CASCADES ARE RE-RENDERED. Lives on
+    //the DIRECTOR, not on the CSM, because the drawn morph is the director's to know — but it
+    //is a sun-shadow knob in every practical sense, so it is tuned from here.
+    //  csmTune({shadowMorphEps: 0})    — re-render on any movement at all (the strict answer)
+    //  csmTune({shadowMorphEps: 1})    — the gate off; the pre-2026-09-02 behaviour, to A/B it
+    //Read `terrainMorph` back for what the gate is actually seeing.
+    if(opts.shadowMorphEps != null){
+      director.shadowMorphEps = Math.max(0, Math.min(1, +opts.shadowMorphEps));
+      if(director.invalidateTerrainShadows) director.invalidateTerrainShadows();
+      changed.push('shadowMorphEps=' + director.shadowMorphEps);
     }
     //A NEGATIVE VALUE HANDS IT BACK TO casterBias.k, the same way groundBiasM works.
     if(opts.terrainCasterBias != null){
@@ -1940,6 +1999,21 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         }
         return cc.terrainStats || {on: true};
       }),
+      //IS THE MAP HOLDING THE TERRAIN THAT IS ACTUALLY DRAWN? The twin shares u_cameraPos with
+      //the lit material, so the morph is an input to the shadow map and drifts with camera
+      //ALTITUDE and with the spawn-collapse floor — neither of which the pivot key or the
+      //patch-set invalidation can see (CDLODPatch.morphSensitivity has the argument).
+      //`sensPerM` is how much morphT the worst drawn patch moves per metre of camera movement;
+      //`driftNow` is where it stands against `eps` right now. driftNow pinned near eps while
+      //standing still would mean the gate is not firing; sensPerM 0 means nothing on screen can
+      //morph at all, so there is nothing here to be stale.
+      terrainMorph: (director.shadowMorphEps == null) ? 'gate absent (older director)' : {
+        eps: director.shadowMorphEps,
+        sensPerM: +(director._shadowMorphSens || 0).toFixed(4),
+        driftNow: +(director._shadowMorphDrift || 0).toFixed(4),
+        movePerRenderM: (director._shadowMorphSens > 0)
+          ? +(director.shadowMorphEps / director._shadowMorphSens).toFixed(2) : Infinity
+      },
       groundMesh: csm.cascades.map(function(cc){
         //⚠⚠ THE REPORT CAN BE ONE FRAME BEHIND A CHANGE, and that is not cosmetic: csmTune
         //returns synchronously while invalidateShadows only marks the cascade to re-render on

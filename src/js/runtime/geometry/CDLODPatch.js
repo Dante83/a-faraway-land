@@ -280,11 +280,87 @@ ALand.runtime.CDLODPatch.prototype.setCameraPos = function(camPos){
 
 //Decay the spawn-collapse morph floor (1 → 0 linearly over decayMs). Called
 //by the director every tick; no-op once the floor has fully decayed.
+//
+//RETURNS TRUE ON THE FRAMES IT ACTUALLY WROTE, which is what the director's shadow drift
+//gate reads: a decaying floor moves this patch's morphT with nothing else in the world
+//changing, so the sun cascades are stale for exactly these frames and no others. The last
+//write (the one that pins f at 0 and clears T0) reports true too, so the final settled
+//geometry gets a re-render rather than being the one state the map never sees.
 ALand.runtime.CDLODPatch.prototype.updateMorphFloor = function(time, decayMs){
-  if(this._morphFloorT0 < 0) return;
+  if(this._morphFloorT0 < 0) return false;
   var f = 1 - (time - this._morphFloorT0) / decayMs;
   if(f <= 0){ f = 0; this._morphFloorT0 = -1; }
   this.material.uniforms.u_morphFloor.value = f;
+  return true;
+};
+
+//--- THE MORPH IS PART OF THE SUN CASCADES' INPUT ----------------------------
+//⚠⚠ Since the terrain became its own caster (TerrainSunCSM._beginTerrainCasters) the
+//twin shares this material's uniforms BY IDENTITY, so the surface rasterized into a
+//cascade is whatever terrain.vert draws AT THAT MOMENT — morph included. morphT is a
+//function of u_cameraPos (through distToCam, and that includes the ALTITUDE term
+//`max(camY - u_reliefTop, 0)`) and of u_morphFloor. Both of those move with NO change to
+//the patch set and NO change to the cascade's snapped pivot, and neither of the two
+//existing staleness signals can see it:
+//
+//  * the pivot key is (camX, groundY, camZ) — a camera flying straight up does not move
+//    it at all, while every patch's morphT slides underneath;
+//  * invalidateTerrainShadows fires on patch ASSIGNMENT, and the spawn-collapse floor
+//    then decays from 1 to 0 over the following ~350 ms with nothing being assigned.
+//
+//A cascade that keeps a map rendered at the old morph is holding a surface the receiver
+//no longer draws, and terrain-against-its-own-stale-self is exactly shadow acne — banded,
+//because morphT only moves inside the morph bands, which are rings around the camera.
+//At ground level it is invisible: cascade 0's texel is 0.39 cm, so ordinary walking
+//re-renders everything every frame and the map is never more than a frame old. Up high
+//you dolly vertically and orbit slowly, and a cascade can sit stale indefinitely.
+//
+//The gate reads two things: updateMorphFloor's return value (the floor is moving) and
+//morphSensitivity below (how fast camera movement moves this patch). Neither allocates.
+
+//⚠ STATICS, NOT FILE-LEVEL `var`s. This file is a classic script with no module wrapper —
+//every bare declaration in it would be a window global.
+ALand.runtime.CDLODPatch.MORPH_OFF = 1e8;   //the director's "stage does not run" sentinel is 1e9
+
+ALand.runtime.CDLODPatch.bandSensitivity = function(start, end, dMin, dMax){
+  //no parent to collapse into: never morphs
+  if(!(end < ALand.runtime.CDLODPatch.MORPH_OFF)) return 0;
+  var w = end - start;
+  if(!(w > 0)) return 0;
+  if(dMax <= start || dMin >= end) return 0;   //wholly outside the band: morphT is pinned
+  return 1 / w;
+};
+
+//How much this patch's morphT moves PER METRE of camera movement — 0 when it cannot move
+//at all, which is the common case and the reason this gate is nearly free.
+//
+//morphT = clamp((distToCam - start) / (end - start)), and distToCam is 1-Lipschitz in the
+//camera's (x, z, dy) position, so the sensitivity is 1/(end - start) for a patch whose
+//distance range OVERLAPS its morph band and exactly 0 for one saturated outside it. Both
+//stages are tested; the wider (coarser) band is the gentler one, which is why a high
+//camera — where every drawn patch is coarse — tolerates far more movement per re-render
+//than a camera on the ground.
+//
+//⚠ The distance range is the patch's NODE RECT against the camera, near corner and far
+//corner. Sampling the centre instead would report 0 for a patch that straddles the band
+//edge — its centre saturated while half its vertices morph — which is precisely the patch
+//whose drift shows.
+ALand.runtime.CDLODPatch.prototype.morphSensitivity = function(camPos, dy){
+  var u = this.material.uniforms;
+  var ox = u.u_patchOrigin.value.x, oz = u.u_patchOrigin.value.y;
+  var sz = u.u_patchSize.value;
+  if(!(sz > 0)) return 0;
+  //Nearest and farthest point of the rect, in XZ, then folded with the altitude term the
+  //same way terrain.vert folds it.
+  var nx = Math.max(ox - camPos.x, 0, camPos.x - (ox + sz));
+  var nz = Math.max(oz - camPos.z, 0, camPos.z - (oz + sz));
+  var fx = Math.max(Math.abs(camPos.x - ox), Math.abs(camPos.x - (ox + sz)));
+  var fz = Math.max(Math.abs(camPos.z - oz), Math.abs(camPos.z - (oz + sz)));
+  var dMin = Math.sqrt(nx * nx + nz * nz + dy * dy);
+  var dMax = Math.sqrt(fx * fx + fz * fz + dy * dy);
+  var bs = ALand.runtime.CDLODPatch.bandSensitivity;
+  return Math.max(bs(u.u_morphStart.value,  u.u_morphEnd.value,  dMin, dMax),
+                  bs(u.u_morphStart2.value, u.u_morphEnd2.value, dMin, dMax));
 };
 
 ALand.runtime.CDLODPatch.prototype.setVisible = function(visible){

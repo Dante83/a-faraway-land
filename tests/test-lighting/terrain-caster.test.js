@@ -184,7 +184,8 @@ ok(SunCSM.CASTER_LAYER === 7, 'the caster layer is 7');
 //needs (a twin on userData).
 function patch(ox, oz, size, withTwin){
   const twin = {isTwin: true};
-  const mat = {uniforms: {u_patchOrigin: {value: {x: ox, y: oz}}, u_patchSize: {value: size}},
+  const mat = {uniforms: {u_patchOrigin: {value: {x: ox, y: oz}}, u_patchSize: {value: size},
+                          u_skirtDepth: {value: 1.5}},
                userData: withTwin === false ? {} : {alandCasterMaterial: twin}};
   const layers = {mask: 1, enable(n){ this.mask |= (1 << n); }, disable(n){ this.mask &= ~(1 << n); }};
   return {material: mat, twin: twin,
@@ -217,12 +218,56 @@ ok(hidden.mesh.material === hidden.material, 'an invisible (pooled) patch is ski
 ok(!!cascade0.terrainStats && cascade0.terrainStats.patches === 1,
    'the pass reports what it actually rasterized');
 ok(cascade0.terrainStats.casterK === 0.6, '...including the bias it used');
+//⚠ WHAT THE BIAS COSTS, IN METRES — the only form in which "is it too big" is answerable, and
+//not derivable from `casterK`, which is a texel count in a slab that breathes with the sun.
+//This fixture's sun is at the ZENITH, where flat ground has no depth gradient across the map
+//at all, so the honest answer is exactly zero: cot(90 deg) = 0. Section (i) does the arithmetic
+//at a real sun elevation.
+ok(cascade0.terrainStats.lostM === 0 && isFinite(cascade0.terrainStats.capM),
+   'the pass reports what the bias costs in metres, and a zenith sun costs nothing');
+ok(cascade0.terrainStats.biasFrom === 'casterBias.k (object bias)',
+   '...and says WHICH bias it used — this fixture pins the null fallback');
+
+//⚠⚠ THE SKIRT IS THE ONE PART OF A DRAWN PATCH THAT IS NOT THE DRAWN SURFACE, and it must not
+//cast. terrain.vert hangs a 1.5 m vertical wall off every patch edge to plug hairline cracks
+//between lods and pins its SHADING to the edge above, so the wall is invisible in the lit
+//image — but a light camera sees it: it projects to a strip ~1.5*cos(altitude) wide, sits
+//behind the edge in depth, and wherever the ground falls away down-sun faster than the light
+//descends it beats real terrain to the depth test and shadows a band metres wide along the
+//boundary. Patch boundaries are rings around the camera, so it reads as dark bands at mid
+//distance — worst from a high camera, whose patches are the biggest.
+ok(near.material.uniforms.u_skirtDepth.value === 0,
+   'the skirt wall is collapsed for the caster pass, so it rasterizes nothing');
+ok(cascade0.terrainStats.skirts === false,
+   '...and the report says so, rather than leaving it to be inferred');
+ok(far.material.uniforms.u_skirtDepth.value === 1.5,
+   'a patch that was not swapped in keeps its skirt');
 
 csm._endTerrainCasters();
+ok(near.material.uniforms.u_skirtDepth.value === 1.5,
+   'and the restore puts the skirt back, or the patch draws cracked for the rest of the frame');
 ok(near.mesh.material === near.material, 'the restore puts the lit material back');
 //⚠ A patch left on layer 7 with a moments shader renders the SCENE as EVSM garbage.
 ok((near.mesh.layers.mask & (1 << 7)) === 0, '...and takes it back off the caster layer');
 ok(near.mesh.layers.mask === 1, 'leaving the layer mask exactly as it was found');
+
+//THE SAME PASS UNDER THE SHIPPED BIAS. `terrainCasterBias: null` above is the 19f5940
+//behaviour — the terrain twins borrowing the OBJECT bias — and it is exactly the thing section
+//(i) says is the wrong quantity. Driven, so the fallback and the default are both real paths.
+{
+  csm.cfg.terrainCasterBias = C.DEFAULTS.terrainCasterBias;
+  const c1 = {cfg: {extent: 16, mapSize: 4096}};
+  csm._beginTerrainCasters(c1, fit);
+  ok(c1.terrainStats.casterK === C.DEFAULTS.terrainCasterBias,
+     'the shipped bias reaches the twins');
+  ok(c1.terrainStats.biasFrom === 'terrainCasterBias', '...and the report names it');
+  //And it is the SAME shader constant the object casters use, just a different value: nothing
+  //here forks the arithmetic, only the number fed to it.
+  ok(TM.setCasterParams && win.ALand.runtime.TerrainMaterial === TM,
+     'and it still travels through the one shared setCasterParams writer');
+  csm._endTerrainCasters();
+  csm.cfg.terrainCasterBias = null;
+}
 
 //The gates, driven rather than read.
 csm.cfg.terrainCaster = false;
@@ -327,6 +372,159 @@ ok(C.DEFAULTS.cascades.every(c => c.extent <= C.DEFAULTS.terrainCasterMaxExtent)
 ok(C.DEFAULTS.terrainCasterMaxExtent < Infinity &&
    C.DEFAULTS.terrainCasterMaxExtent >= C.DEFAULTS.cascades[2].extent,
    '...by a cap that is still a number, so csmTune can lower it');
+
+//--- (i) THE TERRAIN BIAS IS SIZED TO THE BLUR KERNEL, NOT TO THE TEXEL --------------------
+//⚠⚠ THE THIRD FAULT, and the one that survives a perfectly fresh shadow map. casterBias.k = 0.6
+//is HALF A TEXEL plus 20% — the depth QUANTIZATION, which is the right bound when the two
+//depths being compared come from the same texel (an object onto ground, a character across his
+//own fold). Terrain-on-terrain is not that comparison: the receiver is tested against the
+//BLURRED moments of its own neighbourhood, the kernel reaches `blurTexels`, and EVSM's negative
+//moment is concave — so the mean over a sloped surface's spread falls below the fragment's own
+//value and a continuous heightfield shadows itself everywhere it is not flat. No amount of
+//re-rendering touches that one: the caster and receiver agree exactly, and the BLUR disagrees.
+ok(C.DEFAULTS.terrainCasterBias !== null,
+   'the terrain twins do NOT borrow the object bias — that is the wrong quantity for them');
+//Pinned against the kernel it has to cover, so the two can never drift apart: shrink the blur
+//and this must shrink with it.
+ok(Math.abs(C.DEFAULTS.terrainCasterBias -
+            (C.DEFAULTS.blurTexels + C.DEFAULTS.casterBias.k)) < 1e-9,
+   'and it is blurTexels + the quantization term, derived rather than dialled');
+ok(C.DEFAULTS.blurTexels === (C.DEFAULTS.blurWeights.length - 1) + 1.0,
+   '...where blurTexels is the kernel reach plus a texel of slack, from the taps themselves');
+ok(C.DEFAULTS.terrainCasterBias > C.DEFAULTS.casterBias.k * 5,
+   'the two biases differ by nearly an order of magnitude, which is the whole point');
+//⚠ THE COST IS REAL AND MUST STAY REPORTABLE. A caster pushed down-sun by k*slope fails to
+//shadow anything within that distance of itself, so a ridge's shadow starts late.
+{
+  const k = C.DEFAULTS.terrainCasterBias, cs = C.DEFAULTS.cascades;
+  const lift = Math.cos(14 * Math.PI / 180) / Math.sin(14 * Math.PI / 180);
+  const lost = cs.map(c => k * c.extent * lift / c.mapSize);
+  ok(lost[0] < 0.15, 'at a 14 deg sun the near cascade loses under 15 cm to the bias');
+  ok(lost[2] < 4.0 && lost[2] > lost[1] && lost[1] > lost[0],
+     '...and the cost grows with the cascade, landing where the shadow is coarse anyway');
+}
+
+//⚠ AND THE SKIRT KNOB MUST LIVE IN DEFAULTS, because the constructor only copies keys it finds
+//there — a knob added to the config and not to this object is silently ignored.
+ok('terrainCasterSkirts' in C.DEFAULTS && C.DEFAULTS.terrainCasterSkirts === false,
+   'skirt walls are off as casters by default, and the key exists for the constructor to copy');
+
+
+//--- (h) THE MORPH IS PART OF THE MAP'S INPUT ---------------------------------------------
+//⚠⚠ THE SECOND HALF OF THE IDENTITY INVARIANT, and the one 19f5940 shipped without. Sharing
+//the uniforms makes the caster the drawn terrain AT THE MOMENT IT RASTERIZES — which also
+//means the map goes wrong the moment the drawn terrain morphs underneath it. morphT is a
+//function of u_cameraPos (including its ALTITUDE, through max(camY - u_reliefTop, 0)) and of
+//u_morphFloor, and neither of the staleness signals that existed can see either one: the
+//pivot key is ground-anchored, so a camera flying straight up does not move it, and the
+//patch-set invalidation fires on ASSIGNMENT while the spawn-collapse floor decays for another
+//~350 ms afterwards. A cascade holding the old morph is terrain shadowing its own stale self,
+//which is banded acne — and it is invisible at ground level only because a 0.39 cm pivot texel
+//re-renders everything every frame down there.
+{
+  new Function('THREE', 'window', 'ALand', 'module',
+    fs.readFileSync(path.resolve(ROOT, 'src/js/runtime/geometry/CDLODPatch.js'), 'utf8')
+  )(THREE, win, win.ALand, {});
+  const Patch = win.ALand.runtime.CDLODPatch;
+  ok(typeof Patch === 'function', 'CDLODPatch loads headless');
+
+  //A patch is only its uniforms as far as this gate is concerned; the mesh needs a real THREE.
+  function patchAt(ox, oz, size, bands){
+    const p = Object.create(Patch.prototype);
+    p.material = {uniforms: {
+      u_patchOrigin: {value: {x: ox, y: oz}},
+      u_patchSize:   {value: size},
+      u_morphStart:  {value: bands[0]}, u_morphEnd:  {value: bands[1]},
+      u_morphStart2: {value: bands[2]}, u_morphEnd2: {value: bands[3]},
+      u_morphFloor:  {value: 0}
+    }};
+    p._morphFloorT0 = -1;
+    return p;
+  }
+  //Off = the director's 1e9 sentinel for "this stage does not run".
+  const OFF = [1e9, 1e9 + 1, 1e9, 1e9 + 1];
+
+  //A patch sitting far inside its own band cannot morph at all: morphT is pinned at 0 and no
+  //amount of camera movement changes what it draws. This is the common case, and the reason
+  //the gate costs nothing on a world that is not morphing.
+  ok(patchAt(0, 0, 16, [100, 120, ...OFF.slice(2)]).morphSensitivity({x: 0, y: 0, z: 0}, 0) === 0,
+     'a patch pinned outside its morph band reports no sensitivity');
+  ok(patchAt(0, 0, 16, OFF).morphSensitivity({x: 0, y: 0, z: 0}, 0) === 0,
+     'and a top-lod patch with no parent to collapse into reports none either');
+
+  //Inside the band, morphT = (d - start)/(end - start), so a metre of camera movement is
+  //1/(end - start) of morphT. The default bands are 20 % of each ring, i.e. 4 m at the finest.
+  const live = patchAt(10, 0, 16, [16, 20, ...OFF.slice(2)]);   //10 m to 30.5 m away
+  ok(Math.abs(live.morphSensitivity({x: 0, y: 0, z: 0}, 0) - 0.25) < 1e-9,
+     'a patch straddling a 4 m band moves 0.25 of morphT per metre of camera movement');
+
+  //⚠ THE ALTITUDE TERM IS THE WHOLE POINT. Same camera XZ, same patch, camera 400 m up: the
+  //patch is now 400 m away in the morph metric and a completely different band is live. A gate
+  //that read only the horizontal distance would report exactly what the pivot key already knew.
+  ok(patchAt(100, 0, 16, [16, 20, ...OFF.slice(2)])
+       .morphSensitivity({x: 0, y: 0, z: 0}, 400) === 0,
+     'altitude moves a patch out of its band...');
+  ok(patchAt(100, 0, 16, [380, 420, ...OFF.slice(2)])
+       .morphSensitivity({x: 0, y: 0, z: 0}, 400) > 0,
+     '...and into the coarse one a high camera actually draws');
+  //And it is GENTLER up there, which is why this does not cost a re-render per frame in the
+  //editor: the bands a high camera draws are the wide ones.
+  ok(patchAt(100, 0, 16, [380, 420, ...OFF.slice(2)])
+       .morphSensitivity({x: 0, y: 0, z: 0}, 400) <
+     live.morphSensitivity({x: 0, y: 0, z: 0}, 0),
+     'a coarse band tolerates more movement per re-render than a fine one');
+
+  //⚠ THE RECT, NOT THE CENTRE. A patch whose centre is saturated while half its vertices are
+  //mid-band is exactly the one whose drift shows, and a centre sample reports 0 for it.
+  const straddle = patchAt(0, 0, 64, [10, 14, ...OFF.slice(2)]);   //centre 45 m away, near edge 0
+  ok(straddle.morphSensitivity({x: 0, y: 0, z: 0}, 0) > 0,
+     'a patch whose rect crosses the band is live even when its centre is not');
+
+  //Stage 2 is tested too: an over-refined child morphs on the PARENT's band with stage 1 long
+  //since pinned at 1, and that geometry is just as much a caster.
+  ok(patchAt(100, 0, 16, [1, 2, 90, 130]).morphSensitivity({x: 0, y: 0, z: 0}, 0) > 0,
+     'the grandparent morph band counts as well');
+
+  //THE FLOOR SIGNAL. updateMorphFloor is the only thing that knows a spawn-collapse floor is
+  //still decaying, so it reports the frames it wrote — including the LAST one, or the settled
+  //geometry would be the single state the shadow map never sees.
+  const spawn = patchAt(0, 0, 16, OFF);
+  spawn._morphFloorT0 = 1000;
+  ok(spawn.updateMorphFloor(1100, 350) === true, 'a decaying morph floor reports itself');
+  ok(spawn.material.uniforms.u_morphFloor.value < 1, '...and actually moved');
+  ok(spawn.updateMorphFloor(1400, 350) === true, 'the final write reports itself too');
+  ok(spawn.material.uniforms.u_morphFloor.value === 0 && spawn._morphFloorT0 === -1,
+     '...and settles the floor at 0');
+  ok(spawn.updateMorphFloor(1500, 350) === false,
+     'and a settled patch reports nothing, so the gate stops firing');
+
+  //THE GATE ITSELF, in the director: it must read both signals and it must invalidate, not
+  //re-fit. Content-stale is a null key (one cascade per frame); `rendered = false` would
+  //escalate to all-at-once, which is what the sun move is for.
+  const gate = dirSrc.slice(dirSrc.indexOf('var morphSens = 0'),
+                            dirSrc.indexOf('this._tickSunShadows();'));
+  ok(gate.length > 0 && /morphSensitivity\(/.test(gate),
+     'the director asks every drawn patch how fast its morph moves');
+  ok(/updateMorphFloor\(time, this\.morphCatchupMs\)\)\s*floorMoving = true/.test(gate),
+     '...and treats a decaying spawn floor as a reason on its own');
+  ok(/reliefTop/.test(gate) && /camDy/.test(gate),
+     'the drift metric carries the ALTITUDE term, which is the case the pivot key cannot see');
+  ok(/this\.invalidateTerrainShadows\(\)/.test(gate) && !/invalidateShadows\(/.test(gate),
+     'and it goes content-stale, not sun-stale');
+  ok(/this\.shadowMorphEps/.test(gate) && /shadowMorphEps = \(opts\.shadowMorphEps/.test(dirSrc),
+     'the tolerance is a named, overridable knob rather than a literal in the gate');
+  //A gate that never resets its reference would fire once and go quiet; one that resets it
+  //every frame would never accumulate. It resets exactly when it fires.
+  ok(/mref\.x = this\._tmpCamPos\.x/.test(gate) &&
+     gate.indexOf('mref.x = this._tmpCamPos.x') > gate.indexOf('this.invalidateTerrainShadows()'),
+     'the reference camera is re-pinned only on the frames it re-renders');
+  //And the knob is reachable from the console with the rest of them, with a report to falsify
+  //it by — the rule that six inert knobs bought (2026-08-28).
+  ok(/if\(opts\.shadowMorphEps != null\)\{[\s\S]{0,400}invalidateTerrainShadows\(\)/.test(csmSrc),
+     'csmTune({shadowMorphEps}) exists and re-renders the terrain cascades');
+  ok(/terrainMorph:/.test(csmSrc) && /sensPerM/.test(csmSrc) && /movePerRenderM/.test(csmSrc),
+     '...and csmTune() reports what the gate is seeing, so it can be falsified');
+}
 
 console.log((failed ? '' : '') + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

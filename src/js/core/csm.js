@@ -162,10 +162,50 @@ ALand.core = ALand.core || {};
     //carry the near ridge shadow and the whole penumbra out to ~48 m. Check sunShadowStats()
     //before and after; the far cascade is the only one whose cost is in question.
     terrainCasterMaxExtent: 2048,
-    //Slope-scaled caster bias for the terrain twins, in texels — null takes casterBias.k.
-    //Separate from the object one because the surfaces differ: terrain is a continuous
-    //heightfield seen at grazing angles, foliage is thin doubled quads.
-    terrainCasterBias: null,
+    //Slope-scaled caster bias for the terrain twins, in TEXELS — null hands it back to
+    //casterBias.k, which is what shipped in 19f5940 and is the wrong quantity.
+    //
+    //⚠⚠ IT IS NOT casterBias.k AND THE DIFFERENCE IS A FACTOR OF NEARLY TEN. Read the table
+    //above casterBias: 0.6 is HALF A TEXEL plus 20%, and half a texel is the depth
+    //QUANTIZATION — the stored depth is the nearest sample in its own texel. That is the right
+    //bound when the caster and the receiver are different surfaces, or when a caster
+    //self-shadows across a FOLD, because the two depths being compared come from the same texel.
+    //
+    //Terrain-on-terrain is not that comparison. The receiver's depth is tested against the
+    //BLURRED moments of its own neighbourhood, and the kernel reaches `blurTexels` (4 taps of
+    //reach plus a texel of slack — see blurWeights). Across those texels a sloped surface's
+    //depth changes by reach x slope, and EVSM's negative moment (-exp(-cz)) is CONCAVE, so the
+    //mean over that spread falls BELOW the fragment's own value — which reads as occluded. A
+    //continuous heightfield therefore shadows itself everywhere it is not flat, and no amount
+    //of re-rendering touches it: the caster and the receiver agree exactly and the blur is what
+    //disagrees. The bias has to cover the KERNEL, not the texel.
+    //
+    //  blurTexels (4 reach + 1 slack)  5.0
+    //  + casterBias.k (the quantization term, which still applies)   0.6
+    //  = 5.6                            Dante measured 6 as clean at altitude, 2026-09-02
+    //
+    //⚠ CONSERVATIVE BY CONSTRUCTION at a low sun: C.blurStrides shrinks the per-axis stride to
+    //hold the GROUND reach constant, so the kernel's reach in texels is <= 4 and this over-pays
+    //rather than under-pays.
+    //⚠ AND IT IS NOT FREE — see TerrainSunCSM's terrainStats.lostM. A caster pushed down-sun by
+    //k*slope fails to shadow anything within that distance of its own surface, so a ridge's
+    //shadow starts late. On level ground that is k * extent * cot(altitude) / mapSize metres:
+    //9 cm in cascade 0, 52 cm in cascade 1, 2.8 m in cascade 2 at a 14 degree sun — i.e. it
+    //lands where the shadow is coarse anyway, which is why it is affordable here and would not
+    //be on a character.
+    terrainCasterBias: 5.6,
+    //⚠ FALSE, AND IT IS A FIX RATHER THAN A PREFERENCE. terrain.vert hangs a 1.5 m vertical
+    //wall off every patch edge to plug hairline cracks between lods, and pins the wall's
+    //SHADING to the edge above it so it is invisible in the lit image. A light camera sees it
+    //anyway: it projects to a strip ~1.5*cos(altitude) wide in the map, sits BEHIND the edge
+    //in depth, and wherever the ground falls away down-sun faster than the light descends it
+    //beats the real terrain to the depth test and shadows a band 1.5/(tan(slope) -
+    //tan(altitude)) metres wide along the boundary. Patch boundaries are rings around the
+    //camera and grow with distance, so it reads as dark bands at mid distance — worst from a
+    //high camera, where every drawn patch is huge. TerrainSunCSM zeroes the drop for the pass,
+    //which collapses the ring onto the perimeter vertices it duplicates: degenerate triangles,
+    //no wall and no crack. `true` puts the wall back, to see it.
+    terrainCasterSkirts: false,
     //--- the ground baseline as GEOMETRY (TerrainSunCSM._groundMesh) ---------------------
     //⚠ THESE LIVE HERE BECAUSE THE CONSTRUCTOR ONLY COPIES KEYS IT FINDS IN DEFAULTS. A knob
     //added to the config and not to this object is silently ignored, which is a quiet way to

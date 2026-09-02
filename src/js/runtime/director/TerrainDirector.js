@@ -129,6 +129,16 @@ ALand.runtime.director.TerrainDirector = function(opts){
   //see the reconcile block in tick() and u_morphFloor in terrain.vert.
   this.morphCatchupMs = opts.morphCatchupMs || 350;
 
+  //How far any drawn patch's morphT may drift from what the sun cascades rasterized before
+  //they are re-rendered. See the drift gate at the end of tick().
+  //
+  //It buys a HEIGHT error, not a look: the surface the shadow map holds differs from the one
+  //being drawn by roughly this fraction of the this-lod/parent-lod height difference, which
+  //is centimetres for the coarse patches a high camera draws. 0 re-renders the terrain
+  //cascades on any movement at all (correct, and no more expensive than ground level already
+  //is); 1 is the pre-2026-09-02 behaviour, i.e. the gate off.
+  this.shadowMorphEps = (opts.shadowMorphEps !== undefined) ? opts.shadowMorphEps : 0.02;
+
   this.patches = [];
   this.patchPool = [];
 
@@ -1762,9 +1772,48 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
 
   //Push camera position into uniforms for the morph calc, and decay any
   //spawn-collapse morph floors toward 0.
-  for(var k = 0; k < this.patches.length; k++){
-    this.patches[k].setCameraPos(this._tmpCamPos);
-    this.patches[k].updateMorphFloor(time, this.morphCatchupMs);
+  //
+  //⚠⚠ AND MEASURE HOW FAR THE DRAWN SURFACE HAS MOVED SINCE THE SUN CASCADES LAST SAW IT.
+  //The terrain is its own caster now, through a twin that shares these very uniforms by
+  //identity, so `morphT` is an INPUT to the shadow map — and the two staleness signals that
+  //already exist are both blind to it (CDLODPatch.morphSensitivity has the argument). The
+  //symptom is banded acne on a high camera; it does not show at ground level because the
+  //0.39 cm pivot texel re-renders everything every frame down there anyway.
+  var morphSens = 0, floorMoving = false, k;
+  var camDy = Math.max(this._tmpCamPos.y - reliefTop, 0);   //terrain.vert's altitude term
+  for(k = 0; k < this.patches.length; k++){
+    var pk = this.patches[k];
+    pk.setCameraPos(this._tmpCamPos);
+    //TRUE only on the frames a spawn-collapse floor actually moved — see updateMorphFloor.
+    if(pk.updateMorphFloor(time, this.morphCatchupMs)) floorMoving = true;
+    var sk = pk.morphSensitivity(this._tmpCamPos, camDy);
+    if(sk > morphSens) morphSens = sk;
+  }
+  //Distance from the camera position the cascades were rendered at, in the same (x, z, dy)
+  //metric terrain.vert morphs by — a straight line, not a path length: morphT is a function
+  //of WHERE the camera is, so wandering back to the same spot is not stale.
+  var mref = this._shadowMorphCam || (this._shadowMorphCam = {x: NaN, dy: 0, z: 0});
+  var moved;
+  if(mref.x !== mref.x){          //never set: nothing to be stale against yet
+    moved = 0;
+  } else {
+    var mdx = this._tmpCamPos.x - mref.x, mdz = this._tmpCamPos.z - mref.z;
+    var mdy = camDy - mref.dy;
+    moved = Math.sqrt(mdx * mdx + mdz * mdz + mdy * mdy);
+  }
+  //The worst morphT any drawn patch can have moved by. Conservative on purpose: it is a
+  //Lipschitz bound, so it can only ever ask for a re-render that was not strictly needed.
+  //Reported through ALand.debug.csmTune().terrainMorph, which is where to look when this
+  //is suspected of either firing too often or not firing at all.
+  this._shadowMorphDrift = moved * morphSens;
+  this._shadowMorphSens = morphSens;
+  //⚠ `eps >= 1` IS THE OFF SWITCH FOR THE WHOLE GATE, floor included — morphT lives in [0, 1],
+  //so no drift can ever exceed 1 and the A/B against the old behaviour has to be exact.
+  if(this.shadowMorphEps < 1 &&
+     (floorMoving || this._shadowMorphDrift > this.shadowMorphEps || mref.x !== mref.x)){
+    this.invalidateTerrainShadows();
+    mref.x = this._tmpCamPos.x; mref.z = this._tmpCamPos.z; mref.dy = camDy;
+    this._shadowMorphDrift = 0;
   }
 
   //The objects' sun shadow. Cheap by construction: it re-renders a cascade only when the

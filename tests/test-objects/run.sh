@@ -19,8 +19,17 @@ echo
 echo "=== check-lod-select ==="
 node check-lod-select.js
 echo
+echo "=== check-lod-fade ==="
+node check-lod-fade.js
+echo
+echo "=== check-load-order ==="
+node check-load-order.js
+echo
 echo "=== check-bin-pack ==="
 node check-bin-pack.js
+
+echo "=== check-ground-drop ==="
+node check-ground-drop.js
 echo
 echo "=== check-route-groups ==="
 node check-route-groups.js

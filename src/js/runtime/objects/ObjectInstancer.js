@@ -29,6 +29,11 @@ ALand.runtime.ObjectInstancer = function(director){
   this.previewGroup.frustumCulled = false;
   this.group.add(this.previewGroup);
   this._previewMeshes = [];
+  //A page can set the draw distance before a single GLB has arrived — the director holds it until
+  //there is an instancer to hand it to. Without this, setting it during scene setup (the only
+  //place a page reasonably would) silently did nothing.
+  var dd = director && director._objectDrawDistance;
+  if(dd) this.setDrawDistance(dd.start, dd.end);
 };
 
 (function(){
@@ -38,10 +43,16 @@ ALand.runtime.ObjectInstancer = function(director){
   var _q = new THREE.Quaternion(), _yaw = new THREE.Quaternion(), _nrm = new THREE.Vector3();
   var _tilt = new THREE.Quaternion(), _eul = new THREE.Euler();
   var _pos = new THREE.Vector3(), _scl = new THREE.Vector3(), _corner = new THREE.Vector3();
+  var _camQ = new THREE.Quaternion(), _camLocal = new THREE.Vector3();
 
   //How far the camera must move before instances are re-sorted into LOD levels. Coverage falls
   //off as 1/distance, so a metre matters up close and is invisible far away — this is a floor on
-  //how often the work happens, not a precision knob. Rotating on the spot never re-bins.
+  //how often the work happens, not a precision knob.
+  //
+  //It is no longer the only gate: since the bin also CULLS, which depends on where the camera is
+  //POINTED, rotation re-bins too (see tickLod). The line that used to sit here — "rotating on the
+  //spot never re-bins" — outlived the code by a whole feature and read as license for the gate
+  //bug fixed there.
   var LOD_REBIN_M = 1.5;
 
   //An AABB's lowest Y and its widest horizontal extent AFTER the up-axis correction, so a Z-up
@@ -240,8 +251,13 @@ ALand.runtime.ObjectInstancer = function(director){
   //Terrain surface normal at (x,z) via central differences on getHeightAt.
   function _surfaceNormal(d, x, z, out){
     var e = 1.0;
-    var hL = d.getHeightAt(x - e, z), hR = d.getHeightAt(x + e, z);
-    var hD = d.getHeightAt(x, z - e), hU = d.getHeightAt(x, z + e);
+    //The four taps fall back to the CENTRE, not to zero: a neighbour a metre away that happens to
+    //be on an unloaded tile would otherwise read sea level and tip the object to face a cliff that
+    //is not there. Flat is the honest answer when the slope is unknown.
+    var hC = d.getHeightAt(x, z, NaN);
+    if(hC !== hC) hC = 0;
+    var hL = d.getHeightAt(x - e, z, hC), hR = d.getHeightAt(x + e, z, hC);
+    var hD = d.getHeightAt(x, z - e, hC), hU = d.getHeightAt(x, z + e, hC);
     return out.set(hL - hR, 2 * e, hD - hU).normalize();
   }
 
@@ -297,10 +313,27 @@ ALand.runtime.ObjectInstancer = function(director){
                 : new THREE.Quaternion();
   };
 
+  //⚠⚠ SET BY _instanceXform WHEN THE GROUND UNDER THE INSTANCE WAS NOT RESIDENT. Read it
+  //immediately after the call; the next call overwrites it.
+  //
+  //THIS IS THE FLOATING-TREE BUG. getHeightAt's `miss` default is 0 — "a finite, plausible height"
+  //in its own words — so an instance whose terrain tile has not streamed in yet drops to SEA
+  //LEVEL, and greenfield's road sits at −27 m. That is a tree hanging twenty-seven metres in the
+  //air. Worse, the answer is CACHED: _xformEqual finds the record unchanged for ever after, so the
+  //tile arriving a second later never moves it. Walking into an area placed it wrong; spawning
+  //there placed it right, which is exactly the shape Dante saw.
+  //
+  //So ask for NaN instead and treat "no ground" as NOT PLACED YET rather than as placed at zero.
+  //An instance in that state takes no slot (see _rebin) and is retried when residency changes.
+  var _dropUngrounded = false;
+
   function _instanceXform(inst, director, minY, baseScale, sinkM, out){
     var s = (inst.scale != null ? inst.scale : 1) * (baseScale || 1);
     var x = inst.x, z = inst.z;
-    var gy = director.getHeightAt(x, z);
+    var gy = director.getHeightAt(x, z, NaN);
+    //An absolute-Y instance never asked the ground anything, so a missing tile does not hold it up.
+    _dropUngrounded = (gy !== gy) && !(inst.yMode === 'absolute' && inst.yAbs != null);
+    if(gy !== gy) gy = 0;
     _instanceQuat(inst, director, _q);
     //Optional per-axis stretch on top of the uniform scalar (see ObjectCompositor.applyXform).
     //Absent on almost every instance, so the common path stays a plain uniform scale.
@@ -360,7 +393,7 @@ ALand.runtime.ObjectInstancer = function(director){
     //re-conform at the moment it swapped — the one thing a LOD system must never do.
     var dropped = { curves: 0, empty: 0 };
     var levels = [{ protos: _protosOf(asset && asset.scene, cMat, dropped), screen: 100,
-                    meshes: [], attrH: null, attrP: null, count: 0, slotInst: [] }];
+                    meshes: [], attrH: null, attrP: null, attrF: null, count: 0, slotInst: [] }];
     var lodScenes = (asset && asset._lodScenes) || [];
     var lodCfg = (asset && asset.config && asset.config.customLods) || [];
     for(var li = 0; li < lodScenes.length; li++){
@@ -368,11 +401,11 @@ ALand.runtime.ObjectInstancer = function(director){
       var e = lodCfg[li] || {};
       levels.push({ protos: _protosOf(lodScenes[li], cMat, dropped),
                     screen: (typeof e.screen === 'number' && e.screen > 0) ? e.screen : Math.max(1, 45 >> li),
-                    meshes: [], attrH: null, attrP: null, count: 0, slotInst: [] });
+                    meshes: [], attrH: null, attrP: null, attrF: null, count: 0, slotInst: [] });
     }
     _warnDropped(asset, dropped);
 
-    entry = this._byAsset[assetId] = { assetRef: asset, levels: levels,
+    entry = this._byAsset[assetId] = { assetId: assetId, assetRef: asset, levels: levels,
                                        minY: minY, spanXZ: spanXZ, spanY: spanY,
                                        insts: [],
                                        baseScale: (asset && asset.config && asset.config.scale) || 1,
@@ -465,6 +498,7 @@ ALand.runtime.ObjectInstancer = function(director){
       var lv = entry.levels[L];
       if(!lv.protos.length) continue;
       this._ensureConformAttrs(entry, lv, cap);
+      this._ensureFadeAttr(lv, cap);
       for(var pi = 0; pi < lv.protos.length; pi++){
         var p = lv.protos[pi];
         //Adopt the imported material into a-land's object pipeline: baked probe irradiance
@@ -480,7 +514,14 @@ ALand.runtime.ObjectInstancer = function(director){
           p.geo.setAttribute('aAlandConformH', lv.attrH);
           p.geo.setAttribute('aAlandConformP', lv.attrP);
         }
-        var im = new THREE.InstancedMesh(lv.attrH ? p.geo : p.geometry, p.material, cap);
+        //PER LEVEL, like the conform pair and for the same reason: an instance sits in a
+        //different slot in each level's buffer, and during a crossfade it sits in two of them at
+        //once with opposite cuts. Binding this to the shared `p.geometry` would have every level
+        //overwrite the last one's fades.
+        p.geo.setAttribute('aAlandFadeCut', lv.attrF);
+        //Always the view geometry now — it is where the fade attribute lives, and it is a view
+        //over the same buffers, so this is the same draw the plain geometry gave.
+        var im = new THREE.InstancedMesh(p.geo, p.material, cap);
         im.frustumCulled = false;
         //Placed objects are the shadow CASTERS for placed lights (terrain can't cast:
         //its heights are vertex-shader displacement the depth pass doesn't run).
@@ -502,7 +543,7 @@ ALand.runtime.ObjectInstancer = function(director){
     }
     entry.meshCap = cap;
     entry._binPos = null;
-    this._refreshTransforms(entry);
+    this._refreshTransforms(entry, false, XFORM_BUDGET_MS);
     //The pad is only known after the transforms are refreshed, and the caster height above was
     //stamped before it. Restate it now that the tallest instance is actually known.
     _stampCasterHeight(entry);
@@ -628,6 +669,22 @@ ALand.runtime.ObjectInstancer = function(director){
     return p > SHADOW_REACH_CLAMP ? SHADOW_REACH_CLAMP : p;
   }
 
+  //Names the FIRST test _instanceVisible would have failed on, for objectCull()'s census. Kept
+  //beside the test it mirrors so the two cannot drift apart; it is only ever called on instances
+  //that have already been rejected, and only while a census is armed.
+  function _tallyReject(cen, planes, sph, i, pad, maxD2, camPos){
+    var o = i * 4, cx = sph[o], cy = sph[o + 1], cz = sph[o + 2], r = sph[o + 3];
+    var dx = cx - camPos.x, dy = cy - camPos.y, dz = cz - camPos.z;
+    if(maxD2 > 0 && (dx * dx + dy * dy + dz * dz) > maxD2){ cen.distance++; return; }
+    var reach = r + pad;
+    for(var pi = 0; pi < 6; pi++){
+      var po = pi * 4;
+      if(planes[po] * cx + planes[po + 1] * cy + planes[po + 2] * cz + planes[po + 3] < -reach){
+        cen.plane[pi]++; return;
+      }
+    }
+  }
+
   //Which level draws at this coverage. Levels are ordered most-detailed-first with DESCENDING
   //thresholds, so the answer is the last one whose threshold still covers it — and the walk
   //stops at the first that doesn't, since nothing further down can qualify either.
@@ -639,6 +696,45 @@ ALand.runtime.ObjectInstancer = function(director){
       if(levels[t].protos && levels[t].protos.length && cov <= levels[t].screen) lvl = t; else break;
     }
     return lvl;
+  }
+
+  //How wide the LOD crossfade band is, as a fraction of the threshold it straddles. 0.15 means a
+  //level swap dissolves over coverage s·0.85 … s·1.15 — a couple of metres of walking at the
+  //distances these thresholds actually fall at, which is long enough not to read as a pop and
+  //short enough that few instances are ever paying for two draws at once.
+  var LOD_FADE_BAND = 0.15;
+
+  //Is this instance mid-swap between two levels, and how far through? Returns {fine, coarse, p}
+  //with p the progress toward `coarse` (0 = all fine, 1 = all coarse), or null when it is not in
+  //a band. BOTH levels then draw it, on complementary halves of the dither — the one thing a
+  //single slot cannot express, and the reason this returns a pair rather than a weight.
+  //
+  //Placing one instance in two levels does NOT break the packing invariant above: the pass is
+  //still one deterministic linear walk and slotInst still names exactly who is in each slot, so
+  //a raycast resolves correctly from either level. It can hit the same instance twice, which
+  //pickInstance already handles — it keeps the nearest hit, and both are the same object.
+  //
+  //The band is symmetric around the threshold so the two sides meet at p = 0.5 with the level
+  //swap itself: without that, the picked level's share would jump at the moment _pickLevel
+  //changed its mind, which is the pop the fade exists to remove, moved rather than fixed.
+  //
+  //The ends return null rather than a pair with a zero share, and that is not tidiness. A cut of
+  //-0.0 encodes "draw where the dither is below zero" but reads as plain 0.0 in GLSL, which means
+  //DRAW EVERYTHING — so a partner at p = 0 would appear at full strength instead of not at all.
+  function _lodFade(levels, lvl, cov, band){
+    var fine = -1, s = 0, up = levels[lvl + 1];
+    if(up && up.meshes.length && up.protos.length && cov < up.screen * (1 + band)){
+      fine = lvl; s = up.screen;                       //on the way out of `lvl`
+    } else if(lvl > 0 && cov > levels[lvl].screen * (1 - band)){
+      fine = lvl - 1; s = levels[lvl].screen;          //just arrived in `lvl`; the last one lingers
+    }
+    if(fine < 0) return null;
+    var lo = s * (1 - band), hi = s * (1 + band);
+    var p = (hi - cov) / (hi - lo);
+    if(!(p > 0.002) || p >= 0.998) return null;
+    var coarse = fine + 1;
+    if(!levels[fine].meshes.length || !levels[coarse] || !levels[coarse].meshes.length) return null;
+    return {fine: fine, coarse: coarse, p: p};
   }
 
   //--- the transform cache -----------------------------------------------------------------
@@ -694,24 +790,47 @@ ALand.runtime.ObjectInstancer = function(director){
   //Recompute the cached world transform of every instance whose record has changed. This is the
   //ONLY place that touches the terrain. `force` throws the whole cache away first, which is what
   //a re-drop wants: the records did not change, the GROUND did.
-  P._refreshTransforms = function(entry, force){
+  P._refreshTransforms = function(entry, force, budgetMs){
     var insts = entry.insts, n = insts.length;
     _ensureXformCache(entry, n);
     //An asset-level change (import scale, sink, conform band) moves every instance without
     //altering any record, so the per-record comparison below would find nothing to do.
     var sig = _paramSig(entry);
     if(entry._paramSig !== sig){ entry._paramSig = sig; force = true; }
-    if(force) entry._xfSrc.length = 0;
+    var ung = entry._ungrounded || (entry._ungrounded = []);
+    if(force){ entry._xfSrc.length = 0; ung.length = 0; entry._ungroundedN = 0; }
     var src = entry._xfSrc, xf = entry.xf, sph = entry.sph, hgt = entry.hgt;
     //Recomputed from scratch, not accumulated: an instance that WAS the tallest can be scaled
     //back down or deleted, and a shadow pad that only ever grows would quietly stop culling.
-    var maxS = 0;
-    for(var i = 0; i < n; i++){
+    //
+    //ITS OWN PASS, so that it is always COMPLETE even when the loop below stops early. It costs
+    //two multiplies per instance and touches no terrain, and it decides the shadow pad — sizing
+    //that off however far a time-sliced fill happened to get would shrink the pad mid-load and
+    //cull casters that should be drawing.
+    var maxS = 0, i;
+    for(i = 0; i < n; i++){
+      var mi = insts[i];
+      var ms = (mi.scale != null ? mi.scale : 1) * (entry.baseScale || 1) *
+               ((mi.scaleXYZ && mi.scaleXYZ[1]) || 1);
+      if(ms > maxS) maxS = ms;
+    }
+    entry._maxScale = maxS || 1;
+
+    //THE FILL IS THE FREEZE. Six to ten getHeightAt per instance is nothing for one tree and a
+    //locked-up tab for twenty thousand tufts, and it all used to land in the single frame the
+    //asset finished downloading in. With a budget the pass stops when it runs out of time and
+    //leaves `_xfSrc` short; _rebin's existing "is the cache shorter than the instance list"
+    //check is what brings it back next frame, and tickLod forces that frame to happen.
+    //No budget (the default) = the old behaviour, which is what an interactive edit wants.
+    var deadline = budgetMs > 0 ? _now() + budgetMs : 0;
+    for(i = 0; i < n; i++){
+      //Every 256, because Date.now() in the inner loop of the thing we are trying to make fast
+      //is its own tax. 256 instances is well under a millisecond of the work below.
+      if(deadline && (i & 255) === 0 && i && _now() > deadline) break;
       var inst = insts[i];
-      var vs = (inst.scale != null ? inst.scale : 1) * (entry.baseScale || 1) *
-               ((inst.scaleXYZ && inst.scaleXYZ[1]) || 1);
-      if(vs > maxS) maxS = vs;
-      if(_xformEqual(src[i], inst)) continue;
+      //`&& !ung[i]`: an ungrounded instance's record is unchanged BY DEFINITION — what changed is
+      //the terrain under it — so the record comparison alone would never retry it.
+      if(_xformEqual(src[i], inst) && !ung[i]) continue;
       src[i] = inst;
 
       var s = (inst.scale != null ? inst.scale : 1) * (entry.baseScale || 1);
@@ -726,6 +845,10 @@ ALand.runtime.ObjectInstancer = function(director){
         sXZ = s * Math.max(inst.scaleXYZ[0], inst.scaleXYZ[2]);
       }
       _instanceXform(inst, this.director, entry.minY, entry.baseScale, entry.conform.sinkM, _wx);
+      if(_dropUngrounded !== !!ung[i]){
+        ung[i] = _dropUngrounded ? 1 : 0;
+        entry._ungroundedN = (entry._ungroundedN || 0) + (_dropUngrounded ? 1 : -1);
+      }
       _wx.toArray(xf, i * 16);
 
       //A world bounding sphere, for LOD distance and for culling. The footprint is a spanXZ-sided
@@ -742,8 +865,145 @@ ALand.runtime.ObjectInstancer = function(director){
 
       if(entry.conform.on) this._writeConformCache(entry, i, inst, sXZ);
     }
-    if(src.length > n) src.length = n;
-    entry._maxScale = maxS || 1;
+    //Only when the pass actually reached the end — truncating a short cache to `n` would claim
+    //the fill was finished and strand every instance the budget cut off at a zero matrix.
+    if(i >= n){
+      if(src.length > n) src.length = n;
+      if(ung.length > n){
+        ung.length = n;
+        var un = 0;
+        for(i = 0; i < n; i++) if(ung[i]) un++;
+        entry._ungroundedN = un;
+      }
+      //Stamp the residency this answer was computed against — ONLY on a complete pass, so a
+      //budget-truncated one is retried next frame instead of being taken for the final word.
+      entry._groundKey = this._groundKey();
+    }
+    return src.length >= n;
+  };
+
+  //Has the terrain under this entry's ungrounded instances had a chance to change since the last
+  //complete pass? Residency, not time: retrying a miss against the same set of resident tiles
+  //returns the same miss, and doing that every frame for the instances that fall outside the map
+  //would be a per-frame scan of the whole world for nothing.
+  P._groundChanged = function(entry){
+    if(!entry._ungroundedN) return false;
+    return entry._groundKey !== this._groundKey();
+  };
+
+  //A key that changes whenever getHeightAt could answer differently: the director becoming ready,
+  //and the height cache's residency version. A cache that does not report a version (a test
+  //double, an embedder's own) gets a key that changes every call — retried every rebin, which is
+  //budgeted and slow rather than silently wrong.
+  P._groundKey = function(){
+    var d = this.director;
+    if(!d) return 'no-director';
+    var hc = d.heightCache, v = hc && typeof hc.version === 'number' ? hc.version
+                                : (this._noVerTick = (this._noVerTick || 0) + 1);
+    return (d._ready ? 'r' : 'x') + ':' + v;
+  };
+
+  //How long a single frame may spend dropping instances onto the terrain during a fill. Small
+  //enough to stay inside a 60 Hz frame alongside everything else, large enough that a big scatter
+  //layer lands in a second or two rather than trickling in for a minute.
+  var XFORM_BUDGET_MS = 4;
+  var _now = (typeof performance !== 'undefined' && performance.now)
+    ? function(){ return performance.now(); } : function(){ return Date.now(); };
+
+  //--- keeping the drop honest as the terrain sharpens --------------------------------------
+  //⚠⚠ THE FLOATING TREES WERE NOT A MISSING TILE, THEY WERE A COARSE ONE. Measured on greenfield:
+  //ZERO instances ever landed on `miss`, because the top of the height pyramid covers the whole
+  //world and is resident from the first frame. What they landed on was lod 4 or 5 — a box-filtered
+  //decimation whose texels are tens of metres across — and that drop was then CACHED for the life
+  //of the page (_xformEqual compares the RECORD, and the record never changes; what changed is the
+  //ground). Walk into an area and the terrain under them refines to lod 0 while they stay where the
+  //coarse answer put them: 5345 instances more than half a metre out, worst 3.41 m. SPAWN in the
+  //same place instead and the fine tiles are resident before anything is placed, so it looks
+  //perfect. That is exactly the difference Dante reported, and exactly why it read as a one-off.
+  //
+  //WHY A RADIUS AROUND THE CAMERA IS THE RIGHT RULE AND NOT MERELY A CHEAP ONE. The terrain you see
+  //at distance IS the coarse lod — out there, an object dropped on the coarse height is standing on
+  //the surface that is actually being drawn, and re-dropping it would move it OFF the visible
+  //ground. The error only becomes a float when the ground beneath it refines, and refinement only
+  //happens near the camera. So the near set is not an approximation of the whole set. It is the
+  //correct set, and everything outside it is already right.
+  //
+  //320 m because that is where the correction stops being visible: 1.5 m of lift at 320 m is about
+  //three pixels at 720p, so an instance entering the radius is nudged, not popped.
+  var REDROP_RADIUS_M = 320;
+  //How far the camera must move to earn a sweep on its own. Residency changing is the OTHER
+  //trigger and the one that matters while standing still through a load; this one catches walking
+  //into ground that was already resident and simply outside the last sweep's circle.
+  var REDROP_STEP_M = 24;
+  //Below this, re-dropping would move an instance by less than the terrain's own morph.
+  var REDROP_EPS_M = 0.05;
+  //How many instances one sweep may probe. It has to be capped: arriving somewhere put 29 026
+  //instances inside the radius at once, and residency changes on nearly every frame while walking,
+  //so an unbounded sweep would be a 29 000-sample terrain scan per frame — the exact cost the
+  //transform cache was split out of the bin to abolish. A cursor carries the scan across frames.
+  var REDROP_SWEEP_CAP = 4096;
+
+  //The ground height an instance's cached matrix was composed against — the drop, read back. ONE
+  //definition, because the sweep below and the objectDrop audit both have to undo exactly what
+  //_instanceXform did, and two hand-copies of that arithmetic would drift the day sink or yOffset
+  //changed and leave the audit quietly reporting a constant.
+  function _placedGroundY(entry, i, inst){
+    var sc = (inst.scale != null ? inst.scale : 1) * (entry.baseScale || 1);
+    var sY = sc * ((inst.scaleXYZ && inst.scaleXYZ[1]) || 1);
+    return entry.xf[i * 16 + 13] + entry.minY * sY + (entry.conform.sinkM || 0) - (inst.yOffset || 0);
+  }
+
+  //Is a chunked sweep half finished? It has to beat the rebin throttle the same way a half-finished
+  //FILL does, and for the same reason: stop walking mid-sweep and the throttle stops calling _rebin,
+  //which is the only thing that advances the cursor — so the tail of the scan would sit there,
+  //unswept, until you happened to move again. Measured: the audit caught 0.71 m still floating for
+  //exactly this reason, on instances the sweep had simply not reached yet.
+  P._sweepPending = function(entry){
+    if(entry._sweepAt == null) return false;
+    return entry._sweepAt < Math.min(entry.insts.length, entry._xfSrc ? entry._xfSrc.length : 0);
+  };
+
+  //Invalidate the cached transform of every nearby instance whose ground has moved under it, so
+  //the ordinary budgeted refresh re-drops it. Returns true if anything was marked.
+  //
+  //One getHeightAt per near instance, and only the ones that actually moved pay the full six-to-ten
+  //sample recompute — so this is self-limiting: once an instance has been re-dropped it matches and
+  //costs a single memoised sample per sweep thereafter.
+  P._sweepRedrop = function(entry, camPos){
+    if(!camPos || !entry.xf || !this.director) return false;
+    var insts = entry.insts, src = entry._xfSrc, sph = entry.sph, d = this.director;
+    var n = Math.min(insts.length, src.length);
+    if(!n) return false;
+    //A scan already under way keeps going regardless of the triggers — abandoning it half done
+    //would leave the far half of an entry permanently unswept whenever the camera kept moving.
+    var at = entry._sweepAt == null ? n : entry._sweepAt;
+    if(at >= n){
+      var key = this._groundKey();
+      var p = entry._redropPos;
+      if(p && key === entry._redropKey){
+        var mx = camPos.x - p.x, mz = camPos.z - p.z;
+        if(mx * mx + mz * mz < REDROP_STEP_M * REDROP_STEP_M) return false;
+      }
+      entry._redropKey = key;
+      if(p) { p.x = camPos.x; p.z = camPos.z; } else entry._redropPos = {x: camPos.x, z: camPos.z};
+      at = 0;
+    }
+    var end = Math.min(n, at + REDROP_SWEEP_CAP);
+    entry._sweepAt = end;
+
+    var r2 = REDROP_RADIUS_M * REDROP_RADIUS_M, hit = 0;
+    for(var i = at; i < end; i++){
+      var dx = sph[i * 4] - camPos.x, dz = sph[i * 4 + 2] - camPos.z;
+      if(dx * dx + dz * dz > r2) continue;
+      var inst = insts[i];
+      if(!inst || (inst.yMode === 'absolute' && inst.yAbs != null)) continue;
+      var live = d.getHeightAt(inst.x, inst.z, NaN);
+      if(live !== live) continue;                       //still no ground: that is the other fix
+      if(Math.abs(live - _placedGroundY(entry, i, inst)) <= REDROP_EPS_M) continue;
+      src[i] = null;                                    //"the record changed" — the refresh re-drops it
+      hit++;
+    }
+    return hit > 0;
   };
 
   //--- LOD binning + packing ---------------------------------------------------------------
@@ -765,54 +1025,129 @@ ALand.runtime.ObjectInstancer = function(director){
     var levels = entry.levels, insts = entry.insts, L, lv;
     for(L = 0; L < levels.length; L++){ levels[L].count = 0; levels[L].slotInst.length = 0; }
     if(!insts.length) { this._applyCounts(entry); return; }
-    if(!entry.xf || entry._xfSrc.length < insts.length) this._refreshTransforms(entry);
+    //BEFORE the refresh, so anything the sweep invalidates is re-dropped in this same pass rather
+    //than a frame later — a re-drop that lags the bin puts the instance in the level its OLD height
+    //chose.
+    var swept = this._sweepRedrop(entry, camPos);
+    if(!entry.xf || entry._xfSrc.length < insts.length || swept || this._groundChanged(entry))
+      this._refreshTransforms(entry, false, XFORM_BUDGET_MS);
+    //An instance the fill has not reached yet has an all-zero matrix and a zero-radius sphere.
+    //Packing it would draw a degenerate mesh at the origin and, worse, hand it a slot that
+    //pickInstance can return. It simply is not there yet, so stop at the end of what is ready —
+    //the next frame's rebin picks up where this one left off.
+    var ready = Math.min(insts.length, entry._xfSrc.length);
 
     var multi = levels.length > 1 && camPos;
     var k = (typeof covK === 'number' && covK > 0) ? covK : 1;
-    var xf = entry.xf, sph = entry.sph, hgt = entry.hgt, cq = entry.cq;
+    var sph = entry.sph, hgt = entry.hgt;
+    var ung = entry._ungroundedN ? entry._ungrounded : null;
     //Cull only when we actually know where the camera is looking. Without a frustum (the initial
     //build, a re-drop before the first tick) every instance is kept, which is the safe answer.
     var planes = camPos ? this._planes : null;
     var pad = planes ? _shadowPad(entry) : 0;
+    if(this._maxDrawM == null) this._resolveDrawDistance();
     var maxD = planes ? this._maxDrawM : 0;
     var maxD2 = maxD > 0 ? maxD * maxD : 0;
-    for(var i = 0; i < insts.length; i++){
+    //AFTER `planes`, and that is not cosmetic: `var` hoists, so reading it above its assignment
+    //silently gave undefined, which took the else branch and disabled the distance fade entirely
+    //while every test still passed.
+    //
+    //No band (start == end, the derived default) means fadeSpan 0, which short-circuits every
+    //fade test below — so a world that never sets a draw distance pays nothing for this.
+    var fadeStart = this._fadeStartM, fadeSpan = planes ? (this._maxDrawM - fadeStart) : 0;
+    if(!(fadeSpan > 0)) fadeSpan = 0;
+    var needDist = multi || fadeSpan > 0;
+    var cen = this._census ? (this._census[entry.assetId] = {hidden: 0, distance: 0, drawn: 0,
+      noGround: 0, insts: insts.length, plane: [0, 0, 0, 0, 0, 0], pad: pad}) : null;
+    if(cen) cen.filling = insts.length - Math.min(insts.length, entry._xfSrc.length);
+    for(var i = 0; i < ready; i++){
       var inst = insts[i];
       //A hidden instance (the live erase preview) simply takes no slot — cheaper than the old
       //zero-scale matrix, and it keeps the slot→instance map honest for picking.
-      if(this._hidden && this._hidden[inst.id]) continue;
+      if(this._hidden && this._hidden[inst.id]) { if(cen) cen.hidden++; continue; }
+      //No ground under it yet. NOT the same as culled: it is a real instance whose position is not
+      //known, and drawing it would put it at sea level (see _dropUngrounded). It takes no slot,
+      //exactly like an instance the fill has not reached, and appears when its tile arrives.
+      if(ung && ung[i]) { if(cen) cen.noGround++; continue; }
       if(planes && !_instanceVisible(planes, sph[i * 4], sph[i * 4 + 1], sph[i * 4 + 2],
-                                     sph[i * 4 + 3], pad, maxD2, camPos.x, camPos.y, camPos.z)) continue;
+                                     sph[i * 4 + 3], pad, maxD2, camPos.x, camPos.y, camPos.z)) {
+        //Only when armed by objectCull(): re-run the tests to name WHICH one rejected it. A
+        //report that says "3000 culled" and not "3000 culled BY THE NEAR PLANE" is a number, not
+        //an answer — and this bug hid for a whole feature behind exactly that kind of number.
+        if(cen) _tallyReject(cen, planes, sph, i, pad, maxD2, camPos);
+        continue;
+      }
 
-      var lvl = 0;
-      if(multi){
+      var lvl = 0, cov = 1e9, dist = 0;
+      if(needDist){
         var dx = sph[i * 4] - camPos.x, dy = sph[i * 4 + 1] - camPos.y, dz = sph[i * 4 + 2] - camPos.z;
-        lvl = _pickLevel(levels, _coverage(hgt[i], Math.sqrt(dx * dx + dy * dy + dz * dz), k));
+        dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
       }
+      if(multi){
+        cov = _coverage(hgt[i], dist, k);
+        lvl = _pickLevel(levels, cov);
+      }
+      if(!levels[lvl].meshes.length) lvl = 0;
       lv = levels[lvl];
-      if(!lv.meshes.length) lv = levels[0];
-      var slot = lv.count++;
-      lv.slotInst.push(inst);
-      _wx.fromArray(xf, i * 16);
-      for(var pi = 0; pi < lv.meshes.length; pi++){
-        _m.multiplyMatrices(_wx, lv.protos[pi].cl);
-        lv.meshes[pi].setMatrixAt(slot, _m);
-      }
-      if(lv.attrH){
-        var so = slot * 4, co = i * 8;
-        lv.attrH.array[so]     = cq[co];
-        lv.attrH.array[so + 1] = cq[co + 1];
-        lv.attrH.array[so + 2] = cq[co + 2];
-        lv.attrH.array[so + 3] = cq[co + 3];
-        lv.attrP.array[so]     = cq[co + 4];
-        lv.attrP.array[so + 1] = cq[co + 5];
-        lv.attrP.array[so + 2] = cq[co + 6];
-        lv.attrP.array[so + 3] = cq[co + 7];
+      //Counted once per INSTANCE, not per placement: a crossfading instance fills a slot in two
+      //levels, and a census that said 12 000 drawn out of 10 000 placed would be reporting the
+      //implementation rather than the picture.
+      if(cen) cen.drawn++;
+
+      //How much of this instance the draw-distance band throws away. Zero — draw it whole — is
+      //what every instance gets when no band is set, which is the default.
+      var cut = 0;
+      if(fadeSpan > 0 && dist > fadeStart) cut = Math.min(1, (dist - fadeStart) / fadeSpan);
+
+      //THE TWO FADES DO NOT COMPOSE, so the distance one wins outright. A crossfading pair is
+      //complementary by construction — it has to be, or the object holes — and dimming both
+      //halves by a third quantity destroys exactly that property. An instance far enough out to
+      //be dissolving is at its coarsest level anyway, where a level swap is the least visible
+      //thing about it.
+      if(cut > 0 || !multi){
+        this._place(entry, lv, i, inst, cut);
+      } else {
+        var pair = _lodFade(levels, lvl, cov, LOD_FADE_BAND);
+        if(!pair){
+          this._place(entry, lv, i, inst, 0);
+        } else {
+          //Positive cut discards the low half of the dither, negative the high half: between
+          //them they cover every pixel exactly once.
+          this._place(entry, levels[pair.fine], i, inst, pair.p);
+          this._place(entry, levels[pair.coarse], i, inst, -pair.p);
+        }
       }
     }
     this._applyCounts(entry);
     entry._binPos = camPos ? { x: camPos.x, y: camPos.y, z: camPos.z } : null;
     entry._binK = k;
+    entry._binCount = (entry._binCount || 0) + 1;
+  };
+
+  //Copy one instance into `lv`'s next free slot, at a given fade cut. Split out of the bin
+  //because a crossfading instance is placed TWICE — once into each side of the swap — and the
+  //two placements must be identical in every respect but the cut, or the halves of a dissolve
+  //sit at different heights or conform to different ground.
+  P._place = function(entry, lv, i, inst, cut){
+    var slot = lv.count++;
+    lv.slotInst.push(inst);
+    _wx.fromArray(entry.xf, i * 16);
+    for(var pi = 0; pi < lv.meshes.length; pi++){
+      _m.multiplyMatrices(_wx, lv.protos[pi].cl);
+      lv.meshes[pi].setMatrixAt(slot, _m);
+    }
+    if(lv.attrF) lv.attrF.array[slot] = cut;
+    if(lv.attrH){
+      var cq = entry.cq, so = slot * 4, co = i * 8;
+      lv.attrH.array[so]     = cq[co];
+      lv.attrH.array[so + 1] = cq[co + 1];
+      lv.attrH.array[so + 2] = cq[co + 2];
+      lv.attrH.array[so + 3] = cq[co + 3];
+      lv.attrP.array[so]     = cq[co + 4];
+      lv.attrP.array[so + 1] = cq[co + 5];
+      lv.attrP.array[so + 2] = cq[co + 6];
+      lv.attrP.array[so + 3] = cq[co + 7];
+    }
   };
 
   //Publish the bin: each level draws exactly the slots it filled, and uploads only those.
@@ -832,6 +1167,7 @@ ALand.runtime.ObjectInstancer = function(director){
         im.visible = lv.count > 0;
         if(lv.count) _markRange(im.instanceMatrix, 0, lv.count * 16);
       }
+      if(lv.attrF && lv.count) _markRange(lv.attrF, 0, lv.count);
       if(lv.attrH && lv.count){
         _markRange(lv.attrH, 0, lv.count * 4);
         _markRange(lv.attrP, 0, lv.count * 4);
@@ -851,17 +1187,36 @@ ALand.runtime.ObjectInstancer = function(director){
   //That is affordable only because _rebin no longer samples the terrain (see _refreshTransforms).
   //On the old code path this gate would have been catastrophic — six to ten getHeightAt per
   //instance every time you nudged the mouse.
+  //THE GATE READ THE WRONG QUATERNION, and that is the whole "objects vanish when I turn" bug.
+  //`camera.quaternion` is the camera's LOCAL rotation. A-Frame nests the three camera UNDER the
+  //entity's object3D and look-controls rotates the ENTITY (land-terrain.js says so where it hunts
+  //for a-starry-sky's light target), so the nested camera's own quaternion is identity for ever.
+  //`turned` was therefore always false and the cull was only ever re-evaluated on TRANSLATION:
+  //turn on the spot and every instance stayed binned for the facing you had already left — what
+  //was now in front of you had been culled and stayed culled until you walked 1.5 m. The shadow
+  //maps went with it, because `count` is shared with the cascade pass. World quaternion, not local.
   P.tickLod = function(camPos, camera){
     if(!camPos) return;
     var k = 1;
     if(camera && camera.isPerspectiveCamera && camera.fov) k = 1 / (2 * Math.tan(camera.fov * Math.PI / 360));
     this._updateFrustum(camera);
-    var q = camera && camera.quaternion;
+    var q = camera ? camera.getWorldQuaternion(_camQ) : null;
+    //Into the same ORIGIN space the sphere centres and the frustum planes live in. The planes were
+    //already corrected (_updateFrustum); the camera POSITION never was, so the distance cull and
+    //the LOD distance were measuring from the wrong point by the group's offset. Harmless while
+    //a-land-terrain sits at the world origin — which is what it is documented to be, and exactly
+    //why this would have waited to bite someone.
+    camPos = this._toOriginSpace(camPos);
     for(var id in this._byAsset){
       if(!this._byAsset.hasOwnProperty(id)) continue;
       var entry = this._byAsset[id];
       if(!entry.insts.length || !entry.levels[0].meshes.length) continue;
-      var prev = entry._binPos;
+      //A fill in progress must not be gated: the throttle exists to skip work that would produce
+      //the same answer, and this one would not — there are instances that are not on the ground
+      //yet. Standing still while a scatter layer loads must still make it appear.
+      var filling = (entry._xfSrc && entry._xfSrc.length < entry.insts.length) ||
+                    this._groundChanged(entry) || this._sweepPending(entry);
+      var prev = filling ? null : entry._binPos;
       if(prev){
         var dx = camPos.x - prev.x, dy = camPos.y - prev.y, dz = camPos.z - prev.z;
         var moved = (dx * dx + dy * dy + dz * dz) >= LOD_REBIN_M * LOD_REBIN_M;
@@ -916,7 +1271,12 @@ ALand.runtime.ObjectInstancer = function(director){
       this._planes = new Float32Array(24);
       this._groupPos = new THREE.Vector3();
     }
-    camera.updateMatrixWorld();
+    //updateWorldMatrix(true, …) rather than updateMatrixWorld(): the camera's own matrix is not
+    //the stale one under A-Frame, its PARENT's is — the entity that holds the look rotation. But
+    //updateWorldMatrix is Object3D's, and only THREE.Camera's updateMatrixWorld maintains the
+    //inverse, so refreshing ancestors means doing the inverse by hand.
+    camera.updateWorldMatrix(true, false);
+    camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
     this._pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this._frustum.setFromProjectionMatrix(this._pm);
     this.group.getWorldPosition(this._groupPos);
@@ -928,14 +1288,77 @@ ALand.runtime.ObjectInstancer = function(director){
       //plane(worldPoint) == plane(localPoint + groupPos), so shift the constant by n·groupPos.
       out[o + 3] = p.constant + (n.x * gx + n.y * gy + n.z * gz);
     }
-    //Nothing past the farthest sun cascade can contribute to the picture or to a shadow in it.
-    if(this._maxDrawM == null){
-      var C = ALand.core && ALand.core.csm;
-      var cc = C && C.DEFAULTS && C.DEFAULTS.cascades;
-      var far = 1024;
-      if(cc && cc.length) far = cc[cc.length - 1].extent;
-      this._maxDrawM = far;
+    if(this._maxDrawM == null) this._resolveDrawDistance();
+  };
+
+  //--- draw distance -------------------------------------------------------------------------
+  //HOW FAR OBJECTS DRAW, as a fade BAND rather than a number: full size at `start`, dithered out
+  //to nothing by `end`, gone past it. Two numbers because one is a popping ring — the cull has to
+  //happen somewhere, and the only way for that somewhere not to be visible is to arrive at it
+  //already transparent.
+  //
+  //Authored wins outright and is never rescaled (the rule _refreshFades follows for the terrain's
+  //fades). The derived default is the farthest sun cascade, since nothing past it can contribute
+  //to the picture OR to a shadow in it — and it derives `start` EQUAL to `end`, i.e. no fade at
+  //all, so a world that never calls the setter renders exactly as it did before this existed.
+  P._resolveDrawDistance = function(){
+    var a = this._drawAuthored;
+    if(a){ this._fadeStartM = a.start; this._maxDrawM = a.end; return; }
+    var C = ALand.core && ALand.core.csm;
+    var cc = C && C.DEFAULTS && C.DEFAULTS.cascades;
+    var far = 1024;
+    if(cc && cc.length) far = cc[cc.length - 1].extent;
+    this._maxDrawM = far;
+    this._fadeStartM = far;
+  };
+
+  //Set the whole world's object draw distance, in metres. `endM` alone gives a sensible fade band
+  //(the last tenth); pass both to place the band yourself. null/undefined restores the derived
+  //default. Returns the resolved pair.
+  //
+  //Every entry's bin cache is dropped, not just marked: the gate is a 1.5 m throttle, so without
+  //this the new distance would take effect whenever the player next happened to walk far enough,
+  //which reads as "the setting does nothing" for as long as they stand still.
+  P.setDrawDistance = function(startM, endM){
+    if(startM == null && endM == null){
+      this._drawAuthored = null;
+    } else {
+      if(endM == null){ endM = startM; startM = endM * 0.9; }
+      startM = +startM; endM = +endM;
+      if(!(endM > 0) || !isFinite(endM) || !(startM >= 0) || !isFinite(startM)){
+        console.warn('[a-land] setDrawDistance: need positive metres, got ' + startM + ',' + endM);
+        return this.drawDistance();
+      }
+      //A band that runs backwards would make `fade` climb with distance. Collapse rather than
+      //swap: the caller meant a cut at `end`, and silently reordering their arguments would hide
+      //the typo instead of showing it.
+      if(startM > endM) startM = endM;
+      this._drawAuthored = {start: startM, end: endM};
     }
+    this._resolveDrawDistance();
+    for(var id in this._byAsset){
+      if(!this._byAsset.hasOwnProperty(id)) continue;
+      this._byAsset[id]._binPos = null;
+      this._byAsset[id]._binQ = null;
+    }
+    return this.drawDistance();
+  };
+
+  //The resolved pair, and whether it was authored or derived — so the knob is falsifiable from
+  //its own readout rather than from the caller's memory of what they set.
+  P.drawDistance = function(){
+    if(this._maxDrawM == null) this._resolveDrawDistance();
+    return {startM: this._fadeStartM, endM: this._maxDrawM,
+            source: this._drawAuthored ? 'authored' : 'derived from the farthest sun cascade'};
+  };
+
+  //World space -> the group's origin space, which is what every cached sphere centre and every
+  //corrected frustum plane is in. Returns a scratch vector, so callers must not retain it.
+  //A no-op (and returns the input) before the first _updateFrustum, when the offset is unknown.
+  P._toOriginSpace = function(worldPos){
+    var g = this._groupPos;
+    if(!g) return worldPos;
+    return _camLocal.set(worldPos.x - g.x, worldPos.y - g.y, worldPos.z - g.z);
   };
 
   //--- terrain conform ---------------------------------------------------------------------
@@ -965,6 +1388,17 @@ ALand.runtime.ObjectInstancer = function(director){
     }
   };
 
+  //One float per slot: how much of this instance to throw away (see ObjectMaterial's FADE_DECL
+  //for why it is "cut" and not "keep"). Unconditional, unlike the conform pair — every asset can
+  //reach the draw distance, and four bytes per instance is not a thing to make conditional.
+  P._ensureFadeAttr = function(lv, n){
+    if(typeof THREE === 'undefined') { lv.attrF = null; return; }
+    if(!lv.attrF || lv.attrF.count < n){
+      lv.attrF = new THREE.InstancedBufferAttribute(new Float32Array(n), 1);
+      lv.attrF.setUsage(THREE.DynamicDrawUsage);
+    }
+  };
+
   //Sample one instance's conform quad into the entry's CACHE at instance index `i`. `s` is the
   //already resolved horizontal scale (instance scale × the asset's import scale).
   //
@@ -987,12 +1421,19 @@ ALand.runtime.ObjectInstancer = function(director){
       return;
     }
     var h = span * 0.5, x = inst.x, z = inst.z;
-    var gy = d.getHeightAt(x, z);
+    //Same miss-is-not-a-height rule as the drop (see _dropUngrounded), and it matters MORE here:
+    //these four numbers are stored as DIFFERENCES from the centre, so one corner landing on an
+    //unloaded tile would read `0 − gy` — the full depth of the ground below sea level — and the
+    //conform shader would rip that corner of the object down to meet it. Fall back to the centre
+    //height, which flattens the quad instead: an object that does not bend, rather than one torn
+    //apart, for the frames before its neighbour tile lands.
+    var gy = d.getHeightAt(x, z, NaN);
+    if(gy !== gy) gy = 0;
     //Corner order matches the shader's bilinear: (-x,-z) (+x,-z) (-x,+z) (+x,+z).
-    cq[o]     = d.getHeightAt(x - h, z - h) - gy;
-    cq[o + 1] = d.getHeightAt(x + h, z - h) - gy;
-    cq[o + 2] = d.getHeightAt(x - h, z + h) - gy;
-    cq[o + 3] = d.getHeightAt(x + h, z + h) - gy;
+    cq[o]     = d.getHeightAt(x - h, z - h, gy) - gy;
+    cq[o + 1] = d.getHeightAt(x + h, z - h, gy) - gy;
+    cq[o + 2] = d.getHeightAt(x - h, z + h, gy) - gy;
+    cq[o + 3] = d.getHeightAt(x + h, z + h, gy) - gy;
     cq[o + 4] = 1;                    //on
     cq[o + 5] = span;                 //world metres the quad spans
     cq[o + 6] = blendM;               //metres above the base over which conform fades out
@@ -1170,32 +1611,56 @@ ALand.runtime.ObjectInstancer = function(director){
   //maps an instance's assetId to a library asset (with a parsed .scene). Instances whose
   //asset can't be resolved (e.g. not re-imported yet) are skipped.
   P.sync = function(plan, resolveAsset){
-    this._hidden = null;   //an authoritative recompute supersedes any live erase preview
-    this.clearPreview();   //…and any in-progress Line/Path ghost
-    var byAsset = {}, i, j;
-    for(i = 0; i < plan.length; i++){
+    return this.syncGroups(ALand.runtime.ObjectInstancer.groupByAsset(plan), resolveAsset);
+  };
+
+  //Group a plan ([{layerId, instances}]) into assetId -> [instances]. Separate from sync so a
+  //caller that syncs REPEATEDLY over the same plan — the streaming loader, which re-syncs each
+  //time a GLB lands — can group once and hand back the SAME arrays every call. That array
+  //identity is what lets syncGroups below tell "already built" from "changed".
+  ALand.runtime.ObjectInstancer.groupByAsset = function(plan){
+    var byAsset = {};
+    for(var i = 0; i < plan.length; i++){
       var insts = plan[i].instances || [];
-      for(j = 0; j < insts.length; j++){
+      for(var j = 0; j < insts.length; j++){
         var inst = insts[j];
         if(!inst || !inst.assetId) continue;
         (byAsset[inst.assetId] = byAsset[inst.assetId] || []).push(inst);
       }
     }
+    return byAsset;
+  };
+
+  //Reconcile against an already-grouped plan. Returns how many assets it actually (re)built.
+  P.syncGroups = function(byAsset, resolveAsset){
+    this._hidden = null;   //an authoritative recompute supersedes any live erase preview
+    this.clearPreview();   //…and any in-progress Line/Path ghost
     //Drop assets no longer placed.
     for(var id in this._byAsset){
       if(!this._byAsset.hasOwnProperty(id)) continue;
       if(!byAsset[id]){ this._disposeMeshes(this._byAsset[id]); delete this._byAsset[id]; }
     }
     //Build/refresh each placed asset.
+    var built = 0;
     for(var aid in byAsset){
       if(!byAsset.hasOwnProperty(aid)) continue;
       var asset = resolveAsset ? resolveAsset(aid) : null;
       if(!asset || !asset.scene){
+        //Not resolvable YET is the ordinary case while assets are still downloading, and it is
+        //indistinguishable here from "deleted" — both mean nothing to draw. Neither builds.
         if(this._byAsset[aid]){ this._disposeMeshes(this._byAsset[aid]); delete this._byAsset[aid]; }
         continue;
       }
+      //ALREADY BUILT, UNCHANGED. Without this the streaming loader is quadratic: re-syncing on
+      //each of forty arrivals would rebuild all thirty-nine assets that were already standing,
+      //re-adopting materials and re-dropping every instance onto the terrain each time.
+      //Identity, not contents — see groupByAsset for why that is safe here.
+      var have = this._byAsset[aid];
+      if(have && have.assetRef === asset && have.insts === byAsset[aid] && have.meshCap) continue;
       this._build(this._entryFor(aid, asset), byAsset[aid]);
+      built++;
     }
+    return built;
   };
 
   //Pick the instance under a ray against the actual rendered MESH geometry (so a click anywhere
@@ -1250,10 +1715,201 @@ ALand.runtime.ObjectInstancer = function(director){
     //LIST is untouched, hence the lighter signal.
     if(this.director && this.director.invalidateSunShadowMaps) this.director.invalidateSunShadowMaps();
   };
+  //--- the readout ---------------------------------------------------------------------
+  //WHICH TEST REJECTED THESE INSTANCES? Everything above can drop an instance for six different
+  //reasons and, until this existed, all six looked the same from outside: fewer trees. The gate
+  //bug in tickLod survived a whole feature behind that — the counts were plausible, the cull was
+  //correct, and the only wrong thing was HOW OFTEN it ran, which no count could show.
+  //
+  //So this arms a census, forces one bin at the CURRENT camera, and reports the census — plus
+  //`rebins`, because an entry that has binned once since it was built is the signature of a gate
+  //that never fires, and that is the fact that would have named the bug on day one.
+  ALand.debug = ALand.debug || {};
+
+  //The director every one of these reports wants, found the way a user in a console would: off the
+  //page's own <a-land-terrain>. Shared so the three cannot drift on which element they look at.
+  function _debugDirector(){
+    if(typeof document === 'undefined') return null;
+    var el = document.querySelector('a-land-terrain') || document.querySelector('[land-terrain]');
+    var c = el && el.components && el.components['land-terrain'];
+    return (c && c.director) || null;
+  }
+
+  ALand.debug.objectCull = function(director){
+    if(!director) director = _debugDirector();
+    if(!director){ console.warn('[a-land] objectCull: no director'); return null; }
+    var inst = director._objectInstancer;
+    if(!inst){ console.warn('[a-land] objectCull: no objects on this world'); return null; }
+    var camera = director.camera;
+    if(!camera){ console.warn('[a-land] objectCull: no camera'); return null; }
+
+    var before = {};
+    for(var id0 in inst._byAsset){
+      if(inst._byAsset.hasOwnProperty(id0)) before[id0] = inst._byAsset[id0]._binCount || 0;
+    }
+
+    //Force the bin the gate would have skipped: this must report what the camera sees NOW, not
+    //what it saw at whatever position last cleared the throttle.
+    inst._census = {};
+    for(var id1 in inst._byAsset){
+      if(inst._byAsset.hasOwnProperty(id1)){ inst._byAsset[id1]._binPos = null; inst._byAsset[id1]._binQ = null; }
+    }
+    var camPos = new THREE.Vector3();
+    camera.getWorldPosition(camPos);
+    try { inst.tickLod(camPos, camera); }
+    finally { var census = inst._census; inst._census = null; }
+
+    var assets = [], totals = {insts: 0, drawn: 0, hidden: 0, distance: 0, noGround: 0,
+                               plane: [0, 0, 0, 0, 0, 0]};
+    var PLANE = ['right', 'left', 'bottom', 'top', 'near', 'far'];   //THREE.Frustum's own order
+    var neverRebinned = [];
+    for(var id in census){
+      if(!census.hasOwnProperty(id)) continue;
+      var c = census[id], row = {asset: id, insts: c.insts, drawn: c.drawn,
+                                 hidden: c.hidden, distance: c.distance,
+                                 noGround: c.noGround || 0,
+                                 shadowPadM: +c.pad.toFixed(2),
+                                 rebins: before[id] == null ? 0 : before[id]};
+      var by = {};
+      for(var pi = 0; pi < 6; pi++) if(c.plane[pi]) by[PLANE[pi]] = c.plane[pi];
+      row.byPlane = by;
+      totals.insts += c.insts; totals.drawn += c.drawn;
+      totals.hidden += c.hidden; totals.distance += c.distance;
+      totals.noGround += c.noGround || 0;
+      for(pi = 0; pi < 6; pi++) totals.plane[pi] += c.plane[pi];
+      //One bin since the entry was built means the gate has never fired for it — the camera has
+      //neither translated 1.5 m nor turned, or the test that decides "turned" is broken.
+      if(row.rebins <= 1 && c.insts) neverRebinned.push(id);
+      assets.push(row);
+    }
+    assets.sort(function(a, b){ return b.insts - a.insts; });
+
+    var g = inst._groupPos;
+    var out = {
+      assets: assets,
+      total: totals.insts + ' placed, ' + totals.drawn + ' drawn (' +
+             (totals.insts ? Math.round(100 * totals.drawn / totals.insts) : 0) + '%)',
+      culledBy: {hidden: totals.hidden, distance: totals.distance, noGround: totals.noGround,
+                 right: totals.plane[0], left: totals.plane[1], bottom: totals.plane[2],
+                 top: totals.plane[3], near: totals.plane[4], far: totals.plane[5]},
+      drawDistance: inst.drawDistance(),
+      //The two spaces that have to agree. They differ the moment <a-land-terrain> is moved off
+      //the world origin, and the failure is silent: objects vanish in a band, nothing errors.
+      originOffset: g ? [+g.x.toFixed(2), +g.y.toFixed(2), +g.z.toFixed(2)] : 'not measured yet'
+    };
+    if(neverRebinned.length){
+      out.WARN_NEVER_REBINNED = neverRebinned.length + ' asset(s) have binned once since build (' +
+        neverRebinned.slice(0, 4).join(', ') + '): the tickLod gate is not firing. Turning the ' +
+        'camera on the spot must re-bin — if it does not, `turned` is reading a rotation that ' +
+        'never changes (see tickLod: A-Frame rotates the camera ENTITY, not the camera).';
+    }
+    return out;
+  };
+
+  //--- is anything hanging in the air? --------------------------------------------------
+  //THE REPORT THE FLOATING TREES NEEDED. A tree at sea level over a road at −27 m is obvious from
+  //the driving seat and invisible from every count in objectCull: it is drawn, it is inside the
+  //frustum, it passes every test. The only way to see it in numbers is to ask the terrain again
+  //and compare, which is what this does — the cached drop height each instance was placed at,
+  //against the ground that is under it NOW.
+  //
+  //`worstM` is therefore both a bug detector and the measurement for the OPEN question behind it:
+  //an instance placed off a COARSE tile is right to within the sub-texel detail that lod cannot
+  //represent, and nobody has measured what that is worth on a hillside. If this reports metres
+  //once the world is fully resident, coarse placement needs the same retry the misses now get.
+  ALand.debug.objectDrop = function(director, limit){
+    director = director || _debugDirector();
+    if(!director){ console.warn('[a-land] objectDrop: no director'); return null; }
+    var inst = director._objectInstancer;
+    if(!inst){ console.warn('[a-land] objectDrop: no objects on this world'); return null; }
+    //Split by the sweep's own radius, because a coarse drop OUTSIDE it is the correct answer and
+    //counting it as a defect would make the report unfalsifiable — a number that can never reach
+    //zero tells you nothing about whether the fix works. `nearWorstM` is the one that must.
+    var cam = null;
+    if(director.camera && director.camera.getWorldPosition && typeof THREE !== 'undefined'){
+      cam = director.camera.getWorldPosition(new THREE.Vector3());
+    }
+    var R2 = REDROP_RADIUS_M * REDROP_RADIUS_M;
+    var rows = [], worst = [], totalUng = 0, totalChecked = 0, nearWorst = 0, nearChecked = 0;
+    for(var id in inst._byAsset){
+      if(!inst._byAsset.hasOwnProperty(id)) continue;
+      var entry = inst._byAsset[id], insts = entry.insts;
+      if(!insts.length || !entry.xf) continue;
+      var n = Math.min(insts.length, entry._xfSrc ? entry._xfSrc.length : 0);
+      var ung = entry._ungrounded || [], mx = 0, sum = 0, cnt = 0, unk = 0;
+      for(var i = 0; i < n; i++){
+        var it = insts[i];
+        if(ung[i]){ unk++; continue; }
+        if(it.yMode === 'absolute' && it.yAbs != null) continue;
+        var live = director.getHeightAt(it.x, it.z, NaN);
+        if(live !== live){ unk++; continue; }
+        var placed = _placedGroundY(entry, i, it);
+        var d = Math.abs(placed - live);
+        sum += d; cnt++;
+        if(d > mx){ mx = d; }
+        var near = false;
+        if(cam){
+          var dx = it.x - cam.x, dz = it.z - cam.z;
+          near = (dx * dx + dz * dz) <= R2;
+          if(near){ nearChecked++; if(d > nearWorst) nearWorst = d; }
+        }
+        if(d > 0.5) worst.push({asset: id, x: Math.round(it.x), z: Math.round(it.z),
+                                placedGroundY: +placed.toFixed(2), liveGroundY: +live.toFixed(2),
+                                offByM: +d.toFixed(2), withinRedropRadius: near});
+      }
+      totalUng += unk; totalChecked += cnt;
+      rows.push({asset: id, insts: insts.length, checked: cnt, ungrounded: unk,
+                 worstM: +mx.toFixed(2), meanM: cnt ? +(sum / cnt).toFixed(3) : 0});
+    }
+    rows.sort(function(a, b){ return b.worstM - a.worstM; });
+    worst.sort(function(a, b){ return b.offByM - a.offByM; });
+    var out = {assets: rows, checked: totalChecked, ungrounded: totalUng,
+               worstOffenders: worst.slice(0, limit || 12),
+               //Outside this radius a coarse drop is CORRECT — it matches the coarse ground being
+               //drawn out there — so offenders beyond it are expected and are not a bug.
+               redropRadiusM: REDROP_RADIUS_M,
+               nearChecked: nearChecked, nearWorstM: +nearWorst.toFixed(2),
+               groundKey: inst._groundKey()};
+    if(totalUng){
+      out.NOTE_UNGROUNDED = totalUng + ' instance(s) have no resident terrain tile under them and ' +
+        'are deliberately NOT DRAWN. They appear as their tiles stream in. If this never reaches ' +
+        '0 while standing on them, the retry is not firing — check _groundChanged/_groundKey.';
+    }
+    if(nearWorst > 0.5){
+      out.WARN_FLOATING = 'the worst instance WITHIN ' + REDROP_RADIUS_M + ' m of the camera is ' +
+        nearWorst.toFixed(2) + ' m off the ground under it. Inside that radius the terrain is drawn ' +
+        'at lod 0, so this is a visible float and the re-drop sweep is not reaching it — check ' +
+        '_sweepRedrop\'s triggers (camera step and residency key).';
+    } else if(worst.length){
+      out.NOTE_FAR_COARSE = worst.length + ' instance(s) are more than 0.5 m off, all of them ' +
+        'beyond the re-drop radius. EXPECTED: out there the terrain itself is drawn at the same ' +
+        'coarse lod they were dropped on, so they are standing on the visible ground.';
+    }
+    return out;
+  };
+
+  //Read or set the whole-world object draw distance from the console in one line, because a knob
+  //you cannot reach without typing out the component lookup is a knob nobody turns.
+  //  ALand.debug.objectDrawDistance()            -> {startM, endM, source}
+  //  ALand.debug.objectDrawDistance(120, 200)    -> fade from 120 m, gone by 200 m
+  //  ALand.debug.objectDrawDistance(null, null)  -> back to the derived default (no fade)
+  ALand.debug.objectDrawDistance = function(startM, endM, director){
+    director = director || _debugDirector();
+    if(!director){ console.warn('[a-land] objectDrawDistance: no director'); return null; }
+    if(arguments.length === 0) return director.objectDrawDistance();
+    return director.setObjectDrawDistance(startM, endM);
+  };
+
   //Pure, so the level policy can be driven from Node without a GL context. These ARE the
   //functions the binner calls — not a reimplementation of them.
   ALand.runtime.ObjectInstancer.coverage = _coverage;
   ALand.runtime.ObjectInstancer.pickLevel = _pickLevel;
   ALand.runtime.ObjectInstancer.instanceVisible = _instanceVisible;
   ALand.runtime.ObjectInstancer.shadowPad = _shadowPad;
+  ALand.runtime.ObjectInstancer.lodFade = _lodFade;
+  ALand.runtime.ObjectInstancer.LOD_FADE_BAND = LOD_FADE_BAND;
+  //The re-drop sweep's own knobs, exported so its cost is falsifiable from a test rather than
+  //from reading the constant back out of the source.
+  ALand.runtime.ObjectInstancer.REDROP_RADIUS_M = REDROP_RADIUS_M;
+  ALand.runtime.ObjectInstancer.REDROP_SWEEP_CAP = REDROP_SWEEP_CAP;
 })();

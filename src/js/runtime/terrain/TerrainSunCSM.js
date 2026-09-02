@@ -194,6 +194,10 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     '  #else',
     '    gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(transformed, 1.0);',
     '  #endif',
+    //A faded caster has to shed the SAME pixels its lit draw sheds, or a tree dissolving at the
+    //draw distance leaves a whole shadow lying on the ground under nothing. Same attribute, same
+    //screen-space dither, so the two agree pixel for pixel.
+    'ALAND_FADE_VERTEX',
     '}'
   ].join('\n');
 
@@ -208,6 +212,22 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
             '#endif'].join('\n');
   }
 
+  //ObjectMaterial's fade declarations, or stubs that cut nothing. Same resolve-at-build-time
+  //reasoning as _conformGlsl: a trimmed dist or a headless test may have no ObjectMaterial, and
+  //the safe way to be missing it is to draw the whole caster.
+  function _fadeGlsl(part){
+    var OM = ALand.runtime && ALand.runtime.ObjectMaterial;
+    if(OM && OM.FADE_DECL){
+      if(part === 'declVert') return OM.FADE_DECL;      //varying + the instanced attribute
+      if(part === 'declFrag') return OM.FADE_VARYING;   //varying only — see the ⚠ on FADE_VARYING
+      if(part === 'vertex') return OM.FADE_VERTEX;
+      return OM.FADE_FRAGMENT;
+    }
+    if(part === 'declVert' || part === 'declFrag') return 'varying float vAlandFadeCut;';
+    if(part === 'vertex') return 'vAlandFadeCut = 0.0;';
+    return '';
+  }
+
   var CASTER_FRAG = [
     'precision highp float;',
     'uniform float u_expC;',
@@ -220,6 +240,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //alphaMap's GREEN channel, and a caster that reads .a there discards everything).
     '    if (texture2D(u_alphaMap, vAlandUv).ALAND_ALPHA_CH < u_alphaCutoff) discard;',
     '  #endif',
+    'ALAND_FADE_FRAGMENT',
     '  float z = gl_FragCoord.z;',            //ortho camera: gl_FragCoord.z is linear in depth
     //THE SLOPE-SCALED BIAS. A texel stores ONE depth for its whole footprint, so on a surface
     //tilted in light space the stored value is up to half a texel of slope nearer the light
@@ -745,7 +766,11 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     var cb = this.cfg.casterBias;
     var uniforms = {u_expC: {value: this.cfg.expC},
                     u_casterBias: {value: new THREE.Vector3(cb.k, cb.slopeClamp, cb.constant)}};
-    var vert = _conformGlsl() + '\n' + CASTER_VERT, frag = CASTER_FRAG, defines = {};
+    var vert = _conformGlsl() + '\n' + _fadeGlsl('declVert') + '\n' + CASTER_VERT;
+    var frag = _fadeGlsl('declFrag') + '\n' + CASTER_FRAG;
+    var defines = {};
+    vert = vert.replace('ALAND_FADE_VERTEX', _fadeGlsl('vertex'));
+    frag = frag.replace('ALAND_FADE_FRAGMENT', _fadeGlsl('fragment'));
     if(cutout){
       uniforms.u_alphaMap = {value: tex};
       //A transparent-but-untested material (a glass pane) has alphaTest 0; treat it as a

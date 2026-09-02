@@ -19,18 +19,27 @@ const FILES = [
   'src/js/runtime/terrain/ObjectShaping.js',
   'src/js/runtime/objects/ObjectLibrary.js',
   'src/js/runtime/shading/ObjectMaterial.js',
-  'src/js/runtime/objects/ObjectInstancer.js'
+  'src/js/runtime/objects/ObjectInstancer.js',
+  //After the instancer: ObjectScene's load ordering calls ObjectInstancer.coverage.
+  'src/js/runtime/objects/ObjectScene.js'
 ];
 
 //Enough THREE to let these files LOAD. ObjectMaterial builds its shared uniform bus at module
 //scope and ObjectInstancer allocates scratch vectors/matrices there, so the constructors have to
 //exist even though nothing here renders. Everything under test is pure arithmetic reached
 //through the real exports.
+//`set` and `copy` MOVE REAL NUMBERS. They used to be no-ops, which was fine while nothing read
+//them back — but the ground drop composes a position out of a terrain sample and check-ground-drop
+//asserts on the Y that comes out the other end, and a no-op `set` would have made every instance
+//land at zero, i.e. would have PASSED the very bug that test exists to catch.
 function _vecStub(n){
   return function(x, y, z, w){
     this.x = x || 0; this.y = y || 0; this.z = z || 0; this.w = w || 0;
-    this.set = function(){ return this; };
-    this.copy = function(){ return this; };
+    this.set = function(a, b, c, d){
+      this.x = a || 0; this.y = b || 0; this.z = c || 0; if(d !== undefined) this.w = d;
+      return this;
+    };
+    this.copy = function(v){ this.x = v.x; this.y = v.y; this.z = v.z; this.w = v.w; return this; };
     this.clone = function(){ return this; };
     this.normalize = function(){ return this; };
     void n;
@@ -60,6 +69,16 @@ const THREE_STUB = {
     };
     this.multiplyMatrices = function(a){
       for(var i = 0; i < 16; i++) this.elements[i] = a.elements[i];
+      return this;
+    };
+    //Translation and scale for real; rotation is dropped. The readers under test — the drop
+    //height, the bounding sphere's baseY, the drop audit's read-back — all go through elements
+    //12..14 and the diagonal, and none of them care which way the tree is facing.
+    this.compose = function(p, q, s){
+      var e = this.elements;
+      for(var i = 0; i < 16; i++) e[i] = 0;
+      e[0] = s.x; e[5] = s.y; e[10] = s.z; e[15] = 1;
+      e[12] = p.x; e[13] = p.y; e[14] = p.z;
       return this;
     };
   },

@@ -677,6 +677,79 @@ ALand.runtime = ALand.runtime || {};
     '#endif'
   ].join('\n');
 
+  //--- LOD / draw-distance fade --------------------------------------------------------------
+  //SCREEN-DOOR FADE, so nothing ever pops. One float per instance says how much of this object to
+  //throw away, and a per-pixel dither decides which parts — so an object leaving the draw distance
+  //thins out instead of blinking, and a LOD swap dissolves one mesh into the other.
+  //
+  //THE ENCODING IS "HOW MUCH TO CUT", NOT "HOW MUCH TO KEEP", and that is load-bearing rather than
+  //a preference. An unbound instanced attribute reads as the generic default (0,0,0,1) — the same
+  //trap CONFORM_FN sidesteps above — so a "keep" attribute would read 0 and DISCARD EVERY FRAGMENT
+  //of any instanced mesh that does not bind it. Routes build plain Meshes today, but that is a
+  //property of RouteMeshBuilder, not a guarantee, and the failure mode is the whole object gone.
+  //With "cut", the default 0.0 means draw everything, which is what a pass that knows nothing
+  //about fading should do.
+  //
+  //The sign carries the other half of a crossfade. During a LOD swap both levels draw, and they
+  //must be COMPLEMENTARY — the same dither value, one taking the pixels the other rejects — or
+  //the pair either double-darkens where they overlap or leaves holes where neither lands:
+  //  cut > 0  (outgoing): discard where dither <  cut
+  //  cut < 0  (incoming): discard where dither >= -cut
+  //so at the same |cut| the two partition the pixels exactly, and the pair is always fully opaque.
+  //⚠ TWO DECLARATIONS, NOT ONE. The attribute exists only in the vertex stage — declaring an
+  //`attribute` in a fragment shader is a compile error, so a single shared block spliced into
+  //both stages does not build. The fragment gets the varying alone.
+  var FADE_VARYING = 'varying float vAlandFadeCut;';
+  var FADE_DECL = [
+    FADE_VARYING,
+    '#ifdef USE_INSTANCING',
+    '  attribute float aAlandFadeCut;',
+    '#endif'
+  ].join('\n');
+
+  var FADE_VERTEX = [
+    '#ifdef USE_INSTANCING',
+    '  vAlandFadeCut = aAlandFadeCut;',
+    '#else',
+    '  vAlandFadeCut = 0.0;',
+    '#endif'
+  ].join('\n');
+
+  //Interleaved gradient noise. A 4×4 Bayer matrix is the other obvious choice and is cheaper, but
+  //its 16-pixel tile is plainly visible as a crosshatch on a big smooth surface at 50% cut, which
+  //is exactly where a fade spends its time. IGN is a good deal closer to blue noise per pixel and
+  //is stable in screen space, so a held camera shows a still pattern rather than a boil.
+  //
+  //Screen space, deliberately: the dither must not swim across the surface as the object turns,
+  //and it must be the SAME value for both halves of a crossfade at the same pixel, which only a
+  //fragment-coordinate function guarantees.
+  var FADE_FRAGMENT = [
+    'if (vAlandFadeCut != 0.0) {',
+    '  float alandIGN = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));',
+    '  if (vAlandFadeCut > 0.0 ? alandIGN < vAlandFadeCut : alandIGN >= -vAlandFadeCut) discard;',
+    '}'
+  ].join('\n');
+
+  //Patch any shader that rasterizes faded object geometry. THE SHADOW PASSES NEED THIS TOO: the
+  //sun's EVSM caster material, three's depth/distance materials for placed lights and the clay
+  //override are all built elsewhere and never go through adopt(), so without this a tree dithers
+  //away while its shadow stays whole — a shadow on the ground with nothing standing in it, which
+  //is more obviously wrong than the pop the fade was added to remove.
+  //Idempotent per shader object, like _injectConform.
+  function _injectFade(shader){
+    if(!shader || !shader.vertexShader || shader.vertexShader.indexOf('vAlandFadeCut') >= 0) return;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', ['#include <common>', FADE_DECL].join('\n'))
+      .replace('#include <project_vertex>', ['#include <project_vertex>', FADE_VERTEX].join('\n'));
+    //Into the fragment shader as early as a varying can be read. A discard before lighting saves
+    //the whole BRDF on a cut pixel, and the depth/EVSM materials have no lighting to sit in front
+    //of anyway — <clipping_planes_fragment> is the first hook every one of them shares.
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', ['#include <common>', FADE_VARYING].join('\n'))
+      .replace('#include <clipping_planes_fragment>',
+               ['#include <clipping_planes_fragment>', FADE_FRAGMENT].join('\n'));
+  }
+
   //Patch a shader that displaces three's `transformed` (the stock object material, three's
   //depth/distance shadow materials, the clay override). Idempotent per shader object.
   function _injectConform(shader){
@@ -710,6 +783,36 @@ ALand.runtime = ALand.runtime || {};
     CONFORM_DECL: CONFORM_DECL,
     CONFORM_FN: CONFORM_FN,
 
+    //The fade GLSL, for passes that build gl_Position by hand and so cannot take _injectFade's
+    //chunk splices (TerrainSunCSM's EVSM caster is the one that matters). DECL goes in the
+    //declarations of BOTH stages, VERTEX writes the varying inside main(), FRAGMENT discards.
+    FADE_DECL: FADE_DECL,
+    FADE_VARYING: FADE_VARYING,
+    FADE_VERTEX: FADE_VERTEX,
+    FADE_FRAGMENT: FADE_FRAGMENT,
+
+    //Bolt the screen-door fade onto a material we did NOT adopt — the sun's EVSM caster material
+    //is the one that matters, since it decides whether a faded object still casts a whole shadow.
+    //Safe on any material: with no aAlandFadeCut bound the cut reads 0 and nothing is discarded.
+    attachFade: function(material){
+      if(!material || material.userData._alandFade) return material;
+      material.userData._alandFade = true;
+      var prev = material.onBeforeCompile;
+      material.onBeforeCompile = function(shader, renderer){
+        if(prev) prev.call(this, shader, renderer);
+        _injectFade(shader);
+      };
+      var prevKey = material.customProgramCacheKey;
+      //Without a distinct key three hands an unpatched material with the same settings the same
+      //program — the trap attachConform documents below, and it bites identically here.
+      material.customProgramCacheKey = function(){
+        return 'aland-fade-' + _generation + (prevKey ? '-' + prevKey.call(this) : '');
+      };
+      material.needsUpdate = true;
+      return material;
+    },
+
+
     //Bolt conform onto a material we did NOT adopt — three's depth/distance shadow materials and
     //the clay viewport override. They must displace identically to the lit draw or the object and
     //its shadow (or the object and its clay silhouette) come apart.
@@ -720,6 +823,9 @@ ALand.runtime = ALand.runtime || {};
       material.onBeforeCompile = function(shader, renderer){
         if(prev) prev.call(this, shader, renderer);
         _injectConform(shader);
+        //The same meshes, the same instance buffers: a pass that displaces with us has to fade
+        //with us too, or a conformed tree's shadow outlives the tree.
+        _injectFade(shader);
       };
       //Without a distinct cache key three hands every MeshDepthMaterial with the same settings
       //the same program, and an unpatched one would win the race for the shared entry.
@@ -1857,6 +1963,10 @@ ALand.runtime = ALand.runtime || {};
             '#endif'
           ].join('\n'));
         }
+
+        //LOD / draw-distance fade. Spliced through the same helper the shadow passes use, so the
+        //lit draw and every depth pass cut exactly the same pixels.
+        _injectFade(shader);
 
         //--- fragment -------------------------------------------------------------
         shader.fragmentShader = shader.fragmentShader

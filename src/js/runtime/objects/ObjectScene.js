@@ -39,14 +39,24 @@ ALand.runtime = ALand.runtime || {};
     return (cut === -1 ? '' : base.slice(0, cut + 1)) + rel;
   }
 
+  //ONE loader for every asset. A fresh GLTFLoader per GLB throws away its parse caches and, more
+  //to the point, gives nowhere to hang a shared DRACO/KTX2 configuration if one is ever added.
+  var _loader = null;
+  function _gltfLoader(){
+    var L = (typeof THREE !== 'undefined') && THREE.GLTFLoader;
+    if(!L) return null;
+    if(!_loader) _loader = new L();
+    return _loader;
+  }
+
   function _loadGltf(url){
     return new Promise(function(resolve){
-      var L = (typeof THREE !== 'undefined') && THREE.GLTFLoader;
+      var L = _gltfLoader();
       if(!L){
         console.warn('[a-land objects] THREE.GLTFLoader is not present — no objects will render');
         return resolve(null);
       }
-      new L().load(url, function(gltf){ resolve(gltf && gltf.scene ? gltf : null); },
+      L.load(url, function(gltf){ resolve(gltf && gltf.scene ? gltf : null); },
         undefined,
         function(err){
           console.warn('[a-land objects] failed to load ' + url, err);
@@ -55,9 +65,67 @@ ALand.runtime = ALand.runtime || {};
     });
   }
 
+  //--- load ORDER ------------------------------------------------------------------------------
+  //WHICH ASSET MATTERS MOST RIGHT NOW? The old loader ran one serial chain in manifest order and
+  //called sync() once at the end, so nothing appeared until everything had arrived and the frame
+  //it did arrive in did all the work at once. Ordering the queue costs one pass over the
+  //instances and decides what the first second of a world looks like.
+  //
+  //THE SCORE IS SCREEN COVERAGE, not distance, and it is the SAME function the LOD binner uses to
+  //decide which level draws (ObjectInstancer.coverage). That is the whole trick: a distance sort
+  //fetches the grass at your feet before the ridge line of oaks that fills a third of the screen,
+  //because it has no idea how big anything is. Coverage knows, because the manifest already ships
+  //each asset's bounding box — `size` has been written since the library first measured an
+  //import, so this needs no new field in objects.json.
+  //
+  //Apparent height, not volume: it is what coverage takes, and it is what a viewer notices.
+  function _priorityOf(asset, instances, camX, camZ){
+    var h = asset && asset.size ? asset.size.y : 0;
+    var scale = (asset && asset.config && asset.config.scale) || 1;
+    var near = Infinity, maxS = 0;
+    for(var i = 0; i < instances.length; i++){
+      var inst = instances[i];
+      var dx = inst.x - camX, dz = inst.z - camZ;
+      var d2 = dx * dx + dz * dz;
+      if(d2 < near) near = d2;
+      var si = (inst.scale != null ? inst.scale : 1) * ((inst.scaleXYZ && inst.scaleXYZ[1]) || 1);
+      if(si > maxS) maxS = si;
+    }
+    if(near === Infinity) return 0;
+    //Horizontal distance only. The camera's height above an object is not known until the
+    //terrain has been sampled, which is exactly the work this ordering exists to defer.
+    var OI = ALand.runtime.ObjectInstancer;
+    return OI && OI.coverage ? OI.coverage(h * scale * (maxS || 1), Math.sqrt(near), 1) : 0;
+  }
+
+  //Run `jobs` (functions returning promises) at most `limit` at a time, in the order given.
+  //The shape TileStreamer.maxConcurrent already established for tiles: enough sockets busy to
+  //saturate the link, few enough that the FIRST asset is not queued behind thirty others.
+  function _pool(jobs, limit){
+    var next = 0, active = 0;
+    return new Promise(function(resolve){
+      function pump(){
+        if(next >= jobs.length && active === 0) return resolve();
+        while(active < limit && next < jobs.length){
+          active++;
+          jobs[next++]().then(function(){ active--; pump(); },
+                              function(){ active--; pump(); });
+        }
+      }
+      pump();
+    });
+  }
+
   ALand.runtime.ObjectScene = {
 
     MANIFEST: 'objects.json',
+
+    //Pure, so the load ORDER can be driven from Node without a network or a GL context. These ARE
+    //the functions the loader calls — the queue itself needs fetch and a director, the policy it
+    //applies is this arithmetic.
+    assetPriority: _priorityOf,
+    pool: _pool,
+
 
     //Load and render. Resolves to a small report ({assets, instances, layers, missing}) so a
     //caller can log a census; never rejects.
@@ -114,11 +182,40 @@ ALand.runtime = ALand.runtime || {};
 
       var ids = Object.keys(used), missing = [];
       var byId = {};
-      var chain = Promise.resolve();
-      ids.forEach(function(id){
-        chain = chain.then(function(){
+      var resolve = function(id){ return byId[id] || null; };
+
+      //Grouped ONCE, and the same arrays are handed to every incremental sync below — that array
+      //identity is how syncGroups tells an asset it has already built from one that changed.
+      var groups = ALand.runtime.ObjectInstancer.groupByAsset(plan);
+
+      //The instancer is created BEFORE anything downloads, not after everything has. Two reasons:
+      //the director's tick drives tickLod off this property, so assigning it early is what lets
+      //objects appear as they land rather than all at the end; and a draw distance set during
+      //scene setup has something to land on (the constructor reads it off the director).
+      var inst = director._objectInstancer;
+      if(!inst){
+        inst = new ALand.runtime.ObjectInstancer(director);
+        director._objectInstancer = inst;
+      }
+
+      //Order by what the camera can see most of. Sampled once, from where the camera is when the
+      //manifest arrives — re-sorting mid-flight would be chasing a camera that is also moving,
+      //and the queue is only a few dozen entries deep.
+      var camX = 0, camZ = 0;
+      if(director.camera && director.camera.getWorldPosition && typeof THREE !== 'undefined'){
+        var cp = new THREE.Vector3();
+        director.camera.getWorldPosition(cp);
+        camX = cp.x; camZ = cp.z;
+      }
+      ids.sort(function(a, b){
+        return _priorityOf(table[b], groups[b] || [], camX, camZ) -
+               _priorityOf(table[a], groups[a] || [], camX, camZ);
+      });
+
+      var jobs = ids.map(function(id){
+        return function(){
           var a = table[id];
-          if(!a || !a.url){ missing.push(id); return; }
+          if(!a || !a.url){ missing.push(id); return Promise.resolve(); }
           return _loadGltf(_siblingOf(mapUrl, a.url)).then(function(gltf){
             if(!gltf){ missing.push(id); return; }
             //The shape ObjectInstancer._entryFor expects from a library asset: a parsed
@@ -127,19 +224,20 @@ ALand.runtime = ALand.runtime || {};
             //in a dist page as it did in the editor.
             byId[id] = {id: id, name: a.name || id, scene: gltf.scene,
                         config: a.config || {}, size: a.size || null};
+            //SYNC ON EVERY ARRIVAL, not once at the end. This is what turns a single frozen
+            //frame into objects appearing nearest-and-largest first. It is affordable because
+            //syncGroups skips assets it has already built — see the identity check there; without
+            //that this would rebuild the whole world once per asset.
+            if(groups[id]) inst.syncGroups(groups, resolve);
           });
-        });
+        };
       });
 
-      return chain.then(function(){
-        var inst = director._objectInstancer;
-        if(!inst){
-          inst = new ALand.runtime.ObjectInstancer(director);
-          //The director's tick already drives tickLod off this property (TerrainDirector.js),
-          //so assigning it is what starts the LOD/frustum work — there is nothing else to call.
-          director._objectInstancer = inst;
-        }
-        inst.sync(plan, function(id){ return byId[id] || null; });
+      return _pool(jobs, 4).then(function(){
+        //A last reconciling pass. Every asset that resolved has already been built by its own
+        //arrival; this one exists to DROP the entries of assets that turned out to be missing,
+        //which the incremental syncs could not distinguish from "still downloading".
+        inst.syncGroups(groups, resolve);
         var report = {assets: Object.keys(byId).length, instances: total,
                       layers: plan.length, missing: missing};
         console.info('[a-land] objects: ' + report.instances + ' instances across ' +

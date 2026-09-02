@@ -1,14 +1,23 @@
 //check-bin-pack — packing placed instances into their LOD levels' instance buffers.
 //
 //THE INVARIANT PICKING DEPENDS ON: for a given input the bin is a DETERMINISTIC linear pass, and
-//every drawn instance occupies exactly one slot of exactly one level.
+//`lv.slotInst[slot]` always names the instance whose matrix was written at that slot, densely
+//from 0.
 //
 //That is not an aesthetic preference. ObjectInstancer.pickInstance takes the `instanceId` three
 //hands back from a raycast and looks it up in `lv.slotInst` — so if the packing ever reordered
-//slots non-deterministically, or double-booked one, clicking a tree would select a different
-//tree, intermittently, in a way nobody could reproduce. The bin was rewritten to be a pure
-//repack (the terrain sampling moved out to a cache) precisely so it could run on every camera
-//rotation, which makes "it still packs the same way twice" worth pinning.
+//slots non-deterministically, or double-booked one WITHIN A LEVEL, clicking a tree would select a
+//different tree, intermittently, in a way nobody could reproduce. The bin was rewritten to be a
+//pure repack (the terrain sampling moved out to a cache) precisely so it could run on every
+//camera rotation, which makes "it still packs the same way twice" worth pinning.
+//
+//⚠ THIS FILE USED TO SAY "exactly one slot of exactly one LEVEL", and that clause is now wrong —
+//it was a description of the old design, not of what picking needs. The LOD crossfade places a
+//mid-swap instance in BOTH levels either side of the threshold, on complementary halves of a
+//dither, because a single slot cannot express two meshes dissolving into each other. Picking is
+//untouched by that: both slots resolve to the SAME instance, so a raycast that hits either one
+//answers correctly. What still must never happen is the same instance twice in ONE level — that
+//would double-draw it and break the density the count depends on — and that is checked below.
 //
 //This drives the REAL _rebin — not a model of it — over a hand-built entry.
 const C = require('./common.js');
@@ -31,7 +40,11 @@ function fakeMesh(cap){
 function makeEntry(instances, screens, cap){
   const levels = screens.map(function(screen){
     return { protos: [{ cl: {} }], screen: screen, meshes: [fakeMesh(cap)],
-             attrH: null, attrP: null, count: 0, slotInst: [] };
+             attrH: null, attrP: null, count: 0, slotInst: [],
+             //The real InstancedBufferAttribute is a THREE object; the bin only ever touches
+             //`.array`, so this is the whole of what it needs.
+             attrF: { array: new Float32Array(cap), count: cap, needsUpdate: false,
+                      updateRange: { offset: 0, count: 0 } } };
   });
   const n = instances.length;
   const entry = {
@@ -69,30 +82,52 @@ function insts(n){
   return out;
 }
 
-//--- 1. every instance lands exactly once ------------------------------------------------------
+//--- 1. every instance lands, and a crossfading one lands as a well-formed pair ----------------
 {
   const list = insts(40);
   const entry = makeEntry(list, [100, 45, 18], 64);
   const b = binner();
   b._rebin(entry, { x: 0, y: 0, z: 0 }, 1);
 
-  let total = 0;
-  const seen = {};
-  let doubleBooked = false;
-  for(const lv of entry.levels){
-    total += lv.count;
-    const slots = {};
+  //Where each instance ended up: id -> [{level, slot, cut}, …]
+  const placed = {};
+  let twiceInOneLevel = false;
+  for(let L = 0; L < entry.levels.length; L++){
+    const lv = entry.levels[L];
+    const here = {};
     for(let s = 0; s < lv.count; s++){
       const inst = lv.slotInst[s];
-      if(seen[inst.id]) doubleBooked = true;
-      seen[inst.id] = true;
-      if(slots[s]) doubleBooked = true;
-      slots[s] = true;
+      if(here[inst.id]) twiceInOneLevel = true;
+      here[inst.id] = true;
+      (placed[inst.id] = placed[inst.id] || []).push({ level: L, slot: s, cut: lv.attrF.array[s] });
     }
   }
-  C.check(total === list.length, 'every instance is packed somewhere (' + total + ' of ' + list.length + ')');
-  C.check(Object.keys(seen).length === list.length && !doubleBooked,
-    'THE INVARIANT: each instance occupies exactly one slot of exactly one level');
+  C.check(Object.keys(placed).length === list.length,
+    'every instance is packed somewhere (' + Object.keys(placed).length + ' of ' + list.length + ')');
+  C.check(!twiceInOneLevel,
+    'THE INVARIANT: no instance occupies two slots of the SAME level');
+
+  //Anything placed twice is mid-crossfade, and the pair has to be well formed or the dissolve
+  //holes. A fixture where NOTHING crossfades would pass this vacuously, so assert it happened.
+  let crossfading = 0, pairsOk = true;
+  for(const id in placed){
+    const at = placed[id];
+    if(at.length === 1){
+      if(at[0].cut !== 0) pairsOk = false;         //a lone placement is never dithered
+      continue;
+    }
+    crossfading++;
+    if(at.length !== 2) { pairsOk = false; continue; }
+    if(Math.abs(at[0].level - at[1].level) !== 1) pairsOk = false;   //adjacent levels only
+    if(!(at[0].cut > 0 && at[1].cut < 0)) pairsOk = false;           //one of each sign
+    if(Math.abs(at[0].cut + at[1].cut) > 1e-6) pairsOk = false;      //equal and opposite
+  }
+  C.check(crossfading > 0,
+    'the fixture actually spans a LOD threshold (' + crossfading + ' crossfading) — ' +
+    'a vacuous pass would be a wrong control');
+  C.check(pairsOk,
+    'a doubled instance is in two ADJACENT levels with equal-and-opposite cuts, and a single ' +
+    'placement is never dithered');
 
   //slotInst must line up with the slots actually written, or pickInstance resolves to the wrong
   //record — the failure this whole file exists to prevent.
@@ -176,7 +211,77 @@ function insts(n){
     'instances binned to a level with no geometry fall back to level 0 instead of vanishing');
 }
 
-//--- 6. no instances ----------------------------------------------------------------------------------
+//--- 6. a fill still in progress packs only what has landed ---------------------------------------
+//Dropping 20 000 instances onto the terrain is six to ten getHeightAt each, so it is time-sliced
+//across frames — `_xfSrc` is short until it finishes. An instance the fill has not reached has an
+//all-zero matrix and a zero-radius sphere, so packing it would draw a degenerate mesh at the world
+//origin AND hand it a slot pickInstance can return. It must simply not be there yet.
+{
+  const list = insts(20);
+  const entry = makeEntry(list, [100], 32);
+  entry._xfSrc.length = 12;                    //the budget stopped here
+  const b = binner();
+  //Stub the refresh: this is a test of the PACKING clamp, and the real refresh would sample a
+  //terrain there is no director for. Leaving the cache short is exactly the state under test.
+  b._refreshTransforms = function(){};
+  b._rebin(entry, { x: 0, y: 0, z: 0 }, 1);
+  C.check(entry.levels[0].count === 12, 'only the instances already dropped onto the ground pack');
+  C.check(entry.levels[0].slotInst.length === 12, '…and the slot map is exactly as long');
+  let onlyReady = true;
+  for(const inst of entry.levels[0].slotInst) if(list.indexOf(inst) >= 12) onlyReady = false;
+  C.check(onlyReady, 'and none of them is an instance from beyond the fill');
+}
+
+//--- 7. the draw-distance band dithers instances out before culling them --------------------------
+//THE REGRESSION THIS EXISTS FOR: the fade span was once computed one line ABOVE the `planes`
+//it reads. `var` hoists, so it read undefined, took the else branch, and set the span to zero —
+//the whole distance fade was dead and every other test still passed, because nothing here had
+//ever looked at a cut value that came from a DISTANCE rather than a LOD swap.
+{
+  const list = insts(40);                       //x = 0, 4, 8 … 156
+  const entry = makeEntry(list, [100], 64);     //one level: isolates the distance fade
+  const b = binner();
+  b._byAsset = {};
+  //Six planes that accept everything, so this is purely about the band and not about culling.
+  b._planes = new Float32Array(24);
+  for(let i = 0; i < 6; i++) b._planes[i * 4 + 3] = 1e9;
+  b.setDrawDistance(80, 100);
+  b._rebin(entry, { x: 0, y: 0, z: 0 }, 1);
+
+  const lv = entry.levels[0];
+  const cutAt = {};
+  for(let s = 0; s < lv.count; s++) cutAt[lv.slotInst[s].x] = lv.attrF.array[s];
+
+  C.check(cutAt[0] === 0 && cutAt[40] === 0 && cutAt[80] === 0,
+          'inside the fade start, nothing is cut — objects draw whole');
+  C.check(cutAt[84] > 0 && cutAt[96] > 0, 'inside the band, instances are dithered');
+  C.check(cutAt[84] < cutAt[96], '…and further away means MORE of them thrown away');
+  //Exactly AT the distance the cull keeps it (its test is `>`), and the ramp has reached 1 — a
+  //cut of 1 discards every fragment, since the dither is in [0,1). So the boundary instance
+  //costs a slot and paints nothing, and the first one PAST it is gone entirely. Both are right;
+  //the thing that would be wrong is a visible instance on either side.
+  C.check(cutAt[100] === 1, 'at exactly the draw distance the ramp has cut everything away');
+  C.check(cutAt[104] === undefined && cutAt[120] === undefined,
+          'past it they are culled outright rather than drawn as fully-cut slots');
+  C.check(C.near(cutAt[96], 0.8, 1e-6),
+          'the ramp is linear across the band (96 m of an 80→100 band is 80% gone)');
+
+  //And with no band set — the default — the same scene draws every instance whole. A fade that
+  //cannot be turned off is a fade nobody can ship a world without.
+  const plainEntry = makeEntry(list, [100], 64);
+  const b2 = binner();
+  b2._byAsset = {};
+  b2._planes = b._planes;
+  b2.setDrawDistance(null, null);
+  b2._rebin(plainEntry, { x: 0, y: 0, z: 0 }, 1);
+  let anyCut = false;
+  for(let s = 0; s < plainEntry.levels[0].count; s++) if(plainEntry.levels[0].attrF.array[s] !== 0) anyCut = true;
+  C.check(!anyCut, 'with no draw distance set, nothing is dithered at all');
+  C.check(plainEntry.levels[0].count === list.length,
+          '…and nothing is culled either — the derived default is the far cascade, well past this fixture');
+}
+
+//--- 8. no instances ----------------------------------------------------------------------------------
 {
   const entry = makeEntry([], [100], 16);
   binner()._rebin(entry, { x: 0, y: 0, z: 0 }, 1);

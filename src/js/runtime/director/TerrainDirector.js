@@ -932,6 +932,26 @@ ALand.runtime.director.TerrainDirector.prototype.sunShadowStats = function(){
 //`through` limits the work to cascades 0..through; omit it for "all of them". A caster that
 //stays near the camera only ever needs cascade 0, and asking for just that is what makes a
 //per-frame invalidation cheap enough to run. Note this must be called EVERY frame a caster
+//HOW FAR PLACED OBJECTS DRAW, in metres, for the whole world. `endM` alone gives a fade band over
+//the last tenth; pass both to place the band yourself; pass nothing to restore the default (the
+//farthest sun cascade, with no fade — what a world got before this was settable).
+//
+//This is the public knob: it exists so a page can trade view distance for frame rate on hardware
+//the author never had. It is deliberately not per-asset — per-asset detail is already the LOD
+//screen thresholds, and a second per-asset distance would be two ways to say the same thing.
+//
+//Safe before the objects have loaded: the instancer applies it when it is created.
+ALand.runtime.director.TerrainDirector.prototype.setObjectDrawDistance = function(startM, endM){
+  this._objectDrawDistance = (startM == null && endM == null) ? null : {start: startM, end: endM};
+  if(this._objectInstancer) return this._objectInstancer.setDrawDistance(startM, endM);
+  return null;
+};
+
+//The resolved pair plus whether it was authored or derived, or null if there are no objects yet.
+ALand.runtime.director.TerrainDirector.prototype.objectDrawDistance = function(){
+  return this._objectInstancer ? this._objectInstancer.drawDistance() : null;
+};
+
 //moves: rate-limiting it does not smooth the shadow, it makes it visibly lag and step.
 //
 //⚠ THIS WAS DEFINED TWICE, and the second one — identical but taking NO ARGUMENT — silently

@@ -251,6 +251,10 @@ a-land is designed to live in a scene alongside other a-\* components (a-starry-
 - Session-level history (named checkpoints across all images) — per-image stacks compose into this when wanted
 - Sandboxed scripting runtime (v0.3+: worker + QuickJS/Boa-in-WASM, capability-filtered)
 - DSL authoring layer (v0.3+: compiles down to `map.json`)
+- Baked mean-wind field, one steady solve per wind direction, sampled at runtime in place of
+  `WindField.shelterAt`'s analytic terrain response — buys wakes, recirculation and two-way
+  coupling that a procedural field cannot express. Same shape as the insolation bake. Rationale
+  and measured costs in `WIND.md`; the socket is already cut, so this is additive.
 
 ## Smuggled from siblings
 

@@ -167,12 +167,15 @@ Both consumers are already in the tree and both are waiting on the same scalar.
 comment says it: *"`wind` is foliage-wind intent captured now; the shader hook is a later,
 user-driven pass."* That pass is this one.
 
-**The flag already has a second job.** `ObjectLibrary.occlusionOf()` reads it —
-`return c.wind ? 'foliage' : 'solid'` — so it decides whether the light bake treats the asset
-as a medium and whether the shadow map punches cutout holes in it. That is load-bearing for
-lighting today. Adding sway to the same flag means one checkbox drives two systems; they
-correlate well (if it sways, it is leaves) but it is worth deciding on purpose rather than
-discovering it.
+**A note that was here and was WRONG, corrected.** This section used to warn that
+`ObjectLibrary.occlusionOf()` reads `config.wind` — `return c.wind ? 'foliage' : 'solid'` — so
+ticking the box would change the light bake and the shadow cutout. Checked against the actual
+world: **every vegetation asset in greenfield sets `occlusion: 'foliage'` EXPLICITLY**, and
+`occlusionOf()` honours an explicit value first and never reaches the `wind` fallback. Ticking
+`wind` changes nothing about lighting. There is no double duty to design around.
+
+(And the double duty would have been honest anyway: if it sways it is leaves, and leaves are
+what light should shine through.)
 
 **A boolean is not enough for sway.** `windSway()` takes a `stiffness` — metres of tip
 displacement per (m/s)^2 — and grass, a sapling and a mature trunk are three orders of
@@ -229,6 +232,98 @@ more annoying to diagnose.
 - **Do not fight the drag law.** `windSway()` uses drag proportional to speed SQUARED, which is
   why a plant barely moves in a light breeze and lies flat in a gale. If the motion looks too
   subtle at low wind, that is correct — raise `stiffness`, do not linearise the drag.
+
+## Starting the isolated preview — what is already known
+
+Written down because it was learned by looking and would otherwise be re-derived, and the
+first attempt at it was WRONG: peaceful-island has no vegetation of its own, so concluding
+from its repo files that it has no grass is a mistake. It is a HOST PAGE. It loads
+a-faraway-land's runtime from `/a-faraway-land/src/js/...` and streams a world from
+`a-faraway-project/<world>` (default `greenfield`, override with `?world=`). The vegetation is
+world data.
+
+### Where the plants actually are
+
+`a-faraway-project/greenfield/` — `objects.json` is the manifest, `objects/obj-NN.glb` the
+meshes. Names are opaque; 38 of the 42 assets are `Stylized_Forest_Nature_Kit #N`.
+
+Twelve carry `occlusion: 'foliage'`, and they split cleanly by height:
+
+| | assets | height x scale |
+|---|---|---|
+| trees | kits #1–#6 | 14.2 – 17.4 m |
+| undergrowth | kits #10, #12–#15 | 1.4 – 1.6 m |
+| **oddity** | `stylized_campfire` | 2.8 m, tagged foliage — presumably so light passes through flame. If anything ever keys sway off `occlusion` rather than `wind`, it will sway. |
+
+There is **no tree with `refType` reliably set** — only one asset has it. Classify by
+`occlusion === 'foliage'` plus height, not by name or refType.
+
+### The import data the shader needs is already in the manifest
+
+This is the whole "can it be automatic" answer, and it needs no import pass:
+
+```
+config: { pivot: 'bottom', upAxis: 'y', occlusion: 'foliage', wind: false, scale: 2.2, ... }
+size:   { x: 3.92, y: 6.45, z: 4.46 }
+```
+
+`pivot: 'bottom'` + `upAxis: 'y'` means local Y **is** height above the base, and `size.y` is
+stored per asset. So `heightFrac = position.y / size.y` today. Note `scale` is separate — the
+plant's WORLD height is `size.y * config.scale`, which is what `plant(…, heightM)` wants.
+
+`wind` is `false` on all 42. The checkbox has never been ticked.
+
+### The API the preview drives
+
+```js
+var wind = ALand.core.WindField.create({ seed: 1, sampleHeight: fn, dirDeg: 270 });
+
+wind.state(t)                    -> { dirDeg, speedMs, turbulenceIntensity, gustFactor, ... }
+wind.phases(t, st, scaleM)       -> Float64Array, upload as uWindPhase[]
+wind.displacement(t)             -> { x, z }   metres the field has been carried
+wind.shelterAt(x, z, dirDeg)     -> { speedScale, dirDeg }   once per placement, 0.57 us
+wind.windAt(x, z, t, shelter, scaleM) -> { x, z, speed }
+wind.scaleForHeight(heightM)     -> turbulence scale; ALWAYS pass it, see the height finding
+wind.plant(fnHz, zeta, taps, heightM) -> a species descriptor
+wind.bendAt(x, z, t, plant, shelter)  -> { x, z, magnitude }   the response WITH ring
+wind.tapOffsets(t, plant, out)   -> Float64Array, upload as uWindTapOffset[]
+wind.createOscillator(fnHz, zeta)-> { coefficients(dt), step(ax, az, k), x, z }
+```
+
+Suggested species: grass `(3.0, 0.35, 16, 0.3)`, tall grass `(1.8, 0.30, 16, 1.0)`,
+sapling `(0.9, 0.22, 16, 4)`, 15 m tree — use `createOscillator(0.35, 0.14)` instead.
+
+GLSL twin in `src/glsl/wind/wind.glsl`: `windFbm`, `windAt`, `windSway`, `windBend`, with the
+uniform list in its header. `WIND_OCTAVES` defaults 5, `WIND_TAPS` 16.
+
+### Build it as a switch, not a choice
+
+The three response modes are the same code path and differ by a loop count, so ship all three
+and A/B them on screen — this is the one question measurement could not settle:
+
+| mode | cost | what it gives |
+|---|---|---|
+| `naive` | 1 field tap | follows the wind, no ring |
+| `stylised` | 1 tap + a sinusoid | what SpeedTree/Crytek/Unreal ship. Ring is spatially RANDOM |
+| `convolution` | 16 taps | ring coherent to ~0.3 m, so shimmer SWEEPS |
+
+Measured differences on a 0.3 m blade bent ~9 cm: convolution vs naive 2.7 cm rms / 10.9 cm
+max, which is 20 px at 10 m — visible, not subtle. Ring spatial correlation at 0.1 m:
+convolution 0.639, stylised -0.069.
+
+**Evaluate the response ONCE PER PLANT, not per vertex** — 16 taps per vertex is far too heavy
+— and share it up the stem via `heightFrac`.
+
+### Do it isolated first
+
+Nothing about wiring `ObjectInstancer` and `ObjectMaterial` gets easier by being done before a
+blade of grass has ever moved on screen. peaceful-island already has the preview-page
+convention (`tests/hair-preview.html`, `tests/shader-compile.html`). Load one kit GLB, instance
+a few hundred over a patch, drive from `wind-field.js`, put the mode on a URL parameter.
+
+Still true and still unlooked-at: **nobody has ever watched this move.** Every number in the
+module is defensible on paper and 49 checks pass, but "a -5/3 slope at 0.28 us" and "that looks
+like wind" are different claims and only one of them is tested.
 
 ## Not started
 

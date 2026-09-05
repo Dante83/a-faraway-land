@@ -275,6 +275,131 @@ console.log('the wind vector');
   ok(ex / en < 0, 'an injected easterly blows toward the west - the seam works');
 }
 
+//--- 6. how a plant responds, as opposed to what the wind does -------------------------
+console.log('plant dynamics');
+{
+  const w = WF.create({ seed: 31, turbulenceScaleM: 60 });
+
+  //The analytic oscillator must match a finely-integrated ODE. This is the reference the
+  //stateless taps are then judged against, so it has to be right first.
+  function reference(fn, zeta, force, T, h){
+    const wn = 2 * Math.PI * fn; let p = 0, v = 0;
+    const N = Math.round(T / h), out = [];
+    for(let i = 0; i < N; i++){
+      const a = force(i * h) - 2 * zeta * wn * v - wn * wn * p;
+      v += a * h; p += v * h; out.push(p);
+    }
+    return out;
+  }
+  {
+    const fn = 0.35, z = 0.14, T = 12;
+    const truth = reference(fn, z, () => 1, T, 1 / 2000);
+    const osc = w.createOscillator(fn, z), k = osc.coefficients(1 / 60);
+    const N = Math.round(T * 60); let worst = 0;
+    for(let i = 0; i < N; i++){
+      osc.step(1, 0, k);
+      const t = truth[Math.min(truth.length - 1, Math.round((i + 1) / 60 * 2000))];
+      worst = Math.max(worst, Math.abs(osc.x - t));
+    }
+    ok(worst < 0.02, 'the analytic oscillator tracks the ODE at 60 Hz (worst ' + worst.toFixed(4) + ')');
+  }
+
+  //Unconditional stability is the WHOLE reason it is analytic rather than Verlet. A stiff
+  //spring at a terrible timestep must not diverge - this is the failure mode liam-physics
+  //documents and clamps around, and it should be impossible here rather than guarded.
+  {
+    let stable = true;
+    for(const dt of [1/60, 1/15, 0.25, 0.5, 2.0]){
+      const osc = w.createOscillator(4.0, 0.05), k = osc.coefficients(dt);
+      for(let i = 0; i < 400; i++) osc.step(Math.sin(i) * 3, 0, k);
+      if(!isFinite(osc.x) || Math.abs(osc.x) > 10) stable = false;
+    }
+    ok(stable, 'a stiff oscillator survives dt up to 2 s without diverging');
+  }
+
+  //Unit DC gain: a steady wind must bend a plant exactly as far as a direct follow would,
+  //whatever its damping. Otherwise retuning the ring silently retunes the lean.
+  {
+    const g = w.plant(3.0, 0.35, 6, 0.3), t = w.plant(0.35, 0.14, 12, 15);
+    const sg = Array.from(g.weights).reduce((a, b) => a + b, 0);
+    const st = Array.from(t.weights).reduce((a, b) => a + b, 0);
+    near(sg, 1, 1e-9, 'grass tap weights are normalised');
+    near(st, 1, 1e-9, 'tree tap weights are normalised');
+  }
+
+  //THE CLAIM UNDER TEST: does the stateless convolution actually reproduce the transient a
+  //real oscillator has? Judged on the HIGH-PASSED signal, because that is where the ring
+  //lives - plain correlation reads 0.99 for a response with no overshoot at all and would
+  //pass a model that does nothing.
+  const sh = { speedScale: 1, dirDeg: 270 };
+  const dt = 1 / 60, N = 2400, t0 = 15 * 3600;
+  function highpass(a){
+    const out = new Float64Array(a.length); let lp = a[0];
+    for(let i = 0; i < a.length; i++){ lp += (a[i] - lp) * 0.06; out[i] = a[i] - lp; }
+    return out;
+  }
+  function corr(a, b){
+    let ma = 0, mb = 0; for(let i = 0; i < a.length; i++){ ma += a[i]; mb += b[i]; }
+    ma /= a.length; mb /= b.length;
+    let sa = 0, sb = 0, sab = 0;
+    for(let i = 0; i < a.length; i++){ const p = a[i] - ma, q = b[i] - mb; sa += p * p; sb += q * q; sab += p * q; }
+    return sab / Math.sqrt(sa * sb);
+  }
+  //Truth: integrate the real ODE driven by the measured drag at a fixed point.
+  function truthSeries(fn, zeta, scaleM){
+    const wn = 2 * Math.PI * fn; let p = 0, v = 0; const out = new Float64Array(N), sub = 8, h = dt / sub;
+    for(let i = 0; i < N; i++){
+      const sp = w.windAt(0, 0, t0 + i * dt, sh, scaleM).speed, f = sp * sp;
+      for(let q = 0; q < sub; q++){ const a = f - 2 * zeta * wn * v - wn * wn * p; v += a * h; p += v * h; }
+      out[i] = p * wn * wn;                      //normalise to unit DC gain
+    }
+    return out;
+  }
+  function tapSeries(plant){
+    const out = new Float64Array(N);
+    for(let i = 0; i < N; i++) out[i] = w.bendAt(0, 0, t0 + i * dt, plant, sh).magnitude;
+    return out;
+  }
+  console.log('    tap count vs fidelity of the ring (high-passed correlation with the ODE)');
+  for(const [name, fn, z, hgt] of [['grass 3.0 Hz', 3.0, 0.35, 0.3],
+                                   ['tall grass 1.8 Hz', 1.8, 0.30, 1.0]]){
+    const scaleM = w.scaleForHeight(hgt);
+    const T = highpass(truthSeries(fn, z, scaleM));
+    const row = [];
+    let best = 0;
+    for(const K of [2, 4, 8, 16, 32]){
+      const c = corr(T, highpass(tapSeries(w.plant(fn, z, K, hgt))));
+      row.push(K + ':' + c.toFixed(3));
+      if(c > best) best = c;
+    }
+    console.log('      ' + name.padEnd(18) + row.join('  '));
+    ok(best > 0.80, name + ': the taps reproduce the ring (best ' + best.toFixed(3) + ')');
+  }
+
+  //And it must actually OVERSHOOT - a model that merely follows would pass a correlation test
+  //on a smooth signal but never exceed the steady state.
+  {
+    const plant = w.plant(3.0, 0.35, 16, 0.3);
+    let maxRatio = 0;
+    for(let i = 0; i < 1200; i++){
+      const t = t0 + i * dt;
+      const direct = (function(){ const s = w.windAt(0, 0, t, sh, plant.turbulenceScaleM).speed; return s * s; })();
+      const bent = w.bendAt(0, 0, t, plant, sh).magnitude;
+      if(direct > 1) maxRatio = Math.max(maxRatio, bent / direct);
+    }
+    ok(maxRatio > 1.10, 'the plant overshoots the instantaneous drag (peak ratio ' +
+       maxRatio.toFixed(2) + ')');
+  }
+
+  //Determinism, because everything else in this file depends on it.
+  {
+    const plant = w.plant(1.8, 0.3, 6, 1.0);
+    const a = w.bendAt(12, -7, t0, plant, sh), b = WF.create({ seed: 31, turbulenceScaleM: 60 })
+      .bendAt(12, -7, t0, plant, sh);
+    ok(a.x === b.x && a.z === b.z, 'bendAt is deterministic in the seed');
+  }
+}
+
 console.log('');
 console.log(fail === 0 ? '  ' + pass + ' checks passed.' : '  ' + fail + ' FAILED of ' + (pass + fail));
 process.exitCode = fail ? 1 : 0;

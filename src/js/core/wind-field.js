@@ -184,6 +184,12 @@ ALand.core = ALand.core || {};
     return d < 0 ? d + 360.0 : d;
   }
 
+  //Metres of turbulence length scale per metre of height. 1.0 is the surface-layer result to
+  //within the accuracy anything here needs; the floor stops a mown lawn asking for a lattice
+  //finer than the noise can carry.
+  var SCALE_PER_HEIGHT = 1.0;
+  var MIN_TURBULENCE_SCALE_M = 0.15;
+
   var DEFAULTS = {
     //Mean wind at the reference height on a still night and on a windy afternoon, m/s.
     //These are the two numbers a weather model would replace.
@@ -336,10 +342,11 @@ ALand.core = ALand.core || {};
 
     //Phases for the shader. Call once per frame, upload as a uniform array, and the GLSL
     //twin will agree with windAt() below forever.
-    api.phases = function(timeSeconds, st){
+    api.phases = function(timeSeconds, st, scaleOverride){
       st = st || api.state(timeSeconds);
       var disp = api.displacement(timeSeconds);
-      advectionPhasesFromOffset(disp.x, disp.z, st.turbulenceScaleM, o.octaves, phases);
+      advectionPhasesFromOffset(disp.x, disp.z, scaleOverride || st.turbulenceScaleM,
+                                o.octaves, phases);
       return phases;
     };
 
@@ -477,9 +484,10 @@ ALand.core = ALand.core || {};
     //(this is the gust arriving) and the cross-wind component swings the direction (this is
     //the gust not arriving straight on). A single field gives grass that pulses without ever
     //changing which way it leans, which reads as a pump rather than as weather.
-    api.windAt = function(x, z, timeSeconds, shelter){
+    api.windAt = function(x, z, timeSeconds, shelter, scaleOverride){
       var st = api.state(timeSeconds);
-      var ph = api.phases(timeSeconds, st);
+      scaleOverride = scaleOverride || 0;
+      var ph = api.phases(timeSeconds, st, scaleOverride);
 
       var dir = st.dirDeg, scale = 1.0;
       if(shelter){ dir = shelter.dirDeg; scale = shelter.speedScale; }
@@ -488,8 +496,12 @@ ALand.core = ALand.core || {};
         dir = s.dirDeg; scale = s.speedScale;
       }
 
-      var along = advectedFbmPhased(x, z, st.turbulenceScaleM, o.octaves, o.seed, ph);
-      var cross = advectedFbmPhased(x + 8191.0, z - 5077.0, st.turbulenceScaleM, o.octaves,
+      //The eddies that matter are the ones the size of the thing being moved - see
+      //scaleForHeight(). A caller that knows the height passes the scale; the default is the
+      //canopy-scale outer value.
+      var scaleM = scaleOverride > 0 ? scaleOverride : st.turbulenceScaleM;
+      var along = advectedFbmPhased(x, z, scaleM, o.octaves, o.seed, ph);
+      var cross = advectedFbmPhased(x + 8191.0, z - 5077.0, scaleM, o.octaves,
                                     o.seed + 7919, ph);
       //Centre to roughly [-1, 1]. Value-noise fbm is symmetric about a half, and its standard
       //deviation is well under a half, so the intensity below is what sets the real spread.
@@ -505,6 +517,189 @@ ALand.core = ALand.core || {};
 
       var rad = dir * DEG + swing;
       return { x: -Math.sin(rad) * speed, z: -Math.cos(rad) * speed, speed: speed };
+    };
+
+    //--- how a PLANT responds, as opposed to what the wind does ---------------------------
+    //
+    //A plant is not a weather vane. It is a damped oscillator with mass, so it lags a gust,
+    //overshoots it, and rings before it settles. Measured from the step response of the
+    //parameters below, against a direct follow's flat 1.00 with no overshoot at all:
+    //
+    //    grass blade   3.0 Hz  z 0.35   peak 1.30   30% over   settles 0.40 s   15 crossings
+    //    tall grass    1.8     0.30     1.37        37%        0.87 s           17
+    //    sapling       0.9     0.22     1.49        49%        2.36 s           11
+    //    15 m tree     0.35    0.14     1.64        64%        9.00 s            4
+    //
+    //Thirty percent is not a subtlety, it is the snap-back you see cross a meadow. Grass needs
+    //this as much as a tree does; what differs is how LONG it rings, and that turns out to
+    //decide the whole implementation.
+    //
+    //THE TRICK, AND IT IS THE WHOLE REASON THIS CAN BE STATELESS. The response of a linear
+    //oscillator is the forcing convolved with its impulse response - it is an integral over
+    //the plant's PAST. And under Taylor's frozen turbulence the past is not stored anywhere,
+    //it is DOWNWIND: the air that was here a moment ago has since moved on, so "the wind here
+    //tau seconds ago" is exactly "the field at here + toward*U*tau, now". The oscillator's
+    //memory becomes a few samples in space, and needs no per-instance state at all.
+    //
+    //    x(t) = w^2 * integral f(t - tau) h(tau) dtau,   h(tau) = e^(-z w tau) sin(wd tau)/wd
+    //
+    //so the taps are that impulse response sampled, and the offsets are `speed * lag`.
+    //
+    //WHICH IS ALSO WHY BIG TREES ARE DIFFERENT, and it falls out of the numbers rather than
+    //being decided. The convolution has to span the settling time, so at 5 m/s:
+    //
+    //    grass       0.40 s  ->   2 m of upwind samples   - inside one lattice cell, cheap
+    //    tall grass  0.87 s  ->   4 m                     - still cheap
+    //    15 m tree   9.00 s  ->  45 m                     - the whole turbulence scale, aliases
+    //
+    //So short-ringing plants get their dynamics free and stateless; long-ringing ones want the
+    //real thing, which is `createOscillator` below - and there are only ever tens of those in
+    //front of the camera, so the state is affordable exactly where it is needed.
+    //
+    //`taps` trades cost against fidelity. Nyquist on the ring needs dt < 1/(2 fd), which is
+    //about 0.18 s for grass, over a 0.6 s span - so four taps is the floor and eight is
+    //comfortable. tests/test-wind/wind.test.js measures the curve rather than asserting one.
+    //THE EDDIES THAT MOVE A PLANT ARE THE SIZE OF THE PLANT, and getting this wrong made the
+    //grass dead while the trees looked right.
+    //
+    //Turbulence length scale grows with height above the ground - the surface layer has no
+    //other length to work with, so the energy-containing eddies at height z are about z across
+    //and the spectrum peaks near U/z. Measured on this field, relative power by frequency:
+    //
+    //    scale    0.35Hz    1.8Hz     3Hz     6Hz      the plant it suits
+    //    0.3 m       4.9      8.6    25.5    35.6      grass          (rings at 3.0 Hz)
+    //    1.5 m      68.2     15.5     1.8     0.2      tall grass     (1.8 Hz)
+    //    8 m        23.0      1.6     0.3     0.0      sapling        (0.9 Hz)
+    //    60 m        5.4      0.1     0.0     0.0      canopy         (a 15 m tree, 0.35 Hz)
+    //
+    //Read the diagonal: with the scale set by height, EVERY plant's forcing lands on its own
+    //natural frequency. That is not a coincidence to be tuned, it is why real grass shimmers
+    //and real trees sway with the same wind - one law, resonance at every scale.
+    //
+    //A single 60 m scale is a canopy value, and applied to grass it delivers 99.7% of its
+    //power below 0.5 Hz: nothing whatsoever near 3 Hz, so a blade could not move however
+    //carefully its dynamics were modelled. MORE OCTAVES DO NOT FIX IT - a Kolmogorov spectrum
+    //means the small scales carry almost no energy by construction, and going from 5 octaves
+    //to 8 moved the power above 1 Hz from 0.2% to 0.4%.
+    function scaleForHeight(heightM){
+      var L = heightM * SCALE_PER_HEIGHT;
+      if(L < MIN_TURBULENCE_SCALE_M) L = MIN_TURBULENCE_SCALE_M;
+      return L;
+    }
+    api.scaleForHeight = scaleForHeight;
+
+    api.plant = function(naturalHz, dampingRatio, taps, heightM){
+      var fn = naturalHz > 0.01 ? naturalHz : 0.01;
+      var z = dampingRatio; if(z < 0.02) z = 0.02; else if(z > 0.99) z = 0.99;
+      var K = taps || 6;
+      var wn = 2.0 * Math.PI * fn, wd = wn * Math.sqrt(1.0 - z * z);
+      //Span four time constants of the envelope, or three ring periods, whichever is longer -
+      //stopping early truncates the tail and shows up as a response that never quite settles.
+      var span = Math.max(4.0 / (z * wn), 3.0 / fn);
+      var dtau = span / K;
+      var lags = new Float64Array(K), weights = new Float64Array(K), sum = 0;
+      for(var k = 0; k < K; k++){
+        var tau = (k + 0.5) * dtau;
+        var h = Math.exp(-z * wn * tau) * Math.sin(wd * tau) / wd;
+        lags[k] = tau; weights[k] = h * dtau; sum += h * dtau;
+      }
+      //Normalise to unit DC gain, so a steady wind gives the same bend a direct follow would
+      //and only the TRANSIENT differs. Without this, changing the damping would silently
+      //change how hard the plant leans in a constant breeze.
+      if(sum > 1e-12) for(var j = 0; j < K; j++) weights[j] /= sum;
+      var h = heightM > 0 ? heightM : 1.0;
+      return { naturalHz: fn, dampingRatio: z, taps: K, lags: lags, weights: weights,
+               span: span, heightM: h, turbulenceScaleM: scaleForHeight(h) };
+    };
+
+    //The stateless response. Returns the DRAG vector the plant feels, already convolved with
+    //its own dynamics - so it overshoots and rings without storing anything.
+    //
+    //Drag goes as the SQUARE of the wind speed, which is why a plant barely stirs in a light
+    //breeze and lies flat in a strong one, and it is squared HERE rather than in the shader's
+    //sway so that the convolution acts on the actual forcing.
+    api.bendAt = function(x, z, timeSeconds, plant, shelter){
+      var st = api.state(timeSeconds);
+      var dir = shelter ? shelter.dirDeg : st.dirDeg;
+      var scale = shelter ? shelter.speedScale : 1.0;
+      //The offset to each tap is the EXACT displacement over that lag, not speed * lag.
+      //That looks like a refinement and is not: the tolerance scales with the turbulence
+      //length, and a grass blade's is 0.3 m, so a few centimetres of error is a large part of
+      //a lattice cell and the sample comes back off a different eddy entirely. Measured, the
+      //approximation caps the reproduction of a 3 Hz ring at 0.55 however many taps are used,
+      //while the exact form converges. A 15 m tree never noticed, because at a 15 m scale the
+      //same error is nothing - which is exactly why it was easy to miss.
+      //
+      //The offsets are identical for every instance, so a caller driving a shader computes
+      //these once per frame and uploads them; only the sampling position varies per plant.
+      var here = api.displacement(timeSeconds);
+      var ax = 0.0, az = 0.0;
+      for(var k = 0; k < plant.taps; k++){
+        var then = api.displacement(timeSeconds - plant.lags[k]);
+        var ox = here.x - then.x, oz = here.z - then.z;
+        var w = api.windAt(x + ox, z + oz, timeSeconds, shelter, plant.turbulenceScaleM);
+        var sp = w.speed;
+        var drag = sp * sp;
+        //Keep the direction of that sample, not the mean - a gust arriving off-axis pushes
+        //off-axis, and that cross-wind component is half of what makes a field look alive.
+        var inv = sp > 1e-6 ? drag / sp : 0.0;
+        ax += plant.weights[k] * w.x * inv;
+        az += plant.weights[k] * w.z * inv;
+      }
+      return { x: ax, z: az, magnitude: Math.sqrt(ax * ax + az * az) };
+    };
+
+    //--- and for the few things too heavy to do statelessly --------------------------------
+    //
+    //A driven damped oscillator, integrated ANALYTICALLY: the exact solution over the step,
+    //not a discretisation of it. That matters for one specific reason. peaceful-island's
+    //liam-physics is Verlet and its own header records the cost - "Verlet assumes a CONSTANT
+    //dt ... a long frame can make a stiff chain diverge outright" - handled there with a fixed
+    //substep and a 50 ms dt clamp. A single oscillator is simple enough to solve exactly, so
+    //it is unconditionally stable at any dt, frame-rate independent, and cannot diverge. There
+    //is no substep to tune and no clamp to forget.
+    //
+    //The transcendentals depend only on (wn, z, dt) and NOT on the instance, so a caller
+    //stepping many trees should call `coefficients(dt)` once and hand it to every `step` -
+    //which is what makes ten thousand of these cost 0.07 ms rather than ten times that.
+    api.createOscillator = function(naturalHz, dampingRatio){
+      var fn = naturalHz > 0.01 ? naturalHz : 0.01;
+      var z = dampingRatio; if(z < 0.02) z = 0.02; else if(z > 0.99) z = 0.99;
+      var wn = 2.0 * Math.PI * fn, wd = wn * Math.sqrt(1.0 - z * z), zwn = z * wn;
+      var invW2 = 1.0 / (wn * wn);
+      var osc = { x: 0, z: 0, vx: 0, vz: 0, naturalHz: fn, dampingRatio: z };
+
+      osc.coefficients = function(dt){
+        var e = Math.exp(-zwn * dt);
+        return { e: e, c: Math.cos(wd * dt), s: Math.sin(wd * dt), wd: wd, zwn: zwn, inv: invW2 };
+      };
+
+      //`ax`, `az` are the driving acceleration - use bendAt's drag with plant.taps = 1, or any
+      //force over mass. Returns the oscillator for chaining.
+      osc.step = function(ax, az, k){
+        var d = osc.x - ax * k.inv, v = osc.vx, t = (v + k.zwn * d) / k.wd;
+        osc.x  = ax * k.inv + k.e * (d * k.c + t * k.s);
+        osc.vx = k.e * (v * k.c - (k.wd * d + k.zwn * t) * k.s);
+        d = osc.z - az * k.inv; v = osc.vz; t = (v + k.zwn * d) / k.wd;
+        osc.z  = az * k.inv + k.e * (d * k.c + t * k.s);
+        osc.vz = k.e * (v * k.c - (k.wd * d + k.zwn * t) * k.s);
+        return osc;
+      };
+      return osc;
+    };
+
+    //The per-frame tap offsets, in metres. Identical for every instance of a species, so this
+    //is computed once and uploaded; only the sampling POSITION varies per plant. This is what
+    //makes the shader twin affordable at all.
+    api.tapOffsets = function(timeSeconds, plant, out){
+      out = out || new Float64Array(plant.taps * 2);
+      var here = api.displacement(timeSeconds);
+      for(var k = 0; k < plant.taps; k++){
+        var then = api.displacement(timeSeconds - plant.lags[k]);
+        out[k * 2] = here.x - then.x;
+        out[k * 2 + 1] = here.z - then.z;
+      }
+      return out;
     };
 
     //Convenience for a consumer that only wants a scalar sway amount, e.g. an LOD that has

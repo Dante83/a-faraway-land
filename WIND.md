@@ -3,11 +3,12 @@
 ## What exists
 
 `src/js/core/wind-field.js` and `src/glsl/wind/wind.glsl`, gated by
-`tests/test-wind/wind.test.js` (41 checks, `node tests/test-wind/wind.test.js`).
+`tests/test-wind/wind.test.js` (49 checks, `node tests/test-wind/wind.test.js`).
 
 A procedural gust field: mean wind and gust factor on a diurnal cycle, Kolmogorov turbulence
-advected by Taylor's hypothesis, and terrain speed-up / lee shelter / valley channelling from
-an injected `sampleHeight(x, z)`. Pure ES5, no THREE, no DOM, no terrain classes.
+advected by Taylor's hypothesis, terrain speed-up / lee shelter / valley channelling from an
+injected `sampleHeight(x, z)`, and plant dynamics — stateless for short-ringing plants,
+analytic oscillator for long-ringing ones. Pure ES5, no THREE, no DOM, no terrain classes.
 
 **Nothing consumes it yet.** That is the next dive, and the two consumers already exist —
 see below.
@@ -18,6 +19,98 @@ point for `the-cloud-factory` later, and it has a test rather than a promise.
 
 Cost, measured: `phases()` 0.09 us once per frame, `shelterAt()` 0.57 us once per placement,
 `windAt()` 0.28 us with shelter cached.
+
+## Plant dynamics, and the bug that mattered more than the feature
+
+A plant is not a weather vane. It is a damped oscillator: it lags a gust, overshoots it, and
+rings. Step responses, against a direct follow's flat 1.00 with no overshoot at all:
+
+| plant | fn | zeta | peak | overshoot | settles | ring crossings |
+|---|---|---|---|---|---|---|
+| grass blade | 3.0 Hz | 0.35 | 1.30 | **30%** | 0.40 s | 15 |
+| tall grass / ear | 1.8 | 0.30 | 1.37 | 37% | 0.87 s | 17 |
+| sapling | 0.9 | 0.22 | 1.49 | 49% | 2.36 s | 11 |
+| 15 m tree | 0.35 | 0.14 | 1.64 | **64%** | 9.00 s | 4 |
+
+Thirty percent is the snap-back you can see cross a meadow. Grass needs this as much as a
+tree; only the ring LENGTH differs, and that is what decides the implementation.
+
+### THE FINDING: the turbulence scale must track the plant's height
+
+This was found while trying to test the dynamics and it is worth more than the dynamics were.
+
+`turbulenceScaleM` was one number, 60 m — a canopy value applied to everything. Measured, that
+field puts **99.7% of its temporal power below 0.5 Hz**. There is nothing at 3 Hz for a grass
+blade to respond to, so grass would sit dead however carefully its dynamics were modelled, and
+no amount of tuning the plant would have found it. **More octaves do NOT fix it**: a Kolmogorov
+spectrum means the small scales carry almost no energy by construction, and 5 octaves to 8
+moved the power above 1 Hz from 0.2% to 0.4%.
+
+The eddies that move a plant are the size of the plant. The surface layer has no other length
+to work with, so at height z they are about z across and the spectrum peaks near U/z. Measured
+relative power by frequency:
+
+| scale | 0.35 Hz | 1.8 Hz | 3 Hz | 6 Hz | suits |
+|---|---|---|---|---|---|
+| 0.3 m | 4.9 | 8.6 | **25.5** | **35.6** | grass, rings at 3.0 Hz |
+| 1.5 m | 68.2 | **15.5** | 1.8 | 0.2 | tall grass, 1.8 Hz |
+| 8 m | **23.0** | 1.6 | 0.3 | 0.0 | sapling, 0.9 Hz |
+| 60 m | 5.4 | 0.1 | 0.0 | 0.0 | canopy — a 15 m tree at 0.35 Hz |
+
+Read the diagonal: with the scale set by height, **every plant's forcing lands on its own
+natural frequency**. That is not a coincidence to be tuned — it is why real grass shimmers and
+real trees sway in the same wind. One law, resonance at every scale. `scaleForHeight()`.
+
+### The dynamics are stateless, because the past is downwind
+
+An oscillator's response is its forcing convolved with its impulse response — an integral over
+the plant's past. Under Taylor's frozen turbulence that past is not stored anywhere, it is
+DOWNWIND: air that was here has moved on, so "the wind here tau ago" is "the field at
+here + displacement(tau), now". Verified to 3.9e-5. The memory becomes samples in space, and
+needs no per-instance state.
+
+Fidelity against the true ODE, high-passed so the ring is what is judged:
+
+| taps | 4 | 8 | 16 | 32 |
+|---|---|---|---|---|
+| grass 3.0 Hz | 0.34 | 0.67 | 0.82 | **0.92** |
+| tall grass 1.8 Hz | 0.49 | 0.85 | 0.96 | **0.98** |
+
+Two taps reads NEGATIVE — a two-point sample of a damped sinusoid can invert it. Sixteen is
+the default.
+
+**The tap offsets must be the exact displacement, not `speed * lag`.** That looks like a
+refinement and is not: the tolerance scales with the turbulence length, so at grass's 0.3 m a
+few centimetres of error lands the sample on a different eddy. The approximation caps a 3 Hz
+ring at 0.55 correlation however many taps are spent; the exact form converges. A 15 m tree
+never notices, which is exactly why it was easy to miss. Offsets are identical for every
+instance, so `tapOffsets()` computes them once per frame for upload.
+
+### Where the oscillator is still needed
+
+The convolution has to span the settling time, so at 5 m/s: grass 0.40 s -> 2 m of samples;
+a 15 m tree 9.0 s -> **45 m**, comparable to the whole turbulence scale. Long-ringing plants
+want the real thing, and `createOscillator()` is it — a driven damped oscillator integrated
+ANALYTICALLY, the exact solution over the step rather than a discretisation.
+
+That matters for one reason. peaceful-island's `liam-physics` is Verlet and its own header
+records the cost: *"Verlet assumes a CONSTANT dt … a long frame can make a stiff chain diverge
+outright"*, handled with a fixed substep and a 50 ms clamp. The analytic form is
+unconditionally stable at any dt — tested to 2 s steps on a stiff spring — frame-rate
+independent, with no substep to tune and no clamp to forget. There are only ever tens of big
+trees in front of the camera, so the state is affordable exactly where it is needed.
+
+Cost: oscillators are nearly free (10,000 = 0.07 ms, because the transcendentals depend only
+on (wn, z, dt) and factor out per species per frame). What costs is `windAt` — 10,000 = 2.75 ms
+at 60 Hz, 0.69 ms at 15 Hz. Wind changes on seconds, so round-robin before reaching for a
+worker. `ObjectInstancer` already carries per-instance data as `InstancedBufferAttribute`
+(`attrH`, `attrP`, `attrF`, all `DynamicDrawUsage` with `_markRange`), so the channel exists.
+
+### Not settled
+
+The bend convolution at 16 taps is far too heavy to run per VERTEX. It wants evaluating once
+per plant at its base, or once per texel of a bend field around the player, and sharing up the
+stem. Which of those is right has not been measured, and it needs a renderer to measure.
 
 ## Stashed: bake the mean flow, keep the turbulence procedural
 

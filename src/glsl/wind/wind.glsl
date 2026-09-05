@@ -27,6 +27,14 @@
 #define WIND_OCTAVES 5
 #endif
 
+//Taps in the plant-dynamics convolution below. Measured against the true ODE, high-passed so
+//the ring is what is judged: grass 8 taps 0.67, 16 taps 0.82, 32 taps 0.92; tall grass 0.85,
+//0.96, 0.98. Sixteen is the sensible default; two is worse than useless (it reads NEGATIVE
+//correlation, because a two-point sample of a damped sinusoid can invert it).
+#ifndef WIND_TAPS
+#define WIND_TAPS 16
+#endif
+
 #define WIND_PERIOD      256.0
 #define WIND_ROT_C       0.8775825619
 #define WIND_ROT_S       0.4794255386
@@ -126,4 +134,52 @@ vec3 windSway(vec3 basePos, float heightFrac, float stiffness, float scaleM, flo
     vec2 drag = m > 1e-5 ? (w / m) * (m * m) : vec2(0.0);
     float lever = heightFrac * heightFrac;
     return vec3(drag.x, 0.0, drag.y) * stiffness * lever;
+}
+
+//--- plant dynamics -------------------------------------------------------------------
+//The twin of WindField.bendAt(). A plant is not a weather vane: it is a damped oscillator,
+//so it lags a gust, overshoots it and rings. Measured step responses — grass 30% overshoot
+//settling in 0.40 s, a 15 m tree 64% over 9.0 s — against a direct follow's flat 1.00.
+//
+//This is STATELESS, and the reason is Taylor's frozen turbulence. An oscillator's response
+//is its forcing convolved with its impulse response, an integral over the plant's past — and
+//the past is not stored anywhere, it is DOWNWIND. The air that was here a moment ago has
+//moved on, so "the wind here tau ago" is "the field at here + displacement(tau), now". The
+//memory becomes samples in space and needs no per-instance state.
+//
+//    uniform vec2  uWindTapOffset[WIND_TAPS];  // metres, from WindField.tapOffsets()
+//    uniform float uWindTapWeight[WIND_TAPS];  // impulse response, normalised to unit DC
+//    uniform float uWindPlantScale;            // plant.turbulenceScaleM — see below
+//
+//THE OFFSETS ARE EXACT DISPLACEMENTS, NOT speed*lag, and the CPU computes them because it has
+//the integral. Using speed*lag caps a 3 Hz ring at 0.55 correlation however many taps you
+//spend: the tolerance scales with the turbulence length, and grass's is 0.3 m, so centimetres
+//of error land the sample on a different eddy. A 15 m tree never notices.
+//
+//THE SCALE MUST TRACK THE PLANT'S HEIGHT. Eddies that move a plant are the size of the plant;
+//the surface layer has no other length, so at height z they are about z across. With one
+//canopy-scale value applied to everything, 99.7% of the field's power sits below 0.5 Hz and a
+//grass blade has nothing near its 3 Hz to respond to — it would be dead however carefully its
+//dynamics were modelled. More octaves do NOT fix it: a Kolmogorov spectrum means the small
+//scales carry almost no energy by construction.
+//
+//Taps trade cost against fidelity. Measured against the true ODE (high-passed, so the ring is
+//what is being judged): grass 8 taps 0.67, 16 taps 0.82, 32 taps 0.92; tall grass 0.85 / 0.96
+/// 0.98. Sixteen is the sensible default. This is far too heavy to run per VERTEX — evaluate
+//it once per plant at its base, or once per texel of a bend field, and share it up the stem.
+vec2 windBend(vec2 worldXZ, float plantScaleM, float speedMs, float dirRad, float intensity,
+              int seed, vec2 phases[WIND_OCTAVES],
+              vec2 tapOffset[WIND_TAPS], float tapWeight[WIND_TAPS]){
+    vec2 acc = vec2(0.0);
+    for(int k = 0; k < WIND_TAPS; k++){
+        vec2 w = windAt(worldXZ + tapOffset[k], plantScaleM, speedMs, dirRad, intensity,
+                        seed, phases);
+        //Drag goes as the SQUARE of the speed — a plant barely stirs in a light breeze and
+        //lies flat in a strong one — and it is squared here so the convolution acts on the
+        //actual forcing rather than on the wind. Keep the sample's own direction: a gust
+        //arriving off-axis pushes off-axis, and that is half of what makes a field look alive.
+        float sp = length(w);
+        acc += tapWeight[k] * w * sp;
+    }
+    return acc;
 }

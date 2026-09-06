@@ -28,6 +28,7 @@ AFRAME.registerPrimitive('a-land-terrain', AFRAME.utils.extendDeep({}, AFRAME.pr
     'wind-gust': 'land-terrain.windGust',
     'wind-dir': 'land-terrain.windDir',
     'wind-style': 'land-terrain.windStyle',
-    'wind-style-amp': 'land-terrain.windStyleAmp'
+    'wind-style-amp': 'land-terrain.windStyleAmp',
+    'wind-variability': 'land-terrain.windVariability'
   }
 }));

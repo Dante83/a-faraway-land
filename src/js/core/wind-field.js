@@ -275,6 +275,26 @@ ALand.core = ALand.core || {};
     channelStrength:  0.7,
     //Length of a day in seconds of world time.
     dayLengthS:       86400.0,
+    //THE SYNOPTIC SCALE - weather systems, not gusts. See synopticAt() for why this is seeded
+    //noise rather than a Markov chain, and why it has to repeat.
+    //
+    //  synopticAmp     - how much the day's wind varies from day to day, as a fraction. 0.4
+    //                    means a windy afternoon runs 0.6x to 1.4x of daySpeedMs depending on
+    //                    the system overhead: 3.3 to 7.7 m/s at the default. A breeze either
+    //                    way, which is the point - no hurricanes, just a world that is not the
+    //                    same every morning. 0 switches the whole synoptic layer off and
+    //                    restores the exactly-repeating day this file had before.
+    //  synopticDirDeg  - how far the prevailing bearing swings between systems, degrees. This
+    //                    is ON TOP of dirWanderDeg, which is the within-day backing and veering.
+    //  synopticSystemDays - how long one weather system lasts. Two to four days is the real
+    //                    synoptic band.
+    //  synopticPeriodDays - after this the weather repeats EXACTLY. Not a physical quantity: it
+    //                    is what lets displacement() stay a bounded table and a pure function of
+    //                    time. Costs 1440 samples per day of period, so 12 days is ~230 KB.
+    synopticAmp:        0.4,
+    synopticDirDeg:     40.0,
+    synopticSystemDays: 2.5,
+    synopticPeriodDays: 12.0,
     //WORLD SECONDS PER REAL SECOND, and it exists because a metaverse runs its clock fast.
     //
     //⚠ ACCELERATING TIME MUST NOT ACCELERATE THE WIND. At 8x, the SUN should cross the sky eight
@@ -320,6 +340,125 @@ ALand.core = ALand.core || {};
     var h = hourOfDay - 6.0 - MIXING_LAG_H;
     var s = Math.sin(Math.PI * h / 12.0);
     return s < 0 ? 0 : s;
+  }
+
+  //--- THE WEATHER ABOVE THE DAY --------------------------------------------------------
+  //
+  //The diurnal curve above is the same every day. Real weather is not: a run of blustery days
+  //gives way to a still one, the prevailing bearing swings round, and none of it is fast. That
+  //is the SYNOPTIC scale - weather systems, two to four days across - and this is the smallest
+  //thing that produces it. It is a HOLD-OVER. `the-cloud-factory` will one day simulate this
+  //properly and drive the sky with it; until then a world should not have identical weather
+  //every day, and `state()` is the seam that makes replacing this a one-line change.
+  //
+  //⚠⚠ IT IS NOT A MARKOV CHAIN, AND THAT IS DELIBERATE. A chain is stateful: it steps from
+  //where it was. Two players who joined at different times would then diverge, and scrubbing
+  //the editor timeline backwards could not reproduce what it had just shown. Every other time-
+  //varying thing in this file is a pure function of `t` for exactly that reason - see the note
+  //on the displacement table. Seeded value noise over the day index is indistinguishable from a
+  //slow random walk to look at, needs no state, and mean-reverts for free because noise is
+  //bounded by construction: a windy week cannot compound into a gale the way an unclamped chain
+  //can. It is also the same `hash2i` the turbulence uses, so it inherits the GLSL twin.
+  //
+  //⚠ IT IS EXACTLY PERIODIC over `synopticPeriodDays`, and that is load-bearing rather than a
+  //simplification. The displacement table integrates the mean wind over one PERIOD and reuses
+  //it forever; a field that never repeated would need a table that grew without bound. So the
+  //noise lattice wraps, the table spans the whole period, and the weather repeats after (by
+  //default) twelve days - long enough that nobody will meet the seam, short enough to table.
+  //
+  //Two octaves, so systems are not uniformly sized. Their sum is not uniformly distributed and
+  //that is right: most days sit near the average and the extremes are rare, which is what
+  //weather does.
+  function value1dPeriodic(u, cells, seed){
+    var i0 = Math.floor(u), f = u - i0;
+    var a = hash2i(((i0 % cells) + cells) % cells, 0, seed);
+    var b = hash2i((((i0 + 1) % cells) + cells) % cells, 0, seed);
+    return a + (b - a) * fade(f);
+  }
+
+  //How many noise cells fit in the period. The author sets a period and a system length; the
+  //lattice needs an integer, so the effective system length is periodDays/cells and may differ
+  //slightly from what was asked. `synopticCells` reports what was actually used.
+  //Capped at 128 because the second octave runs at 2x and `hash2i` masks its lattice to 256.
+  function synopticCells(o){
+    var n = Math.round((o.synopticPeriodDays || 0) / (o.synopticSystemDays || 1));
+    if(!(n >= 2)) n = 2;
+    return n > 128 ? 128 : n;
+  }
+
+  function synopticOn(o){
+    return (o.synopticAmp > 0 || o.synopticDirDeg > 0) && o.synopticPeriodDays >= 1;
+  }
+
+  function synopticRaw(u, cells, sa, sb){
+    return 0.667 * value1dPeriodic(u, cells, sa) +
+           0.333 * value1dPeriodic(u * 2.0, cells * 2, sb);
+  }
+
+  //⚠⚠ MEASURE THE NOISE, NEVER ASSUME ITS STATISTICS. Two octaves of value noise have a mean of
+  //0.5 and a range of [0,1] IN EXPECTATION OVER INFINITE CELLS. Over the five cells this
+  //actually uses, one seed realises whatever it realises: the first cut came out with a mean of
+  //1.079 and a range of 0.88-1.25, against a documented 0.6-1.4. Both halves matter. The mean
+  //silently redefined `daySpeedMs` - ask for a 5.5 m/s afternoon and get 5.9, with every height
+  //law in this file fitted through the old number. The range made `synopticAmp` mean nothing
+  //like what its comment claimed.
+  //
+  //This file has made exactly this mistake before, and WIND.md records it: an fbm treated as
+  //unit variance when its sd is 0.252. Same error, different octave count. So the period is
+  //finite and known - just SCAN it, and map what is actually there onto what was asked for.
+  //
+  //The map sends the realised mean to 1.0 and the largest realised excursion to `amp`, so the
+  //long-run mean wind is exactly `daySpeedMs` (the calibration all the plant laws assume) and
+  //`amp` is a true bound that one day per period actually reaches.
+  //
+  //Cached per (seed, cells) - it is a property of the lattice, not of the time being asked for.
+  //
+  //⚠ THE SCAN MUST BE DENSER THAN THE THING IT IS BOUNDING. At 16 samples per cell the measured
+  //extremum sat just inside the true one, so a `t` landing between two scan points produced a
+  //multiplier a hair outside 1±amp and the bound test failed - correctly. 64/cell puts the
+  //sampled extremum within a rounding error of the real one on a curve this smooth (two octaves,
+  //fade-interpolated), and the clamp in synopticAt() makes the bound exact regardless. Belt and
+  //braces on purpose: the scan makes the clamp never bind, the clamp makes the promise true.
+  var SYN_CAL = {};
+  function synopticCal(cells, sa, sb){
+    var key = cells + ':' + sa + ':' + sb;
+    var c = SYN_CAL[key];
+    if(c) return c;
+    var N = cells * 64, sum = 0, i, v, vals = new Float64Array(N);
+    for(i = 0; i < N; i++){
+      v = synopticRaw((i / N) * cells, cells, sa, sb);
+      vals[i] = v; sum += v;
+    }
+    var mean = sum / N, dev = 0;
+    for(i = 0; i < N; i++){ var d = Math.abs(vals[i] - mean); if(d > dev) dev = d; }
+    c = { mean: mean, dev: dev > 1e-9 ? dev : 1 };
+    SYN_CAL[key] = c;
+    return c;
+  }
+
+  //The weather system at this moment, as a multiplier on the day's wind and an offset on its
+  //bearing. A pure function of world time. speedMul is floored well above zero - a synoptic lull
+  //is a still day, never a vacuum, and the floor also keeps `displacement()` monotone.
+  function synopticAt(timeSeconds, o){
+    if(!synopticOn(o)) return { speedMul: 1, dirDeg: 0 };
+    var cells = synopticCells(o);
+    var days  = timeSeconds / o.dayLengthS;
+    var u     = (days / o.synopticPeriodDays) * cells;
+    var seed  = (o.seed | 0);
+
+    var sS = seed ^ 0x5be1, sS2 = seed ^ 0x5be2;
+    var sD = seed ^ 0xd17a, sD2 = seed ^ 0xd17b;
+    var cS = synopticCal(cells, sS, sS2), cD = synopticCal(cells, sD, sD2);
+
+    var nS = (synopticRaw(u, cells, sS, sS2) - cS.mean) / cS.dev;   //[-1, 1], mean 0
+    var nD = (synopticRaw(u, cells, sD, sD2) - cD.mean) / cD.dev;
+
+    //Clamped so 1±amp is a GUARANTEE rather than a measurement. See synopticCal.
+    var amp = o.synopticAmp || 0;
+    var mul = 1.0 + amp * (nS < -1 ? -1 : nS > 1 ? 1 : nS);
+    if(mul < 0.15) mul = 0.15;
+    var dd = nD < -1 ? -1 : nD > 1 ? 1 : nD;
+    return { speedMul: mul, dirDeg: (o.synopticDirDeg || 0) * dd };
   }
 
   //--- ONE LAW: everything a plant is, derived from how tall it is -----------------------
@@ -609,36 +748,68 @@ ALand.core = ALand.core || {};
     //matter - a stateful accumulator would give two players different weather and would make
     //the editor's timeline scrub jump the field.
     //
-    //Periodic over `dayLengthS`, so a whole day is one constant and any later time is
-    //`days * dayTotal + a lookup`. That assumes the mean wind repeats daily, which the
-    //built-in day does exactly. A driven state that does NOT repeat daily should supply its
-    //own `displacementX`/`displacementZ` on the state object, and this table is then unused.
-    var DISP_SAMPLES = 1440;                    //one per minute of world time
+    //Periodic over ONE PERIOD, so the whole period is one constant and any later time is
+    //`periods * periodTotal + a lookup`.
+    //
+    //⚠⚠ THE PERIOD IS NOT ALWAYS A DAY, AND ASSUMING IT WAS WOULD HAVE BEEN SILENT. This table
+    //used to span exactly one day, on the stated assumption that the mean wind repeats daily -
+    //which the diurnal curve does exactly. The synoptic layer breaks that assumption: day three
+    //is windier than day one and blows from further south. A one-day table would then have
+    //advected EVERY day at day one's weather, forever, while `state()` correctly reported the
+    //new wind to every plant. Leaves leaning one way, the field sweeping another, nothing
+    //erroring - the same failure shape as the cached displacement table in setOptions and as the
+    //frozen clock before it. This repo has now met it three times.
+    //
+    //So the table spans `synopticPeriodDays`, which is why that option exists and why the
+    //synoptic noise had to be exactly periodic. With the synoptic layer off, PERIOD_DAYS is 1
+    //and every line below reduces to precisely what it was.
+    //
+    //A driven state that does not repeat over the period should supply its own
+    //`displacementX`/`displacementZ` on the state object, and this table is then unused - which
+    //is the route `the-cloud-factory` will take, since a real simulation repeats never.
+    //One sample per minute of world time, kept from before the period was widened. MEASURED
+    //rather than assumed, because the table now costs `synopticPeriodDays` times as much:
+    //
+    //   1440/day  15.4 ms  270 KB  worst advection error 0.0121 m/s   <- this
+    //    720/day   9.3 ms  135 KB                        0.0241
+    //    360/day   5.3 ms   67 KB                        0.0478       <- at the test tolerance
+    //
+    //The error is FIRST order in dt, not second, because mixingFraction has a kink where it
+    //clamps at dawn and dusk. Halving the density to save 7 ms of one-time build would put the
+    //error at the 0.05 m/s the tests allow, so it stays. 15 ms lands once, during world load,
+    //while tiles are streaming; 270 KB is nothing on the hardware this targets.
+    //
+    //⚠ BOTH SCALE LINEARLY WITH `synopticPeriodDays`. A 60-day period is 75 ms and 1.3 MB.
+    var DISP_PER_DAY = 1440;                    //one per minute of world time
     var dispX = null, dispZ = null, dispDayX = 0, dispDayZ = 0;
+    var dispSamples = DISP_PER_DAY, dispPeriodS = 0;
 
     function buildDisplacementTable(){
-      dispX = new Float64Array(DISP_SAMPLES + 1);
-      dispZ = new Float64Array(DISP_SAMPLES + 1);
-      var dt = o.dayLengthS / DISP_SAMPLES;
-      for(var i = 0; i < DISP_SAMPLES; i++){
+      var periodDays = synopticOn(o) ? o.synopticPeriodDays : 1;
+      dispSamples = Math.round(DISP_PER_DAY * periodDays);
+      dispPeriodS = o.dayLengthS * periodDays;
+      dispX = new Float64Array(dispSamples + 1);
+      dispZ = new Float64Array(dispSamples + 1);
+      var dt = dispPeriodS / dispSamples;
+      for(var i = 0; i < dispSamples; i++){
         //Midpoint rule: second-order for the cost of the same number of samples.
         var st = api.state((i + 0.5) * dt);
         var rad = st.dirDeg * DEG;
         dispX[i + 1] = dispX[i] + (-Math.sin(rad) * st.speedMs) * dt;
         dispZ[i + 1] = dispZ[i] + (-Math.cos(rad) * st.speedMs) * dt;
       }
-      dispDayX = dispX[DISP_SAMPLES];
-      dispDayZ = dispZ[DISP_SAMPLES];
+      dispDayX = dispX[dispSamples];
+      dispDayZ = dispZ[dispSamples];
     }
 
     api.displacement = function(timeSeconds){
       var st = externalState ? api.state(timeSeconds) : null;
       if(st && st.displacementX != null) return { x: st.displacementX, z: st.displacementZ };
       if(!dispX) buildDisplacementTable();
-      var days = Math.floor(timeSeconds / o.dayLengthS);
-      var rem = timeSeconds - days * o.dayLengthS;
-      var u = rem / o.dayLengthS * DISP_SAMPLES;
-      var i = Math.floor(u); if(i < 0) i = 0; else if(i > DISP_SAMPLES - 1) i = DISP_SAMPLES - 1;
+      var days = Math.floor(timeSeconds / dispPeriodS);          //PERIODS, not days
+      var rem = timeSeconds - days * dispPeriodS;
+      var u = rem / dispPeriodS * dispSamples;
+      var i = Math.floor(u); if(i < 0) i = 0; else if(i > dispSamples - 1) i = dispSamples - 1;
       var f = u - i;
       //DIVIDED BY THE TIME SCALE, which is what keeps a fast calendar from becoming a fast wind.
       //The table integrates the mean wind over WORLD seconds; dividing turns it into the same
@@ -659,10 +830,19 @@ ALand.core = ALand.core || {};
       hour = hour - Math.floor(hour / 24.0) * 24.0;
       var mix = mixingFraction(hour);
 
-      var speed = o.calmSpeedMs + (o.daySpeedMs - o.calmSpeedMs) * mix;
+      //THE WEATHER SYSTEM OVERHEAD, which is what stops every day being the same day. It scales
+      //the whole diurnal curve rather than being added to it: a still system means a calm night
+      //AND a calm afternoon, which is how a settled spell actually reads. Gustiness follows for
+      //free, because turbulenceIntensity is a RATIO and the gust it produces is a fraction of
+      //the mean - a blustery system is absolutely gustier without a third noise channel.
+      var syn = synopticAt(timeSeconds, o);
+
+      var speed = (o.calmSpeedMs + (o.daySpeedMs - o.calmSpeedMs) * mix) * syn.speedMul;
 
       //Direction wanders with the same cycle, a quarter-period out of phase so the shift
-      //happens through the morning rather than at the windiest moment.
+      //happens through the morning rather than at the windiest moment. The synoptic offset is
+      //added on top: the within-day backing and veering rides a bearing that is itself slowly
+      //swinging as systems pass.
       var wander = Math.sin(2.0 * Math.PI * (hour - 9.0) / 24.0) * o.dirWanderDeg * 0.5;
 
       //Stable air at night suppresses turbulence but never removes it: there is always
@@ -670,12 +850,16 @@ ALand.core = ALand.core || {};
       var intensity = neutralIntensity * (0.45 + 0.55 * mix);
 
       return {
-        dirDeg: normaliseBearing(o.dirDeg + wander),
+        dirDeg: normaliseBearing(o.dirDeg + wander + syn.dirDeg),
         speedMs: speed,
         turbulenceIntensity: intensity,
         gustFactor: 1.0 + PEAK_FACTOR * intensity,
         turbulenceScaleM: o.turbulenceScaleM,
-        hourOfDay: hour
+        hourOfDay: hour,
+        //What the system overhead is doing, for anything that wants to SAY so - a debug
+        //read-out, or an editor showing an author why today is calmer than yesterday.
+        synopticSpeedMul: syn.speedMul,
+        synopticDirDeg: syn.dirDeg
       };
     };
 
@@ -1138,6 +1322,9 @@ ALand.core = ALand.core || {};
     advectionPhasesFromOffset: advectionPhasesFromOffset,
     advectedFbmPhased: advectedFbmPhased,
     mixingFraction: mixingFraction,
+    synopticAt: synopticAt,
+    synopticCells: synopticCells,
+    value1dPeriodic: value1dPeriodic,
     normaliseBearing: normaliseBearing,
     fbmUnitScale: fbmUnitScale,
     FBM_SD1: FBM_SD1,

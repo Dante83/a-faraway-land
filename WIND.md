@@ -3,10 +3,11 @@
 ## What exists, and what now consumes it
 
 `src/js/core/wind-field.js` and `src/glsl/wind/wind.glsl`, gated by
-`tests/test-wind/wind.test.js` (274 checks) and `tests/test-wind/check-wind-clock.js`, both run by
+`tests/test-wind/wind.test.js` (318 checks) and `tests/test-wind/check-wind-clock.js`, both run by
 `tests/test-wind/run.sh`.
 
-A procedural gust field: mean wind and gust factor on a diurnal cycle, Kolmogorov turbulence
+A procedural gust field: mean wind and gust factor on a diurnal cycle under slowly passing
+weather systems, Kolmogorov turbulence
 advected by Taylor's hypothesis, terrain speed-up / lee shelter / valley channelling from an
 injected `sampleHeight(x, z)`, and plant dynamics — stateless for short-ringing plants,
 analytic oscillator for long-ringing ones. Pure ES5, no THREE, no DOM, no terrain classes.
@@ -442,6 +443,113 @@ The short version: the extent is frozen at the 5.5 m/s reference so the **texel 
 while `L = U/fn` grows with the wind — so texels per eddy is `10 · U/5.5`. **A storm is the crisp
 case; a still morning at 2 m/s is 3.6 texels per eddy, over half the error of not doing the
 convolution at all.** It sounds wrong because "stronger wind is harder to render" sounds right.
+
+## The weather above the day — synoptic systems, and why they are not a Markov chain
+
+The diurnal curve is the same every day. Real weather is not: a blustery run gives way to a
+settled one, the prevailing bearing swings round, and none of it is fast. That is the **synoptic**
+scale — weather systems, two to four days across — and `synopticAt()` is the smallest thing that
+produces it.
+
+**It is a hold-over, stated as one.** `the-cloud-factory` is a real weather simulator and will one
+day drive the sky as well as the wind; it turned out to be genuinely hard, and in the meantime a
+world should not have identical weather every morning. The handover is already the seam it always
+was: supply `opts.state` and this entire layer is bypassed, tested in §7 of the suite.
+
+Twelve days at greenfield's defaults (5.5 m/s westerly):
+
+```
+day   dawn   14:30   gust    from     character
+  0   0.84    3.98     6.0   NW 310°   settled
+  3   1.36    6.20     9.4  WNW 283°   blustery
+  6   1.12    4.50     6.8  WNW 287°   settled
+  8   1.45    7.29    11.1    W 261°   blustery
+ 11   0.72    3.63     5.5  NNW 327°   settled
+```
+
+Windiest gust in a whole period: 11.1 m/s. A fresh breeze. No storms, by construction.
+
+### ⚠⚠ A Markov chain would have been the wrong shape
+
+A chain is stateful — it steps from where it was. Two players who joined at different times would
+diverge, and scrubbing the editor timeline backwards could not reproduce what it had just shown.
+Every other time-varying thing in this file is a pure function of `t` for exactly that reason, and
+the displacement table's own comment says so.
+
+**Seeded value noise over the day index is indistinguishable from a slow random walk to look at**,
+needs no state, and mean-reverts for free because noise is bounded: a windy week cannot compound
+into a gale the way an unclamped chain can. It reuses `hash2i`, so it inherits the GLSL twin.
+
+### ⚠ It repeats exactly, and that is load-bearing
+
+The noise lattice wraps over `synopticPeriodDays` (12). Not a simplification — it is what lets
+`displacement()` stay a bounded table and a pure function of time. A field that never repeated
+would need a table that grew without bound.
+
+### ⚠⚠ THE ONE THAT WOULD HAVE BEEN SILENT: the displacement table spanned ONE DAY
+
+`displacement()` integrated the mean wind over a single day and reused that total for every day
+after it — correct, and its comment said so:
+
+> That assumes the mean wind repeats daily, which the built-in day does exactly.
+
+The synoptic layer breaks that assumption. **Left alone, day nine would have advected forever at
+day one's weather while `state()` correctly reported the new wind to every plant** — leaves
+leaning one way, the field sweeping another, nothing erroring. That is the third time this repo
+has met this exact shape, after the cached table in `setOptions` and the frozen clock. The table
+now spans the whole period; with the layer off, `PERIOD_DAYS` is 1 and every line reduces to what
+it was. §5 of the suite checks the advection against the reported wind **on all twelve days**, and
+§6 checks that off means bit-identical to before.
+
+### ⚠ Measure the noise, never assume its statistics — again
+
+Two octaves of value noise have mean 0.5 and range [0,1] *in expectation over infinite cells*.
+Over the five cells this uses, the first cut realised **mean 1.079 and range 0.88–1.25 against a
+documented 0.6–1.4**. Both halves mattered:
+
+- the mean silently redefined `daySpeedMs` — ask for a 5.5 m/s afternoon, get 5.9, with every
+  height law in the file fitted through the old number;
+- the range made `synopticAmp` mean nothing like what its comment claimed.
+
+**This is the same error as the fbm treated as unit variance when its sd is 0.252**, one section
+up, different octave count. The period is finite and known, so `synopticCal()` scans it and maps
+what is actually there onto what was asked for: realised mean → 1.0, largest excursion → `amp`.
+Now exactly 1.0000 and inside 1±amp.
+
+⚠ And the scan must be denser than the thing it bounds. At 16 samples/cell the measured extremum
+sat just inside the true one, so a `t` between scan points produced a multiplier a hair outside
+the bound and the test failed — correctly. 64/cell plus a clamp: the scan makes the clamp never
+bind, the clamp makes the promise true.
+
+### The cost, measured
+
+`state()` 0.113 → 0.316 µs. The table is the real cost, and it scales with the period:
+
+```
+1440/day  15.4 ms  270 KB  worst advection error 0.0121 m/s   <- shipped
+ 720/day   9.3 ms  135 KB                        0.0241
+ 360/day   5.3 ms   67 KB                        0.0478       <- at the test tolerance
+```
+
+The error is **first order** in dt, not second, because `mixingFraction` has a kink where it
+clamps at dawn and dusk. So halving the density to save 7 ms of one-time build would put the error
+at the 0.05 m/s the tests allow. It stays at 1440. The 15 ms lands once, during world load, while
+tiles are streaming.
+
+### What it deliberately does not do
+
+- **No seasons.** Tropical or not, a-land has no calendar: `sun-cycle.js` opens by rejecting date
+  and latitude on purpose ("worse than useless: it makes you pick a date and a latitude before you
+  can see a sunset"). A-Starry-Sky does not publish them either — `StarrySky.Methods` is eight
+  functions, all positions and colours. Its `<sky-latitude>` and `<sky-date>` tags are readable off
+  the DOM, but that is coupling a-land has avoided everywhere else. A thermal annual sine would
+  also be the wrong model for the tropics, where the seasonality is trade winds and ITCZ migration.
+  If it is ever wanted, the clean version derives the *amplitude* from latitude so a tropical world
+  gets ≈0 for the right reason.
+  ⚠ Related, and worth fixing whoever touches it: **peaceful-island sets no `<sky-location>` at
+  all**, so it defaults to A-Starry-Sky's San Francisco — latitude 38°N, dated 2022-10-07.
+- **No third noise channel for gustiness.** It comes free: `turbulenceIntensity` is a ratio, so a
+  blustery system is absolutely gustier without one.
 
 ## `windStyle` — the game-engine look, offered knowingly
 
@@ -1142,9 +1250,13 @@ downwash — at 32³ to 64³. Not for ambient wind over a world.
 - **No editor UI for the WEATHER.** The per-asset end is surfaced now — the Configure modal
   has the wind toggle, the branches-move-separately toggle, and a flexibility slider that reads
   out what the asset's height actually implies. What has no UI is the world's own gust field:
-  `land-terrain`'s `windSpeed`, `windGust`, `windDir`, `windHour`, `windTimeScale`, `windStyle`
-  and `windStyleAmp` are all live and settable, and the only way to reach them is
-  `setAttribute` from the console (see `tests/test-wind/browser-wind-knob.js`).
+  `land-terrain`'s `windSpeed`, `windGust`, `windDir`, `windHour`, `windTimeScale`,
+  `windVariability`, `windStyle` and `windStyleAmp` are all live and settable, and the only way
+  to reach them is `setAttribute` from the console (see `tests/test-wind/browser-wind-knob.js`).
+- **`the-cloud-factory` displaces the synoptic layer, not just augments it.** When it lands it
+  supplies `state(t)` and everything under "The weather above the day" is bypassed whole. Nothing
+  else needs to change, and there is a test that says so — but the synoptic code should then be
+  DELETED rather than left as a dead fallback, or the repo grows a second weather model.
 - **`the-cloud-factory`** is parked on its `verification` branch; when it returns it supplies
   `state(t)` and nothing here changes.
 - **`tests/test-objects/check-route-shadows.js` fails** on `PS.bridgeWeight is not a function`.

@@ -103,7 +103,19 @@ AFRAME.registerComponent('land-terrain', {
     //windStyleAmp is the modulation depth. 0.30 is the measured overshoot of a real plant's
     //step response, which is where the strawman's 0.30 came from.
     windStyle:      {type: 'string', default: 'physical'},
-    windStyleAmp:   {type: 'number', default: 0.30}
+    windStyleAmp:   {type: 'number', default: 0.30},
+    //HOW MUCH THE WEATHER VARIES FROM DAY TO DAY, as a fraction of windSpeed. 0.4 means a windy
+    //afternoon runs 0.6x to 1.4x depending on the weather system overhead — a breeze either way,
+    //never a storm. 0 restores the exactly-repeating day the field had before this existed.
+    //
+    //It is one knob rather than four because the rest (how long a system lasts, how far the
+    //bearing swings, how long before the pattern repeats) are physical constants an author has
+    //no reason to hold an opinion about. They live in WindField.DEFAULTS if a world ever needs
+    //them. See synopticAt() for why this is seeded noise and not a Markov chain.
+    //
+    //⚠ A HOLD-OVER. `the-cloud-factory` will supply real weather through WindField's `state`
+    //seam, and this whole layer disappears when it does.
+    windVariability: {type: 'number', default: 0.4}
   },
 
   //The weather half of the schema, as WindField wants it. One function so the create call and
@@ -122,7 +134,8 @@ AFRAME.registerComponent('land-terrain', {
       dirDeg:      d.windDir,
       //0.9 is the tuned ratio; windGust scales it so the default of 1 changes nothing.
       gustIntensityRatio: 0.9 * (d.windGust >= 0 ? d.windGust : 1),
-      timeScale:   d.windTimeScale
+      timeScale:   d.windTimeScale,
+      synopticAmp: d.windVariability >= 0 ? d.windVariability : 0
     };
   },
 
@@ -141,7 +154,8 @@ AFRAME.registerComponent('land-terrain', {
   //"changed" ought to mean, which is a separate job.
   update: function(oldData){
     if(!this._wind || !oldData) return;
-    var d = this.data, keys = ['windSpeed', 'windGust', 'windDir', 'windTimeScale'], i;
+    var d = this.data;
+    var keys = ['windSpeed', 'windGust', 'windDir', 'windTimeScale', 'windVariability'], i;
     if(oldData.windStyle !== d.windStyle || oldData.windStyleAmp !== d.windStyleAmp){
       this._applyWindStyle();
       console.log('[a-land] wind: ' + d.windStyle + ' sway' +

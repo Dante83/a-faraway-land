@@ -1120,9 +1120,16 @@ console.log('the weather is settable at run time');
          before.toFixed(2) + ' m/s)');
 
     //⚠ THE TRAP, ON DEMAND. Write the option by hand and the two halves disagree.
+    //
+    //⚠ RELATIVE TO `before`, NOT AGAINST AN ABSOLUTE. This read `> 18` while daySpeedMs was 22,
+    //which quietly assumed state() reports daySpeedMs itself. The synoptic layer broke that —
+    //the day's wind is now scaled by whatever weather system is overhead, so at this instant 22
+    //reports 15.7 and the test failed on a change that was working correctly. A ratio is immune:
+    //the same multiplier divides out of both sides, whatever the weather is doing.
+    const reported = w.state(T).speedMs;
     w.options.daySpeedMs = 22;
-    ok(w.state(T).speedMs > 18, 'a hand-written option DOES reach state() (' +
-       w.state(T).speedMs.toFixed(1) + ' m/s)');
+    ok(w.state(T).speedMs > reported * 3, 'a hand-written option DOES reach state() (' +
+       reported.toFixed(1) + ' → ' + w.state(T).speedMs.toFixed(1) + ' m/s)');
     ok(Math.abs(advection(w, T) - w.state(T).speedMs) > 5,
        '…and the field is still advecting at the OLD speed (' + advection(w, T).toFixed(2) +
        ' m/s against a reported ' + w.state(T).speedMs.toFixed(1) + ') — the trap reproduces');
@@ -1212,6 +1219,159 @@ console.log('the weather is settable at run time');
 //    crest speed = w / |k| = (2 pi fn) / (2 pi / L) = fn * L = U
 //
 //so the wave sweeps downwind at exactly the wind speed, in every band, at every wind.
+console.log('the weather above the day: synoptic systems');
+{
+  //A HOLD-OVER for `the-cloud-factory`. What it must deliver: every day different, nothing
+  //extreme, nothing stateful, and an exact handover when the real simulator arrives.
+
+  const o = WF.DEFAULTS;
+  const cells = WF.synopticCells(o);
+  ok(cells >= 2, 'the noise lattice has at least two cells (got ' + cells + ', ' +
+     (o.synopticPeriodDays / cells).toFixed(2) + ' days per system)');
+
+  //--- 1. IT IS A PURE FUNCTION OF TIME, which is the whole reason it is not a Markov chain ---
+  {
+    const a = WF.create({ seed: 1337 });
+    const b = WF.create({ seed: 1337 });
+    //`b` is asked in a different ORDER, and out of order. A chain would diverge here; this
+    //cannot, and that is what keeps two clients agreeing and the editor's scrub honest.
+    const times = [0, 9.5 * 86400, 3 * 86400, 11.25 * 86400, 86400];
+    for(const t of times) a.state(t);
+    for(const t of times.slice().reverse()){
+      near(b.state(t).speedMs, a.state(t).speedMs, 1e-12,
+           'state(' + (t / 86400).toFixed(2) + ' d) does not depend on what was asked before it');
+    }
+  }
+
+  //--- 2. EVERY DAY IS DIFFERENT, which is the point of the feature -------------------------
+  {
+    const w = WF.create({ seed: 1337 });
+    const peak = d => w.state(d * 86400 + 14.5 * 3600).speedMs;
+    let maxSpread = 0;
+    for(let d = 0; d < 12; d++) for(let e = d + 1; e < 12; e++)
+      maxSpread = Math.max(maxSpread, Math.abs(peak(d) - peak(e)));
+    ok(maxSpread > 1.0, 'two afternoons in a period differ by ' + maxSpread.toFixed(2) +
+       ' m/s — the day is no longer on repeat');
+    //…and CONSECUTIVE days are similar, because a weather system spans several of them. This is
+    //the difference between weather and a per-day random number.
+    let maxStep = 0;
+    for(let d = 0; d < 12; d++) maxStep = Math.max(maxStep, Math.abs(peak(d + 1) - peak(d)));
+    ok(maxStep < maxSpread * 0.8, 'consecutive days move less (' + maxStep.toFixed(2) +
+       ' m/s) than the period\'s full spread — systems last days, they do not flicker');
+  }
+
+  //--- 3. NO HURRICANES, and `synopticAmp` means what it says -------------------------------
+  //
+  //⚠ MEASURED, NOT ASSUMED. Two octaves of value noise have mean 0.5 and range [0,1] only over
+  //infinite cells; over five, the first cut realised mean 1.079 and range 0.88-1.25 against a
+  //documented 0.6-1.4. The mean is the dangerous half — it silently redefines daySpeedMs, which
+  //every height law in the field is fitted through. Same error as the fbm sd of 0.252.
+  {
+    const amp = o.synopticAmp;
+    let mn = Infinity, mx = -Infinity, sum = 0, n = 0;
+    for(let i = 0; i < o.synopticPeriodDays * 24 * 4; i++){
+      const m = WF.synopticAt(i * 900, o).speedMul;
+      mn = Math.min(mn, m); mx = Math.max(mx, m); sum += m; n++;
+    }
+    near(sum / n, 1.0, 1e-3, 'the long-run mean multiplier is 1.000 (' + (sum / n).toFixed(4) +
+         ') — so daySpeedMs still means what it says');
+    ok(mn >= 1 - amp - 1e-9 && mx <= 1 + amp + 1e-9,
+       'the swing stays inside 1±amp (' + mn.toFixed(3) + ' to ' + mx.toFixed(3) +
+       ') — a bound, not a hope');
+    ok(mx - mn > amp, 'and it actually uses that range (' + (mx - mn).toFixed(3) + ')');
+    //The headline: no hurricanes. Beaufort 8 is 17.2 m/s.
+    let worst = 0;
+    for(let i = 0; i < o.synopticPeriodDays * 24 * 4; i++){
+      const w2 = WF.create({ seed: 1337 });
+      worst = Math.max(worst, w2.state(i * 900).speedMs);
+    }
+    ok(worst < 12, 'the windiest moment in a whole period is ' + worst.toFixed(2) +
+       ' m/s — a fresh breeze, never a gale');
+  }
+
+  //--- 4. IT REPEATS EXACTLY, which is what lets displacement() stay a bounded table ---------
+  {
+    const w = WF.create({ seed: 1337 });
+    const P = o.synopticPeriodDays * 86400;
+    for(const frac of [0, 0.137, 0.5, 0.912]){
+      const t = frac * P;
+      near(w.state(t + P).speedMs, w.state(t).speedMs, 1e-9,
+           'the weather at ' + frac.toFixed(3) + ' of a period repeats one period later');
+      near(w.state(t + P).dirDeg, w.state(t).dirDeg, 1e-9,
+           '…and so does its bearing');
+    }
+  }
+
+  //--- 5. ⚠⚠ THE ONE THAT MATTERS: THE FIELD ADVECTS AT THE WIND IT REPORTS, ON EVERY DAY ----
+  //
+  //The displacement table used to span ONE DAY and be reused for every day after it, on the
+  //stated assumption that the mean wind repeats daily. The synoptic layer breaks that
+  //assumption. Had the table not been widened to the period, day nine would have advected at
+  //day one's weather forever while state() correctly reported the new wind — leaves leaning one
+  //way and the field sweeping another, silently. That is the third time this repo has met this
+  //shape (the cached table in setOptions, the frozen clock), so it is checked ACROSS DAYS.
+  {
+    const w = WF.create({ seed: 1337 });
+    const advection = t => {
+      const a = w.displacement(t), b = w.displacement(t + 1);
+      return Math.hypot(b.x - a.x, b.z - a.z);
+    };
+    for(let d = 0; d < 12; d++){
+      const t = d * 86400 + 14.5 * 3600;
+      near(advection(t), w.state(t).speedMs, 0.05,
+           'day ' + d + ': the field advects at the ' + w.state(t).speedMs.toFixed(2) +
+           ' m/s it reports');
+    }
+    //And the BEARING too, on a day the synoptic offset has swung well off the prevailing one.
+    let worstDay = 0, worstOff = 0;
+    for(let d = 0; d < 12; d++){
+      const off = Math.abs(w.state(d * 86400 + 14.5 * 3600).synopticDirDeg);
+      if(off > worstOff){ worstOff = off; worstDay = d; }
+    }
+    const t = worstDay * 86400 + 14.5 * 3600;
+    const a = w.displacement(t), b = w.displacement(t + 1);
+    const bearing = (Math.atan2(-(b.x - a.x), -(b.z - a.z)) * 180 / Math.PI + 360) % 360;
+    const st = w.state(t);
+    ok(Math.abs(((bearing - st.dirDeg + 540) % 360) - 180) < 5,
+       'day ' + worstDay + ' is swung ' + worstOff.toFixed(1) + '° off the prevailing bearing, ' +
+       'and the field blows that way too (' + bearing.toFixed(1) + '° vs ' +
+       st.dirDeg.toFixed(1) + '°)');
+  }
+
+  //--- 6. OFF MEANS OFF: the exactly-repeating day this file had before ----------------------
+  //
+  //A regression guard with teeth. Every plant law in this file was fitted against the old
+  //behaviour, so `synopticAmp: 0` has to reproduce it to the last bit — not approximately.
+  {
+    const w = WF.create({ seed: 1337, synopticAmp: 0, synopticDirDeg: 0 });
+    for(const t of [0, 3600, 14.5 * 3600, 5 * 86400 + 1234]){
+      const st = w.state(t);
+      near(st.synopticSpeedMul, 1, 0, 'synoptic off: the multiplier is exactly 1');
+      near(w.state(t + 86400).speedMs, st.speedMs, 1e-12,
+           'synoptic off: every day is identical again, exactly');
+    }
+    //…including the displacement table, which must collapse back to one day.
+    const advection = t => {
+      const a = w.displacement(t), b = w.displacement(t + 1);
+      return Math.hypot(b.x - a.x, b.z - a.z);
+    };
+    near(advection(9 * 86400 + 14.5 * 3600), advection(14.5 * 3600), 1e-9,
+         'synoptic off: day nine advects exactly like day zero');
+  }
+
+  //--- 7. THE HANDOVER. `the-cloud-factory` supplies state(t) and this layer vanishes ---------
+  {
+    const w = WF.create({ seed: 1337, state: t => ({
+      dirDeg: 200, speedMs: 9, turbulenceIntensity: 0.2, gustFactor: 1.6,
+      turbulenceScaleM: 60, hourOfDay: 12
+    })});
+    const st = w.state(4 * 86400);
+    near(st.speedMs, 9, 1e-12, 'a driven state replaces the synoptic layer whole');
+    ok(st.synopticSpeedMul === undefined,
+       '…and nothing synoptic leaks into what the host supplied');
+  }
+}
+
 console.log('the stylised character travels at the wind speed');
 {
   //WindBendField needs THREE and a renderer; neither does any work for _styleWave, so a stub

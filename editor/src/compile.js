@@ -55,12 +55,19 @@
     'core/world-authority.js',
     'core/material-extensions.js', 'core/acoustics.js', 'core/movement.js', 'core/lights.js',
     'core/csm.js',
+    //core/wind-field.js is pure ES5 with no THREE — it is what decides the gust field, and
+    //the CPU consumers (audio gates, physics) read it directly. runtime/shading/
+    //wind-shaders.js is GENERATED from src/glsl/wind/wind.glsl, exactly like shaders.js,
+    //and must ship for the same reason: without it ObjectMaterial's vertex hook finds no
+    //library and grass silently never moves in a build that looked fine in the editor.
+    'core/wind-field.js', 'core/plant-skeleton.js',
     //The world's own sun. Without this a compiled build had NO LIGHT IN IT — the template
     //below declares `defaultLightsEnabled: false` and authored no light entity, so every dist
     //build rendered black unless a sibling sky happened to be mounted over it by hand.
     //land-terrain.js builds the sun from map.json's `sun` block through this.
     'core/sun-cycle.js',
-    'runtime/shading/shaders.js', 'runtime/shading/TerrainMaterial.js',
+    'runtime/shading/shaders.js', 'runtime/shading/wind-shaders.js',
+    'runtime/shading/WindBendField.js', 'runtime/shading/TerrainMaterial.js',
     'runtime/shading/MaterialLibrary.js', 'runtime/shading/ObjectMaterial.js',
     //Must follow TerrainMaterial — it reads ENV_CUBE_SIZE at load to size its equirect.
     'runtime/shading/SkyPhotometry.js',

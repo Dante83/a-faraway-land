@@ -27,7 +27,139 @@ AFRAME.registerComponent('land-terrain', {
     //  pomFade    — parallax occlusion off (a COST decision, so it stays near)
     detailFade: {type: 'array', default: []},
     repeatFade: {type: 'array', default: []},
-    pomFade:    {type: 'array', default: []}
+    pomFade:    {type: 'array', default: []},
+    //WIND. 'auto' bakes the bend field whenever anything in the scene is set to sway;
+    //'off' never allocates it. Assets opt in one at a time through config.wind, so a world
+    //with no foliage ticked pays a couple of null checks and no texture.
+    //  windResolution — texels per BAND edge; the atlas is twice that square. 512 is a 4 MB
+    //  RG16F atlas and a ~15 m grass band, 1024 is 16 MB and ~31 m. That is the entire trade:
+    //  grass draw distance against texture memory. See WindBendField's header for why the
+    //  extent is resolution x height/10 and not a setting.
+    wind:           {type: 'string', default: 'auto'},
+    windResolution: {type: 'int',    default: 512},
+    //Where the world clock starts, in hours. The gust field runs a diurnal cycle — surface wind
+    //bottoms out before dawn and peaks around three in the afternoon — so a world whose clock
+    //starts at midnight opens on a dead calm, which looks exactly like a broken shader. 14:00 is
+    //a default, not a claim; a host with a real time of day should drive WindField.state
+    //through opts.state instead.
+    windHour:       {type: 'number', default: 14},
+    //World seconds per real second — how fast the CALENDAR runs. Metaverses commonly run 8x or
+    //more so a session can span a day.
+    //
+    //⚠ IT MUST NOT BE ZERO. It was briefly "hours of world time per second" defaulting to 0, so
+    //the time of day would hold still while a shader was judged — but the same clock advects
+    //the gust field under Taylor's hypothesis, so a frozen day was a frozen wind. The trees then
+    //moved only when the CAMERA moved, because the bend field's origin is snapped to the camera
+    //and that was the one thing still changing: "the trees only rotate when Liam runs".
+    //
+    //⚠ AND ACCELERATING IT MUST NOT ACCELERATE THE WIND. WindField is handed this as its own
+    //`timeScale` and divides the advection by it, so an 8x day still blows at 5 m/s rather than
+    //at 40. Getting that wrong is worse than the frozen case, because the wind would LOOK like a
+    //hurricane while every consumer that reads speedMs is still told 5 m/s.
+    windTimeScale:  {type: 'number', default: 1},
+    //THE WEATHER, and all three are live: set them at any time and the field picks them up on
+    //the next frame. Until now the only way to see a world in anything but a mild afternoon
+    //was to edit `wind-field.js`, which meant nobody ever did — and wind character is very hard
+    //to judge in a breeze that barely moves anything.
+    //
+    //  windSpeed — the MEAN wind on a windy afternoon, m/s, at the 10 m reference height. The
+    //    diurnal shape is preserved around it: night still falls to the same FRACTION of the
+    //    afternoon peak, so a stormy day is still calmer at 4 a.m. For scale — 5.5 is a gentle
+    //    breeze (leaves in constant motion), 11 is a strong breeze (large branches moving),
+    //    20+ is a gale.
+    //
+    //    ⚠ THE BAND EXTENTS DO NOT FOLLOW IT, DELIBERATELY — resizing the ground a band covers
+    //    would rescale the whole field mid-flight and pop. The atlas therefore resolves the
+    //    eddies BETTER as the wind rises, not worse: the texel is fixed and L = U/fn grows, so
+    //    texels per eddy is 10 * U/5.5. A gale is the crisp case and a still morning is the
+    //    soft one (3.6 texels per eddy at 2 m/s). See WindBendField's EXTENT_REF_SPEED_MS —
+    //    that comment claimed the opposite for a month.
+    //
+    //  windGust — multiplier on the LARGE-SCALE band, the one you see as a wave crossing a
+    //    meadow and as a whole treeline leaning together. 1 is the tuned default (a 15 m
+    //    envelope over an incoherent per-blade carrier); push it up and the plants start moving
+    //    as a rigid sheet, which is the failure mode at the other end.
+    //
+    //  windDir — the bearing the wind comes FROM, degrees. 270 is a westerly. It still wanders
+    //    with the day around whatever this says.
+    windSpeed:      {type: 'number', default: 5.5},
+    windGust:       {type: 'number', default: 1},
+    windDir:        {type: 'number', default: 270},
+    //HOW A PLANT ANSWERS THE WIND — a LOOK, and the only attribute here that is taste rather
+    //than physics. Both are live, so the two can be judged against each other in one session.
+    //
+    //  'physical'  the 16-tap plant-dynamics convolution: a real damped oscillator driven by
+    //              a real turbulent field. Broadband and irregular, because the forcing is —
+    //              measured, a tree's tip motion holds no periodicity past one cycle.
+    //  'stylised'  one quasi-static tap times a travelling sinusoid at the band's own natural
+    //              frequency. What SpeedTree/Crytek/Unreal ship, and what most people picture
+    //              when they say "a tree swaying". Regular by construction.
+    //
+    //⚠ IT IS NOT THE PREVIEW'S STRAWMAN. That one hashes a phase per plant, which is the one
+    //  thing this module has always refused: give every plant its own clock and a gust stops
+    //  sweeping across a treeline. Here the phase is a plane wave travelling downwind at the
+    //  wind speed, so the regularity is bought without losing the front. See _styleWave.
+    //
+    //windStyleAmp is the modulation depth. 0.30 is the measured overshoot of a real plant's
+    //step response, which is where the strawman's 0.30 came from.
+    windStyle:      {type: 'string', default: 'physical'},
+    windStyleAmp:   {type: 'number', default: 0.30}
+  },
+
+  //The weather half of the schema, as WindField wants it. One function so the create call and
+  //the live update cannot drift — they were two literals once and that is how a knob ends up
+  //working only on the first frame.
+  //
+  //⚠ calmSpeedMs is derived, not authored. It is held at the same FRACTION of the afternoon
+  //peak the built-in day uses (1.2/5.5), so raising windSpeed raises the whole diurnal curve
+  //rather than flattening it into a constant gale that happens to dip.
+  _windOptions: function(){
+    var d = this.data;
+    var speed = d.windSpeed > 0 ? d.windSpeed : 0;
+    return {
+      daySpeedMs:  speed,
+      calmSpeedMs: speed * (1.2 / 5.5),
+      dirDeg:      d.windDir,
+      //0.9 is the tuned ratio; windGust scales it so the default of 1 changes nothing.
+      gustIntensityRatio: 0.9 * (d.windGust >= 0 ? d.windGust : 1),
+      timeScale:   d.windTimeScale
+    };
+  },
+
+  //The look half. Lives on WindBendField rather than on WindField: it is a property of how the
+  //bend is BAKED, not of the weather, and every CPU consumer (audio, physics) must keep reading
+  //the physical field whatever the picture is doing.
+  _applyWindStyle: function(){
+    if(!this._windField) return;
+    this._windField.style    = this.data.windStyle === 'stylised' ? 'stylised' : 'physical';
+    this._windField.styleAmp = this.data.windStyleAmp;
+  },
+
+  //⚠ NARROWLY SCOPED ON PURPOSE. This component had no update handler at all, and the wind is
+  //the only thing here that can be re-configured while the world runs — everything else is
+  //read once at init or streamed. Widening it means auditing every other attribute for what
+  //"changed" ought to mean, which is a separate job.
+  update: function(oldData){
+    if(!this._wind || !oldData) return;
+    var d = this.data, keys = ['windSpeed', 'windGust', 'windDir', 'windTimeScale'], i;
+    if(oldData.windStyle !== d.windStyle || oldData.windStyleAmp !== d.windStyleAmp){
+      this._applyWindStyle();
+      console.log('[a-land] wind: ' + d.windStyle + ' sway' +
+                  (d.windStyle === 'stylised' ? ' (depth ' + d.windStyleAmp.toFixed(2) + ')' : ''));
+    }
+    for(i = 0; i < keys.length; i++){
+      if(oldData[keys[i]] !== d[keys[i]]){
+        //setOptions rather than assigning into `options`: the displacement table is cached and
+        //a direct write leaves the field advecting at the OLD speed while every plant leans at
+        //the new one. See WindField.setOptions.
+        this._wind.setOptions(this._windOptions());
+        var st = this._wind.state(this._worldSeconds(this._windLastTime || 0));
+        console.log('[a-land] wind: now ' + st.speedMs.toFixed(2) + ' m/s mean from ' +
+                    st.dirDeg.toFixed(0) + ' deg, gusting to about ' +
+                    (st.speedMs * st.gustFactor).toFixed(1) + ' m/s');
+        return;
+      }
+    }
   },
 
   init: function(){
@@ -534,8 +666,147 @@ AFRAME.registerComponent('land-terrain', {
     });
   },
 
+  //--- wind -------------------------------------------------------------------------------
+  //Bake the bend field around the camera, once per frame, and publish it to ObjectMaterial's
+  //shared uniform bus so every adopted material reads the same one.
+  //
+  //ALLOCATED LAZILY, on the first frame something is actually set to sway. A world with no
+  //foliage ticked — which is every world today, since config.wind has never been true — costs
+  //one property read per frame and no GPU memory at all.
+  _tickWind: function(time){
+    if(this.data.wind === 'off') return;
+    var sc = this.el.sceneEl;
+    var R  = ALand.runtime, C = ALand.core;
+    if(!sc || !sc.renderer || !C || !C.WindField || !R.WindBendField || !R.ObjectMaterial) return;
+
+    if(!this._wind){
+      //Nothing sways yet? Then build nothing. Checked on a throttle rather than every frame:
+      //it is a scene traverse, and the answer changes only when someone ticks a checkbox.
+      this._windScanT = (this._windScanT || 0) + 1;
+      if(this._windScanT % 30 !== 0) return;
+      if(!this._anythingSways()) return;
+
+      var self = this;
+      var wopts = this._windOptions();
+      this._wind = C.WindField.create({
+        seed: 1337,
+        //The authored weather — mean speed, direction, gustiness. See _windOptions.
+        daySpeedMs:  wopts.daySpeedMs,
+        calmSpeedMs: wopts.calmSpeedMs,
+        dirDeg:      wopts.dirDeg,
+        gustIntensityRatio: wopts.gustIntensityRatio,
+        //⚠ THE FIELD IS TOLD HOW FAST THE CALENDAR RUNS, so it can keep the wind real. At 8x the
+        //sun crosses the sky eight times faster and the day's breeze builds eight times faster —
+        //those are calendar things — but gusts still sweep past at the speed the air is actually
+        //moving. Without this, an 8x world's 5 m/s breeze looks like a hurricane while still
+        //reporting 5 m/s to every consumer that reads it. See WindField DEFAULTS.timeScale.
+        timeScale: this.data.windTimeScale,
+        //Terrain speed-up on ridges, shelter in the lee, channelling along valleys — all from
+        //the injected height sampler, so this file never learns how the ground is stored. The
+        //field is baked per texel, so shelterAt() runs on the GPU's side of nothing: it is the
+        //CPU consumers (audio, physics) that will use it. See WIND.md's stashed section for
+        //why the same socket takes a baked mean-flow solve later without changing anything.
+        sampleHeight: function(x, z){
+          return (self.director && self.director.getHeightAt) ? self.director.getHeightAt(x, z, 0) : 0;
+        }
+      });
+      this._windField = new R.WindBendField({
+        renderer: sc.renderer,
+        wind: this._wind,
+        resolution: this.data.windResolution,
+        style: this.data.windStyle,
+        styleAmp: this.data.windStyleAmp
+      });
+      //Publish by REFERENCE onto the bus, so one bake reaches every adopted material with no
+      //per-material bookkeeping — the same trick the probe volume and the sun cascade use.
+      var bus = R.ObjectMaterial.uniforms, u = this._windField.uniforms, k;
+      for(k in u) if(bus[k]) bus[k].value = u[k].value;
+      //Said out loud, once. Wind allocates lazily off a checkbox buried in an asset's config,
+      //so "is it even on?" is otherwise unanswerable from outside — and a silently-absent
+      //feature is the failure mode this whole subsystem is most prone to.
+      var bandsMsg = this._windField.bands.map(function(b){
+        return b.heightM.toFixed(2) + ' m/' + b.extentM.toFixed(0) + ' m';
+      }).join(', ');
+      //Say what is actually swaying, not just that the field exists. Those are different
+      //claims and only the second one is easy: a field can bake perfectly while every material
+      //reads it with `on` = 0, which looks exactly like a field that is not baking at all.
+      //A SNAPSHOT, and it says so. Assets stream in, and the field allocates on the first frame
+      //where ANY of them sways — so this list is whatever had loaded by that moment, not the
+      //world's total. The ones that arrive later are stamped by ObjectInstancer._windPlant as
+      //they are built and sway just the same; without the qualifier this line reads like a
+      //count, and someone will one day chase the missing nine.
+      var sw = this._swayingAssets();
+      console.log('[a-land] wind: baking ' + this._windField.bands.length + ' bands (' +
+                  bandsMsg + ') at ' + this.data.windResolution + '² each · ' +
+                  sw.length + ' swaying asset(s) loaded so far: ' + sw.join(', ') +
+                  ' (more may still be streaming)');
+    }
+
+    var cam = sc.camera;
+    var cx = 0, cz = 0;
+    if(cam){ cam.getWorldPosition(this._windCam = this._windCam || new THREE.Vector3());
+             cx = this._windCam.x; cz = this._windCam.z; }
+    //One clock for everything — see _worldSeconds.
+    this._windLastTime = time;
+    this._windField.update(this._worldSeconds(time), cx, cz);
+    var bus2 = ALand.runtime.ObjectMaterial.uniforms;
+    if(bus2.u_alandWindOn) bus2.u_alandWindOn.value = 1;
+  },
+
+  //THE WIND, for anything on the CPU that needs it. Nothing in a-land hosts echo-engine — the
+  //HOST page does — so the audio integration is one line on the host's side and this is the
+  //half a-land owes it:
+  //
+  //    var w = document.querySelector('a-land-terrain').components['land-terrain'].getWind();
+  //    if(w) echo.setContext({ wind: w.speedMs });        // ⚠ METRES PER SECOND
+  //
+  //echo's emitter gates (windEnabled/windMin/windMax) are m/s, and so is this — see
+  //AmbienceLibrary.WIND_UNIT. Nothing errors if the units disagree, which is exactly why both
+  //ends now say so out loud.
+  //
+  //Returns null until something in the world is set to sway, because the field is allocated
+  //lazily; a host should treat that as "unknown" and leave echo permissive, not as "calm".
+  getWind: function(){
+    if(!this._wind) return null;
+    return this._wind.state(this._worldSeconds(this._windLastTime || 0));
+  },
+
+  //THE ONE CLOCK. Everything about the wind reads from it: the diurnal state, the advection
+  //phases, the convolution's tap offsets. They cannot be separate clocks — Taylor's hypothesis
+  //ties the field's motion to the integral of the mean wind over time, so a field advancing on
+  //a different clock from the wind that carries it is not a field of anything.
+  _worldSeconds: function(msSinceStart){
+    return this.data.windHour * 3600 + (msSinceStart / 1000) * this.data.windTimeScale;
+  },
+
+  //The field itself, for a host that wants the vector at a point (footsteps, cloth, a sail)
+  //rather than the mean. Same object the GPU bake is driven from, so the two cannot disagree.
+  getWindField: function(){ return this._wind || null; },
+
+  //Does anything in this world sway? Asked of the INSTANCER's asset table rather than of the
+  //scene graph or of the whole library: the graph can carry tens of thousands of instances of
+  //assets that all say no, and the library can hold assets that were never placed. What the
+  //instancer holds is exactly "assets this world actually uses", which is the question.
+  _anythingSways: function(){ return this._swayingAssets().length > 0; },
+
+  //Which of them, and how tall — the height is what decides everything else about a plant, so
+  //it is the number worth printing next to the name.
+  _swayingAssets: function(){
+    var inst = this.director && this.director._objectInstancer;
+    var by = inst && inst._byAsset, out = [];
+    if(!by) return out;
+    for(var id in by){
+      if(!by.hasOwnProperty(id)) continue;
+      var e = by[id], a = e && e.assetRef;
+      if(a && a.config && a.config.wind)
+        out.push(id + ' (' + (e.spanY * (e.baseScale || 1)).toFixed(1) + ' m)');
+    }
+    return out;
+  },
+
   tick: function(time, timeDelta){
     if(this.director) this.director.tick(time, timeDelta);
+    this._tickWind(time);
 
     //Keep the reflected sky in step with the real one. SkyEnvironment finds a sibling's sky
     //dome by itself (a-starry-sky adds its atmosphere to the scene only once its assets and

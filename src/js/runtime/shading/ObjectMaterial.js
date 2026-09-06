@@ -57,6 +57,10 @@ ALand.runtime = ALand.runtime || {};
   var _v2 = function(x, y){ return (typeof THREE !== 'undefined' && THREE.Vector2) ? new THREE.Vector2(x || 0, y || 0) : {x: x || 0, y: y || 0}; };
   var _v4 = function(x, y, z, w){ return (typeof THREE !== 'undefined' && THREE.Vector4) ? new THREE.Vector4(x || 0, y || 0, z || 0, w || 0) : {x: x || 0, y: y || 0, z: z || 0, w: w || 0}; };
   var _m4 = function(){ return (typeof THREE !== 'undefined' && THREE.Matrix4) ? new THREE.Matrix4() : {}; };
+  //A uniform declared `vec2 x[N]` needs a real array of N vectors from the first upload: three
+  //sizes the uniform from what it is handed, and a short array leaves the tail at whatever the
+  //driver happened to have.
+  var _v2a = function(n){ var a = []; for(var i = 0; i < n; i++) a.push(_v2()); return a; };
   var _bus = {
     u_alandTime:      {value: 0},
     //Baked probe volume (u_alandShOn = 0 until a bake lands → the fetch early-outs).
@@ -84,6 +88,26 @@ ALand.runtime = ALand.runtime || {};
     u_alandCsmTexel:  {value: new THREE.Vector3(0, 0, 0)},
     u_alandCsmSoften: {value: new THREE.Vector2(0.0093, 6.0)},
     u_alandCsmOn:     {value: 0},
+
+    //THE WIND'S RESPONSE, baked by runtime/shading/WindBendField.js — a 2x2 atlas of drag
+    //vectors, one band per plant height, remade around the camera each frame. Everything here
+    //is global, which is the point: the bend a plant feels is a property of WHERE IT STANDS,
+    //so one gust sweeps a whole treeline in sequence instead of every tree shivering on its
+    //own clock, and that coherence is the single most recognisable thing about wind.
+    //
+    //Per-ASSET numbers deliberately do NOT live here — see u_alandWindPlant in adopt(), which
+    //is a separate uniform per material, because minY/spanY/flex differ per asset while this
+    //bus is shared by reference across every one of them.
+    //
+    //u_alandWindOn is 0 until a field is baked and the vertex hook early-outs on it, so a
+    //scene with no wind pays one dynamically-uniform branch and no texture fetch.
+    u_alandWindBend:        {value: null},
+    u_alandWindBandOrigin:  {value: _v2a(4)},
+    u_alandWindBandInvSize: {value: _v2a(4)},
+    u_alandWindBandBase:    {value: 0.3},
+    u_alandWindBandRatio:   {value: 4.0},
+    u_alandWindInvRes:      {value: 1 / 512},
+    u_alandWindOn:          {value: 0},
     //THE HERO CASCADE — one character's own self-shadow (core/csm.DEFAULTS.hero). Present on
     //the bus for everybody, DECLARED in GLSL only under ALAND_HERO, and therefore read only by
     //the material that asked for it. A uniform nothing declares costs a null location lookup.
@@ -681,6 +705,150 @@ ALand.runtime = ALand.runtime || {};
     '#endif'
   ].join('\n');
 
+  //--- WIND SWAY -------------------------------------------------------------------------
+  //
+  //One texture fetch, and the whole of the physics is on the other side of it.
+  //
+  //runtime/shading/WindBendField.js bakes the 16-tap plant-dynamics convolution into a small
+  //atlas around the camera each frame, one band per plant height. All this has to do is read
+  //the drag vector standing at the plant's BASE and bend the mesh around it. That split is not
+  //an optimisation detail: the convolution answers a question about ONE position, so asking it
+  //per vertex computes the same number 294 times for a 294-vertex tuft. Measured on a 4090,
+  //per-vertex evaluation is the only response mode that ever drops a frame.
+  //
+  //WHERE THE PLANT'S BASE AND HEIGHT COME FROM, and it needed no import pass. ObjectInstancer
+  //already derives `minY` and `spanY` from a Box3 taken AFTER the upAxis correction quaternion,
+  //and takes both from LEVEL 0 for every LOD deliberately, so that a LOD swap cannot make an
+  //instance hop. Sway inherits that for free: every level bends by the same law about the same
+  //base, so a plant cannot visibly jump at a LOD transition. Do NOT reason from config.pivot —
+  //greenfield has foliage with pivot 'center' and foliage with pivot 'bottom'.
+  //
+  //u_alandWindPlant is (minY, spanY, flex, on) in the MESH'S OWN units; the instance's uniform
+  //scale is recovered from instanceMatrix the same way CONFORM_APPLY does, so a tuft the
+  //scatter dropped at 2.2x is correctly a taller plant that rings more slowly.
+  var WIND_DECL = [
+    '#define WIND_BANDS 4',
+    'uniform sampler2D u_alandWindBend;',
+    'uniform vec2  u_alandWindBandOrigin[WIND_BANDS];',
+    'uniform vec2  u_alandWindBandInvSize[WIND_BANDS];',
+    'uniform float u_alandWindBandBase;',
+    'uniform float u_alandWindBandRatio;',
+    'uniform float u_alandWindInvRes;',
+    'uniform float u_alandWindOn;',
+    'uniform vec4  u_alandWindPlant;',
+    //(spanXZ, 0, 0, 0) in the MESH'S OWN units. Kept as a vec4 so the next per-asset number
+    //does not cost another uniform.
+    'uniform vec4  u_alandWindPlant2;',
+    //THE SKELETON, from core/plant-skeleton.js, attached per GEOMETRY by ObjectInstancer when
+    //the asset has "Branches move separately" ticked. (length, pivotX, pivotY, pivotZ) in the
+    //mesh's own space — seg0 is this vertex's own branch, seg1 the branch that carries it.
+    //
+    //⚠ LENGTH IS IN .x BECAUSE AN UNBOUND ATTRIBUTE READS (0,0,0,1). With it in .w every plant
+    //without a skeleton would claim a 1-unit branch pivoted at the origin and flail; in .x the
+    //default is 0, which means "no branch" — the safe answer, and the same reasoning as
+    //aAlandFadeCut encoding "cut" rather than "keep".
+    'attribute vec4 aAlandWindSeg0;',
+    'attribute vec4 aAlandWindSeg1;'
+  ].join('\n');
+
+  //THE SAME BEND, FOR A PASS THAT BUILDS gl_Position BY HAND.
+  //
+  //WIND_APPLY above rewrites three's `transformed`, which means converting the world-space delta
+  //back into mesh space. A pass that already has a world position — TerrainSunCSM's EVSM caster
+  //is the one that matters — wants the world position straight back, so this is the shorter
+  //half of the same operation and skips the M^T/s^2 round trip entirely.
+  //
+  //⚠ IT MUST RUN AFTER CONFORM, exactly as WIND_APPLY does, so a tuft welded onto a slope sways
+  //about the ground it is standing on. And it must use the same `wBase` — the INSTANCE origin
+  //plus minY, not the conformed position — or the object and its shadow bend about different
+  //pivots and separate at the tip, which is worse than a shadow that does not move at all.
+  //
+  //Safe on any material: with no plant vector the uniform reads w = 0 and nothing bends, the
+  //same "the safe default is off" reasoning as aAlandFadeCut and aAlandWindSeg0.x.
+  var WIND_CASTER = [
+    '#ifdef USE_INSTANCING',
+    'vec3 alandWindCaster(vec3 wp, mat4 cm){',
+    '  if (u_alandWindOn <= 0.5 || u_alandWindPlant.w <= 0.5) return wp;',
+    '  float wS = sqrt(max(dot(cm[1].xyz, cm[1].xyz), 1e-12));',
+    '  vec3  wBase = vec3(cm[3].x, cm[3].y + u_alandWindPlant.x * wS, cm[3].z);',
+    '  float wH    = u_alandWindPlant.y * wS;',
+    '  vec4  wSeg0 = vec4(aAlandWindSeg0.x * wS, (cm * vec4(aAlandWindSeg0.yzw, 1.0)).xyz);',
+    '  vec4  wSeg1 = vec4(aAlandWindSeg1.x * wS, (cm * vec4(aAlandWindSeg1.yzw, 1.0)).xyz);',
+    '  return windBendPlantW(u_alandWindBend, wp, wBase, wH, wSeg0, wSeg1,',
+    '                        u_alandWindPlant.z, u_alandWindBandOrigin, u_alandWindBandInvSize,',
+    '                        u_alandWindBandBase, u_alandWindBandRatio, u_alandWindInvRes);',
+    '}',
+    '#endif'
+  ].join('\n');
+
+  //The library itself is read LAZILY, at compile time rather than at module-eval time: it is a
+  //generated file (runtime/shading/wind-shaders.js, from src/glsl/wind/wind.glsl) and nothing
+  //guarantees its script tag comes before this one. Absent, sway simply never splices in and
+  //everything else about the material still works.
+  function _windLib(){
+    return (ALand.runtime.shaders && ALand.runtime.shaders.windLib) || null;
+  }
+
+  //Applied AFTER CONFORM_APPLY, so a tuft welded onto a slope sways about the ground it is
+  //actually standing on rather than about where its origin happened to be dropped.
+  //Applied AFTER CONFORM_APPLY, so a tuft welded onto a slope sways about the ground it is
+  //actually standing on rather than about where its origin happened to be dropped.
+  //
+  //⚠ IT REPLACES `transformed`, IT DOES NOT ADD TO IT. A plant bends by ROTATING about a pivot,
+  //and adding per-vertex displacements is what turned trees into jello — see windBendLocal.
+  var WIND_APPLY = [
+    '#ifdef USE_INSTANCING',
+    '{',
+    //Dynamically uniform for the whole draw call, so the branch is free and a rock costs a
+    //compare rather than two texture fetches.
+    '  if (u_alandWindOn > 0.5 && u_alandWindPlant.w > 0.5) {',
+    '    mat4 wCM = modelMatrix * instanceMatrix;',
+    '    float wS2 = dot(wCM[1].xyz, wCM[1].xyz);',   // uniform scale squared, off any column
+    '    float wS  = sqrt(max(wS2, 1e-12));',
+    //M^T's columns, which carry a WORLD direction back into the mesh's own space. Normalised
+    //inside windBendPlant, so the scale factor drops out. GLSL ES 1.00 had neither inverse()
+    //nor transpose(), and this stays written for the dialect it shares with the caster passes.
+    //IN WORLD SPACE, because the instance matrix carries the upAxis correction and each
+    //sub-mesh's node transform — so the mesh's own space has no reliable up and no reliable
+    //stem, while world space has exactly one of each.
+    '    vec3 wWP  = (wCM * vec4(transformed, 1.0)).xyz;',
+    '    vec3 wBase = vec3(wCM[3].x, wCM[3].y + u_alandWindPlant.x * wS, wCM[3].z);',
+    '    float wH   = u_alandWindPlant.y * wS;',
+    //Skeleton pivots come out of the extractor in the mesh's own space; the lengths are metres
+    //in that space, so the instance scale converts them.
+    '    vec4 wSeg0 = vec4(aAlandWindSeg0.x * wS,',
+    '                      (wCM * vec4(aAlandWindSeg0.yzw, 1.0)).xyz);',
+    '    vec4 wSeg1 = vec4(aAlandWindSeg1.x * wS,',
+    '                      (wCM * vec4(aAlandWindSeg1.yzw, 1.0)).xyz);',
+    '    vec3 wBent = windBendPlantW(u_alandWindBend, wWP, wBase, wH, wSeg0, wSeg1,',
+    '                                u_alandWindPlant.z,',
+    '                                u_alandWindBandOrigin, u_alandWindBandInvSize,',
+    '                                u_alandWindBandBase, u_alandWindBandRatio,',
+    '                                u_alandWindInvRes);',
+    //Back into the mesh's own space. M = R*s means M^-1 = M^T/s^2, and M^T's rows are these
+    //three swizzles — GLSL ES 1.00 had neither inverse() nor transpose() and this stays written
+    //for the dialect it shares with the caster passes. The delta is an exact rotation's, so
+    //adding it reproduces the rotation exactly; it is not a translation model.
+    '    vec3 wD = wBent - wWP;',
+    '    transformed += vec3(dot(wCM[0].xyz, wD), dot(wCM[1].xyz, wD), dot(wCM[2].xyz, wD))',
+    '                   / max(wS2, 1e-8);',
+    '  }',
+    '}',
+    '#endif'
+  ].join('\n');
+
+  //Patch a shader that displaces three's `transformed`. Idempotent per shader object, and a
+  //no-op when the generated library is missing.
+  function _injectWind(shader){
+    if(!shader || !shader.vertexShader) return;
+    if(shader.vertexShader.indexOf('windBendFieldAt') >= 0) return;
+    var lib = _windLib();
+    if(!lib) return;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', ['#include <common>', WIND_DECL, lib].join('\n'))
+      .replace('#include <project_vertex>', [WIND_APPLY, '#include <project_vertex>'].join('\n'));
+  }
+
   //--- LOD / draw-distance fade --------------------------------------------------------------
   //SCREEN-DOOR FADE, so nothing ever pops. One float per instance says how much of this object to
   //throw away, and a per-pixel dither decides which parts — so an object leaving the draw distance
@@ -763,6 +931,22 @@ ALand.runtime = ALand.runtime || {};
       .replace('#include <project_vertex>', [CONFORM_APPLY, '#include <project_vertex>'].join('\n'));
   }
 
+  //(minY, spanY, flex, on) for one asset's material, in the MESH'S OWN units. Off by default:
+  //w = 0 means "not a plant", which is the right answer for the great majority of assets and
+  //the safe one for anything the instancer has not got to yet.
+  function _windPlantOf(m){
+    if(!m.userData._alandWindPlant)
+      m.userData._alandWindPlant = _v4(0, 0, 1, 0);
+    return m.userData._alandWindPlant;
+  }
+
+  //(spanXZ, spare, spare, spare), also in the mesh's own units.
+  function _windPlant2Of(m){
+    if(!m.userData._alandWindPlant2)
+      m.userData._alandWindPlant2 = _v4(0, 0, 0, 0);
+    return m.userData._alandWindPlant2;
+  }
+
   function _chunks(ext, point){
     if(!ext || !ext.getChunksFor) return '';
     var list = ext.getChunksFor(point) || [];
@@ -795,6 +979,28 @@ ALand.runtime = ALand.runtime || {};
     FADE_VERTEX: FADE_VERTEX,
     FADE_FRAGMENT: FADE_FRAGMENT,
 
+    //The wind GLSL, for the same passes and the same reason as CONFORM_* and FADE_* above — and
+    //it was missing for a year while those two were here, which is exactly why greenfield's
+    //trees swayed and their shadows did not. Splice DECL + the library into the declarations and
+    //call alandWindCaster(worldPos, modelMatrix*instanceMatrix) AFTER the conform lift.
+    //
+    //⚠ THREE'S customDepthMaterial IS NOT THE SUN. attachWind() below covers three's own depth
+    //and distance twins, which serve point and spot lights; the sun's shadow comes from
+    //TerrainSunCSM's bespoke EVSM caster material, which builds gl_Position by hand and takes
+    //none of the chunk splices. "Shadows sway too" was true of the twins and false of the one
+    //you actually see under a tree.
+    WIND_DECL: WIND_DECL,
+    WIND_CASTER: WIND_CASTER,
+    windLib: function(){ return _windLib(); },
+
+    //Get-or-create a material's plant vectors, so a pass that cannot call setWindPlant can still
+    //hold the SAME Vector4s by reference and follow them as the inspector mutates them.
+    //⚠ windPlant2Of is (spanXZ,0,0,0) and NOTHING READS IT TODAY — WIND_DECL declares it and no
+    //shader body uses it, so it is bound only to keep the declaration honest. Wire it or delete
+    //the declaration; do not assume from the name that leafiness is implemented.
+    windPlantOf:  function(material){ return material ? _windPlantOf(material)  : _v4(0, 0, 1, 0); },
+    windPlant2Of: function(material){ return material ? _windPlant2Of(material) : _v4(0, 0, 0, 0); },
+
     //Bolt the screen-door fade onto a material we did NOT adopt — the sun's EVSM caster material
     //is the one that matters, since it decides whether a faded object still casts a whole shadow.
     //Safe on any material: with no aAlandFadeCut bound the cut reads 0 and nothing is discarded.
@@ -820,6 +1026,59 @@ ALand.runtime = ALand.runtime || {};
     //Bolt conform onto a material we did NOT adopt — three's depth/distance shadow materials and
     //the clay viewport override. They must displace identically to the lit draw or the object and
     //its shadow (or the object and its clay silhouette) come apart.
+    //Tell a material's plants how tall they are. `minY`/`spanY` are ObjectInstancer's, in the
+    //mesh's own units and taken from LEVEL 0 for every LOD; `flex` is config.windFlex.
+    //
+    //Mutates the vector IN PLACE rather than replacing it, so a material that has already
+    //compiled picks the change up on the next frame with no recompile — which is what lets the
+    //inspector's Flexibility slider and its Sways-in-wind toggle apply live.
+    setWindPlant: function(material, minY, spanY, flex, on, spanXZ){
+      if(Array.isArray(material)){
+        for(var i = 0; i < material.length; i++)
+          this.setWindPlant(material[i], minY, spanY, flex, on, spanXZ);
+        return material;
+      }
+      if(!material) return material;
+      var v = _windPlantOf(material);
+      v.set(minY || 0, spanY || 0, flex == null ? 1 : flex,
+            (on && spanY > 0) ? 1 : 0);
+      //spanXZ is what turns "how far is this vertex from the stem" into a 0..1 leafiness, and
+      //so it is what decides whether a tree's crown flutters independently of its trunk.
+      _windPlant2Of(material).set(spanXZ || 0, 0, 0, 0);
+      return material;
+    },
+
+    //Bolt sway onto a material we did NOT adopt — three's depth/distance shadow twins are the
+    //ones that matter. Without this an object moves and its shadow does not, which is exactly
+    //the bug ObjectInstancer._shadowMaterials exists to record for the conform case.
+    //
+    //Takes the SOURCE material so the twin shares its plant vector by reference: one
+    //setWindPlant then reaches the object and its shadow together, and they cannot drift.
+    attachWind: function(material, src){
+      if(!material || material.userData._alandWind) return material;
+      material.userData._alandWind = true;
+      if(src){
+        material.userData._alandWindPlant  = _windPlantOf(src);
+        material.userData._alandWindPlant2 = _windPlant2Of(src);
+      }
+      var prev = material.onBeforeCompile;
+      var self = this;
+      material.onBeforeCompile = function(shader, renderer){
+        if(prev) prev.call(this, shader, renderer);
+        var kk;
+        for(kk in _bus) shader.uniforms[kk] = _bus[kk];
+        shader.uniforms.u_alandWindPlant  = { value: _windPlantOf(material) };
+        shader.uniforms.u_alandWindPlant2 = { value: _windPlant2Of(material) };
+        _injectWind(shader);
+      };
+      //Composed with attachConform's key, which runs first for the same materials. Without a
+      //distinct key three hands every MeshDepthMaterial with the same settings one program and
+      //an unpatched one can win the race for the shared entry.
+      material.customProgramCacheKey = function(){ return 'aland-conform-' + _generation + '-wind'; };
+      material.needsUpdate = true;
+      return material;
+    },
+
     attachConform: function(material){
       if(!material || material.userData._alandConform) return material;
       material.userData._alandConform = true;
@@ -1902,6 +2161,13 @@ ALand.runtime = ALand.runtime || {};
         //Splice the shared bus + extension uniforms in by REFERENCE.
         var k;
         for(k in _bus) shader.uniforms[k] = _bus[k];
+        //…and the ONE uniform that is per material rather than per world. (minY, spanY, flex,
+        //on) describes this ASSET's plant, so it cannot ride the shared bus. It is created here
+        //if setWindPlant() has not run yet, and MUTATED IN PLACE afterwards — the shader holds
+        //the vector by reference, so a later setWindPlant reaches an already-compiled material
+        //without a recompile, which is what makes the inspector's Flexibility slider live.
+        shader.uniforms.u_alandWindPlant  = { value: _windPlantOf(m) };
+        shader.uniforms.u_alandWindPlant2 = { value: _windPlant2Of(m) };
         for(k in _extraUniforms) shader.uniforms[k] = _extraUniforms[k];
         m.userData._alandShader = shader;
 
@@ -1918,6 +2184,11 @@ ALand.runtime = ALand.runtime || {};
             //ahead of the objectVertex hook, so a sibling's wind sway sways the conformed base.
             CONFORM_DECL,
             CONFORM_FN,
+            //Wind is a-land's own too, so it goes in with conform and ahead of the siblings.
+            //The library is read here rather than captured at module load: wind-shaders.js is
+            //generated and its script tag is not guaranteed to precede this file's.
+            _windLib() ? WIND_DECL : '',
+            _windLib() || '',
             _chunks(ext, 'objectVertexPrelude')
           ].join('\n'))
           //project_vertex runs AFTER begin_vertex/skinning/morph/instancing have finished
@@ -1927,6 +2198,9 @@ ALand.runtime = ALand.runtime || {};
           .replace('#include <project_vertex>', [
             //objectVertex displaces `transformed` in LOCAL space, before it is projected.
             CONFORM_APPLY,
+            //AFTER conform, so a tuft welded onto a slope sways about the ground it stands on;
+            //BEFORE the sibling hook, for the same reason conform is.
+            _windLib() ? WIND_APPLY : '',
             _chunks(ext, 'objectVertex'),
             '#include <project_vertex>',
             '#ifdef USE_INSTANCING',

@@ -1,0 +1,1016 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>wind-field — does it look like wind?</title>
+    <style>
+      body { margin: 0; background: #0d1016; color: #cfd8e3;
+             font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace; padding: 12px; }
+      h1 { font-size: 14px; font-weight: 600; color: #ffd08a; margin: 0 0 8px; }
+      #status { margin-bottom: 8px; min-height: 18px; }
+      #wrap { position: relative; display: inline-block; }
+      canvas { border-radius: 6px; display: block; }
+      .lbl { position: absolute; top: 6px; font-size: 11px; color: #ffd08a;
+             background: rgba(13,16,22,.72); padding: 2px 6px; border-radius: 4px;
+             pointer-events: none; white-space: pre; }
+      #hud { margin-top: 8px; color: #8fa3bd; white-space: pre; }
+      #ctl { margin-top: 10px; display: grid; grid-template-columns: repeat(3, minmax(220px, 1fr));
+             gap: 6px 18px; max-width: 900px; }
+      #ctl label { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: #8fa3bd; }
+      #ctl b { color: #ffd08a; font-weight: 600; }
+      #ctl input { width: 100%; }
+      #ctl .note { grid-column: 1 / -1; color: #6d7f96; font-size: 10.5px; margin-top: 2px; }
+      b { color: #ff8080; }
+    </style>
+    <!-- A-Frame 1.7.0 ships three r173 and attaches THREE + THREE.GLTFLoader to the global.
+         ALand.js THROWS unless AFRAME is defined, even though this page never makes an
+         <a-scene> — and A-Frame only auto-initialises when one exists, so raw THREE is fine. -->
+    <script src="https://aframe.io/releases/1.7.0/aframe.min.js"></script>
+    <script src="/a-faraway-land/src/js/ALand.js"></script>
+    <script src="/a-faraway-land/src/js/core/wind-field.js"></script>
+    <script src="/a-faraway-land/src/js/core/plant-skeleton.js"></script>
+    <!-- The SHIPPED bend field, and the generated GLSL it needs. `field` mode drives these
+         rather than a parallel copy, so what this page measures is what the runtime runs. -->
+    <script src="/a-faraway-land/src/js/runtime/shading/wind-shaders.js"></script>
+    <script src="/a-faraway-land/src/js/runtime/shading/WindBendField.js"></script>
+  </head>
+  <body>
+    <h1>wind-field — does it look like wind?</h1>
+    <div id="status">loading…</div>
+    <div id="wrap"><canvas id="view"></canvas></div>
+    <div id="ctl"></div>
+    <div id="hud"></div>
+
+    <script>
+    //LOOK AT IT. This is the one claim core/wind-field.js cannot make on its own.
+    //
+    //49 node checks say the field has a -5/3 slope, that the gusts advect, that a plant
+    //overshoots by 30% and rings for 0.40 s, and that the phases stay in step with the shader
+    //forever. Every one of those is a statement about NUMBERS. "That looks like wind" is a
+    //statement about a screen, and nothing measured so far can make it.
+    //
+    //So: real greenfield foliage, a few hundred instances, the real field driving the real
+    //GLSL, and the response modes SIDE BY SIDE on one canvas — because the measured difference
+    //between them is 2.7 cm rms on a 9 cm bend, which is visible when they are adjacent and
+    //arguable when they are not.
+    //
+    //   http://localhost:8000/a-faraway-land/tests/wind-preview.html
+    //   (peaceful-island/serve.sh — its root is webland/, so /a-faraway-land/… resolves)
+    //
+    //   ?modes=naive,convolution,field   which panels, left to right
+    //   ?asset=obj-57   greenfield asset id      ?h=0.35    world height to scale it to, m
+    //   ?n=400          instances per panel      ?patch=14  metres across
+    //   ?wind=5         mean m/s (overrides the diurnal day)   ?taps=16
+    //   ?bend=256       bend-field resolution    ?orbit=1   slow orbit (default: STATIC camera,
+    //                                                       so what moves is the wind)
+    //   ?post=<port>    POST a frame to a collector, for driving this headlessly
+    //
+    //THE PANEL THAT MATTERS IS `field` vs `convolution`. They compute the same quantity by two
+    //routes — 16 taps per vertex, versus one fetch of a baked field — so they should look
+    //identical, and how close they get is what says whether the baked route is good enough.
+    //Measured: about 5% of the whole naive-to-convolution difference at 1.6 cm/texel.
+    //
+    //It was BUILT expecting a much bigger gap, on the theory that MeshStandardMaterial compiles
+    //as GLSL ES 1.00 and so takes wind.glsl's inexact `#else` hash while a fullscreen pass takes
+    //the exact one. That theory was wrong and this page is what disproved it — three has emitted
+    //`#version 300 es` for every program since it went WebGL2-only in r163, and the `#define
+    //texture2D texture` compatibility macros are the only reason stock material code still reads
+    //like GLSL1. The status line reports the probe that settles it, every run.
+    (function(){
+      var status = document.getElementById('status');
+      window.onerror = function(msg, src, line){
+        status.innerHTML = '<b>' + msg + '</b> @ ' + (src || '?').split('/').pop() + ':' + line;
+        document.title = 'FAIL';
+      };
+
+      var Q      = new URLSearchParams(location.search);
+      var MODES  = (Q.get('modes') || 'naive,convolution,field').split(',');
+      var ASSET  = Q.get('asset')  || 'obj-57';
+      var PLANTH = +(Q.get('h')    || 0.35);
+      var N      = +(Q.get('n')    || 400);
+      var PATCH  = +(Q.get('patch')|| 14);
+      var TAPS   = +(Q.get('taps') || 16);
+      //LIVE, because the remaining choices are taste and a round trip through a rebuild is the
+      //wrong way to make a taste decision. Everything below is a slider; the URL only seeds it.
+      var P = {
+        speed:    FIXEDW != null ? FIXEDW : 5.46,   //m/s
+        flex:     +(Q.get('flex')  || 1),
+        scaleMul: +(Q.get('scale') || 1),           //x the U/fn law
+        zeta:     +(Q.get('zeta')  || 0),           //0 = use the height law
+        gust:     Q.get('gust') != null ? +Q.get('gust') : 0.9,  //x turbulenceIntensity
+        hier:     Q.get('hier') != null ? +Q.get('hier') : 1,    //within-plant hierarchy
+        taps:     TAPS,
+        height:   PLANTH
+      };
+      var BENDN  = +(Q.get('bend') || 256);
+      var ORBIT  = Q.get('orbit') === '1';
+      //START AT 2 P.M., not at t=0. The diurnal cycle is real and it is the module's own
+      //finding that surface wind bottoms out before dawn — so a page that starts its clock at
+      //midnight opens on 1.2 m/s and a 1 cm lean, which looks exactly like a broken shader.
+      var CLOCK0 = +(Q.get('hour') || 14) * 3600;
+      //?repeat=K draws each panel K times per frame. rAF is vsync-capped, so on a machine that
+      //can afford the work at all, fps reads exactly 60.0 for every mode and the comparison is
+      //blind. Multiplying the load is the way to find where each mode actually falls over.
+      var REPEAT = +(Q.get('repeat') || 1);
+      var FIXEDW = Q.get('wind') != null ? +Q.get('wind') : null;
+      //ONE BAND or the REAL atlas.
+      //  one  — every band of the atlas is pointed at this page's single plant, so `field` and
+      //         `convolution` differ ONLY by the route (per-texel vs per-vertex) and the
+      //         convolution-vs-field number is a clean measure of the baked route's error.
+      //  real — the shipped per-height bands, which is what ObjectMaterial actually reads. The
+      //         within-plant hierarchy needs this: it works by the trunk and the branches
+      //         landing in DIFFERENT bands, so with one band it cannot do anything at all.
+      //Defaults by plant height, because that is which question you are asking at each size.
+      var BANDS  = Q.get('bands') || (PLANTH >= 1 ? 'real' : 'one');
+      //Branch skeletons are for things with branches. Grass has none, and running the extractor
+      //on a blade would find a few hundred meaningless "limbs" in its card geometry.
+      var SKELON = Q.get('skel') != null ? Q.get('skel') === '1' : (PLANTH >= 1);
+      var OCT    = 5;
+      var PANEL  = 420;
+
+      //--- WHAT GLSL VERSION DOES AN ADOPTED OBJECT ACTUALLY COMPILE AS? ------------------
+      //
+      //Asked and answered here rather than reasoned about, because reasoning about it got it
+      //WRONG. wind.glsl's exact integer hash sits behind `#if __VERSION__ >= 300`, and
+      //ObjectMaterial's own PROBE_GLSL uses `texture2D` — which reads like proof that objects
+      //compile as GLSL ES 1.00 and therefore silently take the inexact fallback, breaking the
+      //CPU/GPU parity that whole file exists to protect.
+      //
+      //It is not proof. three has been WebGL2-only since r163 and now emits `#version 300 es`
+      //for EVERY program, with compatibility defines (`#define texture2D texture`, `#define
+      //attribute in`, …) so shader code written in the old dialect still compiles unchanged.
+      //So `texture2D` in a stock material says nothing about the version, and __VERSION__ is
+      //300. The probe compiles a MeshStandardMaterial containing `uint` — syntax that exists in
+      //GLSL ES 3.00 and not in 1.00 — and watches whether it links.
+      function probeGlslVersion(){
+        var m = new THREE.MeshStandardMaterial();
+        m.onBeforeCompile = function(sh){
+          sh.vertexShader = sh.vertexShader.replace('#include <common>',
+            '#include <common>\nvoid alandVersionProbe(){ uint q = 1u; q += 1u; }');
+        };
+        var g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
+        var sc = new THREE.Scene();
+        sc.add(new THREE.Mesh(g, m));
+        var failed = false, saved = renderer.debug.onShaderError;
+        renderer.debug.onShaderError = function(){ failed = true; };
+        try { renderer.compile(sc, camera); } catch(e){ failed = true; }
+        renderer.debug.onShaderError = saved;
+        m.dispose(); g.dispose();
+        return failed ? 'GLSL1 — takes the FLOAT-HASH FALLBACK, no CPU parity'
+                      : 'GLSL3 — takes the exact integer hash, CPU parity holds';
+      }
+
+      //--- the field ---------------------------------------------------------------------
+      //Flat ground, so nothing here is terrain sheltering — that has its own tests, and mixing
+      //it in would make "why is that tuft calmer" a two-answer question on the first look.
+      //A fixed mean wind by default too: the diurnal day is correct and takes hours to show,
+      //which is not what this page is for.
+      //A driven state, so the speed slider is live. The diurnal day is correct and takes hours
+      //to show, which is not what this page is for — its default value at 2 p.m. is the seed.
+      var DIR_DEG = 270, DIR_RAD = DIR_DEG * Math.PI / 180;
+      var wind = ALand.core.WindField.create({
+        seed: 1337,
+        octaves: OCT,
+        state: function(){
+          return { dirDeg: DIR_DEG, speedMs: P.speed, turbulenceIntensity: 0.17,
+                   gustFactor: 1 + 3 * 0.17, turbulenceScaleM: 60, hourOfDay: 14 };
+        }
+      });
+      //A non-diurnal state must supply its own displacement, or the prefix-sum table — built
+      //from the BUILT-IN day — would advect the field at the wrong speed and the gusts would
+      //drift past at a rate unrelated to the wind. A constant wind carries the field at exactly
+      //speed*time, the one case where the naive form is not merely adequate but exact.
+      wind.displacement = function(t){
+        return { x: -Math.sin(DIR_RAD) * P.speed * t, z: -Math.cos(DIR_RAD) * P.speed * t };
+      };
+
+      //Rebuilt whenever a slider moves. Cheap: it is one loop of `taps` and two small arrays.
+      var plant = null;
+      function rebuildPlant(){
+        var fn = ALand.core.WindField.naturalHzForHeight(P.height);
+        var z  = P.zeta > 0 ? P.zeta : ALand.core.WindField.dampingForHeight(P.height);
+        plant = wind.plant(fn, z, P.taps, P.height);
+        //scaleMul lets the U/fn law be dialled either way on screen — 1 is the law, below 1
+        //walks back toward the aliased L = h that made it twitch, above 1 toward the slow heave.
+        plant.turbulenceScaleM = ALand.core.WindField.scaleForHeight(P.height, P.speed) * P.scaleMul;
+        return plant;
+      }
+      rebuildPlant();
+
+      //--- scene -------------------------------------------------------------------------
+      var wrap = document.getElementById('wrap');
+      var hud  = document.getElementById('hud');
+      var canvas = document.getElementById('view');
+      var renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true });
+      renderer.setPixelRatio(1);
+      renderer.setSize(PANEL * MODES.length, PANEL);
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.1;
+      renderer.setScissorTest(true);
+      //three SWALLOWS shader errors by default — the material silently renders as nothing and
+      //the page looks like a scene that failed to load. The GLSL here is spliced together from
+      //a file fetched at runtime, so a compile failure is the single most likely way this page
+      //breaks; say so out loud. (The trick is peaceful-island/tests/shader-compile.html's.)
+      var shaderErrors = [];
+      renderer.debug.checkShaderErrors = true;
+      renderer.debug.onShaderError = function(gl, program, vs, fs){
+        var log = function(sh){ return (gl.getShaderInfoLog(sh) || '').trim(); };
+        shaderErrors.push([log(vs), log(fs), (gl.getProgramInfoLog(program) || '').trim()]
+                          .filter(Boolean).join('\n'));
+        status.innerHTML = '<b>shader compile failed</b> — see the report below';
+        hud.textContent = shaderErrors.join('\n---\n');
+        document.title = 'FAIL';
+      };
+      //three r163+ is WebGL2-only, so capabilities.isWebGL2 no longer exists — reading it
+      //returns undefined and would switch the bend field off on every machine, silently.
+      var isWebGL2 = (typeof WebGL2RenderingContext !== 'undefined') &&
+                     (renderer.getContext() instanceof WebGL2RenderingContext);
+
+      var scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x223041);
+      scene.fog = new THREE.Fog(0x223041, PATCH * 0.9, PATCH * 2.6);
+      var sun = new THREE.DirectionalLight(0xfff2e0, 2.6);
+      sun.position.set(-6, 7, 4);
+      scene.add(sun);
+      scene.add(new THREE.HemisphereLight(0x9fc4e8, 0x3f4a34, 1.1));
+      scene.add(new THREE.Mesh(
+        new THREE.PlaneGeometry(PATCH * 4, PATCH * 4).rotateX(-Math.PI / 2),
+        new THREE.MeshStandardMaterial({ color: 0x3c4a33, roughness: 1 })));
+
+      //Camera LOW and STATIC by default, at about the height of the plants and looking across
+      //them. A gust sweeping toward you reads completely differently from one seen in plan, and
+      //an orbiting camera makes every motion ambiguous — the point is to judge the wind, so the
+      //only thing allowed to move is the wind.
+      var camera = new THREE.PerspectiveCamera(42, 1, 0.02, 400);
+      function placeCamera(t){
+        var a = ORBIT ? t * 0.10 : 0;
+        //Down INTO a sward, but ACROSS a treeline. At grass height the interesting thing is the
+        //surface of the field; at tree height it is the silhouette, and a camera 2.6x the plant
+        //height looks straight down onto a canopy and shows neither trunk sway nor leaf flutter.
+        var tall = PLANTH > 1.0;
+        var r  = Math.max(PATCH * 0.34, tall ? PLANTH * 2.2 : 0);
+        var ey = tall ? PLANTH * 0.55 : PLANTH * 2.6;
+        camera.position.set(Math.sin(a) * r, ey, Math.cos(a) * r);
+        camera.lookAt(0, PLANTH * 0.45, 0);
+        camera.updateProjectionMatrix();
+      }
+
+      //--- the shared uniform bus ---------------------------------------------------------
+      //ONE set of uniforms for every panel. That is not a saving, it is the point: the
+      //advection phases are global, which is what makes a gust cross the patch IN SEQUENCE
+      //rather than each tuft shivering on its own clock. Per-instance phase is the single most
+      //common way to get wind wrong and it is invisible in a still frame.
+      function vec2s(n){ var a = []; for(var i = 0; i < n; i++) a.push(new THREE.Vector2()); return a; }
+      function zeros(n){ var a = []; for(var i = 0; i < n; i++) a.push(0); return a; }
+      var U = {
+        uWindPhase:     { value: vec2s(OCT) },
+        uWindGustPhase:     { value: vec2s(OCT) },
+        uWindGustScaleM:    { value: 40 },
+        uWindGustIntensity: { value: 0 },
+        uPlantXZ:           { value: 1 },     //mesh XZ span, for the leafiness proxy
+        uHier:              { value: 1 },
+        uWindTapOffset: { value: vec2s(TAPS) },
+        uWindTapWeight: { value: zeros(TAPS) },
+        uWindScaleM:     { value: 60 },
+        uWindPlantScale: { value: plant.turbulenceScaleM },
+        uWindSpeed:      { value: 5 },
+        uWindDirRad:     { value: 0 },
+        uWindIntensity:  { value: 0.17 },
+        uWindSeed:       { value: 1337 },
+        uWindTime:       { value: 0 },
+        uWindNatHz:      { value: plant.naturalHz },
+        uPlantH:         { value: PLANTH },
+        uPlantMinY:      { value: 0 },
+        uFlex:           { value: +(Q.get('flex') || 1) },
+        uBendMap:        { value: null },
+        uBendOrigin:     { value: new THREE.Vector2(-PATCH, -PATCH) },
+        uBendInvSize:    { value: new THREE.Vector2(1 / (PATCH * 2), 1 / (PATCH * 2)) },
+        uBendInset:      { value: 1 / BENDN }
+      };
+      //Pushed every frame rather than on change: the plant is rebuilt by the sliders and the
+      //arrays are 16 floats, so a conditional would cost more to get right than the copy costs.
+      function pushPlant(){
+        U.uHier.value = P.hier;
+        if(MESH) U.uPlantXZ.value = MESH.spanXZ;
+        for(var k = 0; k < TAPS; k++) U.uWindTapWeight.value[k] = (k < plant.taps ? plant.weights[k] : 0);
+        U.uWindPlantScale.value = plant.turbulenceScaleM;
+        U.uWindNatHz.value      = plant.naturalHz;
+        U.uPlantH.value         = P.height;
+        U.uFlex.value           = P.flex;
+        if(bendField && BANDS === 'one')
+          for(var i = 0; i < bendField.bands.length; i++) bendField.bands[i].plant = plant;
+      }
+      pushPlant();
+
+      var tapScratch = new Float64Array(TAPS * 2);
+      function updateUniforms(t){
+        pushPlant();
+        var st = wind.state(t);
+        var ph = wind.phases(t, st, plant.turbulenceScaleM);
+        for(var o = 0; o < OCT; o++) U.uWindPhase.value[o].set(ph[o * 2], ph[o * 2 + 1]);
+        //The gust band, for the per-vertex modes. `field` gets it inside the bake; without it
+        //here the panels would be comparing two different winds rather than two response modes.
+        var gph = wind.gustPhases(t);
+        for(var g = 0; g < OCT; g++) U.uWindGustPhase.value[g].set(gph[g * 2], gph[g * 2 + 1]);
+        U.uWindGustScaleM.value    = wind.options.gustScaleM;
+        U.uWindGustIntensity.value = st.turbulenceIntensity * P.gust;
+        wind.tapOffsets(t, plant, tapScratch);
+        for(var i = 0; i < TAPS; i++) U.uWindTapOffset.value[i].set(tapScratch[i * 2], tapScratch[i * 2 + 1]);
+        U.uWindSpeed.value     = st.speedMs;
+        U.uWindDirRad.value    = st.dirDeg * Math.PI / 180;
+        U.uWindIntensity.value = st.turbulenceIntensity;
+        U.uWindTime.value      = t;
+        return st;
+      }
+
+      //--- go ------------------------------------------------------------------------------
+      var GLSL = null, MESH = null;
+      Promise.all([
+        fetch('/a-faraway-land/src/glsl/wind/wind.glsl').then(function(r){
+          if(!r.ok) throw new Error('wind.glsl ' + r.status);
+          return r.text();
+        }),
+        loadAsset()
+      ]).then(function(r){ GLSL = r[0]; MESH = r[1]; build(); })
+        ['catch'](function(e){
+          status.innerHTML = '<b>' + e.message + '</b>';
+          document.title = 'FAIL';
+        });
+
+      function loadAsset(){
+        var url = '/a-faraway-project/greenfield/objects/' + ASSET + '.glb';
+        return new Promise(function(res, rej){
+          new THREE.GLTFLoader().load(url, function(gltf){
+            var found = null;
+            gltf.scene.updateMatrixWorld(true);
+            gltf.scene.traverse(function(n){
+              if(!found && n.isMesh && n.geometry) found = n;
+            });
+            if(!found) return rej(new Error('no mesh in ' + ASSET + '.glb'));
+            //Bake the node's own transform in and rest the mesh on y=0, then normalise to
+            //PLANTH. The instancer does the equivalent with minY/spanY off a Box3 taken AFTER
+            //the upAxis correction; here there is one asset and the whole point is to control
+            //the height, so it is folded into the geometry instead.
+            var g = found.geometry.clone();
+            g.applyMatrix4(found.matrixWorld);
+            g.computeBoundingBox();
+            var bb = g.boundingBox, span = bb.max.y - bb.min.y;
+            g.translate(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
+            if(span > 1e-6) g.scale(PLANTH / span, PLANTH / span, PLANTH / span);
+            //A multi-material mesh arrives as an array; the preview shades one submesh.
+            var mat = Array.isArray(found.material) ? found.material[0] : found.material;
+            if(!mat) return rej(new Error(ASSET + ' has no material'));
+            g.computeBoundingBox();
+            var bb2 = g.boundingBox;
+            //THE SKELETON, so `field` exercises what ObjectMaterial actually runs rather than a
+            //simplified stand-in. The geometry here is already normalised upright and centred,
+            //so up is +Y and no cl inverse is needed — the runtime's version has to do more work
+            //for exactly the reason documented on ObjectInstancer._windSkeleton.
+            var SKEL = null;
+            if(SKELON && ALand.core.PlantSkeleton){
+              var t0s = performance.now();
+              SKEL = ALand.core.PlantSkeleton.extract(g.attributes.position.array,
+                       g.index ? g.index.array : null, { up: [0, 1, 0] });
+              g.setAttribute('aAlandWindSeg0', new THREE.BufferAttribute(SKEL.seg0, 4));
+              g.setAttribute('aAlandWindSeg1', new THREE.BufferAttribute(SKEL.seg1, 4));
+              SKEL.ms = performance.now() - t0s;
+            }
+            res({ geometry: g, material: mat, skel: SKEL,
+                  spanXZ: Math.max(bb2.max.x - bb2.min.x, bb2.max.z - bb2.min.z) });
+          }, function(p){
+            if(p.total) status.textContent = 'loading ' + ASSET + '.glb… ' +
+              Math.round(100 * p.loaded / p.total) + '%';
+          }, function(){ rej(new Error('failed to load ' + url)); });
+        });
+      }
+
+      //--- the bend field --------------------------------------------------------------------
+      //A fullscreen quad, so it is FREE TO BE GLSL3 — and that is not a detail. wind.glsl's
+      //exact integer hash sits behind `#if __VERSION__ >= 300`, and MeshStandardMaterial
+      //compiles as GLSL ES 1.00 whatever the context is, so this pass is the only place in a
+      //normal a-land frame where the CPU's field can be reproduced exactly.
+      //
+      //It also answers the cost question. 16 taps x 2 fields x 5 octaves x 4 lattice corners is
+      //640 hashes; per VERTEX that is unaffordable and per TEXEL of a small field around the
+      //camera it is one bounded pass, and every plant standing in that texel shares it.
+      var bendField = null;
+      function buildBendField(){
+        if(!isWebGL2){ status.innerHTML += ' <b>(no WebGL2 — the field panel is unavailable)</b>'; return; }
+        //THE SHIPPED MODULE, not a copy of it. An earlier draft of this page had its own
+        //fullscreen pass, which meant the panel labelled "field" was testing this page rather
+        //than the runtime — and the runtime's version then shipped with a `texture2D` that does
+        //not exist in a RawShaderMaterial, because nothing here would ever have compiled it.
+        bendField = new ALand.runtime.WindBendField({
+          renderer: renderer, wind: wind, resolution: BENDN, taps: TAPS
+        });
+        if(BANDS === 'one'){
+          //Point every band at this page's single plant: a controlled comparison against the
+          //per-vertex path, not a demonstration of band blending. pushPlant() keeps them
+          //pointed at the live descriptor as the sliders move.
+          for(var i = 0; i < bendField.bands.length; i++){
+            var b = bendField.bands[i];
+            b.plant   = plant;
+            b.extentM = PATCH * 2;
+            b.taps    = new Float64Array(TAPS * 2);
+            bendField.uniforms.u_alandWindBandInvSize.value[i].set(1 / b.extentM, 1 / b.extentM);
+          }
+        }
+        U.uBendMap.value = bendField.target.texture;
+      }
+
+      //--- DOES THE BAKE GIVE THE RENDERER BACK THE WAY IT FOUND IT? -------------------------
+      //
+      //WindBendField borrows the renderer mid-frame, from land-terrain's tick, before the scene
+      //is drawn. Anything it leaves changed is what the whole frame renders with — and it left
+      //the VIEWPORT wrong, which showed up in the host as a completely broken camera.
+      //
+      //⚠ THE PROBE MUST FORCE A PIXEL RATIO OTHER THAN 1, or it cannot see the bug. The old
+      //code restored the viewport as `setViewport(0, 0, domElement.width, domElement.height)`;
+      //`domElement.width` is the BACKING BUFFER size (CSS x pixelRatio) while setViewport takes
+      //LOGICAL units and three multiplies by the ratio itself. At pixelRatio 1 the two numbers
+      //are equal and the mistake is invisible, which is exactly why every headless run passed.
+      var VIEWPORT_CHECK = null;
+      function checkViewportRestore(){
+        if(!bendField) return;
+        var v0 = new THREE.Vector4(), s0 = new THREE.Vector4(), v1 = new THREE.Vector4(), s1 = new THREE.Vector4();
+        var pr = renderer.getPixelRatio();
+        renderer.setPixelRatio(2);
+        renderer.setViewport(3, 5, 111, 77);
+        renderer.setScissor(7, 9, 55, 33);
+        renderer.getViewport(v0); renderer.getScissor(s0);
+        bendField.update(CLOCK0, 0, 0);
+        renderer.getViewport(v1); renderer.getScissor(s1);
+        renderer.setPixelRatio(pr);
+        var okV = v0.equals(v1), okS = s0.equals(s1);
+        VIEWPORT_CHECK = (okV && okS)
+          ? 'renderer restored intact after a bake (viewport + scissor, at pixelRatio 2)'
+          : 'BAKE CORRUPTS THE RENDERER — viewport ' + v0.toArray().join(',') + ' -> ' +
+            v1.toArray().join(',') + ' | scissor ' + s0.toArray().join(',') + ' -> ' +
+            s1.toArray().join(',');
+        if(!okV || !okS) document.title = 'FAIL';
+      }
+
+      //⚠⚠ AND THE OTHER HALF OF THE SAME TRAP, WHICH COST A MONTH.
+      //
+      //The restore above was fixed by ASKING the renderer. The BAKE ITSELF then went on setting
+      //its per-band quadrant with renderer.setViewport(cx, cy, res, res) — and setViewport
+      //multiplies by the pixel ratio, while a render target is texels and has none. At
+      //pixelRatio 2 the GL viewport became the whole 2res x 2res atlas; the scissor still
+      //confined the writes, so every quadrant looked perfectly normal while receiving only the
+      //QUARTER of vUv that matched where it sat. `world = uBandOrigin + vUv * uBandSizeM` then
+      //resolved to the wrong ground in every texel: the field compressed 2x and offset per band.
+      //Compressed in space is faster in time under advection, so greenfield's trees juddered at
+      //2-3 Hz while every node test insisted on 0.3.
+      //
+      //INVISIBLE AT pixelRatio 1 — including to the GPU-vs-CPU parity readback below, which
+      //reported 0.999 throughout. So this probe forces 2, like the one above, and asserts the
+      //one quantity that cannot lie: the span of vUv a quadrant actually receives.
+      var UV_CHECK = null;
+      function checkBandUv(){
+        if(!bendField) return;
+        var res = bendField.resolution, pr = renderer.getPixelRatio();
+        renderer.setPixelRatio(2);
+        var rt = new THREE.WebGLRenderTarget(res * 2, res * 2, {
+          type: THREE.FloatType, format: THREE.RGBAFormat,
+          minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
+          depthBuffer: false, stencilBuffer: false, generateMipmaps: false });
+        var mat = new THREE.RawShaderMaterial({
+          glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, uniforms: {},
+          vertexShader: ['in vec3 position;','in vec2 uv;','out vec2 vUv;',
+            'void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }'].join('\n'),
+          fragmentShader: ['precision highp float;','in vec2 vUv;',
+            'layout(location = 0) out vec4 outColor;',
+            'void main(){ outColor = vec4(vUv, 0.0, 1.0); }'].join('\n') });
+        var sc = new THREE.Scene(); sc.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat));
+        var cam = new THREE.Camera();
+        var v = new THREE.Vector4(), s = new THREE.Vector4();
+        renderer.getViewport(v); renderer.getScissor(s);
+        var pt = renderer.getRenderTarget(), ps = renderer.getScissorTest();
+        //The SAME routing the bake uses — through the target, never through setViewport.
+        var px = new Float32Array(4), worst = 1, lines = [];
+        for(var i = 0; i < 4; i++){
+          var cx = (i % 2) * res, cy = Math.floor(i / 2) * res;
+          rt.viewport.set(cx, cy, res, res); rt.scissor.set(cx, cy, res, res); rt.scissorTest = true;
+          renderer.setRenderTarget(rt);
+          renderer.render(sc, cam);
+          renderer.readRenderTargetPixels(rt, cx + 1, cy + 1, 1, 1, px);
+          var lo = px[0];
+          renderer.readRenderTargetPixels(rt, cx + res - 2, cy + res - 2, 1, 1, px);
+          var span = px[0] - lo;
+          if(span < worst) worst = span;
+          lines.push('b' + i + ' ' + span.toFixed(3));
+        }
+        rt.scissorTest = false;
+        renderer.setRenderTarget(pt); renderer.setViewport(v); renderer.setScissor(s);
+        renderer.setScissorTest(ps); renderer.setPixelRatio(pr);
+        rt.dispose(); mat.dispose();
+        UV_CHECK = (worst > 0.98)
+          ? 'each band receives the full vUv 0..1 at pixelRatio 2 (' + lines.join(' ') + ')'
+          : 'BAND UV IS WRONG — a quadrant spans only ' + worst.toFixed(3) +
+            ' of vUv, so every texel maps to the wrong ground (' + lines.join(' ') + ')';
+        if(worst <= 0.98) document.title = 'FAIL';
+      }
+
+      //--- the object material ---------------------------------------------------------------
+      //A real MeshStandardMaterial through onBeforeCompile, exactly as ObjectMaterial.adopt()
+      //does it, rather than a hand-rolled ShaderMaterial — because the constraint being tested
+      //is one the stock material imposes. A ShaderMaterial would let us pick GLSL3 and the page
+      //would prove nothing about what an adopted object can actually run.
+      var MODE_ID = { off: 0, naive: 1, stylised: 2, convolution: 3, field: 4 };
+
+      function windMaterial(src, mode){
+        var m = src.clone();
+        m.customProgramCacheKey = function(){ return 'aland-wind-' + mode; };
+        var id = MODE_ID[mode];
+        if(id == null) throw new Error('unknown mode "' + mode + '"');
+        m.onBeforeCompile = function(shader){
+          var n;
+          for(n in U) shader.uniforms[n] = U[n];
+          //By REFERENCE, the same way ObjectMaterial splices the bus — so the panel reads the
+          //atlas exactly as the shipped path does, hierarchy and all.
+          if(bendField) for(n in bendField.uniforms) shader.uniforms[n] = bendField.uniforms[n];
+          var decl = [
+            '#define WIND_OCTAVES ' + OCT,
+            '#define WIND_TAPS ' + TAPS,
+            'uniform vec2  uWindPhase[WIND_OCTAVES];',
+            'uniform vec2  uWindTapOffset[WIND_TAPS];',
+            'uniform float uWindTapWeight[WIND_TAPS];',
+            'uniform float uWindPlantScale, uWindSpeed, uWindDirRad, uWindIntensity;',
+            'uniform float uWindTime, uWindNatHz, uPlantH, uPlantMinY, uFlex;',
+            'uniform int   uWindSeed;',
+            'uniform sampler2D uBendMap;',
+            'uniform vec2  uBendOrigin, uBendInvSize;',
+            'uniform float uBendInset;',
+            'uniform vec2  uWindGustPhase[WIND_OCTAVES];',
+            'uniform float uWindGustScaleM, uWindGustIntensity;',
+            'uniform float uPlantXZ, uHier;',
+            'attribute vec4 aAlandWindSeg0;',
+            'attribute vec4 aAlandWindSeg1;',
+            '#define WIND_BANDS 4',
+            'uniform vec2  u_alandWindBandOrigin[WIND_BANDS];',
+            'uniform vec2  u_alandWindBandInvSize[WIND_BANDS];',
+            'uniform float u_alandWindBandBase, u_alandWindBandRatio, u_alandWindInvRes;',
+            //ALWAYS the library, including for `field`, which needs only windBendPlant out
+            //of it. An earlier version inlined a copy of the sway law here to keep the noise out
+            //of a shader that does one texture fetch — and the copy kept the OLD tip-travel
+            //constants when the module's were refitted, so the `field` panel silently bent by a
+            //different law and read 200% different from `convolution` while the baked atlas
+            //agreed with the CPU to four figures. Dead code costs a compile, a second copy of a
+            //law costs an afternoon. The cost comparison is unaffected: the driver strips the
+            //noise functions when nothing calls them.
+            GLSL
+          ].join('\n');
+
+          //Only the `field` panel takes the hierarchy: it needs the real per-height bands, and
+          //the per-vertex panels deliberately stay single-scale so they remain a route
+          //comparison rather than a second variable.
+          var hierarchical = (id === MODE_ID.field) && (BANDS === 'real');
+          var drag;
+          if(id === MODE_ID.off) drag = ['  vec2 drag = vec2(0.0);'];
+          else if(id === MODE_ID.field) drag = (BANDS === 'real') ? [
+            //THE SHIPPED PATH: windBendFieldAt picks and blends the bands by height, and the
+            //hierarchy below reads a different one for the branches.
+            '  vec2 drag = windBendFieldAt(uBendMap, baseXZ, hM,',
+            '                              u_alandWindBandOrigin, u_alandWindBandInvSize,',
+            '                              u_alandWindBandBase, u_alandWindBandRatio,',
+            '                              u_alandWindInvRes);'
+          ] : [
+            //Band 0's quadrant directly, with the same half-texel inset windBandUV() applies —
+            //without it a bilinear fetch at the quadrant edge reaches into a neighbouring band,
+            //which is a completely unrelated wind rather than a blur.
+            '  vec2 bt = clamp((baseXZ - uBendOrigin) * uBendInvSize,',
+            '                  vec2(uBendInset * 0.5), vec2(1.0 - uBendInset * 0.5));',
+            '  vec2 drag = texture2D(uBendMap, bt * 0.5).xy;'
+          ];
+          else if(id === MODE_ID.convolution) drag = [
+            '  float gm = windGustMul(baseXZ, uWindGustScaleM, uWindGustIntensity, uWindSeed, uWindGustPhase);',
+            '  vec2 drag = windBend(baseXZ, uWindPlantScale, uWindSpeed * gm, uWindDirRad,',
+            '                       uWindIntensity, uWindSeed, uWindPhase,',
+            '                       uWindTapOffset, uWindTapWeight);'
+          ];
+          else drag = [
+            '  float gm = windGustMul(baseXZ, uWindGustScaleM, uWindGustIntensity, uWindSeed, uWindGustPhase);',
+            '  vec2 w = windAt(baseXZ, uWindPlantScale, uWindSpeed * gm, uWindDirRad,',
+            '                  uWindIntensity, uWindSeed, uWindPhase);',
+            '  vec2 drag = w * length(w);',
+            //STYLISED — what SpeedTree/Crytek/Unreal ship. One field tap for the gust, plus a
+            //sinusoid at the plant's natural frequency to fake the ring. The amplitude is the
+            //MEASURED 30% overshoot rather than a number picked to lose, so the comparison is
+            //fair; what it cannot fake is coherence, because the phase has to come from
+            //somewhere and the only thing available per-instance is a hash of its position.
+            //Measured ring correlation at 0.1 m: convolution 0.639, stylised -0.069. Which is
+            //to say the shimmer does not SWEEP, and that is the whole difference.
+            id === MODE_ID.stylised ?
+              ('  float sPh = fract(sin(dot(baseXZ, vec2(12.9898, 78.233))) * 43758.5453) * 6.2831853;\n' +
+               '  drag *= 1.0 + 0.30 * sin(uWindTime * 6.2831853 * uWindNatHz + sPh);') : ''
+          ];
+
+          shader.vertexShader = shader.vertexShader
+            .replace('#include <common>', '#include <common>\n' + decl)
+            .replace('#include <project_vertex>', [
+              '#ifdef USE_INSTANCING',
+              '{',
+              '  mat4 cm = modelMatrix * instanceMatrix;',
+              '  vec2 baseXZ = cm[3].xz;',
+              //s2 is the squared uniform scale, off any column — and it is what turns a
+              //world-space displacement back into the mesh's own space, because
+              //M = R*s means M^-1 = M^T / s^2. GLSL ES 1.00 has neither inverse() nor
+              //transpose(), which is why this is swizzles and not a matrix op.
+              '  float s2 = dot(cm[1].xyz, cm[1].xyz);',
+              '  float s  = sqrt(max(s2, 1e-12));',
+              '  float hM = uPlantH * s;',
+              //The height fraction and the base are windBendLocal's business now — it works
+              //in the mesh's own space, where the base is simply y = uPlantMinY.
+              '  vec4  wp = cm * vec4(transformed, 1.0);'
+            ].concat(drag).concat([
+              //A PLANT BENDS BY ROTATING. Every panel goes through windBendLocal, so none of
+              //them can stretch the mesh — adding per-vertex displacements is what turned trees
+              //into jello, and a preview that still did it would be showing a law the runtime
+              //no longer uses. `field` additionally takes the hierarchy (windBendPlant does its
+              //own two fetches); the per-vertex panels hand it a single trunk drag and a zero
+              //branch drag, which collapses to exactly one cantilever.
+              '  vec3 lx = vec3(cm[0].x, cm[1].x, cm[2].x);',
+              '  vec3 lz = vec3(cm[0].z, cm[1].z, cm[2].z);',
+              hierarchical
+                //THE SHIPPED PATH, in world space, with the skeleton — identical to what
+                //ObjectMaterial's hook runs, down to converting the delta back through M^T/s^2.
+                ? '  {\n' +
+                  '    vec3 wBase = vec3(cm[3].x, cm[3].y + uPlantMinY * s, cm[3].z);\n' +
+                  '    vec4 sg0 = vec4(aAlandWindSeg0.x * s, (cm * vec4(aAlandWindSeg0.yzw,1.0)).xyz);\n' +
+                  '    vec4 sg1 = vec4(aAlandWindSeg1.x * s, (cm * vec4(aAlandWindSeg1.yzw,1.0)).xyz);\n' +
+                  '    vec3 bent = windBendPlantW(uBendMap, wp.xyz, wBase, hM, sg0, sg1, uFlex,\n' +
+                  '        u_alandWindBandOrigin, u_alandWindBandInvSize,\n' +
+                  '        u_alandWindBandBase, u_alandWindBandRatio, u_alandWindInvRes);\n' +
+                  '    vec3 dd = bent - wp.xyz;\n' +
+                  '    transformed += vec3(dot(cm[0].xyz,dd), dot(cm[1].xyz,dd), dot(cm[2].xyz,dd)) / max(s2,1e-8);\n' +
+                  '  }'
+                : '  {\n' +
+                  '    float mT = length(drag);\n' +
+                  '    vec3 dTL = mT > 1e-6 ? normalize(vec3(drag.x, 0.0, drag.y)) : vec3(0.0);\n' +
+                  '    vec3 wBase = vec3(cm[3].x, cm[3].y + uPlantMinY * s, cm[3].z);\n' +
+                  '    vec3 bent = windBendWorld(wp.xyz, wBase, hM, vec3(0.0),0.0,vec3(0.0),0.0,\n' +
+                  '                              vec3(0.0),0.0,vec3(0.0),0.0, dTL, mT, uFlex);\n' +
+                  '    vec3 dd = bent - wp.xyz;\n' +
+                  '    transformed += vec3(dot(cm[0].xyz,dd), dot(cm[1].xyz,dd), dot(cm[2].xyz,dd)) / max(s2,1e-8);\n' +
+                  '  }',
+              '}',
+              '#endif',
+              '#include <project_vertex>'
+            ]).join('\n'));
+
+        };
+        m.needsUpdate = true;
+        return m;
+      }
+
+      //--- panels ----------------------------------------------------------------------------
+      var panels = [];
+      function build(){
+        buildBendField();
+
+        //ONE set of instance transforms, shared by every panel. Comparing two response modes
+        //over two different scatters would compare the scatters.
+        var rnd = (function(s){ return function(){ s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; })(7);
+        var mats = [];
+        for(var i = 0; i < N; i++){
+          var m = new THREE.Matrix4();
+          var sc = 0.75 + rnd() * 0.5;
+          m.makeRotationY(rnd() * Math.PI * 2);
+          m.scale(new THREE.Vector3(sc, sc, sc));
+          m.setPosition((rnd() - 0.5) * PATCH, 0, (rnd() - 0.5) * PATCH);
+          mats.push(m);
+        }
+
+        MODES.forEach(function(mode, i){
+          if(mode === 'field' && !bendField){ return; }
+          var im = new THREE.InstancedMesh(MESH.geometry, windMaterial(MESH.material, mode), N);
+          im.frustumCulled = false;
+          for(var j = 0; j < N; j++) im.setMatrixAt(j, mats[j]);
+          im.instanceMatrix.needsUpdate = true;
+          im.visible = false;
+          scene.add(im);
+
+          var lbl = document.createElement('div');
+          lbl.className = 'lbl';
+          lbl.style.left = (i * PANEL + 8) + 'px';
+          lbl.textContent = mode;
+          wrap.appendChild(lbl);
+          panels.push({ mode: mode, mesh: im, label: lbl, ms: 0 });
+        });
+
+        objectGlsl = probeGlslVersion();
+        checkViewportRestore(); checkBandUv();
+        //Which GPU produced the ms figures below. A headless run is usually software
+        //rasterization, and a number from llvmpipe quoted as if it were a 4070 is worse than
+        //no number at all.
+        var dbg = renderer.getContext().getExtension('WEBGL_debug_renderer_info');
+        GPU = dbg ? (renderer.getContext().getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '?')
+                  : (renderer.getContext().getParameter(0x1F01) || '?');
+        status.textContent = MESH.geometry.attributes.position.count + ' verts/plant · ' +
+          N + ' instances/panel · ' + (isWebGL2 ? 'WebGL2' : 'WebGL1') +
+          ' · plant ' + PLANTH.toFixed(2) + ' m → ' + plant.naturalHz.toFixed(2) + ' Hz, ζ ' +
+          plant.dampingRatio.toFixed(3) + ', eddies ' + plant.turbulenceScaleM.toFixed(2) + ' m';
+        slider('speed', 'wind', 0.5, 25, 0.25, function(v){ return v.toFixed(2) + ' m/s'; },
+               'Mean wind at the reference height. The DEFAULTS of the diurnal day run 1.2 m/s before dawn to 5.5 in the afternoon.');
+        slider('flex', 'flexibility', 0, 2.5, 0.05, function(v){ return v.toFixed(2) + '×'; },
+               'config.windFlex — the one authored per-asset number. Everything else about a plant comes from its height.');
+        slider('scaleMul', 'eddy size', 0.1, 6, 0.05, function(v){
+                 return v.toFixed(2) + '× law = ' + plant.turbulenceScaleM.toFixed(2) + ' m'; },
+               'Multiplies the L = U/fn law. Below 1 walks back toward L = h, which aliased the convolution and is what "twitchy" was. Above 1 goes toward a slow heaving carpet with no ring.');
+        slider('zeta', 'damping', 0, 0.45, 0.005, function(v){
+                 return v > 0 ? v.toFixed(3) : 'auto ' + plant.dampingRatio.toFixed(3); },
+               'Zero uses the height law. Q = 1/(2 zeta), so lower damping means a longer, more visible snap-back.');
+        slider('gust', 'gust band', 0, 2.5, 0.05, function(v){
+                 return v.toFixed(2) + '× I' + (v === 0 ? ' (off)' : ''); },
+               'The large-scale band you see as a WAVE crossing the field. Zero is what the module shipped with: gusts coherent over 0.9 m, so there is nothing to see travel. Around 0.9 the wave envelope holds together over ~15 m while individual blades stay incoherent — a front over shimmer.');
+        slider('taps', 'taps', 2, 32, 1, function(v){ return v.toFixed(0); },
+               'Points in the plant-dynamics convolution. Two reads NEGATIVE — a two-point sample of a damped sinusoid can invert it.');
+        slider('height', 'plant height', 0.1, 20, 0.05, function(v){
+                 return v.toFixed(2) + ' m → ' + plant.naturalHz.toFixed(2) + ' Hz'; },
+               'The height the DYNAMICS are built for. The mesh keeps the size ?h= gave it, so this can be moved without the picture changing size.');
+        var note = document.createElement('div');
+        note.className = 'note';
+        note.textContent = 'The two structural bugs behind "stiff and twitchy" are fixed in the module and are not sliders: ' +
+          'an fbm treated as unit variance when its sd is 0.252, and the peak factor used as an amplitude. ' +
+          'These are the choices that came down to taste.';
+        ctl.appendChild(note);
+
+        //Never clobber a FAIL. The title is the only signal a headless driver gets, and the
+        //viewport probe above runs BEFORE this line — which is how a real failure managed to
+        //report itself in the body while the title still said everything was fine.
+        if(document.title !== 'FAIL') document.title = 'wind — ' + MODES.join(' | ');
+        requestAnimationFrame(frame);
+      }
+
+      //--- the sliders ------------------------------------------------------------------------
+      //The two structural bugs behind "stiff and twitchy" are fixed in core/wind-field.js and are
+      //not adjustable here — an fbm treated as unit variance when its sd is 0.252, and a peak
+      //factor used as an amplitude. What IS here is everything that came down to taste, so it
+      //can be judged against moving grass rather than against a table of numbers.
+      var ctl = document.getElementById('ctl');
+      function slider(key, label, min, max, step, fmt, hint){
+        var l = document.createElement('label');
+        var cap = document.createElement('span');
+        var inp = document.createElement('input');
+        inp.type = 'range'; inp.min = min; inp.max = max; inp.step = step; inp.value = P[key];
+        if(hint) l.title = hint;
+        function draw(){ cap.innerHTML = label + ' · <b>' + fmt(P[key]) + '</b>'; }
+        inp.oninput = function(){ P[key] = +inp.value; rebuildPlant(); draw(); resetStats(); };
+        draw(); l.appendChild(cap); l.appendChild(inp); ctl.appendChild(l);
+      }
+      function resetStats(){ METRICS = null; snapA = null; frames = 0; bendMs = 0;
+                             panels.forEach(function(p){ p.ms = 0; }); }
+
+      var t0 = performance.now(), frames = 0, lastHud = 0, bendMs = 0;
+      var fps = 0, fpsFrames = 0, fpsSince = 0;
+
+      //--- MEASURE IT, do not squint at it ----------------------------------------------------
+      //A still frame cannot answer "does it move", and two stills side by side cannot answer
+      //"do these two modes differ" — the whole reason this page exists is that eyes are bad at
+      //exactly those two questions and good at "does that look like wind". So the page answers
+      //the two it can and leaves the one it cannot to the person looking.
+      //
+      //  MOTION  per panel: mean |ΔL| between two frames 150 ms apart. A dead panel reads ~0.
+      //  PARITY  convolution vs field at the SAME INSTANT. They compute the same quantity by
+      //          two routes and should be identical; anything above the noise floor is finding
+      //          ② rendered — MeshStandardMaterial compiles as GLSL ES 1.00, so the per-vertex
+      //          path silently takes wind.glsl's inexact `#else` hash while the bend field, a
+      //          fullscreen quad free to be GLSL3, gets the exact one the CPU uses.
+      var probe = document.createElement('canvas');
+      probe.width = PANEL * MODES.length; probe.height = PANEL;
+      var pctx = probe.getContext('2d', { willReadFrequently: true });
+      var METRICS = null, snapA = null, snapAt = 0, objectGlsl = '(not probed)', GPU = '?';
+
+      function grab(){
+        pctx.drawImage(canvas, 0, 0);
+        return pctx.getImageData(0, 0, probe.width, probe.height).data;
+      }
+      //Luma, and only inside this panel's rect. Comparing whole frames would let one panel's
+      //motion leak into another's score.
+      function panelDiff(a, b, i){
+        var x0 = i * PANEL, sum = 0, n = 0;
+        for(var y = 0; y < PANEL; y += 2){
+          var row = y * probe.width * 4;
+          for(var x = x0; x < x0 + PANEL; x += 2){
+            var o = row + x * 4;
+            var la = 0.299 * a[o] + 0.587 * a[o+1] + 0.114 * a[o+2];
+            var lb = 0.299 * b[o] + 0.587 * b[o+1] + 0.114 * b[o+2];
+            sum += Math.abs(la - lb); n++;
+          }
+        }
+        return sum / n;
+      }
+      //The same, between two DIFFERENT panels of ONE frame — the camera and the instances are
+      //identical across panels, so corresponding pixels are corresponding plants.
+      function crossDiff(a, i, j){
+        var xi = i * PANEL, xj = j * PANEL, sum = 0, n = 0;
+        for(var y = 0; y < PANEL; y += 2){
+          var row = y * probe.width * 4;
+          for(var d = 0; d < PANEL; d += 2){
+            var oi = row + (xi + d) * 4, oj = row + (xj + d) * 4;
+            var la = 0.299 * a[oi]   + 0.587 * a[oi+1] + 0.114 * a[oi+2];
+            var lb = 0.299 * a[oj]   + 0.587 * a[oj+1] + 0.114 * a[oj+2];
+            sum += Math.abs(la - lb); n++;
+          }
+        }
+        return sum / n;
+      }
+
+      //--- DOES THE BAKED ATLAS AGREE WITH THE CPU? ------------------------------------------
+      //
+      //The claim core/wind-field.js is built around is that the shader and the JS compute the
+      //same field, so a bush cannot lean one way and sound like the other. Everything else on
+      //this page compares PIXELS, which cannot tell "a different field" from "the same field a
+      //frame later" — a pixel metric here reported the baked route 200% wrong while all three
+      //panels looked identical, which is a metric failing rather than a field failing. So read
+      //the texels back and compare the actual numbers.
+      var PARITY = null;
+      function checkParity(t){
+        if(!bendField || PARITY) return;
+        var res = bendField.resolution, b = bendField.bands[0];
+        //⚠ THE BUFFER TYPE MUST MATCH THE TARGET'S. three hands readRenderTargetPixels straight
+        //to gl.readPixels with the texture's own type, so a Float32Array against a HalfFloatType
+        //target does not throw — it silently returns ZEROS, which reads exactly like a field
+        //that never baked. Half floats come back as Uint16 and are decoded below.
+        var n = 5, px = new Uint16Array(8), rows = [];
+        function h2f(h){
+          var s = (h & 0x8000) ? -1 : 1, e = (h >> 10) & 0x1F, f = h & 0x3FF;
+          if(e === 0)  return s * Math.pow(2, -14) * (f / 1024);
+          if(e === 31) return f ? NaN : s * Infinity;
+          return s * Math.pow(2, e - 15) * (1 + f / 1024);
+        }
+        for(var i = 0; i < n; i++){
+          //Away from the quadrant edges, where the half-texel inset and the clamp live.
+          var fx = 0.2 + 0.6 * (i / (n - 1)), fz = 0.8 - 0.6 * (i / (n - 1));
+          var tx = Math.floor(fx * res), tz = Math.floor(fz * res);
+          //Texel CENTRE in world space — the bake evaluates at vUv, which is the centre.
+          var wx = b.origin.x + (tx + 0.5) / res * b.extentM;
+          var wz = b.origin.y + (tz + 0.5) / res * b.extentM;
+          try { renderer.readRenderTargetPixels(bendField.target, tx, tz, 1, 1, px); }
+          catch(e){ rows.push('  readback failed: ' + e.message); break; }
+          var gx = h2f(px[0]), gz = h2f(px[1]);
+          var cpu = wind.bendAt(wx, wz, t, b.plant, null);
+          var dg = Math.sqrt(gx * gx + gz * gz);
+          var dc = Math.sqrt(cpu.x * cpu.x + cpu.z * cpu.z);
+          rows.push('  (' + wx.toFixed(2) + ',' + wz.toFixed(2) + ')  gpu ' +
+                    gx.toFixed(3) + ',' + gz.toFixed(3) + '   cpu ' +
+                    cpu.x.toFixed(3) + ',' + cpu.z.toFixed(3) +
+                    '   ratio ' + (dc > 1e-6 ? (dg / dc).toFixed(3) : 'n/a'));
+        }
+        PARITY = rows.join('\n');
+      }
+
+      function measure(now){
+        if(METRICS) return;
+        if(now - t0 < 2500) return;                  //let the GLB settle and the field spin up
+        if(!snapA){ snapA = grab(); snapAt = now; return; }
+        if(now - snapAt < 150 || fps <= 0) return;
+        var snapB = grab();
+        var motion = panels.map(function(p, i){ return { mode: p.mode, d: panelDiff(snapA, snapB, i) }; });
+        var pairs = [];
+        for(var i = 0; i < panels.length; i++)
+          for(var j = i + 1; j < panels.length; j++)
+            pairs.push({ a: panels[i].mode, b: panels[j].mode, d: crossDiff(snapB, i, j) });
+        METRICS = { motion: motion, pairs: pairs };
+      }
+
+      function metricsText(){
+        if(!METRICS) return 'measuring…';
+        return 'motion (mean |ΔL| over 150 ms, 0 = dead)\n' +
+          METRICS.motion.map(function(m){
+            return '  ' + m.mode.padEnd(12) + m.d.toFixed(3);
+          }).join('\n') +
+          '\nsame-instant difference between panels' +
+          //As a PERCENTAGE of naive-vs-convolution, because the raw number is scene-dependent
+          //— more grass on screen means more differing pixels — and cannot be compared across
+          //runs. What is meaningful is "how big is the error, against the size of the effect
+          //we are trying to reproduce", and that ratio is stable.
+          ' (abs, and as % of naive-vs-convolution)\n' +
+          METRICS.pairs.map(function(q){
+            var ref = 0;
+            METRICS.pairs.forEach(function(r){
+              if((r.a === 'naive' && r.b === 'convolution') ||
+                 (r.a === 'convolution' && r.b === 'naive')) ref = r.d;
+            });
+            return '  ' + (q.a + ' vs ' + q.b).padEnd(26) + q.d.toFixed(3) +
+                   (ref > 0 ? ('   ' + (100 * q.d / ref).toFixed(1) + '%') : '');
+          }).join('\n');
+      }
+
+      function frame(now){
+        requestAnimationFrame(frame);
+        var t = (now - t0) / 1000;
+        var st = updateUniforms(CLOCK0 + t);
+        placeCamera(t);
+
+        if(bendField){
+          var b0 = performance.now();
+          renderer.setScissorTest(false);
+          //Centred on the patch, not on the camera: the comparison panels must sample the same
+          //ground every frame or the "error vs per-vertex" number would include the field
+          //sliding underneath them.
+          bendField.update(CLOCK0 + t, 0, 0);
+          U.uBendOrigin.value.copy(bendField.bands[0].origin);
+          renderer.setScissorTest(true);
+          renderer.setViewport(0, 0, canvas.width, canvas.height);
+          bendMs += performance.now() - b0;
+        }
+
+        //Panels render one at a time into their own scissor rect with only their own mesh
+        //visible, so the per-panel timer measures that panel and nothing else.
+        for(var i = 0; i < panels.length; i++){
+          var p = panels[i];
+          for(var j = 0; j < panels.length; j++) panels[j].mesh.visible = (i === j);
+          renderer.setViewport(i * PANEL, 0, PANEL, PANEL);
+          renderer.setScissor(i * PANEL, 0, PANEL, PANEL);
+          var m0 = performance.now();
+          for(var rp = 0; rp < REPEAT; rp++) renderer.render(scene, camera);
+          p.ms += performance.now() - m0;
+        }
+        frames++;
+        //The honest cost. rAF is vsync-capped, so a mode only shows up here once it is heavy
+        //enough to miss the refresh — which is exactly the question ("can we afford it?").
+        fpsFrames++;
+        if(!fpsSince) fpsSince = now;
+        if(now - fpsSince > 1000){ fps = fpsFrames * 1000 / (now - fpsSince); fpsFrames = 0; fpsSince = now; }
+        if(now - t0 > 2000) checkParity(CLOCK0 + t);
+        measure(now);
+
+        //Composed on demand rather than read back off the HUD: the HUD only refreshes twice a
+        //second, so a report scraped from it lands one update stale and says "measuring…" for
+        //a run whose metrics finished 400 ms ago.
+        window.__report = function(){
+          var tip = wind.swayFrac(st.speedMs * st.speedMs, PLANTH, U.uFlex.value) * PLANTH;
+          return (
+            'wind ' + st.speedMs.toFixed(2) + ' m/s from ' + st.dirDeg.toFixed(0) + '°  ' +
+            'I=' + st.turbulenceIntensity.toFixed(3) + '  gust x' + st.gustFactor.toFixed(2) +
+            '   tip ' + (tip * 100).toFixed(1) + ' cm (' +
+            (tip / PLANTH * 100).toFixed(0) + '% of height)\n' +
+            'fps ' + fps.toFixed(1) + '  (' + (1000 / Math.max(fps, 1e-3)).toFixed(2) +
+            ' ms/frame, ' + panels.length + ' panel(s) x' + REPEAT + ')\n' +
+            //⚠ CPU SUBMIT TIME, NOT GPU TIME. performance.now() around renderer.render()
+            //measures how long it took to QUEUE the draw; the GPU has not run yet. Measured
+            //here it stays flat from 29k to 1.9M vertices, which is the tell. Only the frame
+            //rate above is a real cost, and only with ONE mode on screen at a time
+            //(?modes=convolution) — otherwise every panel waits for every other.
+            panels.map(function(p){
+              return '  ' + p.mode.padEnd(12) + (p.ms / frames).toFixed(2) + ' ms cpu-submit';
+            }).join('\n') +
+            (bendField ? ('\n  bend field  ' + (bendMs / frames).toFixed(2) + ' ms cpu-submit  (' +
+                       BENDN + '² over ' + (PATCH * 2) + ' m = ' +
+                       (PATCH * 2 / BENDN * 100).toFixed(1) + ' cm/texel, ' + TAPS + ' taps, ' +
+                       'exact hash, rt ' + bendField.target.width + '²)') : '') +
+            (MESH && MESH.skel ? ('\nskeleton: ' + MESH.skel.branches + ' branches, ' +
+              (MESH.skel.maxOrder + 1) + ' level(s), ' + MESH.skel.pieces +
+              ' piece(s) after stitching, ' + MESH.skel.ms.toFixed(0) + ' ms') : '') +
+            '\nobject material: ' + objectGlsl +
+            (VIEWPORT_CHECK ? ('\n' + VIEWPORT_CHECK) : '') +
+            (UV_CHECK ? ('\n' + UV_CHECK) : '') +
+            '\ngpu: ' + GPU + '  ·  ' + (N * MESH.geometry.attributes.position.count) + ' verts/panel' +
+            '\n\n' + metricsText() +
+            (PARITY ? ('\n\nbaked atlas vs the CPU, band 0:\n' + PARITY) : ''));
+        };
+        if(now - lastHud > 500){
+          hud.textContent = window.__report();
+          lastHud = now;
+          //Reset the rolling window so a stall early on does not haunt the average forever.
+          if(frames > 240){ frames = 0; bendMs = 0; panels.forEach(function(p){ p.ms = 0; }); }
+        }
+
+        var postTo = Q.get('post');
+        if(postTo && METRICS && !window.__posted){
+          window.__posted = true;
+          var base = 'http://localhost:' + (postTo === '1' ? '8011' : postTo);
+          //The report matters more than the picture when this runs headlessly: a shader that
+          //failed to compile still produces a perfectly valid PNG of an empty field.
+          fetch(base + '/report', { method: 'POST', body:
+            'title: ' + document.title + '\n' +
+            'status: ' + status.textContent + '\n' +
+            (shaderErrors.length ? ('SHADER ERRORS:\n' + shaderErrors.join('\n---\n') + '\n') : '') +
+            window.__report() + '\n' })['catch'](function(){});
+          //The panel labels are HTML overlays, so a canvas grab loses them and the posted PNG
+          //is three unlabelled thirds of one continuous field. Composite them in, and rule the
+          //boundaries — with the same camera in every panel the seams are otherwise invisible,
+          //which is the one thing a side-by-side must not be.
+          pctx.drawImage(canvas, 0, 0);
+          pctx.font = 'bold 15px ui-monospace, monospace';
+          for(var pi = 0; pi < panels.length; pi++){
+            var px = pi * PANEL;
+            if(pi){ pctx.fillStyle = '#ffd08a'; pctx.fillRect(px - 1, 0, 2, PANEL); }
+            pctx.fillStyle = 'rgba(13,16,22,.78)';
+            pctx.fillRect(px + 6, 6, pctx.measureText(panels[pi].mode).width + 14, 24);
+            pctx.fillStyle = '#ffd08a';
+            pctx.fillText(panels[pi].mode, px + 13, 23);
+          }
+          probe.toBlob(function(blob){
+            fetch(base + '/save', { method: 'POST', body: blob })
+              .then(function(){ status.textContent += ' — posted'; })
+              ['catch'](function(e){ status.textContent += ' — post failed: ' + e; });
+          }, 'image/png');
+        }
+      }
+    })();
+    </script>
+  </body>
+</html>

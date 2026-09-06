@@ -190,6 +190,12 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     '    mat4 alandCM = modelMatrix * instanceMatrix;',
     '    vec4 alandWP = alandCM * vec4(transformed, 1.0);',
     '    alandWP.y += alandConformDY(alandWP, alandCM);',
+    //AFTER the conform lift and BEFORE the projection, which is where the lit pass puts it too.
+    //A shadow that does not sway with its tree is worse than a tree that does not sway: the
+    //shadow is what tells you the motion is fake.
+    '    #ifdef ALAND_WIND',
+    '      alandWP.xyz = alandWindCaster(alandWP.xyz, alandCM);',
+    '    #endif',
     '    gl_Position = projectionMatrix * viewMatrix * alandWP;',
     '  #else',
     '    gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(transformed, 1.0);',
@@ -210,6 +216,21 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     return ['#ifdef USE_INSTANCING',
             'float alandConformDY(vec4 wp, mat4 m){ return 0.0; }',
             '#endif'].join('\n');
+  }
+
+  //ObjectMaterial's wind declarations + the generated library, or nothing at all.
+  //
+  //⚠ RETURNS EMPTY WHEN THE LIBRARY IS ABSENT, and the caller must then NOT define ALAND_WIND —
+  //unlike conform and fade, there is no harmless stub worth writing here, because the stub would
+  //be a second copy of windBendPlantW and this repo has already lost an afternoon to exactly
+  //that (see WIND.md: "dead code costs a compile, a second copy of a law costs an afternoon").
+  //A caster with no wind library simply casts an unbent shadow, which is what it did before.
+  function _windGlsl(){
+    var OM = ALand.runtime && ALand.runtime.ObjectMaterial;
+    if(!OM || !OM.WIND_DECL || !OM.windLib) return '';
+    var lib = OM.windLib();
+    if(!lib) return '';
+    return OM.WIND_DECL + '\n' + lib + '\n' + OM.WIND_CASTER;
   }
 
   //ObjectMaterial's fade declarations, or stubs that cut nothing. Same resolve-at-build-time
@@ -789,6 +810,21 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     var vert = _conformGlsl() + '\n' + _fadeGlsl('declVert') + '\n' + CASTER_VERT;
     var frag = _fadeGlsl('declFrag') + '\n' + CASTER_FRAG;
     var defines = {};
+
+    //SWAY WITH THE TREE. The uniforms come off ObjectMaterial's shared bus BY REFERENCE, so the
+    //one bake per frame reaches the caster with no bookkeeping — the same trick the lit pass and
+    //the probe volume use. The plant vector is the SOURCE MATERIAL'S OWN, also by reference, so
+    //a later setWindPlant (or the inspector's Flexibility slider) reaches the object and its
+    //shadow together and they cannot drift apart.
+    var windSrc = _windGlsl();
+    if(windSrc){
+      var OMw = ALand.runtime.ObjectMaterial, wk;
+      for(wk in OMw.uniforms) uniforms[wk] = OMw.uniforms[wk];
+      uniforms.u_alandWindPlant  = {value: OMw.windPlantOf(src)};
+      uniforms.u_alandWindPlant2 = {value: OMw.windPlant2Of(src)};
+      vert = windSrc + '\n' + vert;
+      defines.ALAND_WIND = '';
+    }
     vert = vert.replace('ALAND_FADE_VERTEX', _fadeGlsl('vertex'));
     frag = frag.replace('ALAND_FADE_FRAGMENT', _fadeGlsl('fragment'));
     if(cutout){

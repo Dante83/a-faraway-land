@@ -29,6 +29,8 @@
     <script src="/src/js/core/lights.js"></script>
     <script src="/src/js/core/sun-cycle.js"></script>
     <script src="/src/js/core/csm.js"></script>
+    <script src="/src/js/core/wind-field.js"></script>
+    <script src="/src/js/core/plant-skeleton.js"></script>
     <!-- LTC BRDF lookup textures for THREE.RectAreaLight (area lights). The A-Frame
          build's renderer reads these off THREE.UniformsLib but doesn't ship them, so
          without this vendored script every area light renders black. -->
@@ -47,6 +49,11 @@
     <script src="/src/js/vendor/mtl-loader.js"></script>
     <script src="/src/js/vendor/obj-loader.js"></script>
     <script src="/src/js/runtime/shading/shaders.js"></script>
+    <!-- Generated from src/glsl/wind/wind.glsl, like shaders.js. Must precede ObjectMaterial:
+         its vertex hook reads ALand.runtime.shaders.windLib lazily, so a missing tag is not an
+         error, it is grass that silently never moves. -->
+    <script src="/src/js/runtime/shading/wind-shaders.js"></script>
+    <script src="/src/js/runtime/shading/WindBendField.js"></script>
     <script src="/src/js/runtime/shading/TerrainMaterial.js"></script>
     <script src="/src/js/runtime/shading/MaterialLibrary.js"></script>
     <script src="/src/js/runtime/shading/ObjectMaterial.js"></script>

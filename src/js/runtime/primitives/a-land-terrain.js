@@ -15,6 +15,19 @@ AFRAME.registerPrimitive('a-land-terrain', AFRAME.utils.extendDeep({}, AFRAME.pr
     sun: 'land-terrain.sun',
     'detail-fade': 'land-terrain.detailFade',
     'repeat-fade': 'land-terrain.repeatFade',
-    'pom-fade': 'land-terrain.pomFade'
+    'pom-fade': 'land-terrain.pomFade',
+    //⚠ THE WIND HAD NEVER BEEN MAPPED — not one of these, since the field landed. Per the note
+    //above that is a SILENT failure: `<a-land-terrain wind-hour="6">` parsed fine, set nothing,
+    //and opened on a two-in-the-afternoon breeze anyway. Only the `land-terrain="..."` long
+    //form reached them.
+    wind: 'land-terrain.wind',
+    'wind-resolution': 'land-terrain.windResolution',
+    'wind-hour': 'land-terrain.windHour',
+    'wind-time-scale': 'land-terrain.windTimeScale',
+    'wind-speed': 'land-terrain.windSpeed',
+    'wind-gust': 'land-terrain.windGust',
+    'wind-dir': 'land-terrain.windDir',
+    'wind-style': 'land-terrain.windStyle',
+    'wind-style-amp': 'land-terrain.windStyleAmp'
   }
 }));

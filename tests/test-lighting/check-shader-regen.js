@@ -29,7 +29,12 @@ function ok(cond, msg){
   if(cond) passed++; else failed++;
 }
 
-const js = fs.readFileSync(path.join(ROOT, 'src/js/runtime/shading/shaders.js'), 'utf8');
+//Two generated files now, from two manifest entries. Read both and search whichever one
+//declares the array being asked for — a name missing from BOTH is the real failure, and it is
+//the one that happens when a new .glsl is added to the yaml and nobody regenerates.
+const js = ['src/js/runtime/shading/shaders.js', 'src/js/runtime/shading/wind-shaders.js']
+  .map(f => { try { return fs.readFileSync(path.join(ROOT, f), 'utf8'); } catch(e){ return ''; } })
+  .join('\n');
 
 //Pull one `ALand.runtime.shaders.<name> = [ '…', '…' ];` array back into GLSL lines.
 //Single-quoted with \\ and \' escapes — the exact encoding create-shader.py writes.
@@ -52,7 +57,13 @@ function generated(name){
 //shader is ever added there it must be added here too — which is itself worth noticing.
 const PAIRS = [
   {name: 'terrainVert', glsl: 'src/glsl/terrain/terrain.vert'},
-  {name: 'terrainFrag', glsl: 'src/glsl/terrain/terrain.frag'}
+  {name: 'terrainFrag', glsl: 'src/glsl/terrain/terrain.frag'},
+  //wind.glsl is a LIBRARY — no main(), spliced into ObjectMaterial's vertex shader and into
+  //WindBendField's fullscreen pass. It has no vertex/fragment pair, so it rides the manifest's
+  //`fragment` slot alone. It needs this check MORE than the terrain shaders do, not less: it
+  //is the twin of core/wind-field.js, and if the two drift a plant bends one way on screen and
+  //a different way in whatever the CPU is deciding, with nothing anywhere saying so.
+  {name: 'windLib', glsl: 'src/glsl/wind/wind.glsl'}
 ];
 
 for(const p of PAIRS){

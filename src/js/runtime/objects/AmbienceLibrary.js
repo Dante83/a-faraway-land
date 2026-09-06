@@ -65,18 +65,34 @@ ALand.runtime = ALand.runtime || {};
   //A situation gate, in the same vocabulary the emitter/light ConditionEditor already speaks,
   //so SoundscapeExport._alNormalizeCondition folds it with no new code. An EMPTY category is
   //unconstrained (not "never") — within a category values OR, across categories they AND.
+  //⚠ WIND IS METRES PER SECOND. Stated here because for a while it was stated NOWHERE, and an
+  //unlabelled speed is the cheapest bug in this subsystem to prevent and one of the nastiest to
+  //diagnose: if an author sets a gate meaning km/h and the host feeds m/s, every wind-gated
+  //sound fires in the wrong conditions and NOTHING ERRORS — the range simply never matches, or
+  //always does. core/wind-field.js speaks m/s throughout and is what a host will be reading
+  //(`WindField.state(t).speedMs`), so m/s it is, everywhere.
+  //
+  //The old defaults were 0..40 clamped to 0..200, which read as km/h — 40 is a fresh breeze and
+  //200 a hurricane in those units, while in m/s 40 is already a hurricane and 200 is nothing
+  //physical. They are m/s now: 20 is a gale, and the clamp at 60 is past the strongest surface
+  //wind ever recorded. Safe to change because no editor UI has ever authored a wind gate, so
+  //there is no data to migrate — see AL.WIND_UNIT.
+  AL.WIND_UNIT = 'm/s';
+  AL.WIND_MAX  = 60;
+
   AL.defaultCondition = function(){
-    return { timeOfDay: [], weather: [], waterZone: [], windEnabled: false, windMin: 0, windMax: 40 };
+    return { timeOfDay: [], weather: [], waterZone: [], windEnabled: false, windMin: 0, windMax: 20 };
   };
 
   AL.normalizeCondition = function(c){
     c = c || {};
     function list(v){ return (v instanceof Array) ? v.filter(function(x){ return typeof x === 'string' && x; }) : []; }
-    var lo = +c.windMin || 0, hi = c.windMax != null ? +c.windMax : 40;
+    var lo = +c.windMin || 0, hi = c.windMax != null ? +c.windMax : 20;
     if(hi < lo) hi = lo;
     return {
       timeOfDay: list(c.timeOfDay), weather: list(c.weather), waterZone: list(c.waterZone),
-      windEnabled: !!c.windEnabled, windMin: clamp(lo, 0, 200), windMax: clamp(hi, 0, 200)
+      windEnabled: !!c.windEnabled,
+      windMin: clamp(lo, 0, AL.WIND_MAX), windMax: clamp(hi, 0, AL.WIND_MAX)   //m/s
     };
   };
 

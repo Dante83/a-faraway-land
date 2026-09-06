@@ -33,6 +33,10 @@
     //the GAME supplies this (echo-soundscape.setContext); in the editor there is no game, so
     //the author picks it from the Listen panel and hears a night-only owl appear when they
     //flip to Night. null values stay unconstrained, matching echo's permissive default.
+    //⚠ `wind` is METRES PER SECOND — see AmbienceLibrary.WIND_UNIT and echo's
+    //core/conditions/Conditions.js header. null means unconstrained, which is echo's
+    //permissive default and NOT the same as "no wind": a gate of 0-20 m/s would match a dead
+    //calm, so an author auditioning a windy-day sound has to say so.
     previewCtx: { timeOfDay: null, weather: null, waterZone: null, wind: null },
     _ctx: null, _engine: null,
     _manifest: null,

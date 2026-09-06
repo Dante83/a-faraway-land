@@ -1417,8 +1417,15 @@ ALand.runtime.ObjectLibrary.prototype.importFiles = function(fileList){
       //the UI; _clips keeps the live THREE.AnimationClip objects for the preview's mixer.
       animations: [], _clips: null, skinned: false, bones: 0,
       folder: null,
-      //One-time import config (the inspector edits these; defaults are sensible). `wind`
-      //is foliage-wind intent captured now; the shader hook is a later, user-driven pass.
+      //One-time import config (the inspector edits these; defaults are sensible). `wind` is
+      //the on/off for foliage sway, read by ObjectInstancer._windPlant and applied by
+      //ObjectMaterial's vertex hook against the field WindBendField bakes.
+      //
+      //`windFlex` is deliberately NOT written here. Everything physical about a plant is
+      //derived from its world height (WindField.plantForHeight), and flex is a single
+      //multiplier on top whose absence means 1.0 — so leaving it unset is a real default
+      //rather than a missing value, and every project authored before sway existed keeps
+      //working with no migration.
       //upAxis defaults to 'z' for FBX (conventionally Z-up) — ObjectInstancer/RouteMeshBuilder
       //already apply the -90°-about-X correction whenever this is 'z'.
       config: { collider: 'box', pivot: 'center', upAxis: (fmt === 'fbx' ? 'z' : 'y'), useLOD: true, wind: false },

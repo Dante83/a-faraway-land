@@ -185,6 +185,137 @@ ALand.runtime.ObjectInstancer = function(director){
   //but left `side` alone, so a foliage asset that only reached cutout here kept single-sided
   //cards and lost half its blades the moment it was placed. One definition, so they cannot
   //drift apart again.
+  //WHETHER THIS ASSET SWAYS, AND HOW MUCH, handed to its material as (minY, spanY, flex, on).
+  //
+  //Everything physical — the turbulence scale the plant resonates with, its natural frequency,
+  //its damping, how far its tip travels — is derived from its WORLD HEIGHT by
+  //WindField.plantForHeight(), which is why the authoring surface is a checkbox and one
+  //multiplier rather than three sliders nobody can reason about. `spanY` is the mesh's own
+  //height and the instance's scale is recovered in the shader, so a tuft the scatter dropped at
+  //2.2x is correctly a taller plant that rings more slowly.
+  //
+  //`minY` is the mesh's base, not its origin — greenfield has foliage authored with
+  //pivot 'bottom' AND foliage authored with pivot 'center', so local Y is not reliably the
+  //stem. Both numbers come off a Box3 taken after the upAxis correction, from LEVEL 0 for every
+  //level, which is also what stops a plant hopping when it swaps LOD.
+  function _windPlant(material, entry, cfg){
+    if(Array.isArray(material)){
+      for(var i = 0; i < material.length; i++) _windPlant(material[i], entry, cfg);
+      return;
+    }
+    var OM = ALand.runtime.ObjectMaterial;
+    if(!material || !OM || !OM.setWindPlant) return;
+    var c = cfg || {};
+    //`windFlex` absent means 1.0, so every project authored before this existed keeps working
+    //and there is no migration. The checkbox alone is enough to make an asset sway.
+    var flex = (c.windFlex == null) ? 1 : +c.windFlex;
+    if(!(flex >= 0)) flex = 1;
+    //spanXZ rides along so the vertex shader can tell a trunk from a branch tip — see
+    //windSwayHierarchical. Same number the ground-conform quad uses, so the two make the same
+    //assumption about where the plant's axis is, and are wrong together or right together.
+    OM.setWindPlant(material, entry.minY, entry.spanY, flex, !!c.wind, entry.spanXZ);
+  }
+
+  //THE SKELETON, for assets whose branches should move separately. Extracted from the geometry
+  //itself by core/plant-skeleton.js — no authored vertex data, because no asset has any — and
+  //attached as two per-GEOMETRY vertex attributes. Per geometry, not per instance: a thousand
+  //copies of a tree share one skeleton, so this costs 32 bytes per vertex of the ASSET.
+  //
+  //⚠ ONCE PER ASSET, ACROSS ALL ITS SUB-MESHES, NOT ONCE PER SUB-MESH. A tree is typically two
+  //meshes — the woody part and a few hundred leaf cards — and the cards' branches are in the
+  //OTHER mesh. Run per sub-mesh, the card mesh reported 432 "branches" at one level, which is a
+  //precise description of 432 disconnected quads and no tree at all. Combined, the cards stitch
+  //onto the branch they hang from and inherit its pivot, which is exactly right.
+  //
+  //Extraction runs in the POST-`cl` space — the one _protosOf's `cl` maps each sub-mesh into,
+  //and the one minY/spanY were measured in. Two things follow: up really is +Y there (the
+  //upAxis correction is already applied), and the pivots have to come BACK through cl before
+  //they are stored, because the shader multiplies them by modelMatrix * instanceMatrix and
+  //instanceMatrix already contains cl.
+  //
+  //Latched on the level: sync() runs whenever the camera moves and this must not.
+  function _windSkeleton(entry, lv, cfg){
+    var want = !!(cfg && cfg.wind && cfg.windSkeleton);
+    var protos = lv.protos, i, p;
+
+    if(!want){
+      if(lv._windSkel){
+        for(i = 0; i < protos.length; i++){
+          protos[i].geometry.deleteAttribute('aAlandWindSeg0');
+          protos[i].geometry.deleteAttribute('aAlandWindSeg1');
+        }
+        lv._windSkel = null;
+      }
+      return;
+    }
+    if(lv._windSkel) return;
+    var SK = ALand.core && ALand.core.PlantSkeleton;
+    if(!SK || typeof THREE === 'undefined') return;
+
+    //Combine every sub-mesh into one position/index pair, in post-cl space.
+    var total = 0, tri = 0;
+    for(i = 0; i < protos.length; i++){
+      var pa = protos[i].geometry.attributes.position;
+      if(!pa) continue;
+      total += pa.count;
+      tri += protos[i].geometry.index ? protos[i].geometry.index.count : pa.count;
+    }
+    if(!total){ lv._windSkel = 'empty'; return; }
+
+    var pos = new Float32Array(total * 3), idx = new Uint32Array(tri);
+    var vOff = 0, iOff = 0, ranges = [];
+    var v3 = new THREE.Vector3();
+    for(i = 0; i < protos.length; i++){
+      p = protos[i];
+      var attr = p.geometry.attributes.position;
+      if(!attr) { ranges.push(null); continue; }
+      var src = attr.array, n = attr.count, k;
+      for(k = 0; k < n; k++){
+        v3.set(src[k * 3], src[k * 3 + 1], src[k * 3 + 2]).applyMatrix4(p.cl);
+        pos[(vOff + k) * 3] = v3.x; pos[(vOff + k) * 3 + 1] = v3.y; pos[(vOff + k) * 3 + 2] = v3.z;
+      }
+      var gi = p.geometry.index;
+      if(gi){ for(k = 0; k < gi.count; k++) idx[iOff + k] = gi.array[k] + vOff; iOff += gi.count; }
+      else  { for(k = 0; k < n; k++) idx[iOff + k] = vOff + k; iOff += n; }
+      ranges.push({ start: vOff, count: n });
+      vOff += n;
+    }
+
+    var t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0;
+    var r;
+    try { r = SK.extract(pos, idx.subarray(0, iOff), { up: [0, 1, 0] }); }
+    catch(e){ console.warn('[a-land] wind skeleton failed:', e); lv._windSkel = 'failed'; return; }
+
+    //Back into each sub-mesh's own space, because the shader will re-apply cl through the
+    //instance matrix. Lengths are unchanged: cl is a rotation and (for these) a uniform scale,
+    //and the extractor measured them in the same space the shader will.
+    var inv = new THREE.Matrix4();
+    for(i = 0; i < protos.length; i++){
+      var rg = ranges[i];
+      if(!rg) continue;
+      p = protos[i];
+      inv.copy(p.cl).invert();
+      var s0 = new Float32Array(rg.count * 4), s1 = new Float32Array(rg.count * 4), q;
+      for(q = 0; q < rg.count; q++){
+        var so = (rg.start + q) * 4, dq = q * 4;
+        s0[dq] = r.seg0[so];
+        v3.set(r.seg0[so + 1], r.seg0[so + 2], r.seg0[so + 3]).applyMatrix4(inv);
+        s0[dq + 1] = v3.x; s0[dq + 2] = v3.y; s0[dq + 3] = v3.z;
+        s1[dq] = r.seg1[so];
+        v3.set(r.seg1[so + 1], r.seg1[so + 2], r.seg1[so + 3]).applyMatrix4(inv);
+        s1[dq + 1] = v3.x; s1[dq + 2] = v3.y; s1[dq + 3] = v3.z;
+      }
+      p.geometry.setAttribute('aAlandWindSeg0', new THREE.BufferAttribute(s0, 4));
+      p.geometry.setAttribute('aAlandWindSeg1', new THREE.BufferAttribute(s1, 4));
+    }
+    lv._windSkel = r;
+    var ms = ((typeof performance !== 'undefined' && performance.now) ? performance.now() : 0) - t0;
+    console.log('[a-land] wind skeleton (' + (entry.assetId || '?') + '): ' + r.branches +
+                ' branches, ' + (r.maxOrder + 1) + ' level(s), ' + total + ' verts across ' +
+                protos.length + ' mesh(es), ' + r.pieces + ' piece(s) after stitching, ' +
+                ms.toFixed(0) + ' ms');
+  }
+
   function _foliageCutout(material, cfg){
     if(Array.isArray(material)){
       for(var i = 0; i < material.length; i++) _foliageCutout(material[i], cfg);
@@ -357,6 +488,19 @@ ALand.runtime.ObjectInstancer = function(director){
     if(entry && entry.assetRef === asset && entry.levels.length === 1 + _liveLodCount(asset)){
       entry.baseScale = (asset && asset.config && asset.config.scale) || 1;
       entry.conform = _conformFor(asset);   //ground contact is inspector-editable too
+      //…and so is wind. Sway rides a uniform that is MUTATED IN PLACE, so refreshing it here
+      //reaches an already-compiled material with no rebuild and no recompile — which is what
+      //makes "Sways in wind" and the Flexibility slider apply while you drag them. Without
+      //this the cache hit returns early and the toggle appears to do nothing until something
+      //else happens to invalidate the asset, which is the most confusing kind of broken.
+      for(var lw = 0; lw < entry.levels.length; lw++){
+        var pw = entry.levels[lw].protos;
+        for(var pj = 0; pj < pw.length; pj++)
+          _windPlant(pw[pj].material, entry, asset && asset.config);
+        //The skeleton checkbox is inspector-editable too. Latched on the level, so ticking it
+        //costs one pass and unticking it drops the attributes — no rebuild either way.
+        _windSkeleton(entry, entry.levels[lw], asset && asset.config);
+      }
       //Switch thresholds are edited in the inspector without the asset identity changing, so
       //refresh them here rather than forcing a full rebuild for a number.
       var cfgL = (asset && asset.config && asset.config.customLods) || [];
@@ -499,6 +643,9 @@ ALand.runtime.ObjectInstancer = function(director){
       if(!lv.protos.length) continue;
       this._ensureConformAttrs(entry, lv, cap);
       this._ensureFadeAttr(lv, cap);
+      //Once for the whole level, before the per-proto loop binds it — a tree's branches live in
+      //one sub-mesh and its leaf cards in another, so the skeleton has to see both.
+      _windSkeleton(entry, lv, entry.assetRef && entry.assetRef.config);
       for(var pi = 0; pi < lv.protos.length; pi++){
         var p = lv.protos[pi];
         //Adopt the imported material into a-land's object pipeline: baked probe irradiance
@@ -510,9 +657,20 @@ ALand.runtime.ObjectInstancer = function(director){
           ALand.runtime.ObjectMaterial.adopt(p.material, this.director && this.director.materialExtensions);
         }
         _foliageCutout(p.material, entry.assetRef && entry.assetRef.config);
+        _windPlant(p.material, entry, entry.assetRef && entry.assetRef.config);
         if(lv.attrH){
           p.geo.setAttribute('aAlandConformH', lv.attrH);
           p.geo.setAttribute('aAlandConformP', lv.attrP);
+        }
+        //The skeleton is a per-VERTEX attribute on the source geometry, but the InstancedMesh
+        //draws `geo`, a view over the same buffers — so it has to be bound there too, exactly
+        //like the conform pair above.
+        if(p.geometry.attributes.aAlandWindSeg0){
+          p.geo.setAttribute('aAlandWindSeg0', p.geometry.attributes.aAlandWindSeg0);
+          p.geo.setAttribute('aAlandWindSeg1', p.geometry.attributes.aAlandWindSeg1);
+        } else if(p.geo.attributes.aAlandWindSeg0){
+          p.geo.deleteAttribute('aAlandWindSeg0');
+          p.geo.deleteAttribute('aAlandWindSeg1');
         }
         //PER LEVEL, like the conform pair and for the same reason: an instance sits in a
         //different slot in each level's buffer, and during a crossfade it sits in two of them at
@@ -1463,6 +1621,12 @@ ALand.runtime.ObjectInstancer = function(director){
       dm.alphaMap = cut.alphaMap; dm.map = cut.map; dm.alphaTest = cut.alphaTest;
       dm.side = cut.side;
       if(OM && OM.attachConform) OM.attachConform(dm);
+      //…and sway with us, for exactly the reason stated above about conform: an object that
+      //moves while its shadow stays put is worse than one that does not move at all, because
+      //the shadow is what tells you the motion is fake. attachWind takes the source material so
+      //the twin shares its plant vector BY REFERENCE — one setWindPlant reaches both, and the
+      //inspector cannot leave them disagreeing.
+      if(OM && OM.attachWind) OM.attachWind(dm, m);
     }
     im.customDepthMaterial = depth;
     im.customDistanceMaterial = dist;

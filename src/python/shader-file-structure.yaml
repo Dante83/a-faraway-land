@@ -18,3 +18,9 @@ shaders:
     material: runtime/shading/shaders.js
     vertex: terrain/terrain.vert
     fragment: terrain/terrain.frag
+  # wind.glsl is a LIBRARY spliced into two consumers (ObjectMaterial's vertex shader and
+  # WindBendField's fullscreen pass), so it has no vertex/fragment pair of its own — it rides
+  # the `fragment` slot alone, which create-shader.py supports (`vertex` is optional).
+  - template: runtime/shading/wind-shaders.template.js
+    material: runtime/shading/wind-shaders.js
+    fragment: wind/wind.glsl

@@ -1,0 +1,383 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>wind trace — what a plant actually feels</title>
+<!--
+  A GRAPH OF THE FORCING, not of the shader. wind-preview.html shows you what the
+  wind LOOKS like on geometry; this shows you the signal underneath it, so the
+  timings can be read off an axis instead of guessed at from motion.
+
+  ⚠ IT LOADS THE REAL MODULE. Everything here comes from core/wind-field.js at the
+  path the runtime uses — no inlined copy of any law. WIND.md's longest debugging
+  story is a page that kept its own copy of windSwayFrac and drifted; the rule that
+  came out of it is "dead code costs a compile, a second copy of a law costs an
+  afternoon". So this page owns the drawing and nothing else.
+
+  Served by peaceful-island/serve.sh (root is webland/, port 8000):
+    http://localhost:8000/a-faraway-land/tests/wind-trace.html
+-->
+<script src="/a-faraway-land/src/js/core/wind-field.js"></script>
+<style>
+  :root{
+    color-scheme: light;
+    --plane:#f9f9f7; --surface:#fcfcfb;
+    --ink:#0b0b0b; --ink-2:#52514e; --muted:#898781;
+    --grid:#e1e0d9; --axis:#c3c2b7; --ring:rgba(11,11,11,.10);
+    --s1:#2a78d6; --s2:#eb6834; --s3:#1baf7a; --s4:#eda100;
+  }
+  @media (prefers-color-scheme: dark){
+    :root:not([data-theme="light"]){
+      color-scheme: dark;
+      --plane:#0d0d0d; --surface:#1a1a19;
+      --ink:#fff; --ink-2:#c3c2b7; --muted:#898781;
+      --grid:#2c2c2a; --axis:#383835; --ring:rgba(255,255,255,.10);
+      --s1:#3987e5; --s2:#d95926; --s3:#199e70; --s4:#c98500;
+    }
+  }
+  :root[data-theme="dark"]{
+    color-scheme: dark;
+    --plane:#0d0d0d; --surface:#1a1a19;
+    --ink:#fff; --ink-2:#c3c2b7; --muted:#898781;
+    --grid:#2c2c2a; --axis:#383835; --ring:rgba(255,255,255,.10);
+    --s1:#3987e5; --s2:#d95926; --s3:#199e70; --s4:#c98500;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--plane);color:var(--ink);
+       font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;padding:24px}
+  .wrap{max-width:1040px;margin:0 auto}
+  h1{font-size:19px;margin:0 0 4px;letter-spacing:-.01em}
+  .sub{color:var(--ink-2);margin:0 0 20px;max-width:70ch}
+  .controls{display:flex;flex-wrap:wrap;gap:18px;align-items:flex-end;margin-bottom:18px;
+            padding:14px 16px;background:var(--surface);border:1px solid var(--ring);border-radius:10px}
+  .ctl{display:flex;flex-direction:column;gap:5px}
+  .ctl label{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+  .ctl input[type=range]{width:230px;accent-color:var(--s1)}
+  .ctl output{font-variant-numeric:tabular-nums;font-weight:600;font-size:15px}
+  button{font:inherit;font-size:12px;padding:6px 11px;border-radius:7px;cursor:pointer;
+         border:1px solid var(--ring);background:var(--surface);color:var(--ink-2)}
+  button[aria-pressed=true]{color:var(--ink);border-color:var(--axis)}
+  .stats{display:flex;flex-wrap:wrap;gap:0;margin-bottom:18px;background:var(--surface);
+         border:1px solid var(--ring);border-radius:10px;overflow:hidden}
+  .stat{padding:12px 18px;flex:1 1 150px;border-right:1px solid var(--ring)}
+  .stat:last-child{border-right:0}
+  .stat b{display:block;font-size:22px;font-weight:600;letter-spacing:-.02em;
+          font-variant-numeric:tabular-nums;line-height:1.15}
+  .stat span{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+  .panel{background:var(--surface);border:1px solid var(--ring);border-radius:10px;
+         padding:14px 16px 6px;margin-bottom:14px;overflow-x:auto}
+  .ptitle{font-size:13px;font-weight:600;margin:0 0 2px}
+  .pnote{font-size:12px;color:var(--ink-2);margin:0 0 8px;max-width:74ch}
+  .legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--ink-2);margin:0 0 6px}
+  .legend i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px;
+            vertical-align:-1px}
+  svg{display:block;min-width:640px;width:100%;height:auto}
+  .tip{position:fixed;pointer-events:none;opacity:0;transition:opacity .08s;z-index:9;
+       background:var(--surface);border:1px solid var(--ring);border-radius:8px;padding:8px 10px;
+       font-size:12px;box-shadow:0 4px 14px rgba(0,0,0,.13);min-width:172px}
+  .tip b{display:block;margin-bottom:5px;font-variant-numeric:tabular-nums}
+  .tip div{display:flex;justify-content:space-between;gap:14px;font-variant-numeric:tabular-nums}
+  .tip i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px}
+  table{border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums;width:100%}
+  th,td{text-align:right;padding:4px 10px;border-bottom:1px solid var(--grid)}
+  th:first-child,td:first-child{text-align:left}
+  th{color:var(--muted);font-weight:600;text-transform:uppercase;font-size:10px;letter-spacing:.06em}
+  #tablewrap{display:none;max-height:340px;overflow:auto}
+  footer{color:var(--muted);font-size:12px;margin-top:18px;max-width:74ch}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em}
+</style>
+
+<div class="wrap">
+  <h1>Wind trace — what a plant actually feels</h1>
+  <p class="sub">One fixed point on the ground, two minutes of it. Read straight off
+    <code>core/wind-field.js</code> at the path the runtime loads, so there is no second copy of
+    any law here — this page owns the drawing and nothing else.</p>
+
+  <div class="controls">
+    <div class="ctl">
+      <label for="u">Mean wind (windSpeed)</label>
+      <input id="u" type="range" min="1" max="25" step="0.5" value="5.5">
+      <output id="uo">5.5 m/s</output>
+    </div>
+    <div class="ctl">
+      <label for="hh">Hour of day (windHour)</label>
+      <input id="hh" type="range" min="0" max="23" step="1" value="14">
+      <output id="hho">14:00</output>
+    </div>
+    <div class="ctl">
+      <label>&nbsp;</label>
+      <button id="tbl" aria-pressed="false">Show the numbers</button>
+    </div>
+  </div>
+
+  <div class="stats" id="stats"></div>
+
+  <div class="panel">
+    <p class="ptitle">Wind speed at one point</p>
+    <p class="pnote">The dots mark each gust peak — their spacing is the answer to “how long
+      between gusts”. The gust band is a fixed <b>40 m</b> of structure blown past you, so its
+      nominal period is 40&nbsp;÷&nbsp;U seconds: <b>faster in a stronger wind, not slower.</b>
+      Measured peak spacing runs about 1.4–1.7× that nominal, because an fbm carries energy
+      <em>below</em> its outer scale as well as at it — both numbers are in the tiles above, and
+      they are meant to differ.</p>
+    <div class="legend">
+      <span><i style="background:var(--s1)"></i>Instantaneous</span>
+      <span><i style="background:var(--s2)"></i>Gust band (the 40 m envelope)</span>
+      <span><i style="background:var(--axis)"></i>Mean</span>
+    </div>
+    <svg id="p1" viewBox="0 0 900 250" role="img" aria-label="Wind speed against time"></svg>
+  </div>
+
+  <div class="panel">
+    <p class="ptitle">What two plants do with it</p>
+    <p class="pnote">Both drawn as a multiple of their own mean lean, so a 14 m tree and a 35 cm
+      blade share one honest axis. The tree smooths the fast content away and follows the envelope;
+      the grass follows almost everything.</p>
+    <div class="legend">
+      <span><i style="background:var(--s3)"></i>14.2 m tree</span>
+      <span><i style="background:var(--s4)"></i>0.35 m grass</span>
+    </div>
+    <svg id="p2" viewBox="0 0 900 250" role="img" aria-label="Plant response against time"></svg>
+  </div>
+
+  <div class="panel" id="tablewrap">
+    <table id="table"></table>
+  </div>
+
+  <footer id="foot"></footer>
+</div>
+<div class="tip" id="tip"></div>
+
+<script>
+(function(){
+  var WF = ALand.core.WindField;
+  var DT = 0.1, N = 1200, SPAN = N * DT;          // 120 s at 10 Hz
+  var H_TREE = 14.2, H_GRASS = 0.35;
+  var M = {l:52, r:16, t:12, b:30}, VW = 900, VH = 250;
+
+  //The atlas band a height reads, mirroring wind.glsl's windBandIndex (base 0.3, ratio 4) —
+  //so the trace is what the SHIPPED path feeds a plant, not what an exact per-height plant
+  //would feel. Those differ, and the banded one is the one on screen.
+  function bandMix(f, h, U){
+    var fi = Math.log(h / 0.3) / Math.log(4), b0 = Math.max(0, Math.min(2, Math.floor(fi)));
+    var w = fi - b0, hs = [0.3 * Math.pow(4, b0), 0.3 * Math.pow(4, b0 + 1)];
+    return { w: w, ps: hs.map(function(hh){
+      var fn = WF.naturalHzForHeight(hh);
+      var p = f.plant(fn, WF.dampingForHeight(hh), 16, hh);
+      p.turbulenceScaleM = U / fn;
+      return p;
+    })};
+  }
+
+  function build(U, hour){
+    var f = WF.create({ seed: 1337, daySpeedMs: U, calmSpeedMs: U * (1.2 / 5.5) });
+    var t0 = hour * 3600, st = f.state(t0), S = st.speedMs;
+    var bt = bandMix(f, H_TREE, S), bg = bandMix(f, H_GRASS, S);
+    var d = { t: [], wind: [], gust: [], tree: [], grass: [], mean: S, st: st };
+    var i, j, ax, az, b, w;
+    for(i = 0; i < N; i++){
+      var t = t0 + i * DT;
+      var gm = f.gustMulAt(0, 0, t, st);
+      d.t.push(i * DT);
+      d.wind.push(f.windAt(0, 0, t, null, WF.scaleForHeight(H_TREE, S), gm).speed);
+      d.gust.push(S * gm);
+      ax = az = 0;
+      for(j = 0; j < 2; j++){ b = f.bendAt(0, 0, t, bt.ps[j]); w = j ? bt.w : 1 - bt.w; ax += w*b.x; az += w*b.z; }
+      d.tree.push(WF.swayFrac(Math.sqrt(ax*ax + az*az), H_TREE, 1) * H_TREE);
+      ax = az = 0;
+      for(j = 0; j < 2; j++){ b = f.bendAt(0, 0, t, bg.ps[j]); w = j ? bg.w : 1 - bg.w; ax += w*b.x; az += w*b.z; }
+      d.grass.push(WF.swayFrac(Math.sqrt(ax*ax + az*az), H_GRASS, 1) * H_GRASS);
+    }
+    //Indexed to each plant's OWN mean lean. Two measures three orders of magnitude apart cannot
+    //share a y-axis honestly any other way, and a second y-scale would be a lie with a ruler on it.
+    d.treeN  = norm(d.tree);
+    d.grassN = norm(d.grass);
+    d.peaks  = peaks(d.gust, S, S);
+    return d;
+  }
+  function norm(a){ var m = 0, i; for(i = 0; i < a.length; i++) m += a[i]; m /= a.length;
+                    return a.map(function(v){ return m > 1e-9 ? v / m : 0; }); }
+
+  //Local maxima of the gust envelope that are actually above the mean — a lull's little wiggle
+  //is not a gust, and marking it would make the spacing unreadable.
+  //
+  //⚠ THE WINDOW HAS TO SCALE WITH THE BAND, and the first version's did not. A fixed +-0.3 s
+  //window counted every ripple and reported "a gust every 2.9 s" against a band that delivers
+  //one every 7.3 — the graph would have answered the question wrongly, in the one number the
+  //page exists to show. The gust band is a fixed 40 m of structure blown past at U, so the
+  //feature being looked for is 40/U seconds wide and the window is a fraction of that.
+  function peaks(a, mean, meanMs){
+    var period = 40 / Math.max(meanMs, 0.1);                  //seconds between arrivals
+    var win = Math.max(4, Math.round(0.35 * period / DT));
+    var minGap = Math.max(win, Math.round(0.55 * period / DT));
+    var out = [], i, j, isPeak;
+    for(i = win; i < a.length - win; i++){
+      if(a[i] <= mean) continue;
+      isPeak = true;
+      for(j = i - win; j <= i + win; j++) if(a[j] > a[i]){ isPeak = false; break; }
+      if(!isPeak) continue;
+      if(!out.length || i - out[out.length - 1] >= minGap) out.push(i);
+    }
+    return out;
+  }
+
+  var X = function(t){ return M.l + t / SPAN * (VW - M.l - M.r); };
+  function scaleY(lo, hi){ return function(v){ return VH - M.b - (v - lo) / (hi - lo) * (VH - M.t - M.b); }; }
+  function nice(hi){ var p = Math.pow(10, Math.floor(Math.log(hi)/Math.LN10)), n = hi/p;
+                     return (n<=1?1:n<=2?2:n<=2.5?2.5:n<=5?5:10) * p; }
+  function path(vals, Y){ var s = '', i; for(i = 0; i < vals.length; i++)
+                            s += (i ? 'L' : 'M') + X(i*DT).toFixed(1) + ' ' + Y(vals[i]).toFixed(1); return s; }
+  function el(n, a){ var e = document.createElementNS('http://www.w3.org/2000/svg', n), k;
+                     for(k in a) e.setAttribute(k, a[k]); return e; }
+
+  function axes(svg, Y, lo, hi, unit, ticks){
+    var i, v;
+    for(i = 0; i <= ticks; i++){
+      v = lo + (hi - lo) * i / ticks;
+      svg.appendChild(el('line', {x1:M.l, x2:VW-M.r, y1:Y(v), y2:Y(v),
+        stroke:'var(--grid)', 'stroke-width':1}));
+      var lb = el('text', {x:M.l-8, y:Y(v)+4, 'text-anchor':'end', fill:'var(--muted)', 'font-size':11});
+      lb.textContent = (hi - lo > 8 ? v.toFixed(0) : v.toFixed(1)) + (i === ticks ? ' ' + unit : '');
+      svg.appendChild(lb);
+    }
+    for(i = 0; i <= 6; i++){
+      var t = SPAN * i / 6;
+      var tl = el('text', {x:X(t), y:VH-8, 'text-anchor':'middle', fill:'var(--muted)', 'font-size':11});
+      tl.textContent = t.toFixed(0) + (i === 6 ? ' s' : '');
+      svg.appendChild(tl);
+    }
+    svg.appendChild(el('line', {x1:M.l, x2:VW-M.r, y1:VH-M.b, y2:VH-M.b,
+      stroke:'var(--axis)', 'stroke-width':1}));
+  }
+
+  var D = null;
+
+  function draw(){
+    var U = +document.getElementById('u').value, hour = +document.getElementById('hh').value;
+    document.getElementById('uo').textContent = U.toFixed(1) + ' m/s';
+    document.getElementById('hho').textContent = String(hour).padStart(2,'0') + ':00';
+    D = build(U, hour);
+
+    //── panel 1: wind speed ──
+    var s1 = document.getElementById('p1'); s1.textContent = '';
+    var hi1 = nice(Math.max.apply(null, D.wind) * 1.08), Y1 = scaleY(0, hi1);
+    D.Y1 = Y1;
+    axes(s1, Y1, 0, hi1, 'm/s', 4);
+    s1.appendChild(el('line', {x1:M.l, x2:VW-M.r, y1:Y1(D.mean), y2:Y1(D.mean),
+      stroke:'var(--axis)', 'stroke-width':1.5, 'stroke-dasharray':'5 4'}));
+    var ml = el('text', {x:VW-M.r, y:Y1(D.mean)-6, 'text-anchor':'end', fill:'var(--ink-2)', 'font-size':11});
+    ml.textContent = 'mean ' + D.mean.toFixed(1);
+    s1.appendChild(ml);
+    s1.appendChild(el('path', {d:path(D.wind, Y1), fill:'none', stroke:'var(--s1)',
+      'stroke-width':1.5, 'stroke-linejoin':'round', opacity:.75}));
+    s1.appendChild(el('path', {d:path(D.gust, Y1), fill:'none', stroke:'var(--s2)',
+      'stroke-width':2.5, 'stroke-linejoin':'round'}));
+    D.peaks.forEach(function(i){
+      //A 2px surface ring, so a dot landing on the line it belongs to still reads as a dot.
+      s1.appendChild(el('circle', {cx:X(i*DT), cy:Y1(D.gust[i]), r:4.5,
+        fill:'var(--s2)', stroke:'var(--surface)', 'stroke-width':2}));
+    });
+    //Direct labels — the light-mode contrast WARN on two of these hues obliges them.
+    label(s1, 'Instantaneous', X(SPAN*0.02), Y1(D.wind[20]) - 12, 'var(--s1)', 'start');
+    label(s1, 'Gust band',     X(SPAN*0.02), Y1(D.gust[20]) + 18, 'var(--s2)', 'start');
+
+    //── panel 2: response, indexed ──
+    var s2 = document.getElementById('p2'); s2.textContent = '';
+    var hi2 = nice(Math.max(Math.max.apply(null, D.treeN), Math.max.apply(null, D.grassN)) * 1.08);
+    var Y2 = scaleY(0, hi2); D.Y2 = Y2;
+    axes(s2, Y2, 0, hi2, '× lean', 4);
+    s2.appendChild(el('line', {x1:M.l, x2:VW-M.r, y1:Y2(1), y2:Y2(1),
+      stroke:'var(--axis)', 'stroke-width':1.5, 'stroke-dasharray':'5 4'}));
+    s2.appendChild(el('path', {d:path(D.grassN, Y2), fill:'none', stroke:'var(--s4)',
+      'stroke-width':1.5, 'stroke-linejoin':'round', opacity:.85}));
+    s2.appendChild(el('path', {d:path(D.treeN, Y2), fill:'none', stroke:'var(--s3)',
+      'stroke-width':2.5, 'stroke-linejoin':'round'}));
+    label(s2, '14.2 m tree', X(SPAN*0.02), Y2(D.treeN[20]) - 12, 'var(--s3)', 'start');
+    label(s2, '0.35 m grass', X(SPAN*0.02), Y2(D.grassN[20]) + 18, 'var(--s4)', 'start');
+
+    stats(); table();
+  }
+
+  function label(svg, text, x, y, fill, anchor){
+    var t = el('text', {x:x, y:Math.max(M.t+10, Math.min(VH-M.b-4, y)), fill:fill,
+      'font-size':11.5, 'font-weight':600, 'text-anchor':anchor,
+      stroke:'var(--surface)', 'stroke-width':3, 'paint-order':'stroke'});
+    t.textContent = text; svg.appendChild(t);
+  }
+
+  function stats(){
+    var gaps = [], i;
+    for(i = 1; i < D.peaks.length; i++) gaps.push((D.peaks[i] - D.peaks[i-1]) * DT);
+    var gi = gaps.length ? gaps.reduce(function(a,b){return a+b;},0) / gaps.length : 0;
+    var mx = Math.max.apply(null, D.wind), mn = Math.min.apply(null, D.wind);
+    var tr = D.tree, trMax = Math.max.apply(null, tr) * 100, trMin = Math.min.apply(null, tr) * 100;
+    var rows = [
+      ['Mean wind',        D.mean.toFixed(1) + ' m/s'],
+      ['Gusts reach',      mx.toFixed(1) + ' m/s',  'lulls to ' + mn.toFixed(1)],
+      ['Gust every',       gi.toFixed(1) + ' s',    'nominal 40 m ÷ ' + D.mean.toFixed(1) + ' = ' + (40/D.mean).toFixed(1) + ' s'],
+      ['Tree tip',         trMin.toFixed(0) + '–' + trMax.toFixed(0) + ' cm', 'on a 14.2 m tree'],
+      ['Tree rings at',    WF.naturalHzForHeight(H_TREE).toFixed(2) + ' Hz', (1/WF.naturalHzForHeight(H_TREE)).toFixed(1) + ' s period']
+    ];
+    document.getElementById('stats').innerHTML = rows.map(function(r){
+      return '<div class="stat"><span>' + r[0] + '</span><b>' + r[1] + '</b>' +
+             (r[2] ? '<span style="text-transform:none;letter-spacing:0">' + r[2] + '</span>' : '') + '</div>';
+    }).join('');
+    document.getElementById('foot').innerHTML =
+      'Hour ' + D.st.hourOfDay.toFixed(0) + ':00 · direction ' + D.st.dirDeg.toFixed(0) +
+      '° · turbulence intensity ' + D.st.turbulenceIntensity.toFixed(3) +
+      ' · gust factor ×' + D.st.gustFactor.toFixed(2) +
+      '. The response curves are the BANDED path — the 4-band atlas a plant of that height ' +
+      'actually reads — not an exact per-height plant, because the banded one is what ships.';
+  }
+
+  function table(){
+    var every = 20, i, h = '<thead><tr><th>t (s)</th><th>wind m/s</th><th>gust band m/s</th>' +
+      '<th>tree tip cm</th><th>grass tip cm</th></tr></thead><tbody>';
+    for(i = 0; i < N; i += every)
+      h += '<tr><td>' + D.t[i].toFixed(1) + '</td><td>' + D.wind[i].toFixed(2) + '</td><td>' +
+           D.gust[i].toFixed(2) + '</td><td>' + (D.tree[i]*100).toFixed(1) + '</td><td>' +
+           (D.grass[i]*100).toFixed(1) + '</td></tr>';
+    document.getElementById('table').innerHTML = h + '</tbody>';
+  }
+
+  //── crosshair + tooltip, shared across both panels ──
+  var tip = document.getElementById('tip');
+  [['p1',1],['p2',2]].forEach(function(pair){
+    var svg = document.getElementById(pair[0]);
+    svg.addEventListener('pointermove', function(ev){
+      if(!D) return;
+      var r = svg.getBoundingClientRect(), vx = (ev.clientX - r.left) / r.width * VW;
+      var t = (vx - M.l) / (VW - M.l - M.r) * SPAN;
+      var i = Math.round(t / DT);
+      if(i < 0 || i >= N){ hide(); return; }
+      [['p1',1],['p2',2]].forEach(function(p){
+        var s = document.getElementById(p[0]);
+        var old = s.querySelector('.xh'); if(old) old.remove();
+        var ln = el('line', {x1:X(i*DT), x2:X(i*DT), y1:M.t, y2:VH-M.b,
+          stroke:'var(--axis)', 'stroke-width':1, 'class':'xh'});
+        s.appendChild(ln);
+      });
+      tip.style.opacity = 1;
+      tip.style.left = Math.min(window.innerWidth - 200, ev.clientX + 14) + 'px';
+      tip.style.top  = (ev.clientY + 14) + 'px';
+      tip.innerHTML = '<b>t = ' + (i*DT).toFixed(1) + ' s</b>' +
+        row('var(--s1)','Instantaneous', D.wind[i].toFixed(2) + ' m/s') +
+        row('var(--s2)','Gust band',     D.gust[i].toFixed(2) + ' m/s') +
+        row('var(--s3)','Tree tip',      (D.tree[i]*100).toFixed(1) + ' cm') +
+        row('var(--s4)','Grass tip',     (D.grass[i]*100).toFixed(1) + ' cm');
+    });
+    svg.addEventListener('pointerleave', hide);
+  });
+  function row(c,k,v){ return '<div><span><i style="background:'+c+'"></i>'+k+'</span><span>'+v+'</span></div>'; }
+  function hide(){ tip.style.opacity = 0;
+    ['p1','p2'].forEach(function(id){ var o = document.getElementById(id).querySelector('.xh'); if(o) o.remove(); }); }
+
+  document.getElementById('u').addEventListener('input', draw);
+  document.getElementById('hh').addEventListener('input', draw);
+  document.getElementById('tbl').addEventListener('click', function(){
+    var on = this.getAttribute('aria-pressed') === 'true';
+    this.setAttribute('aria-pressed', String(!on));
+    this.textContent = on ? 'Show the numbers' : 'Hide the numbers';
+    document.getElementById('tablewrap').style.display = on ? 'none' : 'block';
+  });
+  draw();
+})();
+</script>

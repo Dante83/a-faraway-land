@@ -1752,13 +1752,53 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                   {folders.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
                 </select>
               ))}
+              {/* WIND. The toggle is the whole schema for most assets: everything physical — the
+                  size of eddy the plant resonates with, its natural frequency, its damping, how
+                  far its tip travels — is DERIVED FROM ITS WORLD HEIGHT, which is the field's own
+                  finding ("one law, resonance at every scale"). So there is nothing to author per
+                  asset except a single multiplier, and its absence means 1.0, so no project needs
+                  migrating. The read-out below is what this asset's height actually implies —
+                  authors should be able to see the consequence, not just the checkbox. */}
               {aField("Foliage · wind", (
                 <button onClick={() => setCfg("wind", !draftCfg.wind)}
+                        title="Bend this asset in the wind field. Grass shimmers, a sapling sways, a mature trunk barely moves — and all of that comes from how tall the asset is, so there is nothing else to set."
                         style={{ ...selStyle, cursor: "pointer", textAlign: "left",
                                  background: draftCfg.wind ? "var(--accent,#6f8aa6)" : "var(--bg2)" }}>
                   {draftCfg.wind ? "Sways in wind" : "Static (no wind)"}
                 </button>
               ))}
+              {draftCfg.wind && aField("Branches move separately", (
+                <button onClick={() => setCfg("windSkeleton", !draftCfg.windSkeleton)}
+                        title="Find this asset's branches from its mesh and let each one turn on its own pivot, so the crown is not carried rigidly by the trunk. Costs one analysis pass when the asset first loads and 32 bytes per vertex of the ASSET (not per instance). Worth it for trees; pointless for grass, which has no branches."
+                        style={{ ...selStyle, cursor: "pointer", textAlign: "left",
+                                 background: draftCfg.windSkeleton ? "var(--accent,#6f8aa6)" : "var(--bg2)" }}>
+                  {draftCfg.windSkeleton ? "Branches turn on their own pivots" : "Whole plant bends as one"}
+                </button>
+              ))}
+              {draftCfg.wind && (() => {
+                const WF = (typeof ALand !== "undefined") && ALand.core && ALand.core.WindField;
+                const flex = draftCfg.windFlex != null ? +draftCfg.windFlex : 1;
+                const h = ((a.size && a.size.y) || 1) * (draftCfg.scale != null ? +draftCfg.scale : 1);
+                // Quoted at 5 m/s — a fresh breeze, and the reference the tip-travel law is
+                // fitted through. A number an author can go outside and check.
+                const hz  = WF ? WF.naturalHzForHeight(h) : 0;
+                const zt  = WF ? WF.dampingForHeight(h) : 0;
+                const tip = WF ? WF.swayFrac(25, h, flex) * h : 0;
+                const ring = (WF && hz > 0 && zt > 0) ? 4 / (zt * 2 * Math.PI * hz) : 0;
+                return aField(`Flexibility · ${flex.toFixed(2)}×`, (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                    <input type="range" min={0} max={200} step={5}
+                           value={Math.min(200, Math.max(0, Math.round(flex * 100)))}
+                           title="How soft this plant is, against what its height would imply. Leave it at 1.00 unless the asset is unusually stiff (a dead trunk, a woody shrub) or unusually floppy (a fern, a hanging vine)."
+                           onChange={(e) => setCfg("windFlex", +e.target.value / 100)} />
+                    <span style={{ fontSize: 9.5, color: "var(--text-faint)", lineHeight: 1.45 }}>
+                      {h.toFixed(2)} m tall → rings at {hz.toFixed(2)} Hz for {ring.toFixed(2)} s,
+                      tip travels {(tip * 100).toFixed(0)} cm in a 5 m/s breeze
+                      ({(tip / Math.max(h, 1e-6) * 100).toFixed(0)}% of its height).
+                    </span>
+                  </div>
+                ));
+              })()}
               {/* How the LIGHT BAKE traces this asset. The bake only ever sees the bounding
                   box, and a tree's box is mostly air — call it Solid and a scattered wood
                   bakes the ground beneath it as if it were under a bunker. Foliage makes the

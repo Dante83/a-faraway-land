@@ -319,7 +319,14 @@ const SE = ALand.runtime.SoundscapeExport;
 
 //5a. normalizeCondition: an untouched ConditionEditor must serialise to NOTHING, because
 //echo reads a missing category as unconstrained. Emitting empty arrays would be noise.
-const UNTOUCHED = { timeOfDay: [], weather: [], waterZone: [], windEnabled: false, windMin: 0, windMax: 40 };
+//⚠ Keep this equal to AmbienceLibrary.defaultCondition(). It is not imported (AmbienceLibrary
+//is not loaded in this file, and loading it to read one literal is more coupling than the check
+//is worth), so it can drift — it already did once, when the wind gate's unit was settled as m/s
+//and the default range went 0..40 to 0..20. It passes either way, because windEnabled is false
+//and the wind is dropped whole, which is exactly why the drift is worth a note rather than a
+//test: a fixture named UNTOUCHED that is not what the editor actually hands you is a lie that
+//costs nothing here and misleads the next person to copy it.
+const UNTOUCHED = { timeOfDay: [], weather: [], waterZone: [], windEnabled: false, windMin: 0, windMax: 20 };
 ok(SE.normalizeCondition(UNTOUCHED) === null, 'condition: untouched editor → null (nothing constrained)');
 ok(SE.normalizeCondition(null) === null, 'condition: absent → null');
 eq(SE.normalizeCondition({ timeOfDay: ['Night'], weather: [] }), { timeOfDay: ['night'] },

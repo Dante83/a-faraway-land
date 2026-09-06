@@ -14,6 +14,8 @@
 //              dry = opt out of baked room acoustics (echo's FLAG_DRY)
 //              condition? = { timeOfDay?[], weather?[], waterZone?[], windEnabled?, windMin?,
 //                             windMax? } — echo gates the ACTIVE SET on it (core/conditions).
+//                             ⚠ windMin/windMax are METRES PER SECOND, the unit
+//                             core/wind-field.js speaks. See AmbienceLibrary.WIND_UNIT.
 //                             Values are lowercase tokens; see _alCondToken.
 //  ecotope:  [ <pool> ]  — RANDOMISED/PERIODIC sources. NOTE THE FAN-OUT: an authored
 //            emitter carrying trigger.mode === 'interval' becomes a POOL here and does NOT
@@ -58,6 +60,11 @@ function _alNormalizeCondition(c){
   //Wind is a RANGE gate, not a list: it only means anything when the host reports a wind
   //speed via echo's setContext. Carried through when enabled so a game that supplies it
   //gets the gate; ignored (permissively) by hosts that don't.
+  //
+  //⚠ METRES PER SECOND, at the listener — `ALand.core.WindField.state(t).speedMs`. The unit
+  //went undeclared for a while and it is the one thing about this gate that MUST be written
+  //down: mismatch it and every wind-gated sound fires in the wrong conditions while nothing
+  //anywhere errors, because a range that never matches looks exactly like a quiet world.
   if(c.windEnabled){
     out = out || {};
     out.windEnabled = true;

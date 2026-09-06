@@ -41,12 +41,26 @@
 //2^(-5/6): a Kolmogorov -5/3 energy spectrum, NOT the 0.5 fbm defaults to. See the long note
 //in core/wind-field.js — 0.5 is a -2 slope and reads as shimmer instead of as gusts.
 #define WIND_GAIN        0.56123102415
+//The peak factor is what turns a turbulence INTENSITY into the gust factor a forecast quotes.
+//It is NOT an amplitude and must not multiply the field — see windAt() below, where doing
+//exactly that was half of a two-error bug that nearly cancelled itself.
 #define WIND_PEAK_FACTOR 3.0
+//Standard deviation of ONE centred octave of this value noise, measured over 40k samples. A
+//property of the lattice and the quintic fade, not a tunable. windFbmUnit() builds the
+//unit-variance normaliser out of it — keep in step with FBM_SD1 in core/wind-field.js.
+#define WIND_FBM_SD1     0.4487
 
 //Integer hash. Mirrors hash2i(): the JS masks to the lattice period, does three xor-multiply
 //rounds, and divides by 2^32. GLSL ES 3.0 / WebGL2 has the integer ops to do this exactly;
 //on WebGL1 use the float fallback below, which is close but NOT bit-identical.
-#if __VERSION__ >= 300
+//
+//WHICH BRANCH YOU GET IS NOT THE SAME QUESTION AS WHICH CONTEXT YOU HAVE, and that catches
+//people. three compiles MeshStandardMaterial as GLSL ES 1.00 even on a WebGL2 context — it
+//only emits `#version 300 es` when a material asks for GLSL3 — so an adopted OBJECT takes the
+//inexact branch while a fullscreen pass right beside it takes the exact one. Define
+//WIND_FLOAT_HASH to force the fallback where the exact branch would otherwise compile: that is
+//how you MEASURE the difference the two branches make, instead of guessing at it.
+#if __VERSION__ >= 300 && !defined(WIND_FLOAT_HASH)
 float windHash2i(int x, int y, int seed){
     int m = int(WIND_PERIOD) - 1;
     x = x & m; y = y & m;
@@ -102,6 +116,20 @@ float windFbm(vec2 worldXZ, float scaleM, int seed, vec2 phases[WIND_OCTAVES]){
     return total / norm;
 }
 
+//AN FBM IS NOT UNIT VARIANCE. The centred output's sd is 0.252 at five octaves, not 1, and it
+//MOVES WITH THE OCTAVE COUNT (0.449 at one, 0.241 at eight) — so a caller writing
+//`speed = mean * (1 + intensity * along)` silently delivers a quarter of the gustiness it asked
+//for, and adding an octave for detail quietly makes the world calmer still.
+//
+//Derived, not tabulated: the octaves are near-independent, so with amplitudes a_k = gain^k and
+//the fbm's own normaliser Sum(a_k), the centred sd is SD1 * sqrt(Sum a_k^2) / Sum a_k. Agrees
+//with measurement to 0.26% at every octave count. No inputs, so it folds away at compile time.
+float windFbmUnit(){
+    float s = 0.0, ss = 0.0, a = 1.0;
+    for(int k = 0; k < WIND_OCTAVES; k++){ s += a; ss += a * a; a *= WIND_GAIN; }
+    return s / (WIND_FBM_SD1 * sqrt(ss));
+}
+
 //The twin of WindField.windAt(). Returns a wind vector in world axes, x east, z south,
 //metres per second, blowing TOWARD the vector.
 //
@@ -111,13 +139,54 @@ float windFbm(vec2 worldXZ, float scaleM, int seed, vec2 phases[WIND_OCTAVES]){
 //reads as a pump rather than as weather.
 vec2 windAt(vec2 worldXZ, float scaleM, float speedMs, float dirRad, float intensity,
             int seed, vec2 phases[WIND_OCTAVES]){
-    float along = (windFbm(worldXZ, scaleM, seed, phases) - 0.5) * 2.0;
-    float cross = (windFbm(worldXZ + vec2(8191.0, -5077.0), scaleM, seed + 7919, phases) - 0.5) * 2.0;
+    float unit  = windFbmUnit();
+    float along = (windFbm(worldXZ, scaleM, seed, phases) - 0.5) * 2.0 * unit;
+    float cross = (windFbm(worldXZ + vec2(8191.0, -5077.0), scaleM, seed + 7919, phases) - 0.5) * 2.0 * unit;
 
-    float speed = speedMs * (1.0 + intensity * WIND_PEAK_FACTOR * along);
+    //Turbulence intensity IS sigma_u / U, a standard deviation already, so with `along` now
+    //unit variance the fluctuation is exactly the intensity and the tails supply the peaks.
+    //Multiplying by WIND_PEAK_FACTOR here claimed a 51% intensity while the unnormalised fbm
+    //quietly divided it back down by four — two errors that nearly cancelled, which is why
+    //neither was visible and why the world merely felt a bit too calm.
+    float speed = speedMs * (1.0 + intensity * along);
     speed = max(speed, 0.0);
     float rad = dirRad + intensity * cross;
     return vec2(-sin(rad), -cos(rad)) * speed;
+}
+
+//--- the gust band -----------------------------------------------------------------------
+//The twin of WindField.gustMulAt(). The large-scale structure you SEE as a wave crossing a
+//meadow, returned as a MULTIPLIER on the local mean wind.
+//
+//WHY IT IS A SEPARATE BAND. A single Kolmogorov spectrum cannot deliver both a visible wave and
+//a plant's ring, and that is what -5/3 means rather than a tuning failure: the large scales
+//carry the energy, so widening one fbm upward until it has 15 m structure drowns the resonant
+//octave. Measured, sweeping the outer scale from 1x to 16x the resonant length moves the wave
+//coherence from under 1 m to 17 m and the ring from 18% of the motion to 0%, monotonically.
+//Two bands with independent amplitudes is the mean + gust + turbulence split wind engineering
+//has always used.
+//
+//WHY IT IS GLOBAL. One scale and one phase set for the whole world, shared by grass and canopy
+//— physically right, since large-scale structure belongs to the boundary layer and not to
+//whatever is standing in it, and visually the entire point: one front crosses everything at
+//once, so grass and the treeline beyond it ripple TOGETHER.
+//
+//WHY IT IS CHEAP. A 40 m gust arrives at 0.14 Hz and a grass blade answers at 2.9 Hz, so the
+//plant simply follows it — quasi-static, no convolution needed. Call this ONCE per texel and
+//pass `speedMs * mul` into windBend(), rather than folding it inside windAt() where it would be
+//recomputed for all 16 taps to no purpose.
+//
+//    uniform vec2  uWindGustPhase[WIND_OCTAVES];  // from WindField.gustPhases()
+//    uniform float uWindGustScaleM;               // options.gustScaleM
+//    uniform float uWindGustIntensity;            // intensity * options.gustIntensityRatio
+//
+//Clamped above zero: a deep enough lull must not turn the wind around, and a negative mean
+//would flip every plant in the hollow.
+float windGustMul(vec2 worldXZ, float gustScaleM, float gustIntensity, int seed,
+                  vec2 gustPhases[WIND_OCTAVES]){
+    if(gustIntensity <= 0.0) return 1.0;
+    float g = (windFbm(worldXZ, gustScaleM, seed + 4241, gustPhases) - 0.5) * 2.0 * windFbmUnit();
+    return max(1.0 + gustIntensity * g, 0.05);
 }
 
 //Sway for a vertex, given its height up the plant and the plant's base. Grass does not
@@ -182,4 +251,262 @@ vec2 windBend(vec2 worldXZ, float plantScaleM, float speedMs, float dirRad, floa
         acc += tapWeight[k] * w * sp;
     }
     return acc;
+}
+
+//--- how far the tip actually moves ----------------------------------------------------
+//The twin of WindField.swayFrac() / plantForHeight(). Keep the four constants below in step
+//with core/wind-field.js or a plant will bend one amount on screen and a different amount in
+//whatever the CPU is deciding.
+//
+//Tip travel is returned as a FRACTION OF THE PLANT'S HEIGHT, not in metres, and that is what
+//lets the authoring surface be a checkbox and one multiplier. `windSway()` above takes a
+//`stiffness` in metres per (m/s)^2, which spans three orders of magnitude between a blade and
+//a trunk and silently changes meaning when the asset is rescaled. A fraction is scale
+//invariant: 30% of its height is 30% of its height at 1x or at 2.2x.
+//
+//Fitted through two reference points at a 5 m/s breeze (drag 25) — a grass blade leans ~12%
+//of its height, a 15 m tree ~1% — with the saturation below UNDONE first. Fitting the raw law
+//to saturated targets is the easy mistake: the saturator bites hardest exactly where the grass
+//reference sits, so a naive fit lands the wrong exponent AND the wrong constant.
+//
+//⚠ THE GRASS REFERENCE WAS 30% AND IT LOOKED STIFF — not because 30% is a lot of bend but
+//because of where on the saturator it puts the resting state. At 30% the raw value is 0.60,
+//exactly half the saturation, where the local gain is 1/(1+raw/sat)^2 = 0.25: a gust that
+//DOUBLES the drag moves the tip from 30% to only 40%. The grass sat permanently laid over and
+//barely answered the wind. At 12% the local gain is 0.64, the same gust gives 12% -> 20%, and
+//the plant stands up between gusts. Grass still lies nearly flat (45%) at about 17 m/s.
+#define WIND_TIP_AT_1M     0.0665
+#define WIND_TIP_POWER    -0.688
+#define WIND_DRAG_REF      25.0
+
+//AND IT SATURATES, which is a real term rather than a clamp to stop the mesh turning inside
+//out. Flexible vegetation RECONFIGURES as it bends — leaves fold back, a crown streamlines,
+//frontal area drops — so measured drag on real plants goes as U^(2+V) with the Vogel exponent
+//V between about -0.5 and -1.3, much nearer U^1 than U^2 once the plant is leaning. The square
+//law still governs the low-speed end, which is the end the "do not fight the drag law" note is
+//about: a plant barely stirring in a light breeze is correct, and `flex` is the fix for that,
+//not linearising the drag.
+//
+//x/(1 + x/sat) rather than tanh: monotone, exact at the origin, asymptotic to sat — and it
+//exists in GLSL ES 1.00, which tanh does not.
+#define WIND_TIP_SAT       0.60
+
+float windSwayFrac(float dragMag, float heightM, float flex){
+    float h = max(heightM, 0.02);
+    float raw = flex * WIND_TIP_AT_1M * pow(h, WIND_TIP_POWER) * (dragMag / WIND_DRAG_REF);
+    return raw <= 0.0 ? 0.0 : raw / (1.0 + raw / WIND_TIP_SAT);
+}
+
+//⚠ NO SHADER CONSUMER TODAY. These are the laws the within-plant hierarchy needs, and the
+//hierarchy is blocked on a skeleton — see windBendPlant below and WIND.md. They are kept
+//because the analysis that produced them is recorded against these numbers, they are what the
+//skeleton version will use unchanged, and tests/test-wind pins them against their JS twins.
+#define WIND_LEAF_FRAC 0.02
+#define WIND_LEAF_MIN  0.15
+#define WIND_LEAF_MAX  0.50
+//Below WIND_HIER_LO the hierarchy is off entirely, so grass and low undergrowth are untouched
+//and pay nothing. Above WIND_HIER_HI it is fully on. greenfield's undergrowth is 1.4-1.6 m,
+//which lands at about 0.1 — essentially off, deliberately.
+#define WIND_HIER_LO   1.0
+#define WIND_HIER_HI   4.0
+
+//The size of the thing that flutters at the end of a branch. Nearly constant in absolute terms
+//rather than proportional to the tree, which is right: a leaf cluster is a leaf cluster whether
+//it is on a sapling or an oak. Read against the frequency law, 0.3 m rings at about 3 Hz, which
+//is what a twig does.
+float windLeafScale(float plantH){
+    return clamp(plantH * WIND_LEAF_FRAC, WIND_LEAF_MIN, WIND_LEAF_MAX);
+}
+
+float windHierarchy(float plantH){
+    return smoothstep(WIND_HIER_LO, WIND_HIER_HI, plantH);
+}
+
+//--- reading a BAKED bend field -----------------------------------------------------------
+//The twin of runtime/shading/WindBendField.js. windBend() above is 16 taps x 2 fields x 5
+//octaves x 4 lattice corners = 640 hashes, and running that per VERTEX is 294x redundant for a
+//294-vertex tuft, because every one of those vertices asks about the SAME point — the plant's
+//base. Measured on a 4090: per-vertex convolution is the only response mode that ever drops a
+//frame, and it does so at about 75M vertex-invocations. One texel of a baked field is one
+//fetch, and every plant standing in that texel shares it.
+//
+//WHY THERE ARE BANDS. The eddies that move a plant are sized so they arrive at its own
+//frequency, so a field baked for grass is the wrong field for a tree by a factor of fifty. One
+//texture cannot serve both, so the atlas holds WIND_BANDS of them, heights in a geometric
+//series, and a plant reads the two that bracket its own height and blends. Blending rather than
+//picking is what stops a 1.4 m bush and a 1.6 m bush snapping to different fields.
+//
+//HOW FINE EACH BAND HAS TO BE, measured against per-vertex evaluation (error as a percentage of
+//the whole naive-to-convolution difference, so it is the error against the effect being
+//reproduced rather than against the frame):
+//
+//    texels per turbulence length     1.4     2.8     5.6    11.2    22.4
+//    error vs per-vertex              61%     57%     16%     11%     3%
+//
+//Below about three texels per eddy the field is more than half wrong; ten is the knee. That
+//fixes the texel size at L/10, which is also what sets each band's extent.
+#ifndef WIND_BANDS
+#define WIND_BANDS 4
+#endif
+
+//SAMPLING IS `texture()`, NOT `texture2D()`, AND THAT IS NOT A STYLE CHOICE. This library is
+//spliced into two kinds of program: a stock MeshStandardMaterial, where three's prefix supplies
+//`#define texture2D texture` and the old spelling works; and WindBendField's RawShaderMaterial,
+//which gets NO three prefix at all and is therefore pure GLSL ES 3.00, where `texture2D` simply
+//does not exist. Writing the native spelling compiles in both — and the `#else` keeps a GLSL1
+//consumer working if one ever appears.
+#if __VERSION__ >= 300
+#define windTex(s, uv) texture(s, uv)
+#else
+#define windTex(s, uv) texture2D(s, uv)
+#endif
+
+//`bandOrigin[b]` is the world XZ of that band's lower corner and `bandInvExtent[b]` is
+//1/(metres it spans). `invRes` is 1/(texels per band edge), for the half-texel inset.
+//
+//THE INSET IS NOT OPTIONAL. The bands share one texture as a 2x2 atlas, and a bilinear fetch at
+//a quadrant edge reaches into the neighbouring quadrant — which is a different band, at a
+//different scale, so the bleed is not a slight blur but a completely unrelated wind. Same
+//reasoning, same fix, as alandShSlice() in ObjectMaterial's probe volume.
+vec2 windBandUV(vec2 worldXZ, int band, vec2 bandOrigin[WIND_BANDS],
+                vec2 bandInvExtent[WIND_BANDS], float invRes){
+    vec2 t = clamp((worldXZ - bandOrigin[band]) * bandInvExtent[band],
+                   vec2(invRes * 0.5), vec2(1.0 - invRes * 0.5));
+    vec2 cell = vec2(float(band - (band / 2) * 2), float(band / 2));
+    return (t + cell) * 0.5;
+}
+
+//Band index as a REAL number: which band a plant of this height belongs to, with the fractional
+//part being how far it stands between that band and the next.
+float windBandIndex(float heightM, float baseH, float ratio){
+    float f = log2(max(heightM, 1e-3) / baseH) / log2(ratio);
+    return clamp(f, 0.0, float(WIND_BANDS - 1));
+}
+
+//The drag vector at a plant's base, read from the baked atlas. This is what the object shader's
+//vertex hook calls through windBendPlant(); the geometry is windBendLocal's.
+vec2 windBendFieldAt(sampler2D atlas, vec2 worldXZ, float heightM,
+                     vec2 bandOrigin[WIND_BANDS], vec2 bandInvExtent[WIND_BANDS],
+                     float baseH, float ratio, float invRes){
+    float f  = windBandIndex(heightM, baseH, ratio);
+    int   b0 = int(floor(f));
+    int   b1 = min(b0 + 1, WIND_BANDS - 1);
+    vec2  a  = windTex(atlas, windBandUV(worldXZ, b0, bandOrigin, bandInvExtent, invRes)).xy;
+    vec2  c  = windTex(atlas, windBandUV(worldXZ, b1, bandOrigin, bandInvExtent, invRes)).xy;
+    return mix(a, c, f - float(b0));
+}
+
+//A PLANT BENDS BY ROTATING, NOT BY TRANSLATING, AND THAT IS THE WHOLE DIFFERENCE BETWEEN A
+//TREE AND A BLOB OF JELLO.
+//
+//The obvious implementation displaces each vertex by its own computed amount. It is what this
+//file did, and it is wrong for a reason that only shows up on a mesh with any depth to it:
+//neighbouring vertices get different displacements, so the geometry STRETCHES. A trunk squashes
+//and elongates and the whole plant wobbles like set jelly. Grass got away with it because a
+//blade is a flat card a few centimetres wide and the stretch is invisible.
+//
+//⚠ ROTATING IS NECESSARY BUT NOT SUFFICIENT. Geometry survives undistorted only when every
+//vertex of a rigid element shares THE SAME PIVOT AND THE SAME ANGLE. Rotate per vertex by
+//anything that varies across a thin part and the shear comes straight back — which is exactly
+//what happened when the branch angle was derived from each vertex's own reach. That is why the
+//pivots and lengths below come from a SKELETON (core/plant-skeleton.js) rather than from the
+//vertex: every vertex of a branch is handed the same two numbers, so the branch turns rigidly.
+//
+//IN WORLD SPACE, deliberately. ObjectInstancer folds the upAxis correction and each sub-mesh's
+//node transform into the INSTANCE MATRIX rather than into the geometry, so "the mesh's own
+//space" has no reliable up and no reliable stem — a raw FBX mesh's up is +Z and a nested node
+//can be anywhere. World space has exactly one up, and the caller converts the resulting delta
+//back through M^T/s^2. (The delta is still an exact rotation; expressing a rotation as a
+//displacement does not make it a translation.)
+//
+//THE CHAIN, innermost first, so a twig rides its branch and the branch rides the trunk:
+//
+//    seg0 — this vertex's own branch, if it has one
+//    seg1 — the branch that carries it, if that is not the trunk
+//    trunk — always, about the plant's base
+//
+//Each seg is (length, pivot) with the LENGTH IN .x. An unbound attribute reads (0,0,0,1), so
+//with the length in .w every plant without a skeleton would claim a 1-unit branch at the origin
+//and flail; in .x the default is 0, which means "no branch". Same trap aAlandConformP documents.
+//
+//The angle is asin(swayFrac), not swayFrac: the fraction is a tip DISPLACEMENT over a length,
+//which is the sine of the tip angle once the motion is a rotation rather than a slide.
+vec3 windRotateAbout(vec3 p, vec3 pivot, vec3 dir, float angle){
+    vec3  axis = cross(vec3(0.0, 1.0, 0.0), dir);
+    float al   = length(axis);
+    if(al <= 1e-5 || angle <= 0.0) return p;
+    axis /= al;
+    float c = cos(angle), sn = sin(angle);
+    vec3  v = p - pivot;
+    //Rodrigues. Every vertex keeps its exact distance from the pivot.
+    return pivot + v * c + cross(axis, v) * sn + axis * dot(axis, v) * (1.0 - c);
+}
+
+//`wp` is the vertex in WORLD space, `baseW` the plant's base in world space, `H` its world
+//height. `segPivotW`/`segLenW` are the skeleton's, already in world space and metres.
+//`dirTrunk`/`dir0`/`dir1` are unit horizontal world directions, the magnitudes world (m/s)^2.
+vec3 windBendWorld(vec3 wp, vec3 baseW, float H,
+                   vec3 pivot0, float len0, vec3 dir0, float mag0,
+                   vec3 pivot1, float len1, vec3 dir1, float mag1,
+                   vec3 dirTrunk, float magTrunk, float flex){
+    if(H <= 0.0) return wp;
+
+    //ITS OWN BRANCH. One pivot and one angle for every vertex of that branch, so it turns as a
+    //rigid limb — which is the entire reason the skeleton exists.
+    if(len0 > 0.0 && mag0 > 0.0)
+        wp = windRotateAbout(wp, pivot0, dir0,
+                             asin(clamp(windSwayFrac(mag0, len0, flex), 0.0, 0.99)));
+
+    //THE BRANCH THAT CARRIES IT. Applied after, so the child's rotation is inherited — this is
+    //the composition that adding two displacements could never give.
+    if(len1 > 0.0 && mag1 > 0.0)
+        wp = windRotateAbout(wp, pivot1, dir1,
+                             asin(clamp(windSwayFrac(mag1, len1, flex), 0.0, 0.99)));
+
+    //THE WHOLE PLANT, about its base. The angle grows with the height fraction, so the stem
+    //CURVES rather than tipping rigidly: torque is lowest at the root and the tip travels
+    //furthest. An angle proportional to the fraction makes the horizontal offset go as its
+    //SQUARE, which is the cantilever law — the same shape as before, now length-preserving.
+    if(magTrunk > 0.0){
+        float f = clamp((wp.y - baseW.y) / H, 0.0, 1.0);
+        if(f > 0.0)
+            wp = windRotateAbout(wp, baseW, dirTrunk,
+                                 asin(clamp(windSwayFrac(magTrunk, H, flex), 0.0, 0.99)) * f);
+    }
+    return wp;
+}
+
+//The wrapper the object shader calls: up to three fetches out of the atlas — one at the plant's
+//base for the trunk, one at each skeleton pivot for the branches — handed to windBendWorld.
+//
+//THE BRANCH DRAG IS READ AT ITS PIVOT, not at the vertex and not at the plant. At the vertex it
+//would vary within a branch and shear it; at the plant every branch would get the same push and
+//the crown would translate rigidly with the trunk. At the pivot it is one value per branch,
+//which is both rigid and independent — the two things that were irreconcilable before there was
+//a skeleton to hang them on.
+//
+//Returns the new WORLD position; the caller turns the delta back into mesh space.
+vec3 windBendPlantW(sampler2D atlas, vec3 wp, vec3 baseW, float H,
+                    vec4 seg0W, vec4 seg1W, float flex,
+                    vec2 bandOrigin[WIND_BANDS], vec2 bandInvExtent[WIND_BANDS],
+                    float baseH, float ratio, float invRes){
+    vec2 dT = windBendFieldAt(atlas, baseW.xz, H, bandOrigin, bandInvExtent, baseH, ratio, invRes);
+    float mT = length(dT);
+    vec3  uT = mT > 1e-6 ? normalize(vec3(dT.x, 0.0, dT.y)) : vec3(0.0);
+
+    float l0 = seg0W.x, l1 = seg1W.x;
+    vec2  d0 = l0 > 0.0 ? windBendFieldAt(atlas, vec2(seg0W.y, seg0W.w), l0,
+                                          bandOrigin, bandInvExtent, baseH, ratio, invRes)
+                        : vec2(0.0);
+    vec2  d1 = l1 > 0.0 ? windBendFieldAt(atlas, vec2(seg1W.y, seg1W.w), l1,
+                                          bandOrigin, bandInvExtent, baseH, ratio, invRes)
+                        : vec2(0.0);
+    float m0 = length(d0), m1 = length(d1);
+    vec3  u0 = m0 > 1e-6 ? normalize(vec3(d0.x, 0.0, d0.y)) : vec3(0.0);
+    vec3  u1 = m1 > 1e-6 ? normalize(vec3(d1.x, 0.0, d1.y)) : vec3(0.0);
+
+    return windBendWorld(wp, baseW, H,
+                         seg0W.yzw, l0, u0, m0,
+                         seg1W.yzw, l1, u1, m1,
+                         uT, mT, flex);
 }

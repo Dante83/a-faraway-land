@@ -108,8 +108,66 @@ eq(manifest.materialAbsorption['plain-dirt'], absOnly(echoMaterials.MATERIALS.de
     if(a.low !== e.low || a.mid !== e.mid || a.high !== e.high) locked = false;
     if(a.scattering !== e.scattering) locked = false;
     if(JSON.stringify(a.transmission) !== JSON.stringify(e.transmission)) locked = false;
+    //The WIND block is mirrored too, and it has to be locked here or it is the one property
+    //that can drift silently: nothing consumes it on both sides in the same process, so a
+    //value that disagrees produces a sound rather than an error.
+    if(JSON.stringify(a.wind) !== JSON.stringify(e.wind)) locked = false;
   });
-  ok(!missing && locked, 'acoustics TABLE mirrors echo MATERIALS across absorption+scattering+transmission');
+  ok(!missing && locked, 'acoustics TABLE mirrors echo MATERIALS across absorption+scattering+transmission+wind');
+}
+
+//Every surface type carries a COMPLETE wind block. A missing key is undefined arithmetic
+//downstream — NaN in a gain, which is silence with nothing in any console.
+{
+  const KEYS = ['dMm', 'spreadOct', 'rustle', 'tilt', 'level0', 'speedExp', 'contactHz', 'creak'];
+  const T = ALand.core.acoustics.TABLE;
+  let bad = [];
+  ALand.core.acoustics.SURFACE_TYPES.forEach(t => {
+    const w = T[t] && T[t].wind;
+    if(!w) return bad.push(t + ':missing');
+    KEYS.forEach(k => { if(typeof w[k] !== 'number' || !isFinite(w[k])) bad.push(t + '.' + k); });
+  });
+  ok(bad.length === 0, 'every surface type has a complete wind block' + (bad.length ? ' — ' + bad.join(', ') : ''));
+}
+
+//The pine/oak split is the whole reason the two rows exist, so assert it is REAL and not
+//two near-identical rows that happen to have different names.
+{
+  const n = ALand.core.acoustics.TABLE.needleleaf.wind;
+  const b = ALand.core.acoustics.TABLE.broadleaf.wind;
+  ok(b.rustle - n.rustle > 0.5, `needleleaf is tonal and broadleaf impulsive (rustle ${n.rustle} vs ${b.rustle})`);
+  ok(n.dMm < b.dMm, `a needle is thinner than a leaf stalk, so it sings higher (${n.dMm} vs ${b.dMm} mm)`);
+  ok(n.speedExp > b.speedExp, `a dipole tone steepens faster in wind than contact rustle (${n.speedExp} vs ${b.speedExp})`);
+  //'foliage' is the pre-split row and must stay BETWEEN them, or an unauthored world starts
+  //sounding confidently like the wrong tree.
+  const f = ALand.core.acoustics.TABLE.foliage.wind;
+  ok(f.rustle > n.rustle && f.rustle < b.rustle, 'foliage sits between needleleaf and broadleaf');
+
+  //A PALM IS A THIRD THING, not a blend of the two. Its distinction is the RHYTHM, not the
+  //spectrum: at high `rustle` the broadband floor swamps the Strouhal peak, so an oak and a
+  //palm land ~0.2 octaves apart in spectral centroid and would be indistinguishable if
+  //contactHz were still the hardcoded constant it used to be.
+  const p = ALand.core.acoustics.TABLE.palm.wind;
+  ok(p.dMm > b.dMm, 'a palm leaflet edge is thicker than an oak stalk (' + p.dMm + ' vs ' + b.dMm + ' mm)');
+  ok(b.contactHz > p.contactHz * 2, 'and an oak rushes far faster than a palm clatters (' +
+     b.contactHz + ' vs ' + p.contactHz + ' Hz)');
+  ok(p.creak === 0 && b.creak > 0,
+     'a monocot column does not stick-slip, so a palm does not creak and an oak does');
+}
+
+//registerMaterial rebuilds an entry from scratch; it must not strip the emission half off a
+//surface type a manifest happens to name.
+{
+  //⚠ Restored from a SNAPSHOT, not from retyped literals. This block mutates the shared table
+  //that later assertions in this file read, and a hand-written restore would silently stop
+  //matching the day someone retunes grass — leaving a failure in an unrelated test.
+  const snap = JSON.parse(JSON.stringify(echoMaterials.MATERIALS.grass));
+  echoMaterials.registerMaterial('grass', { absorption: { low: 0.9, mid: 0.9, high: 0.9 } });
+  eq(JSON.stringify(echoMaterials.MATERIALS.grass.wind), JSON.stringify(snap.wind),
+     'registerMaterial keeps the wind block it was not given');
+  echoMaterials.registerMaterial('grass', snap);
+  eq(JSON.stringify(echoMaterials.MATERIALS.grass), JSON.stringify(snap),
+     'and the snapshot restores the row exactly, so later assertions see the table they expect');
 }
 
 //materialAcoustics (additive v2 block): the FULL ABRDF struct per material — absorption

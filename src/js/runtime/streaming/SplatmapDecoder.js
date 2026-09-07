@@ -34,6 +34,13 @@ ALand.runtime.streaming.decodeSplatmapPng = function(url){
     tex.colorSpace = THREE.NoColorSpace;
     tex.generateMipmaps = false;
     tex.needsUpdate = true;
-    return {texture: tex, width: bitmap.width, height: bitmap.height, data: null};
+    //`url` is kept so the tile can be re-read to the CPU later WITHOUT a canvas. The
+    //ImageBitmap above holds correct, unpremultiplied pixels — but there is no way to get
+    //them back out of it: every readback path (drawImage → getImageData, OffscreenCanvas,
+    //WebGL readPixels from a premultiplied upload) goes through premultiplied storage and
+    //destroys exactly the alpha-0 texels this decoder exists to protect. So a CPU reader
+    //re-fetches the bytes (already in the HTTP cache) and inflates them by hand through
+    //PngDecode. See TerrainDirector._ensureSplatCpu.
+    return {texture: tex, width: bitmap.width, height: bitmap.height, data: null, url: url};
   });
 };

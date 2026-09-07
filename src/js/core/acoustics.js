@@ -44,22 +44,116 @@ var _AL_SCATTER_FLOOR = 0.05;
 ALand.core.acoustics = {
 
   //MIRROR of echo-engine Echo.core.medium.MATERIALS — keep values byte-identical.
+  //
+  //── THE WIND BLOCK (additive) ───────────────────────────────────────────────────────────
+  //The other three properties say what a surface does to sound ARRIVING at it. This one says
+  //what sound it MAKES when wind blows over it. Same table, because it is the same painted
+  //surface behind the same `surfaceType` tag — a second table would be a second thing to keep
+  //in lockstep with echo, and one is already enough.
+  //
+  //  dMm       characteristic shed-element diameter, MILLIMETRES. Sets the aeolian tone:
+  //            a cylinder in a flow sheds vortices at the Strouhal frequency f = St·U/d, and
+  //            St ≈ 0.2 across the whole Reynolds range that matters here — so f = 200·U/dMm
+  //            Hz. A 1.2 mm pine needle sings at 917 Hz in a 5.5 m/s breeze and at 2 kHz in a
+  //            gale. THE PITCH RISES WITH THE WIND, and that is most of what makes wind sound
+  //            like wind rather than like noise.
+  //  spreadOct octaves of spread around that peak, because a canopy has a DISTRIBUTION of
+  //            diameters rather than one. Narrow reads as a whistle, wide as a hiss.
+  //  rustle    0..1 — the fraction of the energy that is impulsive CONTACT rather than tonal
+  //            shedding. This is the pine/oak split as much as the spectrum is: needles are
+  //            stiff and barely touch (0.15), broad leaves flutter and slap each other (0.85).
+  //            It drives the envelope SKEW and the modulation-rate lobe, not the spectrum.
+  //  tilt      dB/octave slope of the broadband floor that the rustle fraction rides on.
+  //  level0    RELATIVE amplitude at the 5.5 m/s reference speed; 1.0 is the loudest row.
+  //  speedExp  pressure exponent in U. An aeolian tone is DIPOLE radiation: power goes as U⁶,
+  //            so pressure goes as U³. That steepness is not a tuning choice and it is why
+  //            wind noise does not fade up gently — it takes off. Contact rustle is shallower
+  //            (~2.4): the impact RATE grows with speed, but each impact is bounded by how far
+  //            a leaf can actually travel.
+  //  contactHz THE RHYTHM. Where the impulsive energy sits on the modulation-rate axis — how
+  //            BUSY the contact is, as distinct from what pitch it is. An oak is dense and fast
+  //            (25 Hz, many small leaves brushing); a palm is sparse and slow (9 Hz, a few big
+  //            leaflets knocking); sand hisses very fine and fast (50 Hz).
+  //  creak     0..1, how much this surface STICK-SLIPS when a trunk of it is bent — see
+  //            core/wind-creak. Wood does; a monocot column like a palm does not; grass has no
+  //            trunk at all. A multiplier rather than a flag so it can also scale the strength.
+  //
+  //⚠⚠ `contactHz` WAS A CONSTANT AND THAT WAS A REAL HOLE. Every row shared one hardcoded
+  //25 Hz contact lobe, so each row had its own SPECTRUM but they all had the same RHYTHM. That
+  //looked fine until a palm was asked for, and then it was measured: an oak descriptor and a
+  //palm descriptor land 0.20 octaves apart in spectral centroid — indistinguishable — because
+  //once `rustle` is high the broadband floor swamps the Strouhal peak entirely. What actually
+  //separates a palm's dry CLATTER from an oak's RUSH is the rate, and the model had no way to
+  //say it. Rhythm was doing more work than the spectrum, and only the spectrum was authorable.
+  //
+  //⚠ THE PHYSICS IS FITTED; THE ROWS ARE ESTIMATES. The Strouhal relation and the U⁶ dipole
+  //law are textbook and are not the part to doubt. `dMm`, `rustle` and `level0` per row are
+  //estimates, and they are exactly what tests/test-wind-sound measures rather than asserts.
   TABLE: {
-    rock:    {low: 0.02, mid: 0.03, high: 0.04, scattering: 0.60, transmission: {low: 0.00, mid: 0.00, high: 0.00}}, //rough outcrop: hard but diffusing
-    stone:   {low: 0.02, mid: 0.03, high: 0.05, scattering: 0.15, transmission: {low: 0.00, mid: 0.00, high: 0.00}}, //dressed/flat: the slapback surface
-    sand:    {low: 0.15, mid: 0.40, high: 0.60, scattering: 0.35, transmission: {low: 0.00, mid: 0.00, high: 0.00}},
-    soil:    {low: 0.15, mid: 0.45, high: 0.65, scattering: 0.40, transmission: {low: 0.00, mid: 0.00, high: 0.00}},
-    grass:   {low: 0.20, mid: 0.55, high: 0.75, scattering: 0.08, transmission: {low: 0.00, mid: 0.00, high: 0.00}}, //absorbs, does not diffuse — see echo's note
-    moss:    {low: 0.35, mid: 0.70, high: 0.90, scattering: 0.55, transmission: {low: 0.00, mid: 0.00, high: 0.00}}, //soft, dark, dead
-    snow:    {low: 0.45, mid: 0.75, high: 0.90, scattering: 0.45, transmission: {low: 0.05, mid: 0.02, high: 0.00}},
-    wood:    {low: 0.10, mid: 0.10, high: 0.12, scattering: 0.25, transmission: {low: 0.30, mid: 0.20, high: 0.10}}, //the thin-wall bass leak
-    foliage: {low: 0.10, mid: 0.40, high: 0.70, scattering: 0.80, transmission: {low: 0.85, mid: 0.60, high: 0.35}}, //hedges barely block, bass least
-    water:   {low: 0.01, mid: 0.02, high: 0.02, scattering: 0.10, transmission: {low: 0.02, mid: 0.01, high: 0.01}}, //flat + huge impedance mismatch
-    'default': {low: 0.10, mid: 0.20, high: 0.30, scattering: 0.40, transmission: {low: 0.10, mid: 0.05, high: 0.02}}
+    //Bare rock in the open is very nearly SILENT, and saying so here is the point: what makes
+    //rock sing is gaps, edges and cavities, which is geometry nothing in this repo analyses.
+    //A whistling gorge is an authored emitter, not a row in this table.
+    rock:    {low: 0.02, mid: 0.03, high: 0.04, scattering: 0.60, transmission: {low: 0.00, mid: 0.00, high: 0.00}, //rough outcrop: hard but diffusing
+              wind: {dMm: 40.0, spreadOct: 3.0, rustle: 1.0, tilt: -1.5, level0: 0.1, speedExp: 2.5, contactHz: 35, creak: 0.0}},
+    stone:   {low: 0.02, mid: 0.03, high: 0.05, scattering: 0.15, transmission: {low: 0.00, mid: 0.00, high: 0.00}, //dressed/flat: the slapback surface
+              wind: {dMm: 40.0, spreadOct: 3.0, rustle: 1.0, tilt: -1.2, level0: 0.08, speedExp: 2.5, contactHz: 35, creak: 0.0}},
+    //Saltation — grains bouncing — is a THRESHOLD process that barely starts below ~6 m/s.
+    //No threshold knob: speedExp 2.8 already leaves it inaudible in a light breeze.
+    sand:    {low: 0.15, mid: 0.40, high: 0.60, scattering: 0.35, transmission: {low: 0.00, mid: 0.00, high: 0.00},
+              wind: {dMm: 0.5, spreadOct: 3.0, rustle: 0.9, tilt: -2.0, level0: 0.35, speedExp: 2.8, contactHz: 50, creak: 0.0}},
+    soil:    {low: 0.15, mid: 0.45, high: 0.65, scattering: 0.40, transmission: {low: 0.00, mid: 0.00, high: 0.00},
+              wind: {dMm: 1.5, spreadOct: 3.0, rustle: 0.95, tilt: -3.0, level0: 0.2, speedExp: 2.6, contactHz: 35, creak: 0.0}},
+    //⚠ dMm is the blade EDGE, not the blade WIDTH. A 4 mm blade would sing at 275 Hz, which is
+    //a hum; what a meadow actually does is hiss, because the shedding happens off the thin
+    //edge. Same trap as `L = h` in the wind field — the obvious length is the wrong one.
+    grass:   {low: 0.20, mid: 0.55, high: 0.75, scattering: 0.08, transmission: {low: 0.00, mid: 0.00, high: 0.00}, //absorbs, does not diffuse — see echo's note
+              wind: {dMm: 0.8, spreadOct: 1.8, rustle: 0.5, tilt: -3.0, level0: 0.55, speedExp: 2.7, contactHz: 30, creak: 0.0}},
+    moss:    {low: 0.35, mid: 0.70, high: 0.90, scattering: 0.55, transmission: {low: 0.00, mid: 0.00, high: 0.00}, //soft, dark, dead
+              wind: {dMm: 2.0, spreadOct: 3.0, rustle: 1.0, tilt: -3.5, level0: 0.1, speedExp: 2.5, contactHz: 20, creak: 0.0}},
+    snow:    {low: 0.45, mid: 0.75, high: 0.90, scattering: 0.45, transmission: {low: 0.05, mid: 0.02, high: 0.00},
+              wind: {dMm: 0.6, spreadOct: 2.6, rustle: 0.85, tilt: -1.5, level0: 0.2, speedExp: 3.0, contactHz: 50, creak: 0.0}},
+    //A trunk is 60 mm+ and sheds at ~18 Hz, which is below hearing — so a bare wooden thing
+    //makes no tone at all and everything it does make is the broadband floor.
+    wood:    {low: 0.10, mid: 0.10, high: 0.12, scattering: 0.25, transmission: {low: 0.30, mid: 0.20, high: 0.10}, //the thin-wall bass leak
+              wind: {dMm: 60.0, spreadOct: 2.0, rustle: 1.0, tilt: -2.5, level0: 0.1, speedExp: 2.5, contactHz: 20, creak: 1.0}},
+    //THE PINE WHISPER. Stiff needles that shed cleanly and hardly touch each other: a narrow,
+    //rising tone with almost no impulsive content. Acoustically it is the opposite of oak,
+    //which is why one `foliage` row could never have carried both.
+    needleleaf: {low: 0.12, mid: 0.45, high: 0.75, scattering: 0.80, transmission: {low: 0.85, mid: 0.60, high: 0.35},
+              wind: {dMm: 1.2, spreadOct: 1.3, rustle: 0.15, tilt: -3.0, level0: 0.8, speedExp: 3.0, contactHz: 30, creak: 0.9}},
+    //THE RUSTLE. Flat blades that flutter and slap: broad, impulsive, strongly skewed, and
+    //shallower in speed than a tone because a leaf can only travel so far.
+    broadleaf: {low: 0.10, mid: 0.40, high: 0.70, scattering: 0.80, transmission: {low: 0.85, mid: 0.60, high: 0.35},
+              wind: {dMm: 4.0, spreadOct: 2.2, rustle: 0.85, tilt: -2.5, level0: 1.0, speedExp: 2.4, contactHz: 25, creak: 1.0}},
+    //THE CLATTER, and a genuine THIRD process rather than a blend of the two above. A frond is
+    //PINNATE — a stiff rachis carrying long flat leaflets in a comb — so the shedding element
+    //is a ~10 mm leaflet edge, an order of magnitude off a needle. But the spectrum is NOT
+    //where it differs: measured, a palm and an oak descriptor sit 0.20 octaves apart, because
+    //at rustle 0.8 the broadband floor swamps the tone. What makes a palm a palm is contactHz
+    //— sparse, dry, discrete knocks at 9 Hz against an oak's dense rush at 25.
+    //⚠ AND IT DOES NOT CREAK. A palm trunk is a fibrous monocot column: it bends without the
+    //stick-slip release that makes wood complain. Same for bamboo and for anything else that
+    //is tall and flexible without being woody.
+    palm:    {low: 0.10, mid: 0.38, high: 0.65, scattering: 0.75, transmission: {low: 0.88, mid: 0.65, high: 0.40},
+              wind: {dMm: 10.0, spreadOct: 2.4, rustle: 0.8, tilt: -2.0, level0: 0.95, speedExp: 2.3, contactHz: 9, creak: 0.0}},
+    //The un-split canopy — what everything vegetal resolves to when nobody has said which it
+    //is. Deliberately BETWEEN the two above rather than equal to either, so an unauthored
+    //world sounds plausible instead of sounding confidently like the wrong tree.
+    foliage: {low: 0.10, mid: 0.40, high: 0.70, scattering: 0.80, transmission: {low: 0.85, mid: 0.60, high: 0.35}, //hedges barely block, bass least
+              wind: {dMm: 2.5, spreadOct: 2.2, rustle: 0.6, tilt: -3.0, level0: 0.9, speedExp: 2.6, contactHz: 20, creak: 0.85}},
+    //⚠ a-water owns wind-over-water — waves, whitecaps, shore lapping, all of it. This row is
+    //only what the ground sampler needs when the listener is standing at the edge of a puddle.
+    water:   {low: 0.01, mid: 0.02, high: 0.02, scattering: 0.10, transmission: {low: 0.02, mid: 0.01, high: 0.01}, //flat + huge impedance mismatch
+              wind: {dMm: 1.0, spreadOct: 3.0, rustle: 0.95, tilt: -2.0, level0: 0.15, speedExp: 3.0, contactHz: 45, creak: 0.0}},
+    'default': {low: 0.10, mid: 0.20, high: 0.30, scattering: 0.40, transmission: {low: 0.10, mid: 0.05, high: 0.02},
+              wind: {dMm: 2.0, spreadOct: 2.6, rustle: 0.9, tilt: -2.5, level0: 0.15, speedExp: 2.6, contactHz: 25, creak: 0.0}}
   },
 
   //Ordered list for editor dropdowns; 'default' last (the fallback / "unset" choice).
-  SURFACE_TYPES: ['rock', 'stone', 'sand', 'soil', 'grass', 'moss', 'snow', 'wood', 'foliage', 'water', 'default'],
+  //⚠ ADDITIVE, and 'needleleaf'/'broadleaf' were appended rather than replacing 'foliage':
+  //every world authored before the split still says 'foliage' and must keep resolving.
+  SURFACE_TYPES: ['rock', 'stone', 'sand', 'soil', 'grass', 'moss', 'snow', 'wood',
+                  'needleleaf', 'broadleaf', 'palm', 'foliage', 'water', 'default'],
 
   //Coarse absorption for a surface-type name; unknown → default.
   absorptionFor: function(surfaceType){

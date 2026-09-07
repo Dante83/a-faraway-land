@@ -1153,6 +1153,240 @@ if(w) echo.setContext({ wind: w.speedMs });          // ⚠ METRES PER SECOND
 
 `getWindField()` returns the field itself for anything wanting the vector at a point.
 
+## The wind is audible now — and a bed was the wrong shape
+
+*"Beds only work if there isn't an isolated tree, though... or a single rock, or sand... Plus
+that kills all our directional sound."*
+
+Right, and it settled the architecture before anything was written. An ambient bed has no
+direction: a lone tree twenty metres to your left sounds like it is inside your head. So wind
+sound is a **field of spatialised emitters with an LOD ladder**, the same answer graphics
+already gave:
+
+| tier | what it is | bands | budget |
+|---|---|---|---|
+| near | one voice per instance — the lone tree, the boulder, the tuft at your feet | 24 | 6 |
+| cluster | the rest, binned by (class x azimuth sector x ring), one voice per bin at its weighted centroid | 10 | 8 |
+| ground | the painted splat, sampled on a ring of 8 azimuths x 2 radii | 12 | 6 |
+
+A treeline becomes a LINE of sources; a copse becomes a direction; a forest becomes diffuse,
+which is what a forest is. Measured end to end: 20 voices out of 30,300 instances.
+
+`src/js/core/wind-voices.js` (pure rules), `src/js/runtime/objects/WindSourceScan.js` (the
+world), `api.getWindSourcesAt(x, z)` (the seam). Then echo's
+`core/texture/WindVoice.js` (physics -> descriptor) and `runtime/WindLayer.js` (voices).
+
+### The unlock: a stat texture can be retuned in place, with no seam
+
+`TextureStats.Generator.fillBlock` re-reads `desc.mean/std/skew/mod/corr` on **every block**,
+and every filter in the bank keeps its state across blocks. So writing into the descriptor a
+running voice is holding retunes it live — no re-spawn, no click. Nobody had noticed, and it is
+the whole feature: a gust is not a new sound, it is the same sound with different statistics,
+which is also what a gust physically is.
+
+That is why there is no audio in this repo and none shipped: the descriptor is built from
+aeroacoustics, not from a recording.
+
+### Pine and oak are two different processes, not two settings of one
+
+- **Needleleaf** is an **aeolian tone**. A cylinder sheds vortices at `f = St*U/d`, St ~ 0.2, so
+  `f = 200*U/dMm` Hz. A 1.2 mm needle sings at 917 Hz at 5.5 m/s and 2 kHz in a gale — **the
+  pitch rises with the wind**, which is the thing a pitched-up recording cannot fake.
+- **Broadleaf** is **contact**. Flat blades flutter and slap each other. That is not in the
+  spectrum at all; it is in the envelope's SKEW and in the modulation RATE (tens of Hz).
+
+Both are the same 290-number descriptor with different parameters, so one synth serves every
+surface. `foliage` stays and sits deliberately BETWEEN them, so an unauthored world sounds
+plausible rather than confidently like the wrong tree.
+
+⚠ **`dMm` for grass is the blade EDGE, not the blade WIDTH.** A 4 mm blade hums at 275 Hz; a
+meadow hisses. Same class of trap as `L = h`.
+
+⚠ **Radiated power goes as U^6, so pressure goes as U^3** — that steepness is not a tuning
+choice, it is why wind noise takes off rather than fading up. Contact rustle is shallower
+(~2.4): the impact RATE grows with speed while each impact stays bounded.
+
+### ⚠⚠ "What about palm trees?" — the rhythm was doing more work than the spectrum
+
+*"Curious question - what happens if we have palm trees? O_O Are those oak?"*
+
+Neither. A palm resolved to `foliage`, the middle row — and asking the question found a real
+hole. A frond is **pinnate**: a stiff rachis carrying long flat leaflets in a comb, so the
+shedding element is a ~10 mm leaflet edge against an oak's 4 mm stalk and a needle's 1.2 mm.
+That predicts a much lower tone, so the obvious move was a darker row.
+
+**Measured, it is not the spectrum at all.** A palm descriptor and an oak descriptor sit
+**0.02 octaves apart** in spectral centroid: once `rustle` is high the broadband floor swamps
+the Strouhal peak completely, and the tone stops mattering. What separates a palm's dry
+CLATTER from an oak's RUSH is the RATE — and `contactHz` was **a hardcoded 25 for every row**.
+Each row had its own spectrum and they all shared one rhythm. Only the spectrum was authorable,
+and the spectrum was the half that did not matter.
+
+`contactHz` is a per-row parameter now: oak 25 Hz (dense, many small leaves), palm 9 Hz (a few
+big leaflets knocking), sand 50 Hz (fine and fast), foliage 20. Oak vs palm: 0.02 octaves apart
+in spectrum, **1.20 octaves apart in rhythm**.
+
+⚠ **THREE NUMBERS FOR ONE EFFECT, and each step down has a cause.** Descriptor **1.20** →
+rendered audio **0.40** → `analyseStat` **0.16**.
+
+- **1.20 → 0.40:** the CARRIER has an envelope of its own. A band of filtered noise fluctuates
+  at roughly its own bandwidth whatever you multiply it by, and that intrinsic modulation is
+  broadband and identical in both rows, so it lands on top of each and drags both centroids
+  toward it. A property of noise-carrier synthesis, not a fault — but it means `contactHz` is a
+  strong lever on the descriptor and a moderate one on the ear.
+- **0.40 → 0.16:** `analyseStat`'s own **30 Hz envelope follower** (`TextureAnalysis.js:222`),
+  which attenuates an oak's 25 Hz lobe hard and a palm's 9 Hz barely at all. **The instrument
+  squashes the very difference under test.** Reading that the other way would have meant
+  concluding `contactHz` does nothing from a measurement that could not have shown it doing
+  anything. `tests/test-wind-sound/wind-voice.test.js` therefore carries a SECOND instrument —
+  the rendered audio's broadband envelope through a 200 Hz follower — for anything above ~20 Hz.
+
+### ⚠ Not everything tall creaks, and height was the only gate
+
+A 12 m palm groaned exactly like an oak. `wind-creak.js` gated on tier and height and nothing
+else, and a palm passes both. But stick-slip is a property of **wood** — fibres load, hold, and
+let go — and a palm trunk is a fibrous **monocot column** that bends without ever releasing.
+Same for bamboo, a mast, a big fern.
+
+The surface row says so now (`wind.creak`, 0..1, a multiplier so it can also scale strength):
+wood and broadleaf 1.0, needleleaf 0.9, `foliage` 0.85 (the auto default, so the common case
+still creaks), palm/grass/everything mineral 0. ⚠ **`default` is 0** — an unknown tall thing
+stays silent, because a spurious groan is far more noticeable than a missing one.
+
+### ⚠ The physics has fifty decibels of range and a listener does not
+
+Measured through the real graph: the same pine voice renders at rms 6.3e-3 in a 3 m/s breeze
+and 1.90 in an 18 m/s gale. **300x, about 50 dB.** Correct, and unusable — it clips at the top
+and vanishes at the bottom, and no master gain fixes both ends.
+
+So the **global** level is compressed and the **local** differences are not: each source's gain
+is divided by what the FREE STREAM would give it and multiplied by `dynamics` (U^1) instead.
+Measured after: 19 dB globally, while two stands in the same weather at different local winds
+still differ by 100x. A hollow is still quieter than a ridge by the full physical amount; only
+"how loud is weather in total" is tamed. `dynamics: 3` restores the raw physics.
+
+### Two things that came free, and were the best part
+
+- **`shelterAt` is already in `windAt`**, so a hollow is quiet and a ridge roars with nothing
+  added.
+- **Every emitter samples the field at its OWN position**, so the upwind treeline sings before
+  the downwind one. A 40 m gust crosses 100 m in 18 s. A single free-stream number could not
+  produce that at any price.
+
+### The creak, and the first caller `createOscillator()` has ever had
+
+"Not started: the CPU oscillator consumer for tall trees ... nothing calls it yet. This is the
+biggest remaining gap." It has one now, and the gap was real and specific: **`bendAt` is
+stateless, and a stateless answer has no phase.** It can say how far the tree is leaning, never
+that it has just stopped leaning further — and a creak is exactly that moment.
+
+⚠ **The first version normalised the lean against the tree's own recent peak and was wrong
+twice.** It fired every 2.1 s (the refractory period — i.e. flat out), because a driven
+oscillator barely dips below its own recent peak, so a gate set against that peak is not a
+gate. And it creaked MORE in a 2.5 m/s breeze than in a 20 m/s gale (110 against 78 over three
+minutes): normalising against the tree's own response divides the wind out completely.
+
+The threshold is **tip travel as a fraction of height**, through `swayFrac` — absolute,
+scale-invariant, and the number this repo already thinks in. Measured on a 14 m tree:
+
+| U m/s | 2.5 | 4 | 5.5 | 7 | 9 | 12 | 16 | 20 |
+|---|---|---|---|---|---|---|---|---|
+| median tip travel | 0.0020 | 0.0059 | **0.0101** | 0.0167 | 0.0249 | 0.0431 | 0.0721 | 0.1071 |
+| creaks/min at 0.06 | 0 | 0 | 0 | 0 | 2.0 | 12.3 | 23.3 | 24.7 |
+
+The 5.5 m/s median is 0.0101 against this file's own reference point of "~1% at 5 m/s", which
+is the check that the drag round trip is right rather than merely plausible. 26/min is a
+CEILING, not a rate — it is how often a 14 m tree turns over at all.
+
+### ⚠⚠ The splat has been unreadable in every shipped build, and it took the wind sound to notice
+
+`_ensureSplatCpu` got its bytes by drawing the tile into a `<canvas>` and calling
+`getImageData`. **`SplatmapDecoder`'s own header forbids exactly this, in capitals**, and has
+since it was written: the canvas spec stores pixels premultiplied, so RGB is multiplied by
+A/255 going in and divided back coming out, and any texel with A = 0 returns pure black.
+
+Measured on greenfield: **every texel of every `splat` tile has alpha 0 and non-zero RGB.** The
+shipped runtime read an all-zero material mask for **100% of the world**. Nothing errored —
+`getMaterialMaskAt` simply answered "nothing painted here" and every consumer degraded
+politely: echo's biome, the listener's surface absorption, `getMovementAt`'s friction and
+**foley tag**, and every wind ground voice. Only the EDITOR was ever right, because only the
+editor has the GPU fold readback and never takes this path.
+
+The fix is asynchronous and has to be — `PngDecode` is Promise-based and there is no
+synchronous way to get unpremultiplied bytes out of an ImageBitmap. It answers false while the
+bytes are in flight, which is the "warms in a frame or two" contract `WaterReader` already
+documents and `getMaterialMaskAt`'s own header already promised. Guarded by
+`tests/test-wind-sound/splat-cpu.test.js`, which asserts the PRECONDITION as well as the fix —
+if the data ever stops having alpha-0 texels the bug becomes invisible again.
+
+### ⚠ `a-sound.js` would have thrown on the first world that mounted it
+
+It captured `RS = Echo.runtime.streaming` at IIFE time, and the concat order loads
+`SoundscapeStreamer.js` AFTER it — so `new RS.SoundscapeStreamer(...)` on `undefined`. Nothing
+caught it because the `if(typeof AFRAME === 'undefined') return` guard sits ABOVE the capture,
+so every headless test loads the file and reaches none of it, and no world had ever mounted
+`echo-soundscape` at all. Resolved lazily now, the way `three-adapter.js:75` already did.
+
+### If it makes no sound: triage, in order
+
+Written down because this is the one thing the tests cannot tell you, and because a silently
+absent feature is the failure mode this whole subsystem is most prone to. `window.windSound()`
+in peaceful-island prints most of it in one go.
+
+1. **`ctx.state === 'suspended'`** — a browser will not start audio without a real user gesture.
+   Click the page or press a key. This is the answer most of the time and it looks exactly like
+   a broken feature.
+2. **`getWind()` returns null** — a-land allocates the field lazily on the first frame anything
+   in the world sways, and only checks on a 30-frame throttle. If it stays null, nothing has
+   `config.wind` — and remember a compiled build ships its **own** `objects.json`, so ticking
+   the source world changes nothing.
+3. **`sc.wind` is undefined** — `runtime/WindLayer.js` is not in the page's script list, or
+   `wind: false` on the component. A missing script tag fails SILENTLY; that is what the long
+   comment above peaceful-island's echo block is for.
+4. **`windSound()` lists zero sources** — the scan found nothing. Either no asset resolves to a
+   wind voice (check `ObjectLibrary.windVoiceOf` against one asset's config), or the instancer
+   has not built yet, or the listener is outside `clusterRadiusM` of anything.
+5. **Sources listed but `activeVoices()` is 0** — the adapter is not spawning. Check that
+   `entry.textureDesc` survived: `sc.adapter.extraEmitters[0].textureDesc` should be an object
+   with `bands`, `mean`, `mod`.
+6. **Ground voices missing specifically** — `getMaterialMaskAt` answering null. It is
+   ASYNCHRONOUS now (see the premultiply note above) and answers null for a frame or two after
+   a tile lands. If it never answers, check the network tab for the splat PNG re-fetch.
+7. **Everything present and still inaudible** — `sc.wind.gain` and the `dynamics` compression.
+   At `windSpeed: 2` the model is genuinely near-silent, which is correct; set
+   `windSpeed: 14` on the terrain entity before concluding anything.
+
+Two that would present as "it works but sounds wrong":
+
+- **A click or a stutter** means a voice is being re-keyed. Keys are stable BY CONSTRUCTION
+  (near by instance, cluster by bin) — if they are churning, something is re-creating instance
+  ids, and the hysteresis notes in `core/wind-voices.js` are where to look.
+- **Everything from one direction, or from inside your head** means the emitter positions are
+  not moving. `Emitter.fromEntry` shares an `{x,y,z}` object by reference but COPIES an array —
+  if a position is ever passed as `[x,y,z]` it will silently freeze where it first appeared.
+
+### What it cost, and what is not done
+
+Measured: the object sweep is **1987 us for 30,300 instances**, on the instancer's own movement
+gate. It was 8367 us first — `promoted[c.id]`, a string-keyed read on a small object, cost
+3938 us against 65 us for the whole distance loop it was guarding, **sixty times the arithmetic
+it gated**. Both membership tests are gone: bin everything, then subtract the handful that got
+a near voice.
+
+- **⚠ NOT BROWSER-VERIFIED.** No browser automation was available this session. Everything is
+  proven headless, including real rendered audio through `node-web-audio-api` (the real graph,
+  real biquads, real `setValueCurveAtTime`) — but **a node suite proves the law, never the
+  plumbing**, and this file's own earthquake section is what that sentence cost last time.
+  `window.windSound()` in peaceful-island prints everything needed to judge it.
+- **No wind in the editor's Listen panel.** It drives `ThreadedEngine` directly and never
+  touches `SceneAdapter`, which is where `WindLayer` attaches. Same split that once made every
+  painted bed silent while authoring and fine in a build.
+- **a-water owns wind-over-water.** It needs the same `getWindField()` accessor and nothing else.
+- **`src/python/make-combined.py` is vestigial** — `dist/a-land.v0.1.0.js` is from June and its
+  file list covers 29 of 120 files. Nothing loads it; the editor, peaceful-island and
+  hello-world all take source. The new files were deliberately NOT added to a list that is
+  missing thirty others, because that would look like maintenance without being it.
+
 ## Stashed: local dynamic gusts (vorticles), as additive sources in the bake
 
 Not built. Distinct from the GUST BAND above, which is ambient and global — this is about

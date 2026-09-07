@@ -1799,6 +1799,55 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                   </div>
                 ));
               })()}
+              {/* WHAT IT SOUNDS LIKE IN WIND. The one thing about a plant that genuinely cannot
+                  be derived: nothing in a world knows a pine from an oak. Height decides
+                  everything about how a plant MOVES, but not what it says while moving —
+                  needles shed vortices and whisper on a rising note, broad leaves slap each
+                  other and rustle, and those are different processes, not two settings of one.
+                  Default is the middle row on purpose, so an unauthored world sounds plausible
+                  rather than confidently like the wrong tree. */}
+              {draftCfg.wind && (() => {
+                const AC = (typeof ALand !== "undefined") && ALand.core && ALand.core.acoustics;
+                const cur = draftCfg.windVoice || "";
+                // Quoted at 8 m/s — a stiff breeze, where the tone is well clear of the floor
+                // and an author can actually hear which row they picked.
+                const row = AC && AC.TABLE[cur === "" || cur === "none" ? "foliage" : cur];
+                const peak = (row && row.wind && row.wind.rustle <= 0.75)
+                  ? Math.round(200 * 8 / row.wind.dMm) : null;
+                return aField("Sounds like", (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                    <select style={selStyle} value={cur}
+                            onChange={(e) => setCfg("windVoice", e.target.value || undefined)}
+                            title="Which surface this plant sounds like when wind blows through it. Derived if left alone: anything that sways and dapples light gets the middle canopy row.">
+                      <option value="">Auto — the middle canopy row</option>
+                      <option value="needleleaf">Needleleaf — a pine's rising whisper</option>
+                      <option value="broadleaf">Broadleaf — leaves slapping, a rustle</option>
+                      <option value="palm">Palm — fronds clattering, dry and slow</option>
+                      <option value="grass">Grass — a hiss that shimmers</option>
+                      <option value="foliage">Foliage — between needle and leaf</option>
+                      <option value="wood">Wood — a bare trunk or mast, nearly silent</option>
+                      <option value="none">Silent — makes no wind sound at all</option>
+                    </select>
+                    <span style={{ fontSize: 9.5, color: "var(--text-faint)", lineHeight: 1.45 }}>
+                      {cur === "none" ? "No wind voice: this asset is heard only through what is around it."
+                        : (row && row.wind
+                            ? [
+                                peak
+                                  ? `sings near ${peak >= 1000 ? (peak / 1000).toFixed(1) + " kHz" : peak + " Hz"} in an 8 m/s wind, rising with the speed`
+                                  : "no tone",
+                                // ⚠ THE RATE IS QUOTED BECAUSE FOR ANYTHING ABOVE ~0.7 RUSTLE IT IS
+                                // THE WHOLE DISTINCTION. A palm and an oak sit 0.02 octaves apart in
+                                // spectrum — the pitch line alone would tell an author they are the
+                                // same thing, and they are not: one rushes and one clatters.
+                                `${Math.round(row.wind.rustle * 100)}% contact at ${row.wind.contactHz} Hz` +
+                                  (row.wind.contactHz >= 24 ? " (a rush)" : row.wind.contactHz >= 15 ? " (a rustle)" : " (a clatter)"),
+                                row.wind.creak > 0 ? "creaks when it is worked" : "does not creak"
+                              ].join(" · ")
+                            : "")}
+                    </span>
+                  </div>
+                ));
+              })()}
               {/* How the LIGHT BAKE traces this asset. The bake only ever sees the bounding
                   box, and a tree's box is mostly air — call it Solid and a scattered wood
                   bakes the ground beneath it as if it were under a bunker. Foliage makes the

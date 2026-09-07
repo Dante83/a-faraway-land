@@ -1,6 +1,11 @@
 //<a-land-terrain> wrapper component.
 //Phase C: instantiates the TerrainDirector and forwards tick + api.
 
+//One shared empty array for "no wind sources yet", so a per-frame caller that gets nothing
+//allocates nothing. Frozen because it is handed out to callers: an empty array they could
+//push into would silently become every future caller's answer too.
+var EMPTY_SOURCES = Object.freeze([]);
+
 AFRAME.registerComponent('land-terrain', {
   schema: {
     src: {type: 'string', default: ''},
@@ -283,6 +288,44 @@ AFRAME.registerComponent('land-terrain', {
         //Sound (echo-engine) read: painted material coverage at a world point,
         //{ materialName: weight } or null. Drives surface absorption + biome selection.
         getMaterialMaskAt: function(x, z){ return self.director.getMaterialMaskAt(x, z); },
+        //THE WIND — the same two reads the component exposes, but on `api`, because `api` is
+        //where a sibling actually looks: echo-engine's a-sound.js does
+        //`comp.api` and never touches the component, so wind was unreachable from the one
+        //consumer it was written for. getWind() is the mean state (⚠ speedMs is METRES PER
+        //SECOND); getWindField() is the field itself, for anything wanting the vector at a
+        //point. Both answer null until something in the world sways, because the field is
+        //allocated lazily — a consumer must read that as "unknown", never as "calm".
+        getWind: function(){ return self.getWind(); },
+        getWindField: function(){ return self.getWindField(); },
+        //The vector at a point — the read peaceful-island's liam-physics.js has had a dormant
+        //seam for since it was written ("when a-land grows getWindAt(x, z), this function
+        //starts with it"). Returns { x, z, speed } in METRES PER SECOND, blowing TOWARD the
+        //vector, with terrain speed-up / lee shelter / valley channelling already folded in
+        //by the field's own shelterAt. null when there is no field yet.
+        //
+        //⚠ THE CLOCK IS OURS, and that is the entire reason this convenience exists rather
+        //than leaving every consumer to call windAt() off getWindField(). Taylor's hypothesis
+        //ties the field's motion to the integral of the mean wind over time, so a consumer
+        //passing its own seconds is not sampling the same field the trees are standing in —
+        //it is sampling a different one that happens to have the same statistics. Cloth would
+        //flutter out of step with the branch above it and nothing would say why.
+        getWindAt: function(x, z){
+          return self._wind ? self._wind.windAt(x, z, self._worldSeconds(self._windLastTime || 0)) : null;
+        },
+        //WHAT IS AUDIBLY BLOWING AROUND HERE — a bounded, spatialised list of wind sources,
+        //for a host that wants to HEAR the wind rather than watch it. Returns
+        //  [{ key, cls, tier, x, y, z, gain, speedMs, turbulence, fluctHz, nBands, count }]
+        //where `cls` is a surface type (needleleaf, broadleaf, grass, sand, rock, …) and
+        //`key` is stable across frames.
+        //
+        //⚠ THE KEY BEING STABLE IS THE CONTRACT. A consumer turns each of these into a running
+        //synthesis voice with filter state; re-keying restarts it, and a restarted texture is
+        //an audible click. Near voices are keyed by instance, cluster voices by their bin —
+        //never by rank, which changes every time the listener moves.
+        //
+        //Empty (not null) when there is no wind field yet, so a caller can iterate without a
+        //guard. See core/wind-voices for what the tiers mean and why a bed alone is not enough.
+        getWindSourcesAt: function(x, z, opts){ return self._windSources(x, z, opts); },
         //Navmesh/avatar reads (a-land-avatar-contract) — all null-safe: without the
         //relevant bake/export each answers null (or derives live) and the consumer
         //degrades. getGroundAt is THE query: multi-level (terrain + object surfaces),
@@ -829,6 +872,65 @@ AFRAME.registerComponent('land-terrain', {
   //a different clock from the wind that carries it is not a field of anything.
   _worldSeconds: function(msSinceStart){
     return this.data.windHour * 3600 + (msSinceStart / 1000) * this.data.windTimeScale;
+  },
+
+  //THE SOURCE LIST. Three pieces, each of which lives where it belongs: WindSourceScan reads
+  //the world (it knows the instancer and the splat), WindVoices decides which of them get a
+  //voice and where (pure rules, node-testable), and the caller turns those into sound (it
+  //knows echo). This method is only the wiring.
+  //
+  //Built lazily on first ask, like the field itself — a world nobody listens to allocates
+  //nothing.
+  _windSources: function(x, z, opts){
+    if(!this._wind || !this.director) return EMPTY_SOURCES;
+    var R = ALand.runtime, C = ALand.core;
+    if(!R.WindSourceScan || !C.WindVoices) return EMPTY_SOURCES;
+    if(!this._windScan){
+      this._windScan = R.WindSourceScan.create(this.director);
+      this._windVoices = C.WindVoices.create(opts && opts.voices);
+      this._windCreak = C.WindCreak ? C.WindCreak.create() : null;
+      this._windPlants = {};
+    }
+    var vo = this._windVoices.options;
+    var self = this;
+    var t = this._worldSeconds(this._windLastTime || 0);
+    var dt = (this._windLastTime - (this._windSrcT || this._windLastTime)) / 1000;
+    this._windSrcT = this._windLastTime;
+
+    var cands = this._windScan.scanObjects(x, z, vo.clusterRadiusM, false);
+    var ground = this._windScan.scanGround(x, z, dt > 0 ? dt : 0, vo.sectors);
+
+    var voices = this._windVoices.update({
+      listener: { x: x, y: 0, z: z },
+      candidates: cands,
+      ground: ground,
+      state: this._wind.state(t),
+      //⚠ THE LOCAL FIELD, SAMPLED AT EACH EMITTER — not the free stream. This is what makes a
+      //hollow quiet and a ridge roar (shelterAt is folded into windAt), and it is also, for
+      //nothing extra, why the upwind treeline sings before the downwind one: a gust front is a
+      //real structure crossing the world at the wind speed, and forty metres apart is several
+      //seconds apart. A single free-stream number could not produce that at any price.
+      windAt: function(wx, wz){ return self._wind.windAt(wx, wz, t); },
+      //The plant's own response rate, from the fitted law rather than from a guess — grass
+      //near 3 Hz, a 15 m tree near 0.35 Hz. Same law the shader's sway is built on, so what
+      //you hear and what you see fluctuate together.
+      fluctHzFor: C.WindField.naturalHzForHeight
+    });
+
+    //THE CREAK, stamped onto the near, tall voices. This is the only consumer of
+    //WindField.createOscillator() — a stateless bend cannot say that a trunk has just turned
+    //over, and turning over is what a creak IS. See core/wind-creak.
+    if(this._windCreak){
+      var wf = this._wind, plants = this._windPlants;
+      this._windCreak.step(voices, dt > 0 ? dt : 0.016, function(px, pz, h){
+        //`plant` is per HEIGHT, not per instance — every 12 m tree has the same dynamics — so
+        //they are cached by rounded height rather than rebuilt per tree per frame.
+        var key = Math.round(h * 4);
+        var p = plants[key] || (plants[key] = wf.plantForHeight(h, 4));
+        return wf.bendAt(px, pz, t, p);
+      }, wf);
+    }
+    return voices;
   },
 
   //The field itself, for a host that wants the vector at a point (footsteps, cloth, a sail)

@@ -127,6 +127,50 @@ ALand.runtime.ObjectLibrary.acousticsOf = function(cfg){
   return AC.resolveAcoustics({ surfaceType: c.surfaceType, acoustic: c.acoustic });
 };
 
+//WHAT THIS ASSET SOUNDS LIKE IN WIND, as one of the shared surface-type rows. Same
+//one-definition rule as occlusionOf and acousticsOf, and the reason is the same: the near
+//voice on a single tree and the cluster voice on the copse behind it must resolve the same
+//row, or a wood changes species as you walk into it.
+//
+//  config.windVoice   an explicit surface type: 'needleleaf' | 'broadleaf' | 'grass' | …
+//  (absent)           derived — see below
+//  'none'             this asset makes no wind sound at all
+//
+//THE DERIVATION, and why it is deliberately timid. Nothing in the world knows a pine from an
+//oak: greenfield's trees are called "Stylized_Forest_Nature_Kit #1" and there is no species
+//field anywhere. What there IS:
+//
+//  · `config.wind` — does it sway. Anything that does not sway makes no wind sound, which is
+//    not quite true of a boulder but is true enough that guessing otherwise costs more than
+//    it buys.
+//  · `occlusionOf(cfg)` — 'foliage' means leaves (it already defaults from `wind`).
+//  · the plant's world height, which decides everything else about it in this repo.
+//
+//So the default is 'foliage' — the un-split canopy row, which sits deliberately BETWEEN
+//needleleaf and broadleaf — for anything vegetal, and the object's own `surfaceType` for
+//anything solid that still sways (a sign, a rope bridge). It does NOT try to classify the
+//species from the mesh. It could: plant-skeleton.js already measures per-branch radius and
+//order and throws them away, and a needle canopy and a leaf canopy have genuinely different
+//branch-radius distributions. But that is a CLASSIFIER, and a classifier that is wrong is
+//worse than a default that is honest — it would confidently call a pine an oak with nothing
+//anywhere to say why. Author it, or get the middle row.
+ALand.runtime.ObjectLibrary.windVoiceOf = function(cfg){
+  var c = cfg || {};
+  if(c.windVoice === 'none') return null;
+  if(typeof c.windVoice === 'string' && c.windVoice){
+    var AC = ALand.core && ALand.core.acoustics;
+    //An unknown name resolves to 'default' downstream rather than throwing, but say so here:
+    //a typo'd surface type is otherwise a tree that quietly sounds like bare earth.
+    if(AC && AC.TABLE && !AC.TABLE[c.windVoice])
+      console.warn('[a-land] windVoice "' + c.windVoice + '" is not a surface type; it will resolve to default');
+    return c.windVoice;
+  }
+  if(!c.wind) return null;                      //it does not move, so it does not sing
+  return ALand.runtime.ObjectLibrary.occlusionOf(c) === 'foliage'
+    ? 'foliage'                                 //the middle row, on purpose
+    : (c.surfaceType || 'wood');                //a swaying solid: a sign, a mast, a bridge
+};
+
 //What the NAVMESH bake lets an avatar stand on — the same one-definition rule as
 //occlusionOf. 'none' = obstacle only; 'top' = the bounding box's flat top (platforms,
 //flat roofs); 'collider' = the uploaded collision hull's upward faces (pitched roofs).

@@ -2523,21 +2523,54 @@ ALand.runtime.director.TerrainDirector.prototype.getMaterialMaskAt = function(wo
 //    decode it to bytes ONCE via a throwaway canvas and cache on tile.data.
 //Returns true if tile.data is populated. Node/headless (no document) with no _splatRT and
 //no prior data → false (callers just skip the tile). Tests populate tile.data directly.
+//CPU bytes for a splat tile. Two producers: the editor's GPU fold readback (authoritative —
+//it carries this session's unsaved painting), or, in the shipped runtime, the PNG re-decoded
+//by hand.
+//
+//⚠⚠ THIS USED TO ROUND-TRIP THROUGH A <canvas>, AND THAT DESTROYED THE ENTIRE SPLAT.
+//SplatmapDecoder's header says in capitals that a canvas must never touch these tiles: the
+//canvas spec stores pixels premultiplied, so RGB is multiplied by A/255 on the way in and
+//divided back on the way out, and any texel with A = 0 comes back as pure black with nothing
+//raised anywhere. Measured on greenfield: EVERY texel of every `splat` tile has alpha 0 and
+//non-zero RGB, so the canvas path returned an all-zero mask for 100% of the world. It did not
+//error, it did not warn — getMaterialMaskAt simply answered "no material here" everywhere,
+//and every consumer degraded politely to its default. That is echo's biome, the surface
+//absorption at the listener, `getMovementAt`'s friction and foley tag, and every wind ground
+//voice, all quietly wrong in any shipped build. Only the editor was ever right, because only
+//the editor has the GPU readback.
+//
+//THE FIX IS ASYNCHRONOUS, and it has to be: the correct decoder (PngDecode) is Promise-based,
+//and there is no synchronous way to get unpremultiplied bytes out of an ImageBitmap in a
+//browser. So this answers false while the bytes are in flight and true once they land — the
+//same "warms in a frame or two" contract WaterReader already documents, and the same contract
+//getMaterialMaskAt's own header already promised callers ("or the covering tile isn't
+//resident / can't be read to CPU"). The re-fetch hits the HTTP cache; the PNG was downloaded
+//seconds ago.
 ALand.runtime.director.TerrainDirector.prototype._ensureSplatCpu = function(tile){
   if(!tile) return false;
   if(!tile.data && this._splatGPU && tile._splatRT) this._splatGPU.readSplatBytes(tile);
   if(tile.data) return true;
-  var img = tile.texture && tile.texture.image;
-  if(img && typeof document !== 'undefined'){
-    try {
-      var w = tile.width || img.width, h = tile.height || img.height;
-      var cv = document.createElement('canvas'); cv.width = w; cv.height = h;
-      var cx = cv.getContext('2d');
-      cx.drawImage(img, 0, 0, w, h);
-      tile.data = cx.getImageData(0, 0, w, h).data; //Uint8ClampedArray RGBA
-    } catch(e){ return false; }
-  }
-  return !!tile.data;
+  //One fetch per tile, ever. `_splatCpuPending` is the guard AND the negative cache: a tile
+  //whose decode failed must not be re-fetched every time somebody asks for a material, which
+  //at a per-frame caller is a request storm against a URL that is not going to start working.
+  if(tile._splatCpuPending || tile._splatCpuFailed || !tile.url) return false;
+  tile._splatCpuPending = true;
+  var dec = ALand.runtime.streaming && ALand.runtime.streaming.decodePngRGBA;
+  if(!dec){ tile._splatCpuFailed = true; return false; }
+  fetch(tile.url)
+    .then(function(r){ if(!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); })
+    .then(function(buf){ return dec(new Uint8Array(buf)); })
+    .then(function(img){
+      tile.data = img.data;
+      if(!tile.width) tile.width = img.w;
+      if(!tile.height) tile.height = img.h;
+      tile._splatCpuPending = false;
+    })['catch'](function(err){
+      tile._splatCpuFailed = true;
+      tile._splatCpuPending = false;
+      console.warn('[a-land] splat CPU decode failed for ' + tile.url + ':', err && err.message);
+    });
+  return false;
 };
 
 //Editor (Phase E). Brush strokes route through the BrushEngine + a Field adapter

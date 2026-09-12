@@ -74,6 +74,55 @@ var _casterUniforms = {
   u_casterBias: {value: null}   //THREE.Vector3 at first use — no THREE at load time here
 };
 
+//UNDERWATER FOG FROM A SIBLING OCEAN (a-water), shared by reference across every patch
+//material — same rule as the u_env* block above, and set by one call per frame.
+//
+//WHY THIS EXISTS AT ALL, given `fog: true` already gives us three's fog uniforms: because
+//a-water does to those uniforms exactly what a-starry-sky does (see starryFogActive below)
+//— it repurposes them as a data side-channel. Its waterline rides in fogNear's magnitude
+//with the SIGN reserved as a branch marker, and fogFar carries a sun fraction, not a
+//distance. Running standard linear fog math against that pair is not "slightly off": with
+//fogNear ≈ -9850 and fogFar ≈ 0.5 the smoothstep saturates at EVERY fragment, so the
+//terrain came out replaced wholesale by the fog colour — a flat silhouette with no
+//distance falloff, and every bit of lighting on it (caustics included) erased after the
+//fact. Same failure shape as the sun-angles-as-a-colour bug, different sibling.
+//
+//So the ocean gets a typed channel of its own instead of a smuggle we have to reverse
+//engineer. a-water writes these; nothing here computes water.
+var _oceanFogUniforms = {
+  u_uwFogOn:      {value: 0.0},   //1 while the viewer is submerged; 0 stands the whole block down
+  u_uwSurfaceY:   {value: 0.0},   //world Y of the water surface — the REAL one, per water body
+  u_uwExtinction: {value: null},  //THREE.Vector3, per-channel (absorption + scattering) per metre
+  u_uwMurk:       {value: null},  //THREE.Vector3, the inscatter colour a long path asymptotes to
+  u_uwDownwell:   {value: 1.0},   //how strongly depth below the surface dims the ground, 0..1
+  u_uwLinearOut:  {value: 0.0}    //1 when the target is a linear RT — skip the sRGB/tonemap grade
+};
+
+//A SIBLING OCEAN'S WATER-LEVEL FIELD, shared by reference across every patch
+//material exactly like the block above. Read terrain.frag's u_waterField* banner
+//for what the format is and why a per-texel field rather than a clip plane.
+//
+//Nothing here is computed on this side: a-water owns the cascades (they are its
+//own render targets) and hands them over through setWaterField once per frame.
+//The only reason this shader samples them at all is that a-water cannot cut our
+//terrain out of its mirror pass any other way — we carry no clipping chunks, so
+//renderer.clippingPlanes never reached us.
+//
+//WHY NOT MaterialExtensions. The `// @inject:` registry would have let a-water
+//hand us the GLSL instead, which is the nicer division. It does not work here:
+//only ObjectMaterial subscribes to registry changes (material-extensions.js's
+//_notify), terrain materials splice once at construction, and a sibling that
+//loads after the first patches would silently reach only whichever patches the
+//pool happened to recycle afterwards. Fix that subscription and this could move.
+var _waterFieldUniforms = {
+  u_waterFieldCascade0:  {value: null},
+  u_waterFieldCascade1:  {value: null},
+  u_waterFieldCascade2:  {value: null},
+  u_waterFieldCenter:    {value: null},   //3 x THREE.Vector2, world XZ centres
+  u_waterFieldHalfWidth: {value: null},   //3 floats, metres
+  u_waterClipOn:         {value: 0.0}
+};
+
 //The caster twin's fragment stage, GLSL3.
 //
 //⚠ IT CANNOT REUSE TerrainSunCSM.CASTER_FRAG, which is GLSL1 and writes gl_FragColor. Three
@@ -382,6 +431,29 @@ ALand.runtime.TerrainMaterial = function(opts){
   if(!_casterUniforms.u_casterBias.value) _casterUniforms.u_casterBias.value = new THREE.Vector3(0.6, 0.01, 0);
   this.uniforms.u_expC       = _casterUniforms.u_expC;
   this.uniforms.u_casterBias = _casterUniforms.u_casterBias;
+  //...and the sibling ocean's underwater fog, by the same rule. See _oceanFogUniforms.
+  if(!_oceanFogUniforms.u_uwExtinction.value) _oceanFogUniforms.u_uwExtinction.value = new THREE.Vector3(0, 0, 0);
+  if(!_oceanFogUniforms.u_uwMurk.value)       _oceanFogUniforms.u_uwMurk.value       = new THREE.Vector3(0, 0, 0);
+  this.uniforms.u_uwFogOn      = _oceanFogUniforms.u_uwFogOn;
+  this.uniforms.u_uwSurfaceY   = _oceanFogUniforms.u_uwSurfaceY;
+  this.uniforms.u_uwExtinction = _oceanFogUniforms.u_uwExtinction;
+  this.uniforms.u_uwMurk       = _oceanFogUniforms.u_uwMurk;
+  this.uniforms.u_uwDownwell   = _oceanFogUniforms.u_uwDownwell;
+  this.uniforms.u_uwLinearOut  = _oceanFogUniforms.u_uwLinearOut;
+  //...and the water-level field it clips against. See _waterFieldUniforms.
+  if(!_waterFieldUniforms.u_waterFieldCenter.value){
+    _waterFieldUniforms.u_waterFieldCenter.value =
+      [new THREE.Vector2(), new THREE.Vector2(), new THREE.Vector2()];
+  }
+  if(!_waterFieldUniforms.u_waterFieldHalfWidth.value){
+    _waterFieldUniforms.u_waterFieldHalfWidth.value = [1.0, 1.0, 1.0];
+  }
+  this.uniforms.u_waterFieldCascade0  = _waterFieldUniforms.u_waterFieldCascade0;
+  this.uniforms.u_waterFieldCascade1  = _waterFieldUniforms.u_waterFieldCascade1;
+  this.uniforms.u_waterFieldCascade2  = _waterFieldUniforms.u_waterFieldCascade2;
+  this.uniforms.u_waterFieldCenter    = _waterFieldUniforms.u_waterFieldCenter;
+  this.uniforms.u_waterFieldHalfWidth = _waterFieldUniforms.u_waterFieldHalfWidth;
+  this.uniforms.u_waterClipOn         = _waterFieldUniforms.u_waterClipOn;
 
   var vertexSrc = ALand.runtime.shaders.terrainVert;
   var fragmentSrc = ALand.runtime.shaders.terrainFrag;
@@ -471,6 +543,41 @@ ALand.runtime.TerrainMaterial = function(opts){
   //drops this wrapper on the floor, so CDLODPatch never sees a TerrainMaterial — it holds the
   //bare ShaderMaterial. userData is how TerrainSunCSM finds the caster for a patch it is handed.
   this.material.userData.alandCasterMaterial = this.casterMaterial;
+
+  //── The surface-capture twin ────────────────────────────────────────────────
+  //A second companion, built on exactly the same terms as the caster above:
+  //`this.uniforms` BY IDENTITY, the same vertex source, the same defines, the
+  //same program cache key. Only the define is added, and terrain.frag's tail
+  //reads it — see its ALAND_SURFACE_CAPTURE banner for what and why.
+  //
+  //A sibling deferred renderer (a-water's refraction G-buffer) swaps this in for
+  //the duration of its own pass and swaps the lit material back afterwards. It
+  //costs one extra program per patch variant and nothing at all when unused; the
+  //alternative was every reflection and every refracted view of this terrain
+  //coming back a flat untextured tan, because the consumer's stand-in fragment
+  //stage cannot reach our splat blend.
+  //
+  //FrontSide, unlike the caster: this one is rasterised from the consumer's own
+  //camera and should cull exactly as the lit material does.
+  var captureDefines = {};
+  for(var sk in defines) if(defines.hasOwnProperty(sk)) captureDefines[sk] = defines[sk];
+  captureDefines.ALAND_SURFACE_CAPTURE = 1;
+  this.surfaceCaptureMaterial = new THREE.ShaderMaterial({
+    uniforms: this.uniforms,          //BY IDENTITY. Same reason as the caster.
+    defines: captureDefines,
+    vertexShader: vertexSrc,
+    fragmentShader: fragmentSrc,
+    side: THREE.FrontSide,
+    glslVersion: THREE.GLSL3,
+    fog: true,
+    lights: true
+  });
+  this.surfaceCaptureMaterial.customProgramCacheKey = function(){
+    return 'capture|' + ALand.runtime.TerrainMaterial.starryFogVariant();
+  };
+  //Same reachability problem as the caster — the director hands out `m.material`
+  //and drops this wrapper, so userData is the only way back.
+  this.material.userData.alandSurfaceCaptureMaterial = this.surfaceCaptureMaterial;
 };
 
 //The cube size SkyEnvironment must produce for the compiled-in CubeUV defines to be right.
@@ -497,6 +604,115 @@ ALand.runtime.TerrainMaterial.setEnvironment = function(tex){
   _envUniforms.u_envMap.value = tex;
   _envUniforms.u_envOn.value = 1;
   return true;
+};
+
+//Bind (or clear) a sibling ocean's underwater fog for EVERY terrain material at once — the
+//u_uw* entries are shared objects, so this is five writes total, not five per patch. Pass
+//null (or omit) when the viewer surfaces, which stands the block down to zero cost.
+//
+//This is the channel a-water drives; see _oceanFogUniforms for why it exists rather than
+//us reading three's fog uniforms. The contract is deliberately parameters-only — extinction
+//per channel, the surface height, the asymptotic murk colour — so the MODEL stays a-water's
+//and this side only applies textbook Beer-Lambert to it. If the ocean changes how it
+//computes those numbers, nothing here has to move.
+//
+//  params: {surfaceY, extinction:{x,y,z}, murk:{x,y,z}, downwell}
+ALand.runtime.TerrainMaterial.setOceanFog = function(params){
+  if(!params){ _oceanFogUniforms.u_uwFogOn.value = 0.0; return false; }
+  if(!_oceanFogUniforms.u_uwExtinction.value) _oceanFogUniforms.u_uwExtinction.value = new THREE.Vector3();
+  if(!_oceanFogUniforms.u_uwMurk.value)       _oceanFogUniforms.u_uwMurk.value       = new THREE.Vector3();
+  _oceanFogUniforms.u_uwSurfaceY.value = params.surfaceY;
+  _oceanFogUniforms.u_uwExtinction.value.set(params.extinction.x, params.extinction.y, params.extinction.z);
+  _oceanFogUniforms.u_uwMurk.value.set(params.murk.x, params.murk.y, params.murk.z);
+  _oceanFogUniforms.u_uwDownwell.value = (params.downwell === undefined) ? 1.0 : params.downwell;
+  _oceanFogUniforms.u_uwFogOn.value = 1.0;
+  return true;
+};
+
+//Declare whether the CURRENT render target is linear rather than the sRGB canvas,
+//returning the PREVIOUS state so a caller can put it back — same shape, and same
+//kind of caller, as setOceanFogEnabled.
+//
+//The underwater branch composites in linear and re-grades on the way out, because
+//by the time it runs the surface colour has already been display-encoded. A linear
+//float render target has had none of that done to it and its consumer grades once
+//when it samples, so on that path the branch must leave the colour alone. Getting
+//this backwards is a double tone map, which reads as a washed-out, milky terrain in
+//whatever the sibling is rendering — not as an obvious error.
+ALand.runtime.TerrainMaterial.setOceanFogLinearOutput = function(on){
+  var was = _oceanFogUniforms.u_uwLinearOut.value > 0.5;
+  _oceanFogUniforms.u_uwLinearOut.value = on ? 1.0 : 0.0;
+  return was;
+};
+
+//Toggle the underwater fog without disturbing its parameters, returning the PREVIOUS
+//state so a caller can put it back. For the case where a submerged viewer still has to
+//render the world ABOVE the surface for one pass — a Snell's-window / transmission
+//capture — where the ground is genuinely in air and must not be fogged by water.
+//
+//A sibling doing that used to get this for free by swapping scene.fog for the duration.
+//It does not any more: this block is our own uniform, so it stays on until someone says
+//otherwise, and the above-water capture came out painted with underwater murk.
+ALand.runtime.TerrainMaterial.setOceanFogEnabled = function(on){
+  var was = _oceanFogUniforms.u_uwFogOn.value > 0.5;
+  _oceanFogUniforms.u_uwFogOn.value = on ? 1.0 : 0.0;
+  return was;
+};
+
+//Bind (or clear) a sibling ocean's water-level field for EVERY terrain material at
+//once — the u_waterField* entries are shared objects, so this is a handful of writes
+//total, not a handful per patch. Pass null to clear.
+//
+//The textures are the ocean's own render targets, handed over by reference; we never
+//read them back or own their lifetime. See _waterFieldUniforms for why this exists
+//rather than us carrying three's clipping chunks.
+//
+//  params: {cascades: [tex0, tex1, tex2],
+//           centers:  [{x,y}, {x,y}, {x,y}],   // world XZ
+//           halfWidths: [m, m, m]}
+ALand.runtime.TerrainMaterial.setWaterField = function(params){
+  if(!params || !params.cascades){
+    _waterFieldUniforms.u_waterFieldCascade0.value = null;
+    _waterFieldUniforms.u_waterFieldCascade1.value = null;
+    _waterFieldUniforms.u_waterFieldCascade2.value = null;
+    _waterFieldUniforms.u_waterClipOn.value = 0.0;
+    return false;
+  }
+  if(!_waterFieldUniforms.u_waterFieldCenter.value){
+    _waterFieldUniforms.u_waterFieldCenter.value =
+      [new THREE.Vector2(), new THREE.Vector2(), new THREE.Vector2()];
+  }
+  if(!_waterFieldUniforms.u_waterFieldHalfWidth.value){
+    _waterFieldUniforms.u_waterFieldHalfWidth.value = [1.0, 1.0, 1.0];
+  }
+  _waterFieldUniforms.u_waterFieldCascade0.value = params.cascades[0] || null;
+  _waterFieldUniforms.u_waterFieldCascade1.value = params.cascades[1] || null;
+  _waterFieldUniforms.u_waterFieldCascade2.value = params.cascades[2] || null;
+  for(var i = 0; i < 3; i++){
+    if(params.centers && params.centers[i]){
+      _waterFieldUniforms.u_waterFieldCenter.value[i].set(params.centers[i].x, params.centers[i].y);
+    }
+    if(params.halfWidths && params.halfWidths[i] !== undefined){
+      _waterFieldUniforms.u_waterFieldHalfWidth.value[i] = params.halfWidths[i];
+    }
+  }
+  return true;
+};
+
+//Turn the water-surface clip on or off without disturbing the field, returning the
+//PREVIOUS state so a caller can put it back — the same shape as
+//setOceanFogEnabled, and for the same kind of caller: a sibling that renders the
+//world more than once per frame and wants the terrain cut only in some of those
+//passes (its submerged mirror, not its main view).
+//
+//⚠ Refuses to arm without a field bound. A `discard` driven by an unbound sampler2D
+//is not a no-op — three leaves the sampler at texture unit 0 with whatever is there,
+//so the terrain would vanish in whole blotches with nothing in the log to say why.
+ALand.runtime.TerrainMaterial.setWaterClipEnabled = function(on){
+  var was = _waterFieldUniforms.u_waterClipOn.value > 0.5;
+  var haveField = !!_waterFieldUniforms.u_waterFieldCascade0.value;
+  _waterFieldUniforms.u_waterClipOn.value = (on && haveField) ? 1.0 : 0.0;
+  return was;
 };
 
 //True when a-starry-sky's "advanced" atmospheric perspective has replaced the

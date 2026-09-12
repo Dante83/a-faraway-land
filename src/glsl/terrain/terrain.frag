@@ -504,7 +504,34 @@ vec3 sunGroundBounce(vec3 L, vec3 lightColor, vec3 groundAlbedo, vec3 bentN, flo
   return lightColor * groundLit * groundAlbedo * (1.0 - skyVis) * notCeiling;
 }
 
-out vec4 fragColor;
+// Explicit location 0 — the default anyway for the lit path, but the capture
+// block below declares locations 1 and 2, and mixing implicit with explicit
+// output locations is the kind of thing drivers disagree about.
+layout(location = 0) out vec4 fragColor;
+
+// SURFACE CAPTURE — a sibling system's deferred G-buffer, off by default.
+//
+// a-water renders the world once per frame into a three-attachment MRT it uses
+// for refraction and for screen-space reflections. It cannot draw this terrain
+// into it with a material of its own, because our geometry only exists in our
+// VERTEX stage (CDLOD morph + heightmap displacement off a shared unit-square
+// grid), so it pairs our vertex shader with a fragment stage of its own instead.
+// That stage can reconstruct geometry from gl_FragCoord, but it cannot
+// reconstruct COLOUR — the albedo comes out of splat sampler2DArray blending in
+// here, in the very stage it replaced — so every reflection of this terrain came
+// back a flat neutral tan with no grass and no rock in it.
+//
+// This is the same trick as the shadow caster twin (TerrainMaterial's
+// casterMaterial): one companion material, our vertex stage, a define that
+// switches the tail of this shader from "lit pixel" to "albedo + normal + depth".
+// The consumer relights it, so what goes to location 0 is LINEAR and UNLIT — no
+// tone map, no colourspace encode, no fog. The layout is a plain G-buffer, not
+// an a-water-shaped one: 0 = albedo, 1 = world normal, 2 = linear view depth.
+#ifdef ALAND_SURFACE_CAPTURE
+layout(location = 1) out vec4 gCaptureNormal;
+layout(location = 2) out vec4 gCaptureDepth;
+in float v_captureViewZ;
+#endif
 
 // Three.js fog + lights + shadow uniforms arrive via the merged
 // UniformsLib chunks and the material's fog/lights flags. The _pars_
@@ -520,6 +547,104 @@ out vec4 fragColor;
 #include <common>
 #include <packing>
 #include <fog_pars_fragment>
+// A sibling ocean's underwater fog — parameters only, written once per frame for every
+// patch at once by TerrainMaterial.setOceanFog. See _oceanFogUniforms there for why this
+// does not just read three's fog uniforms (a-water repurposes those as a side-channel,
+// and standard fog math against them paints the terrain flat).
+uniform float u_uwFogOn;
+uniform float u_uwSurfaceY;
+uniform vec3  u_uwExtinction;
+uniform vec3  u_uwMurk;
+uniform float u_uwDownwell;
+uniform float u_uwLinearOut;   // 1 when the target is a LINEAR RT, not the sRGB canvas
+
+// Private copies of the three grading helpers the underwater branch needs. They
+// exist in whichever fog chunk is installed (a-water's scaffold and
+// a-starry-sky's both declare fogsRGBToLinear / fogLinearTosRGB /
+// MyAESFilmicToneMapping), and the ALAND_STARRY_FOG branch below calls those —
+// but it can, because that define is only set when that chunk IS installed. The
+// ocean branch is a RUNTIME test on a uniform, so its code is compiled in every
+// scene, including one with three's stock fog chunk and no ocean at all. Calling
+// a borrowed symbol from there is a link failure waiting for the first person to
+// use this terrain without a-water. Private names, so nothing can collide either.
+vec3 alandSRGBToLinearV3(vec3 c){
+  return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
+}
+vec3 alandLinearToSRGBV3(vec3 c){
+  return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
+}
+// Narkowicz ACES fit — the same operator a-water's water surface, its fog chunk
+// and a-starry-sky all grade through. Matching it is the invariant: terrain that
+// grades differently from the water it stands in is a seam at every shoreline.
+vec3 alandAESFilmic(vec3 c){
+  return clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0);
+}
+
+// A SIBLING OCEAN'S WATER-LEVEL FIELD, and the clip it drives. Same posture as
+// the u_uw* block above: a-water writes these through one typed setter per
+// frame (TerrainMaterial.setWaterField), nothing here computes water.
+//
+// WHAT IT IS FOR. a-water renders a planar mirror for the underside of the
+// water surface while the viewer is submerged, and everything ABOVE the
+// waterline has to be kept out of that render or the whole island shows up
+// reflected on the ceiling. a-water cuts the rest of the scene with
+// renderer.clippingPlanes, which reaches any material carrying three's clipping
+// chunks — this shader does not carry them, so the terrain sailed straight
+// through it.
+//
+// WHY NOT JUST ADD THE CLIPPING CHUNKS. Because a plane is the wrong SHAPE. A
+// world can hold a lake at -100 sitting fifty metres above an ocean at -150,
+// and one scalar plane either cuts legitimately-submerged ocean floor away or
+// leaves dry lakeside in the mirror. The field is per-texel and per-body, so it
+// clips at whatever the local water surface actually is.
+//
+// THE FORMAT is a-water's WaterFieldPass: three camera-following, world-anchored
+// cascades, RT channel .r = water surface world Y, each addressed by its own
+// centre and half-width (both re-uploaded per frame as the cascades re-centre).
+// Finest-containing-cascade wins, with a crossfade over the outer tenth so a
+// fragment crossing between cascades does not pop. This mirrors
+// waterFieldLevelAt in a-water's water-shader.glsl and WaterFieldPass's own
+// cascadeIndexFor on the CPU; all three must agree on which cascade owns a
+// point. Kept unrolled, like the original, rather than looping over the arrays.
+uniform sampler2D u_waterFieldCascade0;
+uniform sampler2D u_waterFieldCascade1;
+uniform sampler2D u_waterFieldCascade2;
+uniform vec2  u_waterFieldCenter[3];
+uniform float u_waterFieldHalfWidth[3];
+uniform float u_waterClipOn;   // 1 while a sibling ocean wants above-water fragments cut
+
+float alandWaterFieldLevelAt(vec2 worldXZ) {
+  vec2  d0 = abs(worldXZ - u_waterFieldCenter[0]);
+  float hw0 = u_waterFieldHalfWidth[0];
+  float m0 = max(d0.x, d0.y);
+  if (m0 < hw0) {
+    vec2 uv0 = (worldXZ - u_waterFieldCenter[0]) / (2.0 * hw0) + 0.5;
+    float level = texture(u_waterFieldCascade0, uv0).r;
+    float edgeT = smoothstep(hw0 * 0.9, hw0, m0);
+    if (edgeT > 0.0) {
+      vec2 uv1 = (worldXZ - u_waterFieldCenter[1]) / (2.0 * u_waterFieldHalfWidth[1]) + 0.5;
+      level = mix(level, texture(u_waterFieldCascade1, uv1).r, edgeT);
+    }
+    return level;
+  }
+  vec2  d1 = abs(worldXZ - u_waterFieldCenter[1]);
+  float hw1 = u_waterFieldHalfWidth[1];
+  float m1 = max(d1.x, d1.y);
+  if (m1 < hw1) {
+    vec2 uv1 = (worldXZ - u_waterFieldCenter[1]) / (2.0 * hw1) + 0.5;
+    float level = texture(u_waterFieldCascade1, uv1).r;
+    float edgeT = smoothstep(hw1 * 0.9, hw1, m1);
+    if (edgeT > 0.0) {
+      vec2 uv2 = (worldXZ - u_waterFieldCenter[2]) / (2.0 * u_waterFieldHalfWidth[2]) + 0.5;
+      level = mix(level, texture(u_waterFieldCascade2, uv2).r, edgeT);
+    }
+    return level;
+  }
+  // Inside cascade 2, or beyond every cascade — clamp to the coarsest rather
+  // than falling back to a flat plane, so the field's reach has no hard edge.
+  vec2 uv2 = (worldXZ - u_waterFieldCenter[2]) / (2.0 * u_waterFieldHalfWidth[2]) + 0.5;
+  return texture(u_waterFieldCascade2, uv2).r;
+}
 #include <lights_pars_begin>
 #include <shadowmap_pars_fragment>
 // textureCubeUV(sampler2D, vec3 dir, float roughness) — the roughness-filtered fetch into
@@ -1272,6 +1397,14 @@ void blendChannel(
 }
 
 void main() {
+  // A sibling ocean's water-surface clip, FIRST so a cut fragment costs nothing
+  // else — the splat resolve and POM below are the expensive part of this
+  // shader. A uniform flag rather than a #define, so a viewer surfacing is a
+  // value write and not a recompile of every patch. See u_waterClipOn.
+  if (u_waterClipOn > 0.5 && v_worldPos.y > alandWaterFieldLevelAt(v_worldPos.xz)) {
+    discard;
+  }
+
   // This fragment's material slots, at TILE-local UV (node-local would be wrong on
   // sub-tile nodes, which render a sub-region of the tile's textures). Splat tiles
   // share the height tiles' resolution and edge-aligned bake, so the same
@@ -1411,6 +1544,17 @@ void main() {
   // still vary out there — only the tiled micro-pattern goes away.
   float repeatFade = smoothstep(u_repeatFadeStart, u_repeatFadeEnd, distFromCam);
   albedo = mix(albedo, avgAlbedo, repeatFade);
+
+  // SURFACE CAPTURE returns HERE — the first point at which both albedo and N
+  // are final, and before a single line of the PBR shading, the CSM lookups, the
+  // tone map or the fog that the consumer does not want and would have to undo.
+  // See the ALAND_SURFACE_CAPTURE banner at the top of this file.
+#ifdef ALAND_SURFACE_CAPTURE
+  fragColor       = vec4(albedo, 1.0);   // LINEAR, unlit — alpha 1 marks "ground here"
+  gCaptureNormal  = vec4(N, 1.0);        // world space, the shading normal not the facet
+  gCaptureDepth   = vec4(v_captureViewZ, 0.0, 0.0, 1.0);
+  return;
+#endif
 
   // PBR shading. AO modulates ambient; GGX BRDF for each scene light's
   // direct contribution. Roughness floor avoids the singularity at perfect
@@ -1873,7 +2017,65 @@ void main() {
   // the (tone-mapped, sRGB-encoded) surface color, re-graded through their
   // filmic curve. A non-negative fogFar means the app swapped in a plain
   // THREE.Fog, which their chunk (and ours) sends down the standard path.
+  // A SIBLING OCEAN'S UNDERWATER FOG WINS OVER ALL OF IT. Checked first and
+  // returning early, because while the viewer is submerged this ground is
+  // underwater and the atmosphere above the surface has no say. It is a uniform
+  // flag rather than a #define so surfacing is a value write, not a recompile.
+  //
+  // IT MUST ALSO PRE-EMPT THE PLAIN-FOG ELSE BELOW. a-water repurposes three's
+  // fog uniforms as a data side-channel exactly as a-starry-sky does — waterline
+  // in fogNear's magnitude, sun fraction in fogFar — so standard smoothstep math
+  // against that pair saturates at every fragment and paints the terrain flat with
+  // the fog colour, erasing its lighting (caustics included). See
+  // TerrainMaterial._oceanFogUniforms.
+  //
+  // Textbook Beer-Lambert on parameters the ocean hands us; the model stays theirs.
+  //   T    — transmittance along the view ray through water
+  //   down — how much daylight reached this depth in the first place
   #ifdef USE_FOG
+    if(u_uwFogOn > 0.5){
+      // PATH LENGTH. Usually the whole camera->fragment ray, because the viewer is
+      // in the water. Not in a sibling's planar MIRROR pass, though: there the
+      // camera is the viewer reflected ABOVE the surface, and by the reflection
+      // trick its straight line to a fragment is the real camera->surface->fragment
+      // bounce. The pre-bounce leg is fogged by the water shader when it samples
+      // that mirror, so fogging the whole length here would count it twice. Only
+      // the post-bounce leg belongs to us. Mirrors the ocean fog chunk exactly.
+      vec3  uwRay = v_worldPos - cameraPosition;
+      float uwTotal = length(uwRay);
+      float uwPath = uwTotal;
+      if (cameraPosition.y >= u_uwSurfaceY) {
+        // Guarded divide: a ray exactly parallel to the surface makes this 0/0, and
+        // a NaN through clamp() is undefined — one stray white or black fragment
+        // with no way to trace it. Such a ray never crosses the surface anyway.
+        float uwDy = uwRay.y;
+        float t = (abs(uwDy) > 1e-6)
+                ? clamp((u_uwSurfaceY - cameraPosition.y) / uwDy, 0.0, 1.0)
+                : 1.0;
+        uwPath = (1.0 - t) * uwTotal;
+      }
+      float uwDepth = max(0.0, u_uwSurfaceY - v_worldPos.y);
+      vec3 uwT = exp(-u_uwExtinction * uwPath);
+      vec3 uwDown = exp(-u_uwExtinction * uwDepth * u_uwDownwell);
+
+      // COMPOSITE IN LINEAR, THEN RE-GRADE. Everything above has already been
+      // through linearToOutputTexel, so fragColor is display-encoded by the time
+      // we get here — and u_uwMurk is a linear radiance. Mixing the two directly
+      // (which this branch used to do) leaves the terrain asymptoting to a raw
+      // linear number read as though it were sRGB: several times too dark, and
+      // visibly a different colour at infinity from the water around it. The
+      // ALAND_STARRY_FOG branch below already does this round-trip for exactly the
+      // same reason; so does the ocean's own fog chunk for every other object in
+      // the scene. This is the third copy of the same three lines, deliberately.
+      //
+      // ...unless the target is a linear RT (the mirror pass again), where nothing
+      // encoded the colour on the way in and the consumer tone-maps once when it
+      // samples. Grading here would double it.
+      bool uwSRGB = (u_uwLinearOut < 0.5);
+      vec3 uwLinear = uwSRGB ? alandSRGBToLinearV3(fragColor.rgb) : fragColor.rgb;
+      uwLinear = uwLinear * uwDown * uwT + u_uwMurk * (vec3(1.0) - uwT);
+      fragColor.rgb = uwSRGB ? alandLinearToSRGBV3(alandAESFilmic(uwLinear)) : uwLinear;
+    } else {
     #ifdef FOG_EXP2
       float fogFactor = 1.0 - exp(-fogDensity * fogDensity * vFogDepth * vFogDepth);
       fragColor.rgb = mix(fragColor.rgb, fogColor, clamp(fogFactor, 0.0, 1.0));
@@ -1906,6 +2108,7 @@ void main() {
       float fogFactor = smoothstep(fogNear, fogFar, vFogDepth);
       fragColor.rgb = mix(fragColor.rgb, fogColor, clamp(fogFactor, 0.0, 1.0));
     #endif
+    }   // closes the `else` of the u_uwFogOn test above
   #endif
 
   // ----- diagnostic overrides ------------------------------------------

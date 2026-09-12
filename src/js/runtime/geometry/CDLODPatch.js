@@ -373,5 +373,11 @@ ALand.runtime.CDLODPatch.prototype.dispose = function(){
   if(this.material.userData && this.material.userData.alandCasterMaterial){
     this.material.userData.alandCasterMaterial.dispose();
   }
+  //...and so does the surface-capture twin, for the same reason. Patches are
+  //pooled and churn as the camera moves, so a companion left undisposed here is
+  //a program leak that grows for the whole session.
+  if(this.material.userData && this.material.userData.alandSurfaceCaptureMaterial){
+    this.material.userData.alandSurfaceCaptureMaterial.dispose();
+  }
   this.material.dispose();
 };

@@ -114,6 +114,14 @@ out vec3 v_worldPos;
 out vec2 v_worldXZ;
 out float v_morphT;
 out float v_morphT2;
+// SURFACE CAPTURE (see terrain.frag's ALAND_SURFACE_CAPTURE banner). A sibling's
+// G-buffer wants linear view depth, and it has to be the depth of the geometry we
+// actually rasterised — reconstructing it in the fragment stage from v_worldPos
+// would be wrong on skirt walls, whose v_worldPos is deliberately pinned to the
+// pre-drop edge so lighting stays continuous.
+#ifdef ALAND_SURFACE_CAPTURE
+out float v_captureViewZ;
+#endif
 
 #include <common>
 #include <fog_pars_vertex>
@@ -416,6 +424,9 @@ void main() {
   vec3 transformedNormal = normalMatrix * vec3(0.0, 1.0, 0.0);
   vec4 mvPosition = modelViewMatrix * vec4(worldXZ.x, worldY, worldXZ.y, 1.0);
   gl_Position = projectionMatrix * mvPosition;
+#ifdef ALAND_SURFACE_CAPTURE
+  v_captureViewZ = -mvPosition.z;
+#endif
 
   #include <fog_vertex>
   #include <shadowmap_vertex>

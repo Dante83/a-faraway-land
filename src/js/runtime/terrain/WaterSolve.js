@@ -85,6 +85,16 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
                                 //(neighbour picked ∝ drop², deterministic per cell). The
                                 //wander makes nearby streams random-walk laterally until
                                 //they meet — and D8 paths that join never split again.
+    //--- channel carving (carveChannels: the generated "Channels" terrain layer) ---
+    carveMaxCutM:       1.5,    //deepest the SURFACE may be cut below the ground along a reach
+                                //(a rise in the bed shallower than this is trenched through;
+                                //taller ones pond the reach behind them instead).
+    carveMaxFillM:      1.0,    //most the ground may be RAISED (channel floor on a cross-slope,
+                                //and the bank lip on the low side).
+    carveBankK:         0.5,    //bank band width = max(2 cells, carveBankK · channel width).
+    carveFreeboardM:    0.15,   //how far the bank lip stands above the water surface.
+    carveSmoothPasses:  3,      //along-reach smoothing of the surface before carving (the
+                                //ground under a D8 path zig-zags cell to cell).
     //--- body claiming ---
     minLakeDepthM:      0.05,   //ponds shallower than this are puddles — ignored.
     autoLakes:          true,   //rivers flowing into an unclaimed depression fill it to spill.
@@ -395,8 +405,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //  bodies    [{ kind:'ocean'|'lake', level, cells, areaM2, outletM3s?, auto? }]
     //  waterfalls[{ cx0,cy0,h0, cx1,cy1,h1, widthM, dischargeM3s, dropM }] (cells + normalized h)
     //  stats     { wetCells, riverCells, maxDischarge } }
-    //The caller's grid is never mutated. The solve does not modify terrain — any future
-    //carve pass lands as a generated terrain layer upstream of this engine.
+    //The caller's grid is never mutated. The solve does not modify terrain: carveChannels
+    //(below) derives the channel bed from a solve, and the editor lands it as a generated
+    //"Channels" terrain layer before solving again.
     run: function(opts){
       opts = opts || {};
       var w = opts.w | 0, h = opts.h | 0, g = opts.grid;
@@ -860,10 +871,176 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       return {
         level: wl, depth: depth, velX: velX, velZ: velZ, energy: energy, type: type,
         discharge: Q, oceanDry: oceanDry, bodies: bodies, waterfalls: waterfalls, w: w, h: h,
+        //Routing byproducts for carveChannels (not part of the tile contract).
+        down: down, order: order, body: body,
         stats: { wetCells: wetCells, riverCells: riverCells, maxDischarge: maxQ }
       };
     }
   };
+
+  //carveChannels(opts) — the channel bed the rivers of one solve would have cut.
+  //  opts.grid/w/h/geom/params  exactly as passed to run() — the UNCARVED ground.
+  //  opts.solve                 run()'s result on that same grid.
+  //Returns { delta: Float32Array w·h (normalized height to ADD to the ground),
+  //          stats: { riverCells, carvedCells, raisedCells, maxCutM, maxFillM } }.
+  //
+  //WHY. run() stamps each river as a disc of flat water per bed cell ON THE UNMODIFIED
+  //ground: min(bed here, bed at the centre) + depth. Nothing ever cuts a channel, so a
+  //creek is a film 0.15-0.35 m thick draped over the hillside. On a cross-slope its
+  //level floats over the low bank, which draws hard polygon edges; on steep ground the
+  //rendered terrain pokes through a film that thin. Real water sits in a bed it cut.
+  //
+  //WHAT. The ORIGINAL ground along each reach becomes the water surface, and the bed is
+  //cut one channel depth below it. Re-running run() on ground + delta then stamps
+  //level = bed + depth = that surface, with the waterline where the carved bank rises
+  //through it, so the carve is a fixed point of the solve, not something that deepens
+  //every time it runs (callers subtract their previous delta before re-carving).
+  //  1. The surface along each reach: the ground, smoothed along the flow path (fall
+  //     cells keep their step), made non-increasing downstream, cut at most
+  //     carveMaxCutM below the ground (a taller rise ponds the reach behind it).
+  //  2. Hydraulics as run(): width widthK·√Q, Manning depth on the smoothed slope.
+  //  3. Per river cell, a disc: inside half the width a bed at full depth out to 60%
+  //     of it, rising smoothly to the surface at the edge; then a bank band whose lip stands
+  //     carveFreeboardM above the surface and blends back to the ground. Beds from all
+  //     discs combine by min and win over banks; banks combine by max and only ever
+  //     raise, by at most carveMaxFillM. Lakes and the ocean are never touched.
+  function carveChannels(opts){
+    var w = opts.w | 0, h = opts.h | 0, g = opts.grid, S = opts.solve;
+    if(!g || !S || !S.down || !S.order || !S.body) throw new Error('[WaterSolve] carveChannels needs grid + a run() result (down/order/body)');
+    var geom = opts.geom || {};
+    var spacing = geom.spacingWorld || 1, vScale = geom.vScale || 1;
+    if(vScale <= 1e-6) vScale = 1;
+    var P = _mergeParams(opts.params);
+    var n = w * h, i, j, k;
+    var down = S.down, order = S.order, body = S.body, Q = S.discharge;
+    var delta = new Float32Array(n);
+    var stats = { riverCells: 0, carvedCells: 0, raisedCells: 0, maxCutM: 0, maxFillM: 0 };
+
+    var isR = new Uint8Array(n);
+    for(i = 0; i < n; i++){
+      if(Q[i] >= P.minRiverDischarge && body[i] < 0 && down[i] >= 0){ isR[i] = 1; stats.riverCells++; }
+    }
+    if(!stats.riverCells) return { delta: delta, stats: stats };
+
+    //Main upstream neighbour of each river cell (the one carrying the most discharge).
+    var up = new Int32Array(n).fill(-1);
+    for(i = 0; i < n; i++){
+      if(!isR[i]) continue;
+      j = down[i];
+      if(j >= 0 && isR[j] && (up[j] < 0 || Q[i] > Q[up[j]])) up[j] = i;
+    }
+    var stepOf = function(a, b){
+      var ax = a % w, bx = b % w;
+      return (ax !== bx && (a - ax) !== (b - bx)) ? spacing * 1.41421356 : spacing;
+    };
+    var slopeFallTan = Math.tan(P.waterfallSlopeDeg * DEG2RAD);
+    var isFall = new Uint8Array(n);
+    for(i = 0; i < n; i++){
+      if(!isR[i]) continue;
+      var dropFM = (g[i] - g[down[i]]) * vScale;
+      if(dropFM >= 0.5 && dropFM / stepOf(i, down[i]) > slopeFallTan) isFall[i] = 1;
+    }
+
+    //1. the surface along each reach
+    var surf = new Float32Array(n), tmp = new Float32Array(n);
+    for(i = 0; i < n; i++) surf[i] = g[i];
+    for(var pass = 0; pass < P.carveSmoothPasses; pass++){
+      for(i = 0; i < n; i++){
+        if(!isR[i]){ tmp[i] = surf[i]; continue; }
+        var dn = down[i], upc = up[i];
+        //a fall keeps its step: neither it nor its neighbours average across it
+        if(isFall[i] || (upc >= 0 && isFall[upc])){ tmp[i] = surf[i]; continue; }
+        var sU = upc >= 0 ? surf[upc] : surf[i];
+        var sD = isR[dn] ? surf[dn] : surf[i];
+        tmp[i] = 0.25 * sU + 0.5 * surf[i] + 0.25 * sD;
+      }
+      var sw = surf; surf = tmp; tmp = sw;
+    }
+    var maxCutN = P.carveMaxCutM / vScale;
+    for(k = 0; k < n; k++){
+      i = order[k];
+      if(!isR[i]) continue;
+      j = down[i];
+      if(isR[j] && surf[j] > surf[i]) surf[j] = surf[i];
+    }
+    for(i = 0; i < n; i++){
+      if(isR[i] && surf[i] < g[i] - maxCutN) surf[i] = g[i] - maxCutN;
+    }
+    for(k = n - 1; k >= 0; k--){
+      i = order[k];
+      if(!isR[i]) continue;
+      j = down[i];
+      if(isR[j] && surf[i] < surf[j]) surf[i] = surf[j];
+    }
+
+    //2 + 3. stamp beds and banks
+    var depthCapN = 0;                         //deepest channel stamped (normalized)
+    var bed = new Float32Array(n).fill(Infinity);
+    var bank = new Float32Array(n).fill(-Infinity);
+    var fbN = P.carveFreeboardM / vScale;
+    for(i = 0; i < n; i++){
+      if(!isR[i]) continue;
+      var q = Q[i];
+      var dS = Math.max(0, (surf[i] - surf[down[i]]) * vScale);
+      var slope = Math.max(P.minChannelSlope, dS / stepOf(i, down[i]));
+      var widthM = Math.min(P.maxRiverWidthM, P.widthK * Math.sqrt(q));
+      if(widthM < spacing * 0.5) widthM = spacing * 0.5;
+      var depthM = Math.pow(q * P.manningN / (widthM * Math.sqrt(slope)), 0.6);
+      if(depthM < 0.02) depthM = 0.02;
+      var depthN = depthM / vScale;
+      if(depthN > depthCapN) depthCapN = depthN;
+      var halfM = widthM * 0.5;
+      var bankM = Math.max(2 * spacing, P.carveBankK * widthM);
+      var outerM = halfM + bankM;
+      var rC = Math.ceil(outerM / spacing);
+      var cx = i % w, cy = (i - cx) / w;
+      for(var y = cy - rC; y <= cy + rC; y++){
+        if(y < 0 || y >= h) continue;
+        for(var x = cx - rC; x <= cx + rC; x++){
+          if(x < 0 || x >= w) continue;
+          var rM = Math.sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy)) * spacing;
+          if(rM > outerM) continue;
+          j = y * w + x;
+          if(body[j] >= 0) continue;
+          if(rM <= halfM){
+            //Flat bed to 60% of the half-width, then a smooth bank up to the surface at
+            //the edge: the wet width stays the hydraulic width (a parabola wets only
+            //the middle, its outer third centimetres deep and dried by the export).
+            var u = (rM / halfM - 0.6) / 0.4;
+            u = u < 0 ? 0 : u;
+            var b = surf[i] - depthN * (1 - u * u * (3 - 2 * u));
+            if(b < bed[j]) bed[j] = b;
+          } else {
+            var t = (rM - halfM) / bankM;
+            t = t * t * (3 - 2 * t);
+            var lip = (surf[i] + fbN) * (1 - t) + g[j] * t;
+            if(lip > bank[j]) bank[j] = lip;
+          }
+        }
+      }
+    }
+    var maxFillN = P.carveMaxFillM / vScale;
+    //A disc stamped at the foot of a fall reaches back up the fall face with the foot's
+    //low bed; bound every cut by the reach cut limit plus a channel depth, so a fall
+    //keeps its face instead of being trenched metres deep.
+    var cutFloorN = maxCutN + depthCapN;
+    for(j = 0; j < n; j++){
+      var target;
+      if(bed[j] !== Infinity){
+        target = Math.min(Math.max(bed[j], g[j] - cutFloorN), g[j] + maxFillN);
+      } else if(bank[j] !== -Infinity){
+        target = Math.max(g[j], Math.min(bank[j], g[j] + maxFillN));
+      } else continue;
+      var dN = target - g[j];
+      if(dN === 0) continue;
+      delta[j] = dN;
+      var dM2 = dN * vScale;
+      if(dM2 < 0){ stats.carvedCells++; if(-dM2 > stats.maxCutM) stats.maxCutM = -dM2; }
+      else { stats.raisedCells++; if(dM2 > stats.maxFillM) stats.maxFillM = dM2; }
+    }
+    return { delta: delta, stats: stats };
+  }
+  T.WaterSolve.carveChannels = carveChannels;
 
   function _cellIndex(cx, cy, w, h){
     var x = Math.round(cx), y = Math.round(cy);

@@ -6,7 +6,9 @@
 //(no DOM/Three/director), so a stubbed ALand namespace + importScripts is all it needs.
 //
 //Protocol:
-//  main → worker : { cmd:'solve', grid, w, h, geom, intents, params }   (grid transferred)
+//  main → worker : { cmd:'solve', grid, w, h, geom, intents, params, carve }   (grid transferred)
+//                  carve: true → solve, WaterSolve.carveChannels, then solve AGAIN on the
+//                  carved ground; the done message then also carries `carveDelta`.
 //  worker → main : { type:'progress', frac, phase }
 //  worker → main : { type:'done', level, depth, velX, velZ, energy, waterType,
 //                    discharge, oceanDry, bodies, waterfalls, stats, w, h } (fields transferred)
@@ -23,19 +25,37 @@ self.onmessage = function(e){
   if(d.cmd !== 'solve') return;
   try {
     var Solve = self.ALand.runtime.terrain.WaterSolve;
+    var span = d.carve ? 0.5 : 1;
     var res = Solve.run({
       grid: d.grid, w: d.w, h: d.h, geom: d.geom, intents: d.intents, params: d.params,
-      onProgress: function(frac, phase){ self.postMessage({ type: 'progress', frac: frac, phase: phase }); }
+      onProgress: function(frac, phase){ self.postMessage({ type: 'progress', frac: frac * span, phase: phase }); }
     });
+    var carveDelta = null, carveStats = null;
+    if(d.carve){
+      self.postMessage({ type: 'progress', frac: 0.5, phase: 'carving' });
+      var c = Solve.carveChannels({ grid: d.grid, w: d.w, h: d.h, geom: d.geom, params: d.params, solve: res });
+      carveDelta = c.delta; carveStats = c.stats;
+      var carved = new Float32Array(d.grid.length);
+      for(var i = 0; i < carved.length; i++){
+        var v = d.grid[i] + carveDelta[i];
+        carved[i] = v < 0 ? 0 : (v > 1 ? 1 : v);   //the terrain fold clamps the same way
+      }
+      res = Solve.run({
+        grid: carved, w: d.w, h: d.h, geom: d.geom, intents: d.intents, params: d.params,
+        onProgress: function(frac, phase){ self.postMessage({ type: 'progress', frac: 0.5 + 0.5 * frac, phase: phase }); }
+      });
+    }
     var transfers = [res.level.buffer, res.depth.buffer, res.velX.buffer, res.velZ.buffer,
                      res.energy.buffer, res.type.buffer, res.discharge.buffer];
     if(res.oceanDry) transfers.push(res.oceanDry.buffer);
+    if(carveDelta) transfers.push(carveDelta.buffer);
     self.postMessage({
       type: 'done',
       level: res.level, depth: res.depth, velX: res.velX, velZ: res.velZ,
       energy: res.energy, waterType: res.type, discharge: res.discharge,
       oceanDry: res.oceanDry || null,
-      bodies: res.bodies, waterfalls: res.waterfalls, stats: res.stats, w: res.w, h: res.h
+      bodies: res.bodies, waterfalls: res.waterfalls, stats: res.stats, w: res.w, h: res.h,
+      carveDelta: carveDelta, carveStats: carveStats
     }, transfers);
   } catch(err){
     self.postMessage({ type: 'error', message: (err && err.message) || String(err) });

@@ -3643,6 +3643,13 @@
     }
     params = params || {};
     var n = (params.resolution | 0) || B.nativeBakeResolution();
+    //CHANNEL CARVING (WaterSolve.carveChannels). An interactive Solve carves: it solves on the
+    //ground WITHOUT the current Channels layer, derives the bed those rivers cut, replaces the
+    //Channels layer with it, and solves again on the carved ground (the carve is a fixed point
+    //of that second solve). The Bake & Export refresh passes carve:false — its height tiles are
+    //already written, so it must solve the terrain as exported, which already holds the carve.
+    var carve = params.carve !== false;
+    var channelLayers = _channelLayers();
     var vrOk = !!(d.mapJson && d.mapJson.bounds &&
                   (d.mapJson.bounds.heightEncoding || d.mapJson.bounds.verticalRange));
     if(!vrOk) console.warn('[a-land editor] water solve: map.json has no bounds.heightEncoding — ' +
@@ -3652,11 +3659,13 @@
     var geom = { spacingWorld: size[0] / n, vScale: vScale };
     var intents = _gatherWaterIntents(n, size, vr);
     var engineParams = Object.assign({}, B.waterSettings().params || {}, params.params || {});
+    if(engineParams.carveChannels === false) carve = false;
 
     var simProgress = onProgress ? function(frac, phase){ onProgress(0.15 + 0.85 * frac, phase); } : null;
     var p = B.sampleHeightGridUniform(n, onProgress ? function(frac){ onProgress(frac * 0.15, 'sampling'); } : null)
       .then(function(grid){
         if(!grid){ console.warn('[a-land editor] water solve: no height sampled (terrain not streamed?)'); return null; }
+        if(carve) _subtractChannels(grid, n, channelLayers);
         return _runSolve(grid);
       });
     p = p.then(function(r){ B._waterSolvePromise = null; return r; },
@@ -3665,6 +3674,7 @@
     return p;
 
     function _park(m){
+      if(carve && m.carveDelta) _commitChannels(m.carveDelta, m.carveStats);
       B._waterSolve = {
         level: m.level, depth: m.depth, velX: m.velX, velZ: m.velZ,
         //worker messages carry the per-cell type as `waterType` (a `type` key would
@@ -3696,13 +3706,65 @@
         worker.onerror = function(err){ console.error('[a-land editor] water worker error:', err.message); worker.terminate(); resolve(null); };
         var transfers = [grid.buffer];
         if(intents.dryMask) transfers.push(intents.dryMask.buffer);
-        worker.postMessage({ cmd: 'solve', grid: grid, w: n, h: n, geom: geom, intents: intents, params: engineParams }, transfers);
+        worker.postMessage({ cmd: 'solve', grid: grid, w: n, h: n, geom: geom, intents: intents, params: engineParams, carve: carve }, transfers);
       });
     }
     function _runInline(grid){
       var Solve = ALand.runtime.terrain && ALand.runtime.terrain.WaterSolve;
       if(!Solve){ console.warn('[a-land editor] WaterSolve not loaded'); return null; }
-      return _park(Solve.run({ grid: grid, w: n, h: n, geom: geom, intents: intents, params: engineParams, onProgress: simProgress }));
+      var res = Solve.run({ grid: grid, w: n, h: n, geom: geom, intents: intents, params: engineParams, onProgress: simProgress });
+      if(!carve) return _park(res);
+      var c = Solve.carveChannels({ grid: grid, w: n, h: n, geom: geom, params: engineParams, solve: res });
+      var carved = new Float32Array(grid.length);
+      for(var ci = 0; ci < carved.length; ci++){ var cv = grid[ci] + c.delta[ci]; carved[ci] = cv < 0 ? 0 : (cv > 1 ? 1 : cv); }
+      var res2 = Solve.run({ grid: carved, w: n, h: n, geom: geom, intents: intents, params: engineParams, onProgress: simProgress });
+      res2.carveDelta = c.delta; res2.carveStats = c.stats;
+      return _park(res2);
+    }
+    //Every visible-or-not terrain layer holding a Channels bake op, with its asset.
+    function _channelLayers(){
+      var out = [], ls = B.layers._stack.layers;
+      for(var i = 0; i < ls.length; i++){
+        var l = ls[i];
+        if(l.kind !== 'terrain' || !l.opLog || !l.opLog.ops) continue;
+        for(var j = 0; j < l.opLog.ops.length; j++){
+          var op = l.opLog.ops[j];
+          if(op && op.kind === 'bake' && op.toolId === 'channels' && op.payload){
+            out.push({ layer: l, asset: B._bakeAssets ? B._bakeAssets[op.payload.bakeId] : null });
+          }
+        }
+      }
+      return out;
+    }
+    //The sampled grid includes the current carve; take it back out (nearest-cell resample when
+    //the carve was made at another resolution) so re-solving never deepens the channels.
+    function _subtractChannels(grid, gn, layers){
+      for(var k = 0; k < layers.length; k++){
+        var a = layers[k].asset, l = layers[k].layer;
+        if(!a || !a.delta || l.visible === false) continue;
+        var op = (l.opacity != null ? l.opacity : 1);
+        for(var y = 0; y < gn; y++){
+          var ay = Math.min(a.h - 1, Math.floor((y + 0.5) / gn * a.h));
+          for(var x = 0; x < gn; x++){
+            var ax = Math.min(a.w - 1, Math.floor((x + 0.5) / gn * a.w));
+            grid[y * gn + x] -= op * a.delta[ay * a.w + ax];
+          }
+        }
+      }
+    }
+    //Replace the Channels layer with this solve's carve and re-fold the terrain.
+    function _commitChannels(delta, stats){
+      for(var k = 0; k < channelLayers.length; k++) B.layers.deleteLayer(channelLayers[k].layer.id);
+      var bakeId = _storeBakeAsset(delta, n, size);
+      B.layers.addContentLayerWithOp('Channels', function(lid){
+        return L.Operation({
+          layerId: lid, kind: 'bake', toolId: 'channels', params: {},
+          payload: { bakeId: bakeId, resolution: n, worldX: size[0], worldZ: size[1] }
+        });
+      });
+      if(stats) console.log('[a-land editor] channels carved: ' + stats.carvedCells + ' cut / ' + stats.raisedCells +
+        ' raised cells, deepest cut ' + stats.maxCutM.toFixed(2) + ' m, highest fill ' + stats.maxFillM.toFixed(2) + ' m');
+      _afterDeltaCommit();
     }
   };
 
@@ -3713,7 +3775,8 @@
     var tv = (B.ui && B.ui.toolValues) || {};
     var hasSea = (tv.seaLevelV != null) || (B.waterSettings().seaLevelM != null);
     if(!hasSea && !B.waterIntentCount() && !B._waterSolve) return Promise.resolve(false);
-    return B.generateWaterSolve({}, null).then(function(r){ return !!r; });
+    //carve:false — the height tiles are already exported (see generateWaterSolve's note).
+    return B.generateWaterSolve({ carve: false }, null).then(function(r){ return !!r; });
   };
 
   //Viewport preview: one translucent surface mesh built from the solved level field at

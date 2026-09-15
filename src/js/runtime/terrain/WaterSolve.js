@@ -898,7 +898,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //  1. The surface along each reach: the ground, smoothed along the flow path (fall
   //     cells keep their step), made non-increasing downstream, cut at most
   //     carveMaxCutM below the ground (a taller rise ponds the reach behind it).
-  //  2. Hydraulics as run(): width widthK·√Q, Manning depth on the smoothed slope.
+  //  2. Hydraulics as run(): width widthK·√Q, Manning depth on the smoothed slope; the
+  //     centreline bed (surface − depth) is then made non-increasing downstream.
   //  3. Per river cell, a disc: inside half the width a bed at full depth out to 60%
   //     of it, rising smoothly to the surface at the edge; then a bank band whose lip stands
   //     carveFreeboardM above the surface and blends back to the ground. Beds from all
@@ -973,21 +974,39 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       if(isR[j] && surf[i] < surf[j]) surf[i] = surf[j];
     }
 
-    //2 + 3. stamp beds and banks
+    //2. hydraulics per river cell, then a centreline bed that never rises downstream.
+    //Manning depth grows where a steep reach flattens, so surface − depth alone dips
+    //below the bed just upstream: a pit, which the next solve fills as a little lake
+    //(island-sholes grew 35 pockets along the long-island creek that way). Lower each
+    //cell's bed to at most its upstream neighbour's; the depth there grows to match.
+    var widthOf = new Float32Array(n), bedC = new Float32Array(n);
+    for(i = 0; i < n; i++){
+      if(!isR[i]) continue;
+      var dS = Math.max(0, (surf[i] - surf[down[i]]) * vScale);
+      var slope = Math.max(P.minChannelSlope, dS / stepOf(i, down[i]));
+      var wM = Math.min(P.maxRiverWidthM, P.widthK * Math.sqrt(Q[i]));
+      if(wM < spacing * 0.5) wM = spacing * 0.5;
+      var dM = Math.pow(Q[i] * P.manningN / (wM * Math.sqrt(slope)), 0.6);
+      if(dM < 0.02) dM = 0.02;
+      widthOf[i] = wM;
+      bedC[i] = surf[i] - dM / vScale;
+    }
+    for(k = 0; k < n; k++){
+      i = order[k];
+      if(!isR[i]) continue;
+      j = down[i];
+      if(isR[j] && bedC[j] > bedC[i]) bedC[j] = bedC[i];
+    }
+
+    //3. stamp beds and banks
     var depthCapN = 0;                         //deepest channel stamped (normalized)
     var bed = new Float32Array(n).fill(Infinity);
     var bank = new Float32Array(n).fill(-Infinity);
     var fbN = P.carveFreeboardM / vScale;
     for(i = 0; i < n; i++){
       if(!isR[i]) continue;
-      var q = Q[i];
-      var dS = Math.max(0, (surf[i] - surf[down[i]]) * vScale);
-      var slope = Math.max(P.minChannelSlope, dS / stepOf(i, down[i]));
-      var widthM = Math.min(P.maxRiverWidthM, P.widthK * Math.sqrt(q));
-      if(widthM < spacing * 0.5) widthM = spacing * 0.5;
-      var depthM = Math.pow(q * P.manningN / (widthM * Math.sqrt(slope)), 0.6);
-      if(depthM < 0.02) depthM = 0.02;
-      var depthN = depthM / vScale;
+      var widthM = widthOf[i];
+      var depthN = surf[i] - bedC[i];
       if(depthN > depthCapN) depthCapN = depthN;
       var halfM = widthM * 0.5;
       var bankM = Math.max(2 * spacing, P.carveBankK * widthM);

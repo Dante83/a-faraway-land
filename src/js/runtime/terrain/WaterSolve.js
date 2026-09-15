@@ -74,6 +74,10 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     widthK:             4.0,    //width = widthK·√Q meters (Leopold–Maddock exponent 0.5).
     maxRiverWidthM:     80,     //hydraulic-geometry cap so a flood stays a river.
     minChannelSlope:    1e-4,   //slope floor for Manning (dead-flat reaches still flow).
+    reachSlopeCells:    8,      //Manning slope is measured over this many cells down the flow
+                                //path, not one D8 step: a single step reads any flat patch (a
+                                //filled pit, a carved bed) as slope 0, and Manning then puts
+                                //~2 m of water on a 0.3 m creek.
     //--- regime classification ---
     froudeWhitewater:   1.0,    //Fr where energy saturates to 1 (critical flow = whitewater).
     waterfallSlopeDeg:  30,     //bed slope along the channel beyond which a cell is a fall.
@@ -86,9 +90,16 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
                                 //wander makes nearby streams random-walk laterally until
                                 //they meet — and D8 paths that join never split again.
     //--- channel carving (carveChannels: the generated "Channels" terrain layer) ---
-    carveMaxCutM:       1.5,    //deepest the SURFACE may be cut below the ground along a reach
-                                //(a rise in the bed shallower than this is trenched through;
-                                //taller ones pond the reach behind them instead).
+    carveMaxCutM:       40,     //deepest the SURFACE may be cut below the ground along a reach.
+                                //Large on purpose: a river trenches through a rise rather than
+                                //ponding behind it (ponding held the reach above its banks — a
+                                //water dome floating over the hill). Lower it to get ponds back.
+    carveMinSlope:      0.004,  //carved beds fall at least this much per metre along the flow.
+                                //A flat trench floor makes the re-solve's Manning depth jump to
+                                //its slope floor (1.96 m for a 12.5 m³/s creek) and the water
+                                //dome over its banks.
+    carveEdgeMarginM:   0.5,    //a disc may cut at most this much deeper than its own centre
+                                //(keeps a fall's foot from trenching back up the fall face).
     carveMaxFillM:      1.0,    //most the ground may be RAISED (channel floor on a cross-slope,
                                 //and the bank lip on the low side).
     carveBankK:         0.5,    //bank band width = max(2 cells, carveBankK · channel width).
@@ -751,7 +762,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         var dxc = (di % w) - cx2, dyc = ((di - (di % w)) / w) - cy2;
         var stepM = spacing * ((dxc !== 0 && dyc !== 0) ? 1.41421356 : 1);
         var dropM = Math.max(0, (g[i] - g[di]) * vScale);
-        var S = Math.max(P.minChannelSlope, dropM / stepM);
+        //Manning on the reach slope; the one-step drop still classifies falls below.
+        var S = _reachSlope(g, down, i, w, spacing, vScale, P.reachSlopeCells, P.minChannelSlope);
 
         //Hydraulic geometry + Manning: w ∝ √Q; Q = (1/n)·w·d^(5/3)·√S → d, then v = Q/(w·d).
         var widthM = Math.min(P.maxRiverWidthM, P.widthK * Math.sqrt(q));
@@ -896,8 +908,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //through it, so the carve is a fixed point of the solve, not something that deepens
   //every time it runs (callers subtract their previous delta before re-carving).
   //  1. The surface along each reach: the ground, smoothed along the flow path (fall
-  //     cells keep their step), made non-increasing downstream, cut at most
-  //     carveMaxCutM below the ground (a taller rise ponds the reach behind it).
+  //     cells keep their step), made non-increasing downstream, so the river trenches
+  //     through any rise (cut at most carveMaxCutM, 40 m by default; a taller rise ponds
+  //     the reach behind it). Each disc cuts at most carveEdgeMarginM deeper than its centre.
   //  2. Hydraulics as run(): width widthK·√Q, Manning depth on the smoothed slope; the
   //     centreline bed (surface − depth) is then made non-increasing downstream.
   //  3. Per river cell, a disc: inside half the width a bed at full depth out to 60%
@@ -982,8 +995,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     var widthOf = new Float32Array(n), bedC = new Float32Array(n);
     for(i = 0; i < n; i++){
       if(!isR[i]) continue;
-      var dS = Math.max(0, (surf[i] - surf[down[i]]) * vScale);
-      var slope = Math.max(P.minChannelSlope, dS / stepOf(i, down[i]));
+      var slope = _reachSlope(surf, down, i, w, spacing, vScale, P.reachSlopeCells, P.minChannelSlope);
       var wM = Math.min(P.maxRiverWidthM, P.widthK * Math.sqrt(Q[i]));
       if(wM < spacing * 0.5) wM = spacing * 0.5;
       var dM = Math.pow(Q[i] * P.manningN / (wM * Math.sqrt(slope)), 0.6);
@@ -991,22 +1003,48 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       widthOf[i] = wM;
       bedC[i] = surf[i] - dM / vScale;
     }
+    var minDropN = P.carveMinSlope / vScale;
     for(k = 0; k < n; k++){
       i = order[k];
       if(!isR[i]) continue;
       j = down[i];
-      if(isR[j] && bedC[j] > bedC[i]) bedC[j] = bedC[i];
+      if(!isR[j]) continue;
+      var capJ = bedC[i] - minDropN * stepOf(i, j);
+      if(bedC[j] > capJ) bedC[j] = capJ;
+    }
+    //The level the NEXT run() will stamp on this bed: bed + Manning depth on the bed's
+    //own slope along the flow, measured the way run() measures it (to the downstream
+    //cell's ground, which is that cell's bed when it is a river cell). The channel and
+    //its banks are built to this level, so the re-solve lands on it instead of doming
+    //wherever the bed and the smoothed surface disagree about the slope.
+    var levelC = new Float32Array(n);
+    var bedAlong = new Float32Array(n);
+    for(i = 0; i < n; i++) bedAlong[i] = isR[i] ? bedC[i] : g[i];
+    for(i = 0; i < n; i++){
+      if(!isR[i]) continue;
+      //run() will measure this on the carved ground, whose channel centres are these beds.
+      var bedSlope = _reachSlope(bedAlong, down, i, w, spacing, vScale, P.reachSlopeCells, P.minChannelSlope);
+      var dBed = Math.pow(Q[i] * P.manningN / (widthOf[i] * Math.sqrt(bedSlope)), 0.6);
+      if(dBed < 0.02) dBed = 0.02;
+      levelC[i] = bedC[i] + dBed / vScale;
     }
 
     //3. stamp beds and banks
     var depthCapN = 0;                         //deepest channel stamped (normalized)
     var bed = new Float32Array(n).fill(Infinity);
+    //Per cell, the deepest cut any disc covering it may make: that disc's own centre cut
+    //plus carveEdgeMarginM. A disc at the foot of a fall reaches back up the fall face with
+    //the foot's low bed; measured against the ground there, that cut is metres deeper than
+    //the centre's, and the cap keeps the face. Through a rise in a reach the neighbours'
+    //ground is close to the centre's, so the trench carries through.
+    var cutCap = new Float32Array(n);
+    var edgeMarginN = P.carveEdgeMarginM / vScale;
     var bank = new Float32Array(n).fill(-Infinity);
     var fbN = P.carveFreeboardM / vScale;
     for(i = 0; i < n; i++){
       if(!isR[i]) continue;
       var widthM = widthOf[i];
-      var depthN = surf[i] - bedC[i];
+      var depthN = levelC[i] - bedC[i];
       if(depthN > depthCapN) depthCapN = depthN;
       var halfM = widthM * 0.5;
       var bankM = Math.max(2 * spacing, P.carveBankK * widthM);
@@ -1022,31 +1060,29 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           j = y * w + x;
           if(body[j] >= 0) continue;
           if(rM <= halfM){
+            var capHere = (g[i] - bedC[i]) + edgeMarginN;
+            if(capHere > cutCap[j]) cutCap[j] = capHere;
             //Flat bed to 60% of the half-width, then a smooth bank up to the surface at
             //the edge: the wet width stays the hydraulic width (a parabola wets only
             //the middle, its outer third centimetres deep and dried by the export).
             var u = (rM / halfM - 0.6) / 0.4;
             u = u < 0 ? 0 : u;
-            var b = surf[i] - depthN * (1 - u * u * (3 - 2 * u));
+            var b = levelC[i] - depthN * (1 - u * u * (3 - 2 * u));
             if(b < bed[j]) bed[j] = b;
           } else {
             var t = (rM - halfM) / bankM;
             t = t * t * (3 - 2 * t);
-            var lip = (surf[i] + fbN) * (1 - t) + g[j] * t;
+            var lip = (levelC[i] + fbN) * (1 - t) + g[j] * t;
             if(lip > bank[j]) bank[j] = lip;
           }
         }
       }
     }
     var maxFillN = P.carveMaxFillM / vScale;
-    //A disc stamped at the foot of a fall reaches back up the fall face with the foot's
-    //low bed; bound every cut by the reach cut limit plus a channel depth, so a fall
-    //keeps its face instead of being trenched metres deep.
-    var cutFloorN = maxCutN + depthCapN;
     for(j = 0; j < n; j++){
       var target;
       if(bed[j] !== Infinity){
-        target = Math.min(Math.max(bed[j], g[j] - cutFloorN), g[j] + maxFillN);
+        target = Math.min(Math.max(bed[j], g[j] - cutCap[j]), g[j] + maxFillN);
       } else if(bank[j] !== -Infinity){
         target = Math.max(g[j], Math.min(bank[j], g[j] + maxFillN));
       } else continue;
@@ -1060,6 +1096,21 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     return { delta: delta, stats: stats };
   }
   T.WaterSolve.carveChannels = carveChannels;
+
+  //Channel slope over up to `cells` steps down the flow path from i, on the height field
+  //hN (normalized). Returns metres per metre, floored at minSlope.
+  function _reachSlope(hN, down, i, w, spacing, vScale, cells, minSlope){
+    var cur = i, len = 0, steps = 0;
+    while(steps < cells){
+      var nx = down[cur];
+      if(nx < 0) break;
+      var ax = cur % w, bx = nx % w;
+      len += (ax !== bx && (cur - ax) !== (nx - bx)) ? spacing * 1.41421356 : spacing;
+      cur = nx; steps++;
+    }
+    if(len <= 0) return minSlope;
+    return Math.max(minSlope, Math.max(0, (hN[i] - hN[cur]) * vScale) / len);
+  }
 
   function _cellIndex(cx, cy, w, h){
     var x = Math.round(cx), y = Math.round(cy);

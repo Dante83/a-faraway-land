@@ -90,10 +90,12 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
                                 //wander makes nearby streams random-walk laterally until
                                 //they meet — and D8 paths that join never split again.
     //--- channel carving (carveChannels: the generated "Channels" terrain layer) ---
-    carveMaxCutM:       40,     //deepest the SURFACE may be cut below the ground along a reach.
-                                //Large on purpose: a river trenches through a rise rather than
-                                //ponding behind it (ponding held the reach above its banks — a
-                                //water dome floating over the hill). Lower it to get ponds back.
+    carveMaxCutM:       3,      //deepest a creek trenches through a rise along its reach. Past
+                                //this it stops carving and follows the ground, leaving the pit
+                                //behind the rise for the re-solve to fill as a lake that spills
+                                //over it ("trench small, lake big", decided with Dante
+                                //2026-09-14). At 40 m the routes the solve takes through
+                                //filled pits on a jagged mountain became 40-77 m slot canyons.
     carveMinSlope:      0.004,  //carved beds fall at least this much per metre along the flow.
                                 //A flat trench floor makes the re-solve's Manning depth jump to
                                 //its slope floor (1.96 m for a 12.5 m³/s creek) and the water
@@ -908,9 +910,10 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //through it, so the carve is a fixed point of the solve, not something that deepens
   //every time it runs (callers subtract their previous delta before re-carving).
   //  1. The surface along each reach: the ground, smoothed along the flow path (fall
-  //     cells keep their step), made non-increasing downstream, so the river trenches
-  //     through any rise (cut at most carveMaxCutM, 40 m by default; a taller rise ponds
-  //     the reach behind it). Each disc cuts at most carveEdgeMarginM deeper than its centre.
+  //     cells keep their step), made non-increasing downstream, so the creek trenches
+  //     through a rise up to carveMaxCutM (3 m); past that it follows the ground and the
+  //     pit behind the rise becomes a lake in the re-solve. Each disc cuts at most
+  //     carveEdgeMarginM deeper than its centre.
   //  2. Hydraulics as run(): width widthK·√Q, Manning depth on the smoothed slope; the
   //     centreline bed (surface − depth) is then made non-increasing downstream.
   //  3. Per river cell, a disc: inside half the width a bed at full depth out to 60%
@@ -980,19 +983,13 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     for(i = 0; i < n; i++){
       if(isR[i] && surf[i] < g[i] - maxCutN) surf[i] = g[i] - maxCutN;
     }
-    for(k = n - 1; k >= 0; k--){
-      i = order[k];
-      if(!isR[i]) continue;
-      j = down[i];
-      if(isR[j] && surf[i] < surf[j]) surf[i] = surf[j];
-    }
 
     //2. hydraulics per river cell, then a centreline bed that never rises downstream.
     //Manning depth grows where a steep reach flattens, so surface − depth alone dips
     //below the bed just upstream: a pit, which the next solve fills as a little lake
     //(island-sholes grew 35 pockets along the long-island creek that way). Lower each
     //cell's bed to at most its upstream neighbour's; the depth there grows to match.
-    var widthOf = new Float32Array(n), bedC = new Float32Array(n);
+    var widthOf = new Float32Array(n), bedC = new Float32Array(n), bedFloor = new Float32Array(n);
     for(i = 0; i < n; i++){
       if(!isR[i]) continue;
       var slope = _reachSlope(surf, down, i, w, spacing, vScale, P.reachSlopeCells, P.minChannelSlope);
@@ -1002,6 +999,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       if(dM < 0.02) dM = 0.02;
       widthOf[i] = wM;
       bedC[i] = surf[i] - dM / vScale;
+      bedFloor[i] = g[i] - maxCutN - dM / vScale;
     }
     var minDropN = P.carveMinSlope / vScale;
     for(k = 0; k < n; k++){
@@ -1010,6 +1008,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       j = down[i];
       if(!isR[j]) continue;
       var capJ = bedC[i] - minDropN * stepOf(i, j);
+      //...but never deeper than the cut limit: behind a taller rise the bed rises with the
+      //ground, and the pit it leaves becomes a lake in the re-solve.
+      if(capJ < bedFloor[j]) capJ = bedFloor[j];
       if(bedC[j] > capJ) bedC[j] = capJ;
     }
     //The level the NEXT run() will stamp on this bed: bed + Manning depth on the bed's

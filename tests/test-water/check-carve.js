@@ -6,6 +6,7 @@
 //  3. Bounded: no cell is cut deeper than carveMaxCutM + a channel depth, nor raised more
 //     than carveMaxFillM; standing water (a lake) is never touched.
 //  4. Re-carving from (carved ground − previous delta) reproduces the same delta.
+//  5. A ridge taller than carveMaxCutM is not trenched into a canyon; water pools behind it.
 const { loadEngine, GEOM, assert } = require('./common');
 
 const Solve = loadEngine();
@@ -110,5 +111,36 @@ assert(c.stats.carvedCells > 0 && c.stats.riverCells > 50, `carve touched the ch
   let diff = 0;
   for(let i = 0; i < back.length; i++) diff = Math.max(diff, Math.abs(again.delta[i] - c.delta[i]) * vScale);
   assert(diff < 1e-3, `re-carve is stable (max diff ${diff.toExponential(2)} m)`);
+}
+//5. a ridge taller than carveMaxCutM across the reach. The worst case is a route through
+//   the filled pit behind it that the solve does NOT claim as a lake (autoLakes off here;
+//   on island-sholes' jagged steep island such routes were trenched 40-77 m deep).
+function ridgeCase(maxCut){
+  //A 12 m ring around the source: an enclosed pit whose only way out is over the rim
+  //(an open ridge just spills round its ends or off the map edge).
+  const g = hillside();
+  for(let y = 0; y < n; y++) for(let x = 0; x < n; x++){
+    const r = Math.hypot(x - 64, y - 22);
+    if(r >= 16 && r <= 20) g[y * n + x] += 12 / vScale;
+  }
+  const p = { routeWander: 0, autoLakes: false, carveMaxCutM: maxCut };
+  const o = { w: n, h: n, geom: GEOM, params: p, intents: opts.intents };
+  const res = Solve.run(Object.assign({ grid: g }, o));
+  const cc = Solve.carveChannels(Object.assign({ grid: g, solve: res }, o));
+  let deepest = 0;
+  for(let i = 0; i < cc.delta.length; i++) deepest = Math.max(deepest, -cc.delta[i] * vScale);
+  const g2 = new Float32Array(g.length);
+  for(let i = 0; i < g.length; i++) g2[i] = g[i] + cc.delta[i];
+  const res2 = Solve.run(Object.assign({ grid: g2 }, opts));   //default autoLakes on
+  let pooled = 0;
+  for(let y = 0; y < n; y++) for(let x = 0; x < n; x++){ if(Math.hypot(x - 64, y - 22) >= 15) continue; const i = y * n + x; if(res2.depth[i] > 0.5) pooled++; }
+  return { deepest, pooled };
+}
+{
+  const capped = ridgeCase(Solve.DEFAULTS.carveMaxCutM);
+  const open = ridgeCase(40);
+  assert(open.deepest > 6, `(control) an uncapped carve trenches the ridge (${open.deepest.toFixed(1)} m)`);
+  assert(capped.deepest <= Solve.DEFAULTS.carveMaxCutM + 2.0, `the capped carve does not (${capped.deepest.toFixed(2)} m, limit ${Solve.DEFAULTS.carveMaxCutM} m + depth)`);
+  assert(capped.pooled > 10, `the creek pools behind the ridge instead (${capped.pooled} cells deeper than 0.5 m inside the ring)`);
 }
 console.log(process.exitCode ? 'check-carve: FAIL' : 'check-carve: PASS');

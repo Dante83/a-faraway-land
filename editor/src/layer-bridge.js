@@ -3798,7 +3798,8 @@
     if(!d || !d.parentObject3D || typeof THREE === 'undefined') return;
     if(_waterPreviewMesh){
       d.parentObject3D.remove(_waterPreviewMesh);
-      _waterPreviewMesh.geometry.dispose(); _waterPreviewMesh.material.dispose();
+      _waterPreviewMesh.geometry.dispose();
+      [].concat(_waterPreviewMesh.material).forEach(function(m){ m.dispose(); });
       _waterPreviewMesh = null;
     }
     if(!S || !S.stats || !S.stats.wetCells) return;
@@ -3875,7 +3876,13 @@
         //Ring verts (shorelines AND river banks) snap laterally to the true waterline —
         //bisect the live heightfield toward the wet neighbour — so wet edges follow the
         //real contour instead of stair-stepping at solve cells.
-        if(nbr[k] >= 0 && snapShore){
+        //STILL water skips all of this and sits exactly AT its level: its ring verts stay on the
+        //dry cell centres and the terrain's depth test cuts the waterline, like the sea plane.
+        //Snapped + lifted, the shore vert sat where ground == level but was drawn `lift` above
+        //it, so every lake edge hovered 15 cm over the bank however deep the lake was, and on
+        //flat ground that read as metres of sheet floating in the air (2026-09-17).
+        if(!mov[k]) yOut = levelY;
+        else if(nbr[k] >= 0 && snapShore){
           var g0 = d.getHeightAt(wx, wz);
           if(g0 > levelY){
             var nk2 = nbr[k];
@@ -3904,13 +3911,17 @@
         col.push(0.15 + 0.75 * e, 0.35 + 0.55 * e, 0.65 + 0.3 * e);
       }
     }
+    //Quads split by kind: any moving corner → the river group (lifted, depth-offset), else the
+    //still group, drawn at its true level with no offset so the terrain clips the shore.
+    var idxStill = [];
     for(y = 0; y < gh - 1; y++){
       for(x = 0; x < gw - 1; x++){
         k = y * gw + x;
         var a = map[k], b = map[k + 1], c = map[k + gw], e2 = map[k + gw + 1];
         if(a < 0 || b < 0 || c < 0 || e2 < 0) continue;
         if(!(wetM[k] || wetM[k + 1] || wetM[k + gw] || wetM[k + gw + 1])) continue;   //ring-only quad = no water
-        idx.push(a, c, b, b, c, e2);
+        if(mov[k] || mov[k + 1] || mov[k + gw] || mov[k + gw + 1]) idx.push(a, c, b, b, c, e2);
+        else idxStill.push(a, c, b, b, c, e2);
       }
     }
     //Waterfall cascades: the flat field can't show a fall (its cells are a cliff face),
@@ -3932,17 +3943,22 @@
       for(var fc = 0; fc < 4; fc++) col.push(0.94, 0.97, 1.0);                     //aerated white
       idx.push(base, base + 2, base + 1,  base + 1, base + 2, base + 3);
     }
-    if(!idx.length) return;
+    if(!idx.length && !idxStill.length) return;
     var geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
     geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(col), 3));
-    geo.setIndex(idx);
-    //polygonOffset pulls the surface toward the camera in DEPTH only — the geometric
-    //lift can stay small without the far-distance shimmer against coplanar terrain.
+    geo.setIndex(idxStill.concat(idx));
+    geo.addGroup(0, idxStill.length, 0);
+    geo.addGroup(idxStill.length, idx.length, 1);
+    //Rivers: polygonOffset pulls the surface toward the camera in DEPTH only — the geometric
+    //lift can stay small without the far-distance shimmer against coplanar terrain. Still
+    //water has no offset: at a grazing view the factor term pushed lake edges through the bank.
+    var matStill = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.55,
+                                                 depthWrite: false, side: THREE.DoubleSide });
     var mat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.55,
                                             depthWrite: false, side: THREE.DoubleSide,
                                             polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-    _waterPreviewMesh = new THREE.Mesh(geo, mat);
+    _waterPreviewMesh = new THREE.Mesh(geo, [matStill, mat]);
     _waterPreviewMesh.name = 'water-solve-preview';
     _waterPreviewMesh.renderOrder = 995;
     _waterPreviewMesh.frustumCulled = false;

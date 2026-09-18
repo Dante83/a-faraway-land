@@ -110,6 +110,59 @@ uniform vec2 u_impressionOrigin;
 uniform vec2 u_impressionExtent;
 uniform float u_impressionOn;
 
+// FLOWING WATER FLATTENS THE MATERIAL RELIEF. A sibling ocean's water field (the same
+// shared uniforms terrain.frag clips with; see TerrainMaterial.setWaterField) says where
+// creeks run. Under a creek and across a bank band beside it, the per-material
+// displacement fades out and the ground is the heightfield the water was solved against.
+// Why: the water solve sees only the ~1 m heightfield, while displacement moves the drawn
+// ground by up to half a material's relief (Rock 0.8 m, Island 0.4 m on island-sholes).
+// Creeks there are 0.22 m deep at the median, 95% under 0.4 m (2026-09-18 audit), so the
+// relief poked through the water and left hollows under the bank edge where it floated.
+// Still water (sea, lakes) keeps its relief: its shoreline is cut by this terrain's depth,
+// and the relief is what makes that shoreline look natural.
+//
+// Cascade 0 only (1 m texels, +-256 m around the camera, fading over its outer tenth): the
+// vertex stage has 16 texture units and uses 15 with this one, and displacement itself
+// is gated off by the lod-0 morph ring not far past it. RT0 layout (a-water
+// WaterFieldPass): .b = shore distance in metres (+ over water), .a = packed flow weight
+// (-w wet, 1 + w_nearest known dry, 0 unknown). The weight is decoded per texel BEFORE
+// interpolating: a bilinear read between a creek (-1) and its bank (2) passes through
+// (0, 1), which decodes as still water. u_waterDispFlattenBandM = 0 turns this off (and
+// is 0 whenever no field is bound).
+uniform sampler2D u_waterFieldCascade0;
+uniform vec2  u_waterFieldCenter[3];
+uniform float u_waterFieldHalfWidth[3];
+uniform float u_waterDispFlattenBandM;
+
+float alandFlowWeightDecode(float a) {
+  return a < 0.0 ? -a : (a > 1.0 ? a - 1.0 : 0.0);
+}
+// 1 = keep the full material relief, 0 = flat heightfield.
+float alandWaterDispKeep(vec2 worldXZ) {
+  if (u_waterDispFlattenBandM <= 0.0) return 1.0;
+  vec2 rel = worldXZ - u_waterFieldCenter[0];
+  float hw = u_waterFieldHalfWidth[0];
+  float m = max(abs(rel.x), abs(rel.y));
+  if (m >= hw) return 1.0;
+  ivec2 size = textureSize(u_waterFieldCascade0, 0);
+  vec2 p = (rel / (2.0 * hw) + 0.5) * vec2(size) - 0.5;
+  vec2 i = floor(p);
+  vec2 f = p - i;
+  ivec2 lo = clamp(ivec2(i), ivec2(0), size - 1);
+  ivec2 hi = clamp(ivec2(i) + 1, ivec2(0), size - 1);
+  vec4 t00 = texelFetch(u_waterFieldCascade0, lo, 0);
+  vec4 t10 = texelFetch(u_waterFieldCascade0, ivec2(hi.x, lo.y), 0);
+  vec4 t01 = texelFetch(u_waterFieldCascade0, ivec2(lo.x, hi.y), 0);
+  vec4 t11 = texelFetch(u_waterFieldCascade0, hi, 0);
+  float w = mix(mix(alandFlowWeightDecode(t00.a), alandFlowWeightDecode(t10.a), f.x),
+                mix(alandFlowWeightDecode(t01.a), alandFlowWeightDecode(t11.a), f.x), f.y);
+  if (w <= 0.0) return 1.0;
+  float shore = mix(mix(t00.b, t10.b, f.x), mix(t01.b, t11.b, f.x), f.y);
+  float nearWater = 1.0 - smoothstep(0.0, u_waterDispFlattenBandM, -shore);
+  float inCascade = 1.0 - smoothstep(hw * 0.9, hw, m);
+  return 1.0 - w * nearWater * inCascade;
+}
+
 out vec3 v_worldPos;
 out vec2 v_worldXZ;
 out float v_morphT;
@@ -358,7 +411,7 @@ void main() {
         vec4 mp = matParams(slotId[i]);   // r = 1/tiling, b = relief depth (metres)
         hDisp += dispChannel(slotId[i], slotW[i], mp.r, worldXZ, vertexSpacing, heightTexSize) * mp.b;
       }
-      worldY += hDisp * dispScale;
+      worldY += hDisp * dispScale * alandWaterDispKeep(worldXZ);
     }
   }
 

@@ -120,7 +120,12 @@ var _waterFieldUniforms = {
   u_waterFieldCascade2:  {value: null},
   u_waterFieldCenter:    {value: null},   //3 x THREE.Vector2, world XZ centres
   u_waterFieldHalfWidth: {value: null},   //3 floats, metres
-  u_waterClipOn:         {value: 0.0}
+  u_waterClipOn:         {value: 0.0},
+  //Bank band (m) over which flowing water flattens the material relief — see the
+  //banner above alandWaterDispKeep in terrain.vert. setWaterField copies
+  //TerrainMaterial.waterDispFlattenBandM in every frame and writes 0 with no field
+  //bound, so the vertex stage never reads an unbound sampler.
+  u_waterDispFlattenBandM: {value: 0.0}
 };
 
 //The caster twin's fragment stage, GLSL3.
@@ -454,6 +459,7 @@ ALand.runtime.TerrainMaterial = function(opts){
   this.uniforms.u_waterFieldCenter    = _waterFieldUniforms.u_waterFieldCenter;
   this.uniforms.u_waterFieldHalfWidth = _waterFieldUniforms.u_waterFieldHalfWidth;
   this.uniforms.u_waterClipOn         = _waterFieldUniforms.u_waterClipOn;
+  this.uniforms.u_waterDispFlattenBandM = _waterFieldUniforms.u_waterDispFlattenBandM;
 
   var vertexSrc = ALand.runtime.shaders.terrainVert;
   var fragmentSrc = ALand.runtime.shaders.terrainFrag;
@@ -676,6 +682,7 @@ ALand.runtime.TerrainMaterial.setWaterField = function(params){
     _waterFieldUniforms.u_waterFieldCascade1.value = null;
     _waterFieldUniforms.u_waterFieldCascade2.value = null;
     _waterFieldUniforms.u_waterClipOn.value = 0.0;
+    _waterFieldUniforms.u_waterDispFlattenBandM.value = 0.0;
     return false;
   }
   if(!_waterFieldUniforms.u_waterFieldCenter.value){
@@ -696,8 +703,16 @@ ALand.runtime.TerrainMaterial.setWaterField = function(params){
       _waterFieldUniforms.u_waterFieldHalfWidth.value[i] = params.halfWidths[i];
     }
   }
+  var band = +ALand.runtime.TerrainMaterial.waterDispFlattenBandM;
+  _waterFieldUniforms.u_waterDispFlattenBandM.value =
+    (params.cascades[0] && band > 0) ? band : 0.0;
   return true;
 };
+
+//Live knob, read on every setWaterField (a sibling ocean calls it once per frame), so a
+//console edit sticks: metres of dry bank beside flowing water over which the material
+//relief fades back in. 0 = off (the relief stands under creeks as before).
+ALand.runtime.TerrainMaterial.waterDispFlattenBandM = 3.0;
 
 //Turn the water-surface clip on or off without disturbing the field, returning the
 //PREVIOUS state so a caller can put it back — the same shape as

@@ -89,6 +89,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       }
       if(!count) return out;
       out.depth /= count; out.vx /= count; out.vz /= count; out.energy /= count;
+      out.wetFraction = wetCount / count;
       if(wetCount) out.level = levelSum / wetCount; else out.depth = 0;
       return out;
     }
@@ -113,6 +114,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         if(wk > bestW){ bestW = wk; out.type = fields.type[ii]; }
       }
     }
+    out.wetFraction = wetW;
     if(wetW > 0) out.level /= wetW; else out.depth = 0;
     return out;
   }
@@ -123,6 +125,15 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //Minimum sampled depth (m) that still counts as wet after filtering. Slightly
     //permissive: a texel 10% covered by 10 cm of water stays wet (shoreline feather).
     MIN_WET_DEPTH: 0.01,
+    //A BOX-filtered (coarse) texel is wet only when at least this fraction of its footprint
+    //is. Mean depth alone made every texel a creek touched wet: a 14 m creek 0.2 m deep marks
+    //a whole 16 m lod-4 texel at 0.17 m, at the creek's level, on ground whose coincident
+    //height (the height pyramid is point-sampled) is often the bank or the valley wall. On a
+    //steep island those squares floated in the air from a kilometre out (a-water browser
+    //round 7, 2026-09-15). A majority rule puts a coarse shoreline where the fine one is and
+    //lets water narrower than half a texel drop out of the coarse levels, where it is sub-pixel.
+    //Lod-0 texels read the solve bilinearly and keep MIN_WET_DEPTH alone.
+    MIN_WET_FRACTION: 0.5,
 
     //Build one tile's three RGBA payloads, or null when its footprint is fully dry.
     //  fields — WaterSolve.run() output ({level, depth, velX, velZ, energy, type, w, h}).
@@ -135,7 +146,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var maxDepth = +opts.maxDepth || 60, velRange = +opts.velocityRange || 16;
       var step = span / (t - 1);                  //edge-aligned: texel 0 ON the min edge
       var half = step * 0.5;
-      var minWet = this.MIN_WET_DEPTH;
+      var minWet = this.MIN_WET_DEPTH, minFrac = this.MIN_WET_FRACTION;
+      var boxed = half >= (worldX / fields.w) * 0.5 || half >= (worldZ / fields.h) * 0.5;
 
       var level = new Uint8ClampedArray(4 * t * t);
       var flow  = new Uint8ClampedArray(4 * t * t);
@@ -148,7 +160,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           var wx = minX + tx * step;
           var o = 4 * (ty * t + tx);
           var s = _sample(fields, wx, wz, half, half, worldX, worldZ);
-          if(!(s.depth > minWet)){
+          if(!(s.depth > minWet) || (boxed && s.wetFraction < minFrac)){
             //Dry texel: all-zero level (A=0 is the mask), EXACT-ZERO velocity, empty class.
             flow[o] = 128; flow[o + 1] = 0; flow[o + 2] = 128; flow[o + 3] = 0;
             //(raw 32768 big-endian = 128,0 — "no velocity", not "hard -range".)

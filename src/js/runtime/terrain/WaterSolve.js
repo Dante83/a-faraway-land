@@ -29,8 +29,11 @@
 //     Leopold–Maddock), depth from Manning's equation, velocity = Q/(w·d), and the
 //     FROUDE number Fr = v/√(g·d) classifies the regime — Fr≪1 calm (FFT-plane water),
 //     Fr≳1 whitewater (wave-particle water), bed slope past the threshold = waterfall.
-//     Each channel cell stamps a stadium of wet surface `width` across so rivers have
-//     bodies, not centrelines.
+//     Each channel cell stamps a stadium `width` across so rivers have bodies, not
+//     centrelines; the surface over the stadiums is the harmonic extension of the
+//     centreline (flat across, continuous along), hollows that close fill, ponds a creek
+//     runs through stand at their outlet, and edges nothing contains come down to the
+//     ground (stages 5b-5e: the 2026-09-18 "water floating in the air" fix).
 //
 //UNITS. Heights are NORMALIZED 0..1 of geom.vScale (the world's vertical span), like
 //every other bake input. Discharge is m³/s, velocities m/s, depths/widths meters —
@@ -102,12 +105,41 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
                                 //dome over its banks.
     carveEdgeMarginM:   0.5,    //a disc may cut at most this much deeper than its own centre
                                 //(keeps a fall's foot from trenching back up the fall face).
-    carveMaxFillM:      1.0,    //most the ground may be RAISED (channel floor on a cross-slope,
-                                //and the bank lip on the low side).
+    carveMaxFillM:      1.0,    //most the channel FLOOR may be raised (on a cross-slope).
+    carveMaxBankFillM:  3.0,    //most a BANK may be raised. Its own cap, because 1 m could not
+                                //build a lip on a cross-slope: the ground a metre outside the
+                                //stamped channel stayed BELOW the water surface, dry, and the
+                                //creek rendered as a ribbon of water floating over the hillside
+                                //(a-water browser round 7). Measured on island-sholes: 17% of
+                                //the dry cells beside flowing water sat under its level, by
+                                //1.2 m at p90 and 4.1 m at p99. Matches carveMaxCutM, so a
+                                //creek may trench 3 m and bank 3 m and no further.
     carveBankK:         0.5,    //bank band width = max(2 cells, carveBankK · channel width).
     carveFreeboardM:    0.15,   //how far the bank lip stands above the water surface.
     carveSmoothPasses:  3,      //along-reach smoothing of the surface before carving (the
                                 //ground under a D8 path zig-zags cell to cell).
+    //--- a water surface that meets the ground (2026-09-18: the "floating creek" fix) ---
+    stampBelowBedM:     0.5,    //the channel's surface is flat ACROSS the flow (5b), so a cell
+                                //lower than its centreline's bed is deeper than the channel. It
+                                //may be deeper by at most this; past it (a bank that falls away
+                                //down a hillside) the surface follows the ground.
+    pocketMaxCells:     400,    //a dry hollow beside a creek or a raised pond, lower than the water
+                                //next to it, fills when it closes within this many cells (ground
+                                //rising above the water all round it). One that doesn't close is a
+                                //spill the D8 routing cannot split off, and stays dry.
+    stampSmoothSweeps:  24,     //Jacobi sweeps relaxing the channel surface between its pinned
+                                //centreline cells (5b); ~ the widest channel's half-width² in cells.
+    pondRaiseMaxM:      1.0,    //an auto-pond a creek flows through stands at its OUTLET's water
+                                //surface (the head over its rim), not at the rim; at most this much
+                                //above the rim.
+    edgeMinDepthM:      0.15,   //the edge ramp never takes water shallower than this (5e). At
+                                //2 cm it left 36-47% of island-sholes' creek cells as films lying
+                                //on the ground: z-fighting everywhere, and holes where the ground
+                                //rose through them (browser round 10, 2026-09-18). 15 cm keeps
+                                //films under 6% and still caps an unheld edge at 15 cm proud.
+    edgeSurfaceSlope:   0.1,    //where flowing water meets ground LOWER than its surface that no
+                                //pocket fill could contain, the surface comes down to that ground
+                                //at this slope (m/m) instead of ending in the air above it.
     //--- body claiming ---
     minLakeDepthM:      0.05,   //ponds shallower than this are puddles — ignored.
     autoLakes:          true,   //rivers flowing into an unclaimed depression fill it to spill.
@@ -745,6 +777,12 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var isFall = new Uint8Array(n);
       var fallW = new Float32Array(n), fallQ = new Float32Array(n);
       var riverCells = 0, maxQ = 0;
+      //Per stamped cell, the NEAREST centreline cell (ties → the lower surface): its surface,
+      //its depth, and its index. The level is written after every disc has been stamped.
+      var nearD2 = new Float32Array(n).fill(Infinity);
+      var nearS = new Float32Array(n), nearDep = new Float32Array(n);
+      var nearC = new Int32Array(n).fill(-1);
+      var surfC = new Float32Array(n), isCentre = new Uint8Array(n);   //per centreline cell
 
       var slopeFallTan = Math.tan(P.waterfallSlopeDeg * DEG2RAD);
       var sqrtHalf = Math.SQRT1_2;
@@ -784,17 +822,20 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         var invLen = 1 / Math.sqrt(dxc * dxc + dyc * dyc);
         var dirX = dxc * invLen, dirZ = dyc * invLen;
 
-        //Stamp the wet stadium: the water surface is horizontal ACROSS the channel (banks
-        //flood up to the centreline's bed + depth) but follows the bed ALONG the flow —
-        //each stamped cell's level caps at ITS OWN ground + the channel depth, otherwise
-        //a stamp from one cell uphill juts `slope·cellsize` above the water on any steep
-        //reach and max() keeps the bogus deep plate (the steeper-reads-DEEPER inversion
-        //the check-rivers suite caught). min(bed here, bed at j) + depth gives both
-        //behaviours in one expression. Velocity fades parabolically toward the banks;
-        //the strongest stamping channel wins contested cells so confluences keep the
-        //trunk's direction.
+        //Stamp the wet stadium. The water surface is horizontal ACROSS the channel and
+        //follows the bed ALONG it: every cell takes the level of its NEAREST centreline
+        //cell, which on a D8 path is the one straight across the flow. (Taking the max over
+        //overlapping discs made a disc from one cell uphill jut `slope·cellsize` above the
+        //water on a steep reach: the steeper-reads-DEEPER inversion check-rivers guards.
+        //The older min(bed here, bed at centre) + depth cured that by DRAPING the low bank:
+        //water `depth` thick on ground that falls away, a surface sloping across the flow,
+        //and a-water turned the current sideways down it. That was a third of island-sholes'
+        //creek cells on 2026-09-18.) The level is written after the loop (below).
+        //Velocity fades parabolically toward the banks; the strongest stamping channel wins
+        //contested cells so confluences keep the trunk's direction.
         var depthN = depthM / vScale;
         var surfN = g[i] + depthN;
+        surfC[i] = surfN; isCentre[i] = 1;
         var rCells = Math.max(0, Math.ceil((widthM * 0.5) / spacing));
         var r2 = Math.pow(widthM * 0.5 / spacing + 0.5, 2);
         var seedType = e >= P.whitewaterTypeAt ? P.typeWhitewater : P.typeRiver;
@@ -807,10 +848,12 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
             if(dr2 > r2) continue;
             var j = sy * w + sx;
             if(body[j] >= 0) continue;                  //never restamp lakes/ocean
-            var levelJ = (g[j] < g[i] ? g[j] : g[i]) + depthN;
-            if(levelJ > surfN) levelJ = surfN;
-            if(g[j] >= levelJ) continue;                //bank above the water line stays dry
-            if(levelJ > wl[j]) wl[j] = levelJ;
+            if(dr2 < nearD2[j] || (dr2 === nearD2[j] && surfN < nearS[j])){
+              nearD2[j] = dr2; nearS[j] = surfN; nearDep[j] = depthN; nearC[j] = i;
+            }
+            //Velocity on EVERY disc cell: which ones end up wet is decided in 5b (the tilted
+            //level can stand above surfN on a section's upstream side), and stage 6 clears the
+            //dry ones. A wet cell with no velocity would read as still water outside any body.
             if(q > stampQ[j]){
               stampQ[j] = q;
               var fade = 1 - dr2 / (r2 + 1);
@@ -823,14 +866,326 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         }
       }
 
+      //--- 5b. the channel surface: flat across the flow, continuous along it ----------
+      //The surface over every disc is the HARMONIC extension of the centreline: centreline
+      //cells are pinned at their hydraulic surface (bed + Manning depth), every other disc
+      //cell relaxes to the mean of its neighbours. Across a straight channel that is flat;
+      //along it, it slopes with the centreline; round a D8 bend, at a confluence and between
+      //two reaches that pass close, it blends instead of stepping. (Each cell simply taking its
+      //nearest centre's level stepped wherever the nearest centre changed: 73% of the creek
+      //edges standing >15 cm over dry ground on island-sholes were such seams.) The start is
+      //that nearest-centre level tilted along the centre's flow step, so few sweeps are needed.
+      //A cell lower than its centre's bed is deeper than the channel by the difference; past
+      //stampBelowBedM the bank is falling away down a slope and the surface follows the ground.
+      var belowBedN = P.stampBelowBedM / vScale;
+      var dom = [], lvD = new Float32Array(n);
+      for(i = 0; i < n; i++){
+        var kC = nearC[i];
+        if(kC < 0) continue;
+        dom.push(i);
+        var lvS = surfC[kC];
+        var dK = down[kC];
+        if(!isCentre[i] && dK >= 0){
+          var kx = kC % w, ky = (kC - kx) / w;
+          var dxk = (dK % w) - kx, dyk = ((dK - dK % w) / w) - ky;
+          var stepK = (dxk !== 0 && dyk !== 0) ? 1.41421356 : 1;
+          var sDown = isCentre[dK] ? surfC[dK] : (body[dK] >= 0 ? wl[dK] : lvS);
+          var perCell = (lvS - sDown) / stepK;
+          if(perCell > 0){
+            var ix = i % w, iy = (i - ix) / w;
+            lvS -= perCell * ((ix - kx) * dxk + (iy - ky) * dyk) / stepK;
+          }
+        }
+        lvD[i] = isCentre[i] ? surfC[i] : lvS;
+      }
+      var lvT = new Float32Array(n);
+      for(var sweep = 0; sweep < P.stampSmoothSweeps; sweep++){
+        for(var di2 = 0; di2 < dom.length; di2++){
+          var cD = dom[di2];
+          if(isCentre[cD]){ lvT[cD] = lvD[cD]; continue; }
+          var cx3 = cD % w, cy3 = (cD - cx3) / w, sumL = 0, sumW = 0;
+          for(k = 0; k < 8; k++){
+            var nx3 = cx3 + _NB[k][0], ny3 = cy3 + _NB[k][1];
+            if(nx3 < 0 || nx3 >= w || ny3 < 0 || ny3 >= h) continue;
+            var nj3 = ny3 * w + nx3;
+            if(nearC[nj3] < 0) continue;
+            var wt3 = 1 / _NB[k][2];
+            sumL += lvD[nj3] * wt3; sumW += wt3;
+          }
+          lvT[cD] = sumW > 0 ? sumL / sumW : lvD[cD];
+        }
+        for(di2 = 0; di2 < dom.length; di2++) lvD[dom[di2]] = lvT[dom[di2]];
+      }
+      for(di2 = 0; di2 < dom.length; di2++){
+        i = dom[di2];
+        var lvF = lvD[i];
+        var capS = g[i] + nearDep[i] + belowBedN;
+        if(lvF > capS) lvF = capS;
+        if(lvF > g[i] && lvF > wl[i]) wl[i] = lvF;
+      }
+
+      //--- 5c. a pond a creek flows through stands at its outlet's surface ---------------
+      //An auto-pond is claimed at its spill (F0: the lowest rim), but the creek leaving it
+      //runs `depth` deep OVER that rim, so the pond sat below the creek flowing out of it and
+      //below the creek stamped round it (0.34 m at island-sholes' wtr-10 spring, 2026-09-18).
+      //Real water stands at the outlet's surface: the head over the rim that drives the
+      //outflow. The body keeps its cells; the rim cells it now overtops fill in 5d, and only
+      //when they close. User lakes keep their authored level.
+      var raisedPonds = 0;
+      if(bodies.length){
+        var outletL = new Float32Array(bodies.length).fill(-1);
+        for(i = 0; i < n; i++){
+          var bO = body[i];
+          if(bO < 0 || !bodies[bO].auto) continue;
+          var dO = down[i];
+          if(dO < 0 || body[dO] >= 0 || nearC[dO] < 0 || wl[dO] < 0) continue;
+          if(wl[dO] > outletL[bO]) outletL[bO] = wl[dO];
+        }
+        var raiseMaxN = P.pondRaiseMaxM / vScale;
+        for(k = 0; k < bodies.length; k++){
+          var bR = bodies[k];
+          if(!(outletL[k] > bR.level)) continue;
+          bR.rimLevel = bR.level;
+          bR.level = Math.min(outletL[k], bR.level + raiseMaxN);
+          raisedPonds++;
+        }
+        if(raisedPonds){
+          for(i = 0; i < n; i++){
+            if(body[i] >= 0 && bodies[body[i]].rimLevel !== undefined) wl[i] = bodies[body[i]].level;
+          }
+        }
+      }
+
+      //--- 5d. hollows beside the water fill when they close -----------------------------
+      //A dry cell lower than the water next to it is a floating edge. When the dry ground
+      //around it dips and rises again (83% of island-sholes' floating creek edges close
+      //within 40 cells, half within 3), the hollow is part of the water: flood the connected
+      //dry cells under that level, up to pocketMaxCells, each at the level of its nearest
+      //wet cell. Then UNFILL any filled cell that would stand above a dry neighbour's
+      //ground, until none does, so the fill can only ever remove floating edges and never
+      //walk one outward (the 2026-09-15 fringe stamp's failure). What survives is the
+      //fall-away: water above a bank that keeps dropping, which no fill can hold.
+      var pocketCells = 0;
+      var pocketOf = new Int32Array(n).fill(-2);   //-2 not filled · -1 creek hollow · ≥0 that pond's
+      var epsN = 0.02 / vScale;
+      var regId = new Int32Array(n), regCount = 0;
+      var visitedP = new Uint8Array(n);
+      var pLvl = new Float32Array(n), pSrc = new Int32Array(n), pCom = new Uint8Array(n);
+      var reg = new Int32Array(P.pocketMaxCells + 1);
+      var work = new Int32Array(n);
+      //Water a hollow may take its level from: a creek, or an auto-pond raised in 5c. Never a
+      //user lake (a painted lake's water exists only inside its paint) or the ocean; those
+      //cells are walls here.
+      var fillsFrom = function(c){
+        return wl[c] >= 0 && (body[c] < 0 || bodies[body[c]].rimLevel !== undefined);
+      };
+      for(var s0 = 0; s0 < n; s0++){
+        if(wl[s0] >= 0 || visitedP[s0] || body[s0] >= 0 || (dryMask && dryMask[s0])) continue;
+        var sx0 = s0 % w, sy0 = (s0 - sx0) / w;
+        var lam = -Infinity;
+        for(k = 0; k < 8; k++){
+          var ax = sx0 + _NB[k][0], ay = sy0 + _NB[k][1];
+          if(ax < 0 || ax >= w || ay < 0 || ay >= h) continue;
+          var aj = ay * w + ax;
+          if(!fillsFrom(aj)) continue;
+          if(wl[aj] > lam) lam = wl[aj];
+        }
+        if(!(lam > g[s0] + epsN)) continue;
+        //Gather the connected dry cells under lam (abort on the cap or the map border).
+        var rid = ++regCount, rn = 0, ok = true, rh = 0;
+        reg[rn++] = s0; regId[s0] = rid; visitedP[s0] = 1;
+        while(rh < rn){
+          var rc = reg[rh++];
+          var rcx = rc % w, rcy = (rc - rcx) / w;
+          if(rcx === 0 || rcy === 0 || rcx === w - 1 || rcy === h - 1){ ok = false; break; }
+          for(k = 0; k < 8; k++){
+            var rj = (rcy + _NB[k][1]) * w + rcx + _NB[k][0];
+            if(regId[rj] === rid || wl[rj] >= 0 || body[rj] >= 0) continue;
+            if(g[rj] >= lam || (dryMask && dryMask[rj])) continue;
+            if(rn >= P.pocketMaxCells){ ok = false; break; }
+            reg[rn++] = rj; regId[rj] = rid; visitedP[rj] = 1;
+          }
+          if(!ok) break;
+        }
+        if(!ok) continue;
+        //Level = the nearest wet cell's (BFS from the region's wet rim; ties → higher).
+        var qh = 0, qt = 0;
+        for(var ri = 0; ri < rn; ri++){
+          var c0 = reg[ri], c0x = c0 % w, c0y = (c0 - c0x) / w, best = -Infinity, bestSrc = -1;
+          pSrc[c0] = -1; pCom[c0] = 0;
+          for(k = 0; k < 8; k++){
+            var bj = (c0y + _NB[k][1]) * w + c0x + _NB[k][0];
+            if(regId[bj] === rid || !fillsFrom(bj)) continue;
+            if(wl[bj] > best){ best = wl[bj]; bestSrc = bj; }
+          }
+          if(bestSrc >= 0){ pLvl[c0] = best; pSrc[c0] = bestSrc; work[qt++] = c0; }
+        }
+        while(qh < qt){
+          var qc = work[qh++], qcx = qc % w, qcy = (qc - qcx) / w;
+          for(k = 0; k < 8; k++){
+            var qj = (qcy + _NB[k][1]) * w + qcx + _NB[k][0];
+            if(regId[qj] !== rid || pSrc[qj] >= 0) continue;
+            pLvl[qj] = pLvl[qc]; pSrc[qj] = pSrc[qc]; work[qt++] = qj;
+          }
+        }
+        //Commit what stands above its own ground, then unfill anything that would float.
+        qh = 0; qt = 0;
+        for(ri = 0; ri < rn; ri++){
+          var cc = reg[ri];
+          if(pSrc[cc] >= 0 && pLvl[cc] > g[cc] + epsN){ pCom[cc] = 1; work[qt++] = cc; }
+        }
+        while(qh < qt){
+          var uc = work[qh++];
+          if(!pCom[uc]) continue;
+          var ucx = uc % w, ucy = (uc - ucx) / w, floats = false;
+          for(k = 0; k < 8; k++){
+            var ux = ucx + _NB[k][0], uy = ucy + _NB[k][1];
+            if(ux < 0 || ux >= w || uy < 0 || uy >= h) continue;
+            var uj = uy * w + ux;
+            var dryJ = regId[uj] === rid ? !pCom[uj] : wl[uj] < 0;
+            if(dryJ && g[uj] < pLvl[uc] - epsN){ floats = true; break; }
+          }
+          if(!floats) continue;
+          pCom[uc] = 0;
+          for(k = 0; k < 8; k++){
+            var vj = (ucy + _NB[k][1]) * w + ucx + _NB[k][0];
+            if(regId[vj] === rid && pCom[vj] && qt < n) work[qt++] = vj;
+          }
+        }
+        for(ri = 0; ri < rn; ri++){
+          var fc = reg[ri];
+          if(!pCom[fc]) continue;
+          var sc = pSrc[fc];
+          wl[fc] = pLvl[fc];
+          //A backwater of whatever filled it: a creek's hollow drifts slowly with the creek,
+          //a pond's is still (exact zeros, like the pond).
+          velX[fc] = velX[sc] * 0.35; velZ[fc] = velZ[sc] * 0.35;
+          energy[fc] = energy[sc] * 0.35;
+          type[fc] = body[sc] >= 0 ? P.typeLake : type[sc];
+          pocketOf[fc] = body[sc] >= 0 ? body[sc] : -1;
+          pocketCells++;
+        }
+      }
+
+      //--- 5e. edges nothing contains come down to the ground ----------------------------
+      //What 5d could not close is water standing above lower dry ground: a bank that falls
+      //away, a spill the D8 routing cannot split off. Nothing holds the surface up there, so
+      //it must come down to that ground at the edge instead of ending in the air (without
+      //this, 10.7% of island-sholes' dry creek-side cells had water >15 cm deep standing
+      //over them, p99 0.65 m; with it 0.8%, p99 0.14 m).
+      //  Raised ponds: stand no higher than their lowest uncontained rim (never below the
+      //  spill they were claimed at); pond-filled hollows follow them down.
+      //  Flowing water: the surface is bounded by the lowest uncontained edge ground plus
+      //  edgeSurfaceSlope per metre inward (a multi-source Dijkstra through the flowing
+      //  cells), never shallower than edgeMinDepthM on its own ground.
+      if(raisedPonds){
+        var rimMin = new Float32Array(bodies.length).fill(Infinity);
+        for(i = 0; i < n; i++){
+          var bP = body[i];
+          if(bP < 0 || bodies[bP].rimLevel === undefined) continue;
+          var px0 = i % w, py0 = (i - px0) / w;
+          for(k = 0; k < 8; k++){
+            var pxx = px0 + _NB[k][0], pyy = py0 + _NB[k][1];
+            if(pxx < 0 || pxx >= w || pyy < 0 || pyy >= h) continue;
+            var pj = pyy * w + pxx;
+            if(wl[pj] < 0 && g[pj] < rimMin[bP]) rimMin[bP] = g[pj];
+          }
+        }
+        var lowered = false;
+        for(k = 0; k < bodies.length; k++){
+          var bL = bodies[k];
+          if(bL.rimLevel === undefined || !(rimMin[k] < bL.level)) continue;
+          bL.level = Math.max(bL.rimLevel, rimMin[k]);
+          lowered = true;
+        }
+        if(lowered){
+          for(i = 0; i < n; i++){
+            var bI = body[i] >= 0 ? body[i] : pocketOf[i];
+            if(bI < 0 || bodies[bI].rimLevel === undefined || wl[i] <= bodies[bI].level) continue;
+            wl[i] = bodies[bI].level;
+            if(body[i] < 0 && wl[i] <= g[i]) wl[i] = -1;
+          }
+        }
+      }
+      var slopeCellN = P.edgeSurfaceSlope * spacing / vScale;
+      var filmN = P.edgeMinDepthM / vScale;
+      //Flowing = stamped or creek-filled, not a body.
+      var flex = function(c){ return wl[c] >= 0 && body[c] < 0 && (nearC[c] >= 0 || pocketOf[c] === -1); };
+      var flexCount = 0;
+      for(i = 0; i < n; i++){ if(flex(i)) flexCount++; }
+      var U = new Float32Array(n).fill(Infinity);
+      var hCap = 9 * flexCount + 1;      //a cell is pushed once per improving neighbour at most
+      var hI = new Uint32Array(hCap), hK = new Float32Array(hCap), hN = 0;
+      function upush(c, key){
+        if(hN >= hCap) return;             //unreachable by the bound above; never overrun
+        var p0 = hN++; hI[p0] = c; hK[p0] = key;
+        while(p0 > 0){
+          var pp = (p0 - 1) >> 1;
+          if(hK[pp] <= hK[p0]) break;
+          var ti = hI[pp], tk = hK[pp]; hI[pp] = hI[p0]; hK[pp] = hK[p0]; hI[p0] = ti; hK[p0] = tk; p0 = pp;
+        }
+      }
+      function upop(){
+        var top = hI[0]; hN--;
+        if(hN > 0){
+          hI[0] = hI[hN]; hK[0] = hK[hN];
+          var c1 = 0;
+          for(;;){
+            var l1 = 2 * c1 + 1, r1 = l1 + 1, m1 = c1;
+            if(l1 < hN && hK[l1] < hK[m1]) m1 = l1;
+            if(r1 < hN && hK[r1] < hK[m1]) m1 = r1;
+            if(m1 === c1) break;
+            var ti = hI[m1], tk = hK[m1]; hI[m1] = hI[c1]; hK[m1] = hK[c1]; hI[c1] = ti; hK[c1] = tk; c1 = m1;
+          }
+        }
+        return top;
+      }
+      //Seed each flowing cell that stands above a dry neighbour's ground with that
+      //neighbour's ground + one step. Only ground OUTSIDE every channel disc is an edge: a
+      //dry cell inside one stands above its own cross-section's surface, and is lower than
+      //the section upstream of it only because levels step down the reach one cell at a time
+      //(counting those flattened half of island-sholes' creek cells into 4 cm films).
+      for(i = 0; i < n; i++){
+        if(!flex(i)) continue;
+        var ex = i % w, ey = (i - ex) / w, seed = Infinity;
+        for(k = 0; k < 8; k++){
+          var exx = ex + _NB[k][0], eyy = ey + _NB[k][1];
+          if(exx < 0 || exx >= w || eyy < 0 || eyy >= h) continue;
+          var ej = eyy * w + exx;
+          if(wl[ej] >= 0 || nearC[ej] >= 0 || g[ej] >= wl[i] - epsN) continue;
+          var cand = g[ej] + slopeCellN * _NB[k][2];
+          if(cand < seed) seed = cand;
+        }
+        if(seed < U[i]){ U[i] = seed; upush(i, seed); }
+      }
+      while(hN > 0){
+        var uc0 = upop(), uk = U[uc0];
+        var ux0 = uc0 % w, uy0 = (uc0 - ux0) / w;
+        for(k = 0; k < 8; k++){
+          var uxx = ux0 + _NB[k][0], uyy = uy0 + _NB[k][1];
+          if(uxx < 0 || uxx >= w || uyy < 0 || uyy >= h) continue;
+          var uj2 = uyy * w + uxx;
+          if(!flex(uj2)) continue;
+          var nk = uk + slopeCellN * _NB[k][2];
+          if(nk < U[uj2]){ U[uj2] = nk; upush(uj2, nk); }
+        }
+      }
+      var edgeLowered = 0;
+      for(i = 0; i < n; i++){
+        if(!(U[i] < wl[i])) continue;
+        var nl = Math.max(U[i], g[i] + filmN);
+        if(nl < wl[i]){ wl[i] = nl; edgeLowered++; }
+      }
+
       //--- 6. finalize fields: ponds/ocean fill in depth, zero velocity ------------
       if(onProgress) onProgress(0.85, 'fields');
       var depth = new Float32Array(n);
       var wetCells = 0;
       for(i = 0; i < n; i++){
-        if(wl[i] < 0) continue;
+        //A cell a disc's velocity reached but whose nearest centreline left it dry.
+        if(wl[i] < 0){ velX[i] = 0; velZ[i] = 0; energy[i] = 0; type[i] = 0; continue; }
         var dM = (wl[i] - g[i]) * vScale;
-        if(dM <= 0){ wl[i] = -1; continue; }
+        if(dM <= 0){ wl[i] = -1; velX[i] = 0; velZ[i] = 0; energy[i] = 0; type[i] = 0; continue; }
         depth[i] = dM; wetCells++;
         if(body[i] >= 0){
           //Still water: exact zeros (the contract's bit-exact-still clause starts here).
@@ -887,7 +1242,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         discharge: Q, oceanDry: oceanDry, bodies: bodies, waterfalls: waterfalls, w: w, h: h,
         //Routing byproducts for carveChannels (not part of the tile contract).
         down: down, order: order, body: body,
-        stats: { wetCells: wetCells, riverCells: riverCells, maxDischarge: maxQ }
+        stats: { wetCells: wetCells, riverCells: riverCells, maxDischarge: maxQ,
+                 pocketCells: pocketCells, raisedPonds: raisedPonds, edgeLowered: edgeLowered }
       };
     }
   };
@@ -1080,12 +1436,13 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       }
     }
     var maxFillN = P.carveMaxFillM / vScale;
+    var maxBankFillN = P.carveMaxBankFillM / vScale;
     for(j = 0; j < n; j++){
       var target;
       if(bed[j] !== Infinity){
         target = Math.min(Math.max(bed[j], g[j] - cutCap[j]), g[j] + maxFillN);
       } else if(bank[j] !== -Infinity){
-        target = Math.max(g[j], Math.min(bank[j], g[j] + maxFillN));
+        target = Math.max(g[j], Math.min(bank[j], g[j] + maxBankFillN));
       } else continue;
       var dN = target - g[j];
       if(dN === 0) continue;

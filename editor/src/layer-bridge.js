@@ -3904,6 +3904,11 @@
           //over the wall.
           var gY = d.getHeightAt(wx, wz);
           if(yOut < gY + lift) yOut = gY + lift;
+          //A ring vert sits on a DRY cell. Where that ground is below the water beside it
+          //(a bank the water is not held by), carrying the wet level out to it hung a sheet
+          //in the air over the lower ground, metres of it on steep banks (2026-09-18). Put it
+          //on its own ground, so the edge quad slopes down to the bank.
+          if(nbr[k] >= 0) yOut = gY + lift;
         }
         map[k] = pos.length / 3;
         pos.push(wx, yOut, wz);

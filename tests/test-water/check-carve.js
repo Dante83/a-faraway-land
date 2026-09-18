@@ -81,7 +81,9 @@ for(let i = 0; i < c.delta.length; i++){
   if(-m > maxCut) maxCut = -m;
   if(m > maxFill) maxFill = m;
 }
-assert(maxFill <= P.carveMaxFillM + 1e-4, `fill bounded (${maxFill.toFixed(3)} m ≤ ${P.carveMaxFillM})`);
+//Banks have their own, larger cap (carveMaxBankFillM): a 1 m lip cannot hold a creek that
+//crosses a slope, which is how creeks ended up floating over their low bank in a-water.
+assert(maxFill <= P.carveMaxBankFillM + 1e-4, `fill bounded (${maxFill.toFixed(3)} m ≤ ${P.carveMaxBankFillM})`);
 assert(maxCut <= P.carveMaxCutM + 1.0, `cut bounded (${maxCut.toFixed(3)} m)`);
 assert(c.stats.carvedCells > 0 && c.stats.riverCells > 50, `carve touched the channel (${JSON.stringify(c.stats)})`);
 

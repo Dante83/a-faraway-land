@@ -39,6 +39,65 @@ ALand.core.mipGenerator = {
     return dst;
   },
 
+  //One QUADRANT of a coarse height tile, from the child tile that covers it, for the
+  //EDGE-ALIGNED tile layout every height tile uses (texel i sits at i/(size-1) of the
+  //tile, so texel 0 and texel size-1 lie ON the tile edges and neighbours share them;
+  //shaders.js tileUV, TileExport, getHeightAt all agree).
+  //
+  //WHY NOT heightmap() ABOVE. Its 2x2 box treats texels as cell CENTRES. On the
+  //edge-aligned layout parent texel i is at child position 2i in the lower quadrant
+  //(child texels 0,2,…,size-2) and 2i+1 in the upper one (1,3,…,size-1): the box
+  //centres land half a child texel off, +1/2 in one quadrant and -1/2 in the other, and
+  //that compounds level by level, ~7 lod-0 texels by lod 4. Measured on island-sholes
+  //(2026-09-15): lod 2-4 tiles over the steep island 4.5-5.7 m off the lod-0 ground at
+  //p99 and 9-12 m at worst, which morphed in and out as the camera approached, while the
+  //water (exported from lod 0) stayed put and floated.
+  //
+  //So each parent texel is a symmetric [1 4 6 4 1]^2 binomial CENTRED on its coincident
+  //child texel (qx, qy = which quadrant, 0 or 1). Centred keeps the position honest — a
+  //symmetric kernel reproduces a plane exactly, so a parent texel still sits where it
+  //says it does — and the binomial is the half-band low pass a 2x decimation needs.
+  //
+  //DO NOT POINT-SAMPLE. It was shipped for one bake (2026-09-15) because "a coarse texel
+  //equals the lod-0 composite at its coincident position" reads like decimation, and it
+  //ALIASES: on the steep island the rms laplacian went 0.26 m at lod 0 to 1.92 m at lod 1
+  //(box 1.26, this filter 0.72) and the mountain rendered as a crosshatch of spikes.
+  //A parent must be a LOW PASS of its child, not a sparse sample of it.
+  //
+  //NEAR A TILE EDGE the kernel SHRINKS SYMMETRICALLY (radius = distance to the edge), to
+  //zero radius on the edge itself. The neighbour tile's texels are not here, and clamping
+  //to the edge texel instead would weigh one side twice and bend the surface — 0.45 m on
+  //the plane check. A symmetric subset still reproduces a plane exactly, and on the shared
+  //edge row both parents read only that row, so their shared texels agree to the bit
+  //(otherwise: a crack between two coarse patches).
+  //Returns Float32Array (srcW/2) x (srcH/2), row-major, for the caller to blit.
+  HEIGHT_MIP_KERNEL: [1, 4, 6, 4, 1],
+  heightmapEdgeQuadrant: function(src, srcW, srcH, qx, qy){
+    var dstW = srcW >> 1, dstH = srcH >> 1;
+    var dst = new Float32Array(dstW * dstH);
+    var K = ALand.core.mipGenerator.HEIGHT_MIP_KERNEL, r = K.length >> 1;
+    for(var y = 0; y < dstH; y++){
+      var cy = 2 * y + (qy ? 1 : 0);
+      var ry = Math.min(r, cy, srcH - 1 - cy);
+      for(var x = 0; x < dstW; x++){
+        var cx = 2 * x + (qx ? 1 : 0);
+        var rx = Math.min(r, cx, srcW - 1 - cx);
+        var sum = 0, wsum = 0;
+        for(var dy = -ry; dy <= ry; dy++){
+          var wy = K[dy + r];
+          var row = (cy + dy) * srcW;
+          for(var dx = -rx; dx <= rx; dx++){
+            var w = wy * K[dx + r];
+            sum += w * src[row + cx + dx];
+            wsum += w;
+          }
+        }
+        dst[y * dstW + x] = sum / wsum;
+      }
+    }
+    return dst;
+  },
+
   //Downsample a splat tile by factor 2. A splat texel is SLOTS (material id, weight)
   //pairs — weights across the two weight halves sum to ~255, ids live in the two index
   //halves, 255 = unused slot. `src` = { splat, splat2, idx, idx2 } of Uint8 RGBA;

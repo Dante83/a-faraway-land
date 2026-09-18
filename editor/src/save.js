@@ -2149,7 +2149,8 @@ window.ALandEditor = window.ALandEditor || {};
                     if(!kid || !kid.data) return;
                     if(!base) base = {data: new Float32Array(kid.width * kid.height),
                                       width: kid.width, height: kid.height};
-                    var half = ALand.core.mipGenerator.heightmap(kid.data, kid.width, kid.height);
+                    //Edge-aligned tent, not the 2x2 box (see mipGenerator.heightmapEdgeQuadrant).
+                    var half = ALand.core.mipGenerator.heightmapEdgeQuadrant(kid.data, kid.width, kid.height, q[0], q[1]);
                     var hw = kid.width >> 1, hh = kid.height >> 1;
                     for(var r = 0; r < hh; r++){
                       base.data.set(half.subarray(r * hw, r * hw + hw),
@@ -2198,7 +2199,12 @@ window.ALandEditor = window.ALandEditor || {};
     //bake BEFORE, so correctness crawled up one level per run: v1 fixed lod 1, v2 fixed lod 2
     //and most of 3, and lod 4 was still 38 m out. A project stamped 1 or 2 is repaired-WRONG,
     //not repaired, and has to run again. That is what the version is for.
-    var full = src.heightPyramid !== 3;
+    //VERSION 5 (2026-09-15). 4 was the same fix as 5 — the 2x2 box sits half a child texel
+    //off the edge-aligned tile grid, compounding to metres of height by lod 4 on steep ground
+    //— but it POINT-SAMPLED, which aliased jagged ground into a crosshatch of spikes. 5 is
+    //the same aligned position with the binomial low pass (mipGenerator.heightmapEdgeQuadrant).
+    //A project stamped 3 or 4 runs the full repair once more.
+    var full = src.heightPyramid !== 5;
     var perLevel = [];
     for(var l = 0; l <= maxLod; l++) perLevel.push({});
     if(full){
@@ -2275,7 +2281,8 @@ window.ALandEditor = window.ALandEditor || {};
                                    lod + ' ' + j.x + '_' + j.y + ' keeps its previous heights');
                       return;
                     }
-                    var half = ALand.core.mipGenerator.heightmap(kid.data, kid.width, kid.height);
+                    //Edge-aligned tent, not the 2x2 box (see mipGenerator.heightmapEdgeQuadrant).
+                    var half = ALand.core.mipGenerator.heightmapEdgeQuadrant(kid.data, kid.width, kid.height, q[0], q[1]);
                     var hw = kid.width >> 1, hh = kid.height >> 1;
                     var ox = q[0] * hw, oy = q[1] * hh;
                     for(var yy = 0; yy < hh; yy++){
@@ -2307,7 +2314,7 @@ window.ALandEditor = window.ALandEditor || {};
                          (full ? ' (one-time full repair)' : '') +
                          (failedKids ? '  ⚠ ' + failedKids + ' child tiles unreadable' : ''));
       if(full && n){
-        src.heightPyramid = 3;
+        src.heightPyramid = 5;
         if(B.writeMapJson) return B.writeMapJson(director).then(function(){ return n; });
       }
       return n;

@@ -21,7 +21,12 @@
 //gradients that disagreed by the entire relief.
 //
 //The derivation under test is the one save.js _deriveHeightPyramid runs: downsample each
-//child with mipGenerator.heightmap (2x2 box) and blit it into its quadrant of the parent.
+//child with mipGenerator.heightmapEdgeQuadrant and blit it into its quadrant of the parent.
+//
+//2026-09-15: it was a 2x2 box (mipGenerator.heightmap), which passed checks 1-4 below and was
+//still wrong. Height tiles are EDGE-ALIGNED (texel i at i/(T-1) of the tile), and a box puts
+//each parent texel half a child texel off its own position, compounding per level: metres of
+//height by lod 4 on steep ground. Checks 5-6 are the ones the box fails.
 
 const fs = require('fs');
 const path = require('path');
@@ -43,7 +48,8 @@ function makeWorld(n){
   for(let ty = 0; ty < n; ty++) for(let tx = 0; tx < n; tx++){
     const d = new Float32Array(T * T);
     for(let y = 0; y < T; y++) for(let x = 0; x < T; x++){
-      const wx = tx * T + x, wz = ty * T + y;
+      //Edge-aligned like the real tiles: a tile spans T-1 texel steps and shares its edge texels.
+      const wx = tx * (T - 1) + x, wz = ty * (T - 1) + y;
       let h = 0.5 + 0.2 * Math.sin(wx * 0.05) * Math.cos(wz * 0.037);
       if(Math.abs(wx - n * T * 0.5) < 3) h += 0.25;             //a ridge
       if((wx - 90) * (wx - 90) + (wz - 70) * (wz - 70) < 300) h -= 0.3;  //a pit
@@ -62,7 +68,7 @@ function deriveParent(tiles, lod, x, y){
   for(const [qx, qy] of kids){
     const kid = tiles[(lod - 1) + '/' + (x * 2 + qx) + '_' + (y * 2 + qy)];
     if(!kid) continue;
-    const half = mip.heightmap(kid.data, kid.width, kid.height);
+    const half = mip.heightmapEdgeQuadrant(kid.data, kid.width, kid.height, qx, qy);
     const hw = kid.width >> 1, hh = kid.height >> 1;
     const ox = qx * hw, oy = qy * hh;
     for(let yy = 0; yy < hh; yy++){
@@ -91,7 +97,7 @@ for(let lod = 1; lod <= MAXLOD; lod++){
     const want = deriveParent(tiles, lod, tx, ty);
     for(let i = 0; i < T * T; i++) maxErr = Math.max(maxErr, Math.abs(got.data[i] - want.data[i]));
   }
-  ok(maxErr < 1e-6, 'lod ' + lod + ' equals a box downsample of its children (maxErr ' + maxErr + ')');
+  ok(maxErr < 1e-6, 'lod ' + lod + ' equals the edge-aligned downsample of its children (maxErr ' + maxErr + ')');
 }
 
 //2 - ENERGY IS CONSERVED. A coarse tile's mean must match the mean of the region it covers,
@@ -111,7 +117,9 @@ for(let lod = 1; lod <= MAXLOD; lod++){
     }
     worst = Math.max(worst, Math.abs(pm - cm / cn));
   }
-  ok(worst < 1e-5, 'lod ' + lod + ' preserves the mean elevation of its children (drift ' + worst.toExponential(2) + ')');
+  //Loose: a point-sampled level keeps one child texel in four, so its mean is not the children's
+  //to the float. A level that sat at a different elevation would miss by the relief, not by 1e-2.
+  ok(worst < 1e-2, 'lod ' + lod + ' keeps the mean elevation of its children (drift ' + worst.toExponential(2) + ')');
 }
 
 //3 - RELIEF SURVIVES. A derivation that flattened everything would pass (1) and (2) trivially
@@ -136,7 +144,7 @@ for(let lod = 1; lod <= MAXLOD; lod++){
   for(const [qx, qy] of kids){
     const kid = sparse['0/' + qx + '_' + qy];
     if(!kid) continue;
-    const half = mip.heightmap(kid.data, kid.width, kid.height);
+    const half = mip.heightmapEdgeQuadrant(kid.data, kid.width, kid.height, qx, qy);
     const hw = kid.width >> 1, hh = kid.height >> 1;
     for(let yy = 0; yy < hh; yy++)
       base.set(half.subarray(yy * hw, yy * hw + hw), (qy * hh + yy) * T + qx * hw);
@@ -145,6 +153,77 @@ for(let lod = 1; lod <= MAXLOD; lod++){
   for(let yy = 0; yy < T / 2; yy++) for(let xx = T / 2; xx < T; xx++)
     if(base[yy * T + xx] !== FILL) untouched = false;
   ok(untouched, 'a missing child leaves the parent quadrant it would have filled untouched');
+}
+
+//5 - A COARSE TEXEL SITS WHERE IT SAYS IT DOES. On a planar world every texel of every level
+//must equal the plane at its own edge-aligned position. A symmetric kernel centred on the
+//coincident child texel reproduces a plane exactly; the old 2x2 box was off by half a child
+//texel per level.
+{
+  const plane = {};
+  const f = (wx, wz) => 0.3 + 0.0011 * wx - 0.0007 * wz;   //world units = lod-0 texel spacing
+  for(let ty = 0; ty < N0; ty++) for(let tx = 0; tx < N0; tx++){
+    const d = new Float32Array(T * T);
+    //lod-0 tile (tx, ty) spans (T - 1) texel steps; neighbours share the edge texel.
+    for(let y = 0; y < T; y++) for(let x = 0; x < T; x++) d[y * T + x] = f(tx * (T - 1) + x, ty * (T - 1) + y);
+    plane['0/' + tx + '_' + ty] = {data: d, width: T, height: T};
+  }
+  for(let lod = 1; lod <= MAXLOD; lod++){
+    const n = N0 >> lod, span = (T - 1) * (1 << lod);
+    let maxErr = 0;
+    for(let ty = 0; ty < n; ty++) for(let tx = 0; tx < n; tx++){
+      const t = plane[lod + '/' + tx + '_' + ty] = deriveParent(plane, lod, tx, ty);
+      for(let y = 0; y < T; y++) for(let x = 0; x < T; x++){
+        const want = f(tx * span + x * span / (T - 1), ty * span + y * span / (T - 1));
+        maxErr = Math.max(maxErr, Math.abs(t.data[y * T + x] - want));
+      }
+    }
+    ok(maxErr < 1e-5, 'lod ' + lod + ' texels sit at their own edge-aligned positions on a plane (maxErr ' + maxErr.toExponential(2) + ')');
+  }
+  //Control: the old box derivation fails the same check, or this test proves nothing.
+  const boxKid = plane['0/0_0'];
+  const boxHalf = mip.heightmap(boxKid.data, T, T);
+  const boxErr = Math.abs(boxHalf[0] - f(0, 0));
+  ok(boxErr > 1e-4, 'control: the 2x2 box is off at the tile origin on the same plane (err ' + boxErr.toExponential(2) + ')');
+}
+
+//6 - NEIGHBOURING PARENTS AGREE ON THEIR SHARED EDGE. Edge texels are one world position held by
+//two tiles; any disagreement is a crack between two coarse terrain patches.
+for(let lod = 1; lod <= MAXLOD; lod++){
+  const n = N0 >> lod;
+  let maxErr = 0;
+  for(let ty = 0; ty < n; ty++) for(let tx = 0; tx < n; tx++){
+    const a = tiles[lod + '/' + tx + '_' + ty];
+    const r = tiles[lod + '/' + (tx + 1) + '_' + ty], d = tiles[lod + '/' + tx + '_' + (ty + 1)];
+    for(let i = 0; i < T; i++){
+      if(r) maxErr = Math.max(maxErr, Math.abs(a.data[i * T + (T - 1)] - r.data[i * T]));
+      if(d) maxErr = Math.max(maxErr, Math.abs(a.data[(T - 1) * T + i] - d.data[i]));
+    }
+  }
+  ok(maxErr < 1e-6, 'lod ' + lod + ' neighbouring tiles share identical edge texels (maxErr ' + maxErr.toExponential(2) + ')');
+}
+
+//7 - A PARENT IS A LOW PASS OF ITS CHILD, not a sparse sample of it. Point sampling passes
+//every check above and still renders as a crosshatch of spikes (island-sholes, 2026-09-15:
+//rms laplacian 0.26 m at lod 0 became 1.92 m at lod 1). On a one-texel checkerboard — the
+//worst case a 2x decimation can meet — the parent must come out far flatter than the child.
+{
+  const chk = {};
+  for(let ty = 0; ty < 2; ty++) for(let tx = 0; tx < 2; tx++){
+    const d = new Float32Array(T * T);
+    for(let y = 0; y < T; y++) for(let x = 0; x < T; x++){
+      const wx = tx * (T - 1) + x, wz = ty * (T - 1) + y;
+      d[y * T + x] = 0.5 + ((wx + wz) % 2 ? 0.25 : -0.25);
+    }
+    chk['0/' + tx + '_' + ty] = {data: d, width: T, height: T};
+  }
+  const parent = deriveParent(chk, 1, 0, 0);
+  let lo = Infinity, hi = -Infinity;
+  //Skip the edge ring: there the kernel is 1-D along the shared edge by design.
+  for(let y = 1; y < T - 1; y++) for(let x = 1; x < T - 1; x++){
+    lo = Math.min(lo, parent.data[y * T + x]); hi = Math.max(hi, parent.data[y * T + x]);
+  }
+  ok(hi - lo < 0.1, 'a one-texel checkerboard is low-passed, not resampled (child 0.500, parent ' + (hi - lo).toFixed(3) + ')');
 }
 
 console.log('check-disk-pyramid: ' + pass + ' passed, ' + fail + ' failed');

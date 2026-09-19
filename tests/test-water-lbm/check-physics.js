@@ -64,12 +64,12 @@ function bumps(w, h, list){
   let mid = 0; for(let x = x0 + 10; x <= x0 + 20; x++) mid += s.depth[w + x] / 11;
   let shock = x0; for(let x = x0; x < w; x++) if(s.depth[w + x] > 0.2) shock = x;
   const shockExp = 3.1 * s.time;
-  //KNOWN LIMIT: measured 20% low at the default tau 0.515 (13% at 0.55). The dam cell sits at
+  //Finite volume: 0.4% off. LBM KNOWN LIMIT: measured 20% low at the default tau 0.515 (13% at 0.55). The dam cell sits at
   //the critical point for all t and passes too little flow; viscosity (tau, Smagorinsky) makes
   //it worse, not better. A weir, also a critical section, is fine (check-steady.js), so this
   //is a transient on a flat-bed discontinuity. Graded at 25% so a regression shows, not so it
   //looks better than it is.
-  check('wet dam break (Stoker): middle state within 25% of 0.3965 m (KNOWN LIMIT, measured ~20%)', Math.abs(mid - 0.3965) / 0.3965 < 0.25, mid.toFixed(3) + ' m');
+  check('wet dam break (Stoker): middle state within 25% of 0.3965 m (LBM KNOWN LIMIT ~20% low; FV ~0.4%)', Math.abs(mid - 0.3965) / 0.3965 < 0.25, mid.toFixed(3) + ' m');
   check('  shock position within 12%', Math.abs((shock - x0) - shockExp) / shockExp < 0.12, (shock - x0) + ' m vs ' + shockExp.toFixed(1));
 }
 

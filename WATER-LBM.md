@@ -205,6 +205,71 @@ WATER-TYPES-PROGRESS.md): keep hardening the LBM, or move the core to a positivi
 finite-volume scheme (Kurganov–Petrova 2007 with hydrostatic reconstruction), which is what
 real-DEM flood models use. Its outputs, tests and GPU structure would be the same.
 
+## The core is now FINITE VOLUME (Dante, 2026-09-18)
+
+After the real-terrain check, the solver core moved to the scheme real-DEM flood models use.
+The branch and doc keep the LBM name; the LBM reference stays in the repo for comparison.
+
+**`src/js/runtime/terrain/WaterFVReference.js`**:
+- Godunov-type finite volume, unsplit, on the cell grid.
+- **Hydrostatic reconstruction** (Audusse et al. 2004): positivity-preserving and well-balanced
+  by construction. A dry bank simply carries no flux, so there are no bounce-back rules.
+- **HLL flux** with Einfeldt speeds.
+- **Second order:** MUSCL/minmod on h, η, u, v, plus the centred bed source, with Heun time
+  stepping. It falls back to first order next to dry cells.
+- **Semi-implicit Manning.** Desingularised film velocity. CFL 0.3.
+- **The same API as the LBM reference**, so the same tests (`SOLVER=fv|lbm`) and the same crop
+  harness run on either.
+
+| check | FV | LBM |
+|---|---|---|
+| lake at rest (with dry islands) | 1e-15 | 1e-14 |
+| Manning channel | 0.07 % | 0.15 % |
+| Stoker middle state | **0.4 %** | −20 % |
+| dry dam-break front (Ritter 94 m) | **72 m** | 24 m |
+| spill: depth vs Manning (12 m channel) | **0.0 %** | +6 % |
+| free weir head | +14 … +28 % (KNOWN LIMIT) | water ran uphill once the weir was truly free |
+| two equal sills | 50.0 / 50.0 | 50.5 / 49.5 |
+| thin film on a steep bank, flowing | 0.80 m/s max | 0.83 m/s max |
+
+**FV known limit.** Hydrostatic reconstruction sees a bed drop of about one water depth per
+cell as a dry face. It passes dam-break flow there instead of critical flow (Delestre et al.
+2012), so a pond over a sharp sill sits ~2–4 cm high. It fades when the drop spans several
+cells.
+
+**The weir test was wrong at first.** It had a 1 % channel below the crest, whose normal depth
+is above critical, so the weir was submerged and the free-weir formula did not apply. It is now
+1D with a 10 % drop. Under the corrected test the LBM's earlier "pass" turned out to be water
+running uphill.
+
+### FV on the hero-creek crop (CPU, 2026-09-18)
+
+Stable throughout: 2400 s simulated, 91.6k steps, 36 min on the CPU. Steady by ~1400 s:
+constant volume, levels moving < 1 cm per 50 s, outflow within 3.5 % of the inlet's delivered
+flow. Graded by `hero-creek/survey/compare-crop.py`, D8 and FV on identical inputs:
+
+| metric | D8 | FV |
+|---|---|---|
+| side outlet surface over the pond | +0.45 m | **−0.11 m** |
+| main outlet dry metres (of 60) | 45 | **0** |
+| split main / side | 0 / 100 | **77 / 23** |
+| overhang > 15 cm | 0.32 % (max 0.32 m) | **0 %** (max 0.09 m) |
+| boulder mound | 0.32 m | 0.20 m |
+| pond level | 8.66 (= sill) | 9.31 |
+
+Reading it:
+- **The river goes overbank, correctly.** The carved main channel (12 m × 0.6 m) holds ~17 m³/s
+  bank-full, and below the confluence it carries 21–23 at the 55 % + 40 % sources. D8's
+  4√Q width never knows a channel's capacity.
+- **The pond over-tops its 0.6 m rim** (level 9.31 vs rim 9.26). A pond passing 21 m³/s through
+  ~28 m of sill needs ~0.6 m of head. The over-topping also skews the split.
+- **The boulder mound is stagnation head, v²/2g ≈ 0.2–0.3 m at 2–2.5 m/s.** "A few cm" in the
+  target table above was wrong physics.
+- **"Sideways > 45°" rose (19 → 31 %).** It was built to catch D8's draped banks and counts real
+  eddies and overbank recirculation; retired as a metric for real-flow solutions.
+- **Test-world follow-up:** keep the flow in-bank, with lower sources or a deeper channel and a
+  taller rim.
+
 ## Decisions (Dante, 2026-09-18)
 
 1. **Deep lakes (> ~3 m) hold at D8's level** (Dirichlet); shallower ponds are simulated.

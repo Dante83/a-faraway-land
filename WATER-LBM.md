@@ -416,6 +416,17 @@ defaults to; the export was made at 55/40 = 23.0.
 3. **One variable at a time.** Overbank spilling entangles with every other metric in
    `grade.py`; the "sideways > 45°" metric was already retired for counting real eddies.
 
+**The great-flood alarm: a spill ratio.** `world-view.py` prints wetted cells over D8's wetted
+cells, and it is the one number a bake could warn on, because D8's 4√Q ribbon is full by
+construction: ~1 means the flow sits in the channel D8 drew, and 3 means it is everywhere.
+hero-creek measures 2.77 at 55/40, 1.74 at 45/35, and 0.92 at 25/20 — where the creek retreats
+into the bottom of its bed and runs as a thread with dry bed either side, still continuous from
+both sources to the sea, while the pond stays full to its sill because a basin fills to its lip
+whatever the discharge. Dry river beds and held ledges are not features to build; they fall out
+of wet/dry plus hydrostatic reconstruction. (A true waterfall ledge is the exception: the design
+cuts falls out of the domain, lip as sink and foot as source, so a plunge pool is Phase 6
+coupling work.)
+
 **But this must not become "we never test overbank."** Spilling is physically right and is
 precisely what D8 cannot do, and it will happen constantly in user worlds, where the channel
 comes from a capped carve or from sculpted terrain while the flow comes from a percentage

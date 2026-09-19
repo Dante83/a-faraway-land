@@ -136,7 +136,51 @@ editor bake at hero-creek size, but not dense at island-sholes' 4096² (1.6 GB).
 5. **Later:** the live a-water window (512² at 1 m, D8 or baked-LBM boundary conditions at
    its edges).
 
-## Open questions for Dante
+## Milestone 1 (2026-09-18): the CPU reference
+
+`src/js/runtime/terrain/WaterLBMReference.js`, tested by `tests/test-water-lbm/run.sh`
+(16 checks, ~15 s, all pass). The tests changed the method in six places, all in the
+reference's header:
+
+- **Bed force weights: 1/3 axis, 1/12 diagonal**, twice the equilibrium's gh² weights.
+  - A single 1/6 for all eight directions gives the right total force but left still water
+    moving at 7 cm/s.
+  - With these weights the arriving population equals the destination's own equilibrium, so
+    lake-at-rest holds to 1e-14.
+  - The force is applied only on wet–wet links, because it cancels in pairs; one-sided at a
+    shoreline it created 4% of the water.
+- **Domain walls are free-slip mirrors**, and a reflected diagonal lands one cell along the
+  wall, carrying the bed force. River banks keep full bounce-back.
+- **Friction and speed cap by exact difference.** The cap is 0.5 e. Dry cells reset to the
+  equilibrium of what arrived, with no relaxation to rest (that stalled fronts). Negative
+  cells are zeroed with the deficit taken back from wet cells, so volume is exact.
+- **tau 0.515.** At 0.55 the lattice viscosity doubled the drag in a 6 m channel. Smagorinsky
+  is implemented but OFF: it made the dam break worse.
+
+| check | result |
+|---|---|
+| lake at rest (all wet / with a dry island) | max \|u\| 1e-14; volume drift 1e-16 |
+| uniform channel vs Manning | 0.15 % |
+| spill into a dry 1 % channel | outflow = inflow within 1 %; depth +6 % over Manning (12 m channel) |
+| weir head vs broad-crested theory | +11 % / −14 % at q 0.8 / 3.2 m³/s |
+| **two equal sills (the hero-creek split)** | **50.5 / 49.5 %** (D8: 0 / 100) |
+| Stoker wet dam break | shock position −3 %; middle state **−20 % (KNOWN LIMIT)** |
+| Ritter dry dam break | front 24 m vs 94 m (**KNOWN LIMIT**); volume exact |
+
+**Known limits.** All three are measured, not guessed:
+- **Transient fronts.** A dam discontinuity choked at the critical point, and fronts over dry
+  ground are slow. Neither changes the steady state, which the bake wants.
+- **Narrow channels run deep.** No-slip banks add drag on top of Manning: +15 % at 6 cells,
+  +7 % at 12.
+
+## Decisions (Dante, 2026-09-18)
+
+1. **Deep lakes (> ~3 m) hold at D8's level** (Dirichlet); shallower ponds are simulated.
+2. **On by default once hero-creek passes.** a-water is the only reader of the water export,
+   so "on when a-water uses it" is the same thing. A project setting turns it off.
+3. **Carve stays, as a per-project setting** (off on hero-creek).
+
+## Open questions for Dante (answered above)
 
 1. Should deep lakes stay D8-fixed (Dirichlet), or be simulated too (smaller Δt, slower)?
 2. Once hero-creek passes, is the LBM the default for Solve Water, or opt-in per project?

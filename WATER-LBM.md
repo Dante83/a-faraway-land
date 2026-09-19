@@ -390,6 +390,47 @@ carries a minimum-depth threshold of its own.
 Reach levels, D8 → FV: source 13.84 → 14.35, confluence 11.55 → 12.12, pond 8.66 → 9.34,
 main outlet 8.66 → 9.42, fall 4.68 → 5.47, coast 0.00 → **0.00** (the sea boundary holds).
 
+### In bank or overbank: what the flows do (2026-09-19)
+
+`SOURCES=45,35 node fv-gpu.mjs world` re-runs the island at a-land's own Flow Volume
+percentages (`q = 100 (pct/100)³`, so 9.11 + 4.29 = 13.4 m³/s). 45/35 is what `hc-solve.js`
+defaults to; the export was made at 55/40 = 23.0.
+
+| | D8 | FV 55/40 | FV 45/35 |
+|---|---|---|---|
+| flowing cells (island, sea excluded) | 12509 | 34685 | **21750** |
+| depth p10/p50/p90 m | 0.10/0.39/0.92 | 0.04/0.21/0.93 | 0.03/0.35/1.08 |
+| under 3 cm | 2.3 % | 7.5 % (2601 cells) | **9.3 % (2023 cells)** |
+| speed p50/p90 m/s | 0.82/1.04 | 1.01/2.45 | 1.05/2.25 |
+| pond level (rim 9.26) | 8.66 | 9.34 — over | **9.20 — under** |
+| pond split main/side | 0/100 | 76/24 | 78/22 |
+| converged? | — | no, 3050 s and still moving | **yes, steady at 773 s (7.7 s wall)** |
+
+**Three reasons hero-creek should be graded in bank**, beyond "users author better":
+1. **It converges.** At 45/35 the run stops on its own convergence test at 773 s. At 55/40 it
+   is still moving at 3050 s and ends on the step cap, so "the bake finished" carries no
+   information.
+2. **The pond sits under its rim** (9.20 against 9.26). The headline metric is the split
+   across two equal sills, which D8 gets as 0/100; while the pond over-tops, that split is
+   partly rim overtopping rather than sill hydraulics, so it grades the wrong thing.
+3. **One variable at a time.** Overbank spilling entangles with every other metric in
+   `grade.py`; the "sideways > 45°" metric was already retired for counting real eddies.
+
+**But this must not become "we never test overbank."** Spilling is physically right and is
+precisely what D8 cannot do, and it will happen constantly in user worlds, where the channel
+comes from a capped carve or from sculpted terrain while the flow comes from a percentage
+slider. Both settings are now one env var apart; keep 55/40 as the overbank case.
+
+**The thin fringe is structural, not a flow-tuning problem.** Dropping to 45/35 cuts the
+under-3 cm film from 2601 cells to 2023, but as a SHARE of wetted ground it rises, 7.5 % to
+9.3 %, because the deep area shrinks faster than the edge does. Every wetted boundary passes
+through 0–3 cm on its way to dry, so no discharge makes it go away. a-water discards below
+3 cm (the Phase 4 thickness fade), which is why it reads as a halo of nothing. The answer is
+the one already on the roadmap — wet-sand albedo under thin water, a-water Phase 9 — rather
+than a minimum-depth threshold in the tile export, which would only move the discontinuity to
+a different depth and would make the export lie about where water is, which the foam and flow
+fields also read.
+
 ### Throughput (RTX 4090, ANGLE/Vulkan)
 
 | grid | steps/s | ms/step | cell-steps/s |

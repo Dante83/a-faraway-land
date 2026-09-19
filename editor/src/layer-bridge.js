@@ -3555,6 +3555,23 @@
   B.waterSettings = function(){ return B.projectSettings('water'); };
   B.saveWaterSettings = function(s){ return B.setProjectSettings('water', s); };
 
+  //The one switch the shallow-water pass hangs on (settings.water.params.lbm). It lives in the
+  //project, so it survives a reload and travels with the world; `opts` may be an options object
+  //(see WaterFVBake's header) instead of true. It says so out loud, because a pass that stays
+  //quiet when it is off is impossible to tell apart from one that is broken.
+  B.setShallowWater = function(on, opts){
+    var cfg = B.waterSettings() || {};
+    var params = Object.assign({}, cfg.params || {});
+    if(on) params.lbm = opts || true; else delete params.lbm;
+    B.saveWaterSettings(Object.assign({}, cfg, { params: params }));
+    var FV = ALand.runtime.terrain && ALand.runtime.terrain.WaterFVBake;
+    var d = B.director, renderer = d && d.sceneEl && d.sceneEl.renderer;
+    var ready = !!(FV && FV.available(renderer));
+    console.log('[a-land] shallow-water pass ' + (on ? 'ON' : 'off') + ' for this project' +
+                (on ? (ready ? ' — Solve Water to use it' : ' — BUT this context has no WebGL2 float render targets, so it will decline') : ''));
+    return params.lbm || false;
+  };
+
   //Gather engine intents from the placed markers + the Sea Level tool value. World →
   //solve-grid cells; world-Y meters → normalized heights. Discharge: the Water Source
   //tool's Flow Volume % maps linearly onto 0..10 m³/s (50% default = a healthy creek).
@@ -3681,7 +3698,10 @@
     function _refineFV(m, bedGrid){
       var FV = ALand.runtime.terrain && ALand.runtime.terrain.WaterFVBake;
       var d2 = B.director, renderer = d2 && d2.sceneEl && d2.sceneEl.renderer;
-      if(!FV || !bedGrid || !engineParams.lbm) return Promise.resolve(m);
+      if(!engineParams.lbm) return Promise.resolve(m);        //off by default; stays quiet
+      if(!FV){ console.warn('[a-land] settings.water.params.lbm is set but WaterFVBake is not loaded'); return Promise.resolve(m); }
+      if(!bedGrid){ console.warn('[a-land] shallow-water pass skipped: the solve returned no bed grid'); return Promise.resolve(m); }
+      console.log('[a-land] shallow water: solving (' + n + '\u00b2 grid)\u2026');
       var solve = { level: m.level, depth: m.depth, velX: m.velX, velZ: m.velZ,
                     energy: m.energy, type: m.waterType || m.type };
       return FV.refine({

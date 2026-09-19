@@ -45,7 +45,8 @@ try {
   check('depths stay physical', r.bad.depth === 0, r.bad.depth + ' bad');
   check('types stay in WaterSolve\'s codes', r.bad.type === 0, r.bad.type + ' bad');
   check('energy stays 0..1', r.bad.energy === 0, r.bad.energy + ' bad');
-  check('still bodies stay exactly still', r.bad.stillMoving === 0, r.bad.stillMoving + ' body cells carry velocity');
+  check('the held sea carries no velocity at all', r.bad.oceanMoving === 0, r.bad.oceanMoving + ' ocean cells carry velocity');
+  check('spill onto dry ground is not typed as sea', r.bad.spillTypedSea === 0, r.bad.spillTypedSea + ' newly wet cells typed ocean');
   check('drained cells are cleaned, not left with a surface', r.bad.staleWet === 0, r.bad.staleWet + ' dry cells still carry a level');
   check('the sea is held, not simulated', r.oceanUntouched.unchanged === r.oceanUntouched.cells,
         r.oceanUntouched.unchanged + ' / ' + r.oceanUntouched.cells + ' unchanged');
@@ -57,6 +58,13 @@ try {
   const num = v => typeof v === 'number' && isFinite(v);
   check('the creek runs the whole way down', [r.confluence, r.mainOutlet, r.fall].every(num),
         [r.confluence, r.mainOutlet, r.fall].map(v => (num(v) ? v.toFixed(2) : 'DRY')).join(' / '));
+  //D8 stamps a pond's BODY down its outlet channel, so "still because D8 called it a lake"
+  //shipped the main outlet as 1.16 m of water at 0.000 m/s — and the pond's outflow split, the
+  //number this solver exists to fix, came out of the export as D8's 0/100 all over again.
+  check('a moving body ships its current', r.pondSpeed > 0.2 && r.mainOutletSpeed > 0.2 && r.sideOutletSpeed > 0.2,
+        'pond ' + r.pondSpeed.toFixed(2) + ', outlets ' + r.mainOutletSpeed.toFixed(2) + '/' + r.sideOutletSpeed.toFixed(2) + ' m/s');
+  check('and stays the body D8 found, so map.json\'s bodies still describe it',
+        r.wasLakeNowRiver === 0 && r.lakeCells > 1000, r.lakeCells + ' lake cells, ' + r.wasLakeNowRiver + ' retyped');
   check('it reports progress while it runs', r.progressTicks > 5 && r.lastPhase === 'shallow water', r.progressTicks + ' ticks');
   check('nothing was clipped negative', s.boxes.every(b => b.clipped < 1e-6));
 } finally {

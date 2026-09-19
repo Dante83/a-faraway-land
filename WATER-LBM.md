@@ -530,6 +530,28 @@ itself where the hero-creek export is missing.
 On that export it solves **one domain of 229k cells in 2.3 s**, converging at 786 s simulated,
 and reproduces the standalone harness: spill 2.82× against 2.77×, pond 9.33 against 9.34.
 
+### Two defects the first real bake found (2026-09-19)
+
+Both were in the write-back, both invisible to the harness runs, and both are now guarded by
+`check-fv-bake.mjs`.
+
+**1. The pond's outflow shipped as still water.** a-water's contract is that a lake has exactly
+zero velocity, so body cells kept D8's zeros. But "body" is D8's footprint, and D8 stamps a
+pond's body down its outlet channel: hero-creek's main outlet exported 1.16 m of water at
+0.000 m/s, and the pond's outflow split — the number this whole solver exists to fix, D8's
+0/100 — came out of the export as 0/100 again. A body cell now keeps its zeros only while the
+solution agrees it is still (`stillSpeedM`, 5 cm/s); above that it ships its real current and
+energy while STAYING the body D8 found, because retyping it would contradict map.json's
+`bodies`. Measured on hero-creek: 3232 of its 3234 pond cells move faster than 5 cm/s, because
+that "pond" is a wide spot in a river carrying 13–23 m³/s, not a lake.
+
+**2. Overbank spill shipped as sea.** `WaterSolve` writes type 0 for the ocean AND for dry
+ground, so testing the type alone filed every cell the solver newly wets as a body cell:
+21651 cells of creek bank exported as ocean, with velocity. "Was this a body cell?" needs D8's
+WET mask as well as its type. This is the same conflation that produced a wrong stats table in
+`world-view.py` earlier the same day — worth remembering as a trap in this export, not a
+one-off.
+
 ### Known, for the first browser run
 
 - **hero-creek's `settings.water.resolution` is 4096** on a 1024 m world — 0.25 m cells, 16.8M

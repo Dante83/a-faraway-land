@@ -27,11 +27,18 @@
 //    which is how a pond finds its own shoreline and its own outlet split.
 //  - the box edge is open (zero-gradient); the margin puts it on dry ground or in held sea.
 //
-//STILL BODIES STAY STILL. a-water's contract is that a lake or the sea has exactly zero
-//velocity and zero energy. A simulated pond really does carry a current, but shipping that
-//would reclassify ponds as flowing water downstream, so body cells keep D8's zeros and only
-//their LEVEL comes from here (which is the part that matters: hero-creek's pond sits 0.5 m over
-//its sill, which is what makes both its outlets run). `stillBodies: false` ships the currents.
+//STILL BODIES STAY STILL — WHERE THEY ARE ACTUALLY STILL. a-water's contract is that a lake has
+//exactly zero velocity and zero energy, so a body cell keeps D8's zeros. But "body" is D8's
+//footprint, and D8 stamps a pond's body down its outlet channel: on hero-creek the main outlet
+//shipped 1.16 m of water at exactly 0.000 m/s, and the pond's outflow split — the headline
+//number this solver exists to fix, D8's 0/100 — came out of the export as 0/100 again.
+//So a body cell is kept still only while the solution agrees it is still (|u| <= stillSpeedM,
+//5 cm/s); above that it ships its real current and energy, while STAYING the body D8 found —
+//retyping it would contradict map.json's `bodies`. A quiet lake keeps its bit-exact zeros; a
+//spillway runs. `stillBodies: false` ships every current.
+//
+//hero-creek is the case that makes this concrete: 3232 of its 3234 pond cells move faster than
+//5 cm/s, because its "pond" is a wide spot in a river carrying 13-23 m3/s, not a lake.
 //
 //ENERGY comes out better than it went in: D8 estimates Froude from hydraulic geometry, while
 //this has a real depth and a real velocity, so energy = min(1, Fr/froudeWhitewater) with
@@ -39,7 +46,7 @@
 //
 //PARAMS: `settings.water.params.lbm`, either `true` or an object:
 //  { tMax: 3000, chunkT: 50, marginM: 16, lakeFreezeM: 3, sourceDhPerStepM: 0.002,
-//    dtInterval: 1, maxCells: 4194304, stillBodies: true, spillWarn: 2.5 }
+//    dtInterval: 1, maxCells: 4194304, stillBodies: true, stillSpeedM: 0.05, spillWarn: 2.5 }
 //
 //ASYNC ON PURPOSE: it yields to the browser between chunks, so a 30 s solve does not freeze
 //the editor, and `onProgress` moves while it runs.
@@ -56,7 +63,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
 
   var DEF = {
     tMax: 3000, chunkT: 50, marginM: 16, lakeFreezeM: 3.0, sourceDhPerStepM: 0.002,
-    dtEstS: 0.02, dtInterval: 1, maxCells: 4194304, stillBodies: true, spillWarn: 2.5,
+    dtEstS: 0.02, dtInterval: 1, maxCells: 4194304, stillBodies: true, stillSpeedM: 0.05, spillWarn: 2.5,
     minComponentCells: 12
   };
 
@@ -270,16 +277,23 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         wetAfter++;
         ctx.depth[i] = hh;
         ctx.level[i] = (bed[j] + hh) / ctx.vScale;
-        var wasBody = still[j] || ctx.type[i] === T_LAKE || ctx.type[i] === T_OCEAN;
-        if(wasBody && P.stillBodies){
+        var ux0 = s.ux[j], uy0 = s.uy[j];
+        //"Was this a body cell?" needs D8's WET mask, not its type alone: WaterSolve writes
+        //type 0 for the ocean AND for dry ground, so testing the type by itself files every
+        //cell the solver newly wets — all the overbank spill — as sea. It shipped 21651 cells
+        //of creek bank as ocean before this line read depth0 as well.
+        var wasBody = depth0[j] > 0 && (ctx.type[i] === T_LAKE || ctx.type[i] === T_OCEAN);
+        if(wasBody && P.stillBodies && Math.hypot(ux0, uy0) <= P.stillSpeedM){
           ctx.velX[i] = 0; ctx.velZ[i] = 0; ctx.energy[i] = 0;
-          if(ctx.type[i] !== T_OCEAN && ctx.type[i] !== T_LAKE) ctx.type[i] = T_LAKE;
         } else {
-          var ux = s.ux[j], uy = s.uy[j];
+          var ux = ux0, uy = uy0;
           ctx.velX[i] = ux; ctx.velZ[i] = uy;
           var Fr = Math.hypot(ux, uy) / Math.sqrt(G * Math.max(hh, 1e-4));
           var e = Fr / ctx.froudeWhitewater; if(e > 1) e = 1;
           ctx.energy[i] = e;
+          //D8 decides WHAT KIND of body a cell belongs to and this decides what its surface
+          //does, so a moving lake cell ships its current but stays a lake: retyping it would
+          //contradict map.json's `bodies`, which still describes the pond D8 found.
           if(!wasBody) ctx.type[i] = e >= ctx.whitewaterTypeAt ? T_WHITE : T_RIVER;
         }
       }

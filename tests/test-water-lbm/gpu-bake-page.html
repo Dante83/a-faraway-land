@@ -52,8 +52,17 @@ window.runBake = async function(p){
   const at = (x, z, arr) => arr[Math.round(z - 0.5) * N + Math.round(x - 0.5)];
   const lvlAt = (x, z) => { const i = Math.round(z - 0.5) * N + Math.round(x - 0.5);
                             return depth[i] > 0 ? level[i] * VS + V0 : NaN; };
-  let bad = { level: 0, depth: 0, type: 0, energy: 0, stillMoving: 0, staleWet: 0 };
-  let wet = 0, flowing = 0;
+  //Max current in a small window: a pond must read still, its spillway must not.
+  const spdAt = (x, z, r = 3) => {
+    let m = 0;
+    for(let dz = -r; dz <= r; dz++) for(let dx = -r; dx <= r; dx++){
+      const i = (Math.round(z - 0.5) + dz) * N + Math.round(x - 0.5) + dx;
+      if(depth[i] > 0.005) m = Math.max(m, Math.hypot(velX[i], velZ[i]));
+    }
+    return m;
+  };
+  let bad = { level: 0, depth: 0, type: 0, energy: 0, oceanMoving: 0, staleWet: 0, spillTypedSea: 0 };
+  let wet = 0, flowing = 0, lakeCells = 0, lakeStill = 0, wasLakeNowRiver = 0;
   for(let i = 0; i < N * N; i++){
     const d = depth[i], t = type[i], l = level[i], e = energy[i];
     if(d > 0){
@@ -62,8 +71,12 @@ window.runBake = async function(p){
       if(!(d >= 0 && d < 100)) bad.depth++;
       if(!(t === 0 || t === 1 || t === 2 || t === 3)) bad.type++;
       if(!(e >= 0 && e <= 1)) bad.energy++;
-      if((t === 0 || t === 1) && (velX[i] !== 0 || velZ[i] !== 0)) bad.stillMoving++;
+      if(t === 0 && (velX[i] !== 0 || velZ[i] !== 0)) bad.oceanMoving++;
+      //Water the solver put on ground D8 left dry must not ship as sea (type 0 = ocean OR dry).
+      if(t === 0 && !(before.depth[i] > 0)) bad.spillTypedSea++;
       if(t >= 2) flowing++;
+      if(t === 1){ lakeCells++; if(velX[i] === 0 && velZ[i] === 0) lakeStill++; }
+      if(t >= 2 && before.type[i] === 1) wasLakeNowRiver++;
     } else {
       if(l >= 0) bad.staleWet++;                   //drained but still carrying a surface
     }
@@ -71,8 +84,9 @@ window.runBake = async function(p){
   const out = {
     stats, wallMs, progressTicks: progress.length,
     lastPhase: progress.length ? progress[progress.length - 1][1] : null,
-    wet, flowing, bad,
+    wet, flowing, bad, lakeCells, lakeStill, wasLakeNowRiver,
     pond: lvlAt(504.58, 499.91), coast: lvlAt(512, 905), confluence: lvlAt(518.68, 330.93),
+    pondSpeed: spdAt(504.58, 499.91), mainOutletSpeed: spdAt(523.47, 525.74), sideOutletSpeed: spdAt(535.31, 490.99),
     mainOutlet: lvlAt(523.47, 525.74), fall: lvlAt(472, 765),
     pondBefore: before.depth[Math.round(499.91 - 0.5) * N + Math.round(504.58 - 0.5)] > 0
       ? before.level[Math.round(499.91 - 0.5) * N + Math.round(504.58 - 0.5)] * VS + V0 : NaN,

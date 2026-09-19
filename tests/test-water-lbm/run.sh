@@ -20,4 +20,7 @@ elif ! command -v google-chrome >/dev/null && ! command -v chromium >/dev/null &
 else
   echo "=== check-gpu-parity ==="
   node check-gpu-parity.mjs
+  echo
+  echo "=== check-fv-bake ==="
+  node check-fv-bake.mjs
 fi

@@ -1,0 +1,88 @@
+<!doctype html>
+<!-- gpu-bake-page.html — drive WaterFVBake.refine() over hero-creek's real D8 export, exactly
+     as layer-bridge.js does: same arrays, same units, same intents. Checked by
+     check-fv-bake.mjs. -->
+<html>
+<head><meta charset="utf-8"><title>shallow-water bake pass</title></head>
+<body>
+<canvas id="c" width="16" height="16"></canvas>
+<pre id="out"></pre>
+<script type="module">
+import * as THREE from './.cache/three.module.js';
+window.THREE = THREE;
+window.ALand = {};
+const N = 1024, V0 = -20, VS = 200;
+async function loadClassic(src){ (0, eval)(await (await fetch(src)).text() + '\n//# sourceURL=' + src); }
+async function typed(file, T){ return new T(await (await fetch('/data/' + file)).arrayBuffer()); }
+
+window.runBake = async function(p){
+  p = p || {};
+  await loadClassic('/src/js/runtime/terrain/WaterFVGPU.js');
+  await loadClassic('/src/js/runtime/terrain/WaterFVBake.js');
+  const FV = ALand.runtime.terrain.WaterFVBake;
+  const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: false });
+
+  const [grid, level, depth, velX, velZ, energy, type] = await Promise.all([
+    typed('grid1024.f32', Float32Array), typed('d8.level.f32', Float32Array),
+    typed('d8.depth.f32', Float32Array), typed('d8.velX.f32', Float32Array),
+    typed('d8.velZ.f32', Float32Array), typed('d8.energy.f32', Float32Array),
+    typed('d8.type.u8', Uint8Array)]);
+  const before = { depth: depth.slice(), type: type.slice(), level: level.slice() };
+  const solve = { level, depth, velX, velZ, energy, type };
+
+  //The intents the editor would gather: sea level normalised, sources in cell coords with
+  //discharge in m3/s (Flow Volume 55 % and 40 % through WaterSolve's 100*(fv)^3 curve).
+  const intents = {
+    seaLevel: (0 - V0) / VS,
+    sources: [{ cx: 516.75 - 0.5, cy: 176.44 - 0.5, discharge: 100 * Math.pow(p.main ?? 0.55, 3) },
+              { cx: 305.98 - 0.5, cy: 205.32 - 0.5, discharge: 100 * Math.pow(p.trib ?? 0.40, 3) }],
+    lakes: [], sinks: []
+  };
+  const params = { lbm: p.lbm === undefined ? { tMax: p.tMax || 3000 } : p.lbm, manningN: 0.035 };
+  const progress = [];
+  const t0 = performance.now();
+  const stats = await FV.refine({
+    grid, w: N, h: N, geom: { spacingWorld: 1, vScale: VS }, solve, intents, params,
+    renderer, onProgress: (f, ph) => { if(progress.length < 4000) progress.push([f, ph]); }
+  });
+  const wallMs = performance.now() - t0;
+  if(!stats) return { stats: null, wallMs, progress: progress.length };
+
+  //Probes a caller can assert on.
+  const at = (x, z, arr) => arr[Math.round(z - 0.5) * N + Math.round(x - 0.5)];
+  const lvlAt = (x, z) => { const i = Math.round(z - 0.5) * N + Math.round(x - 0.5);
+                            return depth[i] > 0 ? level[i] * VS + V0 : NaN; };
+  let bad = { level: 0, depth: 0, type: 0, energy: 0, stillMoving: 0, staleWet: 0 };
+  let wet = 0, flowing = 0;
+  for(let i = 0; i < N * N; i++){
+    const d = depth[i], t = type[i], l = level[i], e = energy[i];
+    if(d > 0){
+      wet++;
+      if(!(l >= 0 && l <= 1)) bad.level++;
+      if(!(d >= 0 && d < 100)) bad.depth++;
+      if(!(t === 0 || t === 1 || t === 2 || t === 3)) bad.type++;
+      if(!(e >= 0 && e <= 1)) bad.energy++;
+      if((t === 0 || t === 1) && (velX[i] !== 0 || velZ[i] !== 0)) bad.stillMoving++;
+      if(t >= 2) flowing++;
+    } else {
+      if(l >= 0) bad.staleWet++;                   //drained but still carrying a surface
+    }
+  }
+  const out = {
+    stats, wallMs, progressTicks: progress.length,
+    lastPhase: progress.length ? progress[progress.length - 1][1] : null,
+    wet, flowing, bad,
+    pond: lvlAt(504.58, 499.91), coast: lvlAt(512, 905), confluence: lvlAt(518.68, 330.93),
+    mainOutlet: lvlAt(523.47, 525.74), fall: lvlAt(472, 765),
+    pondBefore: before.depth[Math.round(499.91 - 0.5) * N + Math.round(504.58 - 0.5)] > 0
+      ? before.level[Math.round(499.91 - 0.5) * N + Math.round(504.58 - 0.5)] * VS + V0 : NaN,
+    oceanUntouched: (() => { let same = 0, n = 0;
+      for(let i = 0; i < N * N; i++) if(before.type[i] === 0 && before.depth[i] > 0){ n++; if(depth[i] === before.depth[i]) same++; }
+      return { cells: n, unchanged: same }; })()
+  };
+  document.getElementById('out').textContent = JSON.stringify(out, null, 1);
+  return out;
+};
+</script>
+</body>
+</html>

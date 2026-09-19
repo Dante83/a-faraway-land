@@ -131,8 +131,8 @@ editor bake at hero-creek size, but not dense at island-sholes' 4096² (1.6 GB).
    - **mass conservation:** closed box, drift < 1e-6.
 2. **GPU stepper** — DONE 2026-09-19 as `WaterFVGPU.js` (GLSL strings + a THREE runner),
    with parity against the CPU reference in headless Chrome. See milestone 2 below.
-3. **Editor integration** behind the flag. hero-creek graded by `baseline.py` against the D8
-   baseline; then Dante's browser check in a-water.
+3. **Editor integration** behind the flag — BUILT 2026-09-19 (`WaterFVBake.js`), awaiting
+   Dante's Solve Water and the a-water look. See milestone 3 below.
 4. **Large worlds.** The active domain is D8-wet + margin. It is split into ≤ 1024² windows,
    solved upstream to downstream, each window's inflow the previous window's outflow.
    island-sholes.
@@ -474,6 +474,73 @@ defaults to 1, which is also what parity with the CPU requires.
 
 **Next: milestone 3**, the editor bake behind `settings.water.params.lbm`, graded on
 hero-creek by `baseline.py`.
+
+## Milestone 3 (2026-09-19): the editor bake
+
+`src/js/runtime/terrain/WaterFVBake.js`, called from `generateWaterSolve` in
+`editor/src/layer-bridge.js` between the D8 worker's result and `_park()`, on both paths (the
+interactive solve and Bake & Export's `carve:false` re-solve). It takes D8's fields as its
+initial state and hands back the same arrays in the same units, so the preview, WaterTileExport,
+the tiles and a-water cannot tell it ran.
+
+**Switching it on.** `settings.water.params.lbm`, either `true` or an options object. Without
+it — or without WebGL2 float render targets — `refine()` resolves untouched and the D8 solve
+stands. A failure inside it is caught and logged, and D8's solve stands too: this pass can never
+lose you a solve.
+
+**The active domain.** Solving a whole 4096² world would be 16.8M cells and about a gigabyte of
+render targets, nearly all of it sea or dry ground. Instead the wet non-ocean cells are dilated
+by `marginM` (16 m, a DISTANCE so it means the same at 1 m and 0.25 m cells), labelled into
+connected components, and each component's box is solved on its own. The sea is never
+simulated, only held — which also buys a bigger time step, since the CFL reduction stops seeing
+8 m of ocean (hero-creek: dt 0.0168 s over the whole island against 0.027 s on the creek box).
+
+**The dilation is not an optimisation, it is a correctness fix.** Labelling D8's wet cells
+directly splits a creek at its waterfall, because D8's fall cells are their own thing. Solved
+separately, the downstream reach has NO INFLOW: it drains what it started with and dries up.
+That is exactly what happened on the first run here — hero-creek's reach below the fall went dry
+while the reach above it ran. Dilating first links anything closer than 2 × margin.
+
+**What survives from D8 and what does not.** D8 still decides where water goes: routing,
+discharge, which cells are ocean, which are a lake body, and the carve. This decides what the
+surface does once it is there. So a cell's body class survives; its level, depth and velocity do
+not. Held cells — the sea, a lake deeper than `lakeFreezeM` — are boundary conditions and are
+not written back at all, so they stay byte-identical to the solve that made them (writing them
+back put D8's own numbers through a float64 trip and changed 109 ocean cells in the last bits).
+Still bodies keep D8's exact zeros, because shipping a simulated pond's real current would
+reclassify ponds as flowing water downstream; `stillBodies: false` ships them.
+
+**Energy comes out better than it went in.** D8 estimates Froude from hydraulic geometry; this
+has a real depth and a real velocity, so `energy = min(1, Fr/froudeWhitewater)` with
+`Fr = |u|/sqrt(gh)`, and river vs whitewater follows `whitewaterTypeAt` as before.
+
+**It yields between chunks**, so a 30 s solve does not freeze the editor and the progress bar
+moves under a "shallow water" phase.
+
+### The contract test
+
+`tests/test-water-lbm/check-fv-bake.mjs` drives `refine()` over hero-creek's real D8 export with
+the arrays, units and intents `layer-bridge.js` hands it, and guards the CONTRACT rather than the
+physics: D8's units come back (levels normalised 0..1, depths in metres, types in WaterSolve's
+codes, energy 0..1), still bodies stay exactly still, drained cells are cleaned up instead of
+being left with a surface, the sea is untouched cell for cell, the pond rises off its sill
+(8.66 → 9.33 m), and the creek still runs from both sources to the coast at 0.00 m. It skips
+itself where the hero-creek export is missing.
+
+On that export it solves **one domain of 229k cells in 2.3 s**, converging at 786 s simulated,
+and reproduces the standalone harness: spill 2.82× against 2.77×, pond 9.33 against 9.34.
+
+### Known, for the first browser run
+
+- **hero-creek's `settings.water.resolution` is 4096** on a 1024 m world — 0.25 m cells, 16.8M
+  of them, while the terrain the bed is sampled from has no detail below about a metre. The
+  creek box is then ~3.7M cells (about 410 MB of render targets) and the bake runs a minute or
+  two instead of seconds, for no new bed information. **1024 or 2048 is the honest setting
+  there**; island-sholes at 4096 over 4096 m is already 1 m.
+- A component whose box exceeds `maxCells` (4.2M) is skipped with a warning and keeps D8's
+  solve. Windowing those is milestone 4.
+- The spill ratio is logged and warns over `spillWarn` (2.5×): D8's 4√Q ribbon is full by
+  construction, so a solve that wets several times more ground is over-fed.
 
 ## Decisions (Dante, 2026-09-18)
 

@@ -3673,6 +3673,35 @@
     B._waterSolvePromise = p;
     return p;
 
+    //MILESTONE 3: the shallow-water pass (WaterFVBake). It sits between the D8 result and the
+    //park, takes D8's fields as its initial state and hands back the same arrays in the same
+    //units, so nothing downstream — preview, export, tiles, a-water — knows it ran. Behind
+    //`settings.water.params.lbm`; without the flag, or without a GPU, this resolves untouched.
+    //`bedGrid` is the grid the solve ACTUALLY ran on, which is the carved one when carving.
+    function _refineFV(m, bedGrid){
+      var FV = ALand.runtime.terrain && ALand.runtime.terrain.WaterFVBake;
+      var d2 = B.director, renderer = d2 && d2.sceneEl && d2.sceneEl.renderer;
+      if(!FV || !bedGrid || !engineParams.lbm) return Promise.resolve(m);
+      var solve = { level: m.level, depth: m.depth, velX: m.velX, velZ: m.velZ,
+                    energy: m.energy, type: m.waterType || m.type };
+      return FV.refine({
+        grid: bedGrid, w: n, h: n, geom: geom, solve: solve, intents: intents,
+        params: engineParams, renderer: renderer,
+        onProgress: onProgress ? function(f, phase){ onProgress(f, phase || 'shallow water'); } : null
+      }).then(function(st){
+        if(st){
+          m.fvStats = st;
+          if(m.stats){ m.stats.fv = st; m.stats.wetCells = st.wetAfter + (m.stats.wetCells - st.wetBefore); }
+          console.log('[a-land] shallow water: ' + st.boxes.length + ' domain(s), ' +
+                      st.wetBefore + ' -> ' + st.wetAfter + ' wet cells (spill ' + st.spillRatio + 'x), ' +
+                      (st.ms / 1000).toFixed(1) + ' s, converged ' + st.converged);
+        }
+        return m;
+      }, function(err){
+        console.error('[a-land] shallow-water pass failed — keeping the D8 solve:', err);
+        return m;
+      });
+    }
     function _park(m){
       if(carve && m.carveDelta) _commitChannels(m.carveDelta, m.carveStats);
       B._waterSolve = {
@@ -3701,7 +3730,7 @@
           var m = ev.data || {};
           if(m.type === 'progress'){ if(simProgress) simProgress(m.frac, m.phase); return; }
           if(m.type === 'error'){ console.error('[a-land editor] water solve failed:', m.message); worker.terminate(); resolve(null); return; }
-          if(m.type === 'done'){ worker.terminate(); resolve(_park(m)); }
+          if(m.type === 'done'){ worker.terminate(); resolve(_refineFV(m, m.bed).then(_park)); }
         };
         worker.onerror = function(err){ console.error('[a-land editor] water worker error:', err.message); worker.terminate(); resolve(null); };
         var transfers = [grid.buffer];
@@ -3713,13 +3742,13 @@
       var Solve = ALand.runtime.terrain && ALand.runtime.terrain.WaterSolve;
       if(!Solve){ console.warn('[a-land editor] WaterSolve not loaded'); return null; }
       var res = Solve.run({ grid: grid, w: n, h: n, geom: geom, intents: intents, params: engineParams, onProgress: simProgress });
-      if(!carve) return _park(res);
+      if(!carve) return _refineFV(res, grid).then(_park);
       var c = Solve.carveChannels({ grid: grid, w: n, h: n, geom: geom, params: engineParams, solve: res });
       var carved = new Float32Array(grid.length);
       for(var ci = 0; ci < carved.length; ci++){ var cv = grid[ci] + c.delta[ci]; carved[ci] = cv < 0 ? 0 : (cv > 1 ? 1 : cv); }
       var res2 = Solve.run({ grid: carved, w: n, h: n, geom: geom, intents: intents, params: engineParams, onProgress: simProgress });
       res2.carveDelta = c.delta; res2.carveStats = c.stats;
-      return _park(res2);
+      return _refineFV(res2, carved).then(_park);
     }
     //Every visible-or-not terrain layer holding a Channels bake op, with its asset.
     function _channelLayers(){

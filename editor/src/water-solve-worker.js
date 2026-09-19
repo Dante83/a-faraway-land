@@ -45,8 +45,11 @@ self.onmessage = function(e){
         onProgress: function(frac, phase){ self.postMessage({ type: 'progress', frac: 0.5 + 0.5 * frac, phase: phase }); }
       });
     }
+    //The bed the solve actually ran on: `d.grid` was transferred in and neutered on the main
+    //side, and a carve replaced it here, so the shallow-water pass cannot reconstruct it.
+    var solvedBed = carveDelta ? carved : d.grid;
     var transfers = [res.level.buffer, res.depth.buffer, res.velX.buffer, res.velZ.buffer,
-                     res.energy.buffer, res.type.buffer, res.discharge.buffer];
+                     res.energy.buffer, res.type.buffer, res.discharge.buffer, solvedBed.buffer];
     if(res.oceanDry) transfers.push(res.oceanDry.buffer);
     if(carveDelta) transfers.push(carveDelta.buffer);
     self.postMessage({
@@ -55,7 +58,7 @@ self.onmessage = function(e){
       energy: res.energy, waterType: res.type, discharge: res.discharge,
       oceanDry: res.oceanDry || null,
       bodies: res.bodies, waterfalls: res.waterfalls, stats: res.stats, w: res.w, h: res.h,
-      carveDelta: carveDelta, carveStats: carveStats
+      bed: solvedBed, carveDelta: carveDelta, carveStats: carveStats
     }, transfers);
   } catch(err){
     self.postMessage({ type: 'error', message: (err && err.message) || String(err) });

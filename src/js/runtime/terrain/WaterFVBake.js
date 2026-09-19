@@ -319,7 +319,14 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //creek across its waterfall" true at every resolution.
     var marginCells = Math.max(4, Math.round(P.marginM / dx));
     var cc = components(activeMask(type, S.depth, w, h), w, h, marginCells, P.minComponentCells);
-    if(!cc.list.length) return Promise.resolve(null);
+    if(!cc.list.length){
+      //Declining because there is nothing to solve is the one case that looks exactly like a
+      //broken pass from the outside, so it says so: D8 found no flowing water and no lake,
+      //which on a world with a sea means the sources never made it into the solve.
+      console.log('[a-land] shallow water: nothing to solve — D8 found no river or lake cells ' +
+                  '(are the water sources placed? the sea alone is not simulated)');
+      return Promise.resolve(null);
+    }
 
     var ctx = {
       w: w, h: h, dx: dx, cellArea: dx * dx, vScale: vScale, bedM: bedM,

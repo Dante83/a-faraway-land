@@ -3712,7 +3712,8 @@
         if(st){
           m.fvStats = st;
           if(m.stats){ m.stats.fv = st; m.stats.wetCells = st.wetAfter + (m.stats.wetCells - st.wetBefore); }
-          console.log('[a-land] shallow water: ' + st.boxes.length + ' domain(s), ' +
+          console.log('[a-land] shallow water: ' + st.boxes.length + ' domain(s)' +
+                      (st.grown ? ' (' + st.grown + ' grown to hold the spill)' : '') + ', ' +
                       st.wetBefore + ' -> ' + st.wetAfter + ' wet cells (spill ' + st.spillRatio + 'x), ' +
                       (st.ms / 1000).toFixed(1) + ' s, converged ' + st.converged);
         }

@@ -297,11 +297,22 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           if(!wasBody) ctx.type[i] = e >= ctx.whitewaterTypeAt ? T_WHITE : T_RIVER;
         }
       }
+      //DID THE WATER REACH THE RIM? The box edge is an open boundary, so anything that gets
+      //there pours out of the world and leaves a straight, axis-aligned cutoff where this
+      //solution meets the untouched D8 one. A held cell (the sea at a coast) may sit on the rim
+      //legitimately; a flowing one means the domain was drawn too small for where the water went.
+      var touchedEdge = 0;
+      for(y = 0; y < bh; y++) for(x = 0; x < bw; x++){
+        if(x > 1 && x < bw - 2 && y > 1 && y < bh - 2) continue;
+        j = y * bw + x;
+        if(still[j] || !(s.depth[j] > 0.01)) continue;
+        touchedEdge++;
+      }
       var ms = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;
       var out = { cells: bn, box: [box.x0, box.y0, box.x1, box.y1], steps: s.steps,
                   time: +s.time.toFixed(0), ms: Math.round(ms), converged: converged,
                   wetBefore: comp.cells, wetAfter: wetAfter, frozenLakes: frozen, sources: srcMeta,
-                  clipped: s.clippedTotal };
+                  clipped: s.clippedTotal, touchedEdge: touchedEdge };
       GPU.dispose(s);
       return out;
     });
@@ -376,12 +387,34 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       console.warn('[a-land] shallow-water pass: ' + orphan.length + ' water source(s) fall outside every ' +
                    'solved domain and deliver nothing - D8 left no water at them?', orphan);
 
-    var stats = { boxes: [], wetBefore: 0, wetAfter: 0, skipped: skipped.length, ms: 0 };
+    var stats = { boxes: [], wetBefore: 0, wetAfter: 0, skipped: skipped.length, ms: 0, grown: 0 };
     var chainIndex = 0;
+    //A domain that spills to its own rim is solved again in a bigger box. The margin is drawn
+    //around D8's water, and D8 cannot know how far a flow that does not fit its channel will
+    //spread — on island-sholes' default 12.5 m3/s sources it goes far beyond 16 m.
+    function attempt(b, tries){
+      return solveBox(ctx, b.box, b.comp).then(function(r){
+        var grow = Math.max(marginCells * 4, 32);
+        var next = { x0: Math.max(0, b.box.x0 - grow), y0: Math.max(0, b.box.y0 - grow),
+                     x1: Math.min(w - 1, b.box.x1 + grow), y1: Math.min(h - 1, b.box.y1 + grow) };
+        var bigger = (next.x1 - next.x0 + 1) * (next.y1 - next.y0 + 1);
+        var canGrow = bigger <= P.maxCells &&
+                      (next.x0 < b.box.x0 || next.y0 < b.box.y0 || next.x1 > b.box.x1 || next.y1 > b.box.y1);
+        if(r.touchedEdge > 8 && tries > 0 && canGrow){
+          stats.grown++;
+          return attempt({ box: next, comp: b.comp }, tries - 1);
+        }
+        if(r.touchedEdge > 8)
+          console.warn('[a-land] shallow water: the flow reached the edge of its solved domain (' +
+                       r.touchedEdge + ' cells) and cannot be grown further — expect a straight cutoff ' +
+                       'there. The flow is far wider than its channel; lower the sources.', r.box);
+        return r;
+      });
+    }
     function next(){
       if(chainIndex >= boxes.length) return Promise.resolve();
       var b = boxes[chainIndex++];
-      return solveBox(ctx, b.box, b.comp).then(function(r){
+      return attempt(b, 2).then(function(r){
         stats.boxes.push(r); stats.wetBefore += r.wetBefore; stats.wetAfter += r.wetAfter; stats.ms += r.ms;
         return next();
       });

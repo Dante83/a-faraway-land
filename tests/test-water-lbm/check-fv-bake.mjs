@@ -37,7 +37,7 @@ try {
   const s = r.stats;
   if(!s) throw new Error('the pass returned no stats with the flag on');
   console.log(`\n${s.boxes.length} domain(s), ${s.wetBefore} -> ${s.wetAfter} wet cells, spill ${s.spillRatio}x, ${(s.ms / 1000).toFixed(1)} s`);
-  for(const b of s.boxes) console.log(`   box ${JSON.stringify(b.box)} ${b.cells} cells, ${b.steps} steps, ${b.time} s, converged ${b.converged}, sources ${JSON.stringify(b.sources)}`);
+  for(const b of s.boxes) console.log(`   box ${JSON.stringify(b.box)} ${b.cells} cells, ${b.steps} steps, ${b.time} s, converged ${b.converged}, edge ${b.touchedEdge}, sources ${JSON.stringify(b.sources)}`);
   console.log('');
 
   check('it solves the creek as one connected domain, not the whole map', s.boxes.length >= 1 && s.boxes[0].cells < 1024 * 1024, s.boxes.map(b => b.cells).join('+') + ' cells');
@@ -67,6 +67,9 @@ try {
         r.wasLakeNowRiver === 0 && r.lakeCells > 1000, r.lakeCells + ' lake cells, ' + r.wasLakeNowRiver + ' retyped');
   check('it reports progress while it runs', r.progressTicks > 5 && r.lastPhase === 'shallow water', r.progressTicks + ' ticks');
   check('nothing was clipped negative', s.boxes.every(b => b.clipped < 1e-6));
+  //A flow that reaches its box rim pours out of the world and leaves a straight cutoff there.
+  check('the water stayed inside its solved domain', s.boxes.every(b => b.touchedEdge <= 8),
+        s.boxes.map(b => b.touchedEdge).join('+') + ' edge cells');
 } finally {
   server.close();
 }

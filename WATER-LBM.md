@@ -327,7 +327,7 @@ itself.
 
 ### On real terrain: the hero-creek crop
 
-`hero-creek/survey/fv-crop-gpu.mjs`, on the same crop, inflow and convergence test as the CPU
+`hero-creek/survey/fv-gpu.mjs crop`, on the same crop, inflow and convergence test as the CPU
 harness — `crop-scene.js` is now the one definition both build from (`lbm-crop.js` was
 refactored onto it and reproduces its old run step for step).
 
@@ -342,6 +342,53 @@ refactored onto it and reproduces its old run step for step).
   discharge inlet imposes flux and takes its depth from downstream, so what it delivers is
   what the scheme carried. Outflow settles 3.6 % under delivered — the same balance the CPU
   run reported — so it never trips the 1 % "steady" flag, and both runs end on the step cap.
+
+### The whole island, with D8's real boundaries (2026-09-19)
+
+`fv-gpu.mjs world` solves all 1024² of hero-creek at once. The crop harness fakes its
+boundaries — an inlet row, a drain row — so this one exists to check that the answer does not
+depend on that, and to write the D8 → solver boundary translation that milestone 3 has to do
+inside the editor:
+
+| D8 gives | the solver gets |
+|---|---|
+| a water intent (a point, 16.6 m³/s) | a mass source spread over a DISC of D8-wet cells, sized so one step adds ≤ 2 mm (main: 170 cells, r 9 m, 1.96 mm/step). A point cannot take 16.6 m³/s: at dt 0.017 s that is 28 cm in one cell in one step, which is how the first LBM run blew up. |
+| ocean cells (type 0, wet) | Dirichlet at sea level. The river then meets the sea at 0 instead of pouring off an edge, and what arrives is absorbed. |
+| a lake body | Dirichlet at D8's level if deeper than 3 m, simulated otherwise. hero-creek's pond is 1.5 m, so it moves. |
+| the map edge | open (zero-gradient); the island does not reach it |
+
+**It agrees with the crop.** Graded over the crop window, against the run whose boundaries were
+invented:
+
+| metric | crop | whole island |
+|---|---|---|
+| pond level | 9.31 | **9.33** |
+| pond outflow split, main/side | 77 / 23 | **76 / 24** |
+| side outlet over its pond | −0.11 m | **−0.12 m** |
+| main outlet dry metres (of 60) | 0 | **0** |
+| depth p10/p50/p90 | 0.05/0.26/1.46 | **0.05/0.26/1.45** |
+| overhang > 15 cm | 0 % | **0 %** |
+
+**3050 s in 29 s of wall clock**, 181k steps at 6.2k steps/s, dt 0.0168 s (set by the 8 m deep
+sea, which is in the CFL reduction like everything else). Sources delivered 22.98 of 23.04 m³/s.
+
+**Convergence is graded on the bulk, not the liveliest cell.** A steep creek has cells that
+never stop moving — roll waves, a hydraulic jump wandering a metre — so the max level change
+per window sits at 5–8 cm forever while p99 is 0.3–0.6 cm and only ~180 of 35,620 wet cells
+move more than a centimetre. The world run stops on p99 < 1 cm with fewer than 1 % of cells
+over 1 cm; `world-view.py` draws the result beside D8 and prints the reach-by-reach levels.
+
+**What it shows (`out/world-d8-vs-fvworld.png`).** The FV solution wets **34,685 cells against
+D8's 12,509**: D8 stamps a 4√Q ribbon, and the real flow spills out of a channel that holds
+~17 m³/s bank-full while carrying 23. The spill is thin — **7.5 % of flowing cells are under
+3 cm**, drawn red in the view — and a-water's thickness fade discards below 3 cm, so a bake of
+this world today would put a halo of nearly-invisible water around every creek. That is
+hero-creek being over-fed, not the solver; it is the same finding as the crop's "keep the flow
+in-bank", now with a number attached. **Milestone 3 has to decide** whether the tile export
+carries a minimum-depth threshold of its own.
+
+Reach levels, D8 → FV: source 13.84 → 14.35, confluence 11.55 → 12.12, pond 8.66 → 9.34,
+main outlet 8.66 → 9.42, fall 4.68 → 5.47, coast 0.00 → **0.00** (the sea boundary holds).
 
 ### Throughput (RTX 4090, ANGLE/Vulkan)
 

@@ -1,0 +1,109 @@
+<!doctype html>
+<!-- gpu-solve-page.html — run a scene on the GPU stepper to steady state and hand the fields
+     back. The scene is a classic script the driver names (hero-creek's crop-scene.js or
+     world-scene.js); it declares the export files it needs and returns solver opts, so this
+     page holds no knowledge of any particular world. Driven by survey/fv-crop-gpu.mjs and
+     survey/fv-world-gpu.mjs. -->
+<html>
+<head><meta charset="utf-8"><title>shallow water on the GPU</title></head>
+<body>
+<canvas id="c" width="16" height="16"></canvas>
+<pre id="out"></pre>
+<script type="module">
+import * as THREE from './.cache/three.module.js';
+window.THREE = THREE;
+window.ALand = {};
+
+const TYPES = { '.f32': Float32Array, '.i32': Int32Array, '.u8': Uint8Array };
+async function loadClassic(src){ (0, eval)(await (await fetch(src)).text() + '\n//# sourceURL=' + src); }
+async function typed(file){
+  const buf = await (await fetch('/data/' + file)).arrayBuffer();
+  const T = TYPES[file.slice(file.lastIndexOf('.'))] || Float32Array;
+  return new T(buf);
+}
+function b64(arr){
+  const b = new Uint8Array(arr.buffer, arr.byteOffset, arr.byteLength);
+  let s = '';
+  for(let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+window.runSolve = async function(p){
+  const tMax = p.tMax || 3000, chunkT = p.chunkT || 50;
+  await loadClassic('/src/js/runtime/terrain/WaterFVGPU.js');
+  await loadClassic('/survey/' + p.sceneFile);
+  const GPU = ALand.runtime.terrain.WaterFVGPU;
+  const Scene = window[p.sceneGlobal];
+  const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: false });
+  if(!GPU.available(renderer)) return { error: 'no float render targets' };
+  const gl = renderer.getContext(), dbg = gl.getExtension('WEBGL_debug_renderer_info');
+
+  const names = Object.keys(Scene.NEEDS);
+  const arrays = await Promise.all(names.map(k => typed(Scene.NEEDS[k])));
+  const fields = {};
+  names.forEach((k, i) => fields[k] = arrays[i]);
+
+  const scene = Scene.build(fields, p.params || {});
+  scene.opts.renderer = renderer;
+  if(p.dtInterval) scene.opts.dtInterval = p.dtInterval;
+
+  const log = [], t0 = performance.now();
+  const s = GPU.create(scene.opts);
+  const mask = scene.levelMask;
+  const level = () => {
+    const a = new Float64Array(scene.N);
+    for(let i = 0; i < scene.N; i++) a[i] = (s.depth[i] > 0.001 && (!mask || mask[i])) ? scene.bed[i] + s.depth[i] : NaN;
+    return a;
+  };
+  let prevLvl = level(), prevOut = 0, prevIn = 0, prevT = 0, streak = 0, rate = 0, inRate = 0, steady = false;
+  while(s.time < tMax){
+    GPU.runUntil(s, s.time + chunkT, 128);
+    GPU.sync(s);
+    //Outflow is only measurable where the scene drains through sinks; a Dirichlet sea absorbs
+    //silently, so a world run is graded on whether its levels have stopped moving.
+    const out = scene.sinkCells.length ? GPU.sinkVolume(s, scene.sinkCells) : 0, into = s.sourceIn;
+    rate = (out - prevOut) / (s.time - prevT);
+    inRate = (into - prevIn) / (s.time - prevT);
+    prevOut = out; prevIn = into; prevT = s.time;
+    const lv = level();
+    let dmax = 0, dAt = 0, wet = 0, over = 0;
+    const deltas = [];
+    for(let i = 0; i < scene.N; i++){
+      if(lv[i] !== lv[i]) continue;
+      wet++;
+      if(prevLvl[i] !== prevLvl[i]) continue;
+      const d = Math.abs(lv[i] - prevLvl[i]);
+      deltas.push(d);
+      if(d > 0.01) over++;
+      if(d > dmax){ dmax = d; dAt = i; }             //where it is matters: one lively hydraulic
+    }                                                 //jump reads the same as a drifting field
+    //A steep creek has cells that never stop moving (roll waves, a jump wandering a metre), so
+    //the max alone can never converge. What settles is the bulk: p99 and how many cells move.
+    deltas.sort((a, b) => a - b);
+    const p99 = deltas.length ? deltas[Math.floor(deltas.length * 0.99)] : 0;
+    prevLvl = lv;
+    const balanced = scene.sinkCells.length ? Math.abs(rate - inRate) / Math.max(inRate, 1e-9) < 0.01 : true;
+    log.push(`t ${s.time.toFixed(0)} s  ${scene.sinkCells.length ? `outflow ${rate.toFixed(2)} / ` : ''}delivered ${inRate.toFixed(2)} / ref ${scene.qRef.toFixed(2)}  wet ${wet}  level change over ${chunkT} s: p99 ${(p99 * 100).toFixed(1)} cm, ${over} cells >1 cm, max ${(dmax * 100).toFixed(1)} cm at (${scene.X0 + dAt % scene.w}, ${scene.Z0 + Math.floor(dAt / scene.w)})  (${((performance.now() - t0) / 1000).toFixed(1)} s wall)`);
+    document.getElementById('out').textContent = log.join('\n');
+    if(s.time > 300 && balanced && p99 < 0.01 && over < Math.max(50, wet * 0.01)){ if(++streak >= 2){ steady = true; break; } } else streak = 0;
+    if(gl.isContextLost()) return { error: 'the WebGL context was lost mid-run', log };
+    await new Promise(r => setTimeout(r, 0));     //let the browser breathe between chunks
+  }
+  const wallMs = performance.now() - t0;
+  GPU.sync(s);
+  const depthOut = new Float32Array(scene.N), vxOut = new Float32Array(scene.N), vzOut = new Float32Array(scene.N);
+  for(let i = 0; i < scene.N; i++){
+    const d = s.depth[i] > 0.001 ? s.depth[i] : 0;
+    depthOut[i] = d; vxOut[i] = d ? s.ux[i] : 0; vzOut[i] = d ? s.uy[i] : 0;
+  }
+  return {
+    renderer: dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : 'unknown',
+    steps: s.steps, time: s.time, dt: s.dt, wallMs, steady, rate, inRate, qRef: scene.qRef,
+    clipped: s.clippedTotal, volume: GPU.volume(s), sourceIn: s.sourceIn, sinkOut: s.sinkOut,
+    w: scene.w, h: scene.h, X0: scene.X0, Z0: scene.Z0, meta: scene.meta,
+    depth: b64(depthOut), velX: b64(vxOut), velZ: b64(vzOut), log
+  };
+};
+</script>
+</body>
+</html>

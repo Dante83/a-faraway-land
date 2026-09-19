@@ -176,6 +176,35 @@ reference's header:
 - **Narrow channels run deep.** No-slip banks add drag on top of Manning: +15 % at 6 cells,
   +7 % at 12.
 
+## Real-terrain check (2026-09-18): the hero-creek crop, CPU
+
+Harness: `hero-creek/survey/lbm-crop.js`.
+- Crop x 430–600, z 345–660, warm-started from D8.
+- D8's discharge enters through an inlet row; the bottom row drains.
+- Graded with `grade.py`, the same metrics as `baseline.py`.
+
+Three failures in a row, each fixed and kept as a test:
+1. **Feeding the river as a mass source blew up.** 23 m³/s over 14 cells adds 18 cm per cell
+   per step. Now a DISCHARGE inlet: the flux is imposed, and the depth comes from the
+   downstream neighbour.
+2. **An equilibrium inlet at D8's h and v asked for 13 m/s.** D8's stamped h·v across a
+   section is not its discharge. Same fix as 1.
+3. **A 4 mm film on a sloping bank hit 10 m/s on step 1** (m/h with h → 0). Now
+   desingularised velocity (Kurganov–Petrova form, eps = 1 cm), and Manning's floor is 0.1 mm.
+   Regression test 4c.
+
+**Still unstable.** Flowing water over a bank rising 0.15 m/cell (the inside of a bend near
+(474, 456)):
+- wet/dry flickers in a checkerboard from ~40 s;
+- by ~85 s there are 2 m waves at 45 m/s.
+
+Structural cause: LBM equilibria go NEGATIVE for thin, fast water, and nothing in the method
+keeps depth positive. The zeroing, the debt correction and the speed cap only treat the
+symptoms. Liu & Zhou (2014) exist because this is hard. Decision needed (see a-water's
+WATER-TYPES-PROGRESS.md): keep hardening the LBM, or move the core to a positivity-preserving
+finite-volume scheme (Kurganov–Petrova 2007 with hydrostatic reconstruction), which is what
+real-DEM flood models use. Its outputs, tests and GPU structure would be the same.
+
 ## Decisions (Dante, 2026-09-18)
 
 1. **Deep lakes (> ~3 m) hold at D8's level** (Dirichlet); shallower ponds are simulated.

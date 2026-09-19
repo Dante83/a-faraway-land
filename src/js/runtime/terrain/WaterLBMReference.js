@@ -101,7 +101,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //                  lattice viscosity added about as much drag as Manning in a 6 m channel.)
   //  manningN        Manning n (default 0.035, the same as the D8 solve); 0 = frictionless
   //  hDry            below this a cell is dry (default 1e-3 m)
-  //  hMin            floor on h inside the Manning term (default 0.01 m)
+  //  hMin            film depth below which velocity is desingularized toward zero (default 0.01 m)
   //  uCapFrac        speed cap as a fraction of e (default 0.5)
   //  smagorinsky     Smagorinsky constant Cs (default 0 = plain BGK). Measured: Cs 0.15 made
   //                  the dam break's middle state WORSE (0.264 vs 0.316 m) and the dry front
@@ -109,7 +109,18 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //  edge            'wall' (free-slip mirror) | 'open' (zero-gradient) | 'periodic' (default 'wall')
   //  accelX, accelY  uniform body acceleration, m/s^2 (the channel test's g*S)
   //  fixedLevel      Float64Array(w*h), NaN = free, otherwise the surface is held there
-  //  sources         [{i: cell index, q: m^3/s}]
+  //  sources         [{i: cell index, q: m^3/s}]: mass added in the cell each step. For a
+  //                  spring. NOT for feeding a river into the domain: 23 m^3/s across 14
+  //                  cells is 18 cm per cell per step, and the first real-terrain run blew
+  //                  up at the inflow row. Use inlets for that.
+  //  inlets          [{i, h, ux, uy}]: the cell is held at the equilibrium of that depth and
+  //                  velocity every step (an equilibrium inlet). Mass enters by streaming.
+  //                  Or a DISCHARGE inlet, [{i, q, dirX, dirY, next}]: the cell carries q m^3/s
+  //                  (per its 1-cell width) along (dirX, dirY); its depth is the current depth
+  //                  of cell `next` (just downstream), so the depth finds itself and only the
+  //                  flux is imposed. Use this to feed a river: imposing D8's depth AND its
+  //                  velocity asked 13 m/s of a lattice running at 9 (D8's stamped h*v across
+  //                  a section is not its discharge).
   //  sinks           [{i: cell index}]: everything reaching the cell leaves the domain
   function create(opts){
     var w = opts.w, hN = opts.h, N = w * hN;
@@ -128,6 +139,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       bed: opts.bed,
       fixedLevel: opts.fixedLevel || null,
       sources: opts.sources || [],
+      inlets: opts.inlets || [],
       sinks: opts.sinks || [],
       f: new Float64Array(9 * N),
       fNext: new Float64Array(9 * N),
@@ -154,8 +166,13 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   }
 
   //Recompute depth and velocity from f. Dry cells get u = 0.
+  //DESINGULARIZED (Kurganov & Petrova 2007): u = sqrt2 h m / sqrt(h^4 + max(h^4, eps^4)),
+  //eps = hMin. That is m/h for real water and goes smoothly to zero in a film. Plain m/h put
+  //a 4 mm film on hero-creek's sloping bank at 10.4 m/s on the FIRST step (a whisper of
+  //population imbalance divided by nothing), and that speed fed the next collision.
   function macroscopic(s){
     var N = s.N, f = s.f, e = s.e;
+    var eps4 = Math.pow(s.hMin, 4);
     for(var i = 0; i < N; i++){
       var h = 0, mx = 0, my = 0;
       for(var a = 0; a < 9; a++){
@@ -163,7 +180,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         h += v; mx += CX[a] * v; my += CY[a] * v;
       }
       if(h < s.hDry){ s.depth[i] = Math.max(h, 0); s.ux[i] = 0; s.uy[i] = 0; continue; }
-      s.depth[i] = h; s.ux[i] = e * mx / h; s.uy[i] = e * my / h;
+      var h4 = h * h * h * h;
+      var k = Math.SQRT2 * h / Math.sqrt(h4 + Math.max(h4, eps4));
+      s.depth[i] = h; s.ux[i] = e * mx * k; s.uy[i] = e * my * k;
     }
   }
 
@@ -197,9 +216,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       if(nG > 0){
         //Implicit Manning: u* = u / (1 + dt g n^2 |u| / h^(4/3)). This IS the thin-film
         //damping (drag grows as h^(-4/3)); no separate film clamp, which double-counted.
-        //hMin only keeps the power finite.
+        //The 0.1 mm floor only keeps the power finite.
         var sp = Math.sqrt(vx * vx + vy * vy);
-        var k = 1 / (1 + dt * nG * sp / Math.pow(Math.max(h, s.hMin), 4 / 3));
+        var k = 1 / (1 + dt * nG * sp / Math.pow(Math.max(h, 1e-4), 4 / 3));
         vx *= k; vy *= k;
       }
       var vCap = s.uCapFrac * e, vs = Math.sqrt(vx * vx + vy * vy);
@@ -317,6 +336,19 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         equilibrium(feq, Math.max(L - bed[i], 0), s.ux[i], s.uy[i], e, g);
         for(a = 0; a < 9; a++) f[a * N + i] = feq[a];
       }
+    }
+    for(var il = 0; il < s.inlets.length; il++){
+      var inl = s.inlets[il];
+      var hIn = 0; for(a = 0; a < 9; a++) hIn += f[a * N + inl.i];
+      var hSet = inl.h, uxSet = inl.ux, uySet = inl.uy;
+      if(inl.q !== undefined){
+        hSet = Math.max(depth[inl.next], s.hMin);
+        var uIn = Math.min(inl.q / (hSet * s.dx), s.uCapFrac * e);
+        uxSet = inl.dirX * uIn; uySet = inl.dirY * uIn;
+      }
+      equilibrium(feq, hSet, uxSet, uySet, e, g);
+      for(a = 0; a < 9; a++) f[a * N + inl.i] = feq[a];
+      s.sourceIn += (hSet - hIn) * s.dx * s.dx;
     }
     for(var q = 0; q < s.sources.length; q++){
       var src = s.sources[q], ci = src.i;

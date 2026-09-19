@@ -90,6 +90,26 @@ function bumps(w, h, list){
   check('  volume conserved to 1e-9 through a wetting front', drift < 1e-9, drift.toExponential(2));
 }
 
+//4c. THIN WATER ON A STEEP BANK, starting AWAY from rest (the D8 warm start's edge ramp on
+//    hero-creek: films of a few mm on a bank rising 0.15 m per cell). Plain m/h velocities blew
+//    this up on the first step. It must stay tame and settle.
+{
+  const w = 40, h = 20;
+  const bed = new Float64Array(w * h), depth0 = new Float64Array(w * h), uy0 = new Float64Array(w * h);
+  for(let y = 0; y < h; y++) for(let x = 0; x < w; x++){
+    const i = y * w + x, d = Math.abs(x - 20);
+    bed[i] = d < 6 ? 0 : 0.15 * (d - 5);                     //a flat channel, banks at 0.15 m/cell
+    depth0[i] = Math.max(0, 0.4 - bed[i]) + (d >= 6 && d < 9 ? 0.004 : 0);   //plus a film up the bank
+    uy0[i] = depth0[i] > 0 ? 0.8 : 0;                        //flowing, not at rest
+  }
+  const s = L.create({ w, h, bed, depth0, uy0, hMax: 0.5, uMax: 2, edge: 'periodic' });
+  let umax = 0;
+  for(let k = 0; k < 3000; k++){ L.step(s); for(let i = 0; i < s.N; i++) umax = Math.max(umax, Math.hypot(s.ux[i], s.uy[i])); }
+  check('thin film on a steep bank, flowing: no speed ever over 2 m/s', umax < 2, 'max |u| over the run ' + umax.toFixed(2) + ' m/s');
+  let hmax = 0; for(let i = 0; i < s.N; i++) hmax = Math.max(hmax, s.depth[i]);
+  check('  and no runaway depth (max < 0.6 m)', hmax < 0.6, hmax.toFixed(3) + ' m');
+}
+
 //5. MASS: a closed box with a sloshing bump, friction on. The volume never drifts.
 {
   const w = 40, h = 40, bed = bumps(w, h, [[10, 30, 5, 0.3]]);

@@ -1,0 +1,144 @@
+# WATER-LBM: a lattice-Boltzmann shallow-water river solver
+
+Design, 2026-09-18. Branch `lbm-river-solver`, a worktree cut from `water-carve-channels`
+@ bfb9de5. It inherits the D8 solve with stages 5b–5e, `edgeMinDepthM` 0.15 and the
+displacement flatten, because the LBM warm-starts from D8.
+
+## Why
+
+The D8 solve decides **where** water goes: routing, discharge, lake bodies and carve. It
+cannot say **how** water moves once it is there. a-water's hero-creek test world measures
+the gap (baseline in a-water's WATER-TYPES-PROGRESS.md, graded by
+`hero-creek/survey/baseline.py`):
+
+| metric | D8 | the LBM should give |
+|---|---|---|
+| boulder mound: max level over the creek upstream | 1.14 m | a few cm of pile-up |
+| side outlet: surface over its own pond | +0.45 m | ≤ 0 (the surface drops over a sill) |
+| main outlet: dry metres of the first 60 m | 45 | 0 |
+| pond outflow split, main / side (equal sills) | 0 / 100 % | both carry flow |
+
+Jean-Philippe Grenier's River Editor (80.lv) is the target:
+- a D2Q9 lattice Boltzmann solve of the shallow-water equations;
+- 9 components per cell, fp16 was enough for him, ping-ponged;
+- a 512×1024 grid on the GPU;
+- the velocity field advects foam and UVs.
+
+a-water already has the rendering half from Phase 4. This is the simulation half. His
+article gives no boundary or wet/dry details. It points to the textbook, which this design
+follows: J. G. Zhou, *Lattice Boltzmann Methods for Shallow Water Flows* (2004).
+
+## Where it runs
+
+**First as an editor bake, in the same slot as D8 and with the same tile contract.**
+- `generateWaterSolve` (editor/src/layer-bridge.js) samples the bed grid, runs the D8 worker,
+  and parks the result in `B._waterSolve` for the preview and `WaterTileExport`.
+- The LBM runs between the worker's result and `_park()`. It takes D8's fields as its
+  initial state and returns `level/depth/velX/velZ/energy/type` in the same shapes and units.
+- Nothing downstream changes: the export, the tiles, a-water.
+- It runs on both paths: the interactive solve, and Bake & Export's `carve:false` re-solve.
+- Behind `settings.water.params.lbm` (default off until hero-creek passes).
+
+**Later, the same shaders as a live camera window in a-water.** a-water's WaterField cascade
+0 is 512² at 1 m, the size of Grenier's domain. So the GLSL lives in strings that do not
+depend on the editor, run by a small THREE-based stepper that either repo can drive.
+
+## The method
+
+D2Q9 shallow-water LBM (Zhou 2004). Per cell, nine distributions fα; the depth is
+h = Σ fα and the velocity is u = Σ eα fα / h. Lattice speed e = Δx/Δt with Δx = the solve
+grid spacing (1 m).
+
+- **Equilibrium** (Zhou eq. 3.x). The rest particle, the four axis directions and the four
+  diagonals get the usual gh², h(e·u), h(e·u)² and hu² terms with weights 1, 1/6 and 1/24.
+- **Collision.** BGK with relaxation τ, plus a Smagorinsky eddy viscosity. Zhou uses it for
+  stability at river Reynolds numbers, and it is the "turbulence" a river actually has.
+- **Forces**, applied with Zhou's centred scheme: the force is evaluated at the midpoint
+  between x and x − eαΔt. That scheme is what makes still water over a bumpy bed stay still
+  (the "lake at rest" test below).
+  - **Bed slope:** −g h ∇b.
+  - **Bed friction:** Manning, −g n² |u| u / h^(1/3), with n = 0.035, the same n as D8, so
+    both solvers agree on uniform-flow depth.
+- **Stability:** choose e ≥ 2·√(g·h_max) and ≥ 3·|u|_max over the domain.
+  - A 1.5 m pond with 3 m/s currents gives e ≈ 9 m/s and Δt ≈ 0.11 s.
+  - A steady state over a 1 km river is ~10⁴ steps, a few seconds on a GPU at 1024².
+
+### Wet/dry
+
+The hard part of shallow water. Following Liu & Zhou's wetting–drying treatment (J. Fluid
+Mech. 2014):
+- Below h_dry (≈ 1 mm) a cell is **dry**: its velocity is zeroed, and it bounces back
+  distributions arriving from a wet neighbour whose surface is lower than its bed.
+- Below h_min (≈ 1 cm) velocity is damped, so thin films cannot race.
+- A dry cell wets when a neighbour's surface stands above its bed. That is how ponds find
+  their own shorelines, which is exactly the case D8 got wrong.
+
+### Boundaries: from D8's intents and bodies
+
+| what | treatment |
+|---|---|
+| sources (discharge Q) | mass source Q·Δt/Δx² per step at the source cell, injected at equilibrium along D8's direction there |
+| ocean (D8's ocean body) | Dirichlet surface = sea level, zero-gradient velocity (an open sea) |
+| map edge | zero-gradient outflow |
+| user lakes (fixed level) | Dirichlet surface at their level |
+| deep auto-lakes (> h_freeze, ~3 m) | Dirichlet at D8's body level; keeps e small (the pond in hero-creek is 1.5 m, so it is simulated) |
+| waterfalls (D8 fall segments) | cut out of the domain: the lip is an outflow, and the foot re-injects that outflow each step with its momentum (the Phase 6 coupling: a particle solver will later carry the fall between them) |
+| walls/obstacles | none needed: the bed is the terrain, and a boulder is a bump |
+
+### Convergence
+
+Stop when, over a rolling window of 200 steps:
+- the maximum change in surface height is < 1 mm;
+- the mass balance |Σ inflow − Σ outflow| / Σ inflow is < 1 %.
+
+There is a hard step cap, with a warning if it is hit. The warm start from D8 means the
+creeks are already roughly full; only the redistribution has to converge.
+
+### Outputs
+
+| field | how |
+|---|---|
+| level | bed + h |
+| depth | h |
+| velX, velZ | u |
+| energy | Froude / `froudeWhitewater`, D8's formula |
+| type | D8's body classes, with river vs whitewater from the new energy |
+
+`bodies` and `waterfalls` are kept from D8. Dry cells are exactly dry (h < h_dry → depth
+0), the same as the export's coverage mask.
+
+## Precision and memory
+
+**fp32** (`RGBA32F`, texelFetch, no filtering). Grenier found fp16 enough in real time,
+but:
+- steady-state convergence needs small velocities to settle;
+- a-water's notes record radeonsi sampling half-float targets wrongly.
+- The live a-water window can revisit fp16 on known-good drivers.
+
+The state is 9 floats in 3 RGBA textures, ping-ponged: 1024² is 100 MB. That is fine for an
+editor bake at hero-creek size, but not dense at island-sholes' 4096² (1.6 GB).
+
+## Milestones
+
+1. **CPU reference** (`src/js/runtime/terrain/WaterLBMReference.js`): the same equations in
+   plain JS, for small grids and Node tests (`tests/test-water-lbm/`):
+   - **lake at rest over a bumpy bed:** |u| < 1e-4 after 10⁴ steps (well-balanced);
+   - **uniform channel flow:** depth → Manning normal depth, within 2 %;
+   - **dam break over a dry bed:** front position against Ritter's analytic solution;
+   - **mass conservation:** closed box, drift < 1e-6.
+2. **GPU stepper** (`WaterLBM.js`: GLSL strings + a THREE runner). Parity with the CPU
+   reference on a 128² scene, headless Chrome.
+3. **Editor integration** behind the flag. hero-creek graded by `baseline.py` against the D8
+   baseline; then Dante's browser check in a-water.
+4. **Large worlds.** The active domain is D8-wet + margin. It is split into ≤ 1024² windows,
+   solved upstream to downstream, each window's inflow the previous window's outflow.
+   island-sholes.
+5. **Later:** the live a-water window (512² at 1 m, D8 or baked-LBM boundary conditions at
+   its edges).
+
+## Open questions for Dante
+
+1. Should deep lakes stay D8-fixed (Dirichlet), or be simulated too (smaller Δt, slower)?
+2. Once hero-creek passes, is the LBM the default for Solve Water, or opt-in per project?
+3. Should the D8 carve stay on for LBM worlds? It shapes the bed the LBM sees, and on
+   hero-creek it would have decided the pond split.

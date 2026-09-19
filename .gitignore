@@ -48,3 +48,6 @@ examples/hello-world/other-libraries/
 examples/hello-world/image-dir/
 
 /for_claub
+
+# Cached three.js build for the GPU solver's headless test (fetched on first run)
+tests/test-water-lbm/.cache/

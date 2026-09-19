@@ -1,0 +1,127 @@
+<!doctype html>
+<!-- gpu-page.html — runs WaterFVGPU and WaterFVReference side by side on the same scenes and
+     hands the numbers back to check-gpu-parity.mjs. Opened by that script in headless Chrome;
+     opening it by hand in a browser prints the same table to the console. -->
+<html>
+<head><meta charset="utf-8"><title>WaterFV GPU parity</title></head>
+<body>
+<canvas id="c" width="16" height="16"></canvas>
+<pre id="out"></pre>
+<script type="module">
+import * as THREE from './.cache/three.module.js';
+window.THREE = THREE;
+window.ALand = {};
+
+async function loadClassic(src){
+  const text = await (await fetch(src)).text();
+  (0, eval)(text + '\n//# sourceURL=' + src);
+}
+
+function maxAbs(a){ let m = 0; for(let i = 0; i < a.length; i++) m = Math.max(m, Math.abs(a[i])); return m; }
+
+function diffs(A, B, wetMask){
+  let max = 0, maxWet = 0, sum = 0, n = 0;
+  for(let i = 0; i < A.length; i++){
+    const d = Math.abs(A[i] - B[i]);
+    if(d > max) max = d;
+    if(wetMask[i] && d > maxWet) maxWet = d;
+    sum += d * d; n++;
+  }
+  return { max, maxWet, rms: Math.sqrt(sum / n) };
+}
+
+function speedField(s){
+  const v = new Float64Array(s.N);
+  for(let i = 0; i < s.N; i++) v[i] = Math.hypot(s.ux[i], s.uy[i]);
+  return v;
+}
+
+function frontX(s, w, h, thresh){
+  let x = 0;
+  const y = (h / 2) | 0;
+  for(let i = 0; i < w; i++) if(s.depth[y * w + i] > thresh) x = i;
+  return x;
+}
+
+//Load the solvers and open a renderer once; probes drive them through window.__env.
+window.boot = async function(){
+  if(window.__env) return window.__env;
+  await loadClassic('/src/js/runtime/terrain/WaterFVReference.js');
+  await loadClassic('/src/js/runtime/terrain/WaterFVGPU.js');
+  await loadClassic('/tests/test-water-lbm/gpu-scenes.js');
+  const CPU = ALand.runtime.terrain.WaterFVReference;
+  const GPU = ALand.runtime.terrain.WaterFVGPU;
+  const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: false });
+  window.__env = { CPU, GPU, renderer, scenes: window.WaterFVScenes };
+  return window.__env;
+};
+
+window.runAll = async function(){
+  const { CPU, GPU, renderer } = await window.boot();
+  const gl = renderer.getContext();
+  const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+  const info = { renderer: dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : 'unknown',
+                 webgl2: typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext,
+                 floatRT: !!gl.getExtension('EXT_color_buffer_float') };
+  if(!GPU.available(renderer)) return { info, error: 'WaterFVGPU.available() is false on this context' };
+
+  const results = [];
+  for(const scene of window.WaterFVScenes){
+    const only = new URLSearchParams(location.search).get('scene');
+    if(only && only !== scene.name) continue;
+    const r = { name: scene.name, steps: scene.steps };
+    const cpuOpts = scene.build(), gpuOpts = scene.build();
+    gpuOpts.renderer = renderer;
+
+    let t0 = performance.now();
+    const cs = CPU.create(cpuOpts);
+    const vol0 = CPU.volume(cs);
+    CPU.run(cs, scene.steps);
+    r.cpuMs = performance.now() - t0;
+
+    t0 = performance.now();
+    const gs = GPU.create(gpuOpts);
+    GPU.run(gs, scene.steps);
+    GPU.sync(gs);
+    r.gpuMs = performance.now() - t0;
+
+    const wet = new Uint8Array(cs.N);
+    for(let i = 0; i < cs.N; i++) wet[i] = (cs.depth[i] > 0.01 || gs.depth[i] > 0.01) ? 1 : 0;
+    const dd = diffs(cs.depth, gs.depth, wet);
+    r.depthMax = dd.max; r.depthMaxWet = dd.maxWet; r.depthRms = dd.rms;
+    const sd = diffs(speedField(cs), speedField(gs), wet);
+    r.speedMax = sd.max; r.speedMaxWet = sd.maxWet;
+    r.cpuMaxU = maxAbs(speedField(cs)); r.gpuMaxU = maxAbs(speedField(gs));
+    r.vol0 = vol0; r.cpuVol = CPU.volume(cs); r.gpuVol = GPU.volume(gs);
+    r.cpuTime = cs.time; r.gpuTime = gs.time;
+    r.cpuDt = cs.dt; r.gpuDt = gs.dt;
+    r.clipped = gs.clippedTotal || 0;
+    r.wetCells = wet.reduce((a, b) => a + b, 0);
+
+    if(scene.name === 'dry-island'){
+      let ci = 0, gi = 0;
+      for(let i = 0; i < cs.N; i++) if(cpuOpts.bed[i] > 1.05){ ci = Math.max(ci, cs.depth[i]); gi = Math.max(gi, gs.depth[i]); }
+      r.cpuIsland = ci; r.gpuIsland = gi;
+    }
+    if(scene.name === 'channel-manning'){
+      r.uMan = scene.uMan; r.cpuU = cs.ux[0]; r.gpuU = gs.ux[0];
+    }
+    if(scene.name === 'dam-break'){
+      r.cpuFront = frontX(cs, cpuOpts.w, cpuOpts.h, 0.15);
+      r.gpuFront = frontX(gs, gpuOpts.w, gpuOpts.h, 0.15);
+    }
+    if(scene.name === 'creek'){
+      const cells = cpuOpts.sinks.map(s => s.i);
+      r.cpuOut = CPU.sinkVolume(cs, cells); r.gpuOut = GPU.sinkVolume(gs, cells);
+      r.cpuIn = cs.sourceIn; r.gpuIn = gs.sourceIn;
+    }
+    GPU.dispose(gs);
+    results.push(r);
+  }
+  document.getElementById('out').textContent = JSON.stringify(results, null, 1);
+  return { info, results };
+};
+window.__ready = true;
+</script>
+</body>
+</html>

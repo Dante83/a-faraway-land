@@ -8,3 +8,16 @@ node check-physics.js
 echo
 echo "=== check-steady (${SOLVER:-fv}) ==="
 node check-steady.js
+
+# LAST, and skipped where it cannot run: the GPU stepper against the CPU reference, scene by
+# scene, in headless Chrome (WaterFVGPU.js). It needs a Chrome and, on its very first run,
+# the network (it caches three.js under .cache/). SKIP_GPU=1 skips it outright.
+echo
+if [ -n "$SKIP_GPU" ]; then
+  echo "=== check-gpu-parity (skipped: SKIP_GPU) ==="
+elif ! command -v google-chrome >/dev/null && ! command -v chromium >/dev/null && ! command -v chromium-browser >/dev/null; then
+  echo "=== check-gpu-parity (skipped: no chrome) ==="
+else
+  echo "=== check-gpu-parity ==="
+  node check-gpu-parity.mjs
+fi

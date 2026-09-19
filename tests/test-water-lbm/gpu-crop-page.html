@@ -1,0 +1,86 @@
+<!doctype html>
+<!-- gpu-crop-page.html — run the hero-creek crop on the GPU stepper, with the same crop
+     definition, inflow and convergence test as the CPU harness (survey/lbm-crop.js). Driven by
+     survey/fv-crop-gpu.mjs, which mounts the survey folder at /survey and its exports at /data. -->
+<html>
+<head><meta charset="utf-8"><title>hero-creek crop on the GPU</title></head>
+<body>
+<canvas id="c" width="16" height="16"></canvas>
+<pre id="out"></pre>
+<script type="module">
+import * as THREE from './.cache/three.module.js';
+window.THREE = THREE;
+window.ALand = {};
+
+async function loadClassic(src){ (0, eval)(await (await fetch(src)).text() + '\n//# sourceURL=' + src); }
+async function f32(src){ return new Float32Array(await (await fetch(src)).arrayBuffer()); }
+function b64(f32arr){
+  const b = new Uint8Array(f32arr.buffer, f32arr.byteOffset, f32arr.byteLength);
+  let s = '';
+  for(let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+window.runCrop = async function(params){
+  params = params || {};
+  const tMax = params.tMax || 3000, chunkT = params.chunkT || 50;
+  await loadClassic('/src/js/runtime/terrain/WaterFVGPU.js');
+  await loadClassic('/survey/crop-scene.js');
+  const GPU = ALand.runtime.terrain.WaterFVGPU;
+  const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: false });
+  if(!GPU.available(renderer)) return { error: 'no float render targets' };
+  const gl = renderer.getContext(), dbg = gl.getExtension('WEBGL_debug_renderer_info');
+
+  const [grid, depth, velX, velZ, discharge] = await Promise.all([
+    f32('/data/grid1024.f32'), f32('/data/d8.depth.f32'), f32('/data/d8.velX.f32'),
+    f32('/data/d8.velZ.f32'), f32('/data/d8.discharge.f32')]);
+  const crop = HeroCreekCrop.build({ grid, depth, velX, velZ, discharge });
+  crop.opts.renderer = renderer;
+  if(params.dtInterval) crop.opts.dtInterval = params.dtInterval;
+
+  const log = [], t0 = performance.now();
+  const s = GPU.create(crop.opts);
+  const level = () => {
+    const a = new Float64Array(crop.N);
+    for(let i = 0; i < crop.N; i++) a[i] = s.depth[i] > 0.001 ? crop.bed[i] + s.depth[i] : NaN;
+    return a;
+  };
+  let prevLvl = level(), prevOut = 0, prevIn = 0, prevT = 0, streak = 0, rate = 0, inRate = 0, steady = false;
+  while(s.time < tMax){
+    GPU.runUntil(s, s.time + chunkT, 128);
+    GPU.sync(s);
+    const out = GPU.sinkVolume(s, crop.sinkCells), into = s.sourceIn;
+    rate = (out - prevOut) / (s.time - prevT);
+    //What the DISCHARGE inlet actually delivered, which is not q_D8: the inlet imposes the
+    //flux and takes its depth from downstream, so the delivered flow is what the scheme
+    //carried. Mass balance is outflow against THIS, not against D8's number.
+    inRate = (into - prevIn) / (s.time - prevT);
+    prevOut = out; prevIn = into; prevT = s.time;
+    const lv = level();
+    let dmax = 0;
+    for(let i = 0; i < crop.N; i++) if(lv[i] === lv[i] && prevLvl[i] === prevLvl[i]) dmax = Math.max(dmax, Math.abs(lv[i] - prevLvl[i]));
+    prevLvl = lv;
+    log.push(`t ${s.time.toFixed(0)} s  outflow ${rate.toFixed(2)} / delivered ${inRate.toFixed(2)} / D8 ${crop.qD8.toFixed(2)}  max level change over ${chunkT} s ${(dmax * 100).toFixed(1)} cm  (${((performance.now() - t0) / 1000).toFixed(1)} s wall)`);
+    document.getElementById('out').textContent = log.join('\n');
+    if(s.time > 300 && Math.abs(rate - inRate) / Math.max(inRate, 1e-9) < 0.01 && dmax < 0.01){ if(++streak >= 2){ steady = true; break; } } else streak = 0;
+    if(gl.isContextLost()) return { error: 'the WebGL context was lost mid-run', log };
+    await new Promise(r => setTimeout(r, 0));     //let the browser breathe between chunks
+  }
+  const wallMs = performance.now() - t0;
+  GPU.sync(s);
+  const depthOut = new Float32Array(crop.N), vxOut = new Float32Array(crop.N), vzOut = new Float32Array(crop.N);
+  for(let i = 0; i < crop.N; i++){
+    const d = s.depth[i] > 0.001 ? s.depth[i] : 0;
+    depthOut[i] = d; vxOut[i] = d ? s.ux[i] : 0; vzOut[i] = d ? s.uy[i] : 0;
+  }
+  return {
+    renderer: dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : 'unknown',
+    steps: s.steps, time: s.time, dt: s.dt, wallMs, steady, rate, inRate, qD8: crop.qD8,
+    clipped: s.clippedTotal, volume: GPU.volume(s), sourceIn: s.sourceIn, sinkOut: s.sinkOut,
+    w: crop.w, h: crop.h, X0: crop.X0, Z0: crop.Z0,
+    depth: b64(depthOut), velX: b64(vxOut), velZ: b64(vzOut), log
+  };
+};
+</script>
+</body>
+</html>

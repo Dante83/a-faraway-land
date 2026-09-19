@@ -129,8 +129,8 @@ editor bake at hero-creek size, but not dense at island-sholes' 4096² (1.6 GB).
    - **uniform channel flow:** depth → Manning normal depth, within 2 %;
    - **dam break over a dry bed:** front position against Ritter's analytic solution;
    - **mass conservation:** closed box, drift < 1e-6.
-2. **GPU stepper** (`WaterLBM.js`: GLSL strings + a THREE runner). Parity with the CPU
-   reference on a 128² scene, headless Chrome.
+2. **GPU stepper** — DONE 2026-09-19 as `WaterFVGPU.js` (GLSL strings + a THREE runner),
+   with parity against the CPU reference in headless Chrome. See milestone 2 below.
 3. **Editor integration** behind the flag. hero-creek graded by `baseline.py` against the D8
    baseline; then Dante's browser check in a-water.
 4. **Large worlds.** The active domain is D8-wet + margin. It is split into ≤ 1024² windows,
@@ -269,6 +269,112 @@ Reading it:
   eddies and overbank recirculation; retired as a metric for real-flow solutions.
 - **Test-world follow-up:** keep the flow in-bank, with lower sources or a deeper channel and a
   taller rim.
+
+## Milestone 2 (2026-09-19): the GPU stepper
+
+`src/js/runtime/terrain/WaterFVGPU.js` — the finite-volume core as WebGL2 fragment passes,
+driven by THREE (the editor's renderer). The CPU reference stays the specification; this is
+the one that has to finish a bake.
+
+**The shape of a step.** Three grid-sized RGBA32F targets with fixed roles (state, stage 1,
+stage 2), a boundary pass, and an optional accumulator pass that banks what the sinks took
+and the sources gave. The CFL time step is a GPU reduction (8x8 per pass) landing in a 1x1
+control target holding `(dt, time, steps, smax)`, which the other passes sample: **dt never
+round-trips through the CPU**, so no step stalls the pipeline. A cell's stencil is the
+plus-shape out to distance 2 (nine cells, no diagonals), because west/east reconstructions
+use only x-slopes and south/north only y-slopes; reconstructions are recomputed per pixel
+rather than stored, which trades bandwidth for a pass and makes it impossible for two
+neighbouring pixels to disagree about a shared face.
+
+**fp32 needs the bed near zero.** Hydrostatic reconstruction subtracts bed heights from
+surface heights, and at 10^2 m an fp32 ulp is 10^-5 m. The state stores the bed relative to
+`bedOffset` (default: the domain minimum) and adds it back on the way out. The
+`lake-at-rest-high` scene (the same lake 1200 m up a mountain) exists to keep that honest.
+
+### The bug worth remembering: sampler2D defaults to LOWP
+
+The first parity run was wrong everywhere — still water crept at 3 mm/s, Manning was 35 %
+out — and every scene showed the SAME error, 2.4e-4, from step 1, at a fixed cell. It was not
+dynamics: **1.2 was reading back as 1.2001953125**, which is fp16.
+
+GLSL ES gives fragment-stage samplers a default precision of `lowp`, and `RawShaderMaterial`
+adds no precision header of its own (unlike `ShaderMaterial`). Every `texelFetch` in every
+pass was quantised to about half-float while the render targets were honest fp32 — so the
+targets tested clean, and only a value that went *through a sampler* showed it. One line,
+`precision highp sampler2D;`, in each shader preamble. Anything in either repo that computes
+in a RawShaderMaterial wants that line.
+
+### Parity with the CPU reference
+
+`tests/test-water-lbm/check-gpu-parity.mjs`, in headless Chrome through raw CDP (no npm
+dependencies; three.js is cached under `.cache/` on first run). It runs both solvers on the
+same scenes — `gpu-scenes.js`, shared by both — and diffs the fields.
+
+Most scenes pin `dtMax` below the CFL limit so both solvers walk the *same clock*: otherwise
+fp32 and fp64 pick time steps a few ulps apart and the fields differ because they are at
+different times, which says nothing about the port. `cfl-dt` checks the reduction chain
+itself.
+
+| scene | what it grades | measured |
+|---|---|---|
+| lake-at-rest | still water stays still | max \|u\| 8.7e-7 m/s; depth vs CPU 3.0e-8 m |
+| lake-at-rest-high | the same, 1200 m up (the bed offset) | identical to the above |
+| dry-island | wet/dry, nothing climbs | island depth 0; depth vs CPU 3.0e-8 m |
+| channel-manning | normal depth over 400 s | 0.03 % from Manning; 3.7e-5 from the CPU |
+| dam-break | a moving shock | front identical; depth vs CPU 1.2e-6 m |
+| creek | inlet, sinks, wetting banks | depth 7.3e-7 m; in/outflow 8e-7 / 3e-8 rel |
+| cfl-dt | the CFL reduction | dt 1e-8 rel, clock 2e-7 rel |
+
+### On real terrain: the hero-creek crop
+
+`hero-creek/survey/fv-crop-gpu.mjs`, on the same crop, inflow and convergence test as the CPU
+harness — `crop-scene.js` is now the one definition both build from (`lbm-crop.js` was
+refactored onto it and reproduces its old run step for step).
+
+- **3020 s simulated in 6.4 s of wall clock**, 115k steps, 18k steps/s. The CPU reference took
+  **36 minutes** for 2400 s.
+- **Every metric in `compare-crop.py` is identical** to the CPU run: pond level 9.31, split
+  77/23, side outlet -0.11 m, 0 % overhang, boulder mound 0.20 m.
+- Field-by-field against the CPU steady state: level p99 **0.2 mm**, max 1.2 mm; velocity p99
+  1.3 mm/s; the wet mask disagrees on **1 cell in 15450**. The two runs stop at different
+  simulated times, so most of that is residual unsteadiness rather than arithmetic.
+- The run reports the inlet's **delivered** flow (20.97 m3/s) as well as D8's 22.95: a
+  discharge inlet imposes flux and takes its depth from downstream, so what it delivers is
+  what the scheme carried. Outflow settles 3.6 % under delivered — the same balance the CPU
+  run reported — so it never trips the 1 % "steady" flag, and both runs end on the step cap.
+
+### Throughput (RTX 4090, ANGLE/Vulkan)
+
+| grid | steps/s | ms/step | cell-steps/s |
+|---|---|---|---|
+| 128² | 18100 | 0.055 | 0.3 G |
+| 256² | 17800 | 0.056 | 1.2 G |
+| 512² | 11900 | 0.084 | 3.1 G |
+| 1024² | 5350 | 0.187 | 5.6 G |
+
+Up to 256² it is pass-overhead bound, not bandwidth bound: ~9 draw calls per step. So a
+1024² editor bake of 100k steps is ~19 s, and a live 512² window in a-water costs 0.08 ms
+per step (on this GPU; an iGPU will be several times slower).
+
+`dtInterval` reuses one dt for N steps and buys 1.5x at N=8 by skipping the reduction, with
+`dtSafety` (0.8) discounting the CFL number to pay for stepping on a stale measurement. It
+defaults to 1, which is also what parity with the CPU requires.
+
+### Deliberate divergences from the CPU reference
+
+1. **No mass-debt redistribution.** The reference clips negative depths and rescales the whole
+   field to put the clipped volume back. Instrumented on the hero-creek crop it fired in **0 of
+   2024 steps** — the scheme is positivity-preserving under its CFL and the clip is a safety
+   net, not physics. A global sum per stage is a poor trade for that, so the GPU clips locally
+   and banks the clipped depth in the state's `.w` channel; the accumulator sums it into
+   `s.clippedTotal`, and the creek parity scene asserts it stays zero.
+2. **A discharge inlet reads its `next` cell from the pre-boundary state**, where the CPU's
+   sequential loop could see another boundary cell's new value. `next` is an interior cell in
+   every harness we have.
+3. **fp32 against fp64**, so parity is agreement to tolerance, not bitwise.
+
+**Next: milestone 3**, the editor bake behind `settings.water.params.lbm`, graded on
+hero-creek by `baseline.py`.
 
 ## Decisions (Dante, 2026-09-18)
 

@@ -51,11 +51,12 @@ grid spacing (1 m).
 
 - **Equilibrium** (Zhou eq. 3.x). The rest particle, the four axis directions and the four
   diagonals get the usual gh², h(e·u), h(e·u)² and hu² terms with weights 1, 1/6 and 1/24.
-- **Collision.** BGK with relaxation τ, plus a Smagorinsky eddy viscosity. Zhou uses it for
-  stability at river Reynolds numbers, and it is the "turbulence" a river actually has.
+- **Collision.** BGK with relaxation τ = 0.515. *(Amended by milestone 1: the planned
+  Smagorinsky eddy viscosity is implemented but off, because it made the dam break worse.)*
 - **Forces**, applied with Zhou's centred scheme: the force is evaluated at the midpoint
   between x and x − eαΔt. That scheme is what makes still water over a bumpy bed stay still
-  (the "lake at rest" test below).
+  (the "lake at rest" test below). *(Amended by milestone 1: exact balance needs weights of
+  1/3 axis and 1/12 diagonal, applied only on wet–wet links.)*
   - **Bed slope:** −g h ∇b.
   - **Bed friction:** Manning, −g n² |u| u / h^(1/3), with n = 0.035, the same n as D8, so
     both solvers agree on uniform-flow depth.
@@ -67,9 +68,11 @@ grid spacing (1 m).
 
 The hard part of shallow water. Following Liu & Zhou's wetting–drying treatment (J. Fluid
 Mech. 2014):
-- Below h_dry (≈ 1 mm) a cell is **dry**: its velocity is zeroed, and it bounces back
-  distributions arriving from a wet neighbour whose surface is lower than its bed.
-- Below h_min (≈ 1 cm) velocity is damped, so thin films cannot race.
+- Below h_dry (≈ 1 mm) a cell is **dry**, and it bounces back distributions arriving from a
+  wet neighbour whose surface is lower than its bed. *(Amended by milestone 1: a dry cell is
+  reset to the equilibrium of what arrived, with its speed capped; it is not relaxed to rest,
+  which stalled fronts. There is no separate film damping: implicit Manning, whose drag grows
+  as h^(−4/3), does that job.)*
 - A dry cell wets when a neighbour's surface stands above its bed. That is how ponds find
   their own shorelines, which is exactly the case D8 got wrong.
 

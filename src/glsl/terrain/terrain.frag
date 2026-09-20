@@ -204,6 +204,39 @@ uniform vec3 u_envScale;
 uniform vec3 u_sunLuxRGB;
 uniform float u_sunLuxOn;
 
+// THE TONE MAP THREE WILL NOT GIVE US OFFSCREEN. (exposure, mode).
+//
+// three applies tone mapping ONLY when the draw target is the canvas. WebGLRenderer r173:
+//
+//     let toneMapping = NoToneMapping;
+//     if ( material.toneMapped ) {
+//       if ( _currentRenderTarget === null || _currentRenderTarget.isXRRenderTarget )
+//         toneMapping = _this.toneMapping;
+//     }
+//
+// So inside ANY render target TONE_MAPPING is undefined, toneMapping() and
+// toneMappingExposure are never injected, and the #ifdef further down compiles out.
+// On screen that is invisible. It stops being invisible the moment a-land meters the
+// world in lux: _applyPhotometry drives renderer.toneMappingExposure to ~1.8e-5 at noon
+// and substitutes ~124,000 lux for the sun, and those two cancel ONLY where three runs
+// the curve. A sibling capturing this terrain into a target gets the lux WITHOUT the
+// exposure, about 30,000x too bright. That is how the a-water underwater mirror went
+// white on any page carrying a-land AND a sky (WATER-TYPES-PROGRESS.md, round 13).
+// Measured: mirror texels 171-298 with a sky present, 0.06 without.
+//
+// OURS TO FIX, NOT THE SIBLINGS. That capture is a MIXED-UNIT buffer: our terrain in
+// lux, their water in sky units, the sky dome already graded with toneMapped:false. No
+// single scale applied on the sampling side can correct one part without wrecking the
+// others, so the library that moved the exposure owns the consequence. Same rule
+// ObjectMaterial.applyPhotometry is built on.
+//
+// Written per draw by TerrainMaterial (material.onBeforeRender, which three calls with
+// the render target already bound), so one material serves both passes with no
+// recompile. Mode 0 means stand down and leave lit alone: every on-screen draw (three
+// has it), and any target captured under NoToneMapping, which is what PMREMGenerator
+// forces during an environment capture so a dome is never graded twice.
+uniform vec2 u_offscreenTone;
+
 // Sun shadows on the terrain — the HORIZON MAP, not a cascade.
 //
 // The terrain is a static heightfield, so whether a texel sees a light at
@@ -1396,6 +1429,45 @@ void blendChannel(
   orm    += triplanarORM(layer, worldPos, yProjXZ, tpW, uvScale, dWdx, dWdy, dPdx, dPdy) * weight;
 }
 
+// Stand in for the three tone map when this draw is going into a render target. See
+// u_offscreenTone. Both curves are transcribed from tonemapping_pars_fragment so a
+// captured frame and the screen agree; drifting from that chunk is the one way this
+// makes things worse than the bug it fixes.
+vec3 alandRRTAndODTFit(vec3 v){
+  vec3 a = v * (v + 0.0245786) - 0.000090537;
+  vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081;
+  return a / b;
+}
+
+vec3 alandOffscreenToneMap(vec3 color){
+  float mode = u_offscreenTone.y;
+  // On screen, or captured with tone mapping off. Either way, not ours to touch.
+  if (mode < 0.5) return color;
+
+  color *= u_offscreenTone.x;
+
+  // LinearToneMapping, and the fallback for the curves we do not transcribe (AgX,
+  // Neutral, Cineon, Reinhard). A curve mismatch is a look difference; dropping the
+  // exposure is four orders of magnitude, so the fallback still applies it.
+  if (mode < 1.5) return clamp(color, 0.0, 1.0);
+
+  // ACESFilmicToneMapping. The 0.6 is from three, not a fudge: it is where their fit
+  // puts mid-grey.
+  const mat3 ACESInputMat = mat3(
+    vec3(0.59719, 0.07600, 0.02840),
+    vec3(0.35458, 0.90834, 0.13383),
+    vec3(0.04823, 0.01566, 0.83777));
+  const mat3 ACESOutputMat = mat3(
+    vec3( 1.60475, -0.10208, -0.00327),
+    vec3(-0.53108,  1.10813, -0.07276),
+    vec3(-0.07367, -0.00605,  1.07602));
+  color /= 0.6;
+  color = ACESInputMat * color;
+  color = alandRRTAndODTFit(color);
+  color = ACESOutputMat * color;
+  return clamp(color, 0.0, 1.0);
+}
+
 void main() {
   // A sibling ocean's water-surface clip, FIRST so a cut fragment costs nothing
   // else — the splat resolve and POM below are the expensive part of this
@@ -1983,6 +2055,12 @@ void main() {
 
   #ifdef TONE_MAPPING
     lit = toneMapping(lit);
+  #else
+    // Undefined means this draw is going into a render target (or the renderer has no
+    // tone mapping at all). u_offscreenTone tells those two apart and carries the
+    // exposure three would have applied. Without it the lux substitution above leaves
+    // the target ~30,000x hot at noon. See the uniform.
+    lit = alandOffscreenToneMap(lit);
   #endif
 
   fragColor = vec4(lit, 1.0);

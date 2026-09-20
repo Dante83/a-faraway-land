@@ -57,7 +57,23 @@ var _envUniforms = {
   //there turns the ocean white — a-land substitutes its own lux for directionalLights[0].color
   //inside its OWN shaders. Direction still comes from the sky; only magnitude is ours.
   u_sunLuxRGB: {value: null},
-  u_sunLuxOn:  {value: 0.0}
+  u_sunLuxOn:  {value: 0.0},
+
+  //THE TONE MAP THREE WITHHOLDS OFFSCREEN: (exposure, mode). Mode 0 stands down.
+  //
+  //three applies tone mapping ONLY when the draw target is the canvas — WebGLRenderer r173
+  //gates `toneMapping = _this.toneMapping` on `_currentRenderTarget === null`. On screen that
+  //is invisible. It stops being invisible once _applyPhotometry meters the world in lux and
+  //drives renderer.toneMappingExposure to ~1.8e-5 to pay for it, because those two only cancel
+  //where three runs the curve. A sibling capturing this terrain into a render target therefore
+  //gets ~124,000 lux with no exposure at all: a-water's underwater mirror measured 171-298 per
+  //texel with a sky present against 0.06 without, and read as white.
+  //
+  //OURS, not the sibling's, for the same reason ObjectMaterial.applyPhotometry is ours: the
+  //captured buffer is MIXED UNITS — our terrain in lux, their water in sky units, the dome
+  //already graded — so nothing applied on the sampling side can fix one without breaking the
+  //rest. Written per draw by the material hook in the constructor; read by shaders.js.
+  u_offscreenTone: {value: null}   //THREE.Vector2(1, 0) at construction — no THREE at load here
 };
 
 //THE EVSM CASTER PARAMS, shared by reference across every patch material — same trick as the
@@ -262,6 +278,7 @@ ALand.runtime.TerrainMaterial = function(opts){
       u_envScale:           _envUniforms.u_envScale,
       u_sunLuxRGB:          _envUniforms.u_sunLuxRGB,
       u_sunLuxOn:           _envUniforms.u_sunLuxOn,
+      u_offscreenTone:      _envUniforms.u_offscreenTone,
 
       //--- body impressions (ImpressionField; null until an avatar walks) -------
       //A small world-space R32F depth window following the avatar: footprints/seat
@@ -425,11 +442,15 @@ ALand.runtime.TerrainMaterial = function(opts){
   //here too.
   if(!_envUniforms.u_envScale.value)  _envUniforms.u_envScale.value  = new THREE.Vector3(1, 1, 1);
   if(!_envUniforms.u_sunLuxRGB.value) _envUniforms.u_sunLuxRGB.value = new THREE.Vector3(0, 0, 0);
+  //(1, 0) is "stand down": the value every on-screen draw wants, so a material that somehow
+  //never reaches the hook below renders exactly as it did before this existed.
+  if(!_envUniforms.u_offscreenTone.value) _envUniforms.u_offscreenTone.value = new THREE.Vector2(1, 0);
   this.uniforms.u_envMap     = _envUniforms.u_envMap;
   this.uniforms.u_envOn      = _envUniforms.u_envOn;
   this.uniforms.u_envScale   = _envUniforms.u_envScale;
   this.uniforms.u_sunLuxRGB  = _envUniforms.u_sunLuxRGB;
   this.uniforms.u_sunLuxOn   = _envUniforms.u_sunLuxOn;
+  this.uniforms.u_offscreenTone = _envUniforms.u_offscreenTone;
   //...and the caster twin's two, by the same reference-sharing rule. Added AFTER the merge for
   //exactly the reason the env block documents: UniformsUtils.merge() deep-copies, and a private
   //copy per patch would mean TerrainSunCSM's single write reached nobody.
@@ -505,6 +526,28 @@ ALand.runtime.TerrainMaterial = function(opts){
   };
   this.material.customProgramCacheKey = function(){
     return ALand.runtime.TerrainMaterial.starryFogVariant();
+  };
+
+  //--- the offscreen tone map, decided per draw ------------------------------------------------
+  //See _envUniforms.u_offscreenTone. This hook is the only place the question can be answered:
+  //a sibling's offscreen passes run inside THEIR render call, not our tick, so there is no
+  //frame-level moment at which "we are drawing into a target" is knowable. three calls
+  //material.onBeforeRender immediately before renderBufferDirect (r173, renderObject) with the
+  //target already bound and before any uniform upload, so what we write here reaches this draw
+  //and no other.
+  //
+  //⚠ ONE MATERIAL, BOTH PASSES, NO RECOMPILE. The branch in the shader is #ifdef TONE_MAPPING,
+  //which three already flips per target, so each pass gets its own program from the cache and
+  //this uniform only steers the one that three left unhandled. Writing a #define here instead
+  //would rebuild every patch material twice a frame.
+  //
+  //⚠ THE CASTER TWIN DELIBERATELY HAS NO HOOK. It shares this.uniforms by identity but never
+  //shades — it rasterizes EVSM moments — so a tone map there would corrupt the moments.
+  this.material.onBeforeRender = function(renderer){
+    var t = _envUniforms.u_offscreenTone.value;
+    if(!t) return;
+    var r = ALand.runtime.TerrainMaterial.resolveOffscreenTone(renderer);
+    t.set(r.exposure, r.mode);
   };
 
   //--- THE CASTER TWIN -----------------------------------------------------------------------
@@ -755,6 +798,39 @@ ALand.runtime.TerrainMaterial.setSunLux = function(rgb){
   _envUniforms.u_sunLuxRGB.value.set(rgb[0], rgb[1], rgb[2]);
   _envUniforms.u_sunLuxOn.value = 1.0;
   return true;
+};
+
+//WHAT THIS DRAW NEEDS FROM US: {exposure, mode} for u_offscreenTone. Split out of the hook so
+//the decision can be tested without a GL context, because every branch of it is a whole-scene
+//look difference that only shows up in somebody else's render target.
+//
+//mode 0 — STAND DOWN, leave lit alone. Two cases, and they want the same answer:
+//  * drawing to the canvas, where three injects its own tone map and the shader takes the
+//    #ifdef TONE_MAPPING branch instead, so whatever we write here is ignored anyway;
+//  * NoToneMapping, where there is no curve to mirror. PMREMGenerator forces exactly this
+//    while it captures an environment (it saves, clears and restores renderer.toneMapping),
+//    so a captured dome does not get graded a second time. That fall-out is not incidental —
+//    it is the reason this checks the MODE and not just the target.
+//mode 1 — a plain exposure multiply, for the curves we do not transcribe (AgX, Neutral,
+//    Cineon, Reinhard). Deliberately not "do nothing": a curve mismatch is a look difference,
+//    while dropping the exposure is four orders of magnitude, so the wrong curve is much the
+//    closer answer.
+//mode 2 — the ACES fit transcribed in terrain.frag, which is what a-land scenes actually run.
+ALand.runtime.TerrainMaterial.resolveOffscreenTone = function(renderer){
+  if(!renderer || typeof renderer.getRenderTarget !== 'function') return {exposure: 1, mode: 0};
+  if(renderer.getRenderTarget() === null) return {exposure: 1, mode: 0};
+  if(renderer.toneMapping === THREE.NoToneMapping) return {exposure: 1, mode: 0};
+  var e = renderer.toneMappingExposure;
+  if(!isFinite(e) || e <= 0) return {exposure: 1, mode: 0};
+  return {exposure: e, mode: renderer.toneMapping === THREE.ACESFilmicToneMapping ? 2 : 1};
+};
+
+//What the LAST draw resolved the offscreen tone map to: (exposure, mode), mode 0 meaning three
+//handled it. The same falsifiable-from-its-own-report rule casterParams follows — a capture that
+//comes back wrong should be able to say whether this fired at all.
+ALand.runtime.TerrainMaterial.offscreenTone = function(){
+  var t = _envUniforms.u_offscreenTone.value;
+  return t ? {exposure: t.x, mode: t.y} : null;
 };
 
 //The EVSM warp constant and slope-scaled bias every patch's CASTER twin rasterizes with.

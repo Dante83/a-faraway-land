@@ -69,13 +69,22 @@ ok(rt.exposure === NOON, 'carries the exposure three would have applied');
 ok(onScreen.mode === rt.mode && onScreen.exposure === rt.exposure,
    'the target is NOT consulted — a canvas draw resolves the same, and the shader ignores it');
 
-//PMREMGenerator saves, clears and restores renderer.toneMapping around its capture, so this
-//branch is what keeps a captured dome from being graded twice. Now that the target is not
-//consulted, the MODE is the only thing standing between us and grading a capture twice.
-ok(TM.resolveOffscreenTone(renderer(RT, THREE.NoToneMapping, NOON)).mode === 0,
-   'NoToneMapping: stand down (this is the environment capture)');
-ok(TM.resolveOffscreenTone(renderer(null, THREE.NoToneMapping, NOON)).mode === 0,
-   'NoToneMapping on the canvas too: the #else runs there, so standing down is what keeps it unchanged');
+//NO CURVE, BUT SOMEONE IS METERING. a-water sets NoToneMapping around its mirror and
+//Snell-window targets (reflection-pass.js:293, :439) to capture us LINEAR, then applies its own
+//ACES on sampling. Our lux still has to be paid back or that capture is ~55,000x hot -- which is
+//literally what it was: the underwater ceiling glowed until this branch existed. A curve here
+//would double-grade it, so mode 3 is exposure only.
+const lin = TM.resolveOffscreenTone(renderer(RT, THREE.NoToneMapping, NOON));
+ok(lin.mode === 3, 'NoToneMapping while metering: mode 3, exposure without a curve');
+ok(lin.exposure === NOON, '...and it carries the exposure, which is the whole point');
+
+//⚠ THE REGRESSION THIS FILE EXISTS FOR. The old rule was `NoToneMapping -> stand down`, which
+//conflated "nobody is metering" with "someone is capturing linear". The first wants nothing
+//done; the second still wants the exposure. They are told apart by the exposure itself.
+ok(TM.resolveOffscreenTone(renderer(RT, THREE.NoToneMapping, 1)).mode === 0,
+   'NoToneMapping and NOT metering (exposure 1): stand down, nothing to pay back');
+ok(TM.resolveOffscreenTone(renderer(null, THREE.ACESFilmicToneMapping, 1)).mode === 0,
+   'exposure 1 under ACES: stand down, so an unmetered scene is untouched');
 
 const agx = TM.resolveOffscreenTone(renderer(RT, THREE.AgXToneMapping, NOON));
 ok(agx.mode === 1, 'a curve we do not transcribe falls back to a plain exposure multiply');
@@ -120,6 +129,13 @@ ok(gotIn && gotIn.length === 9 && gotIn.every((v, i) => v === ACES_IN[i]),
 ok(gotOut && gotOut.length === 9 && gotOut.every((v, i) => v === ACES_OUT[i]),
    'ACESOutputMat matches three\'s literals exactly');
 ok(/color\s*\/=\s*0\.6\s*;/.test(frag), 'the 0.6 mid-grey divisor is present (three folds it into the exposure)');
+ok(/if\s*\(\s*mode\s*>\s*2\.5\s*\)\s*return\s+color\s*;/.test(frag),
+   'terrain.frag has the mode 3 branch: exposure applied, no curve, NOT clamped');
+//Order matters: mode 3 must be tested AFTER the exposure multiply and BEFORE the clamp, or it
+//either skips the exposure it exists to apply or loses the highlights it exists to preserve.
+ok(frag.indexOf('color *= u_offscreenTone.x;') < frag.indexOf('if (mode > 2.5) return color;') &&
+   frag.indexOf('if (mode > 2.5) return color;') < frag.indexOf('if (mode < 1.5) return clamp'),
+   'mode 3 sits after the exposure multiply and before the clamp');
 
 //--- and the magnitude it exists to fix -------------------------------------------------
 //The GLSL, in JS, so the bug itself is asserted rather than described. Run a noon sun through

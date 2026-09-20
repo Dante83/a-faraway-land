@@ -1446,6 +1446,15 @@ vec3 alandOffscreenToneMap(vec3 color){
 
   color *= u_offscreenTone.x;
 
+  // MODE 3 - EXPOSURE ONLY, UNCLAMPED, NO CURVE. A consumer is capturing us linear and
+  // will grade the result itself: a-water sets renderer.toneMapping to NoToneMapping around
+  // its mirror and Snell-window targets (reflection-pass.js) for exactly that reason, then
+  // applies its own ACES when it samples them. Our lux still has to be paid back or the
+  // capture is ~55,000x hot, but applying a curve here would double-grade it, and clamping
+  // would throw away the highlights the consumer is about to tone-map. So: exposure, nothing
+  // else. This is the branch that stops a-water's underwater ceiling glowing.
+  if (mode > 2.5) return color;
+
   // LinearToneMapping, and the fallback for the curves we do not transcribe (AgX,
   // Neutral, Cineon, Reinhard). A curve mismatch is a look difference; dropping the
   // exposure is four orders of magnitude, so the fallback still applies it.

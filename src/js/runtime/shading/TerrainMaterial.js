@@ -832,9 +832,23 @@ ALand.runtime.TerrainMaterial.setSunLux = function(rgb){
 //that just cost us an evening.
 ALand.runtime.TerrainMaterial.resolveOffscreenTone = function(renderer){
   if(!renderer) return {exposure: 1, mode: 0};
-  if(renderer.toneMapping === THREE.NoToneMapping) return {exposure: 1, mode: 0};
   var e = renderer.toneMappingExposure;
   if(!isFinite(e) || e <= 0) return {exposure: 1, mode: 0};
+  //NOT METERING: exposure 1 means nobody has moved it, so there is nothing to pay back and
+  //standing down leaves every scene that looks right today exactly as it is. This is also what
+  //keeps a PMREM environment capture in an unmetered scene from being touched.
+  if(Math.abs(e - 1) < 1e-6) return {exposure: 1, mode: 0};
+  //NO CURVE, BUT SOMEONE IS METERING: a consumer has set NoToneMapping to capture us LINEAR and
+  //will grade the result itself — a-water does this around its mirror and Snell-window targets
+  //(reflection-pass.js:293, :439) and applies its own ACES on sampling. Our lux uplift still has
+  //to be paid back or the capture is ~55,000x hot, but a curve here would double-grade it. So
+  //exposure only, unclamped, so the highlights survive for whoever tone-maps next.
+  //
+  //⚠ THIS IS THE CASE THE OLD `NoToneMapping -> stand down` RULE GOT WRONG, and it cost an
+  //evening: it conflated "nobody is metering" with "someone is capturing linear". The first
+  //wants nothing done; the second still wants the exposure. Splitting them on the exposure
+  //itself is what tells them apart.
+  if(renderer.toneMapping === THREE.NoToneMapping) return {exposure: e, mode: 3};
   return {exposure: e, mode: renderer.toneMapping === THREE.ACESFilmicToneMapping ? 2 : 1};
 };
 

@@ -54,18 +54,28 @@ const RT = {};              //any non-null target
 const NOON = 1.8e-5;        //what SkyPhotometry drives at a ~124,000 lux sun
 
 //--- the decision ----------------------------------------------------------------------
-ok(TM.resolveOffscreenTone(renderer(null, THREE.ACESFilmicToneMapping, NOON)).mode === 0,
-   'on screen: stand down, because three injects the curve there and the shader takes the #ifdef branch');
-
-const rt = TM.resolveOffscreenTone(renderer(RT, THREE.ACESFilmicToneMapping, NOON));
-ok(rt.mode === 2, 'into a target under ACES: mode 2, the transcribed fit');
-ok(rt.exposure === NOON, 'into a target: carries the exposure three would have applied');
+//⚠ THE RENDER TARGET IS DELIBERATELY NOT CONSULTED. An earlier cut returned mode 0 whenever
+//getRenderTarget() was null, and in a real browser it answered mode 0 for EVERY draw —
+//including 12,502 measured landing in a-water's underwater mirror per sample window — which
+//left a-land terrain in that buffer at ~124,000 lux with no exposure. Forcing mode 2 by hand
+//stopped the glow, which is what identified the gate rather than the idea as the bug.
+//`#ifdef TONE_MAPPING` is three's own screen-versus-target answer, so the shader already knows;
+//asking again here could only agree or be wrong, and it was wrong. These two cases now agree on
+//purpose: the canvas value is simply one the shader never reads.
+const onScreen = TM.resolveOffscreenTone(renderer(null, THREE.ACESFilmicToneMapping, NOON));
+const rt       = TM.resolveOffscreenTone(renderer(RT,   THREE.ACESFilmicToneMapping, NOON));
+ok(rt.mode === 2, 'under ACES: mode 2, the transcribed fit');
+ok(rt.exposure === NOON, 'carries the exposure three would have applied');
+ok(onScreen.mode === rt.mode && onScreen.exposure === rt.exposure,
+   'the target is NOT consulted — a canvas draw resolves the same, and the shader ignores it');
 
 //PMREMGenerator saves, clears and restores renderer.toneMapping around its capture, so this
-//branch is what keeps a captured dome from being graded twice. Checking the MODE and not only
-//the target is the whole reason that falls out for free.
+//branch is what keeps a captured dome from being graded twice. Now that the target is not
+//consulted, the MODE is the only thing standing between us and grading a capture twice.
 ok(TM.resolveOffscreenTone(renderer(RT, THREE.NoToneMapping, NOON)).mode === 0,
-   'into a target under NoToneMapping: stand down (this is the environment capture)');
+   'NoToneMapping: stand down (this is the environment capture)');
+ok(TM.resolveOffscreenTone(renderer(null, THREE.NoToneMapping, NOON)).mode === 0,
+   'NoToneMapping on the canvas too: the #else runs there, so standing down is what keeps it unchanged');
 
 const agx = TM.resolveOffscreenTone(renderer(RT, THREE.AgXToneMapping, NOON));
 ok(agx.mode === 1, 'a curve we do not transcribe falls back to a plain exposure multiply');
@@ -74,6 +84,7 @@ ok(agx.exposure === NOON, '...and still carries the exposure, because the curve 
 //Fail safe, both directions: a renderer that cannot answer, and a nonsense exposure. Standing
 //down is the pre-existing behaviour, so a bad input can never be worse than not having this.
 ok(TM.resolveOffscreenTone(null).mode === 0, 'no renderer: stand down rather than guess');
+ok(TM.resolveOffscreenTone(undefined).mode === 0, 'undefined renderer: stand down');
 ok(TM.resolveOffscreenTone(renderer(RT, THREE.ACESFilmicToneMapping, 0)).mode === 0,
    'exposure 0: stand down (a black frame is the one outcome with no error message)');
 ok(TM.resolveOffscreenTone(renderer(RT, THREE.ACESFilmicToneMapping, NaN)).mode === 0,

@@ -804,21 +804,34 @@ ALand.runtime.TerrainMaterial.setSunLux = function(rgb){
 //the decision can be tested without a GL context, because every branch of it is a whole-scene
 //look difference that only shows up in somebody else's render target.
 //
-//mode 0 — STAND DOWN, leave lit alone. Two cases, and they want the same answer:
-//  * drawing to the canvas, where three injects its own tone map and the shader takes the
-//    #ifdef TONE_MAPPING branch instead, so whatever we write here is ignored anyway;
-//  * NoToneMapping, where there is no curve to mirror. PMREMGenerator forces exactly this
-//    while it captures an environment (it saves, clears and restores renderer.toneMapping),
-//    so a captured dome does not get graded a second time. That fall-out is not incidental —
-//    it is the reason this checks the MODE and not just the target.
+//⚠ IT DOES NOT ASK WHETHER WE ARE OFFSCREEN, and that is the fix rather than an oversight.
+//An earlier cut returned mode 0 whenever `getRenderTarget() === null`, reasoning that the
+//canvas needs nothing from us. True, but redundant — and it silently answered mode 0 for
+//every draw, including ones measured landing in a sibling's render target, which left a-land
+//terrain ungraded in a-water's underwater mirror at ~124,000 lux. Confirmed by forcing mode 2
+//by hand: the glow stopped.
+//
+//THE SHADER ALREADY KNOWS. `#ifdef TONE_MAPPING` IS three's own screen-versus-target answer —
+//that define is precisely what it flips — so terrain.frag reads this uniform only on the draws
+//where three declined to help. Asking the same question a second time in JS could only ever
+//agree or be wrong, and it was wrong. So this reports WHAT CURVE AND EXPOSURE THREE WOULD HAVE
+//APPLIED, and lets the shader decide whether it needs the answer.
+//
+//mode 0 — nothing to mirror: NoToneMapping, or an exposure we cannot trust. PMREMGenerator
+//    forces NoToneMapping while it captures an environment (it saves, clears and restores
+//    renderer.toneMapping), so a captured dome still does not get graded twice. That fall-out
+//    is why this checks the MODE — it is now the only check that matters.
 //mode 1 — a plain exposure multiply, for the curves we do not transcribe (AgX, Neutral,
 //    Cineon, Reinhard). Deliberately not "do nothing": a curve mismatch is a look difference,
 //    while dropping the exposure is four orders of magnitude, so the wrong curve is much the
 //    closer answer.
 //mode 2 — the ACES fit transcribed in terrain.frag, which is what a-land scenes actually run.
+//
+//On a canvas draw under ACES this now returns mode 2, which the shader ignores. That is
+//intended: a value the reader never looks at costs nothing, and the alternative is the gate
+//that just cost us an evening.
 ALand.runtime.TerrainMaterial.resolveOffscreenTone = function(renderer){
-  if(!renderer || typeof renderer.getRenderTarget !== 'function') return {exposure: 1, mode: 0};
-  if(renderer.getRenderTarget() === null) return {exposure: 1, mode: 0};
+  if(!renderer) return {exposure: 1, mode: 0};
   if(renderer.toneMapping === THREE.NoToneMapping) return {exposure: 1, mode: 0};
   var e = renderer.toneMappingExposure;
   if(!isFinite(e) || e <= 0) return {exposure: 1, mode: 0};

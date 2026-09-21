@@ -36,10 +36,6 @@ def main():
         'core/acoustics.js',
         'core/lights.js',
         'core/csm.js',
-        #The sampler budget gate (ALand.debug.textureUnits). Unlike the diagnostics
-        #OVERLAYS, this one draws no chrome -- it is a console function, and the dist
-        #build is exactly where we need to be able to ask the question.
-        'runtime/diagnostics/texture-unit-audit.js',
         #Phase C runtime: shaders → material → patch → streaming → director → A-Frame glue.
         #Phase D adds: MaterialLibrary, SplatmapDecoder.
         'runtime/shading/shaders.js',

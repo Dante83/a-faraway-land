@@ -20,6 +20,7 @@ const FILES = [
   'src/js/runtime/tools/raise.js',
   'src/js/runtime/tools/smooth.js',
   'src/js/runtime/tools/SelectionMask.js',
+  'src/js/runtime/streaming/TileCache.js',   //owns streaming.tileTouched (every height write)
   'src/js/runtime/tools/HeightField.js',
   'src/js/runtime/tools/BrushEngine.js',
   'src/js/runtime/tools/BrushTip.js',

@@ -34,11 +34,37 @@ const expr = `(async () => {
   }
   if (!scene || !scene.renderer) return {error: 'no renderer', body: document.body.innerText.slice(0, 400)};
   await sleep(12000);
-  const rep = ALand.debug.textureUnits(scene.renderer);
-  if (!rep) return {error: 'no programs'};
-  return {limits: rep.limits, worst: rep.worst,
-          rows: rep.programs.map(p => ({units: p.units, name: p.name, linked: p.linked,
-                                        samplers: p.samplers}))};
+  //Sampler units counted off the LINKED programs — the same walk as compile-page.html. (This
+  //used to call ALand.debug.textureUnits, from diagnostics/texture-unit-audit.js, which was
+  //never committed and is gone.) A source count would miss what three's prefix and the
+  //sibling chunks inject; only the linked program knows.
+  const gl = scene.renderer.getContext();
+  const SAMPLER = new Set(['SAMPLER_2D','SAMPLER_CUBE','SAMPLER_3D','SAMPLER_2D_SHADOW',
+    'SAMPLER_CUBE_SHADOW','SAMPLER_2D_ARRAY','SAMPLER_2D_ARRAY_SHADOW','INT_SAMPLER_2D',
+    'INT_SAMPLER_3D','INT_SAMPLER_CUBE','INT_SAMPLER_2D_ARRAY','UNSIGNED_INT_SAMPLER_2D',
+    'UNSIGNED_INT_SAMPLER_3D','UNSIGNED_INT_SAMPLER_CUBE','UNSIGNED_INT_SAMPLER_2D_ARRAY']
+    .filter(n => gl[n] !== undefined).map(n => gl[n]));
+  const rows = [];
+  let worst = 0;
+  for (const p of scene.renderer.info.programs || []) {
+    if (!p.program) continue;
+    const n = gl.getProgramParameter(p.program, gl.ACTIVE_UNIFORMS) | 0;
+    let units = 0; const samplers = [];
+    for (let i = 0; i < n; i++) {
+      const info = gl.getActiveUniform(p.program, i);
+      if (!info || !SAMPLER.has(info.type)) continue;
+      units += info.size;
+      samplers.push(info.name.replace(/\\[0\\]$/, ''));
+    }
+    if (units > worst) worst = units;
+    rows.push({units, name: p.name || '', samplers: samplers.sort(),
+               linked: !!gl.getProgramParameter(p.program, gl.LINK_STATUS)});
+  }
+  if (!rows.length) return {error: 'no programs'};
+  return {worst, rows, limits: {
+    fragment: gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS),
+    vertex: gl.getParameter(gl.MAX_VERTEX_TEXTURE_IMAGE_UNITS),
+    combined: gl.getParameter(gl.MAX_COMBINED_TEXTURE_IMAGE_UNITS)}};
 })()`;
 
 const { value, logs } = await evaluateInPage(url, expr, { timeout: 420000 });

@@ -6,4 +6,6 @@ echo "=== check-undo ==="
 node check-undo.js || fail=1
 echo "=== check-worker-replay ==="
 node check-worker-replay.js || fail=1
+echo "=== check-worker-shell ==="
+node check-worker-shell.js || fail=1
 exit $fail

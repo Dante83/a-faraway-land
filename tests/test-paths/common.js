@@ -77,6 +77,8 @@ function loadCarveStack(){
     Vector3: function(){ this.set = function(){}; this.copy = function(){ return this; }; }
   });
   _carve = loadALand(['core/schema.js', 'core/tile-math.js', 'core/curve.js',
+                      //TileCache owns streaming.tileTouched, which every height write calls now.
+                      'runtime/streaming/TileCache.js',
                       'runtime/layers/LayerReplay.js',
                       'runtime/terrain/PathSolve.js',
                       'runtime/director/TerrainDirector.js']);

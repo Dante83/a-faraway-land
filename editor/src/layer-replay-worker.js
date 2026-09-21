@@ -26,6 +26,10 @@ importScripts('/src/js/core/tile-math.js');
 importScripts('/src/js/runtime/tools/registry.js');
 importScripts('/src/js/runtime/tools/BrushTip.js');
 importScripts('/src/js/runtime/tools/SelectionMask.js');
+//TileCache owns streaming.tileTouched, which every height write (HeightField, BrushEngine,
+//LayerReplay) calls since the texture-array pass. Worker tiles carry no texture, so it is a no-op
+//here — but without the definition every worker replay threw and fell back to the main thread.
+importScripts('/src/js/runtime/streaming/TileCache.js');
 importScripts('/src/js/runtime/tools/HeightField.js');
 importScripts('/src/js/runtime/tools/BrushEngine.js');
 importScripts('/src/js/runtime/tools/raise.js');

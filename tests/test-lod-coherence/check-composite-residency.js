@@ -33,6 +33,7 @@ const ALand = C.loadRuntime();
 //(that harness is about the per-tile producers); load them over the same namespace.
 for(const f of ['src/js/runtime/layers/LayerMask.js',
                 'src/js/runtime/layers/Layer.js',
+                'src/js/runtime/streaming/TileCache.js',   //owns streaming.tileTouched (every height write)
                 'src/js/runtime/layers/TerrainCompositor.js']){
   const p = path.resolve(C.ROOT, f);
   if(!fs.existsSync(p)) throw new Error('harness: missing ' + f);

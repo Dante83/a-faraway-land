@@ -854,6 +854,99 @@ function syntheticMap(){
       'load pass, shared between a fence run and a hand-placed fence post');
   }
 
+  //--- 10. STALE ROUTE CARVES ARE REPORTED, NEVER FIXED -------------------------------------
+  //A build draws each road from the LIVE solve and the ground under it from the FILED carve
+  //grids. A carve is re-filed only when its route is edited, so a world carved under older rules
+  //ships roads sunk into the ground and crumpled at every junction, while the editor (which
+  //drapes the ribbon over live ground) looks perfect. greenfield did exactly that on 2026-09-20.
+  //The compile runs carveAudit AFTER the bake and records the verdict. It must: list stale
+  //carves (drift over 5 cm, or filed for a route that is gone), pass clean ones, never fail the
+  //build when the audit is missing or throws, and never touch the layer stack.
+  chain = chain.then(() => {
+    const calls = [];
+    let disk = {};
+    global.fetch = (url) => {
+      const key = String(url).replace('/projects/w/', '');
+      if(Object.prototype.hasOwnProperty.call(disk, key)){
+        return Promise.resolve({ok: true, status: 200, json: () => Promise.resolve(disk[key])});
+      }
+      return Promise.resolve({ok: false, status: 404});
+    };
+    B._postFile = () => Promise.resolve(true);
+    B._jsonToBase64 = (o) => Buffer.from(JSON.stringify(o), 'utf8').toString('base64');
+    B.writeMapJson = (d) => { disk['map.json'] = d.mapJson; return Promise.resolve(true); };
+    B.layers = {getState: () => ({layers: []})};
+    const hadRecarve = B.recarveRoutes;
+    let recarved = 0;
+    B.recarveRoutes = () => { recarved++; return Promise.resolve(0); };
+
+    const run = (fit, carves) => {
+      calls.length = 0;
+      disk = {};
+      B.director = {mapJson: syntheticMap(), materialExtensions: null};
+      B._manifest = {name: 'w'};
+      B._bakeReport = {steps: [], failed: 0};
+      B.bake = () => { calls.push('bake'); return Promise.resolve(1); };
+      if(fit === undefined) delete B.roadFitAudit;
+      else B.roadFitAudit = (o) => { calls.push('fit:' + JSON.stringify(o)); return fit(); };
+      B.carveAudit = (o) => { calls.push('carves:' + JSON.stringify(o)); return Promise.resolve(carves || []); };
+      return B.compile(B.director, {});
+    };
+    const road = (route, worstM, rmsM) =>
+      ({route: route, stations: 400, rmsM: rmsM, worstM: worstM, at: [1826.6, 2377.2], fellBack: 0});
+
+    return run(() => Promise.resolve([
+      road('route-1-618227', 0.02, 0.010),                   //fits
+      road('route-2-567450', 3.4512, 0.94),                  //the greenfield number, before
+      road('route-1-313506', -0.62, 0.04),                  //one bad stretch: worst > 0.5 m
+      road('route-3-arm-seam', -0.244, 0.046)                //greenfield FRESH: the arm-mouth seam
+    ]), [
+      {carve: 'junction:j2126_2368', gone: true, driftM: null},   //orphan: still filed, still cut
+      {carve: 'route-1-618227', gone: false, driftM: -0.606}      //shoulder-only drift: NOT stale
+    ]).then((led) => {
+      assert(calls[0] === 'bake' && calls[1] === 'fit:{"quiet":true}',
+        'the road-fit audit runs AFTER the bake (fold settled) and quietly');
+      const st = led.routesStale;
+      assert(Array.isArray(st) && st.length === 3,
+        'three stale entries: two roads off their ground and the orphan carve (got ' +
+        JSON.stringify(st) + ')');
+      assert(st[0].route === 'route-2-567450' && st[0].worstM === 3.451,
+        '...worst first, in metres rounded to the millimetre');
+      assert(st[0].at && st[0].at[0] === 1827 && st[0].at[1] === 2377, '...with where to fly');
+      assert(st.some(c => c.carve === 'junction:j2126_2368' && c.gone),
+        '...and the orphan carve is flagged as gone');
+      assert(!st.some(c => c.route === 'route-3-arm-seam'),
+        'a freshly re-carved road (rms 4.6 cm, 24 cm at a junction arm seam) is not stale');
+      assert(!st.some(c => c.route === 'route-1-618227' || c.carve === 'route-1-618227'),
+        'a road that FITS is not stale even when carveAudit drifts on its shoulder — the false ' +
+        'alarm greenfield raised right after a clean recarve');
+      assert(recarved === 0, 'the compile NEVER re-carves: a build does not edit the layer stack');
+      return run(() => Promise.resolve([road('route-2-567450', 0.08, 0.02),
+                                        road('route-x', 0.3, 0.12)]));   //off along its length
+    }).then((led) => {
+      assert(Array.isArray(led.routesStale) && led.routesStale.length === 1 &&
+             led.routesStale[0].route === 'route-x',
+        'rms over 10 cm is stale even with no single point over 0.5 m; a road that fits is not');
+      return run(() => Promise.resolve([road('route-2-567450', 0.08, 0.02)]));
+    }).then((led) => {
+      assert(Array.isArray(led.routesStale) && led.routesStale.length === 0,
+        'roads that fit their ground record routesStale: []');
+      return run(() => Promise.reject(new Error('audit exploded')));
+    }).then((led) => {
+      assert(led.routesStale === 'unchecked' && led.buildId,
+        'an audit that throws records "unchecked" and the build still completes');
+      return run(undefined);
+    }).then((led) => {
+      assert(led.routesStale === 'unchecked',
+        'no roadFitAudit loaded (layer-bridge absent) records "unchecked", not a clean bill');
+      const modal = fs.readFileSync(path.resolve(ROOT, 'editor-sketch/modals.jsx'), 'utf8');
+      assert(/routesStale/.test(modal),
+        'the Compile modal surfaces stale roads — a console warning alone is how this shipped');
+      if(hadRecarve) B.recarveRoutes = hadRecarve; else delete B.recarveRoutes;
+      delete B.carveAudit; delete B.roadFitAudit;
+    });
+  });
+
   chain.then(() => {
     console.log((fail ? '\u2717 ' : '\u2713 ') + 'check-compile: ' + pass + ' passed, ' + fail + ' failed');
     process.exit(fail ? 1 : 0);

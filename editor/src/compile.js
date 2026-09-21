@@ -662,6 +662,81 @@
       });
   }
 
+  //--- the stale-carve check --------------------------------------------------------------------
+  //A build ships each road TWICE, from two different sources, and assumes they agree:
+  //  • its GEOMETRY from the live route solve (routeRecords → RouteMeshBuilder._baseSampler, which
+  //    in a build has no ground sampler and draws the strip at `solve.y + surfaceOffset`), and
+  //  • the GROUND under it from the carve grids FILED in the op log, folded into the tiles.
+  //A carve is only re-filed when its route is edited, so a world carved under older rules keeps
+  //the old grids indefinitely while its solve moves on. The editor never shows it — there the
+  //ribbon drapes over whatever ground is live — and the build shows it as roads sunk into the
+  //terrain with the ground crumpling up through every junction. greenfield shipped exactly that
+  //on 2026-09-20: carves filed at 11:57 on Aug 31, BEFORE that day's two road-rule fixes, never
+  //re-filed, and re-baked into fresh tiles three weeks later (route-2 off by 3.45 m).
+  //
+  //WHAT IS MEASURED: roadFitAudit — the lod-0 ground under every road station against the height
+  //the build draws the road at. That is the symptom itself. (The first version of this gate used
+  //carveAudit's worst cell at 5 cm, and on greenfield, right after a clean recarveRoutes, it
+  //flagged 4 carves over a −0.61 m cell on a SHOULDER while every centreline sat within 1–3 cm
+  //rms. A gate that cries wolf on a correct build teaches you to ignore it.) carveAudit is still
+  //asked one thing it alone knows: carves still FILED for a route or junction that is gone.
+  //
+  //WARN, NEVER FIX: a build does not edit the authored layer stack (Dante's call). The cure is
+  //`await ALandEditor.recarveRoutes()`, then Save, then compile again.
+  //
+  //Resolves to [] (clean), an array of stale roads/carves, or 'unchecked' — and NEVER rejects,
+  //same rule as the prelude: a failed diagnostic must not cost you the build.
+  //Two thresholds, set from greenfield's two states: STALE (before recarveRoutes) route-2 was rms
+  //0.94 m / worst 3.45 m; FRESH, the worst road is rms 0.046 m / worst 0.24 m — and that 0.24 m
+  //sits 3–4 m out from a junction centre, where the arm's carve blends into the junction disc
+  //(the centres themselves fit to a centimetre). A 15 cm worst-case gate flagged that seam on a
+  //correct build. rms catches a road that is off along its length; the worst-case cap catches
+  //one bad stretch. Both leave a wide gap on either side.
+  var ROAD_FIT_RMS_M = 0.10, ROAD_FIT_WORST_M = 0.5;
+  function _carveCheck(){
+    if(!B.roadFitAudit) return Promise.resolve('unchecked');
+    var stale = [];
+    return Promise.resolve()
+      .then(function(){ return B.roadFitAudit({quiet: true}); })
+      .then(function(rows){
+        if(!rows) return 'unchecked';
+        for(var i = 0; i < rows.length; i++){
+          var r = rows[i];
+          if(!(r.rmsM > ROAD_FIT_RMS_M || Math.abs(r.worstM) > ROAD_FIT_WORST_M)) continue;
+          stale.push({route: r.route, worstM: +r.worstM.toFixed(3), rmsM: +r.rmsM.toFixed(3),
+                      at: r.at ? [Math.round(r.at[0]), Math.round(r.at[1])] : null});
+        }
+        //Orphans: still filed, still cut into the ground, nothing draws a road there.
+        if(!B.carveAudit) return rows;
+        return Promise.resolve(B.carveAudit({quiet: true})).then(function(cr){
+          (cr || []).forEach(function(c){ if(c.gone) stale.push({carve: c.carve, gone: true}); });
+          return rows;
+        }, function(){ return rows; });
+      })
+      .then(function(rows){
+        if(rows === 'unchecked') return rows;
+        stale.sort(function(a, b){ return Math.abs(b.worstM || 0) - Math.abs(a.worstM || 0); });
+        if(stale.length){
+          console.warn('[a-land compile] ' + stale.length + ' road(s)/carve(s) are STALE — the ' +
+            'roads in this build are drawn from the current solve but the ground under them was ' +
+            'cut to an older one, so they will sink into it and crumple at junctions:\n  ' +
+            stale.map(function(c){
+              return c.gone ? c.carve + ' — still filed, but its route/junction is gone'
+                : c.route + ' ground off the road by up to ' + (c.worstM > 0 ? '+' : '') +
+                  c.worstM.toFixed(2) + ' m' + (c.at ? ' at ' + c.at[0] + ', ' + c.at[1] : '') +
+                  ' (rms ' + c.rmsM.toFixed(2) + ' m)';
+            }).join('\n  ') +
+            '\nFix: `await ALandEditor.recarveRoutes()`, check `await ALandEditor.roadFitAudit()` ' +
+            'reads ~0, Save, compile again. This build was NOT changed to hide it.');
+        }
+        return stale;
+      })
+      .then(null, function(err){
+        console.warn('[a-land compile] stale-road check could not run — roads unverified.', err);
+        return 'unchecked';
+      });
+  }
+
   //--- the compile ------------------------------------------------------------------------------
   //opts: { onProgress(done, total, phase), resume: bool, bake: bool }
   //Returns Promise<dist.json>.
@@ -686,11 +761,15 @@
     var buildId = Date.now().toString(36);
     var name = (B._manifest && B._manifest.name) || B.projectId || 'world';
     var mapJson = director.mapJson;
-    var ledger = null, phases = null, bakeReport = null, objectScene = null;
+    var ledger = null, phases = null, bakeReport = null, objectScene = null, routesStale = 'unchecked';
 
     //Sidecars name the assets to copy; navmesh.json carries its own tile index.
     return _bakePrelude(director, opts).then(function(rep){
       bakeReport = rep;
+      //AFTER the prelude, not before: the bake has quiesced the fold, so the audit reads the
+      //ground the tiles were just written from rather than one mid-recompute.
+      return _carveCheck().then(function(st){ routesStale = st; return rep; });
+    }).then(function(rep){
       //RE-READ map.json FROM DISK, and do not be tempted back to director.mapJson.
       //
       //exportLightTiles / exportWaterTiles / exportNavmeshTiles each `loadManifestJson(MAP_URL)`,
@@ -732,6 +811,9 @@
         //Recorded because "the build is missing X" and "the bake that produces X failed" are
         //the same symptom from dist/, and only this tells them apart after the fact.
         bake: bakeReport,
+        //Route carves that no longer match their roads (see _carveCheck): [] = clean,
+        //'unchecked' = the audit could not run. Non-empty means the roads in this build are wrong.
+        routesStale: routesStale,
         //Which subsystems this build actually contains. index.html and any future loader
         //branch on these, so a world with no water never pays for the water reader.
         features: {
@@ -820,6 +902,11 @@
                       (ledger.bake.steps || []).map(function(s){
                         return s.name + '=' + s.status + (s.files ? '(' + s.files + ')' : '');
                       }).join(' '));
+        }
+        if(ledger.routesStale && ledger.routesStale.length && ledger.routesStale !== 'unchecked'){
+          console.warn('[a-land compile] ⚠ ' + ledger.routesStale.length + ' STALE road(s)/carve(s) ' +
+                       'shipped — roads will sit wrong against the ground. See dist.json routesStale; ' +
+                       'fix with `await ALandEditor.recarveRoutes()` + Save + compile.');
         }
         if(!ledger.features.lighting){
           //The bake now runs as a prelude, so "you forgot to bake" is no longer the likely

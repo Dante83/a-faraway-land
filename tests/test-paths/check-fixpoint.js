@@ -22,6 +22,8 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '../..');
 const AL = {};
 for(const f of ['src/js/core/schema.js', 'src/js/core/tile-math.js',
+                //TileCache owns streaming.tileTouched, which LayerReplay's write calls now.
+                'src/js/runtime/streaming/TileCache.js',
                 'src/js/runtime/layers/LayerReplay.js', 'src/js/core/curve.js',
                 'src/js/runtime/terrain/PathSolve.js']){
   new Function('ALand', fs.readFileSync(path.join(ROOT, f), 'utf8'))(AL);

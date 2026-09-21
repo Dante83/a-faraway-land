@@ -6850,7 +6850,7 @@
     var railedAll = 0, fellBackAll = 0;
     for(var a2 = 0; a2 < assets.length; a2++){
       var A2 = assets[a2], id = A2._alandRouteId || ('#' + a2);
-      var fresh = null, note = '';
+      var fresh = null, note = '', isGone = false;
       B.resetGround0Stats();
       try { fresh = resolveCarve(id); }
       catch(err){ note = 'RE-SOLVE THREW: ' + (err && err.message ? err.message : err); }
@@ -6861,7 +6861,7 @@
               Math.round(g0.fallback / gTotal * 100) + '% (worst lod ' + g0.worstFallbackLod + ')'));
       if(g0.nan) groundStr += ' ⚠ ' + g0.nan + ' NO-TILE';
       if(g0.fallback) fellBackAll++;
-      if(fresh && fresh.gone){ gone++; note = '⚠ still filed, but its route/junction is GONE'; fresh = null; }
+      if(fresh && fresh.gone){ gone++; isGone = true; note = '⚠ still filed, but its route/junction is GONE'; fresh = null; }
       else if(fresh && !fresh.delta){ note = 're-solve produced no grid'; fresh = null; }
       else if(fresh && (fresh.originX !== A2.originX || fresh.spanX !== A2.spanX ||
                         fresh.w !== A2.w || fresh.h !== A2.h)){
@@ -6908,12 +6908,18 @@
         railed: railed ? railed + ' (' + Math.round(railed / n * 100) + '%)' : '0',
         ground: groundStr,
         resident: lodLive ? (lodStr || '(no tile answered)') : '⚠ PROBE DEAD',
-        note: note
+        note: note,
+        //The same verdict as NUMBERS, for a caller that has to act on it (compile's stale-carve
+        //guard) rather than read it. null = not re-solved, which is not the same as 0.
+        driftM: fresh ? wLocal : null,
+        driftAtXZ: wLocalAt,
+        gone: isGone
       });
       railedAll += railed;
       if(Math.abs(wLocal) > Math.abs(worst)){ worst = wLocal; worstAt = wLocalAt; worstId = id; }
     }
 
+    if(opts.quiet) return rows;
     if(console.table) console.table(rows); else console.log(rows);
     console.log('[a-land] carveAudit: ' + assets.length + ' filed carve(s), ' + probes + ' probes. ' +
       '`drift` is the filed carve re-solved against the ground as it stands MINUS the carve that ' +
@@ -6943,6 +6949,71 @@
     return rows;
   }
   B.carveAudit = ALand.debug.carveAudit;
+
+  //ALand.debug.roadFitAudit()  — DOES THE GROUND UNDER EACH ROAD SIT WHERE THE ROAD IS DRAWN?
+  //
+  //The question a COMPILED build actually asks. A build draws every road from its solve alone
+  //(RouteMeshBuilder._baseSampler, no ground sampler) at `solve.y + surfaceOffsetAt(s)`, and the
+  //ground under it comes out of the fold. If those disagree the road sinks, or the ground
+  //crumples up through it; the editor never shows it, because there the ribbon drapes.
+  //
+  //⚠ NOT carveAudit, and the difference is what made it a bad compile gate. carveAudit re-solves
+  //every carve and reports the single worst cell ANYWHERE in the grid, shoulders and feather
+  //included. On greenfield, straight after a clean recarveRoutes(), it still flagged 4 carves
+  //(worst −0.61 m, 5 m off an 8 m road's centreline) while every centreline station of all three
+  //roads sat within 1–3 cm rms of the ideal. It is the right tool for "would a re-carve change
+  //anything"; this is the right tool for "is the build's road on its ground".
+  //
+  //Reads B.ground0At (LOD-0 composed off disk + the filed ops = what the bake folds), warmed
+  //first. Deck stretches are skipped: under a bridge the ground is not the road by design.
+  //Resolves to rows {route, stations, rmsM, worstM, at, fellBack}; `await` it.
+  ALand.debug.roadFitAudit = function(opts){
+    opts = opts || {};
+    var PS = ALand.runtime.terrain && ALand.runtime.terrain.PathSolve;
+    if(!B.director || !PS || !B._routeDefs || !B._ensureRouteSolve) return Promise.resolve(null);
+    var defs = B._routeDefs(), list = [], id;
+    for(id in defs) if(defs.hasOwnProperty(id)){
+      var e = B._ensureRouteSolve(defs[id]);
+      if(e && e.solve && e.solve.x && e.solve.x.length) list.push({id: id, sv: e.solve});
+    }
+    var chain = Promise.resolve();
+    list.forEach(function(r){
+      chain = chain.then(function(){ return B.ensureGround0Along(r.sv.x, r.sv.z, 1); });
+    });
+    return chain.then(function(){
+      var rows = [];
+      for(var k = 0; k < list.length; k++){
+        var sv = list[k].sv, off = PS.surfaceOffsetAt(sv), deck = PS.bridgeWeight(sv);
+        B.resetGround0Stats();
+        var n = 0, sq = 0, worst = 0, at = null;
+        for(var i = 0; i < sv.x.length; i++){
+          var s = sv.s[i];
+          if(deck(s) < 0.999) continue;
+          var g = B.ground0At(sv.x[i], sv.z[i], NaN);
+          if(!(g === g)) continue;
+          var r = g - (sv.y[i] + off(s));
+          n++; sq += r * r;
+          if(Math.abs(r) > Math.abs(worst)){ worst = r; at = [sv.x[i], sv.z[i]]; }
+        }
+        if(!n) continue;
+        rows.push({route: list[k].id, stations: n, rmsM: Math.sqrt(sq / n), worstM: worst, at: at,
+                   fellBack: B._ground0Stats.fallback | 0});
+      }
+      if(!opts.quiet){
+        if(console.table) console.table(rows.map(function(r){
+          return {route: r.route, stations: r.stations, rms: r.rmsM.toFixed(3) + ' m',
+                  worst: (r.worstM >= 0 ? '+' : '') + r.worstM.toFixed(3) + ' m',
+                  at: r.at ? r.at[0].toFixed(0) + ', ' + r.at[1].toFixed(0) : '-',
+                  fellBack: r.fellBack};
+        }));
+        console.log('[a-land] roadFitAudit: ground − (solve.y + surfaceOffset) under every road ' +
+                    'station, off LOD-0 authoring ground. ~0 = a compiled build draws each road ' +
+                    'on its ground. `fellBack` > 0 means some stations read a coarser tile.');
+      }
+      return rows;
+    });
+  };
+  B.roadFitAudit = ALand.debug.roadFitAudit;
 
   //ALand.debug.carvePoint(x, z) — EVERY TERM THAT DECIDES THE GROUND AT ONE POINT.
   //

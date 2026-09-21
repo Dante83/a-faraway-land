@@ -21,6 +21,7 @@ const ROOT = path.resolve(__dirname, '../..');
 const FILES = [
   'src/js/core/schema.js',
   'src/js/core/tile-math.js',
+  'src/js/runtime/streaming/TileCache.js',   //owns streaming.tileTouched (every height write)
   'src/js/runtime/layers/LayerReplay.js'
 ];
 const AL = {};

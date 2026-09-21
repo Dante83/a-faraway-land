@@ -2456,6 +2456,17 @@ function CompilePopover({ onClose }) {
                   </span>
                 </div>
               )}
+              {done && Array.isArray(result.routesStale) && result.routesStale.length > 0 && (
+                // The roads ship from the current solve, the ground from the filed carves; when
+                // those disagree the build's roads sink and crumple while the editor (which
+                // drapes the ribbon over live ground) looks perfect. See _carveCheck.
+                <div className="row" style={{ marginTop: 8, color: "var(--danger, #e5484d)" }}>
+                  <span>
+                    {result.routesStale.length} stale road(s)/carve(s) — roads will sit wrong in this
+                    build. Run <code>await ALandEditor.recarveRoutes()</code>, Save, compile again.
+                  </span>
+                </div>
+              )}
               {done && missing > 0 && (
                 // Worth surfacing rather than burying in the console: a missing sparse tile
                 // means an index over-stated what exists, and the runtime negative-caches

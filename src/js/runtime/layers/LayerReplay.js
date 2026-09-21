@@ -244,7 +244,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       }
     }
     if(touched){
-      if(t.texture) t.texture.needsUpdate = true;
+      ALand.runtime.streaming.tileTouched(t);
       if(lod === 0 && director._modifiedHeightTiles) director._modifiedHeightTiles.add(id);
       if(director.worldAuthority) director.worldAuthority.invalidateTile(lod, t.x, t.y, 'bake');
     }
@@ -329,7 +329,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       var tile = cache.get(Number(key));
       if(tile && tile.data && tile.data.length === base[key].length){
         tile.data.set(base[key]);
-        if(tile.texture) tile.texture.needsUpdate = true;
+        ALand.runtime.streaming.tileTouched(tile);
       }
     }
   }

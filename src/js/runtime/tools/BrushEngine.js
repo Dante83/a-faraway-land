@@ -374,7 +374,7 @@ ALand.runtime.tools.BrushEngine.prototype.applyStroke = function(opts){
         }
 
         if(!dirty) continue;
-        tile.texture.needsUpdate = true;
+        ALand.runtime.streaming.tileTouched(tile);
         field.markModified(id, lod);
         //Undo bookkeeping. A REPLAY caller (op-log rebuild / live preview) throws the
         //returned command away, so building it is pure allocation: `after` is a second
@@ -471,7 +471,7 @@ ALand.runtime.tools.BrushEngine.prototype._applyDeltasToCoarseLods = function(fi
           cw.forEach(function(wv, i){ if(wv > cb[i]) cb[i] = wv; });
         }
         var after = field.copyRegion(tile, bbox);
-        tile.texture.needsUpdate = true;
+        ALand.runtime.streaming.tileTouched(tile);
         field.markModified(id, lod);
         director.worldAuthority.invalidateTile(lod, tx, ty, 'paint');
         patches.push(new ALand.runtime.tools._FieldTilePatch(field, director, tile, id, lod, tx, ty, bbox, before, after));
@@ -1002,7 +1002,7 @@ ALand.runtime.tools.BrushEngine.prototype.applySelectionTransform = function(opt
         }
         if(!dirty) continue;
         var after = field.copyRegion(tile, bbox);
-        tile.texture.needsUpdate = true;
+        ALand.runtime.streaming.tileTouched(tile);
         field.markModified(id, lod);
         director.worldAuthority.invalidateTile(lod, tx, ty, 'transform');
         subPatches.push(new ALand.runtime.tools._FieldTilePatch(field, director, tile, id, lod, tx, ty, bbox, before, after));

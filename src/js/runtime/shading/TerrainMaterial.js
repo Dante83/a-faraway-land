@@ -130,6 +130,13 @@ var _oceanFogUniforms = {
 //_notify), terrain materials splice once at construction, and a sibling that
 //loads after the first patches would silently reach only whichever patches the
 //pool happened to recycle afterwards. Fix that subscription and this could move.
+//Whether terrain materials compile the editor's ambience bed overlay. Read at CONSTRUCTION,
+//so it has to be set before the first patch exists -- which is where the editor sets it. A
+//material built without it simply has no u_bedOn uniform, and bridge.js already treats that
+//as "keep drawing the draped fallback sheet", so getting the order wrong degrades rather
+//than breaks.
+var _bedOverlayEnabled = false;
+
 var _waterFieldUniforms = {
   u_waterFieldCascade0:  {value: null},
   u_waterFieldCascade1:  {value: null},
@@ -197,7 +204,17 @@ ALand.runtime.TerrainMaterial = function(opts){
       u_tileOrigin:         {value: new THREE.Vector2(0, 0)},
       u_tileSize:           {value: 256},
 
-      u_heightmap:          {value: null},
+      //THE HEIGHT TILE ARRAY, and the three layers this patch reads out of it: (self,
+      //parent, grandparent). One sampler where there were three. The array itself is
+      //shared by every patch and bound once (setTileArrays); only the integers change
+      //per patch, which is why a morph target costs nothing to re-point.
+      //
+      //⚠ FLOATS, NOT ints, deliberately. three uploads an ivec through setValueV*i, which
+      //wants a plain array rather than a THREE.Vector3 -- a mismatch that fails quietly.
+      //A layer index is small and exact in fp32, texture() takes its array coordinate as a
+      //float anyway, and the shader casts where it needs texelFetch.
+      u_tileHeightArray:    {value: null},
+      u_heightLayers:       {value: new THREE.Vector3(0, 0, 0)},
       u_heightmapTexelSize: {value: 1 / 256},
       u_verticalOffset:     {value: 0},
       u_verticalScale:      {value: 64},
@@ -228,7 +245,6 @@ ALand.runtime.TerrainMaterial = function(opts){
       //transition smoothly to what the parent patch will render. Director binds
       //self as the parent fallback when no parent tile is cached, which makes
       //the mix(thisHeight, parentHeight, morphT) collapse to a no-op.
-      u_parentHeightmap:    {value: null},
       u_parentOrigin:       {value: new THREE.Vector2(0, 0)},
       u_parentSize:         {value: 256},
 
@@ -239,21 +255,20 @@ ALand.runtime.TerrainMaterial = function(opts){
       //at the same distance. Defaults disable the stage (self-fallback).
       u_morphStart2:        {value: 1e9},
       u_morphEnd2:          {value: 1e9 + 1.0},
-      u_grandHeightmap:     {value: null},
       u_grandOrigin:        {value: new THREE.Vector2(0, 0)},
       u_grandSize:          {value: 256},
       u_grandDisplacementScale: {value: 0.0},
 
       //--- baked lighting (LightBake round 2; null until a bake exists) ---------
-      //u_lightTex   R=AO, G/B=bent normal XZ, A=sky visibility → these OCCLUDE the
+      //layer 0      R=AO, G/B=bent normal XZ, A=sky visibility → these OCCLUDE the
       //             real-time sky/ambient term, so they stay correct at every hour of
       //             the day and a time-of-day change never needs a re-bake.
-      //u_lightGI    RGB=baked irradiance (sqrt-encoded over u_lightRange lux): the
+      //layer 1      RGB=baked irradiance (sqrt-encoded over u_lightRange lux): the
       //             shadowed direct from static area/GI sources plus everyone's bounce —
       //             the light three.js cannot produce at runtime. ADDED, not multiplied.
       //Both are world-space: uv = (worldXZ - u_lightOrigin) / u_lightExtent.
-      u_lightTex:           {value: null},
-      u_lightGI:            {value: null},
+      //One array, two layers (occlusion, GI) — see terrain.frag's LIGHT_LAYER_* defines.
+      u_lightArray:         {value: null},
       u_lightOrigin:        {value: new THREE.Vector2(0, 0)},
       u_lightExtent:        {value: new THREE.Vector2(1, 1)},
       u_lightRange:         {value: 64.0},
@@ -324,9 +339,8 @@ ALand.runtime.TerrainMaterial = function(opts){
       //EVSM moments, three cascades, sampled by core/csm.js's math (which terrain.frag
       //transcribes). Written per frame by the director, but only when a cascade actually
       //re-rendered — standing still, nothing here changes.
-      u_csmMap0:            {value: null},
-      u_csmMap1:            {value: null},
-      u_csmMap2:            {value: null},
+      //One sampler2DArray, layer i == cascade i. See terrain.frag's banner.
+      u_csmArray:           {value: null},
       u_csmMat0:            {value: new THREE.Matrix4()},
       u_csmMat1:            {value: new THREE.Matrix4()},
       u_csmMat2:            {value: new THREE.Matrix4()},
@@ -342,22 +356,19 @@ ALand.runtime.TerrainMaterial = function(opts){
       u_csmSoften:          {value: new THREE.Vector2(0.0093, 6.0)},
 
       //Splat WEIGHT tiles (set by director once loaded). Eight normalized weights
-      //per texel: slots 0-3 in u_splatmap's RGBA, slots 4-7 in u_splatmap2's.
+      //per texel: slots 0-3 in layer .x of u_splatArray, slots 4-7 in layer .y.
       //Parent splat rides along so material weights morph with heights and
       //normals across the morph zone (shares u_parentOrigin/u_parentSize).
-      u_splatmap:           {value: null},
-      u_parentSplatmap:     {value: null},
-      u_splatmap2:          {value: null},
-      u_parentSplatmap2:    {value: null},
+      //One array, four layers: (self slots 0-3, self slots 4-7, parent 0-3, parent 4-7).
+      u_splatArray:         {value: null},
+      u_splatLayers:        {value: new THREE.Vector4(0, 0, 0, 0)},
       //Splat INDEX tiles — the material id each weight slot refers to, per texel.
       //255 = empty slot. This is what lifts the old eight-materials-per-MAP ceiling
       //to eight-per-TEXEL: the id is the DataArrayTexture layer directly. Sampled
       //with texelFetch (never filtered — a lerped id is an unrelated material), so
       //the shader reconstructs bilinear by merging the 2x2 neighbourhood BY ID.
-      u_splatIdx:           {value: null},
-      u_parentSplatIdx:     {value: null},
-      u_splatIdx2:          {value: null},
-      u_parentSplatIdx2:    {value: null},
+      u_splatIdxArray:      {value: null},
+      u_splatIdxLayers:     {value: new THREE.Vector4(0, 0, 0, 0)},
       u_albedoArray:        {value: null},
       u_normalArray:        {value: null},
       u_ormArray:           {value: null},
@@ -496,6 +507,11 @@ ALand.runtime.TerrainMaterial = function(opts){
   //not a recompile of every terrain material in the scene mid-drag.
   var defines = {};
   for(var dk in ENV_DEFINES) if(ENV_DEFINES.hasOwnProperty(dk)) defines[dk] = ENV_DEFINES[dk];
+  //The ambience bed overlay is an AUTHORING surface and costs a texture unit wherever it is
+  //compiled in, so a shipped world does not get it. See terrain.frag's ALAND_BED_OVERLAY
+  //banner. The editor opts in (TerrainMaterial.setBedOverlayEnabled) before any patch
+  //material is built; a consumer that never asks gets a program one sampler smaller.
+  if(_bedOverlayEnabled) defines.ALAND_BED_OVERLAY = 1;
 
   this.material = new THREE.ShaderMaterial({
     uniforms: this.uniforms,
@@ -719,6 +735,10 @@ ALand.runtime.TerrainMaterial.setOceanFogEnabled = function(on){
 //  params: {cascades: [tex0, tex1, tex2],
 //           centers:  [{x,y}, {x,y}, {x,y}],   // world XZ
 //           halfWidths: [m, m, m]}
+ALand.runtime.TerrainMaterial.setBedOverlayEnabled = function(on){
+  _bedOverlayEnabled = !!on;
+};
+
 ALand.runtime.TerrainMaterial.setWaterField = function(params){
   if(!params || !params.cascades){
     _waterFieldUniforms.u_waterFieldCascade0.value = null;

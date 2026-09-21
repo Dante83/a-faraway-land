@@ -33,13 +33,22 @@
 //still, the cost is zero. Flying, it is one cascade. Dragging the sun slider, it is all
 //three — three caster passes over a static object set, which is what the 4070 is for.
 //
-//Memory: cascades 0 and 1 are 4096² and cascade 2 is 8192², all RGBA32F (268 + 268 + 1074 MB),
-//plus a blur scratch per distinct size (268 + 1074 MB) — about 2.95 GB. That is a deliberate,
-//large number, and the reason is in core/csm.DEFAULTS.cascades: a-land's casters are POTS AND
-//TREES, not wave crests, and a caster thinner than the blur reach loses its shadow entirely —
-//so the far cascade is 8192² (12.5 cm texel) to keep a 1 m rock's shadow attached out to 1 km
-//(③f). The target is a 4070-class card, 12 GB ([[a-land project]]); `cascades` is a constructor
-//option if it ever needs to come down (the far cascade at 4096² saves ~1.6 GB).
+//Memory: all three cascades are 4096² RGBA32F, as THREE LAYERS OF ONE ARRAY (268 MB each,
+//804 total), plus ONE blur scratch at 268 MB — about 1.07 GB. It used to be 2.95 GB, because
+//cascade 2 was 8192² and the blur ping-pong is keyed by DISTINCT cascade size, so an odd size
+//out cost a second scratch as large as itself.
+//
+//⚠⚠ ONE ARRAY, NOT THREE TARGETS, and that is why they are all one size now. terrain.frag and
+//ObjectMaterial each bound three samplers for these out of a WebGL2 guarantee of sixteen; as
+//layers of a sampler2DArray they cost one apiece. An array texture has a single width and
+//height for every layer, so the far cascade coming down from 8192² is the PRICE of that, not
+//a bonus — see core/csm.DEFAULTS.cascades for what it costs (a 1 m rock at 1 km now has half
+//the texels holding its shadow on).
+//
+//⚠ The mip chain is now built for the WHOLE ARRAY at once (generateMipmap on a 2D_ARRAY mips
+//every layer), where it used to be built per re-rendered cascade. That is not the regression
+//it sounds like: three layers of 4096² is ~267 MB of mip writes, against ~357 MB the single
+//8192² cascade cost on its own whenever IT was the one that moved.
 //
 //The math — cascade fitting, texel snapping, the EVSM moments and the Chebyshev bound —
 //is NOT in this file. It is in core/csm.js, which is pure and Node-testable, and which the
@@ -90,6 +99,40 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
             'uniform vec2 blurDirection;',
             'varying vec2 vUv;',
             'void main(){'].concat(body, ['  gl_FragColor = r;', '}']).join('\n');
+  }
+
+  //The same kernel, reading a LAYER of the cascade array instead of a standalone target.
+  //
+  //Only the FIRST of the two separable passes needs it: pass 1 reads a cascade and writes
+  //the 2D scratch, pass 2 reads the scratch (an ordinary texture) and writes back into the
+  //layer. The hero cascade is still a standalone 2D target and keeps blurFrag above, which
+  //is why both exist rather than one replacing the other.
+  //
+  //GLSL3 is not a preference here: sampler2DArray does not exist in GLSL ES 1.00, so this
+  //one material has to declare a version and therefore its own `in`/`out` spelling.
+  var BLUR_VERT_3 = [
+    'out vec2 vUv;',
+    'void main(){',
+    '  vUv = position.xy * 0.5 + 0.5;',
+    '  gl_Position = vec4(position.xy, 0.0, 1.0);',
+    '}'
+  ].join('\n');
+
+  function blurFragArray(W){
+    var body = ['  vec4 r = texture(sourceArray, vec3(vUv, u_layer)) * ' + W[0].toFixed(6) + ';'];
+    for(var i = 1; i < W.length; i++){
+      var off = 'blurDirection * ' + i.toFixed(1);
+      body.push('  r += (texture(sourceArray, vec3(vUv + ' + off + ', u_layer)) +',
+                '        texture(sourceArray, vec3(vUv - ' + off + ', u_layer))) * ' + W[i].toFixed(6) + ';');
+    }
+    return ['precision highp float;',
+            'precision highp sampler2DArray;',
+            'uniform sampler2DArray sourceArray;',
+            'uniform vec2 blurDirection;',
+            'uniform float u_layer;',
+            'in vec2 vUv;',
+            'out vec4 fragColor;',
+            'void main(){'].concat(body, ['  fragColor = r;', '}']).join('\n');
   }
 
   //The "nothing is here" baseline: the moments of the far plane, painted over the target
@@ -345,22 +388,46 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       this.cfg.cascades = C.DEFAULTS.cascades;
     }
 
-    this.cascades = [];
-    for(var i = 0; i < this.cfg.cascades.length; i++){
-      var cc = this.cfg.cascades[i];
-      var rt = new THREE.WebGLRenderTarget(cc.mapSize, cc.mapSize, {
-        format: THREE.RGBAFormat,
-        type: THREE.FloatType,
+    //⚠⚠ ONE ARRAY FOR ALL THREE CASCADES, so a receiver spends ONE texture unit on the sun
+    //instead of three. An array texture has a single width and height for every layer, so
+    //this is also the thing that forces cfg.cascades to agree on mapSize -- checked here
+    //rather than discovered as a silently wrong-sized shadow.
+    var arraySize = this.cfg.cascades[0].mapSize;
+    for(var q = 1; q < this.cfg.cascades.length; q++){
+      if(this.cfg.cascades[q].mapSize !== arraySize){
+        console.warn('[TerrainSunCSM] cascades must share one mapSize to live in a texture '
+                   + 'array (got ' + this.cfg.cascades.map(function(c){ return c.mapSize; }).join('/')
+                   + ') — using ' + arraySize + ' for all of them.');
+        this.cfg.cascades[q] = {extent: this.cfg.cascades[q].extent, mapSize: arraySize};
+      }
+    }
+    //⚠⚠ THE OPTIONS BELOW DO NOT REACH THE TEXTURE. WebGLArrayRenderTarget's constructor
+    //replaces this.texture with a fresh DataArrayTexture carrying ITS defaults (RGBA8,
+    //NearestFilter), discarding every pixel property passed here. They are set by hand
+    //underneath, and the comments are kept with them because they are still the reasons.
+    //Getting this wrong would clamp EVSM moments -- which reach exp(expC) ~ 148 -- into an
+    //8-bit 0..1 attachment, i.e. every shadow wrong and nothing logged.
+    //See TileTextureArray's banner; it cost a day there first.
+    this._csmArray = new THREE.WebGLArrayRenderTarget(arraySize, arraySize,
+                                                      this.cfg.cascades.length, {
+        depthBuffer: true,               //casters still z-test against each other
+        stencilBuffer: false
+    });
+    {
+      var ct = this._csmArray.texture;
+      ct.format = THREE.RGBAFormat;
+      ct.type = THREE.FloatType;
         //EVSM WANTS to be filtered: the warp is monotonic, so a bilinear blend of moments
         //is a valid moment — and so, for exactly the same reason, is a MIP of them. That is
         //what makes contact hardening cheap here: a mip is a legitimately wider average of
         //the moments, so the variable-width filter a growing penumbra needs costs one
         //textureLod instead of a kernel. Trilinear so the penumbra can grow continuously
         //rather than popping between levels.
-        minFilter: THREE.LinearMipmapLinearFilter,
-        magFilter: THREE.LinearFilter,
-        depthBuffer: true,               //casters still z-test against each other
-        stencilBuffer: false,
+      ct.minFilter = THREE.LinearMipmapLinearFilter;
+      ct.magFilter = THREE.LinearFilter;
+      ct.wrapS = THREE.ClampToEdgeWrapping;
+      ct.wrapT = THREE.ClampToEdgeWrapping;
+      ct.colorSpace = THREE.NoColorSpace;
         //TRUE for the ALLOCATION, not because three should decide when. three sizes the
         //texture's immutable storage from this flag — texStorage2D with one level when it
         //is false — so leaving it off does not merely skip auto-generation, it makes the
@@ -368,14 +435,20 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         //garbage. (It looked right until the first fragment asked for lod > 0, then the
         //shadow collapsed into a hard blob.) The chain is still rebuilt by hand after the
         //BLUR — three would only auto-generate for the caster pass, one step too early.
-        generateMipmaps: true
-      });
+      ct.generateMipmaps = true;
+    }
+
+    this.cascades = [];
+    for(var i = 0; i < this.cfg.cascades.length; i++){
+      var cc = this.cfg.cascades[i];
       var cam = new THREE.OrthographicCamera(-cc.extent * 0.5, cc.extent * 0.5,
                                               cc.extent * 0.5, -cc.extent * 0.5, 1, 1000);
       cam.matrixAutoUpdate = false;
       cam.layers.set(CASTER_LAYER);
       this.cascades.push({
-        cfg: cc, target: rt, camera: cam,
+        //`target` is the shared array and `layer` is which slice is this cascade's, so every
+        //`setRenderTarget(c.target, c.layer)` below reads the way it used to.
+        cfg: cc, target: this._csmArray, layer: i, camera: cam,
         matrix: new THREE.Matrix4(),
         key: null,                       //snapped-lattice key of the last render
         sun: null,                       //sun direction of the last render
@@ -408,6 +481,18 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       vertexShader: BLUR_VERT, fragmentShader: blurFrag(this.cfg.blurWeights),
       depthTest: false, depthWrite: false
     });
+    //Pass 1 of a CASCADE blur reads out of the array; everything else reads a 2D texture.
+    this._blurMatArr = new THREE.ShaderMaterial({
+      uniforms: {sourceArray: {value: this._csmArray.texture},
+                 blurDirection: {value: new THREE.Vector2()},
+                 u_layer: {value: 0}},
+      vertexShader: BLUR_VERT_3, fragmentShader: blurFragArray(this.cfg.blurWeights),
+      glslVersion: THREE.GLSL3,
+      depthTest: false, depthWrite: false
+    });
+    this._blurMeshArr = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this._blurMatArr);
+    this._blurSceneArr = new THREE.Scene();
+    this._blurSceneArr.add(this._blurMeshArr);
     this._blurScene = new THREE.Scene();
     this._blurCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     this._blurScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this._blurMat));
@@ -472,8 +557,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //
   //`through` limits it to cascades 0..through. A terrain sculpt moves casters at every
   //distance and wants them all (the default). A single moving caster near the camera —
-  //an avatar — lives entirely inside the near cascade, and re-rendering the 1024 m/8192²
-  //far cascade every frame for a 1.25 m body is pure cost for a shadow nobody can resolve
+  //an avatar — lives entirely inside the near cascade, and re-rendering the 1024 m far
+  //cascade every frame for a 1.25 m body is pure cost for a shadow nobody can resolve
   //at that range. Being able to say "just the near one" is what makes a caster that moves
   //EVERY FRAME affordable at all.
   SunCSM.prototype.invalidateShadows = function(through){
@@ -489,7 +574,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //as `sunOld` in tick(), which sets `sunStale`, which tells C.schedule to render EVERY stale
   //cascade in the same frame (right for a sun move: the receiver cross-fades neighbours and
   //mismatched cascades tear in the fade band). Terrain streaming has no such constraint and
-  //fires in bursts, so borrowing the sun's escalation would re-render the 8192 cascade every
+  //fires in bursts, so borrowing the sun's escalation would re-render the far cascade every
   //frame a tile lands. A null key is stale in the ordinary way: one cascade per frame,
   //round-robin, which is what the amortizer is for.
   SunCSM.prototype.invalidateTerrain = function(){
@@ -861,16 +946,20 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //Float textures can only be mipped where they can be filtered, which is the same
   //OES_texture_float_linear the blur already depends on — without it the shadows are
   //hard-edged anyway and the softening quietly stays at level 0.
-  SunCSM.prototype._buildMips = function(renderer, texture){
+  //`isArray` picks the binding point: the three cascades share one TEXTURE_2D_ARRAY (and one
+  //generateMipmap on it rebuilds all three layers), while the hero cascade is still its own
+  //TEXTURE_2D.
+  SunCSM.prototype._buildMips = function(renderer, texture, isArray){
     if(!this._floatLinear) return;
     var props = renderer.properties.get(texture);
     var handle = props && props.__webglTexture;
     if(!handle) return;
     var gl = renderer.getContext();
+    var target = isArray ? gl.TEXTURE_2D_ARRAY : gl.TEXTURE_2D;
     var state = renderer.state;
-    if(state && state.bindTexture) state.bindTexture(gl.TEXTURE_2D, handle);
-    else gl.bindTexture(gl.TEXTURE_2D, handle);
-    gl.generateMipmap(gl.TEXTURE_2D);
+    if(state && state.bindTexture) state.bindTexture(target, handle);
+    else gl.bindTexture(target, handle);
+    gl.generateMipmap(target);
   };
 
   //How far this cascade's slab must reach above the terrain: the tallest caster that
@@ -1450,8 +1539,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     var C = ALand.core.csm;
     var i, j;
 
-    //Targets whose mip chain needs rebuilding once nothing is bound — see the push below.
-    var mipped = [];
+    //Whether the cascade array's mip chain needs rebuilding once nothing is bound — see
+    //where it is set below for why this is a flag rather than a list.
+    var mippedArray = false;
     //Swap in the caster materials for the whole pass, restore once at the end.
     var prevMats = [];
     var kUsed = null;
@@ -1524,7 +1614,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         .multiply(cam.projectionMatrix)
         .multiply(cam.matrixWorldInverse);
 
-      renderer.setRenderTarget(c.target);
+      renderer.setRenderTarget(c.target, c.layer);
       //Depth only. The COLOUR baseline is painted by the quad below, not by the clear — the
       //clear cannot carry these values honestly (see FILL_FRAG).
       renderer.clear(false, true, false);
@@ -1629,14 +1719,16 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
                                this.cfg.blurStride, this.cfg.blurMinFrac);
       var texelX = bstr.x / c.cfg.mapSize;
       var texelY = bstr.y / c.cfg.mapSize;
-      this._blurMat.uniforms.sourceTexture.value = c.target.texture;
-      this._blurMat.uniforms.blurDirection.value.set(texelX, 0);
+      //Pass 1 reads THIS CASCADE'S LAYER out of the array into the 2D scratch; pass 2 reads
+      //the scratch (an ordinary texture, so the original material) back into the layer.
+      this._blurMatArr.uniforms.u_layer.value = c.layer;
+      this._blurMatArr.uniforms.blurDirection.value.set(texelX, 0);
       renderer.setRenderTarget(scratch);
-      renderer.render(this._blurScene, this._blurCam);
+      renderer.render(this._blurSceneArr, this._blurCam);
 
       this._blurMat.uniforms.sourceTexture.value = scratch.texture;
       this._blurMat.uniforms.blurDirection.value.set(0, texelY);
-      renderer.setRenderTarget(c.target);
+      renderer.setRenderTarget(c.target, c.layer);
       renderer.render(this._blurScene, this._blurCam);
 
       c.key = fit.key;
@@ -1651,7 +1743,11 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       //frames ago. NOT here, though: this target is still the bound framebuffer, and
       //generating mipmaps for a texture attached to the bound FBO is undefined in GL.
       //Done once the loop has unbound, below.
-      mipped.push(c.target.texture);
+      //⚠ A FLAG, NOT ONE ENTRY PER CASCADE. generateMipmap on a 2D_ARRAY rebuilds EVERY
+      //layer, so a list would redo all three once per re-rendered cascade — three times
+      //over in the frame a sun move invalidates them all. One call after the loop, and it
+      //is still less work than the old 8192 cascade mipping on its own.
+      mippedArray = true;
       //WHAT THIS PASS ACTUALLY USED — the provenance of the moments now sitting in the texture.
       //⚠ Every caster-side number in the csmTune report used to be derived from `cfg`, so the
       //report echoed back whatever you had just set whether or not the map had re-rendered with
@@ -1678,8 +1774,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     renderer.shadowMap.autoUpdate = prevAuto;
     renderer.shadowMap.needsUpdate = prevNeeds;
     renderer.setRenderTarget(prevTarget);
-    //Now that nothing is bound, build the mip chains the contact hardening samples.
-    for(i = 0; i < mipped.length; i++) this._buildMips(renderer, mipped[i]);
+    //Now that nothing is bound, build the mip chain the contact hardening samples.
+    if(mippedArray) this._buildMips(renderer, this._csmArray.texture, true);
     for(i = 0; i < this._casters.length; i++) this._casters[i].mesh.material = prevMats[i];
   };
 
@@ -2244,7 +2340,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       //thing readRenderTargetPixels does.
       var buf = new Float32Array(n * n * 4);
       try {
-        renderer.readRenderTargetPixels(c.target, 0, 0, n, n, buf);
+        //7th argument is the layer for an array target (three routes it through
+        //framebufferTextureLayer). Without it every cascade would read back cascade 0.
+        renderer.readRenderTargetPixels(c.target, 0, 0, n, n, buf, c.layer);
       } catch(e){
         console.warn('[a-land] csmPeek: could not read cascade ' + i, e);
         continue;
@@ -2475,9 +2573,10 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     return {
       on: this._on ? 1 : 0,
       count: n,
-      maps: [this.cascades[0] && this.cascades[0].target.texture,
-             this.cascades[1] && this.cascades[1].target.texture,
-             this.cascades[2] && this.cascades[2].target.texture],
+      //ONE TEXTURE, THREE LAYERS. `map` is the sampler2DArray both receivers bind; the
+      //layer of cascade i is simply i, which is why no `layers` array is published -- a
+      //second source of truth for the identity mapping is a thing to get out of step.
+      map: this._csmArray ? this._csmArray.texture : null,
       matrices: [this.cascades[0] && this.cascades[0].matrix,
                  this.cascades[1] && this.cascades[1].matrix,
                  this.cascades[2] && this.cascades[2].matrix],
@@ -2570,7 +2669,10 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
 
   SunCSM.prototype.dispose = function(){
     var i;
-    for(i = 0; i < this.cascades.length; i++) this.cascades[i].target.dispose();
+    //One target for all three cascades now, so disposing per cascade would dispose it
+    //three times.
+    if(this._csmArray) this._csmArray.dispose();
+    this._csmArray = null;
     for(i = 0; i < this._casters.length; i++){
       this._casters[i].mesh.layers.disable(CASTER_LAYER);
       this._casters[i].mat.dispose();
@@ -2579,6 +2681,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     for(var k in this._blurs) if(this._blurs.hasOwnProperty(k)) this._blurs[k].dispose();
     this._blurs = {};
     this._blurMat.dispose();
+    if(this._blurMatArr) this._blurMatArr.dispose();
     this._fillMat.dispose();
     this._on = false;
   };

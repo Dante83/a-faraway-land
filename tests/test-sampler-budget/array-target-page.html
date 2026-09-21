@@ -1,0 +1,155 @@
+<!doctype html>
+<!--
+  Does a TileTextureArray actually hold the pixels it was asked for?
+
+  ⚠⚠ THE FAILURE THIS EXISTS FOR IS SILENT. WebGLArrayRenderTarget's constructor calls
+  super(width, height, options) and then REPLACES this.texture with a fresh
+  DataArrayTexture(null, w, h, depth), which carries that class's own defaults — RGBAFormat,
+  UnsignedByteType, NearestFilter. Every pixel property in the options is discarded, no
+  warning is logged, and the target renders perfectly well into the wrong format.
+
+  What that looked like: a float heightmap array came back RGBA8 + Nearest, so heights were
+  quantized to 256 levels and point-sampled, and greenfield's smooth hills rendered as
+  contour plateaus with cliffs between them. Nothing in the console, nothing in a node suite.
+  Only a READBACK says so — so this reads back.
+-->
+<html><head><meta charset="utf-8"><title>array target</title></head><body>
+<script type="module">
+import * as THREE from '/tests/test-water-lbm/.cache/three.module.js';
+window.THREE = THREE;
+const out = { cases: [], errors: [] };
+window.__result = out;
+
+function loadClassic(src){
+  return new Promise((res, rej) => { const s = document.createElement('script');
+    s.src = src; s.onload = res; s.onerror = () => rej(new Error('load ' + src)); document.head.appendChild(s); });
+}
+
+try {
+  window.ALand = { VERSION: 'test', core: {}, runtime: {} };
+  await loadClassic('/src/js/runtime/streaming/TileTextureArray.js');
+
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 64;
+  const renderer = new THREE.WebGLRenderer({ canvas });
+  const gl = renderer.getContext();
+  out.floatLinear = !!gl.getExtension('OES_texture_float_linear');
+  out.colorBufferFloat = !!gl.getExtension('EXT_color_buffer_float');
+
+    const N = 256;
+
+  //⚠⚠ readRenderTargetPixels' 7th argument is `activeCubeFaceIndex`, and three honours it
+  //ONLY for cube render targets. For an ARRAY target it reads whichever layer
+  //setRenderTarget last attached — so passing the layer there reads the previous layer and
+  //says nothing. Bind, then read. (This bit the probe that was chasing the terracing bug:
+  //three different layers reported byte-identical contents and it looked like real data.)
+  function readLayer(arr, layer, n, Ctor){
+    const buf = new (Ctor || Float32Array)(n * n * (Ctor === Uint8Array ? 4 : 1));
+    renderer.setRenderTarget(arr.rt, layer);
+    renderer.readRenderTargetPixels(arr.rt, 0, 0, n, n, buf);
+    renderer.setRenderTarget(null);
+    return buf;
+  }
+
+  //--- 1: the HEIGHT family. R32F, and every value must survive exactly. ------------------
+  {
+    const arr = new ALand.runtime.streaming.TileTextureArray({
+      renderer, name: 'height', width: N, height: N, capacity: 2, reserved: 1,
+      format: THREE.RedFormat, type: THREE.FloatType,
+      minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter
+    });
+    //65536 distinct normalized heights — what a 16-bit heightmap decodes to. An RGBA8
+    //target collapses these to 256, which is the terracing.
+    const src = new Float32Array(N * N);
+    for (let i = 0; i < N * N; i++) src[i] = i / (N * N);
+    const tex = new THREE.DataTexture(src, N, N, THREE.RedFormat, THREE.FloatType);
+    tex.minFilter = tex.magFilter = THREE.LinearFilter;
+    tex.needsUpdate = true;
+
+    //TWO layers, DIFFERENT contents, read back in the OPPOSITE order to the writes. That
+    //ordering is the point: it is what fails if you trust readRenderTargetPixels' layer
+    //argument (see readLayer below), and this test used to pass only because every read
+    //happened to follow a bind of the layer it wanted.
+    const layer = arr.allocate();
+    const other = arr.allocate();
+    const blitted = arr.blit(layer, tex);
+    const srcB = new Float32Array(N * N);
+    for (let i = 0; i < N * N; i++) srcB[i] = 1 - i / (N * N);
+    const texB = new THREE.DataTexture(srcB, N, N, THREE.RedFormat, THREE.FloatType);
+    texB.minFilter = texB.magFilter = THREE.LinearFilter;
+    texB.needsUpdate = true;
+    arr.blit(other, texB);
+
+    const gotOther = readLayer(arr, other, N);   //read the SECOND one first
+    const got = readLayer(arr, layer, N);
+    let otherBad = 0;
+    for (let i = 0; i < N * N; i++) if (gotOther[i] !== srcB[i]) otherBad++;
+
+    const distinct = new Set();
+    let maxErr = 0;
+    for (let i = 0; i < N * N; i++) {
+      distinct.add(got[i]);
+      const e = Math.abs(got[i] - src[i]);
+      if (e > maxErr) maxErr = e;
+    }
+    out.cases.push({
+      name: 'height array is R32F and blits exactly',
+      blitted, layer, otherBad,
+      type: arr.texture.type, wantType: THREE.FloatType,
+      format: arr.texture.format, wantFormat: THREE.RedFormat,
+      minFilter: arr.texture.minFilter, wantFilter: THREE.LinearFilter,
+      distinct, distinctCount: distinct.size, wantDistinct: N * N,
+      maxErr
+    });
+    arr.dispose();
+  }
+
+  //--- 2: the INDEX family. RGBA8, NEAREST, and a byte must round-trip. -------------------
+  {
+    const arr = new ALand.runtime.streaming.TileTextureArray({
+      renderer, name: 'splat-index', width: N, height: N, capacity: 2, reserved: 1,
+      emptyFill: [1, 1, 1, 1],
+      format: THREE.RGBAFormat, type: THREE.UnsignedByteType,
+      minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter
+    });
+    //Every byte value, as material ids. If ANY of these shifts, a texel renders an
+    //unrelated material.
+    const src = new Uint8Array(N * N * 4);
+    for (let i = 0; i < N * N; i++) {
+      src[i * 4] = i & 255; src[i * 4 + 1] = (i >> 8) & 255;
+      src[i * 4 + 2] = 255 - (i & 255); src[i * 4 + 3] = 255;
+    }
+    const tex = new THREE.DataTexture(src, N, N, THREE.RGBAFormat, THREE.UnsignedByteType);
+    tex.minFilter = tex.magFilter = THREE.NearestFilter;
+    tex.needsUpdate = true;
+
+    const layer = arr.allocate();
+    const blitted = arr.blit(layer, tex);
+    arr.clearLayer(0);                      //bind a DIFFERENT layer in between
+    const got = readLayer(arr, layer, N, Uint8Array);
+    let bad = 0;
+    for (let i = 0; i < N * N * 4; i++) if (got[i] !== src[i]) bad++;
+
+    //...and the reserved empty layer must read as 255 (every slot empty), not as whatever
+    //the previous tenant of that layer left behind.
+    const empty = readLayer(arr, 0, N, Uint8Array);
+    let emptyOk = true;
+    for (let i = 0; i < 64; i++) if (empty[i] !== 255) emptyOk = false;
+
+    out.cases.push({
+      name: 'index array is RGBA8 + Nearest and round-trips every byte',
+      blitted,
+      type: arr.texture.type, wantType: THREE.UnsignedByteType,
+      format: arr.texture.format, wantFormat: THREE.RGBAFormat,
+      minFilter: arr.texture.minFilter, wantFilter: THREE.NearestFilter,
+      badBytes: bad, emptyOk, emptySample: empty[0]
+    });
+    arr.dispose();
+  }
+} catch (e) {
+  out.errors.push(String(e && e.stack || e));
+}
+//Sets cannot cross the CDP boundary; drop them.
+for (const c of out.cases) delete c.distinct;
+window.__done = true;
+</script></body></html>

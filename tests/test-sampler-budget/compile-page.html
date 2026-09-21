@@ -1,0 +1,141 @@
+<!doctype html>
+<!--
+  Does the GLSL in src/glsl/terrain/ still COMPILE and LINK, exactly as TerrainMaterial
+  would build it?
+
+  This deliberately does NOT use src/js/runtime/shading/shaders.js. That file is generated
+  from the .glsl by create-shader.py, which is a MANUAL step the user owns -- so between a
+  shader edit and the regen, shaders.js is stale and testing it would be testing the old
+  shader. ALand.runtime.shaders.terrainVert/terrainFrag are plain strings, so the page
+  overwrites them with the .glsl read straight off disk and builds the real material around
+  it: same defines, same GLSL3, same lights/fog flags, same three.
+
+  It answers "is this valid GLSL that links", not "does it look right". Only a browser on a
+  real world answers the second one.
+-->
+<html><head><meta charset="utf-8"><title>terrain shader compile</title></head>
+<body>
+<script type="module">
+import * as THREE from '/tests/test-water-lbm/.cache/three.module.js';
+window.THREE = THREE;
+
+const out = { ok: false, stage: 'start', errors: [], programs: [] };
+window.__result = out;
+
+function loadClassic(src){
+  return new Promise((res, rej) => {
+    const s = document.createElement('script');
+    s.src = src; s.onload = res; s.onerror = () => rej(new Error('load failed: ' + src));
+    document.head.appendChild(s);
+  });
+}
+
+try {
+  window.ALand = { VERSION: 'test', core: {}, runtime: {} };
+
+  const [vert, frag] = await Promise.all([
+    fetch('/src/glsl/terrain/terrain.vert').then(r => r.text()),
+    fetch('/src/glsl/terrain/terrain.frag').then(r => r.text())
+  ]);
+
+  await loadClassic('/src/js/core/material-extensions.js');
+  //shaders.js supplies the namespace shape; its CONTENTS are then replaced by the .glsl
+  //above, which is the whole point -- see the banner.
+  await loadClassic('/src/js/runtime/shading/shaders.js');
+  ALand.runtime.shaders.terrainVert = vert;
+  ALand.runtime.shaders.terrainFrag = frag;
+  await loadClassic('/src/js/runtime/shading/TerrainMaterial.js');
+
+  out.stage = 'renderer';
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 64;
+  document.body.appendChild(canvas);
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
+  const gl = renderer.getContext();
+
+  //Collect three's own shader errors rather than only watching the console: a failed
+  //compile is reported and then swallowed, and the process would otherwise "pass".
+  const realError = console.error.bind(console);
+  console.error = (...a) => { out.errors.push(a.map(String).join(' ')); realError(...a); };
+  const realWarn = console.warn.bind(console);
+  console.warn = (...a) => { const m = a.map(String).join(' ');
+                             if (/shader|glsl|program/i.test(m)) out.errors.push(m); realWarn(...a); };
+
+  out.stage = 'material';
+  //The bed overlay is a #define the editor sets; compile BOTH variants, because the
+  //runtime one (without it) is the one that has to fit in 16 units.
+  const scene = new THREE.Scene();
+  scene.add(new THREE.AmbientLight(0xffffff, 1));
+  scene.add(new THREE.DirectionalLight(0xffffff, 1));
+  const cam = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
+  cam.position.z = 3;
+  const geo = new THREE.PlaneGeometry(1, 1, 2, 2);
+  //terrain.vert declares `in float skirt`; without the attribute the program still links.
+  geo.setAttribute('skirt', new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count), 1));
+
+  const built = [];
+  for (const bed of [false, true]) {
+    ALand.runtime.TerrainMaterial.setBedOverlayEnabled(bed);
+    const tm = new ALand.runtime.TerrainMaterial({});
+    for (const [label, mat] of [['lit', tm.material],
+                                ['caster', tm.casterMaterial],
+                                ['capture', tm.surfaceCaptureMaterial]]) {
+      const mesh = new THREE.Mesh(geo, mat);
+      scene.add(mesh);
+      built.push({ label: (bed ? 'bed+' : '') + label, mesh });
+    }
+  }
+
+  //--- ObjectMaterial, which adopt() now forces onto GLSL3 -----------------------------
+  //THE RISKIEST PART OF THE SAMPLER PASS. MeshStandardMaterial compiles as GLSL ES 1.00 by
+  //default, and sampler2DArray does not exist there -- so reading the sun cascades at all
+  //means the whole material moves to GLSL3, taking three's own chunks and every injected
+  //GLSL1 chunk with it. three's compatibility macros should carry them; this is where we
+  //find out, rather than in a browser on a world.
+  try {
+    await loadClassic('/src/js/runtime/shading/wind-shaders.js');
+    await loadClassic('/src/js/runtime/shading/ObjectMaterial.js');
+    const OM = ALand.runtime.ObjectMaterial;
+    //Sun shadow + probes only compile in when the material ASKED for them; adopt() does.
+    const std = new THREE.MeshStandardMaterial({ color: 0x808080 });
+    OM.adopt(std);
+    out.objectGlslVersion = std.glslVersion === THREE.GLSL3 ? 'GLSL3' : String(std.glslVersion);
+    const om = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), std);
+    scene.add(om);
+    built.push({ label: 'object', mesh: om });
+  } catch (e) {
+    out.errors.push('ObjectMaterial: ' + String(e && e.stack || e));
+  }
+
+  out.stage = 'render';
+  renderer.render(scene, cam);
+
+  //Sampler counts on the LINKED programs, the same walk ALand.debug.textureUnits does.
+  const SAMPLER = new Set(['SAMPLER_2D','SAMPLER_CUBE','SAMPLER_3D','SAMPLER_2D_SHADOW',
+    'SAMPLER_CUBE_SHADOW','SAMPLER_2D_ARRAY','SAMPLER_2D_ARRAY_SHADOW','INT_SAMPLER_2D',
+    'INT_SAMPLER_3D','INT_SAMPLER_CUBE','INT_SAMPLER_2D_ARRAY','UNSIGNED_INT_SAMPLER_2D',
+    'UNSIGNED_INT_SAMPLER_3D','UNSIGNED_INT_SAMPLER_CUBE','UNSIGNED_INT_SAMPLER_2D_ARRAY']
+    .filter(n => gl[n] !== undefined).map(n => gl[n]));
+
+  for (const p of renderer.info.programs || []) {
+    if (!p.program) continue;
+    const n = gl.getProgramParameter(p.program, gl.ACTIVE_UNIFORMS) | 0;
+    let units = 0; const names = [];
+    for (let i = 0; i < n; i++) {
+      const info = gl.getActiveUniform(p.program, i);
+      if (!info || !SAMPLER.has(info.type)) continue;
+      units += info.size;
+      names.push(info.name.replace(/\[0\]$/, ''));
+    }
+    out.programs.push({ units, names: names.sort(),
+                        linked: !!gl.getProgramParameter(p.program, gl.LINK_STATUS) });
+  }
+  out.limit = gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS);
+  out.stage = 'done';
+  out.ok = out.errors.length === 0 && out.programs.every(p => p.linked);
+} catch (e) {
+  out.errors.push(String(e && e.stack || e));
+}
+window.__done = true;
+</script>
+</body></html>

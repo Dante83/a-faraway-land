@@ -64,9 +64,10 @@ ALand.runtime = ALand.runtime || {};
   var _bus = {
     u_alandTime:      {value: 0},
     //Baked probe volume (u_alandShOn = 0 until a bake lands → the fetch early-outs).
-    u_alandShR:       {value: null},
-    u_alandShG:       {value: null},
-    u_alandShB:       {value: null},
+    //THREE LAYERS, ONE SAMPLER: R, G, B slice atlases (layers 0, 1, 2). They are built in
+    //one pass, at one size, and disposed together — a sampler each was a texture unit apiece
+    //to say the same thing three times.
+    u_alandShArray:   {value: null},
     u_alandShMin:     {value: _v3()},   //vec3, world min of the probe bounds
     u_alandShInvSize: {value: _v3()},   //vec3, 1/(max-min)
     u_alandShDims:    {value: _v3()},   //vec3, probe counts per axis
@@ -75,9 +76,7 @@ ALand.runtime = ALand.runtime || {};
     //The sun's shadow, in the two halves an a-land scene splits it into. Both are OFF
     //(and free) until the director hands them over.
     //  the objects' half: EVSM cascades rasterized from the placed objects (TerrainSunCSM)
-    u_alandCsmMap0:   {value: null},
-    u_alandCsmMap1:   {value: null},
-    u_alandCsmMap2:   {value: null},
+    u_alandCsmArray:  {value: null},
     u_alandCsmMat0:   {value: _m4()},
     u_alandCsmMat1:   {value: _m4()},
     u_alandCsmMat2:   {value: _m4()},
@@ -233,9 +232,7 @@ ALand.runtime = ALand.runtime || {};
   //Atlas layout: width = nx * ny (slice iy occupies columns [iy*nx, (iy+1)*nx)), height = nz.
   //Slices are stacked along Y because Y is the axis a probe grid is thinnest on.
   var PROBE_GLSL = [
-    'uniform sampler2D u_alandShR;',
-    'uniform sampler2D u_alandShG;',
-    'uniform sampler2D u_alandShB;',
+    'uniform sampler2DArray u_alandShArray;',
     'uniform vec3 u_alandShMin;',
     'uniform vec3 u_alandShInvSize;',
     'uniform vec3 u_alandShDims;',   // (nx, ny, nz)
@@ -244,14 +241,14 @@ ALand.runtime = ALand.runtime || {};
     '// One slice fetch. `sy` is the integer slice index along Y. The x coordinate is',
     '// clamped to the slice INTERIOR (half a texel in from each edge) so bilinear',
     '// filtering can never bleed across into the neighbouring slice.',
-    'vec4 alandShSlice(sampler2D tex, vec2 xz, float sy) {',
+    'vec4 alandShSlice(float chan, vec2 xz, float sy) {',
     '  float nx = u_alandShDims.x;',
     '  float ny = u_alandShDims.y;',
     '  float nz = u_alandShDims.z;',
     '  float col = clamp(xz.x * (nx - 1.0) + 0.5, 0.5, nx - 0.5);',
     '  float row = clamp(xz.y * (nz - 1.0) + 0.5, 0.5, nz - 0.5);',
     '  vec2 uv = vec2((sy * nx + col) / (nx * ny), row / nz);',
-    '  return texture2D(tex, uv);',
+    '  return texture(u_alandShArray, vec3(uv, chan));',
     '}',
     '',
     '// Baked indirect irradiance (lux) at a world point, on a normal. The SH-L1',
@@ -265,9 +262,9 @@ ALand.runtime = ALand.runtime || {};
     '  float y1 = min(y0 + 1.0, u_alandShDims.y - 1.0);',
     '  float fr = fy - y0;',
     '  vec4 n1 = vec4(N, 1.0);',
-    '  vec4 r = mix(alandShSlice(u_alandShR, t.xz, y0), alandShSlice(u_alandShR, t.xz, y1), fr);',
-    '  vec4 g = mix(alandShSlice(u_alandShG, t.xz, y0), alandShSlice(u_alandShG, t.xz, y1), fr);',
-    '  vec4 b = mix(alandShSlice(u_alandShB, t.xz, y0), alandShSlice(u_alandShB, t.xz, y1), fr);',
+    '  vec4 r = mix(alandShSlice(0.0, t.xz, y0), alandShSlice(0.0, t.xz, y1), fr);',
+    '  vec4 g = mix(alandShSlice(1.0, t.xz, y0), alandShSlice(1.0, t.xz, y1), fr);',
+    '  vec4 b = mix(alandShSlice(2.0, t.xz, y0), alandShSlice(2.0, t.xz, y1), fr);',
     '  vec3 e = vec3(dot(r, n1), dot(g, n1), dot(b, n1));',
     '  return max(e, vec3(0.0));   // L1 ringing can dip negative',
     '}'
@@ -323,12 +320,14 @@ ALand.runtime = ALand.runtime || {};
   //     is dark, and it reads as pasted-on.
   //
   //Both are transcriptions of core/csm.js and runtime/terrain/HorizonShadow.js — the same
-  //math terrain.frag runs, in GLSL1 instead of GLSL3 (MeshStandardMaterial compiles as
-  //GLSL ES 1.00, so: texture2D, not texture).
+  //math terrain.frag runs. ⚠ This is GLSL3 now (adopt() sets glslVersion), but it stays
+  //written in the GLSL1 dialect throughout because three's compatibility macros map it —
+  //EXCEPT array sampling, which no macro covers and which is spelled texture(...) by hand.
   var SUN_GLSL = [
-    'uniform sampler2D u_alandCsmMap0;',
-    'uniform sampler2D u_alandCsmMap1;',
-    'uniform sampler2D u_alandCsmMap2;',
+    //ONE sampler2DArray, layer i == cascade i — the same texture terrain.frag binds as
+    //u_csmArray. Three samplers became one; see TerrainSunCSM's banner.
+    'precision highp sampler2DArray;',
+    'uniform sampler2DArray u_alandCsmArray;',
     'uniform mat4 u_alandCsmMat0;',
     'uniform mat4 u_alandCsmMat1;',
     'uniform mat4 u_alandCsmMat2;',
@@ -391,22 +390,19 @@ ALand.runtime = ALand.runtime || {};
     '  return min(log2(texels / base), u_alandCsmSoften.y);',
     '}',
     '',
-    'float alandCsmSample(sampler2D map, vec3 sc, float slabM, float texelM) {',
-    //THE BLOCKER SEARCH, AT A FIXED WIDE MIP. The twin of terrain.frag's csmSample, which
-    //carries the full argument: estimating the blocker at level 0 meant csmMip's `pLit > 0.99`
-    //bail fired for every fragment OUTSIDE the hard core — which is every fragment in the outer
-    //half of the penumbra — so that half was drawn at mip 0 and came out knife-sharp, ringed
-    //where the mip flipped between neighbours. A FIXED search mip cannot feed on its own
-    //softness the way a varying one can; it is PCSS's search region, for one textureLod.
-    '  float searchLod = u_alandCsmSoften.y;',
-    '  vec4 mS = textureLod(map, sc.xy, searchLod);',
+    //The two halves of a sample that do not care WHERE the moments came from. Split out so
+    //the only difference between sampling a cascade layer and sampling the standalone hero
+    //map is the two fetches — the maths cannot drift between them because there is one copy.
+    'float alandCsmLodFor(vec4 mS, vec3 sc, float slabM, float texelM) {',
     '  float pLitS = 1.0;',
     '  if (mS.x >= 0.999) {',
     '    pLitS = min(alandCsmCheb(mS.xy,  exp( u_alandCsmParams.x * sc.z)),',
     '               alandCsmCheb(mS.zw, -exp(-u_alandCsmParams.x * sc.z)));',
     '  }',
-    '  float lod = alandCsmMip(mS, sc, slabM, texelM, pLitS);',
-    '  vec4 m = textureLod(map, sc.xy, lod);',
+    '  return alandCsmMip(mS, sc, slabM, texelM, pLitS);',
+    '}',
+    '',
+    'float alandCsmFromMoments(vec4 m, vec3 sc) {',
     //A real occluder always has M1 = E[exp(c*z)] >= 1 (z in [0,1], and the blur is a convex
     //average, which preserves the floor). M1 < 1 can therefore ONLY be the empty-target
     //clear baseline — read it as lit. See core/csm.evsmShadow for the long version.
@@ -417,6 +413,34 @@ ALand.runtime = ALand.runtime || {};
     '  float k = u_alandCsmParams.z;',
     '  return clamp((min(pPos, pNeg) - k) / (1.0 - k), 0.0, 1.0);',
     '}',
+    '',
+    'float alandCsmSample(float layer, vec3 sc, float slabM, float texelM) {',
+    //THE BLOCKER SEARCH, AT A FIXED WIDE MIP. The twin of terrain.frag's csmSample, which
+    //carries the full argument: estimating the blocker at level 0 meant csmMip's `pLit > 0.99`
+    //bail fired for every fragment OUTSIDE the hard core — which is every fragment in the outer
+    //half of the penumbra — so that half was drawn at mip 0 and came out knife-sharp, ringed
+    //where the mip flipped between neighbours. A FIXED search mip cannot feed on its own
+    //softness the way a varying one can; it is PCSS's search region, for one textureLod.
+    '  float searchLod = u_alandCsmSoften.y;',
+    '  vec4 mS = textureLod(u_alandCsmArray, vec3(sc.xy, layer), searchLod);',
+    '  float lod = alandCsmLodFor(mS, sc, slabM, texelM);',
+    '  vec4 m = textureLod(u_alandCsmArray, vec3(sc.xy, layer), lod);',
+    '  return alandCsmFromMoments(m, sc);',
+    '}',
+    '',
+    //THE HERO CASCADE IS STILL A STANDALONE 2D MAP. It is a different size from the three
+    //cascades (it is fitted to one character, not to the camera), and an array texture has
+    //one size for all its layers — so it cannot join them without being resized to 4096.
+    //Only the two fetches differ; the maths above is shared.
+    '#ifdef ALAND_HERO',
+    'float alandHeroSample(vec3 sc, float slabM, float texelM) {',
+    '  float searchLod = u_alandCsmSoften.y;',
+    '  vec4 mS = textureLod(u_alandHeroMap, sc.xy, searchLod);',
+    '  float lod = alandCsmLodFor(mS, sc, slabM, texelM);',
+    '  vec4 m = textureLod(u_alandHeroMap, sc.xy, lod);',
+    '  return alandCsmFromMoments(m, sc);',
+    '}',
+    '#endif',
     '',
     'bool alandCsmIn(vec3 sc, float margin) {',
     '  return sc.x >= margin && sc.x <= 1.0 - margin',
@@ -461,21 +485,21 @@ ALand.runtime = ALand.runtime || {};
     '  float m1 = u_alandCsmBlur / u_alandCsmSize.y;',
     '  float m2 = u_alandCsmBlur / u_alandCsmSize.z;',
     '  if (alandCsmIn(sc0, m0)) {',
-    '    float s0 = alandCsmSample(u_alandCsmMap0, sc0, u_alandCsmSlab.x, u_alandCsmTexel.x);',
+    '    float s0 = alandCsmSample(0.0, sc0, u_alandCsmSlab.x, u_alandCsmTexel.x);',
     '    float w = alandCsmFade(sc0, m0);',
     '    if (w >= 1.0) return s0;',
-    '    if (alandCsmIn(sc1, m1)) return mix(alandCsmSample(u_alandCsmMap1, sc1, u_alandCsmSlab.y, u_alandCsmTexel.y), s0, w);',
+    '    if (alandCsmIn(sc1, m1)) return mix(alandCsmSample(1.0, sc1, u_alandCsmSlab.y, u_alandCsmTexel.y), s0, w);',
     '    return s0;',
     '  }',
     '  if (alandCsmIn(sc1, m1)) {',
-    '    float s1 = alandCsmSample(u_alandCsmMap1, sc1, u_alandCsmSlab.y, u_alandCsmTexel.y);',
+    '    float s1 = alandCsmSample(1.0, sc1, u_alandCsmSlab.y, u_alandCsmTexel.y);',
     '    float w = alandCsmFade(sc1, m1);',
     '    if (w >= 1.0) return s1;',
-    '    if (alandCsmIn(sc2, m2)) return mix(alandCsmSample(u_alandCsmMap2, sc2, u_alandCsmSlab.z, u_alandCsmTexel.z), s1, w);',
+    '    if (alandCsmIn(sc2, m2)) return mix(alandCsmSample(2.0, sc2, u_alandCsmSlab.z, u_alandCsmTexel.z), s1, w);',
     '    return s1;',
     '  }',
     '  if (alandCsmIn(sc2, m2)) {',
-    '    float s2 = alandCsmSample(u_alandCsmMap2, sc2, u_alandCsmSlab.z, u_alandCsmTexel.z);',
+    '    float s2 = alandCsmSample(2.0, sc2, u_alandCsmSlab.z, u_alandCsmTexel.z);',
     '    return mix(1.0, s2, alandCsmFade(sc2, m2));',   //past the last cascade, dissolve to lit
     '  }',
     '  return 1.0;',
@@ -500,7 +524,7 @@ ALand.runtime = ALand.runtime || {};
     '    vec3 sh = (u_alandHeroMat * vec4(wpos, 1.0)).xyz;',
     '    float mh = u_alandCsmBlur / u_alandHeroSize;',
     '    if (alandCsmIn(sh, mh)) {',
-    '      float self = alandCsmSample(u_alandHeroMap, sh, u_alandHeroSlab, u_alandHeroTexel);',
+    '      float self = alandHeroSample(sh, u_alandHeroSlab, u_alandHeroTexel);',
     //Fade to 1.0 (no self-shadow) at the box edge rather than cutting: an arm swung past the
     //edge would otherwise pop between "self-shadowed" and "not" on a single frame.
     '      return world * mix(1.0, self, alandCsmFade(sh, mh));',
@@ -2145,6 +2169,32 @@ ALand.runtime = ALand.runtime || {};
       _adoptedSet.add(m);
       var self = this;
 
+      //--- GLSL3, AND WHY THIS FILE USED TO ARGUE AGAINST IT -------------------------------
+      //Two notes above (PROBE_GLSL, CONFORM_APPLY) say forcing glslVersion onto every object
+      //material is "a large blast radius for a small win". That was true when the win was one
+      //lerp. It is not what is being bought here: sampler2DArray does not EXIST in GLSL ES
+      //1.00, and without it this material cannot read the sun cascades at all — they are one
+      //array now (TerrainSunCSM), because three samplers each in two receivers is six texture
+      //units out of a WebGL2 guarantee of sixteen. So the choice is GLSL3 or no sun shadows
+      //on objects.
+      //
+      //What makes it survivable is that three prepends the compatibility macros under GLSL3:
+      //`#define texture2D texture`, `#define varying in`/`out`, `#define attribute in`, and
+      //gl_FragColor -> pc_fragColor. So three's own chunks, our injected GLSL1 chunks, and a
+      //sibling's (a-starry-sky's fog, a-water's caustics, spliced in through
+      //material-extensions) all compile unchanged. Array SAMPLING is the exception the macros
+      //do not cover, which is why the cascade and probe fetches above are written as
+      //texture(...) by hand.
+      //
+      //⚠ ONLY ADOPTED LIT MATERIALS. attachConform/attachFade patch three's depth and distance
+      //materials and the clay override without adopting them; those never read an array, so
+      //they stay GLSL1 and their programs are unaffected.
+      //
+      //⚠ BROWSER-VERIFY THIS with a-water and a-starry-sky both loaded. A node suite proves
+      //the law, never the plumbing, and the plumbing here is three sibling repos' injected
+      //strings.
+      m.glslVersion = THREE.GLSL3;
+
       //A sibling that loads AFTER this material compiled would otherwise never get its
       //chunks in — the shader was built from an extension registry that didn't have them
       //yet. Subscribing means a late a-water/a-starry-sky registration forces a recompile
@@ -2170,6 +2220,27 @@ ALand.runtime = ALand.runtime || {};
         shader.uniforms.u_alandWindPlant2 = { value: _windPlant2Of(m) };
         for(k in _extraUniforms) shader.uniforms[k] = _extraUniforms[k];
         m.userData._alandShader = shader;
+
+        //--- the GLSL3 output shim -------------------------------------------------
+        //⚠⚠ THREE DOES NOT SUPPLY pc_fragColor WHEN glslVersion IS SET EXPLICITLY. Its GLSL3
+        //prefix hands us `#define varying in`, `#define texture2D texture` and the rest, but
+        //it deliberately withholds
+        //    out highp vec4 pc_fragColor;
+        //    #define gl_FragColor pc_fragColor
+        //on the explicit path, because a hand-written GLSL3 ShaderMaterial is expected to
+        //declare its own output (terrain.frag does: `out vec4 fragColor`). We are not that
+        //case: this is three's OWN MeshStandardMaterial source, and its opaque_fragment chunk
+        //writes gl_FragColor. Without the shim the whole material fails to compile with
+        //"'gl_FragColor' : undeclared identifier" — which is precisely the blast radius the
+        //notes above warned about, and precisely why check-shader-compiles.mjs builds an
+        //adopted material rather than trusting that it works.
+        //
+        //This is three's own shim, verbatim, restored on the path that skips it.
+        shader.fragmentShader = [
+          'out highp vec4 pc_fragColor;',
+          '#define gl_FragColor pc_fragColor',
+          ''
+        ].join('\n') + shader.fragmentShader;
 
         //--- vertex ---------------------------------------------------------------
         //World position + world normal varyings: our chunks (and the probe fetch) are all
@@ -2455,9 +2526,7 @@ ALand.runtime = ALand.runtime || {};
     //exposure. Half-float carries both honestly, and WebGL2 filters it linearly for free.
     setProbeVolume: function(bake){
       var u = _bus;
-      if(u.u_alandShR.value){ u.u_alandShR.value.dispose(); u.u_alandShR.value = null; }
-      if(u.u_alandShG.value){ u.u_alandShG.value.dispose(); u.u_alandShG.value = null; }
-      if(u.u_alandShB.value){ u.u_alandShB.value.dispose(); u.u_alandShB.value = null; }
+      if(u.u_alandShArray.value){ u.u_alandShArray.value.dispose(); u.u_alandShArray.value = null; }
 
       var probes = bake && bake.probes, dims = bake && bake.dims;
       if(!probes || !dims || typeof THREE === 'undefined'){ u.u_alandShOn.value = 0; _probesLoaded = false; return; }
@@ -2486,9 +2555,7 @@ ALand.runtime = ALand.runtime || {};
           }
         }
       }
-      u.u_alandShR.value = _atlas(dr, W, H);
-      u.u_alandShG.value = _atlas(dg, W, H);
-      u.u_alandShB.value = _atlas(db, W, H);
+      u.u_alandShArray.value = _atlasArray([dr, dg, db], W, H);
 
       var mn = bake.bounds.min, mx = bake.bounds.max;
       u.u_alandShMin.value = _vec3(mn.x, mn.y, mn.z);
@@ -2998,9 +3065,7 @@ ALand.runtime = ALand.runtime || {};
     setSunShadow: function(s){
       var u = _bus;
       if(!s || !s.on){ u.u_alandCsmOn.value = 0; return; }
-      u.u_alandCsmMap0.value = s.maps[0];
-      u.u_alandCsmMap1.value = s.maps[1];
-      u.u_alandCsmMap2.value = s.maps[2];
+      u.u_alandCsmArray.value = s.map;
       u.u_alandCsmMat0.value.copy(s.matrices[0]);
       u.u_alandCsmMat1.value.copy(s.matrices[1]);
       u.u_alandCsmMat2.value.copy(s.matrices[2]);
@@ -3044,8 +3109,16 @@ ALand.runtime = ALand.runtime || {};
     setTime: function(t){ _bus.u_alandTime.value = t; }
   };
 
-  function _atlas(data, w, h){
-    var t = new THREE.DataTexture(data, w, h, THREE.RGBAFormat, THREE.HalfFloatType);
+  //The R/G/B slice atlases as ONE DataArrayTexture, layer per channel. A plain concatenation
+  //of the three buffers — no render target and no blit, because unlike a streamed tile this
+  //data is already on the CPU and arrives all at once.
+  function _atlasArray(planes, w, h){
+    var per = w * h * 4;
+    var all = new Uint16Array(per * planes.length);
+    for(var i = 0; i < planes.length; i++) all.set(planes[i], i * per);
+    var t = new THREE.DataArrayTexture(all, w, h, planes.length);
+    t.format = THREE.RGBAFormat;
+    t.type = THREE.HalfFloatType;
     t.minFilter = THREE.LinearFilter;
     t.magFilter = THREE.LinearFilter;
     t.wrapS = THREE.ClampToEdgeWrapping;

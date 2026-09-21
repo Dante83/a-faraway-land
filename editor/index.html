@@ -64,6 +64,7 @@
     <script src="/src/js/runtime/geometry/CDLODPatch.js"></script>
     <script src="/src/js/runtime/streaming/HeightmapDecoder.js"></script>
     <script src="/src/js/runtime/streaming/SplatmapDecoder.js"></script>
+    <script src="/src/js/runtime/streaming/TileTextureArray.js"></script>
     <script src="/src/js/runtime/streaming/TileCache.js"></script>
     <script src="/src/js/runtime/streaming/TileStreamer.js"></script>
     <script src="/src/js/runtime/streaming/PngDecode.js"></script>
@@ -151,6 +152,11 @@
     <script src="/src/js/runtime/components/land-terrain.js"></script>
     <script src="/src/js/runtime/components/aland-fly-controls.js"></script>
     <script src="/src/js/runtime/primitives/a-land-terrain.js"></script>
+    <!-- The sampler budget gate. Not an overlay: it draws nothing and registers no
+         component, it just hangs ALand.debug.textureUnits() off the namespace so the
+         question can be asked here too. See the file's banner for why the count has to
+         come off the LINKED PROGRAM. -->
+    <script src="/src/js/runtime/diagnostics/texture-unit-audit.js"></script>
     <!-- Runtime diagnostics overlays (fps/stats/debug-render) intentionally left
          out of the editor — they're for the runtime demo pages, not editor chrome. -->
 

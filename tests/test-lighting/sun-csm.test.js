@@ -448,16 +448,31 @@ function near(a, b, eps, msg){ ok(Math.abs(a - b) <= eps, msg + ` (${a} vs ${b})
 //Same physics as §9, at the far end. The blur reach is measured in texels, so the coarse
 //cascade's texel sets it in METRES: at the old 1024 m/2048² (50 cm) the 4-texel reach was 2 m,
 //wider than a 1 m rock — the shadow was eaten (fade-out), and survivors had their contact edge
-//pulled ~2 m off the foot (Peter-panning). 8192² (12.5 cm) puts the reach at 50 cm, under the
-//rock. Reverting the far cascade to 2048² (or 4096²/25 cm, reach 1 m) must fail this.
+//pulled ~2 m off the foot (Peter-panning). 8192² (12.5 cm) put the reach at 50 cm, under it.
+//
+//⚠⚠ 2026-09-20: THE FAR CASCADE IS 4096² NOW AND THIS TEST WAS RE-PINNED, deliberately.
+//It used to say "reverting to 4096²/25 cm, reach 1 m, must fail this" — and it did fail,
+//which is how the cost got measured instead of estimated. The three cascades became LAYERS
+//OF ONE sampler2DArray (three texture units to one, in each of two receivers, against a
+//WebGL2 guarantee of sixteen), and an array texture has ONE size for every layer, so the far
+//cascade had to come down to meet the near two. Dante took that trade knowing this number.
+//
+//WHAT IT COSTS, IN THE UNITS THIS TEST IS WRITTEN IN: the smallest distant caster that keeps
+//its shadow goes from ~1 m to ~1.7 m. A 1 m rock at 1 km is now eaten. The guarantee below
+//is therefore stated against SMALLEST_FAR_CASTER rather than against a rock, so the number
+//is visible and moving it again has to be deliberate. Put mapSize back to 8192 (and split
+//cascade 2 out of the array) to get the metre rock back.
 {
   const D = C.DEFAULTS;
   const c2 = D.cascades[2];
   const texel = c2.extent / c2.mapSize;
   const reachM = (D.blurWeights.length - 1) * D.blurStride * texel;
-  const ROCK = 1.0;                                   //a small distant boulder, metres across
-  ok(reachM < 0.6 * ROCK,
-     `far cascade's blur reach (${(reachM * 100).toFixed(0)} cm) stays under a ${ROCK} m rock — attached, not eaten`);
+  const SMALLEST_FAR_CASTER = 1.7;                    //metres across; was 1.0 at 8192²
+  ok(reachM < 0.6 * SMALLEST_FAR_CASTER,
+     `far cascade's blur reach (${(reachM * 100).toFixed(0)} cm) stays under a ${SMALLEST_FAR_CASTER} m caster — attached, not eaten`);
+  //And it must NOT quietly get worse than the trade that was actually agreed.
+  ok(reachM <= 1.0,
+     `...and the reach is still at most 1 m (${(reachM * 100).toFixed(0)} cm) — the agreed ceiling`);
 }
 
 //--- 12. THE DEPTH SLAB MUST REACH THE RECEIVERS, not just the caster (③g, the "cutoff") ------

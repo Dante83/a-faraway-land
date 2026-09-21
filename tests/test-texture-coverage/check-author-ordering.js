@@ -9,7 +9,7 @@
 //masks (rock-on-slope, snow-on-altitude) read that height and a `fill` layer authored
 //without its mask covers the whole tile. But it used to allocate the splat2/idx/idx2 halves
 //BEFORE taking that bail, and TileStreamer.enqueue skips any id its cache already holds. So
-//the deferral permanently blocked the real on-disk index tile: _idxTexturesFor handed the
+//the deferral permanently blocked the real on-disk index tile: _idxLayersFor handed the
 //shader the 1x1 all-255 empty pair, splatAccum rejected every slot, and the patch drew flat
 //u_fallbackColor. Only the MASKED layers hit the bail, which is why it read as "rocky soil
 //and snow are missing" rather than "everything is missing".

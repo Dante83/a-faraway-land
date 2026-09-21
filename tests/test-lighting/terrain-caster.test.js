@@ -400,7 +400,12 @@ ok(C.DEFAULTS.terrainCasterBias > C.DEFAULTS.casterBias.k * 5,
   const lift = Math.cos(14 * Math.PI / 180) / Math.sin(14 * Math.PI / 180);
   const lost = cs.map(c => k * c.extent * lift / c.mapSize);
   ok(lost[0] < 0.15, 'at a 14 deg sun the near cascade loses under 15 cm to the bias');
-  ok(lost[2] < 4.0 && lost[2] > lost[1] && lost[1] > lost[0],
+  //⚠ 2026-09-20: 4.0 -> 6.0. The far cascade went 8192² -> 4096² so the three cascades could
+  //be LAYERS OF ONE sampler2DArray (an array has one size for every layer), and this bias is
+  //measured in TEXELS — so halving the resolution doubles what it costs on the ground, 2.8 m
+  //-> 5.6 m of ridge shadow that starts late at a 14 deg sun. The bound is re-pinned to the
+  //trade that was agreed, not removed: 6.0 still fails if the far cascade halves again.
+  ok(lost[2] < 6.0 && lost[2] > lost[1] && lost[1] > lost[0],
      '...and the cost grows with the cascade, landing where the shadow is coarse anyway');
 }
 

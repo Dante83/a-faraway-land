@@ -51,7 +51,7 @@ ALand.runtime.tools.HeightField.prototype.writeRegion = function(tile, bbox, pix
     var row = py * W;
     for(var px = bbox.x; px < bbox.x + bbox.w; px++) data[row + px] = pixels[k++];
   }
-  tile.texture.needsUpdate = true;
+  ALand.runtime.streaming.tileTouched(tile);
 };
 
 //Track a LOD-0 tile as modified-since-save. Higher LODs are painted live for

@@ -212,6 +212,8 @@ ALand.runtime.director.TerrainDirector.prototype._onMapLoaded = function(mapJson
   }
 
   this._ready = true;
+  //As early as the renderer allows; tick() retries if it is not up yet.
+  this._ensureTileArrays();
   console.info('[a-land] map.json loaded; world ' + mapJson.bounds.size + ', heightMaxLod ' + this.heightSource.maxLod + (this.splatSource ? ', splat present' : ', no splat'));
 
   //The map is the only thing that knows what this world's sun, lights and LOD ladder are, and
@@ -317,6 +319,192 @@ ALand.runtime.director.TerrainDirector.prototype._legacyIndexTextures = function
   return {idx: this._legacyIdxTex, idx2: this._legacyIdxTex2};
 };
 
+//--- THE TILE ARRAYS ------------------------------------------------------------------------
+//
+//Three sampler2DArrays replace eleven sampler2Ds: heights (self/parent/grandparent), splat
+//WEIGHTS (this tile's two halves and its parent's two) and splat INDICES (the same four).
+//Read TileTextureArray.js for why. What matters here is the ownership:
+//
+//  heightCache                        -> the height array
+//  splatCache    + splat2Cache        -> ONE weights array, SHARED
+//  splatIdxCache + splatIdx2Cache     -> ONE index array, SHARED
+//
+//⚠ THE SHARING IS NOT AN OPTIMISATION, IT IS THE REQUIREMENT. The shader gathers slots 0-3
+//and 4-7 of the same texel in one function; they have to be two layers of ONE array or they
+//would be two samplers again and the whole exercise buys nothing. So the second-half caches
+//allocate out of their first half's array.
+//
+//Reserved layers stand in for what used to be a null or 1x1 binding:
+//  weights 0 -> all zero. "This patch has no splat tile", which still sums to zero weight and
+//               still drives terrain.frag's u_fallbackColor path, exactly as an unbound
+//               sampler used to.
+//  index 0   -> all 255. Every slot empty, so the shader's `id >= u_materialCount` guard
+//               fires. Reading an UNBOUND index sampler gives zero, which is material 0 --
+//               a real material, painted over the whole tile. That is why this exists.
+//  index 1,2 -> the legacy constant pair from layers[0].channelMap, for maps written before
+//               per-texel indices. A 1x1 source blitted into a full-size layer IS the
+//               constant expansion; no special case needed (see TileTextureArray.blit).
+var TILE_LAYER_EMPTY = 0;        //weights: zero, index: 255
+var TILE_LAYER_LEGACY = 1;       //index array only
+var TILE_LAYER_LEGACY2 = 2;      //index array only
+
+ALand.runtime.director.TerrainDirector.prototype._ensureTileArrays = function(){
+  if(this._tileArrays) return this._tileArrays;
+
+  //⚠⚠ FAILING HERE MUST BE LOUD. Without these arrays every patch falls back to layer 0 --
+  //the reserved ZERO layer -- so the terrain renders DEAD FLAT at u_verticalOffset while
+  //tile.data stays perfectly correct, which means the navmesh, getHeightAt and every placed
+  //object sit at the right height above a floor 200 m below them. It reads as "the terrain
+  //is mysteriously low", not as an error, and it cost a round trip to find because this
+  //function used to return null without a word. It is retried every tick, so the warning is
+  //latched to once per reason.
+  var why = null;
+  var renderer = this.sceneEl && this.sceneEl.renderer;
+  if(!renderer) why = 'no renderer yet (retrying)';
+  else if(!this.heightSource) why = 'map.json declares no height source';
+  else if(!ALand.runtime.streaming.TileTextureArray) why = 'TileTextureArray.js was not loaded — check the <script> list (make-combined.py, editor/src/compile.js RUNTIME_JS, and every hand-written page)';
+  else if(typeof THREE === 'undefined' || !THREE.WebGLArrayRenderTarget) why = 'this three build has no WebGLArrayRenderTarget';
+  if(why){
+    if(this._tileArrayWhy !== why){
+      this._tileArrayWhy = why;
+      //"no renderer yet" is the ordinary startup state for one or two ticks; everything else
+      //means the terrain will never come up.
+      if(why.indexOf('retrying') === -1){
+        console.error('[a-land] tile texture arrays NOT built: ' + why
+                    + ' — the terrain will render FLAT at its vertical offset.');
+      }
+    }
+    return null;
+  }
+  var TTA = ALand.runtime.streaming.TileTextureArray;
+
+  //Every source in every world a-land has written is 256 texels square, and the shader
+  //derives its own texel size from textureSize() rather than trusting this -- but an array
+  //has ONE size for all its layers, so a world whose splat tiles disagreed with its height
+  //tiles would need two arrays. Take each family's own declared size.
+  var hN = this.heightSource.tileSize | 0;
+  var sN = ((this.splatSource && this.splatSource.tileSize) || hN) | 0;
+  if(!(hN > 0) || !(sN > 0)){
+    console.error('[a-land] tile texture arrays NOT built: height/splat sources declare no '
+                + 'tileSize (' + hN + '/' + sN + ') — the terrain will render FLAT.');
+    return null;
+  }
+  //⚠ THE INDEX ARRAY IS SIZED FROM THE WEIGHT SOURCE, not from splatIdxSource. Every world
+  //a-land has written agrees at 256, and the shader still derives iScale from the two arrays'
+  //own textureSize so a genuine mismatch stays correct -- but a COARSER index tile now gets
+  //nearest-upscaled into a full-size layer as it is copied in, which for an integer ratio
+  //replicates each id exactly and is therefore the same lookup. It is not the same for a
+  //non-integer ratio; bake index tiles at the weight tiles' size.
+
+  var cap = this.heightCache.maxEntries;
+
+  //⚠ AND A THROW IN HERE MUST NOT KILL THE TICK. This runs from tick(), ahead of the
+  //reconcile, so an exception allocating a render target (out of VRAM, a driver refusing a
+  //format) would take the whole terrain loop down every frame and bury the real message
+  //under it. Report it once and carry on flat, which is at least diagnosable.
+  try {
+  var heights = new TTA({
+    renderer: renderer, name: 'height', width: hN, height: hN,
+    capacity: cap, reserved: 1, emptyFill: [0, 0, 0, 0],
+    format: THREE.RedFormat, type: THREE.FloatType,
+    minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter
+  });
+  //LinearFilter on the weights: the shader reconstructs bilinear itself with texelFetch, but
+  //it also takes ONE filtered tap as an early-out for the empty upper half, and that tap
+  //wants real filtering.
+  var weights = new TTA({
+    renderer: renderer, name: 'splat-weights', width: sN, height: sN,
+    capacity: cap * 2, reserved: 1, emptyFill: [0, 0, 0, 0],
+    format: THREE.RGBAFormat, type: THREE.UnsignedByteType,
+    minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter
+  });
+  //⚠ NEAREST, AND NOT NEGOTIABLE. These bytes are material IDS. mix(id 3, id 7, 0.5) is 5,
+  //an unrelated material -- so nothing may ever filter them. The shader reads them with
+  //texelFetch, which bypasses filtering outright; this is the belt to that's braces.
+  var indices = new TTA({
+    renderer: renderer, name: 'splat-index', width: sN, height: sN,
+    capacity: cap * 2, reserved: 3, emptyFill: [1, 1, 1, 1],   //255 = every slot empty
+    format: THREE.RGBAFormat, type: THREE.UnsignedByteType,
+    minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter
+  });
+
+  //⚠ A DEVICE MAY OFFER FEWER LAYERS THAN WE ASKED FOR (ES3 guarantees only 256, and the
+  //two shared arrays want 385). TileTextureArray clamps; if it did, bring the caches down to
+  //match, or the LRU would keep asking for a layer that cannot exist and thrash every frame
+  //on a full working set.
+  function fit(arr, caches, reserved){
+    var per = Math.floor((arr.depth - reserved) / caches.length);
+    for(var i = 0; i < caches.length; i++){
+      if(caches[i].maxEntries > per) caches[i].maxEntries = per;
+      caches[i].array = arr;
+    }
+  }
+  fit(heights, [this.heightCache], 1);
+  fit(weights, [this.splatCache, this.splat2Cache], 1);
+  fit(indices, [this.splatIdxCache, this.splatIdx2Cache], 3);
+
+  //The reserved constants. Weights zero; index all-255.
+  weights.fill(TILE_LAYER_EMPTY, 0, 0, 0, 0);
+  heights.fill(TILE_LAYER_EMPTY, 0, 0, 0, 0);
+  indices.fill(TILE_LAYER_EMPTY, 1, 1, 1, 1);
+
+  this._tileArrays = {height: heights, weights: weights, index: indices};
+  this._legacyLayersWritten = false;
+
+  //⚠⚠ TILES ALREADY IN THE CACHES GET LAYERS NOW. Streaming begins at map load; this cannot,
+  //because it needs a renderer. Everything that arrived in that gap is resident with no
+  //layer, which reads as the reserved ZERO layer -- flat ground, at full CPU-side accuracy,
+  //so the navmesh is right and only the picture is wrong. See TileCache.adoptArray.
+  var adopted = this.heightCache.adoptArray(heights)
+              + this.splatCache.adoptArray(weights)
+              + this.splat2Cache.adoptArray(weights)
+              + this.splatIdxCache.adoptArray(indices)
+              + this.splatIdx2Cache.adoptArray(indices);
+  if(adopted) console.info('[a-land] tile arrays built after ' + adopted
+                         + ' tiles were already resident; adopted them.');
+  } catch(e){
+    this._tileArrays = null;
+    if(!this._tileArrayThrew){
+      this._tileArrayThrew = true;
+      console.error('[a-land] tile texture arrays could not be built — the terrain will '
+                  + 'render FLAT at its vertical offset.', e);
+    }
+    return null;
+  }
+  //Patches built before the renderer existed are already in the scene with null arrays.
+  for(var i = 0; i < this.patches.length; i++) this.patches[i].setTileArrays(this._tileArrays);
+  for(var j = 0; j < this.patchPool.length; j++) this.patchPool[j].setTileArrays(this._tileArrays);
+  return this._tileArrays;
+};
+
+//Blit the legacy constant pair into its reserved layers, once, when the channelMap is known
+//(which is after the material library resolves, not at map load).
+ALand.runtime.director.TerrainDirector.prototype._ensureLegacyLayers = function(){
+  var a = this._tileArrays;
+  if(!a || this._legacyLayersWritten) return;
+  var legacy = this._legacyIndexTextures();
+  if(!legacy) return;
+  a.index.blit(TILE_LAYER_LEGACY,  legacy.idx);
+  a.index.blit(TILE_LAYER_LEGACY2, legacy.idx2);
+  this._legacyLayersWritten = true;
+};
+
+//The index LAYERS behind one cached splat tile. It makes the same three-way choice the old
+//texture-returning version did: this tile's own authored ids, else the legacy global
+//mapping, else all-empty. The EDITOR authors real per-texel indices into these caches even
+//for a project that has none on disk, which is why "has its own" is asked first.
+ALand.runtime.director.TerrainDirector.prototype._idxLayersFor = function(tileIdInt){
+  if(!this._tileArrays || !this.splatIdxCache) return {idx: TILE_LAYER_EMPTY, idx2: TILE_LAYER_EMPTY};
+  var a = this.splatIdxCache.get(tileIdInt);
+  if(a && a.layer >= 0){
+    var b = this.splatIdx2Cache.get(tileIdInt);
+    return {idx: a.layer, idx2: (b && b.layer >= 0) ? b.layer : TILE_LAYER_EMPTY};
+  }
+  this._ensureLegacyLayers();
+  if(this._legacyLayersWritten) return {idx: TILE_LAYER_LEGACY, idx2: TILE_LAYER_LEGACY2};
+  return {idx: TILE_LAYER_EMPTY, idx2: TILE_LAYER_EMPTY};
+};
+
 //Index textures are only ever read with texelFetch, so filtering is moot — but Nearest is
 //the honest declaration, and it keeps a driver from ever sampling a lerped material id.
 //Static, not a bare function: this file is concatenated into one bundle (make-combined.py).
@@ -329,35 +517,10 @@ ALand.runtime.director.TerrainDirector._mkIdxTexture = function(bytes){
   return t;
 }
 
-//The index textures backing one cached splat tile. Cache first, legacy constants second:
-//the EDITOR authors real per-texel indices into these caches even for a project that has
-//none on disk, so a tile that has been folded uses its own ids while an untouched tile
-//still reads correctly through the old global mapping. Either half may be null (nothing
-//has authored this tile and the map has no channelMap either); _emptyIdxTexture then
-//stands in with all-empty slots rather than leaving the sampler unbound, which would read
-//as material 0 everywhere.
-ALand.runtime.director.TerrainDirector.prototype._idxTexturesFor = function(tileIdInt){
-  if(!this.splatIdxCache) return {idx: null, idx2: null};   //headless stub director
-  var a = this.splatIdxCache.get(tileIdInt);
-  if(a && a.texture){
-    var b = this.splatIdx2Cache.get(tileIdInt);
-    return {idx: a.texture, idx2: (b && b.texture) ? b.texture : this._emptyIdxTexture()};
-  }
-  var legacy = this._legacyIndexTextures();
-  if(legacy) return legacy;
-  var e = this._emptyIdxTexture();
-  return {idx: e, idx2: e};
-};
-
-//1x1 all-255 (every slot empty) index texture. Bound wherever no real ids exist so the
-//shader's "id >= u_materialCount → empty" guard fires instead of reading an unbound
-//sampler as zero — which would paint material 0 across the tile.
-ALand.runtime.director.TerrainDirector.prototype._emptyIdxTexture = function(){
-  if(!this._emptyIdxTex){
-    this._emptyIdxTex = ALand.runtime.director.TerrainDirector._mkIdxTexture(new Uint8Array([255, 255, 255, 255]));
-  }
-  return this._emptyIdxTex;
-};
+//(_idxTexturesFor and _emptyIdxTexture lived here. Both are gone: the three-way choice they
+//made -- this tile's own authored ids, else the legacy global mapping, else all-empty -- is
+//now _idxLayersFor's, and the two constants they synthesized as 1x1 textures are reserved
+//LAYERS of the index array, written once at birth. See _ensureTileArrays.)
 
 //Resolve a project-relative path (a sidecar .bin, .json, whatever) against map.json's own
 //location. Everything a map points at is relative to the map, which is what lets a project
@@ -382,6 +545,7 @@ ALand.runtime.director.TerrainDirector.prototype._acquirePatch = function(){
     var p = this.patchPool.pop();
     this.patches.push(p);
     p.setVisible(true);
+    p.setTileArrays(this._tileArrays);
     if(this.materialLibrary && this.materialLibrary.ready){
       p.setMaterials(this.materialLibrary);
     }
@@ -395,6 +559,7 @@ ALand.runtime.director.TerrainDirector.prototype._acquirePatch = function(){
   });
   this.parentObject3D.add(patch.mesh);
   this.patches.push(patch);
+  patch.setTileArrays(this._tileArrays);
   if(this.materialLibrary && this.materialLibrary.ready){
     patch.setMaterials(this.materialLibrary);
   }
@@ -454,9 +619,11 @@ ALand.runtime.director.TerrainDirector.prototype.setLightingBake = function(bake
 ALand.runtime.director.TerrainDirector.prototype._setLightSurfaceTextures = function(texA, texB, w, h, range, extent, origin){
   if(this._lightTex){ this._lightTex.dispose(); this._lightTex = null; }
   if(this._lightGITex){ this._lightGITex.dispose(); this._lightGITex = null; }
+  if(this._lightArray){ this._lightArray.dispose(); this._lightArray = null; }
   if(texA && texB && w >= 2){
     this._lightTex = this._makeLightTexture(texA, w, h);
     this._lightGITex = this._makeLightTexture(texB, w, h);
+    this._buildLightArray(w, h || w);
     this._lightRange = range;
     this._lightExtent = extent;
     this._lightOrigin = origin || null;
@@ -1020,9 +1187,7 @@ ALand.runtime.director.TerrainDirector.prototype._applyCsmUniforms = function(ma
   var s = this.sunCSM.uniforms();
   u.u_csmOn.value = s.on;
   if(!s.on) return;
-  u.u_csmMap0.value = s.maps[0];
-  u.u_csmMap1.value = s.maps[1];
-  u.u_csmMap2.value = s.maps[2];
+  u.u_csmArray.value = s.map;
   u.u_csmMat0.value.copy(s.matrices[0]);
   u.u_csmMat1.value.copy(s.matrices[1]);
   u.u_csmMat2.value.copy(s.matrices[2]);
@@ -1047,6 +1212,30 @@ ALand.runtime.director.TerrainDirector.prototype._applyHorizonUniforms = functio
   u.u_horizonK.value = a.K;
   u.u_horizonOrigin.value.set(0, 0);           //the bake frame IS the world frame
   u.u_horizonExtent.value.set(a.worldX || 1, a.worldZ || 1);
+};
+
+//The terrain reads the pair as TWO LAYERS OF ONE ARRAY (terrain.frag's u_lightArray), which
+//is one texture unit instead of two out of a budget of sixteen. They qualify because they are
+//identical in every way an array cares about -- same size, RGBA8, Linear/Linear, clamped, no
+//mips -- and because _setLightSurfaceTextures is the only place either is ever built.
+//
+//⚠ THE TWO DataTextures STAY. They are the blit sources, and ObjectMaterial reads the
+//occlusion half DIRECTLY for the sun's ground bounce (setGroundLight below) -- it compiles as
+//GLSL ES 1.00, which has no sampler2DArray at all. When that flips to GLSL3 this can hand it
+//layer 0 and the standalone _lightTex can go.
+ALand.runtime.director.TerrainDirector.prototype._buildLightArray = function(w, h){
+  var renderer = this.sceneEl && this.sceneEl.renderer;
+  var TTA = ALand.runtime.streaming && ALand.runtime.streaming.TileTextureArray;
+  if(!renderer || !TTA) return;
+  //reserved 2 / capacity 0: both layers are fixed, nothing is ever allocated out of it.
+  this._lightArray = new TTA({
+    renderer: renderer, name: 'lightmap', width: w, height: h,
+    capacity: 0, reserved: 2,
+    format: THREE.RGBAFormat, type: THREE.UnsignedByteType,
+    minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter
+  });
+  this._lightArray.blit(0, this._lightTex);
+  this._lightArray.blit(1, this._lightGITex);
 };
 
 //`h` defaults to `w` — the in-memory bake's surface field is always square, but a stitched
@@ -1171,9 +1360,8 @@ ALand.runtime.director.TerrainDirector.prototype._applyLightingUniforms = functi
   this._applyCsmUniforms(material);            //...and so are the object sun cascades
   this._applyFadeUniforms(material);           //...and so are the distance fades
   if(!u || !u.u_lightBake) return;             //pre-regen shader: no bake uniforms yet
-  var live = !!(this._lightTex && this._lightingPreview !== false);
-  u.u_lightTex.value = this._lightTex || null;
-  u.u_lightGI.value = this._lightGITex || null;
+  var live = !!(this._lightArray && this._lightingPreview !== false);
+  u.u_lightArray.value = this._lightArray ? this._lightArray.texture : null;
   u.u_lightRange.value = this._lightRange || 64;
   if(this._lightExtent) u.u_lightExtent.value.set(this._lightExtent[0], this._lightExtent[1]);
   //Usually the bake frame IS the world frame. The disk path is the exception: exported
@@ -1341,6 +1529,21 @@ ALand.runtime.director.TerrainDirector.prototype._grandTileForNode = function(no
 ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta){
   if(!this._ready) return;
 
+  //⚠ BEFORE ANY TILE CAN BECOME RESIDENT. The tile arrays need a renderer, which may not
+  //exist at map load, and a tile cached without a layer would be bound to the shader as
+  //some other tile's layer index -- terrain that is wrong in a plausible way rather than
+  //visibly broken. Cheap once built (a property read).
+  if(!this._tileArrays) this._ensureTileArrays();
+  //Same lazy-retry shape, for the same reason: adoptExportedLighting runs at map load and a
+  //standalone runtime may not have a renderer yet, which would leave the bake uploaded to two
+  //DataTextures that nothing samples.
+  //Residency changed under a patch that kept its node? Re-resolve its layers. See the banner.
+  this._refreshTileLayers();
+  if(this._lightTex && !this._lightArray){
+    this._buildLightArray(this._lightTex.image.width, this._lightTex.image.height);
+    if(this._lightArray) this._applyLightingUniformsAll();
+  }
+
   this.camera.getWorldPosition(this._tmpCamPos);
 
   if(this._motionInitialized){
@@ -1496,6 +1699,33 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
     }
   }
 
+  //⚠⚠ TOUCH WHAT IS STILL ON SCREEN. The loop below deliberately skips nodes whose
+  //assignment did not change (`if(stillNeeded[key]) return`), and its cache.get() calls are
+  //what double as the LRU touch -- so a STATIONARY patch's tiles are never touched again and
+  //drift to the front of the eviction queue while still being drawn. Compile's whole-world
+  //fold then floods the caches and evicts them, their layers go to other tiles, and the
+  //patches render somebody else's ground: the world chops into squares with hard jumps.
+  //
+  //A few hundred Map lookups a frame, and it restores the invariant the comment down there
+  //already assumes.
+  for(var t0 = 0; t0 < this.patches.length; t0++){
+    var tp = this.patches[t0];
+    if(tp._splatTileId == null) continue;
+    this.heightCache.touch(tp._splatTileId);
+    this.splatCache.touch(tp._splatTileId);
+    this.splat2Cache.touch(tp._splatTileId);
+    this.splatIdxCache.touch(tp._splatTileId);
+    this.splatIdx2Cache.touch(tp._splatTileId);
+    if(tp._parentSplatTileId != null){
+      this.heightCache.touch(tp._parentSplatTileId);
+      this.splatCache.touch(tp._parentSplatTileId);
+      this.splat2Cache.touch(tp._parentSplatTileId);
+      this.splatIdxCache.touch(tp._parentSplatTileId);
+      this.splatIdx2Cache.touch(tp._parentSplatTileId);
+    }
+    if(tp._grandTileId != null) this.heightCache.touch(tp._grandTileId);
+  }
+
   var pendingNodes = [];
   Object.keys(neededNodes).forEach(function(key){
     if(stillNeeded[key]) return;
@@ -1518,7 +1748,7 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
     //
     //A compositor PLACEHOLDER does NOT satisfy the gate. It is an empty slot waiting to be
     //folded, and counting it as resident is how a tile came up flat u_fallbackColor right
-    //after a project load: the placeholder passed this check, _idxTexturesFor handed the
+    //after a project load: the placeholder passed this check, _idxLayersFor handed the
     //shader the all-255 empty pair, and every slot was rejected. Both routes out of the
     //placeholder state (the fold clears the tag; the disk tile replaces the entry) flip
     //this to true, so nothing waits forever.
@@ -1672,31 +1902,35 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
     //target is this node's own tile (sub-tile nodes) or the node doesn't
     //morph (top band / maxLod); CDLODPatch then binds self, which is the
     //CORRECT target for sub-tile nodes — their parent shares the tile.
-    var parentHeightTexture = null;
-    var parentSplatTexture = null;
-    var parentSplat2Texture = null;
-    var parentSplatIdxTexture = null;
-    var parentSplatIdx2Texture = null;
+    //LAYERS, not textures. A parent tile is literally the same cache entry some coarser
+    //patch binds as its OWN tile -- which is exactly why the whole family collapses into one
+    //array: there was never anything to copy, only an index to pass. -1 means "no parent
+    //tile is resident"; CDLODPatch then falls back to self, and the morph is a no-op.
+    var parentHeightLayer = -1;
+    var parentSplatLayer = -1;
+    var parentSplat2Layer = -1;
+    var parentSplatIdxLayer = -1;
+    var parentSplatIdx2Layer = -1;
     var parentOrigin = null;
     var parentWorldSize = 0;
     if(pn.parentTile){
       var parentTile = self.heightCache.get(pn.parentIdInt);
       if(parentTile){
         var pb = tileMath.tileBounds(pn.parentTile.x, pn.parentTile.y, pn.parentTile.lod, tileSize);
-        parentHeightTexture = parentTile.texture;
+        parentHeightLayer = (parentTile.layer >= 0) ? parentTile.layer : -1;
         parentOrigin = [pb.minX, pb.minZ];
         parentWorldSize = pb.maxX - pb.minX;
         if(self.splatSource){
           var pSplat = self.splatCache.get(pn.parentIdInt);
-          if(pSplat) parentSplatTexture = pSplat.texture;
+          if(pSplat && pSplat.layer >= 0) parentSplatLayer = pSplat.layer;
         }
         if(self.splat2Source){
           var pSplat2 = self.splat2Cache.get(pn.parentIdInt);
-          if(pSplat2) parentSplat2Texture = pSplat2.texture;
+          if(pSplat2 && pSplat2.layer >= 0) parentSplat2Layer = pSplat2.layer;
         }
-        var pIdx = self._idxTexturesFor(pn.parentIdInt);
-        parentSplatIdxTexture = pIdx.idx;
-        parentSplatIdx2Texture = pIdx.idx2;
+        var pIdx = self._idxLayersFor(pn.parentIdInt);
+        parentSplatIdxLayer = pIdx.idx;
+        parentSplatIdx2Layer = pIdx.idx2;
       }
     }
 
@@ -1704,21 +1938,21 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
     //loaded check whenever _grandTileForNode returned one). Null = deep
     //sub-tile node or no stage 2; CDLODPatch falls back to the parent
     //binding, which for sub-tile nodes IS the correct grand target.
-    var grandHeightTexture = null;
+    var grandHeightLayer = -1;
     var grandOrigin = null;
     var grandWorldSize = 0;
     if(pn.grandTile){
       var grandTileObj = self.heightCache.get(pn.grandIdInt);
       if(grandTileObj){
         var gb = tileMath.tileBounds(pn.grandTile.x, pn.grandTile.y, pn.grandTile.lod, tileSize);
-        grandHeightTexture = grandTileObj.texture;
+        grandHeightLayer = (grandTileObj.layer >= 0) ? grandTileObj.layer : -1;
         grandOrigin = [gb.minX, gb.minZ];
         grandWorldSize = gb.maxX - gb.minX;
       }
     }
 
     var tb = tileMath.tileBounds(pn.tile.x, pn.tile.y, pn.tile.lod, tileSize);
-    var ownIdx = self._idxTexturesFor(pn.tileIdInt);
+    var ownIdx = self._idxLayersFor(pn.tileIdInt);
     var patch = self._acquirePatch();
     //⚠ THE TERRAIN IS A CASTER NOW, so the patch SET is part of the shadow map's input the way
     //the object set is. A cascade re-renders when the sun turns or the camera crosses one of
@@ -1736,20 +1970,21 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
       tileOrigin: [tb.minX, tb.minZ],
       tileWorldSize: tb.maxX - tb.minX,
       texelSize: 1 / tileSize,
-      heightmap: heightTile.texture,
-      parentHeightmap: parentHeightTexture,
+      heightLayer: heightTile.layer,
+      parentHeightLayer: parentHeightLayer,
       parentOrigin: parentOrigin,
       parentWorldSize: parentWorldSize,
-      splatmap: splatTile ? splatTile.texture : null,
-      parentSplatmap: parentSplatTexture,
-      splatmap2: splat2Tile ? splat2Tile.texture : null,
-      parentSplatmap2: parentSplat2Texture,
-      splatIdx: ownIdx.idx,
-      splatIdx2: ownIdx.idx2,
-      parentSplatIdx: parentSplatIdxTexture,
-      parentSplatIdx2: parentSplatIdx2Texture,
+      splatLayer: (splatTile && splatTile.layer >= 0) ? splatTile.layer : -1,
+      parentSplatLayer: parentSplatLayer,
+      splat2Layer: (splat2Tile && splat2Tile.layer >= 0) ? splat2Tile.layer : -1,
+      parentSplat2Layer: parentSplat2Layer,
+      splatIdxLayer: ownIdx.idx,
+      splatIdx2Layer: ownIdx.idx2,
+      parentSplatIdxLayer: parentSplatIdxLayer,
+      parentSplatIdx2Layer: parentSplatIdx2Layer,
       splatTileId: pn.tileIdInt,
       parentSplatTileId: pn.parentIdInt,
+      grandTileId: pn.grandIdInt,
       verticalOffset: vOffset,
       verticalScale: vScale,
       //The SAME value _collectNeededNodes used above. It has to be — the vertex shader
@@ -1759,7 +1994,7 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
       morphEnd: morphEnd,
       morphStart2: morphStart2,
       morphEnd2: morphEnd2,
-      grandHeightmap: grandHeightTexture,
+      grandHeightLayer: grandHeightLayer,
       grandOrigin: grandOrigin,
       grandWorldSize: grandWorldSize,
       displacementScale: self._displacementForLod(n.lod, tileSize),
@@ -2372,7 +2607,7 @@ ALand.runtime.director.TerrainDirector.prototype._applyHeightJournalToTile = fun
     var nv = tile.data[i] + delta;
     tile.data[i] = nv < 0 ? 0 : (nv > 1 ? 1 : nv);
   });
-  if(tile.texture) tile.texture.needsUpdate = true;
+  ALand.runtime.streaming.tileTouched(tile);
 };
 
 //Editor (Phase E) journal mutation, used by the BrushEngine (and its undo/redo).
@@ -2524,6 +2759,40 @@ ALand.runtime.director.TerrainDirector.prototype.clearModifiedSplatIdx2Tiles = f
   if(this._modifiedSplatIdx2Tiles) this._modifiedSplatIdx2Tiles.clear();
 };
 
+//RE-RESOLVE EVERY LIVE PATCH'S LAYERS. The backstop for the one thing a layer index cannot
+//do that a texture reference could: notice that what it points at has been replaced.
+//
+//A texture reference kept working through an eviction — dispose() frees the GPU object and
+//three re-uploads from image.data on the next bind, so the patch carried on drawing the
+//right ground. A layer is handed to the NEXT tile, so a stale index draws that tile's ground
+//instead: the world chops into squares with hard jumps at patch edges.
+//
+//_reconcile now touches every bound tile so the LRU should not pick them at all. This runs on
+//top of that, keyed off the caches' own residency `version`, so correctness does not depend
+//on the eviction policy staying polite — and it costs nothing on a frame where nothing moved.
+ALand.runtime.director.TerrainDirector.prototype._refreshTileLayers = function(){
+  if(!this._tileArrays) return;
+  var v = (this.heightCache.version || 0) + (this.splatCache.version || 0)
+        + (this.splat2Cache.version || 0) + (this.splatIdxCache.version || 0)
+        + (this.splatIdx2Cache.version || 0);
+  if(v === this._tileLayerVersion) return;
+  this._tileLayerVersion = v;
+
+  for(var i = 0; i < this.patches.length; i++){
+    var p = this.patches[i];
+    if(p._splatTileId == null) continue;
+    var own = this.heightCache.get(p._splatTileId);
+    if(!own || !(own.layer >= 0)) continue;   //not resident: leave the last good binding
+    var par = (p._parentSplatTileId != null) ? this.heightCache.get(p._parentSplatTileId) : null;
+    var gnd = (p._grandTileId != null) ? this.heightCache.get(p._grandTileId) : null;
+    p.refreshHeightLayers(own.layer,
+                          (par && par.layer >= 0) ? par.layer : -1,
+                          (gnd && gnd.layer >= 0) ? gnd.layer : -1);
+  }
+  //The splat halves have carried their own version of this since the editor's fold landed.
+  this.refreshSplatBindings();
+};
+
 //Editor (Phase E). Re-bind the splat uniforms on every live patch from the current
 //cached splat tiles. The TextureCompositor calls this after re-authoring tiles: a
 //stationary patch is never re-setTile'd, so it would otherwise keep pointing at the
@@ -2537,17 +2806,21 @@ ALand.runtime.director.TerrainDirector.prototype.refreshSplatBindings = function
     if(p._splatTileId == null) continue;
     var splat = this.splatCache.get(p._splatTileId);
     var splat2 = this.splat2Source ? this.splat2Cache.get(p._splatTileId) : null;
-    var idx = this._idxTexturesFor(p._splatTileId);
+    var idx = this._idxLayersFor(p._splatTileId);
     var hasParent = p._parentSplatTileId != null;
     var pSplat = hasParent ? this.splatCache.get(p._parentSplatTileId) : null;
     var pSplat2 = (this.splat2Source && hasParent) ? this.splat2Cache.get(p._parentSplatTileId) : null;
-    var pIdx = hasParent ? this._idxTexturesFor(p._parentSplatTileId) : {idx: null, idx2: null};
+    var pIdx = hasParent ? this._idxLayersFor(p._parentSplatTileId) : {idx: -1, idx2: -1};
+    //⚠ A RE-FOLD IN PLACE NO LONGER NEEDS THIS AT ALL: the tile keeps its layer, so a patch
+    //holding that integer is already looking at the new pixels. What this still covers is a
+    //tile that was NOT resident when the patch was assigned and has arrived since -- the
+    //layer genuinely changes there.
     p.refreshSplat({
-      splat:  splat  ? splat.texture  : null,
-      splat2: splat2 ? splat2.texture : null,
+      splat:  (splat  && splat.layer  >= 0) ? splat.layer  : -1,
+      splat2: (splat2 && splat2.layer >= 0) ? splat2.layer : -1,
       idx: idx.idx, idx2: idx.idx2,
-      parentSplat:  pSplat  ? pSplat.texture  : null,
-      parentSplat2: pSplat2 ? pSplat2.texture : null,
+      parentSplat:  (pSplat  && pSplat.layer  >= 0) ? pSplat.layer  : -1,
+      parentSplat2: (pSplat2 && pSplat2.layer >= 0) ? pSplat2.layer : -1,
       parentIdx: pIdx.idx, parentIdx2: pIdx.idx2
     });
   }

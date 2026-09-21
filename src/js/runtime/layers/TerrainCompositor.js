@@ -34,7 +34,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
           var tile = cache.get(Number(key));
           if(tile && tile.data && tile.data.length === base[key].length){
             tile.data.set(base[key]);
-            if(tile.texture) tile.texture.needsUpdate = true;
+            ALand.runtime.streaming.tileTouched(tile);
           }
         }
       }
@@ -201,7 +201,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
         var em3 = cache.map.get(Number(tid3));
         if(em3 && em3.tile && em3.tile.data && em3.tile.data.length === acc[tid3].length){
           em3.tile.data.set(acc[tid3]);
-          if(em3.tile.texture) em3.tile.texture.needsUpdate = true;
+          ALand.runtime.streaming.tileTouched(em3.tile);
           if(em3.tile.lod === 0 && director._modifiedHeightTiles) director._modifiedHeightTiles.add(Number(tid3));
         }
       }

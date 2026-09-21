@@ -408,12 +408,24 @@ ALand.core = ALand.core || {};
     //
     //The cost is bigger steps between cascades (16->96 is 6x, 96->1024 is 10.7x, against
     //4x and 5.3x before), so the cross-fade bands work harder. If a transition ever shows,
-    //the honest fix is a FOURTH cascade rather than widening these again — note that means
-    //touching both receivers, which hardcode u_csmMap0..2.
+    //the honest fix is a FOURTH cascade rather than widening these again. That used to mean
+    //editing both receivers, which hardcoded u_csmMap0..2; now they read ONE sampler2DArray
+    //and a fourth cascade is a fourth layer, so it is a count here and nothing in the GLSL.
+    //⚠⚠ ALL THREE ARE THE SAME SIZE, AND THAT IS NOW LOAD-BEARING. The three cascades are
+    //layers of ONE sampler2DArray (see TerrainSunCSM), which is how three texture units
+    //became one — and an array texture has a single width and height for every layer. Give
+    //these different mapSizes and the array cannot be built.
+    //
+    //⚠ THE FAR CASCADE WAS 8192 (12.5 cm/texel) AND IS NOW 4096 (25 cm). That was a tuned
+    //number: a-land's casters are POTS AND TREES, and a caster thinner than the blur reach
+    //loses its shadow entirely, so the far cascade was sized to keep a 1 m rock's shadow
+    //attached out to 1 km (③f). Halving it doubles the smallest far caster that survives.
+    //Dante took that trade knowingly (2026-09-20) to buy the texture units; it is the one
+    //number in this file to put back first if distant shadows start dropping out.
     cascades: [
       {extent: 16.0,   mapSize: 4096},   //0.39 cm/texel — 2.0 cm blur reach: grass, fingers
       {extent: 96.0,   mapSize: 4096},   //2.34 cm/texel — trees, walls, mid distance
-      {extent: 1024.0, mapSize: 8192}    //12.5 cm/texel — distant rocks/buildings, to 1 km
+      {extent: 1024.0, mapSize: 4096}    //25.0 cm/texel — distant rocks/buildings, to 1 km
     ],
 
     //--- the HERO cascade: one character's own self-shadow (2026-08-29, round 17) --------

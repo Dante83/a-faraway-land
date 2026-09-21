@@ -143,6 +143,21 @@ ALand.runtime.CDLODPatch = function(materialFactory){
   this._morphFloorT0 = -1;
 };
 
+//A layer index, or the given fallback when there is none. The old code spelled this
+//`a || b` over texture references; -1 (and undefined) mean "not resident", and 0 is a REAL
+//layer -- the reserved constant -- so `||` would be a bug here.
+function _layerOr(layer, fallback){
+  return (layer >= 0) ? layer : fallback;
+}
+
+//Layer 0 is the reserved constant in both splat arrays, which is what a patch with no splat
+//tile binds. Nothing may be left unset: patches are POOLED, so a reused one would otherwise
+//inherit the previous tenant's layers and draw its materials.
+function _setSplatLayers(u, w, w2, i, i2){
+  u.u_splatLayers.value.set(_layerOr(w, 0), _layerOr(w2, 0), _layerOr(w, 0), _layerOr(w2, 0));
+  u.u_splatIdxLayers.value.set(_layerOr(i, 0), _layerOr(i2, 0), _layerOr(i, 0), _layerOr(i2, 0));
+}
+
 //Per-node uniform update. Called when the director assigns this patch to a
 //quadtree NODE (lod may be negative = sub-tile node) and the node's backing
 //heightmap (+ splatmap) TILE is loaded. The geometry rect (node) and the
@@ -159,12 +174,19 @@ ALand.runtime.CDLODPatch.prototype.setTile = function(opts){
   //patch is never re-setTile'd, so without this it keeps a stale/disposed reference).
   this._splatTileId = (opts.splatTileId !== undefined) ? opts.splatTileId : null;
   this._parentSplatTileId = (opts.parentSplatTileId !== undefined) ? opts.parentSplatTileId : null;
+  //The stage-2 tile, remembered for the same reason: the director re-resolves a live patch's
+  //LAYERS whenever residency changes, and it cannot do that without knowing which tiles this
+  //patch is standing on.
+  this._grandTileId = (opts.grandTileId !== undefined) ? opts.grandTileId : null;
   var u = this.material.uniforms;
   u.u_patchOrigin.value.set(opts.nodeOrigin[0], opts.nodeOrigin[1]);
   u.u_patchSize.value = opts.nodeSize;
   u.u_tileOrigin.value.set(opts.tileOrigin[0], opts.tileOrigin[1]);
   u.u_tileSize.value = opts.tileWorldSize;
-  u.u_heightmap.value = opts.heightmap;
+  //ONE ARRAY, THREE INTEGERS. u_heightLayers is (self, parent, grandparent) -- what used to
+  //be three separate heightmap samplers. Both fallbacks below write into this same vector.
+  var hL = _layerOr(opts.heightLayer, 0);
+  u.u_heightLayers.value.set(hL, hL, hL);
   u.u_heightmapTexelSize.value = opts.texelSize;
   u.u_verticalOffset.value = opts.verticalOffset;
   u.u_verticalScale.value = opts.verticalScale;
@@ -173,10 +195,10 @@ ALand.runtime.CDLODPatch.prototype.setTile = function(opts){
   //director asks the compiled shader whether it knows the uniform before using it.
   if(u.u_reliefTop) u.u_reliefTop.value = (opts.reliefTop !== undefined)
     ? opts.reliefTop : (opts.verticalOffset + opts.verticalScale);
-  u.u_splatmap.value = opts.splatmap || null;
-  u.u_splatmap2.value = opts.splatmap2 || null;
-  u.u_splatIdx.value = opts.splatIdx || null;
-  u.u_splatIdx2.value = opts.splatIdx2 || null;
+  //u_splatLayers / u_splatIdxLayers are (self, self2, parent, parent2). Layer 0 of each
+  //array is the reserved constant -- zero weights, all-empty ids -- which is what a missing
+  //tile binds to, and it reproduces the old null-sampler behaviour exactly.
+  _setSplatLayers(u, opts.splatLayer, opts.splat2Layer, opts.splatIdxLayer, opts.splatIdx2Layer);
   u.u_morphStart.value = (opts.morphStart !== undefined) ? opts.morphStart : 1e9;
   u.u_morphEnd.value   = (opts.morphEnd   !== undefined) ? opts.morphEnd   : 1e9 + 1.0;
   u.u_morphStart2.value = (opts.morphStart2 !== undefined) ? opts.morphStart2 : 1e9;
@@ -193,12 +215,12 @@ ALand.runtime.CDLODPatch.prototype.setTile = function(opts){
   //tile as ours, which correctly makes the height blend a no-op while the
   //vertex grid still collapses to the parent layout). Missing parent (max
   //LOD, not yet streamed) → fall back to self so the mix is a no-op.
-  if(opts.parentHeightmap){
-    u.u_parentHeightmap.value = opts.parentHeightmap;
+  if(opts.parentHeightLayer >= 0){
+    u.u_heightLayers.value.y = opts.parentHeightLayer;
     u.u_parentOrigin.value.set(opts.parentOrigin[0], opts.parentOrigin[1]);
     u.u_parentSize.value = opts.parentWorldSize;
   } else {
-    u.u_parentHeightmap.value = opts.heightmap;
+    u.u_heightLayers.value.y = hL;
     u.u_parentOrigin.value.set(opts.tileOrigin[0], opts.tileOrigin[1]);
     u.u_parentSize.value = opts.tileWorldSize;
   }
@@ -208,12 +230,12 @@ ALand.runtime.CDLODPatch.prototype.setTile = function(opts){
   //band-limiting), so falling back to the PARENT binding — itself falling
   //back to self — is correct, not just safe. When morphStart2 stays at 1e9
   //the stage is inert regardless of what's bound.
-  if(opts.grandHeightmap){
-    u.u_grandHeightmap.value = opts.grandHeightmap;
+  if(opts.grandHeightLayer >= 0){
+    u.u_heightLayers.value.z = opts.grandHeightLayer;
     u.u_grandOrigin.value.set(opts.grandOrigin[0], opts.grandOrigin[1]);
     u.u_grandSize.value = opts.grandWorldSize;
   } else {
-    u.u_grandHeightmap.value = u.u_parentHeightmap.value;
+    u.u_heightLayers.value.z = u.u_heightLayers.value.y;   //the parent binding, itself self-falling-back
     u.u_grandOrigin.value.copy(u.u_parentOrigin.value);
     u.u_grandSize.value = u.u_parentSize.value;
   }
@@ -222,10 +244,10 @@ ALand.runtime.CDLODPatch.prototype.setTile = function(opts){
   //already morph toward the parent, but without this the SPLAT WEIGHTS
   //jumped to the finer tile's resolution at the swap, visibly sharpening
   //every material boundary at a fixed distance. Same self-fallback rule.
-  u.u_parentSplatmap.value = opts.parentSplatmap || opts.splatmap || null;
-  u.u_parentSplatmap2.value = opts.parentSplatmap2 || opts.splatmap2 || null;
-  u.u_parentSplatIdx.value = opts.parentSplatIdx || opts.splatIdx || null;
-  u.u_parentSplatIdx2.value = opts.parentSplatIdx2 || opts.splatIdx2 || null;
+  u.u_splatLayers.value.z = _layerOr(opts.parentSplatLayer, u.u_splatLayers.value.x);
+  u.u_splatLayers.value.w = _layerOr(opts.parentSplat2Layer, u.u_splatLayers.value.y);
+  u.u_splatIdxLayers.value.z = _layerOr(opts.parentSplatIdxLayer, u.u_splatIdxLayers.value.x);
+  u.u_splatIdxLayers.value.w = _layerOr(opts.parentSplatIdx2Layer, u.u_splatIdxLayers.value.y);
 
   //Material vertex displacement, enabled by the director only on nodes whose
   //vertex spacing is fine enough to resolve it. The PARENT's scale rides
@@ -255,6 +277,30 @@ ALand.runtime.CDLODPatch.prototype.setMaterials = function(library){
   u.u_materialCount.value = library.materials ? library.materials.length : 0;
 };
 
+//Re-point the HEIGHT layers without disturbing anything else — the height twin of
+//refreshSplat. Used when residency changed under a patch that kept its node: its tile may
+//have been evicted and its layer handed to somebody else, and a layer index, unlike a
+//texture reference, has no way of noticing that on its own.
+ALand.runtime.CDLODPatch.prototype.refreshHeightLayers = function(self, parent, grand){
+  var u = this.material.uniforms;
+  var hL = _layerOr(self, 0);
+  u.u_heightLayers.value.x = hL;
+  u.u_heightLayers.value.y = _layerOr(parent, hL);
+  u.u_heightLayers.value.z = _layerOr(grand, u.u_heightLayers.value.y);
+};
+
+//The three streamed-tile arrays (TileTextureArray), bound once per patch. Deliberately
+//separate from setTile: the ARRAYS are shared by every patch and never change for the life
+//of a world, while the LAYERS change on every LOD reassignment. Splitting them is what makes
+//a morph re-point cost three integers instead of eleven texture bindings.
+ALand.runtime.CDLODPatch.prototype.setTileArrays = function(arrays){
+  if(!arrays) return;
+  var u = this.material.uniforms;
+  u.u_tileHeightArray.value = arrays.height.texture;
+  u.u_splatArray.value      = arrays.weights.texture;
+  u.u_splatIdxArray.value   = arrays.index.texture;
+};
+
 //Editor (Phase E). Re-point just the splat uniforms at the given textures, keeping
 //every other binding. Used by TextureCompositor after it swaps a tile's splatmap to a
 //freshly composited DataTexture: stable patches aren't re-setTile'd, so they'd keep the
@@ -264,14 +310,11 @@ ALand.runtime.CDLODPatch.prototype.setMaterials = function(library){
 ALand.runtime.CDLODPatch.prototype.refreshSplat = function(t){
   var u = this.material.uniforms;
   t = t || {};
-  u.u_splatmap.value  = t.splat  || null;
-  u.u_splatmap2.value = t.splat2 || null;
-  u.u_splatIdx.value  = t.idx    || null;
-  u.u_splatIdx2.value = t.idx2   || null;
-  u.u_parentSplatmap.value  = t.parentSplat  || t.splat  || null;
-  u.u_parentSplatmap2.value = t.parentSplat2 || t.splat2 || null;
-  u.u_parentSplatIdx.value  = t.parentIdx    || t.idx    || null;
-  u.u_parentSplatIdx2.value = t.parentIdx2   || t.idx2   || null;
+  _setSplatLayers(u, t.splat, t.splat2, t.idx, t.idx2);
+  u.u_splatLayers.value.z = _layerOr(t.parentSplat, u.u_splatLayers.value.x);
+  u.u_splatLayers.value.w = _layerOr(t.parentSplat2, u.u_splatLayers.value.y);
+  u.u_splatIdxLayers.value.z = _layerOr(t.parentIdx, u.u_splatIdxLayers.value.x);
+  u.u_splatIdxLayers.value.w = _layerOr(t.parentIdx2, u.u_splatIdxLayers.value.y);
 };
 
 ALand.runtime.CDLODPatch.prototype.setCameraPos = function(camPos){

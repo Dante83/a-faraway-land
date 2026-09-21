@@ -123,7 +123,7 @@
       for(var k = 0; k < bakes.length; k++){
         ALand.runtime.layers.LayerReplay.applyBakeAssetToTile(d, t, id, bakes[k].asset, bakes[k].opacity);
       }
-      if(t.texture) t.texture.needsUpdate = true;
+      ALand.runtime.streaming.tileTouched(t);
       d.worldAuthority.invalidateTile(t.lod, t.x, t.y, 'paint');
     });
   }
@@ -595,7 +595,7 @@
         ALand.runtime.layers.LayerReplay.applyBakeAssetToTile(d, t, id, bakes[k].asset, bakes[k].opacity);
       }
       t._bakeSig = sig;
-      if(t.texture) t.texture.needsUpdate = true;
+      ALand.runtime.streaming.tileTouched(t);
       if(d.worldAuthority) d.worldAuthority.invalidateTile(t.lod, t.x, t.y, 'bake');
       n++;
     });
@@ -1171,7 +1171,7 @@
         fixed.forEach(function(id){
           var e = d.heightCache.map.get ? d.heightCache.map.get(id) : null;
           var t = e && e.tile;
-          if(t && t.texture) t.texture.needsUpdate = true;
+          ALand.runtime.streaming.tileTouched(t);
           if(t && d.worldAuthority) d.worldAuthority.invalidateTile(t.lod, t.x, t.y, 'bake');
         });
         console.info('[a-land editor] re-sourced ' + fixed.length + ' height tile(s) from ' +

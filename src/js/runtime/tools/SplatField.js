@@ -78,7 +78,7 @@ ALand.runtime.tools.SplatField.prototype.writeRegion = function(tile, bbox, pixe
       data[o] = pixels[k++]; data[o + 1] = pixels[k++]; data[o + 2] = pixels[k++]; data[o + 3] = pixels[k++];
     }
   }
-  tile.texture.needsUpdate = true;
+  ALand.runtime.streaming.tileTouched(tile);
 };
 
 ALand.runtime.tools.SplatField.prototype.markModified = function(tileId, lod){

@@ -979,7 +979,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   //cost three 256 KB Uint8Arrays plus three full texture uploads for every tile that streamed
   //in — the churn that made a camera jump expensive independently of layer count. So when the
   //GPU compositor is live the half starts EMPTY (data null, texture null) and the fold fills
-  //it in. Both consumers already handle that state: TerrainDirector._idxTexturesFor falls back
+  //it in. Both consumers already handle that state: TerrainDirector._idxLayersFor falls back
   //to the legacy/empty index texture when a half has no texture (the same state as no cache
   //entry at all), and the save path pulls bytes back from the render target when data is null.
   //The CPU fallback still writes real bytes + a DataTexture through _writeSplat below, so the
@@ -1040,7 +1040,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     //This bail runs BEFORE _tileHalves, and that ordering is load-bearing. _tileHalves
     //INSERTS placeholder entries into the idx caches, and TileStreamer.enqueue skips any
     //id the cache already holds — so bailing AFTER the insert poisoned that id for the
-    //session: the real on-disk idx tile could never stream, _idxTexturesFor handed the
+    //session: the real on-disk idx tile could never stream, _idxLayersFor handed the
     //shader the all-255 empty pair, splatResident still counted the tile as ready, and
     //the patch drew flat u_fallbackColor. That was "textures missing right after a
     //project load", concentrated on the masked fill layers (rock-on-slope,
@@ -1159,7 +1159,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     var tex = tile.texture;
     if(tex && tex.isDataTexture){
       tex.image.data = bytes;
-      tex.needsUpdate = true;
+      ALand.runtime.streaming.tileTouched(tile);
       return;
     }
     var next = new THREE.DataTexture(bytes, tile.width, tile.height, THREE.RGBAFormat, THREE.UnsignedByteType);
@@ -1176,6 +1176,10 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     next.needsUpdate = true;
     tile.texture = next;
     if(tex && tex.dispose) tex.dispose();
+    //The tile keeps its LAYER across this swap -- the patches bound to it are holding an
+    //integer, not a texture reference, so they need no re-binding at all. Only the pixels
+    //behind that layer have to catch up.
+    ALand.runtime.streaming.tileTouched(tile);
   }
 
 })();

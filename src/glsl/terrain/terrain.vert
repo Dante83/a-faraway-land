@@ -1,3 +1,11 @@
+// GLSL ES 3.00 gives sampler2D and samplerCube a DEFAULT precision and gives the array
+// sampler types NONE, so an explicit qualifier is the only thing that pins what these are
+// read at. It matters here beyond pedantry: u_splatIdxArray carries material IDS, and what
+// decides whether (b/255)*255 comes back as b is the SAMPLER's precision, not the storage
+// type -- at fp16, 254 of the 256 byte values fail to round-trip and floor() lands on an
+// unrelated material. terrain.frag declares the same line for the same reason.
+precision highp sampler2DArray;
+
 in float skirt;
 
 // Node (geometry) rect vs tile (texture) rect. They coincide for lod >= 0
@@ -9,7 +17,11 @@ uniform vec2 u_patchOrigin;
 uniform float u_patchSize;
 uniform vec2 u_tileOrigin;
 uniform float u_tileSize;
-uniform sampler2D u_heightmap;
+// ONE ARRAY, THREE LAYERS: u_heightLayers is (self, parent, grandparent). The same three
+// tiles the fragment stage reads, bound the same way -- see terrain.frag's banner for why
+// these were never three textures in the first place.
+uniform sampler2DArray u_tileHeightArray;
+uniform vec3 u_heightLayers;
 uniform float u_heightmapTexelSize;
 uniform float u_verticalOffset;
 uniform float u_verticalScale;
@@ -43,7 +55,6 @@ uniform float u_morphFloor;
 uniform float u_patchResolution;
 uniform vec3 u_cameraPos;
 
-uniform sampler2D u_parentHeightmap;
 uniform vec2 u_parentOrigin;
 uniform float u_parentSize;
 
@@ -58,7 +69,6 @@ uniform float u_parentSize;
 // parent-lod patch renders at the same distance. Defaults (1e9) disable it.
 uniform float u_morphStart2;
 uniform float u_morphEnd2;
-uniform sampler2D u_grandHeightmap;
 uniform vec2 u_grandOrigin;
 uniform float u_grandSize;
 uniform float u_grandDisplacementScale;
@@ -79,14 +89,12 @@ uniform float u_grandDisplacementScale;
 // contract as the fragment stage — see the long note in terrain.frag; the resolve
 // below is a stripped mirror of resolveSplat there, so geometry displaces with the
 // same materials POM and shading render.
-uniform sampler2D u_splatmap;
-uniform sampler2D u_splatmap2;
-uniform sampler2D u_parentSplatmap;
-uniform sampler2D u_parentSplatmap2;
-uniform sampler2D u_splatIdx;
-uniform sampler2D u_splatIdx2;
-uniform sampler2D u_parentSplatIdx;
-uniform sampler2D u_parentSplatIdx2;
+// (self 0-3, self 4-7, parent 0-3, parent 4-7) into each array. Layer 0 of the weights is
+// the reserved zero constant; layer 0 of the indices is all-255, every slot empty.
+uniform sampler2DArray u_splatArray;
+uniform vec4 u_splatLayers;
+uniform sampler2DArray u_splatIdxArray;
+uniform vec4 u_splatIdxLayers;
 uniform sampler2DArray u_heightArray;
 // Per-material parameter table — r = 1/tiling, g = heightBlend, b = relief depth in
 // world metres (displacementScale), a = hasHeight. u_displacementScale /
@@ -189,6 +197,13 @@ vec2 tileUV(vec2 local01, float texelSize) {
   return local01 * (1.0 - texelSize) + 0.5 * texelSize;
 }
 
+// One height tile out of the array -- the vertex twin of terrain.frag's tileHeight, and it
+// has to stay identical to it: this is where the SURFACE is, and the fragment stage derives
+// its macro normal from the same taps. `layer` is a component of u_heightLayers.
+float tileHeight(float layer, vec2 uv) {
+  return texture(u_tileHeightArray, vec3(uv, layer)).r;
+}
+
 vec4 matParams(int id) {
   return texelFetch(u_matParams, ivec2(id, 0), 0);
 }
@@ -210,12 +225,14 @@ void splatAccum(int id, float w, inout int ids[SPLAT_SLOTS], inout float wts[SPL
   if (w > weakestW) { ids[weakest] = id; wts[weakest] = w; }
 }
 
-void gatherSplatTile(sampler2D wTex, sampler2D wTex2, sampler2D iTex, sampler2D iTex2,
+void gatherSplatTile(float wLayer, float wLayer2, float iLayer, float iLayer2,
                      vec2 local01, float lodW,
                      inout int ids[SPLAT_SLOTS], inout float wts[SPLAT_SLOTS]) {
   if (lodW <= 0.001) return;
   vec2 uv = tileUV(local01, u_heightmapTexelSize);
-  ivec2 wSize = textureSize(wTex, 0);
+  int wL = int(wLayer), wL2 = int(wLayer2), iL = int(iLayer), iL2 = int(iLayer2);
+  // .xy: the third component of an array's textureSize is its DEPTH, not a resolution.
+  ivec2 wSize = textureSize(u_splatArray, 0).xy;
   vec2 tc = uv * vec2(wSize) - 0.5;
   ivec2 base = ivec2(floor(tc));
   vec2 f = tc - floor(tc);
@@ -223,23 +240,23 @@ void gatherSplatTile(sampler2D wTex, sampler2D wTex2, sampler2D iTex, sampler2D 
                      (1.0 - f.x) * f.y,         f.x * f.y);
   // textureLod: the vertex stage has no derivatives to pick a mip from. Splat tiles
   // carry no mipmaps, so lod 0 is the only level.
-  bool hi = dot(textureLod(wTex2, uv, 0.0), vec4(1.0)) > 0.002;
-  ivec2 iSize = textureSize(iTex, 0);
+  bool hi = dot(textureLod(u_splatArray, vec3(uv, wLayer2), 0.0), vec4(1.0)) > 0.002;
+  ivec2 iSize = textureSize(u_splatIdxArray, 0).xy;
   vec2 iScale = vec2(iSize) / vec2(wSize);
   for (int t = 0; t < 4; t++) {
     float kw = kernel[t] * lodW;
     if (kw <= 0.0005) continue;
     ivec2 p = clamp(base + ivec2(t & 1, t >> 1), ivec2(0), wSize - ivec2(1));
     ivec2 q = min(ivec2(vec2(p) * iScale), iSize - ivec2(1));
-    vec4 w0 = texelFetch(wTex, p, 0);
-    vec4 d0 = texelFetch(iTex, q, 0) * 255.0 + 0.5;
+    vec4 w0 = texelFetch(u_splatArray, ivec3(p, wL), 0);
+    vec4 d0 = texelFetch(u_splatIdxArray, ivec3(q, iL), 0) * 255.0 + 0.5;
     splatAccum(int(d0.r), w0.r * kw, ids, wts);
     splatAccum(int(d0.g), w0.g * kw, ids, wts);
     splatAccum(int(d0.b), w0.b * kw, ids, wts);
     splatAccum(int(d0.a), w0.a * kw, ids, wts);
     if (hi) {
-      vec4 w1 = texelFetch(wTex2, p, 0);
-      vec4 d1 = texelFetch(iTex2, q, 0) * 255.0 + 0.5;
+      vec4 w1 = texelFetch(u_splatArray, ivec3(p, wL2), 0);
+      vec4 d1 = texelFetch(u_splatIdxArray, ivec3(q, iL2), 0) * 255.0 + 0.5;
       splatAccum(int(d1.r), w1.r * kw, ids, wts);
       splatAccum(int(d1.g), w1.g * kw, ids, wts);
       splatAccum(int(d1.b), w1.b * kw, ids, wts);
@@ -251,10 +268,10 @@ void gatherSplatTile(sampler2D wTex, sampler2D wTex2, sampler2D iTex, sampler2D 
 void resolveSplat(vec2 local01, vec2 parent01, float morphT,
                   out int ids[SPLAT_SLOTS], out float wts[SPLAT_SLOTS]) {
   for (int i = 0; i < SPLAT_SLOTS; i++) { ids[i] = -1; wts[i] = 0.0; }
-  gatherSplatTile(u_splatmap, u_splatmap2, u_splatIdx, u_splatIdx2,
+  gatherSplatTile(u_splatLayers.x, u_splatLayers.y, u_splatIdxLayers.x, u_splatIdxLayers.y,
                   local01, 1.0 - morphT, ids, wts);
   if (morphT > 0.001) {
-    gatherSplatTile(u_parentSplatmap, u_parentSplatmap2, u_parentSplatIdx, u_parentSplatIdx2,
+    gatherSplatTile(u_splatLayers.z, u_splatLayers.w, u_splatIdxLayers.z, u_splatIdxLayers.w,
                     parent01, morphT, ids, wts);
   }
   float wsum = 0.0;
@@ -369,11 +386,11 @@ void main() {
   // the parent tile (which covers 2x the world area at the same texel
   // count). For sub-tile nodes the parent rect is usually this same tile,
   // making the height blend a no-op — by design.
-  float hThis = texture(u_heightmap, tileUV(tileLocal, u_heightmapTexelSize)).r;
+  float hThis = tileHeight(u_heightLayers.x, tileUV(tileLocal, u_heightmapTexelSize));
   vec2 parentUV = (worldXZ - u_parentOrigin) / u_parentSize;
-  float hParent = texture(u_parentHeightmap, tileUV(parentUV, u_heightmapTexelSize)).r;
+  float hParent = tileHeight(u_heightLayers.y, tileUV(parentUV, u_heightmapTexelSize));
   vec2 grandUV = (worldXZ - u_grandOrigin) / u_grandSize;
-  float hGrand = texture(u_grandHeightmap, tileUV(grandUV, u_heightmapTexelSize)).r;
+  float hGrand = tileHeight(u_heightLayers.z, tileUV(grandUV, u_heightmapTexelSize));
   float h = mix(mix(hThis, hParent, morphT), hGrand, morphT2);
   float worldY = u_verticalOffset + h * u_verticalScale;
 

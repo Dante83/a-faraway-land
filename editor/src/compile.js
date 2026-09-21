@@ -83,6 +83,10 @@
     'runtime/terrain/HorizonShadow.js', 'runtime/terrain/HorizonRuntime.js',
     'runtime/geometry/CDLODPatch.js',
     'runtime/streaming/HeightmapDecoder.js', 'runtime/streaming/SplatmapDecoder.js',
+    //TileTextureArray must precede TileCache: the cache is the LAYER ALLOCATOR over it, and
+    //a build that shipped the cache without it would give every tile layer -1, leaving the
+    //terrain sampling a layer nothing ever wrote — flat fallback colour, silently.
+    'runtime/streaming/TileTextureArray.js',
     'runtime/streaming/TileCache.js', 'runtime/streaming/TileStreamer.js',
     'runtime/streaming/PngDecode.js', 'runtime/streaming/WaterReader.js',
     'runtime/streaming/LightReader.js',

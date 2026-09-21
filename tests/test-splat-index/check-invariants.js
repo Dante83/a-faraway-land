@@ -53,16 +53,25 @@ const mipgen = C.readSrc('src/js/core/mip-generator.js');
   //materials — the single most damaging regression available in this file.
   [['terrain.frag', frag], ['terrain.vert', vert]].forEach(function(pair){
     const name = pair[0], src = pair[1];
-    ['u_splatIdx', 'u_splatIdx2', 'u_parentSplatIdx', 'u_parentSplatIdx2'].forEach(function(u){
-      const filtered = new RegExp('\\btexture(Lod|Grad)?\\s*\\(\\s*' + u + '\\b');
-      ok(!filtered.test(src), name + ': ' + u + ' is never sampled with a filtering fetch');
-    });
-    ok(/texelFetch\s*\(\s*iTex\b/.test(src) && /texelFetch\s*\(\s*iTex2\b/.test(src),
-       name + ': index halves are read with texelFetch');
+    //⚠ ONE ARRAY, FOUR LAYERS, since the sampler-budget pass: the four index halves are
+    //u_splatIdxArray layers (self, self2, parent, parent2) and the four weight halves are
+    //u_splatArray's. The rule is unchanged and so is what breaks it — a filtering fetch on
+    //the INDEX array lerps material ids into unrelated materials.
+    const filtered = new RegExp('\\btexture(Lod|Grad)?\\s*\\(\\s*u_splatIdxArray\\b');
+    ok(!filtered.test(src), name + ': u_splatIdxArray is never sampled with a filtering fetch');
+    //And the precision qualifier is what actually protects a packed byte: at mediump,
+    //254 of the 256 values fail to round-trip through (b/255)*255 and floor() lands on an
+    //unrelated material. Storage type does not save you; this line does.
+    ok(/precision\s+highp\s+sampler2DArray\s*;/.test(src),
+       name + ': declares precision highp sampler2DArray (index bytes are DATA)');
+
+    const idxFetch = (src.match(/texelFetch\s*\(\s*u_splatIdxArray\b/g) || []).length;
+    ok(idxFetch >= 2, name + ': both index halves are read with texelFetch (' + idxFetch + ')');
     //The weight halves must be point-fetched at the SAME texels, or a slot's weight would
     //come from a different place than the id it belongs to.
-    ok(/texelFetch\s*\(\s*wTex\b/.test(src) && /texelFetch\s*\(\s*wTex2\b/.test(src),
-       name + ': weight halves are fetched at the same texels as the ids');
+    const wFetch = (src.match(/texelFetch\s*\(\s*u_splatArray\b/g) || []).length;
+    ok(wFetch >= 2, name + ': both weight halves are fetched at the same texels as the ids ('
+       + wFetch + ')');
   });
   ok(/texelFetch\(u_childIdx/.test(splatGpu) && /texelFetch\(u_childIdx2/.test(splatGpu),
      'SplatGPU DOWN_FRAG: child index halves are read with texelFetch');
@@ -75,9 +84,12 @@ const mipgen = C.readSrc('src/js/core/mip-generator.js');
   //index-space interpolation.
   ok(!/mix\s*\(\s*weights/.test(frag), 'terrain.frag: no mix() crossfade of raw splat weights');
   ok(!/mix\s*\(\s*sw\b/.test(vert), 'terrain.vert: no mix() crossfade of raw splat weights');
-  ok(/gatherSplatTile\s*\(\s*u_parentSplatmap/.test(frag),
+  //The parent gather is now named by LAYER (u_splatLayers .z/.w are the parent's two
+  //halves) rather than by a parent sampler, but it is the same second gatherSplatTile call
+  //and the same merge-by-id.
+  ok(/gatherSplatTile\s*\(\s*u_splatLayers\.z/.test(frag),
      'terrain.frag: the parent LOD is merged in, not mixed in');
-  ok(/gatherSplatTile\s*\(\s*u_parentSplatmap/.test(vert),
+  ok(/gatherSplatTile\s*\(\s*u_splatLayers\.z/.test(vert),
      'terrain.vert: the parent LOD is merged in, not mixed in');
 }
 
@@ -92,7 +104,7 @@ const mipgen = C.readSrc('src/js/core/mip-generator.js');
     if(!body) return;
     ok(!/[^d]texture\s*\(/.test(body[0]),
        pair[0] + ': gatherSplatTile uses no implicit-LOD texture() (undefined in a non-uniform branch)');
-    ok(/textureLod\s*\(\s*wTex2\s*,[^)]*,\s*0\.0\s*\)/.test(body[0]),
+    ok(/textureLod\s*\(\s*u_splatArray\s*,[^;]*,\s*0\.0\s*\)/.test(body[0]),
        pair[0] + ': the upper-half gate is an explicit-LOD fetch at level 0');
   });
 }

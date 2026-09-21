@@ -479,6 +479,22 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     return rt;
   };
 
+  //PUBLISH THE FOLD. The four halves live in this shared render target, but what the terrain
+  //shader reads is the splat/index ARRAYS, one layer per tile -- so a fold is not visible
+  //until its four attachments have been copied into their layers. The layer INDICES do not
+  //change, so no patch is re-bound: this is purely the pixels catching up.
+  //
+  //⚠ This is the GPU twin of the CPU fold's _writeSplat. If a new path ever writes these
+  //attachments without coming through here, its edits render as the previous fold.
+  function _publishHalves(halves){
+    var touch = ALand.runtime.streaming && ALand.runtime.streaming.tileTouched;
+    if(!touch) return;
+    for(var i = 0; i < 4; i++){
+      var t = halves[RT_ORDER[i]];
+      if(t) touch(t);
+    }
+  }
+
   //Drop one tile's claim on its shared render target, disposing only when the last of the
   //four halves lets go. Called by TileCache on evict/clear.
   SplatGPU.releaseRT = function(tile){
@@ -616,6 +632,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     renderer.autoClear = prevAutoClear;
     //Any CPU copy pulled back by an earlier save is now stale.
     for(var i = 0; i < 4; i++){ if(halves[RT_ORDER[i]]) halves[RT_ORDER[i]].data = null; }
+    _publishHalves(halves);
     return true;
   };
 
@@ -678,6 +695,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     renderer.setRenderTarget(prevRT);
     renderer.autoClear = prevAutoClear;
     for(var j = 0; j < 4; j++){ if(halves[RT_ORDER[j]]) halves[RT_ORDER[j]].data = null; }
+    _publishHalves(halves);
     return true;
   };
 

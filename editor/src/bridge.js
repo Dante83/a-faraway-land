@@ -420,6 +420,15 @@ window.ALandEditor = window.ALandEditor || {};
   //owns "reach every terrain patch material", including patches that arrive later.
   B._bedOverlay = { tex: null, origin: [0, 0], extent: [1, 1], mode: 0 };
 
+  //Opt this build's terrain materials into compiling the overlay at all. It is a #define,
+  //read when a patch material is constructed, and it is off by default so a shipped world
+  //does not spend a texture unit on an editor-only surface (terrain.frag's
+  //ALAND_BED_OVERLAY banner). Done here, at module scope, to be ahead of the first patch.
+  if(window.ALand && ALand.runtime && ALand.runtime.TerrainMaterial
+     && ALand.runtime.TerrainMaterial.setBedOverlayEnabled){
+    ALand.runtime.TerrainMaterial.setBedOverlayEnabled(true);
+  }
+
   function _applyBedToPatch(p){
     var m = p && p.mesh && p.mesh.material, u = m && m.uniforms;
     if(!u || !u.u_bedOn) return false;          //pre-regen shader: no bed uniforms yet

@@ -86,9 +86,9 @@ function shader(){
   const f = s.fragmentShader;
   ok(/uniform vec3 u_alandSunLuxRGB;/.test(f), 'default declares the lux uniforms itself');
   ok(!/alandObjectSunShadow/.test(f), 'default does NOT pull in the shadow');
-  ok(!/uniform sampler2D u_alandCsmMap0;/.test(f), '...nor the cascade samplers');
+  ok(!/uniform sampler2DArray u_alandCsmArray;/.test(f), '...nor the cascade array');
   ok(f.indexOf('directLight.color = u_alandSunLuxRGB') !== -1, 'default substitutes the sun');
-  ok(!!s.uniforms.u_alandSunLuxRGB && !s.uniforms.u_alandCsmMap0,
+  ok(!!s.uniforms.u_alandSunLuxRGB && !s.uniforms.u_alandCsmArray,
      'default binds the three magnitude uniforms and no more');
 }
 

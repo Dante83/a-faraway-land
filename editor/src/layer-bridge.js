@@ -291,6 +291,34 @@
   //(LayerReplay.applyBakeAssetToTile — the same box-average sampler as the replay, so all
   //LODs agree). Unresolved assets (old save without assets/) are skipped, matching the
   //replay's no-op.
+  //How many VISIBLE grid ops the ground cannot apply yet: a live noise layer whose field the
+  //generator has not produced, or a bake/smooth/transform whose delta asset has not loaded. Until
+  //this is 0, anything composed off pristine (B.ground0At, the bake input) is missing those
+  //metres — which is how a road-fit check run a few seconds after boot flagged a road that fits.
+  function _groundGaps(){
+    var plan = _buildFoldPlan(), n = 0;
+    for(var i = 0; i < plan.length; i++){
+      var ops = plan[i].ops;
+      for(var j = 0; j < ops.length; j++){
+        var op = ops[j].op, p = op && op.payload;
+        if(!op || !p) continue;
+        if(op.kind === 'noise'){
+          var na = B._resolveNoiseField ? B._resolveNoiseField(op) : null;
+          if(!(na && na.delta)) n++;
+          continue;
+        }
+        var gid = null;
+        if(op.kind === 'bake' || op.kind === 'smooth') gid = p.bakeId;
+        else if(op.kind === 'transform' && (!p.field || p.field === 'height')) gid = p.deltaId;
+        if(!gid) continue;
+        var asset = B._bakeAssets ? B._bakeAssets[gid] : null;
+        if(!(asset && asset.delta)) n++;
+      }
+    }
+    return n;
+  }
+  B._groundGaps = _groundGaps;
+
   function _visibleBakeEntries(){
     var plan = _buildFoldPlan(), out = [];
     for(var i = 0; i < plan.length; i++){
@@ -6966,20 +6994,45 @@
   //
   //Reads B.ground0At (LOD-0 composed off disk + the filed ops = what the bake folds), warmed
   //first. Deck stretches are skipped: under a bridge the ground is not the road by design.
-  //Resolves to rows {route, stations, rmsM, worstM, at, fellBack}; `await` it.
+  //Resolves to rows {route, stations, rmsM, worstM, at, fellBack, provisional, stale}; `await` it.
   ALand.debug.roadFitAudit = function(opts){
     opts = opts || {};
     var PS = ALand.runtime.terrain && ALand.runtime.terrain.PathSolve;
     if(!B.director || !PS || !B._routeDefs || !B._ensureRouteSolve) return Promise.resolve(null);
-    var defs = B._routeDefs(), list = [], id;
-    for(id in defs) if(defs.hasOwnProperty(id)){
-      var e = B._ensureRouteSolve(defs[id]);
-      if(e && e.solve && e.solve.x && e.solve.x.length) list.push({id: id, sv: e.solve});
+    function collect(){
+      var defs = B._routeDefs(), out = [], id;
+      for(id in defs) if(defs.hasOwnProperty(id)){
+        var e = B._ensureRouteSolve(defs[id]);
+        if(e && e.solve && e.solve.x && e.solve.x.length) out.push({id: id, sv: e.solve});
+      }
+      return out;
     }
-    var chain = Promise.resolve();
-    list.forEach(function(r){
-      chain = chain.then(function(){ return B.ensureGround0Along(r.sv.x, r.sv.z, 1); });
-    });
+    function nextFrame(){
+      return new Promise(function(r){ (typeof requestAnimationFrame === 'function' ? requestAnimationFrame : setTimeout)(r); });
+    }
+    //⚠⚠ MEASURE THE SETTLED SOLVE, NOT THE FIRST ONE. At boot a road is first solved against
+    //whatever COARSE ground is resident, and _ensureRouteSolve re-solves it once its lod-0
+    //corridor has been fetched (a fresh solve object). A check run then measured route-2 at rms
+    //0.96 m / worst 3.87 m — the provisional solve — against ground that was correct from the
+    //first frame; the settled solve fits to 4.6 cm. So: wait for the terrain, warm every
+    //corridor, re-ask for the solves, and go round again until none of them changes. If they
+    //never settle, rows come back `provisional` and are never called stale.
+    var settled = false, list = [];
+    function round(n){
+      var before = collect();
+      var c = Promise.resolve();
+      before.forEach(function(r){
+        c = c.then(function(){ return B.ensureGround0Along(r.sv.x, r.sv.z, 1); });
+      });
+      return c.then(nextFrame).then(nextFrame).then(function(){
+        list = collect();
+        var moved = list.length !== before.length || list.some(function(r, i){ return r.sv !== before[i].sv; });
+        if(!moved) return true;
+        return n > 1 ? round(n - 1) : false;
+      });
+    }
+    var chain = Promise.resolve(opts.noWait ? true : B.whenTerrainSettled(opts.timeoutMs || 60000))
+      .then(function(ok){ return round(5).then(function(stable){ settled = !!ok && stable; }); });
     return chain.then(function(){
       var rows = [];
       for(var k = 0; k < list.length; k++){
@@ -6996,15 +7049,17 @@
           if(Math.abs(r) > Math.abs(worst)){ worst = r; at = [sv.x[i], sv.z[i]]; }
         }
         if(!n) continue;
-        rows.push({route: list[k].id, stations: n, rmsM: Math.sqrt(sq / n), worstM: worst, at: at,
-                   fellBack: B._ground0Stats.fallback | 0});
+        var rms = Math.sqrt(sq / n);
+        rows.push({route: list[k].id, stations: n, rmsM: rms, worstM: worst, at: at,
+                   fellBack: B._ground0Stats.fallback | 0, provisional: !settled,
+                   stale: settled && (rms > B.ROAD_FIT.rmsM || Math.abs(worst) > B.ROAD_FIT.worstM)});
       }
       if(!opts.quiet){
         if(console.table) console.table(rows.map(function(r){
           return {route: r.route, stations: r.stations, rms: r.rmsM.toFixed(3) + ' m',
                   worst: (r.worstM >= 0 ? '+' : '') + r.worstM.toFixed(3) + ' m',
                   at: r.at ? r.at[0].toFixed(0) + ', ' + r.at[1].toFixed(0) : '-',
-                  fellBack: r.fellBack};
+                  fellBack: r.fellBack, provisional: r.provisional};
         }));
         console.log('[a-land] roadFitAudit: ground − (solve.y + surfaceOffset) under every road ' +
                     'station, off LOD-0 authoring ground. ~0 = a compiled build draws each road ' +
@@ -7014,6 +7069,52 @@
     });
   };
   B.roadFitAudit = ALand.debug.roadFitAudit;
+
+  //WHEN IS A ROAD "STALE"? One definition, read by roadFitAudit's `stale`, compile's gate and both
+  //Re-carve buttons. Set from greenfield's two measured states: STALE (carves filed before the
+  //Aug 31 rule fixes) route-2 was rms 0.94 m / worst 3.45 m; FRESH (straight after
+  //recarveRoutes) the worst road is rms 0.046 m / worst 0.24 m — and that 0.24 m sits 3–4 m out
+  //from a junction centre, where the arm's carve blends into the junction disc (the centres fit to
+  //a centimetre). rms catches a road that is off along its length; the worst-case cap catches one
+  //bad stretch. Both leave a wide gap either side. A 15 cm worst-case gate flagged that seam on a
+  //correct build.
+  B.ROAD_FIT = { rmsM: 0.10, worstM: 0.5 };
+
+  //Resolves once the terrain has caught up with its op log: no fold scheduled or running, no
+  //junction discs waiting on one (_syncJunctionCarves defers those until the fold lands, and filing
+  //them schedules ANOTHER fold), and no visible grid op still waiting on its data (_groundGaps —
+  //noise fields and delta assets arrive asynchronously after boot). Idle for a few consecutive
+  //frames, because each of those hands off to the next on a requestAnimationFrame. Resolves false
+  //on timeout rather than hanging a button forever.
+  B.whenTerrainSettled = function(timeoutMs){
+    var limit = Date.now() + (timeoutMs > 0 ? timeoutMs : 120000), quiet = 0;
+    var tick = (typeof requestAnimationFrame === 'function')
+      ? requestAnimationFrame : function(f){ return setTimeout(f, 16); };
+    return new Promise(function(resolve){
+      (function poll(){
+        if(_pending || _foldRunning || _pendingJunctionSync || _groundGaps()) quiet = 0; else quiet++;
+        if(quiet >= 3) return resolve(true);
+        if(Date.now() > limit) return resolve(false);
+        tick(poll);
+      })();
+    });
+  };
+
+  //THE BUTTON. Re-cut every road to the current rules (one undo step), wait for the ground to
+  //settle, then check that each road now sits on it. Writes nothing to disk — Save stays the
+  //user's call. Resolves {recarved, settled, rows, stale}.
+  B.fixRoads = function(){
+    if(!B.recarveRoutes) return Promise.reject(new Error('route carving is not loaded'));
+    var out = {recarved: 0, settled: false, rows: null, stale: []};
+    return Promise.resolve(B.recarveRoutes())
+      .then(function(n){ out.recarved = n | 0; return B.roadFitAudit({quiet: true}); })
+      .then(function(rows){
+        out.rows = rows || [];
+        out.settled = !out.rows.some(function(r){ return r.provisional; });
+        out.stale = out.rows.filter(function(r){ return r.stale; });
+        return out;
+      });
+  };
 
   //ALand.debug.carvePoint(x, z) — EVERY TERM THAT DECIDES THE GROUND AT ONE POINT.
   //

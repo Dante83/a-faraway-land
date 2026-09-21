@@ -430,6 +430,58 @@ function LightingBakeRow() {
   );
 }
 
+// Paths chunk: do the roads sit on their ground? A compiled build draws each road from its solve
+// and the ground from the filed carves; carves filed under older rules stay filed until the road
+// is edited, and the build's roads then sink and crumple while the editor (which drapes the
+// ribbon over live ground) looks fine. So this checks what the BUILD will show
+// (B.roadFitAudit, lod-0 ground vs solve.y + offset) whenever the Paths chunk is opened, and
+// offers the same Re-carve → verify → Save & compile button as the Compile dialog.
+function RoadFitRow({ onAction }) {
+  const B = window.ALandEditor;
+  const [rows, setRows] = useState(null);
+  const [checking, setChecking] = useState(false);
+  const check = () => {
+    if (!B || !B.roadFitAudit) return;
+    setChecking(true);
+    B.roadFitAudit({ quiet: true })
+      .then((r) => { setRows(r || []); setChecking(false); })
+      .catch((e) => { setChecking(false); console.error("[a-land editor] road fit check:", e); });
+  };
+  useEffect(check, []);
+  if (!B || !B.roadFitAudit) return null;
+  const cm = (m) => (Math.abs(m) < 1 ? Math.round(m * 100) + " cm" : m.toFixed(2) + " m");
+  const stale = rows ? rows.filter((r) => r.stale) : [];
+  let info;
+  if (checking && !rows) info = "Checking the roads against their ground…";
+  else if (!rows || !rows.length) info = "No roads to check.";
+  else if (rows.some((r) => r.provisional))
+    info = "The terrain is still loading, so the roads can't be checked yet — press Check in a moment.";
+  else if (!stale.length) {
+    const worst = rows.reduce((w, r) => Math.max(w, Math.abs(r.worstM)), 0);
+    info = `✓ ${rows.length} road(s) sit on their ground (worst ${cm(worst)}).`;
+  } else {
+    info = `⚠ ${stale.length} of ${rows.length} road(s) miss their ground — they will sink or crumple in a compiled build: ` +
+           stale.map((r) => r.route + " by up to " + cm(r.worstM)).join("; ") + ".";
+  }
+  return (
+    <div style={{ margin: "6px 8px", display: "flex", flexDirection: "column", gap: 4 }}>
+      <div style={{ display: "flex", gap: 6, alignItems: "flex-start" }}>
+        <div style={{ flex: 1, fontSize: 11, lineHeight: 1.4,
+                      color: stale.length ? "var(--warn, #d9a441)" : "var(--text-faint)" }}>{info}</div>
+        <button className="btn" style={{ fontSize: 11 }} onClick={check} disabled={checking}
+                title="Re-check every road against the ground a compiled build will ship">
+          {checking ? "…" : "Check"}
+        </button>
+      </div>
+      {window.RoadFixButton && (
+        <window.RoadFixButton compact compileLabel="Save & compile"
+                             onDone={(r) => setRows(r.rows)}
+                             onCompile={() => onAction && onAction("openCompile")} />
+      )}
+    </div>
+  );
+}
+
 // Bake Navmesh — the avatar-world traction field (slope × material movement × water ×
 // painted walk/block/sink × routes × solid objects → NavmeshBake). Shown for the Navmesh
 // chunk: bake + stale chip, overlay toggles (traction heatmap / slide arrows), and the
@@ -1278,6 +1330,8 @@ function RightPanel({ state, setState, onAction }) {
       {activeChunk === "lighting" && <SunShadowRow />}
 
       {activeChunk === "navmesh" && <NavmeshBakeRow />}
+
+      {activeChunk === "paths" && <RoadFitRow onAction={onAction} />}
 
       {/* Live noise-layer inspector: only renders while the active terrain layer holds a
           live (unflattened) noise spec — the generator's controls sit right above the mask

@@ -892,8 +892,11 @@ function syntheticMap(){
       B.carveAudit = (o) => { calls.push('carves:' + JSON.stringify(o)); return Promise.resolve(carves || []); };
       return B.compile(B.director, {});
     };
+    //`stale` computed the way roadFitAudit does (B.ROAD_FIT: rms > 10 cm or worst > 0.5 m), so
+    //these rows are what the real audit would hand back.
     const road = (route, worstM, rmsM) =>
-      ({route: route, stations: 400, rmsM: rmsM, worstM: worstM, at: [1826.6, 2377.2], fellBack: 0});
+      ({route: route, stations: 400, rmsM: rmsM, worstM: worstM, at: [1826.6, 2377.2], fellBack: 0,
+        provisional: false, stale: rmsM > 0.10 || Math.abs(worstM) > 0.5});
 
     return run(() => Promise.resolve([
       road('route-1-618227', 0.02, 0.010),                   //fits
@@ -931,6 +934,11 @@ function syntheticMap(){
     }).then((led) => {
       assert(Array.isArray(led.routesStale) && led.routesStale.length === 0,
         'roads that fit their ground record routesStale: []');
+      return run(() => Promise.resolve([
+        Object.assign(road('route-2-567450', 0.52, 0.12), {provisional: true, stale: false})]));
+    }).then((led) => {
+      assert(led.routesStale === 'unchecked',
+        'a check over half-loaded ground (provisional) records "unchecked" — neither stale nor clean');
       return run(() => Promise.reject(new Error('audit exploded')));
     }).then((led) => {
       assert(led.routesStale === 'unchecked' && led.buildId,
@@ -939,6 +947,9 @@ function syntheticMap(){
     }).then((led) => {
       assert(led.routesStale === 'unchecked',
         'no roadFitAudit loaded (layer-bridge absent) records "unchecked", not a clean bill');
+      const lb = fs.readFileSync(path.resolve(ROOT, 'editor/src/layer-bridge.js'), 'utf8');
+      assert(/B\.ROAD_FIT = \{ rmsM: 0\.10, worstM: 0\.5 \}/.test(lb),
+        'B.ROAD_FIT is still rms 0.10 / worst 0.5 — the fake rows above assume it; change both');
       const modal = fs.readFileSync(path.resolve(ROOT, 'editor-sketch/modals.jsx'), 'utf8');
       assert(/routesStale/.test(modal),
         'the Compile modal surfaces stale roads — a console warning alone is how this shipped');

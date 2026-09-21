@@ -2366,6 +2366,73 @@ function BakePopover({ onClose }) {
   );
 }
 
+// Re-carve roads → verify → offer Save & compile. Shared by the Compile dialog (when a build finds
+// stale roads) and the Paths panel. A build draws each road from its solve, and the ground under
+// it from the carves filed in the op log; carves filed under older road rules stay filed until
+// the road is edited, and the build's roads then sink and crumple while the editor (which drapes
+// the ribbon) looks perfect. B.fixRoads re-cuts every road as ONE undo step, waits for the ground
+// to settle and checks each road against it. It writes nothing to disk: the Save stays yours,
+// which is why the success state offers it rather than doing it.
+function RoadFixButton({ onCompile, onDone, compact, compileLabel }) {
+  const B = window.ALandEditor;
+  const [st, setSt] = useState({ phase: "idle" });
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
+  const cm = (m) => (Math.abs(m) < 1 ? Math.round(m * 100) + " cm" : m.toFixed(2) + " m");
+
+  const fix = () => {
+    if (!B || !B.fixRoads || st.phase === "busy") return;
+    setSt({ phase: "busy" });
+    B.fixRoads()
+      .then((r) => { if (onDone) onDone(r); if (alive.current) setSt({ phase: "done", r }); })
+      .catch((e) => { if (alive.current) setSt({ phase: "error", msg: String(e && e.message || e) }); console.error("[a-land editor] re-carve roads:", e); });
+  };
+  const saveAndCompile = () => {
+    setSt((s) => ({ ...s, saving: true }));
+    Promise.resolve(B && B.doSave ? B.doSave() : null)
+      .then(() => { if (onCompile) onCompile(); })
+      .catch((e) => { if (alive.current) setSt({ phase: "error", msg: "Save failed: " + String(e && e.message || e) }); });
+  };
+
+  if (!B || !B.fixRoads) return null;
+  const r = st.r;
+  const worst = r && r.rows.length ? r.rows.reduce((w, x) => Math.max(w, Math.abs(x.worstM)), 0) : 0;
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: compact ? 0 : 6 }}>
+      {st.phase !== "done" && (
+        <button className="btn" style={{ fontSize: 12 }} onClick={fix} disabled={st.phase === "busy"}
+                title="Re-cut every road's carve to the current rules (one undo step), then check each road sits on its ground">
+          {st.phase === "busy" ? "Re-carving roads…" : "Re-carve roads"}
+        </button>
+      )}
+      {st.phase === "done" && r.stale.length === 0 && (
+        <>
+          <span style={{ fontSize: 11, color: "var(--ok, #46a758)" }}>
+            ✓ {r.recarved} road(s) re-carved — every road sits on its ground (worst {cm(worst)}).
+            Not saved yet; Ctrl+Z undoes it.
+          </span>
+          {onCompile && (
+            <button className="btn" style={{ fontSize: 12 }} onClick={saveAndCompile} disabled={!!st.saving}>
+              {st.saving ? "Saving…" : (compileLabel || "Save & compile again")}
+            </button>
+          )}
+        </>
+      )}
+      {st.phase === "done" && r.stale.length > 0 && (
+        <span style={{ fontSize: 11, color: "var(--danger, #e5484d)" }}>
+          Re-carved, but {r.stale.length} road(s) still miss their ground:{" "}
+          {r.stale.map((x) => x.route + " by " + cm(x.worstM) + (x.at ? " at " + Math.round(x.at[0]) + ", " + Math.round(x.at[1]) : "")).join("; ")}.
+          {!r.settled && " (The terrain had not finished updating — try the check again in a moment.)"}
+        </span>
+      )}
+      {st.phase === "error" && (
+        <span style={{ fontSize: 11, color: "var(--danger, #e5484d)" }}>{st.msg}</span>
+      )}
+    </div>
+  );
+}
+window.RoadFixButton = RoadFixButton;
+
 // Compile Land → dist/. Unlike BakePopover's placeholder ticker, every number here is real:
 // the compiler reports (done, total, phase) per file, so the bar reflects actual bytes moved
 // and the phase label names the folder currently being written. On a big world this runs for
@@ -2379,8 +2446,12 @@ function CompilePopover({ onClose }) {
   const [state, setState] = useState({ done: 0, total: 0, phase: "planning…" });
   const [result, setResult] = useState(null);
   const [error, setError] = useState(null);
+  // Bumped by "Save & compile again" (RoadFixButton) to run the whole compile a second time
+  // in this same dialog.
+  const [run, setRun] = useState(0);
 
   useEffect(() => {
+    setResult(null); setError(null); setState({ done: 0, total: 0, phase: "planning…" });
     const B = window.ALandEditor;
     if (!B || !B.compile) { setError("compile.js not loaded"); return; }
     let alive = true;
@@ -2397,7 +2468,7 @@ function CompilePopover({ onClose }) {
       .then((ledger) => { if (alive) { setResult(ledger); setState((s) => ({ ...s, done: ledger.total, total: ledger.total })); } })
       .catch((err) => { if (alive) setError(String(err && err.message || err)); console.error("[a-land editor] compile failed:", err); });
     return () => { alive = false; if (raf) cancelAnimationFrame(raf); };
-  }, []);
+  }, [run]);
 
   const pct = state.total ? Math.floor((state.done / state.total) * 100) : 0;
   const done = !!result, missing = (result && result.missing.length) || 0;
@@ -2461,10 +2532,13 @@ function CompilePopover({ onClose }) {
                 // those disagree the build's roads sink and crumple while the editor (which
                 // drapes the ribbon over live ground) looks perfect. See _carveCheck.
                 <div className="row" style={{ marginTop: 8, color: "var(--danger, #e5484d)" }}>
-                  <span>
-                    {result.routesStale.length} stale road(s)/carve(s) — roads will sit wrong in this
-                    build. Run <code>await ALandEditor.recarveRoutes()</code>, Save, compile again.
-                  </span>
+                  <div style={{ display: "flex", flexDirection: "column", width: "100%" }}>
+                    <span>
+                      {result.routesStale.length} stale road(s)/carve(s) — roads will sit wrong in
+                      this build: {result.routesStale.map((c) => c.gone ? c.carve + " (gone)" : c.route).join(", ")}.
+                    </span>
+                    <RoadFixButton onCompile={() => setRun((n) => n + 1)} />
+                  </div>
                 </div>
               )}
               {done && missing > 0 && (

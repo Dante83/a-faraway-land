@@ -682,17 +682,12 @@
   //asked one thing it alone knows: carves still FILED for a route or junction that is gone.
   //
   //WARN, NEVER FIX: a build does not edit the authored layer stack (Dante's call). The cure is
-  //`await ALandEditor.recarveRoutes()`, then Save, then compile again.
+  //"Re-carve roads" (Compile dialog or Paths panel → B.fixRoads), then Save, then compile again.
   //
   //Resolves to [] (clean), an array of stale roads/carves, or 'unchecked' — and NEVER rejects,
   //same rule as the prelude: a failed diagnostic must not cost you the build.
-  //Two thresholds, set from greenfield's two states: STALE (before recarveRoutes) route-2 was rms
-  //0.94 m / worst 3.45 m; FRESH, the worst road is rms 0.046 m / worst 0.24 m — and that 0.24 m
-  //sits 3–4 m out from a junction centre, where the arm's carve blends into the junction disc
-  //(the centres themselves fit to a centimetre). A 15 cm worst-case gate flagged that seam on a
-  //correct build. rms catches a road that is off along its length; the worst-case cap catches
-  //one bad stretch. Both leave a wide gap on either side.
-  var ROAD_FIT_RMS_M = 0.10, ROAD_FIT_WORST_M = 0.5;
+  //What counts as stale is roadFitAudit's own `stale` flag (B.ROAD_FIT in layer-bridge.js), so
+  //this gate and the Re-carve buttons can never disagree about it.
   function _carveCheck(){
     if(!B.roadFitAudit) return Promise.resolve('unchecked');
     var stale = [];
@@ -700,9 +695,16 @@
       .then(function(){ return B.roadFitAudit({quiet: true}); })
       .then(function(rows){
         if(!rows) return 'unchecked';
+        //The ground never finished composing (noise fields / delta assets still missing): the
+        //numbers are about half-loaded ground, so claim nothing either way.
+        if(rows.some(function(r){ return r.provisional; })){
+          console.warn('[a-land compile] roads could not be verified — the terrain had not ' +
+                       'finished loading its noise fields / delta assets.');
+          return 'unchecked';
+        }
         for(var i = 0; i < rows.length; i++){
           var r = rows[i];
-          if(!(r.rmsM > ROAD_FIT_RMS_M || Math.abs(r.worstM) > ROAD_FIT_WORST_M)) continue;
+          if(!r.stale) continue;
           stale.push({route: r.route, worstM: +r.worstM.toFixed(3), rmsM: +r.rmsM.toFixed(3),
                       at: r.at ? [Math.round(r.at[0]), Math.round(r.at[1])] : null});
         }
@@ -726,8 +728,8 @@
                   c.worstM.toFixed(2) + ' m' + (c.at ? ' at ' + c.at[0] + ', ' + c.at[1] : '') +
                   ' (rms ' + c.rmsM.toFixed(2) + ' m)';
             }).join('\n  ') +
-            '\nFix: `await ALandEditor.recarveRoutes()`, check `await ALandEditor.roadFitAudit()` ' +
-            'reads ~0, Save, compile again. This build was NOT changed to hide it.');
+            '\nFix: "Re-carve roads" in the Compile dialog or the Paths panel (or `await ALandEditor.fixRoads()`), ' +
+            'then Save and compile again. This build was NOT changed to hide it.');
         }
         return stale;
       })
@@ -768,6 +770,11 @@
       bakeReport = rep;
       //AFTER the prelude, not before: the bake has quiesced the fold, so the audit reads the
       //ground the tiles were just written from rather than one mid-recompute.
+      //⚠ AND BEFORE objectSceneJson → routeRecords, which ships whatever _ensureRouteSolve hands
+      //back. A road's FIRST solve is made against coarse resident ground and is only replaced
+      //once its lod-0 corridor loads; roadFitAudit waits that out for every road (measured: a
+      //first solve off by 3.87 m, the settled one fitting to 4.6 cm). So this check is also what
+      //guarantees the build ships settled solves — keep it ahead of the export.
       return _carveCheck().then(function(st){ routesStale = st; return rep; });
     }).then(function(rep){
       //RE-READ map.json FROM DISK, and do not be tempted back to director.mapJson.
@@ -906,7 +913,7 @@
         if(ledger.routesStale && ledger.routesStale.length && ledger.routesStale !== 'unchecked'){
           console.warn('[a-land compile] ⚠ ' + ledger.routesStale.length + ' STALE road(s)/carve(s) ' +
                        'shipped — roads will sit wrong against the ground. See dist.json routesStale; ' +
-                       'fix with `await ALandEditor.recarveRoutes()` + Save + compile.');
+                       'fix with "Re-carve roads", then Save + compile.');
         }
         if(!ledger.features.lighting){
           //The bake now runs as a prelude, so "you forgot to bake" is no longer the likely

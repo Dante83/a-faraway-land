@@ -293,7 +293,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //run(o) — the loop. o = { grid (the UNCARVED ground, normalized), w, h, geom, intents, params,
   //solveD8, refineFV, onProgress?(frac, phase), log?(line), onRound?({round, bed, delta, solve,
   //analysis, carve}) — the last for harnesses that want to look at every round }.
-  //Resolves to { solve, bed, carveDelta, carveStats, fvStats, rounds } for the best round.
+  //Resolves to { solve, bed, carveDelta, carveStats, fvStats, fallSites, rounds } for the best round.
   function run(o){
     var Solve = T.WaterSolve;
     var w = o.w, h = o.h, n = w * h, G0 = o.grid, geom = o.geom;
@@ -387,7 +387,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       cs.loopSpill = b.spill;
       cs.sideChannels = reaches.length;
       return { solve: b.solve, bed: b.bed, carveDelta: b.delta, carveStats: cs, fvStats: b.fvStats,
-               rounds: rounds, best: b.round };
+               fallSites: b.carve.fallSites || [], rounds: rounds, best: b.round };
     });
   }
 

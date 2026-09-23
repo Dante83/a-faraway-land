@@ -1377,8 +1377,29 @@ window.ALandEditor = window.ALandEditor || {};
       mapJson.sources.waterLevel = { type: 'water-level-png', url: 'tiles/water-level/{lod}/{x}_{y}.png', tileSize: tileSize, maxLod: maxLod };
       mapJson.sources.waterFlow  = { type: 'water-flow-png',  url: 'tiles/water-flow/{lod}/{x}_{y}.png',  tileSize: tileSize, maxLod: maxLod };
       mapJson.sources.waterClass = { type: 'water-class-png', url: 'tiles/water-class/{lod}/{x}_{y}.png', tileSize: tileSize, maxLod: maxLod };
+      //A carved fall site (WaterSolve.carveChannels 1c) in world metres: the lip line at the
+      //lip's bed height, the reach it faces (downstream), the step, the treads either side (bed
+      //heights), the pool at the landing (its water level) and the site's place in its staircase.
+      var _fallSiteJson = function(t, kx, kz){
+        var r2 = function(v){ return +v.toFixed(2); };
+        var X = function(cx){ return (cx + 0.5) * kx; }, Z = function(cy){ return (cy + 0.5) * kz; };
+        var nx = t.fx * kx, nz = t.fy * kz, nl = Math.sqrt(nx * nx + nz * nz) || 1;
+        nx /= nl; nz /= nl;
+        var lx = X(t.x), lz = Z(t.y), ly = vr0 + t.level * vScale;
+        return {
+          lip: [[r2(lx + nz * t.halfW), r2(ly), r2(lz - nx * t.halfW)],
+                [r2(lx - nz * t.halfW), r2(ly), r2(lz + nx * t.halfW)]],
+          normal: [+nx.toFixed(4), +nz.toFixed(4)],
+          drop: r2(t.drop), treadAbove: r2(ly), treadBelow: r2(vr0 + t.below * vScale),
+          approach: r2(t.approach), landing: r2(t.landing), wetWidth: r2(t.wetWidth),
+          depth: r2(t.depth), discharge: r2(t.discharge),
+          pool: { centre: [r2(X(t.pool.x)), r2(vr0 + t.pool.level * vScale), r2(Z(t.pool.y))],
+                  radius: r2(t.pool.radius), depth: r2(t.pool.depth), kind: t.pool.kind },
+          cascade: t.cascade, step: t.step, steps: t.steps
+        };
+      };
       mapJson.simulation = {
-        version: '0.1.0',
+        version: '0.2.0',                       //0.2.0: waterfalls[].site (carved fall sites)
         seaLevel: (S.seaLevel != null) ? +(vr0 + S.seaLevel * vScale).toFixed(2) : null,
         maxDepth: maxDepth,
         velocityRange: velocityRange,
@@ -1397,7 +1418,8 @@ window.ALandEditor = window.ALandEditor || {};
           var kx = S.worldX / S.w, kz = S.worldZ / S.h;
           return { top:    [+(((f.cx0 + 0.5) * kx).toFixed(1)), +((vr0 + f.h0 * vScale).toFixed(1)), +(((f.cy0 + 0.5) * kz).toFixed(1))],
                    bottom: [+(((f.cx1 + 0.5) * kx).toFixed(1)), +((vr0 + f.h1 * vScale).toFixed(1)), +(((f.cy1 + 0.5) * kz).toFixed(1))],
-                   width: +f.widthM.toFixed(1), discharge: +f.dischargeM3s.toFixed(2), drop: +f.dropM.toFixed(1) };
+                   width: +f.widthM.toFixed(1), discharge: +f.dischargeM3s.toFixed(2), drop: +f.dropM.toFixed(1),
+                   site: f.site ? _fallSiteJson(f.site, kx, kz) : undefined };
         }),
         wetTiles: wetTiles
       };

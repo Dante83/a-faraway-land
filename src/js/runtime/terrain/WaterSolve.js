@@ -96,6 +96,19 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     carveStepChutes:    true,   //carve reaches steeper than carveStepSlopeDeg into steps (1b)
     carveStepSlopeDeg:  25,
     carveStepHeightM:   2.5,    //each step's drop: above waterfallMinDropM so every one is a fall
+    //--- fall sites (1c; Dante 2026-09-23, "the river owns its falls") ---
+    carveFallSites:     true,   //every fall becomes ONE canonical shape: a level approach tread, a
+                                //straight lip square to the reach, a vertical face, a plunge pool
+                                //at the landing. Exported per step so a-water stops guessing lips.
+    carveFallMaxStepM:  8,      //tallest single step; a bigger drop becomes equal steps (Dante)
+    carveFallPoolK:     0.3,    //plunge pool depth / step drop (LOOK KNOB, Dante)
+    carveFallApproachM: 3,      //flat tread before the first lip (the sheet's lead-in)
+    carveFallMaxCutM:   15,     //a staircase cut back into a sheer face (the gorge) may cut its
+                                //treads this deep (pools below them not counted); a site
+                                //needing more is left to the plain carve
+    carveFallBlendM:    3,      //bank blend outside the wet width, back to the ground
+    carveFallScourRimK: 0.5,    //sea landings: share of the scoured sand piled in a rim round
+                                //the pool (Dante: "a bit of rising ... in a ring about it")
     carveMaxCutM:       3,      //deepest a creek trenches through a rise along its reach. Past
                                 //this it stops carving and follows the ground, leaving the pit
                                 //behind the rise for the re-solve to fill as a lake that spills
@@ -1450,7 +1463,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         }
       }
     }
-    if(!stats.riverCells) return { delta: delta, stats: stats, channelMask: channelMask };
+    if(!stats.riverCells) return { delta: delta, stats: stats, channelMask: channelMask, fallSites: [] };
     //Push `fn(i)` down every river cell upstream-first. D8's `order` is exactly that for its own
     //cells, but a side channel's cells sit in it wherever their filled height put them, so the
     //side channels are walked again in their own order, and D8's cells once more after that,
@@ -1612,6 +1625,15 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       levelC[i] = bedC[i] + dBed / vScale;
     }
 
+    //1c. FALL SITES: each fall run becomes a canonical site (see _carveFallSites). They override
+    //the discs inside their footprint, so the stamp below skips centres a site owns.
+    var FS = P.carveFallSites ? _carveFallSites({
+      w: w, h: h, g: g, spacing: spacing, vScale: vScale, P: P, isR: isR, isFall: isFall,
+      steep: (typeof steep !== 'undefined') ? steep : null, down: down, up: up, order: order, Q: Q,
+      body: body, bodies: S.bodies || [], bedC: bedC, widthOf: widthOf
+    }) : null;
+    if(FS){ stats.fallSites = FS.sites.length; stats.fallSitesSkipped = FS.skipped; }
+
     //3. stamp beds and banks
     var depthCapN = 0;                         //deepest channel stamped (normalized)
     var bed = new Float32Array(n).fill(Infinity);
@@ -1625,7 +1647,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     var bank = new Float32Array(n).fill(-Infinity);
     var fbN = P.carveFreeboardM / vScale;
     for(i = 0; i < n; i++){
-      if(!isR[i]) continue;
+      if(!isR[i] || (FS && FS.own[i])) continue;
       var widthM = widthOf[i];
       var depthN = levelC[i] - bedC[i];
       if(depthN > depthCapN) depthCapN = depthN;
@@ -1746,7 +1768,17 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     for(j = 0; j < n; j++){
       if(bed[j] !== Infinity) channelMask[j] = 1;
       var target;
-      if(bed[j] !== Infinity){
+      if(FS && FS.bed[j] !== Infinity){
+        //a site's bed: its own cut cap (the gorge), and it may rebuild a notched lip up to the
+        //bank cap (the lip is level across, rock gap or not)
+        channelMask[j] = 1;
+        target = Math.min(Math.max(FS.bed[j], g[j] - (P.carveFallMaxCutM + P.carveFallPoolK * P.carveFallMaxStepM) / vScale),
+                          g[j] + maxBankFillN);
+      } else if(FS && FS.sea[j] !== 0){
+        target = g[j] + FS.sea[j];                          //scour pool + its sand rim, under the sea
+      } else if(FS && FS.bank[j] !== -Infinity){
+        target = Math.max(g[j], Math.min(FS.bank[j], g[j] + maxBankFillN));
+      } else if(bed[j] !== Infinity){
         target = Math.min(Math.max(bed[j], g[j] - cutCap[j]), g[j] + maxFillN);
       } else if(bank[j] !== -Infinity){
         target = Math.max(g[j], Math.min(bank[j], g[j] + maxBankFillN));
@@ -1758,9 +1790,283 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       if(dM2 < 0){ stats.carvedCells++; if(-dM2 > stats.maxCutM) stats.maxCutM = -dM2; }
       else { stats.raisedCells++; if(dM2 > stats.maxFillM) stats.maxFillM = dM2; }
     }
-    return { delta: delta, stats: stats, channelMask: channelMask };
+    return { delta: delta, stats: stats, channelMask: channelMask, fallSites: FS ? FS.sites : [] };
   }
+  //_carveFallSites(C) — stage 1c of carveChannels: THE RIVER OWNS ITS FALLS (Dante, 2026-09-23).
+  //Every hiccup of a-water's waterfall skirt came from the ground at a fall, not from the fall: a
+  //sill behind the lip, a rock notch in it, a dry rib down the face, jagged treads, a one-texel
+  //bilinear ramp at every brink. Each fix there covered one configuration and the next world
+  //brought new ones. So a fall is carved into ONE shape, and exported, and the renderer meets that:
+  //  - an APPROACH: a tread at the lip's level, flat across the whole wet width, carveFallApproachM
+  //    long (the sheet's lead-in), falling only carveMinSlope;
+  //  - a LIP: one straight edge, square to the reach (the chord through the fall, not D8's
+  //    axis/diagonal), level across, so every strand leaves together;
+  //  - a vertical FACE (one texel on the heightfield, but a known, clean one);
+  //  - STEPS of at most carveFallMaxStepM: a taller drop is split evenly, and each tread is at
+  //    long enough to hold the jet's landing, its whole pool, and then the next approach (a pool
+  //    reaching the next lip sank that lip's approach by up to a metre). On a chute the most
+  //    steps that fit the chute's own length win (least cut). A sheer face taller than a step
+  //    has no room, so its upper lips move BACK into the approach: a short gorge, capped at
+  //    carveFallMaxCutM, past which the site is left to the plain carve;
+  //  - a PLUNGE POOL at each landing, carveFallPoolK x the drop deep, whose surface is the next
+  //    tread's. Landing in a lake: the lake is the pool. Landing in the sea: a scour pool in the
+  //    seabed with the scoured sand piled in a low ring round it;
+  //  - BANKS that blend to the ground over carveFallBlendM; nothing outside the corridor moves.
+  //Levels are the carve's BED levels (normalized); lengths are metres; positions are grid cells.
+  //Returns { bed, bank, sea, own, sites, skipped }: bed/bank override the discs inside a site,
+  //`sea` is a delta on ocean cells, `own` marks the river centres whose discs the site replaces.
+  function _carveFallSites(C){
+    var w = C.w, h = C.h, n = w * h, g = C.g, sp = C.spacing, vS = C.vScale, P = C.P;
+    var isR = C.isR, down = C.down, up = C.up, Q = C.Q, body = C.body, bodies = C.bodies;
+    var bedC = C.bedC, widthOf = C.widthOf, steep = C.steep, order = C.order;
+    var GR = 9.81, i, k, x, y, j;
+    var out = { bed: new Float32Array(n).fill(Infinity), bank: new Float32Array(n).fill(-Infinity),
+                sea: new Float32Array(n), own: new Uint8Array(n), sites: [], skipped: 0 };
+    var zone = new Uint8Array(n);
+    for(i = 0; i < n; i++) if(isR[i] && (C.isFall[i] || (steep && steep[i]))) zone[i] = 1;
+    var seen = new Uint8Array(n);
+    var slopeN = P.carveMinSlope / vS, fbN = P.carveFreeboardM / vS;
+    var bodyKind = function(c){ return (c >= 0 && body[c] >= 0 && bodies[body[c]]) ? bodies[body[c]] : null; };
+    var cellOf = function(fx, fy){
+      var cx = Math.round(fx), cy = Math.round(fy);
+      return (cx < 0 || cy < 0 || cx >= w || cy >= h) ? -1 : cy * w + cx;
+    };
+    var cascade = 0;
+    var bedJ = [], bedV = [], bankJ = [], bankV = [], seaJ = [], seaV = [];
+
+    for(var o = 0; o < n; o++){
+      var z0 = order[o];
+      if(!zone[z0] || seen[z0]) continue;
+      //--- the run: zone cells down the flow (one non-zone cell bridged, as run() does) ---
+      var cells = [z0]; seen[z0] = 1;
+      var cur = down[z0];
+      while(cur >= 0 && isR[cur] && !seen[cur]){
+        if(zone[cur]){ cells.push(cur); seen[cur] = 1; cur = down[cur]; continue; }
+        var nx = down[cur];
+        if(nx >= 0 && isR[nx] && zone[nx] && !seen[nx]){ cells.push(cur); seen[cur] = 1; cur = nx; continue; }
+        break;
+      }
+      var foot = cur;
+      if(foot < 0) continue;
+      var landBody = bodyKind(foot);
+      var topN = bedC[z0];
+      var footN = landBody ? landBody.level : (isR[foot] ? bedC[foot] : g[foot]);
+      var D = (topN - footN) * vS;
+      if(!(D >= P.waterfallMinDropM)) continue;
+      var W = 0, Qz = 0;
+      for(k = 0; k < cells.length; k++){ if(widthOf[cells[k]] > W) W = widthOf[cells[k]]; if(Q[cells[k]] > Qz) Qz = Q[cells[k]]; }
+      if(!(W > 0) || !(Qz > 0)) continue;
+
+      //--- the axis: the chord through the fall, max(4 m, W) either side of it ---
+      var Lf = Math.max(4, W), ox = z0 % w, oy = (z0 - ox) / w;
+      var a = z0, acc = 0, upPath = [];
+      while(acc < 80 && up[a] >= 0){ var ua = up[a]; acc += _stepLen(ua, a, w, sp); a = ua; upPath.push(a); }
+      var ia = z0; acc = 0;
+      for(k = 0; k < upPath.length && acc < Lf; k++){ acc += _stepLen(upPath[k], ia, w, sp); ia = upPath[k]; }
+      var ib = foot; acc = 0;
+      while(acc < Lf && down[ib] >= 0){ var db = down[ib]; acc += _stepLen(ib, db, w, sp); ib = db; }
+      var fx = (ib % w) - (ia % w), fy = ((ib - ib % w) / w) - ((ia - ia % w) / w);
+      var fl = Math.sqrt(fx * fx + fy * fy);
+      if(!(fl > 0)) continue;
+      fx /= fl; fy /= fl;
+      var sOf = function(c){ var cx = c % w, cy = (c - cx) / w; return ((cx - ox) * fx + (cy - oy) * fy) * sp; };
+      //the centreline profile the lips are placed on: upstream, the run, the foot
+      var prof = upPath.concat(cells, [foot]);
+      var sFoot = sOf(foot);
+
+      //--- the staircase ---
+      var qW = Qz / W, yc = Math.cbrt(qW * qW / GR), vc = Math.sqrt(GR * yc);   //the brink is critical
+      var dT = Math.pow(Qz * P.manningN / (W * Math.sqrt(Math.max(P.carveMinSlope, P.minChannelSlope))), 0.6);
+      if(dT < 0.05) dT = 0.05;
+      var La = Math.max(P.carveFallApproachM, 2 * sp);
+      var plan = function(m){
+        var hs = D / m, xl = vc * Math.sqrt(2 * hs / GR), pr = Math.max(0.5 * W, 0.5 * hs, 2);
+        return { m: m, h: hs, xL: xl, poolR: pr, Lt: xl + pr + La };
+      };
+      var Lz = Math.max(sp, sFoot);
+      var nMin = Math.max(1, Math.ceil(D / P.carveFallMaxStepM - 1e-6));
+      var nMax = Math.max(nMin, Math.floor(D / Math.max(P.carveStepHeightM, P.waterfallMinDropM) + 1e-6));
+      var pl = plan(nMin);
+      for(var m = nMax; m > nMin; m--){ var pm = plan(m); if((m - 1) * pm.Lt <= Lz){ pl = pm; break; } }
+      var nS = pl.m, hN = pl.h / vS, dTN = dT / vS;
+      var A = [], p = [];                             //A[k] = bed above lip k (1-based); A[nS+1] = the foot
+      //Lips from the bottom up: each as far downstream as the ground still stands at its tread
+      //(the tread is CUT into the ground, never built), and a tread's length upstream of the next.
+      var lastS = function(level){
+        var best = -Infinity;
+        for(var q = 0; q < prof.length; q++){
+          var c = prof[q], s = sOf(c);
+          if(s <= sFoot - 0.5 * sp && g[c] >= level - 0.5 / vS && s + 0.5 * sp > best) best = s + 0.5 * sp;
+        }
+        return best === -Infinity ? 0.5 * sp : best;
+      };
+      //Twice: a gorge moves the first lip upstream, where the creek's own bed stands higher than
+      //at the old brink (0.26 m on falls-lab A, a riffle down onto the approach). The top level is
+      //re-read there and the steps re-spread over the drop from it.
+      for(var pass = 0; pass < 2; pass++){
+        for(k = 1; k <= nS; k++) A[k] = topN - (k - 1) * hN;
+        A[nS + 1] = footN;
+        p[nS] = Math.min(lastS(A[nS]), sFoot - 0.5 * sp);
+        for(k = nS - 1; k >= 1; k--) p[k] = Math.min(lastS(A[k]), p[k + 1] - pl.Lt);
+        if(pass || p[1] >= -0.5 * sp) break;
+        var topAt = topN, bestD = Infinity;
+        for(k = 0; k < upPath.length; k++){
+          var dd = Math.abs(sOf(upPath[k]) - (p[1] - 0.5 * sp));
+          if(dd < bestD){ bestD = dd; topAt = bedC[upPath[k]]; }
+        }
+        if(!(topAt > topN)) break;
+        topN = topAt; D = (topN - footN) * vS; hN = (topN - footN) / nS; pl.h = hN * vS;
+      }
+      //Lips move back (and the approach lies) only over creek whose ground holds the top tread: a
+      //plateau. Behind a lake, a pit or a rise's back slope, a gorge would drain what stands
+      //behind it (a creek spilling over a ridge, check-carve 5). Where the creek itself begins at
+      //a lake or a source, that is the approach.
+      var sHold = 0, holdEnd = true;
+      for(k = 0; k < upPath.length; k++){
+        if(g[upPath[k]] >= A[1] - 0.5 / vS) sHold = sOf(upPath[k]);
+        else { holdEnd = false; break; }
+      }
+      if((holdEnd ? p[1] : p[1] - La) < sHold - 0.5 * sp){ out.skipped++; continue; }
+      var sStart = p[1] - La, sEnd = p[nS] + pl.xL + pl.poolR;
+      var hw = 0.5 * W, outer = hw + P.carveFallBlendM, poolDN = P.carveFallPoolK * pl.h / vS;
+      var kinds = [], lands = [];
+      for(k = 1; k <= nS; k++){
+        var lc = cellOf(ox + fx * (p[k] + pl.xL) / sp, oy + fy * (p[k] + pl.xL) / sp);
+        var lb = bodyKind(lc);
+        kinds[k] = lb ? (lb.kind === 'ocean' ? 'sea' : 'lake') : 'dug';
+        lands[k] = lb;
+      }
+
+      //--- stamp (into scratch lists first: the whole site goes in, or none of it) ---
+      bedJ.length = bedV.length = bankJ.length = bankV.length = seaJ.length = seaV.length = 0;
+      var maxCut = 0;
+      var ext = Math.ceil((Math.max(Math.abs(sStart), Math.abs(sEnd)) + outer) / sp) + 1;
+      for(y = Math.max(0, oy - ext); y <= Math.min(h - 1, oy + ext); y++){
+        for(x = Math.max(0, ox - ext); x <= Math.min(w - 1, ox + ext); x++){
+          var sC = ((x - ox) * fx + (y - oy) * fy) * sp, tC = (-(x - ox) * fy + (y - oy) * fx) * sp;
+          var at = Math.abs(tC);
+          if(sC < sStart || sC > sEnd || at > outer) continue;
+          j = y * w + x;
+          if(body[j] >= 0) continue;                  //standing water is never carved (the sea: below)
+          var kk = 0;
+          while(kk < nS && sC > p[kk + 1]) kk++;      //lips passed
+          var tread = kk < nS ? A[kk + 1] + slopeN * (p[kk + 1] - sC) : A[nS + 1];
+          var bv = tread;
+          if(kk > 0 && kinds[kk] !== 'lake'){
+            var rr = Math.sqrt((sC - p[kk] - pl.xL) * (sC - p[kk] - pl.xL) + tC * tC);
+            if(rr < pl.poolR){
+              var u = (rr / pl.poolR - 0.6) / 0.4; u = u < 0 ? 0 : u;
+              var pb = A[kk + 1] - poolDN * (1 - u * u * (3 - 2 * u));
+              if(pb < bv) bv = pb;
+            }
+          }
+          if(at <= hw){
+            bedJ.push(j); bedV.push(bv);
+            var cut = (g[j] - tread) * vS;              //the gorge: treads, not the pools dug in them
+            if(cut > maxCut) maxCut = cut;
+          } else {
+            var tb = (at - hw) / P.carveFallBlendM; tb = tb * tb * (3 - 2 * tb);
+            var lipL = (kk < nS ? A[kk + 1] : A[nS + 1]) + dTN + fbN;
+            bankJ.push(j); bankV.push(lipL * (1 - tb) + g[j] * tb);
+          }
+        }
+      }
+      //sea landings: a scour pool in the seabed, its sand in a ring round it (volume-balanced)
+      for(k = 1; k <= nS; k++){
+        if(kinds[k] !== 'sea') continue;
+        var lxS = ox + fx * (p[k] + pl.xL) / sp, lyS = oy + fy * (p[k] + pl.xL) / sp;
+        var rIn = pl.poolR, rOut = 1.6 * pl.poolR, rc = Math.ceil(rOut / sp) + 1;
+        var capN = lands[k].level - 0.3 / vS, cutSum = 0, bumpSum = 0, ringJ = [], ringB = [];
+        for(y = Math.max(0, Math.floor(lyS) - rc); y <= Math.min(h - 1, Math.ceil(lyS) + rc); y++){
+          for(x = Math.max(0, Math.floor(lxS) - rc); x <= Math.min(w - 1, Math.ceil(lxS) + rc); x++){
+            j = y * w + x;
+            if(body[j] < 0 || bodies[body[j]] !== lands[k]) continue;
+            var rS = Math.sqrt((x - lxS) * (x - lxS) + (y - lyS) * (y - lyS)) * sp;
+            if(rS < rIn){
+              var uS = (rS / rIn - 0.6) / 0.4; uS = uS < 0 ? 0 : uS;
+              var dS = -poolDN * (1 - uS * uS * (3 - 2 * uS));
+              seaJ.push(j); seaV.push(dS); cutSum -= dS;
+            } else if(rS < rOut){
+              var bump = Math.sin(Math.PI * (rS - rIn) / (rOut - rIn));
+              ringJ.push(j); ringB.push(bump); bumpSum += bump;
+            }
+          }
+        }
+        if(bumpSum > 0){
+          var rimN = P.carveFallScourRimK * cutSum / bumpSum;
+          for(var q2 = 0; q2 < ringJ.length; q2++){
+            var jr = ringJ[q2], add = Math.min(rimN * ringB[q2], capN - g[jr]);
+            if(add > 0){ seaJ.push(jr); seaV.push(add); }
+          }
+        }
+      }
+      if(maxCut > P.carveFallMaxCutM || !bedJ.length){ out.skipped++; continue; }
+
+      //--- commit ---
+      for(k = 0; k < bedJ.length; k++){ j = bedJ[k]; if(bedV[k] < out.bed[j]) out.bed[j] = bedV[k]; }
+      for(k = 0; k < bankJ.length; k++){ j = bankJ[k]; if(bankV[k] > out.bank[j]) out.bank[j] = bankV[k]; }
+      for(k = 0; k < seaJ.length; k++) out.sea[seaJ[k]] += seaV[k];
+      for(k = 0; k < bedJ.length; k++) if(isR[bedJ[k]]) out.own[bedJ[k]] = 1;
+      for(k = 1; k <= nS; k++){
+        var lipX = ox + fx * p[k] / sp, lipY = oy + fy * p[k] / sp;
+        var poolX = ox + fx * (p[k] + pl.xL) / sp, poolY = oy + fy * (p[k] + pl.xL) / sp;
+        out.sites.push({
+          cascade: cascade, step: k - 1, steps: nS,
+          x: lipX, y: lipY, fx: fx, fy: fy,                 //lip centre (grid cells) and the reach
+          halfW: hw, wetWidth: W, discharge: Qz,            //m, m, m3/s
+          level: A[k], below: A[k + 1],                     //bed above / below the lip (normalized)
+          drop: (A[k] - A[k + 1]) * vS,
+          approach: k === 1 ? La : p[k] - p[k - 1],         //tread length before this lip (m)
+          landing: pl.xL, depth: dT,                        //jet reach (m), tread water depth (m)
+          pool: { x: poolX, y: poolY, radius: pl.poolR, kind: kinds[k],
+                  depth: kinds[k] === 'lake' ? 0 : P.carveFallPoolK * pl.h,
+                  level: kinds[k] === 'dug' ? A[k + 1] + dTN : lands[k].level }
+        });
+      }
+      cascade++;
+    }
+    return out;
+  }
+  function _stepLen(a, b, w, sp){
+    var ax = a % w, bx = b % w;
+    return (ax !== bx && (a - ax) !== (b - bx)) ? sp * 1.41421356 : sp;
+  }
+
+  //attachFallSites(waterfalls, sites, spacing) — hand each run() segment the carved site whose lip
+  //it drops over (its top cell within two cells of the lip line, inside the wet width). Segments
+  //with no site (un-carved falls, hand-made cliffs) are left as they are; a-water traces those.
+  function attachFallSites(waterfalls, sites, spacing){
+    if(!waterfalls || !sites || !sites.length) return 0;
+    var hit = 0, used = new Uint8Array(sites.length);
+    for(var i = 0; i < waterfalls.length; i++){
+      var f = waterfalls[i], best = -1, bestD = Infinity;
+      for(var k = 0; k < sites.length; k++){
+        if(used[k]) continue;
+        var S = sites[k], dx = f.cx0 - S.x, dy = f.cy0 - S.y;
+        var s = dx * S.fx + dy * S.fy, t = -dx * S.fy + dy * S.fx;
+        if(Math.abs(s) > 2 || Math.abs(t) > S.halfW / spacing + 1) continue;
+        var dd = Math.abs(s) + 0.1 * Math.abs(t);
+        if(dd < bestD){ bestD = dd; best = k; }
+      }
+      if(best >= 0){ f.site = sites[best]; used[best] = 1; hit++; }
+      else if(f.site) delete f.site;
+    }
+    return hit;
+  }
+  //Sites carved at one grid resolution, read against another (cell centres at (i + 0.5) / n).
+  function rescaleFallSites(sites, fromN, toN){
+    if(!sites || !fromN || fromN === toN) return sites || [];
+    var r = toN / fromN, cv = function(v){ return (v + 0.5) * r - 0.5; };
+    return sites.map(function(S){
+      var o = Object.assign({}, S, { x: cv(S.x), y: cv(S.y) });
+      o.pool = Object.assign({}, S.pool, { x: cv(S.pool.x), y: cv(S.pool.y) });
+      return o;
+    });
+  }
+
   T.WaterSolve.carveChannels = carveChannels;
+  T.WaterSolve.attachFallSites = attachFallSites;
+  T.WaterSolve.rescaleFallSites = rescaleFallSites;
   T.WaterSolve._mergeParams = _mergeParams;
 
   //Water level (m) at which Manning over the GROUND's cross-section through centre i carries q:

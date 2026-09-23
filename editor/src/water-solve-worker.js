@@ -8,7 +8,8 @@
 //Protocol:
 //  main → worker : { cmd:'solve', grid, w, h, geom, intents, params, carve }   (grid transferred)
 //                  carve: true → solve, WaterSolve.carveChannels, then solve AGAIN on the
-//                  carved ground; the done message then also carries `carveDelta`.
+//                  carved ground; the done message then also carries `carveDelta` and the
+//                  carve's `fallSites` (plain objects, grid coordinates).
 //                  routing: true → the done message also carries D8's `down`, `order` and
 //                  `body` (WaterCarveLoop recarves from them and measures spill against bodies).
 //  worker → main : { type:'progress', frac, phase }
@@ -32,11 +33,11 @@ self.onmessage = function(e){
       grid: d.grid, w: d.w, h: d.h, geom: d.geom, intents: d.intents, params: d.params,
       onProgress: function(frac, phase){ self.postMessage({ type: 'progress', frac: frac * span, phase: phase }); }
     });
-    var carveDelta = null, carveStats = null;
+    var carveDelta = null, carveStats = null, fallSites = null;
     if(d.carve){
       self.postMessage({ type: 'progress', frac: 0.5, phase: 'carving' });
       var c = Solve.carveChannels({ grid: d.grid, w: d.w, h: d.h, geom: d.geom, params: d.params, solve: res });
-      carveDelta = c.delta; carveStats = c.stats;
+      carveDelta = c.delta; carveStats = c.stats; fallSites = c.fallSites || [];
       var carved = new Float32Array(d.grid.length);
       for(var i = 0; i < carved.length; i++){
         var v = d.grid[i] + carveDelta[i];
@@ -62,7 +63,7 @@ self.onmessage = function(e){
       energy: res.energy, waterType: res.type, discharge: res.discharge,
       oceanDry: res.oceanDry || null,
       bodies: res.bodies, waterfalls: res.waterfalls, stats: res.stats, w: res.w, h: res.h,
-      bed: solvedBed, carveDelta: carveDelta, carveStats: carveStats,
+      bed: solvedBed, carveDelta: carveDelta, carveStats: carveStats, fallSites: fallSites,
       down: routing && routing.down, order: routing && routing.order, body: routing && routing.body
     }, transfers);
   } catch(err){

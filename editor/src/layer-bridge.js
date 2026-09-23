@@ -3760,14 +3760,25 @@
       });
     }
     function _park(m){
-      if(carve && m.carveDelta) _commitChannels(m.carveDelta, m.carveStats);
+      if(carve && m.carveDelta) _commitChannels(m.carveDelta, m.carveStats, m.fallSites);
+      //FALL SITES (carveChannels 1c): each segment that drops over a carved site's lip carries
+      //it to the export. A carving solve made them just now; the Bake & Export refresh
+      //(carve:false) solves the ground as exported, so it reads them back from the Channels
+      //layer that carved them (they live and die with it).
+      var Ssv = ALand.runtime.terrain && ALand.runtime.terrain.WaterSolve;
+      var sites = carve ? (m.fallSites || []) : _savedFallSites();
+      if(Ssv && Ssv.attachFallSites){
+        var hit = Ssv.attachFallSites(m.waterfalls, sites, geom.spacingWorld);
+        if(sites.length) console.log('[a-land] fall sites: ' + sites.length + ' carved, ' + hit + ' of ' +
+                                     (m.waterfalls || []).length + ' waterfalls drop over one');
+      }
       B._waterSolve = {
         level: m.level, depth: m.depth, velX: m.velX, velZ: m.velZ,
         //worker messages carry the per-cell type as `waterType` (a `type` key would
         //collide with the message discriminator); the inline path keeps `type`.
         energy: m.energy, type: m.waterType || m.type, discharge: m.discharge,
         oceanDry: m.oceanDry || null,
-        bodies: m.bodies, waterfalls: m.waterfalls, stats: m.stats,
+        bodies: m.bodies, waterfalls: m.waterfalls, fallSites: sites, stats: m.stats,
         w: m.w, h: m.h, worldX: size[0], worldZ: size[1],
         vr: vr, vScale: vScale, seaLevel: intents.seaLevel,
         intentCounts: { lakes: intents.lakes.length, sources: intents.sources.length, sinks: intents.sinks.length }
@@ -3833,7 +3844,7 @@
         log: function(line){ console.log(line); }
       }).then(function(out){
         var m = out.solve;
-        m.carveDelta = out.carveDelta; m.carveStats = out.carveStats;
+        m.carveDelta = out.carveDelta; m.carveStats = out.carveStats; m.fallSites = out.fallSites;
         if(isFinite(out.carveStats.loopSpill) && out.carveStats.loopSpill > 2.5)
           console.warn('[a-land] carve loop: the best round still wets ' + out.carveStats.loopSpill.toFixed(2) +
                        'x the ground D8 predicted. Lower the sources, or raise carveIterations.');
@@ -3852,7 +3863,7 @@
       var carved = new Float32Array(grid.length);
       for(var ci = 0; ci < carved.length; ci++){ var cv = grid[ci] + c.delta[ci]; carved[ci] = cv < 0 ? 0 : (cv > 1 ? 1 : cv); }
       var res2 = Solve.run({ grid: carved, w: n, h: n, geom: geom, intents: intents, params: engineParams, onProgress: simProgress });
-      res2.carveDelta = c.delta; res2.carveStats = c.stats;
+      res2.carveDelta = c.delta; res2.carveStats = c.stats; res2.fallSites = c.fallSites;
       return _refineFV(res2, carved).then(_park);
     }
     //Every visible-or-not terrain layer holding a Channels bake op, with its asset.
@@ -3864,7 +3875,7 @@
         for(var j = 0; j < l.opLog.ops.length; j++){
           var op = l.opLog.ops[j];
           if(op && op.kind === 'bake' && op.toolId === 'channels' && op.payload){
-            out.push({ layer: l, asset: B._bakeAssets ? B._bakeAssets[op.payload.bakeId] : null });
+            out.push({ layer: l, op: op, asset: B._bakeAssets ? B._bakeAssets[op.payload.bakeId] : null });
           }
         }
       }
@@ -3898,14 +3909,24 @@
         }
       }
     }
+    //The fall sites the visible Channels layer was carved with, at this solve's resolution.
+    function _savedFallSites(){
+      var Ssv = ALand.runtime.terrain.WaterSolve;
+      for(var k = 0; k < channelLayers.length; k++){
+        var cl = channelLayers[k], pl = cl.op && cl.op.payload;
+        if(cl.layer.visible === false || !pl || !pl.fallSites) continue;
+        return Ssv.rescaleFallSites(pl.fallSites, pl.resolution || n, n);
+      }
+      return [];
+    }
     //Replace the Channels layer with this solve's carve and re-fold the terrain.
-    function _commitChannels(delta, stats){
+    function _commitChannels(delta, stats, fallSites){
       for(var k = 0; k < channelLayers.length; k++) B.layers.deleteLayer(channelLayers[k].layer.id);
       var bakeId = _storeBakeAsset(delta, n, size);
       B.layers.addContentLayerWithOp('Channels', function(lid){
         return L.Operation({
           layerId: lid, kind: 'bake', toolId: 'channels', params: {},
-          payload: { bakeId: bakeId, resolution: n, worldX: size[0], worldZ: size[1] }
+          payload: { bakeId: bakeId, resolution: n, worldX: size[0], worldZ: size[1], fallSites: fallSites || [] }
         });
       });
       if(stats) console.log('[a-land editor] channels carved: ' + stats.carvedCells + ' cut / ' + stats.raisedCells +
@@ -4094,10 +4115,21 @@
       var flen = Math.sqrt(fdx * fdx + fdz * fdz);
       var px = flen > 1e-6 ? -fdz / flen : 1, pz = flen > 1e-6 ? fdx / flen : 0;   //across the fall
       var hw = Math.max(1.5, (f.widthM || 2) * 0.5);
+      if(f.site){
+        //a carved site: the ribbon runs from its straight lip (full wet width, square to the
+        //reach) to its pool, so the canonical shape can be checked by eye before any export
+        var t = f.site;
+        fx0 = (t.x + 0.5) * sx; fz0 = (t.y + 0.5) * sz; fy0 = vr0 + t.level * vScale + 0.3;
+        fx1 = (t.pool.x + 0.5) * sx; fz1 = (t.pool.y + 0.5) * sz; fy1 = vr0 + t.pool.level * vScale + 0.3;
+        px = -t.fy; pz = t.fx; hw = t.halfW;
+      }
       var base = pos.length / 3;
       pos.push(fx0 + px * hw, fy0, fz0 + pz * hw,  fx0 - px * hw, fy0, fz0 - pz * hw,
                fx1 + px * hw, fy1, fz1 + pz * hw,  fx1 - px * hw, fy1, fz1 - pz * hw);
-      for(var fc = 0; fc < 4; fc++) col.push(0.94, 0.97, 1.0);                     //aerated white
+      for(var fc = 0; fc < 4; fc++){
+        if(f.site) col.push(0.80, 1.0, 0.90);                                        //carved site: mint
+        else col.push(0.94, 0.97, 1.0);                                              //aerated white
+      }
       idx.push(base, base + 2, base + 1,  base + 1, base + 2, base + 3);
     }
     if(!idx.length && !idxStill.length) return;

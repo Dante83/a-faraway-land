@@ -16,6 +16,9 @@ echo
 echo "=== check-carve ==="
 node check-carve.js
 echo
+echo "=== check-fall-sites ==="
+node check-fall-sites.js
+echo
 echo "=== check-carve-loop ==="
 node check-carve-loop.js
 echo

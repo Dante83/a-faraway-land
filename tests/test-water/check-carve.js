@@ -159,15 +159,15 @@ function ridgeCase(maxCut){
     g[y * m + x] = (floorAt(y + 0.5) + 0.02 * d + 0.6 * 6 * Math.log1p(Math.exp((d - 20) / 6)) - 0.5 * Math.max(0, 1 - t * t) - vr0) / geom.vScale;
   }
   const intents = { sources: [{ cx: 48, cy: 4, discharge: 6.4 }] };
-  const carved = on => {
-    const params = { carveStepChutes: on, routeWander: 0 };
+  const carved = (on, sites = false) => {
+    const params = { carveStepChutes: on, carveFallSites: sites, routeWander: 0 };
     const r1 = Solve.run({ grid: g, w: m, h: m, geom, intents, params });
     const c = Solve.carveChannels({ grid: g, w: m, h: m, geom, solve: r1, params });
     const g2 = Float32Array.from(g, (v, i) => v + c.delta[i]);
     const r2 = Solve.run({ grid: g2, w: m, h: m, geom, intents, params });
     return { falls: r2.waterfalls.filter(f => f.cy0 >= 36 && f.cy0 <= 56), c };
   };
-  const on = carved(true), off = carved(false);
+  const on = carved(true), off = carved(false), site = carved(true, true);
   const desc = f => f.map(s => `${s.cy0}→${s.cy1} ${s.dropM.toFixed(1)} m`).join(', ');
   assert(off.falls.length === 1, `(control) unstepped, the face is one chute (${desc(off.falls)})`);
   assert(on.falls.length >= 3 && on.falls.every(f => f.dropM >= Solve.DEFAULTS.waterfallMinDropM),
@@ -175,5 +175,10 @@ function ridgeCase(maxCut){
   const total = on.falls.reduce((a, f) => a + f.dropM, 0);
   assert(total > 8, `the steps carry most of the 12 m (${total.toFixed(1)} m)`);
   assert(on.c.stats.steppedCells > 0, `cells were stepped (${on.c.stats.steppedCells})`);
+  //With fall sites (1c) the same chute is re-planned: the most steps whose treads hold the
+  //jet's landing and its pool (5 m: half this creek's width) in the chute's 12 m. That is 2.
+  assert(site.c.stats.fallSites >= 2 && site.falls.length >= 2 &&
+         site.falls.every(f => f.dropM >= Solve.DEFAULTS.waterfallMinDropM),
+         `with fall sites, a staircase of ${site.c.stats.fallSites} sites (${desc(site.falls)})`);
 }
 console.log(process.exitCode ? 'check-carve: FAIL' : 'check-carve: PASS');

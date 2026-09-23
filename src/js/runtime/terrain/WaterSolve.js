@@ -93,6 +93,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
                                 //wander makes nearby streams random-walk laterally until
                                 //they meet — and D8 paths that join never split again.
     //--- channel carving (carveChannels: the generated "Channels" terrain layer) ---
+    carveStepChutes:    true,   //carve reaches steeper than carveStepSlopeDeg into steps (1b)
+    carveStepSlopeDeg:  25,
+    carveStepHeightM:   2.5,    //each step's drop: above waterfallMinDropM so every one is a fall
     carveMaxCutM:       3,      //deepest a creek trenches through a rise along its reach. Past
                                 //this it stops carving and follows the ground, leaving the pit
                                 //behind the rise for the re-solve to fill as a lake that spills
@@ -154,6 +157,15 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
                                 //on the ground: z-fighting everywhere, and holes where the ground
                                 //rose through them (browser round 10, 2026-09-18). 15 cm keeps
                                 //films under 6% and still caps an unheld edge at 15 cm proud.
+    sectionHydraulics:  true,   //solve each channel section's depth on the ground's cross-section
+    sectionMaxDepthM:   20,     //...searching up to this far above its low point
+    velocityFluxScaleMin: 0.5,  //6b: bounds on the per-section speed rescale that makes depth × speed
+    velocityFluxScaleMax: 4,    //across a channel carry its discharge (a sliver section can't run away).
+    edgeRampMaxM:       6,      //how far (m) that edge ramp reaches in from its edge. Unbounded, it
+                                //climbed a creek 0.1 m per metre from any low edge, flattening every
+                                //reach steeper than 10% (and 180 m of creek above an 18 m fall) to a
+                                //15 cm film: the exported water carried 1/7 of its discharge
+                                //(falls-lab, 2026-09-22). The ramp is a bank's, a few metres wide.
     edgeSurfaceSlope:   0.1,    //where flowing water meets ground LOWER than its surface that no
                                 //pocket fill could contain, the surface comes down to that ground
                                 //at this slope (m/m) instead of ending in the air above it.
@@ -791,6 +803,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var energy = new Float32Array(n);
       var type = new Uint8Array(n);
       var stampQ = new Float32Array(n);      //strongest channel that wetted each cell wins vel/energy
+      var stampD2 = new Float32Array(n).fill(Infinity);   //...and among equals, the NEAREST centre
+      var stampC = new Int32Array(n).fill(-1);             //the centre whose stamp owns the velocity
       var isFall = new Uint8Array(n);
       var fallW = new Float32Array(n), fallQ = new Float32Array(n);
       var riverCells = 0, maxQ = 0;
@@ -803,13 +817,32 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
 
       var slopeFallTan = Math.tan(P.waterfallSlopeDeg * DEG2RAD);
       var sqrtHalf = Math.SQRT1_2;
+      //Fall steps up front, so a reach's Manning slope can stop at the lip: measured across
+      //it, 8 cells of creek above an 18 m fall read a slope of 2 and ran 9 cm deep at 34 m/s.
+      var fallStep = new Uint8Array(n);
+      for(i = 0; i < n; i++){
+        var dF = down[i];
+        //A lake cell counts only as its OUTLET: a pool that spills straight over a step (a
+        //cascade's tread pool, a lake at a cliff) has its fall start inside the body.
+        if(dF < 0 || Q[i] < P.minRiverDischarge || (body[i] >= 0 && body[dF] >= 0)) continue;
+        var fxF = (dF % w) - (i % w), fyF = ((dF - dF % w) / w) - ((i - i % w) / w);
+        var dropF = Math.max(0, (g[i] - g[dF]) * vScale);
+        if(_isFallStep(g, down, i, dF, w, h, spacing, vScale, dropF, spacing * ((fxF !== 0 && fyF !== 0) ? 1.41421356 : 1), slopeFallTan)) fallStep[i] = 1;
+      }
 
       for(k = 0; k < n; k++){
         i = order[k];
         var q = Q[i];
         if(q > maxQ) maxQ = q;
         if(q < P.minRiverDischarge) continue;
-        if(body[i] >= 0) continue;           //through-lake flow is already underwater — skip stamping
+        if(body[i] >= 0){                    //through-lake flow is already underwater — skip stamping
+          //...but a lake that spills over a fall starts the fall at its outlet cell.
+          if(fallStep[i] && down[i] >= 0 && body[down[i]] < 0){
+            isFall[i] = 1; fallQ[i] = q;
+            fallW[i] = Math.min(P.maxRiverWidthM, Math.max(spacing * 0.5, P.widthK * Math.sqrt(q)));
+          }
+          continue;
+        }
         var di = down[i];
         if(di < 0) continue;
         riverCells++;
@@ -820,7 +853,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         var stepM = spacing * ((dxc !== 0 && dyc !== 0) ? 1.41421356 : 1);
         var dropM = Math.max(0, (g[i] - g[di]) * vScale);
         //Manning on the reach slope; the one-step drop still classifies falls below.
-        var S = _reachSlope(g, down, i, w, spacing, vScale, P.reachSlopeCells, P.minChannelSlope);
+        var S = _reachSlope(g, down, i, w, spacing, vScale, P.reachSlopeCells, P.minChannelSlope, fallStep);
 
         //Hydraulic geometry + Manning: w ∝ √Q; Q = (1/n)·w·d^(5/3)·√S → d, then v = Q/(w·d).
         var widthM = Math.min(P.maxRiverWidthM, P.widthK * Math.sqrt(q));
@@ -828,11 +861,25 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         var depthM = Math.pow(q * P.manningN / (widthM * Math.sqrt(S)), 0.6);
         if(depthM < 0.02) depthM = 0.02;
         var vMs = q / (widthM * depthM);
-        var Fr = vMs / Math.sqrt(GRAVITY * depthM);
+        var hydD = depthM;
+        //...on the GROUND's own cross-section, where it has one (_sectionFlow): the level rises
+        //until Manning over the real wetted section carries q. The w × d rectangle ignored the
+        //terrain, so a channel narrower than widthK·√Q had to run its discharge at 7-10 m/s once
+        //the export was made to carry it (falls-lab, 2026-09-22). Outside widthK·√Q the section
+        //is walled, so open ground still gets the rectangle.
+        if(P.sectionHydraulics){
+          var sec = _sectionFlow(g, down, i, di, w, h, spacing, vScale, q, S, P.manningN, 0.5 * widthM, P.sectionMaxDepthM, fallStep);
+          if(sec){
+            depthM = Math.max(0.02, sec.level - g[i] * vScale);
+            vMs = q / sec.area;
+            hydD = sec.area / sec.top;
+          }
+        }
+        var Fr = vMs / Math.sqrt(GRAVITY * hydD);
         var e = Fr / P.froudeWhitewater; if(e > 1) e = 1;
 
-        //Waterfall: the bed drops steeper than the threshold along the flow step.
-        var fall = (dropM / stepM) > slopeFallTan && dropM >= 0.5;
+        //Waterfall: the bed drops steeper than the threshold along the flow (_isFallStep).
+        var fall = _isFallStep(g, down, i, di, w, h, spacing, vScale, dropM, stepM, slopeFallTan);
         if(fall){ isFall[i] = 1; fallW[i] = widthM; fallQ[i] = q; e = 1; }
 
         //Flow direction, world axes (grid x → world X, grid y → world Z), normalized.
@@ -871,8 +918,12 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
             //Velocity on EVERY disc cell: which ones end up wet is decided in 5b (the tilted
             //level can stand above surfN on a section's upstream side), and stage 6 clears the
             //dry ones. A wet cell with no velocity would read as still water outside any body.
-            if(q > stampQ[j]){
-              stampQ[j] = q;
+            //Equal discharge (every cell of one reach, to within 1 %: it drifts ~2e-4 along one)
+            //goes to the nearest centre: the first disc to reach a cell is centred up to a radius
+            //upstream, and its bank fade shipped 35-45% of the channel's speed on the centreline
+            //(depth × speed carried 1/7 of Q). A confluence changes Q by far more than 1 %.
+            if(q > stampQ[j] * 1.01 || (q >= stampQ[j] * 0.99 && dr2 < stampD2[j])){
+              stampQ[j] = q; stampD2[j] = dr2; stampC[j] = i;
               var fade = 1 - dr2 / (r2 + 1);
               var vCell = vMs * (0.35 + 0.65 * fade);
               velX[j] = dirX * vCell; velZ[j] = dirZ * vCell;
@@ -926,6 +977,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
             if(nx3 < 0 || nx3 >= w || ny3 < 0 || ny3 >= h) continue;
             var nj3 = ny3 * w + nx3;
             if(nearC[nj3] < 0) continue;
+            //Never average across a fall: a lip's neighbours stamped by the fall face stand
+            //metres lower, and their level leaked ~6 cells up the creek, drying its sides.
+            if(fallStep[nearC[nj3]] !== fallStep[nearC[cD]]) continue;
             var wt3 = 1 / _NB[k][2];
             sumL += lvD[nj3] * wt3; sumW += wt3;
           }
@@ -1162,18 +1216,28 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       //dry cell inside one stands above its own cross-section's surface, and is lower than
       //the section upstream of it only because levels step down the reach one cell at a time
       //(counting those flattened half of island-sholes' creek cells into 4 cm films).
+      //Ground DOWNSTREAM along the flow is not an edge either: water lower there is the reach
+      //descending (or a fall's foot, 18 m under the lip), and the water goes on to it.
+      var eD = new Float32Array(n).fill(Infinity);      //metres from the seeding edge
+      var rampMaxM = P.edgeRampMaxM;
       for(i = 0; i < n; i++){
         if(!flex(i)) continue;
         var ex = i % w, ey = (i - ex) / w, seed = Infinity;
+        var fcx = 0, fcy = 0, cN = nearC[i] >= 0 ? nearC[i] : -1;
+        if(cN >= 0 && down[cN] >= 0){
+          fcx = (down[cN] % w) - (cN % w); fcy = ((down[cN] - down[cN] % w) / w) - ((cN - cN % w) / w);
+          var fl = Math.sqrt(fcx * fcx + fcy * fcy); fcx /= fl; fcy /= fl;
+        }
         for(k = 0; k < 8; k++){
           var exx = ex + _NB[k][0], eyy = ey + _NB[k][1];
           if(exx < 0 || exx >= w || eyy < 0 || eyy >= h) continue;
           var ej = eyy * w + exx;
           if(wl[ej] >= 0 || nearC[ej] >= 0 || g[ej] >= wl[i] - epsN) continue;
+          if((_NB[k][0] * fcx + _NB[k][1] * fcy) / _NB[k][2] >= 0.5) continue;
           var cand = g[ej] + slopeCellN * _NB[k][2];
           if(cand < seed) seed = cand;
         }
-        if(seed < U[i]){ U[i] = seed; upush(i, seed); }
+        if(seed < U[i]){ U[i] = seed; eD[i] = spacing; upush(i, seed); }
       }
       while(hN > 0){
         var uc0 = upop(), uk = U[uc0];
@@ -1183,8 +1247,17 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           if(uxx < 0 || uxx >= w || uyy < 0 || uyy >= h) continue;
           var uj2 = uyy * w + uxx;
           if(!flex(uj2)) continue;
+          //Across the flow, never back up it: a disc overhanging a fall's lip seeded the ramp
+          //below the brink, and it walked 6 m upstream, thinning the creek to 9 cm there.
+          var cU = nearC[uj2];
+          if(cU >= 0 && down[cU] >= 0){
+            var fux = (down[cU] % w) - (cU % w), fuy = ((down[cU] - down[cU] % w) / w) - ((cU - cU % w) / w);
+            if((-_NB[k][0] * fux - _NB[k][1] * fuy) / (_NB[k][2] * Math.sqrt(fux * fux + fuy * fuy)) >= 0.5) continue;
+          }
+          var nd = eD[uc0] + spacing * _NB[k][2];
+          if(nd > rampMaxM) continue;
           var nk = uk + slopeCellN * _NB[k][2];
-          if(nk < U[uj2]){ U[uj2] = nk; upush(uj2, nk); }
+          if(nk < U[uj2]){ U[uj2] = nk; eD[uj2] = nd; upush(uj2, nk); }
         }
       }
       var edgeLowered = 0;
@@ -1209,6 +1282,33 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           velX[i] = 0; velZ[i] = 0; energy[i] = 0;
           type[i] = bodies[body[i]].kind === 'ocean' ? P.typeOcean : P.typeLake;
         }
+      }
+
+      //--- 6b. the velocity carries the discharge -------------------------------------------
+      //Manning sets a centre's speed for a w × d rectangle, but the section that ships is the
+      //real one: narrower where the ground rises inside the disc, shallower toward the banks,
+      //and the speed fades toward them too. Summed across, depth × speed carried 30-60% of Q
+      //(falls-lab, 2026-09-22), and a consumer reading the water (a-water's waterfall jet) got a
+      //fraction of the flow. Rescale each centre's cells so its cross-section carries its Q:
+      //the cells a centre owns are one D8 step of channel, so their Σ depth·speed·cell area
+      //over that step length is the flux through it.
+      var fluxC = new Float32Array(n), stepC = new Float32Array(n);
+      for(i = 0; i < n; i++){
+        var oc = stampC[i];
+        if(oc < 0 || depth[i] <= 0 || body[i] >= 0) continue;
+        fluxC[oc] += depth[i] * Math.sqrt(velX[i] * velX[i] + velZ[i] * velZ[i]) * spacing * spacing;
+      }
+      for(i = 0; i < n; i++){
+        var oc2 = stampC[i];
+        if(oc2 < 0 || depth[i] <= 0 || body[i] >= 0 || !(fluxC[oc2] > 0)) continue;
+        if(!stepC[oc2]){
+          var dO2 = down[oc2];
+          var ddx2 = (dO2 % w) - (oc2 % w), ddy2 = ((dO2 - dO2 % w) / w) - ((oc2 - oc2 % w) / w);
+          stepC[oc2] = spacing * ((ddx2 !== 0 && ddy2 !== 0) ? 1.41421356 : 1);
+        }
+        var sc = Q[oc2] / (fluxC[oc2] / stepC[oc2]);
+        sc = Math.min(Math.max(sc, P.velocityFluxScaleMin), P.velocityFluxScaleMax);
+        velX[i] *= sc; velZ[i] *= sc;
       }
 
       //oceanDry: cells that LOOK like sea by height (ground below sea level) but are
@@ -1238,7 +1338,17 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         var top = i, bot = i, widthSum = fallW[i], qMax = fallQ[i], count = 1;
         inSeg[i] = 1;
         var cur = down[i];
-        while(cur >= 0 && isFall[cur] && !inSeg[cur]){
+        while(cur >= 0 && !inSeg[cur]){
+          //Bridge ONE non-fall cell between fall cells: D8 skirting a step's edge dropped 1.8 m,
+          //then 0.2 m, then 1.2 m, and both pieces fell under waterfallMinDropM (falls-lab B).
+          //Only a piece that would otherwise be culled bridges: a finished step does not, or a
+          //staircase's one-cell treads merged its steps into one fall.
+          if(!isFall[cur]){
+            var nx2 = down[cur];
+            if(nx2 < 0 || !isFall[nx2] || inSeg[nx2]) break;
+            if((g[top] - g[cur]) * vScale >= P.waterfallMinDropM) break;
+            inSeg[cur] = 1; cur = nx2;
+          }
           inSeg[cur] = 1; bot = cur;
           widthSum += fallW[cur]; if(fallQ[cur] > qMax) qMax = fallQ[cur];
           count++; cur = down[cur];
@@ -1371,7 +1481,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     for(i = 0; i < n; i++){
       if(!isR[i]) continue;
       var dropFM = (g[i] - g[down[i]]) * vScale;
-      if(dropFM >= 0.5 && dropFM / stepOf(i, down[i]) > slopeFallTan) isFall[i] = 1;
+      if(_isFallStep(g, down, i, down[i], w, h, spacing, vScale, dropFM, stepOf(i, down[i]), slopeFallTan)) isFall[i] = 1;
     }
 
     //1. the surface along each reach
@@ -1390,6 +1500,66 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var sw = surf; surf = tmp; tmp = sw;
     }
     var maxCutN = P.carveMaxCutM / vScale;
+    //1b. steep chutes become steps. Fast water on a face past carveStepSlopeDeg cuts it into a
+    //staircase of falls and pools (Dante, 2026-09-22: "nature abhors those"); a heightfield
+    //creek on a 35-53° face is also exactly what cannot be drawn (island-sholes' steep island).
+    //Along each steep run the surface is quantized DOWN to carveStepHeightM steps below the
+    //run's top: a sheer drop, then a flat tread to where the ground reaches that level. It only
+    //ever cuts, never more than one step below the ground, and every step is a fall in the
+    //re-solve (a step ≥ waterfallMinDropM).
+    var stepCut = null;                         //cells lowered to a step's tread
+    if(P.carveStepChutes){
+      var stepTan = Math.tan(P.carveStepSlopeDeg * DEG2RAD), stepN = P.carveStepHeightM / vScale;
+      var steep = new Uint8Array(n);
+      for(i = 0; i < n; i++){
+        if(!isR[i]) continue;
+        var s1 = down[i], s2 = (s1 >= 0 && isR[s1] && down[s1] >= 0) ? down[s1] : s1;
+        if(s1 < 0 || s2 === i) continue;
+        var dxs = (s2 % w) - (i % w), dys = ((s2 - s2 % w) / w) - ((i - i % w) / w);
+        var dist = Math.sqrt(dxs * dxs + dys * dys) * spacing;
+        //A cell that already drops a full step in one go is a fall as it stands (A's sheer
+        //18 m face): stepping it would only dig its foot a step deeper.
+        if(surf[i] - surf[s1] >= stepN) continue;
+        if(dist > 0 && (surf[i] - surf[s2]) * vScale / dist > stepTan) steep[i] = 1;
+      }
+      var stepped = 0;
+      stepCut = new Uint8Array(n);
+      var runCells = [];
+      for(i = 0; i < n; i++){
+        if(!steep[i] || (up[i] >= 0 && steep[up[i]])) continue;   //a run's top
+        //The run: its steep cells, then the foot (the first cell past them). The drop from
+        //top to foot is split EVENLY into steps near carveStepHeightM, so the last tread lands
+        //on the foot. (Rounding every cell down to whole steps left the last tread up to a step
+        //below the foot, and the bed's never-rise-downstream rule then dragged 90 m of creek
+        //below D's staircase down with it, swallowing the next chute.)
+        runCells.length = 0;
+        var cur = down[i], guard = 0;
+        while(cur >= 0 && isR[cur] && steep[cur] && guard++ < n){ runCells.push(cur); cur = down[cur]; }
+        var foot = (cur >= 0 && isR[cur]) ? surf[cur] : (runCells.length ? surf[runCells[runCells.length - 1]] : surf[i]);
+        var top = surf[i], drop = top - foot;
+        if(drop < 0.5 * stepN) continue;
+        //A run that ends at a sheer drop is the rounded brink of a FALL, not a chute: stepped,
+        //it cut a tread 2 m deep just behind A's lip (falls-lab, 2026-09-23). Nor is a run of
+        //under two cells a chute.
+        if(runCells.length < 2) continue;
+        if(cur >= 0 && down[cur] >= 0 && (surf[cur] - surf[down[cur]]) >= stepN) continue;
+        //Every disc within reach below the step must stay below it too: the foot's and the
+        //next few cells' discs reached back and trimmed D's 35° lip by 0.9 m, under a fall.
+        var reachCells = Math.ceil((0.5 * P.widthK * Math.sqrt(Q[i]) + Math.max(2 * spacing, P.carveBankK * P.widthK * Math.sqrt(Q[i]))) / spacing);
+        for(var fc = cur, fk = 0; fc >= 0 && isR[fc] && fk <= reachCells; fc = down[fc], fk++){
+          if(!stepCut[fc]) stepCut[fc] = 2;
+        }
+        var nSteps = Math.max(1, Math.round(drop / stepN)), hStep = drop / nSteps;
+        for(var rk = 0; rk < runCells.length; rk++){
+          var c = runCells[rk];
+          var lvl = top - Math.ceil((top - surf[c]) / hStep - 1e-6) * hStep;
+          if(lvl < foot) lvl = foot;
+          if(lvl < surf[c]){ surf[c] = lvl; stepped++; }
+          stepCut[c] = 1;
+        }
+      }
+      stats.steppedCells = stepped;
+    }
     walkDown(function(c){
       var dj = down[c];
       if(isR[dj] && surf[dj] > surf[c]) surf[dj] = surf[c];
@@ -1464,10 +1634,15 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var outerM = halfM + bankM;
       var rC = Math.ceil(outerM / spacing);
       var cx = i % w, cy = (i - cx) / w;
+      //A tread's disc stays below its step: reaching back upstream it cut the approach down
+      //by the full step (2.8 m of creek above falls-lab D's chute).
+      var tdx = 0, tdy = 0;
+      if(stepCut && stepCut[i]){ tdx = (down[i] % w) - cx; tdy = ((down[i] - down[i] % w) / w) - cy; }
       for(var y = cy - rC; y <= cy + rC; y++){
         if(y < 0 || y >= h) continue;
         for(var x = cx - rC; x <= cx + rC; x++){
           if(x < 0 || x >= w) continue;
+          if((tdx || tdy) && ((x - cx) * tdx + (y - cy) * tdy) < -0.5) continue;
           var rM = Math.sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy)) * spacing;
           if(rM > outerM) continue;
           j = y * w + x;
@@ -1588,13 +1763,112 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   T.WaterSolve.carveChannels = carveChannels;
   T.WaterSolve._mergeParams = _mergeParams;
 
+  //Water level (m) at which Manning over the GROUND's cross-section through centre i carries q:
+  //the ground sampled across the flow (perpendicular to the chord two D8 steps down, which
+  //follows the channel rather than D8's zig-zag) out to halfM each side, walled beyond it.
+  //The wet span is the run of samples below the level connected to the section's low point.
+  //Returns {level, area, top} (m, m², m), or null where there is no section to speak of.
+  var _secBuf = null;
+  function _sectionFlow(g, down, i, di, w, h, spacing, vScale, q, S, n, halfM, maxDepthM, fallStep){
+    //Aim along the D8 step when the next one is a fall: the chord onto the fall face tilts the
+    //section forward over the lip, where it found an 18 m hole to fill (A, 2026-09-22).
+    var d2 = (down[di] >= 0 && !(fallStep && fallStep[di])) ? down[di] : di;
+    var x = i % w, y = (i - x) / w;
+    var fx = (d2 % w) - x, fy = ((d2 - d2 % w) / w) - y, fl = Math.sqrt(fx * fx + fy * fy);
+    if(!(fl > 0)) return null;
+    var px = -fy / fl, py = fx / fl;                           //across the flow, unit (cells)
+    var du = 0.5 * spacing;                                    //sample step (m)
+    var half = Math.max(1, Math.ceil(halfM / du));
+    var N = 2 * half + 1;
+    if(!_secBuf || _secBuf.length < N) _secBuf = new Float64Array(N * 2);
+    var gs = _secBuf;
+    var lo = Infinity, loK = half;
+    for(var k = 0; k < N; k++){
+      var u = (k - half) * du / spacing;                       //cells
+      var sx = x + px * u, sy = y + py * u;
+      if(sx < 0) sx = 0; else if(sx > w - 1) sx = w - 1;
+      if(sy < 0) sy = 0; else if(sy > h - 1) sy = h - 1;
+      var x0 = Math.floor(sx), y0 = Math.floor(sy), x1 = Math.min(x0 + 1, w - 1), y1 = Math.min(y0 + 1, h - 1);
+      var ax = sx - x0, ay = sy - y0;
+      var gv = (g[y0 * w + x0] * (1 - ax) + g[y0 * w + x1] * ax) * (1 - ay) + (g[y1 * w + x0] * (1 - ax) + g[y1 * w + x1] * ax) * ay;
+      gs[k] = gv * vScale;
+      if(Math.abs(k - half) * du <= 1.5 * spacing && gs[k] < lo){ lo = gs[k]; loK = k; }
+    }
+    //Ground below the channel's own low point is not this channel's section (a line reaching
+    //over a cliff edge or into the next valley): hold it at the bottom.
+    for(k = 0; k < N; k++) if(gs[k] < lo) gs[k] = lo;
+    var sqS = Math.sqrt(S);
+    var flow = function(L, out){
+      var a = loK, b = loK;
+      while(a > 0 && gs[a - 1] < L) a--;
+      while(b < N - 1 && gs[b + 1] < L) b++;
+      var area = 0, per = 0, top = 0;
+      for(var k2 = a; k2 < b; k2++){
+        var d0 = L - gs[k2], d1 = L - gs[k2 + 1];
+        area += 0.5 * (d0 + d1) * du;
+        per += Math.sqrt(du * du + (gs[k2 + 1] - gs[k2]) * (gs[k2 + 1] - gs[k2]));
+        top += du;
+      }
+      //The run's ends: a bank crossing (partial sample) or a wall at ±halfM.
+      if(a === 0) per += Math.max(0, L - gs[0]); else top += du * 0.5;
+      if(b === N - 1) per += Math.max(0, L - gs[N - 1]); else top += du * 0.5;
+      if(a === b){ area = 0.5 * (L - gs[a]) * du; top = du; per = du; }
+      out.area = area; out.top = top;
+      return area > 0 && per > 0 ? (area * Math.pow(area / per, 2 / 3) * sqS / n) : 0;
+    };
+    var res = {level: 0, area: 0, top: 0};
+    var Llo = lo, Lhi = lo + maxDepthM;
+    if(flow(Lhi, res) < q) return null;                       //cannot hold it: leave the rectangle
+    for(var it = 0; it < 40; it++){
+      var mid = 0.5 * (Llo + Lhi);
+      if(flow(mid, res) < q) Llo = mid; else Lhi = mid;
+      if(Lhi - Llo < 1e-3) break;
+    }
+    flow(Lhi, res);
+    if(!(res.area > 0) || !(res.top > 0)) return null;
+    res.level = Lhi;
+    return res;
+  }
+
+  //Is the flow step i -> di a waterfall cell? It must drop at least 0.5 m (per metre of cell,
+  //below 1 m cells), and the bed must be
+  //steeper than slopeFallTan ALONG THE FLOW. The step itself is one measure of that, but D8
+  //zig-zags on a straight chute: a diagonal step measures a 35° face as 0.63 m over 1.41 m =
+  //24°, the run of fall cells splits there, and each piece falls under waterfallMinDropM and
+  //is culled (falls-lab D, and island-sholes' steep island: water left on 45-53° faces as a
+  //flowing surface that a heightfield cannot draw). So also take the bed gradient (central
+  //differences at i) projected on the chord to the cell two steps downstream, which follows
+  //the chute rather than the zig-zag and, unlike the plain gradient, ignores a channel's steep
+  //side walls.
+  function _isFallStep(g, down, i, di, w, h, spacing, vScale, dropM, stepM, slopeFallTan){
+    //The 0.5 m minimum drop rejects noise on 1 m cells, where any face past 30° drops 0.58 m
+    //anyway. On a finer grid it is the slope test instead: at 0.5 m cells a 45° face drops 0.5 m
+    //per cell and a 35° face 0.35 m, so only faces past 45° were falls (falls-lab D baked with
+    //NO falls at resolution 2048). Scaled with the cell below 1 m.
+    if(dropM < 0.5 * Math.min(1, spacing)) return false;
+    if(dropM / stepM > slopeFallTan) return true;
+    var d2 = down[di] >= 0 ? down[di] : di;
+    var x = i % w, y = (i - x) / w, x2 = d2 % w, y2 = (d2 - x2) / w;
+    var dx = x2 - x, dy = y2 - y, len = Math.sqrt(dx * dx + dy * dy);
+    if(len === 0) return false;
+    var xl = x > 0 ? i - 1 : i, xr = x < w - 1 ? i + 1 : i;
+    var yu = y > 0 ? i - w : i, yd = y < h - 1 ? i + w : i;
+    var gx = xr !== xl ? (g[xr] - g[xl]) / ((xr - xl) * spacing) : 0;
+    var gy = yd !== yu ? (g[yd] - g[yu]) / (((yd - yu) / w) * spacing) : 0;
+    var along = -(gx * dx + gy * dy) / len * vScale;     //metres per metre, downhill positive
+    return along > slopeFallTan;
+  }
+
   //Channel slope over up to `cells` steps down the flow path from i, on the height field
   //hN (normalized). Returns metres per metre, floored at minSlope.
-  function _reachSlope(hN, down, i, w, spacing, vScale, cells, minSlope){
+  //stopAt (optional): cells whose step is a fall; the reach ends at the lip instead of
+  //averaging the drop in (the cell that IS a fall still measures its own step).
+  function _reachSlope(hN, down, i, w, spacing, vScale, cells, minSlope, stopAt){
     var cur = i, len = 0, steps = 0;
     while(steps < cells){
       var nx = down[cur];
       if(nx < 0) break;
+      if(stopAt && steps > 0 && stopAt[cur]) break;
       var ax = cur % w, bx = nx % w;
       len += (ax !== bx && (cur - ax) !== (nx - bx)) ? spacing * 1.41421356 : spacing;
       cur = nx; steps++;

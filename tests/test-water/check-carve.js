@@ -145,4 +145,35 @@ function ridgeCase(maxCut){
   assert(capped.deepest <= Solve.DEFAULTS.carveMaxCutM + 2.0, `the capped carve does not (${capped.deepest.toFixed(2)} m, limit ${Solve.DEFAULTS.carveMaxCutM} m + depth)`);
   assert(capped.pooled > 10, `the creek pools behind the ridge instead (${capped.pooled} cells deeper than 0.5 m inside the ring)`);
 }
+//6. A steep chute is carved into STEPS (carveStepChutes, Dante 2026-09-22: fast water cuts a
+//   steep face into falls and pools). 1 m cells: a creek in a parabolic channel drops 12 m
+//   over 12 m (45°). Carved and re-solved, the face is ≥ 3 falls, each ≥ waterfallMinDropM,
+//   together carrying most of the drop; with the option off it stays one chute. The carve
+//   never raises the bed of the face.
+{
+  const m = 96, geom = { spacingWorld: 1, vScale: 100 }, vr0 = -20;
+  const floorAt = y => y < 40 ? 50 - 0.01 * y : (y < 52 ? 49.6 - (y - 40) : 37.6 - 0.01 * (y - 52));
+  const g = new Float32Array(m * m);
+  for(let y = 0; y < m; y++) for(let x = 0; x < m; x++){
+    const d = Math.abs(x + 0.5 - 48.5), t = d / 5;
+    g[y * m + x] = (floorAt(y + 0.5) + 0.02 * d + 0.6 * 6 * Math.log1p(Math.exp((d - 20) / 6)) - 0.5 * Math.max(0, 1 - t * t) - vr0) / geom.vScale;
+  }
+  const intents = { sources: [{ cx: 48, cy: 4, discharge: 6.4 }] };
+  const carved = on => {
+    const params = { carveStepChutes: on, routeWander: 0 };
+    const r1 = Solve.run({ grid: g, w: m, h: m, geom, intents, params });
+    const c = Solve.carveChannels({ grid: g, w: m, h: m, geom, solve: r1, params });
+    const g2 = Float32Array.from(g, (v, i) => v + c.delta[i]);
+    const r2 = Solve.run({ grid: g2, w: m, h: m, geom, intents, params });
+    return { falls: r2.waterfalls.filter(f => f.cy0 >= 36 && f.cy0 <= 56), c };
+  };
+  const on = carved(true), off = carved(false);
+  const desc = f => f.map(s => `${s.cy0}→${s.cy1} ${s.dropM.toFixed(1)} m`).join(', ');
+  assert(off.falls.length === 1, `(control) unstepped, the face is one chute (${desc(off.falls)})`);
+  assert(on.falls.length >= 3 && on.falls.every(f => f.dropM >= Solve.DEFAULTS.waterfallMinDropM),
+         `stepped, it is a staircase of falls (${desc(on.falls)})`);
+  const total = on.falls.reduce((a, f) => a + f.dropM, 0);
+  assert(total > 8, `the steps carry most of the 12 m (${total.toFixed(1)} m)`);
+  assert(on.c.stats.steppedCells > 0, `cells were stepped (${on.c.stats.steppedCells})`);
+}
 console.log(process.exitCode ? 'check-carve: FAIL' : 'check-carve: PASS');

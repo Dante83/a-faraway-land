@@ -36,8 +36,12 @@ const body = extract('_dryZoneOps') + '\n' + extract('_lakePaintOps') + '\n' +
              extract('_rasterPaintOps') + '\n' + extract('_rasterDryMask') + '\n' +
              extract('_rasterLakeRegion') + '\n' + extract('_lakePrevFlood') + '\n' +
              extract('_meshWetCells') + '\n' + extract('_lakeFillMesh') + '\nreturn _lakeFillMesh;';
-const lakeFillMesh = new Function('B', 'THREE', '_LAKE_PREV_N', '_LAKE_PREV_W', '_ancestorsVisible',
-                                  body)(B, THREE, _LAKE_PREV_N, _LAKE_PREV_W, _ancestorsVisible);
+//_rasterPaintOps delegates to the shared PaintRaster module (no brush fields here, so it
+//never reaches BrushEngine).
+const ALand = {};
+new Function('ALand', fs.readFileSync(path.resolve(__dirname, '../../src/js/runtime/tools/PaintRaster.js'), 'utf8'))(ALand);
+const lakeFillMesh = new Function('B', 'THREE', '_LAKE_PREV_N', '_LAKE_PREV_W', '_ancestorsVisible', 'ALand',
+                                  body)(B, THREE, _LAKE_PREV_N, _LAKE_PREV_W, _ancestorsVisible, ALand);
 
 let fails = 0;
 const assert = (ok, msg) => { console.log((ok ? '  ok — ' : '  FAIL — ') + msg); if(!ok){ fails = 1; process.exitCode = 1; } };

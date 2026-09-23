@@ -253,7 +253,8 @@ function WaterSolveRow() {
   const S = (B && B._waterSolve) || null;
   const intents = (B && B.waterIntentCount) ? B.waterIntentCount() : 0;
   // Sticky solve settings (localStorage via the bridge). Interactive solves default to
-  // 2048 for iteration speed; Bake & Export always re-solves at native resolution.
+  // 2048 for iteration speed; Bake & Export re-solves at the SAME resolution (refreshWaterForBake),
+  // so the carve loop's walls meet the grid they were built for. Raise it here for a native bake.
   const cfg = (B && B.waterSettings) ? B.waterSettings() : {};
   const P = cfg.params || {};
   const saveCfg = (patch, paramPatch) => {

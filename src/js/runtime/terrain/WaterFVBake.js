@@ -46,7 +46,9 @@
 //
 //PARAMS: `settings.water.params.lbm`, either `true` or an object:
 //  { tMax: 3000, chunkT: 50, marginM: 16, lakeFreezeM: 3, sourceDhPerStepM: 0.002,
-//    dtInterval: 1, maxCells: 4194304, stillBodies: true, stillSpeedM: 0.05, spillWarn: 2.5 }
+//    dtInterval: 1, maxCells: 4194304, stillBodies: true, stillSpeedM: 0.05, spillWarn: 2.5,
+//    shipMinDepthM: 0.03 }
+//shipMinDepthM: flowing water thinner than this ships dry (a-water's FLOW_FADE_MIN_M, 3 cm).
 //
 //ASYNC ON PURPOSE: it yields to the browser between chunks, so a 30 s solve does not freeze
 //the editor, and `onProgress` moves while it runs.
@@ -64,7 +66,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   var DEF = {
     tMax: 3000, chunkT: 50, marginM: 16, lakeFreezeM: 3.0, sourceDhPerStepM: 0.002,
     dtEstS: 0.02, dtInterval: 1, maxCells: 4194304, stillBodies: true, stillSpeedM: 0.05, spillWarn: 2.5,
-    minComponentCells: 12
+    minComponentCells: 12, shipMinDepthM: 0.03
   };
 
   function available(renderer){
@@ -267,7 +269,11 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         //them in the last bits, so the sea stays byte-identical to the solve that made it.
         if(still[j]){ if(ctx.type[i] !== T_OCEAN) wetAfter++; continue; }
         var hh = s.depth[j];
-        if(!(hh > 0.001)){
+        //Flowing water thinner than shipMinDepthM ships DRY: a-water draws nothing under 3 cm
+        //anyway, and a film the tiles call wet still reads as water to everything else (the
+        //carve loop walls it, WaterReader wades in it). Lakes and the sea keep their shores.
+        var floorM = (depth0[j] > 0 && (ctx.type[i] === T_LAKE || ctx.type[i] === T_OCEAN)) ? 0.001 : P.shipMinDepthM;
+        if(!(hh > floorM)){
           if(ctx.depth[i] > 0 && ctx.type[i] !== T_OCEAN){          //D8 had water here; it drained
             ctx.level[i] = -1; ctx.depth[i] = 0; ctx.velX[i] = 0; ctx.velZ[i] = 0;
             ctx.energy[i] = 0; ctx.type[i] = 0;
@@ -305,7 +311,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       for(y = 0; y < bh; y++) for(x = 0; x < bw; x++){
         if(x > 1 && x < bw - 2 && y > 1 && y < bh - 2) continue;
         j = y * bw + x;
-        if(still[j] || !(s.depth[j] > 0.01)) continue;
+        //Only water that SHIPS can draw a cutoff: thinner than shipMinDepthM it goes out dry.
+        if(still[j] || !(s.depth[j] > Math.max(0.01, P.shipMinDepthM))) continue;
         touchedEdge++;
       }
       var ms = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;

@@ -1,0 +1,87 @@
+<!doctype html>
+<!-- gpu-carve-loop-page.html — run WaterCarveLoop over the island-sholes fixture (a-faraway-project/
+     island-sholes/survey/carve-loop, made by make_fixture.py): D8 inline, the shallow water on the
+     GPU, exactly the hooks layer-bridge.js passes. Checked by check-carve-loop-gpu.mjs. -->
+<html>
+<head><meta charset="utf-8"><title>carve loop</title></head>
+<body>
+<canvas id="c" width="16" height="16"></canvas>
+<pre id="out"></pre>
+<script type="module">
+import * as THREE from './.cache/three.module.js';
+window.THREE = THREE;
+window.ALand = {};
+async function loadClassic(src){ (0, eval)(await (await fetch(src)).text() + '\n//# sourceURL=' + src); }
+
+//p.params overrides the world's water params; p.crop = [x0, z0, x1, z1] metres to hand back.
+window.runLoop = async function(p){
+  p = p || {};
+  for(const f of ['WaterSolve', 'WaterCarveLoop', 'WaterFVGPU', 'WaterFVBake'])
+    await loadClassic('/src/js/runtime/terrain/' + f + '.js');
+  const T = ALand.runtime.terrain;
+  const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: false });
+  const I = await (await fetch('/data/intents.json')).json();
+  const G0 = new Float32Array(await (await fetch('/data/ground2048.f32')).arrayBuffer());
+  const n = I.n, vS = I.vr[1] - I.vr[0], dx = I.size / n;
+  const geom = { spacingWorld: dx, vScale: vS };
+  const intents = { seaLevel: I.seaLevel, lakes: I.lakes, sources: I.sources, sinks: [] };
+  const params = Object.assign({}, I.params, p.params || {});
+  const logs = [], roundCrops = [];
+  const cropOf = (fn) => {
+    const [x0, z0, x1, z1] = p.crop.map(v => Math.floor(v / dx)), a = [];
+    for(let y = z0; y < z1; y++) for(let x = x0; x < x1; x++) a.push(fn(y * n + x));
+    return a;
+  };
+  const t0 = performance.now();
+  const out = await T.WaterCarveLoop.run({
+    grid: G0, w: n, h: n, geom, intents, params,
+    solveD8: g => Promise.resolve(T.WaterSolve.run({ grid: g, w: n, h: n, geom, intents, params })),
+    refineFV: (bed, s) => T.WaterFVBake.refine({ grid: bed, w: n, h: n, geom, solve: s, intents, params, renderer }),
+    log: l => logs.push(l),
+    onRound: p.crop ? (R => roundCrops.push({
+      round: R.round,
+      depth: cropOf(i => R.solve.depth[i] > 0.001 && R.solve.type[i] >= 2 ? +R.solve.depth[i].toFixed(3) : (R.solve.depth[i] > 0 ? -1 : 0)),
+      chan: cropOf(i => R.analysis.chan[i]),
+      carve: cropOf(i => +(R.carve.delta[i] * vS).toFixed(2)),
+      delta: cropOf(i => +(R.delta[i] * vS).toFixed(2))
+    })) : null
+  });
+  const S = out.solve, D = out.carveDelta;
+
+  //What a-water will see, per region: flowing water (not the sea, not a lake body).
+  const region = (x0, z0, x1, z1) => {
+    const c0 = Math.floor(x0 / dx), c1 = Math.floor(x1 / dx), r0 = Math.floor(z0 / dx), r1 = Math.floor(z1 / dx);
+    const d = [];
+    for(let y = r0; y < r1; y++) for(let x = c0; x < c1; x++){
+      const i = y * n + x;
+      if(S.depth[i] > 0.001 && S.type[i] >= 2) d.push(S.depth[i]);
+    }
+    d.sort((a, b) => a - b);
+    return { wet: d.length, median: d.length ? +d[d.length >> 1].toFixed(3) : 0,
+             under3cm: d.length ? +(d.filter(v => v < 0.03).length / d.length).toFixed(2) : 0,
+             under10cm: d.length ? +(d.filter(v => v < 0.10).length / d.length).toFixed(2) : 0 };
+  };
+  let maxCut = 0, maxRaise = 0;
+  for(let i = 0; i < D.length; i++){ const m = D[i] * vS; if(m < maxCut) maxCut = m; if(m > maxRaise) maxRaise = m; }
+  const res = {
+    ms: Math.round(performance.now() - t0), logs, rounds: out.rounds, best: out.best,
+    carveStats: out.carveStats, maxCutM: +(-maxCut).toFixed(2), maxRaiseM: +maxRaise.toFixed(2),
+    touchedEdge: out.fvStats ? out.fvStats.boxes.map(b => b.touchedEdge) : null,
+    oval: region(1550, 2350, 2050, 2800), long: region(1650, 1850, 2350, 2250), steep: region(1250, 2350, 1550, 2700)
+  };
+  if(p.crop){
+    const [x0, z0, x1, z1] = p.crop.map(v => Math.floor(v / dx));
+    const cw = x1 - x0, ch = z1 - z0, depth = [], delta = [], ground = [];
+    for(let y = z0; y < z1; y++) for(let x = x0; x < x1; x++){
+      const i = y * n + x;
+      depth.push(S.depth[i] > 0.001 && S.type[i] >= 2 ? +S.depth[i].toFixed(3) : (S.depth[i] > 0 ? -1 : 0));
+      delta.push(+(D[i] * vS).toFixed(3)); ground.push(+(G0[i] * vS + I.vr[0]).toFixed(2));
+    }
+    res.crop = { w: cw, h: ch, depth, delta, ground, rounds: roundCrops };
+  }
+  document.getElementById('out').textContent = JSON.stringify(res, null, 1);
+  return res;
+};
+</script>
+</body>
+</html>

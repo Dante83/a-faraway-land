@@ -118,6 +118,23 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     carveFreeboardM:    0.15,   //how far the bank lip stands above the water surface.
     carveSmoothPasses:  3,      //along-reach smoothing of the surface before carving (the
                                 //ground under a D8 path zig-zags cell to cell).
+    carveSourcePool:    true,   //a source on open ground (a dome's cap) gets a SPRING POOL: a
+                                //disc as wide as the shallow-water pass spreads the source's
+                                //inflow over, banked all round, so it drains down its own
+                                //channel and not every way at once. island-sholes' oval island
+                                //sent its two summit sources down six gullies without it (8.3x
+                                //the ground D8 wetted). Only when the caller passes opts.sources.
+    //--- the carve <-> shallow-water loop (WaterCarveLoop; only with settings.water.params.lbm) ---
+    carveIterations:    3,      //most rounds of "solve the shallow water, find where it leaves
+                                //the channel, fix that" after the first carve. The best round ships.
+    carveSpillTarget:   1.3,    //stop once the shallow water wets at most this many times the
+                                //ground D8 wetted.
+    carveKeepShare:     0.25,   //a gully the shallow water finds on its own becomes a carved side
+                                //channel when it carries at least this share of the channel's
+                                //discharge; anything less is walled off.
+    carveKeepMinDepthM: 0.05,   //...and runs at least this deep (median), so a sheet is never kept.
+    carveWallM:         4,      //width of the crest raised where water leaves the channel; it
+                                //blends back to the ground over the same width again.
     //--- a water surface that meets the ground (2026-09-18: the "floating creek" fix) ---
     stampBelowBedM:     0.5,    //the channel's surface is flat ACROSS the flow (5b), so a cell
                                 //lower than its centreline's bed is deeper than the channel. It
@@ -1277,6 +1294,16 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //     carveFreeboardM above the surface and blends back to the ground. Beds from all
   //     discs combine by min and win over banks; banks combine by max and only ever
   //     raise, by at most carveMaxFillM. Lakes and the ocean are never touched.
+  //  4. (opts.sources, carveSourcePool) a spring pool at each source; see the DEFAULTS note.
+  //
+  //Two optional inputs come from WaterCarveLoop, which reruns this with what the shallow-water
+  //pass found (D8 alone never sets them):
+  //  opts.sources       [{cx, cy, discharge}] — the solve's intents, for the spring pools.
+  //  opts.extraReaches  [{cells: [i, …], Q}] — side channels to carve as well: consecutive cells
+  //                     downstream, the last one where it ends (sea, lake or another channel,
+  //                     not carved itself), carrying Q m³/s. The solve's arrays are not mutated.
+  //The result also carries `channelMask` (Uint8Array w·h, 1 = a bed was stamped here: the
+  //channels and pools the loop measures spill against).
   function carveChannels(opts){
     var w = opts.w | 0, h = opts.h | 0, g = opts.grid, S = opts.solve;
     if(!g || !S || !S.down || !S.order || !S.body) throw new Error('[WaterSolve] carveChannels needs grid + a run() result (down/order/body)');
@@ -1287,13 +1314,46 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     var n = w * h, i, j, k;
     var down = S.down, order = S.order, body = S.body, Q = S.discharge;
     var delta = new Float32Array(n);
-    var stats = { riverCells: 0, carvedCells: 0, raisedCells: 0, maxCutM: 0, maxFillM: 0 };
+    var channelMask = new Uint8Array(n);
+    var stats = { riverCells: 0, carvedCells: 0, raisedCells: 0, maxCutM: 0, maxFillM: 0,
+                  extraCells: 0, pools: 0 };
 
     var isR = new Uint8Array(n);
     for(i = 0; i < n; i++){
       if(Q[i] >= P.minRiverDischarge && body[i] < 0 && down[i] >= 0){ isR[i] = 1; stats.riverCells++; }
     }
-    if(!stats.riverCells) return { delta: delta, stats: stats };
+    //Side channels: river cells of their own, with their own routing and discharge, on COPIES
+    //of the solve's arrays. A reach that runs into an existing river stops being new there;
+    //D8's routing wins on the cells it already owns.
+    var extra = opts.extraReaches || [], isX = null;
+    if(extra.length){
+      down = Int32Array.from(down); Q = Float32Array.from(Q);
+      isX = new Uint8Array(n);
+      for(var e = 0; e < extra.length; e++){
+        var rc = extra[e].cells, qx = extra[e].Q;
+        if(!rc || rc.length < 2 || !(qx >= P.minRiverDischarge)) continue;
+        for(k = 0; k < rc.length - 1; k++){
+          i = rc[k];
+          if(isR[i] || body[i] >= 0) continue;
+          isR[i] = 1; isX[i] = 1; down[i] = rc[k + 1]; Q[i] = qx;
+          stats.riverCells++; stats.extraCells++;
+        }
+      }
+    }
+    if(!stats.riverCells) return { delta: delta, stats: stats, channelMask: channelMask };
+    //Push `fn(i)` down every river cell upstream-first. D8's `order` is exactly that for its own
+    //cells, but a side channel's cells sit in it wherever their filled height put them, so the
+    //side channels are walked again in their own order, and D8's cells once more after that,
+    //because a side channel can lower the cell it joins.
+    var walkDown = function(fn){
+      for(k = 0; k < n; k++){ var c = order[k]; if(isR[c]) fn(c); }
+      if(!isX) return;
+      for(var r = 0; r < extra.length; r++){
+        var cs = extra[r].cells || [];
+        for(var q = 0; q < cs.length; q++) if(isX[cs[q]]) fn(cs[q]);
+      }
+      for(k = 0; k < n; k++){ var c2 = order[k]; if(isR[c2] && !isX[c2]) fn(c2); }
+    };
 
     //Main upstream neighbour of each river cell (the one carrying the most discharge).
     var up = new Int32Array(n).fill(-1);
@@ -1330,12 +1390,10 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var sw = surf; surf = tmp; tmp = sw;
     }
     var maxCutN = P.carveMaxCutM / vScale;
-    for(k = 0; k < n; k++){
-      i = order[k];
-      if(!isR[i]) continue;
-      j = down[i];
-      if(isR[j] && surf[j] > surf[i]) surf[j] = surf[i];
-    }
+    walkDown(function(c){
+      var dj = down[c];
+      if(isR[dj] && surf[dj] > surf[c]) surf[dj] = surf[c];
+    });
     for(i = 0; i < n; i++){
       if(isR[i] && surf[i] < g[i] - maxCutN) surf[i] = g[i] - maxCutN;
     }
@@ -1358,17 +1416,15 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       bedFloor[i] = g[i] - maxCutN - dM / vScale;
     }
     var minDropN = P.carveMinSlope / vScale;
-    for(k = 0; k < n; k++){
-      i = order[k];
-      if(!isR[i]) continue;
-      j = down[i];
-      if(!isR[j]) continue;
-      var capJ = bedC[i] - minDropN * stepOf(i, j);
+    walkDown(function(c){
+      var dj = down[c];
+      if(!isR[dj]) return;
+      var capJ = bedC[c] - minDropN * stepOf(c, dj);
       //...but never deeper than the cut limit: behind a taller rise the bed rises with the
       //ground, and the pit it leaves becomes a lake in the re-solve.
-      if(capJ < bedFloor[j]) capJ = bedFloor[j];
-      if(bedC[j] > capJ) bedC[j] = capJ;
-    }
+      if(capJ < bedFloor[dj]) capJ = bedFloor[dj];
+      if(bedC[dj] > capJ) bedC[dj] = capJ;
+    });
     //The level the NEXT run() will stamp on this bed: bed + Manning depth on the bed's
     //own slope along the flow, measured the way run() measures it (to the downstream
     //cell's ground, which is that cell's bed when it is a river cell). The channel and
@@ -1435,9 +1491,85 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         }
       }
     }
+    //4. spring pools. The shallow-water pass cannot pour a source into one cell (a point
+    //cannot take 12.5 m³/s in a 0.02 s step), so it spreads the inflow over a disc of about
+    //`want` cells, 2 mm a step each (WaterFVBake.solveBox). On a summit that disc sits on
+    //ground falling away on every side, and the water leaves every way before it finds the
+    //channel. The pool is that disc, sunk one channel depth below the source's own level and
+    //banked all round; its channel's discs carve the outlet through the bank (beds win).
+    var srcs = (P.carveSourcePool && opts.sources) || [];
+    var lbmP = (opts.params && opts.params.lbm && typeof opts.params.lbm === 'object') ? opts.params.lbm : {};
+    var dtEst = lbmP.dtEstS || 0.02, dhStep = lbmP.sourceDhPerStepM || 0.002;
+    for(var si = 0; si < srcs.length; si++){
+      var s0 = _cellIndex(srcs[si].cx, srcs[si].cy, w, h);
+      if(s0 < 0 || body[s0] >= 0) continue;
+      //the pool stands at the level of the first river cell at or just below the source
+      var r0 = s0, hop = 0;
+      while(r0 >= 0 && !isR[r0] && hop < 4){ r0 = down[r0]; hop++; }
+      if(r0 < 0 || !isR[r0]) continue;
+      var qS = srcs[si].discharge || Q[r0];
+      var want = Math.ceil(qS * dtEst / (dhStep * spacing * spacing));
+      var poolM = Math.max((Math.ceil(Math.sqrt(want / Math.PI)) + 1) * spacing, widthOf[r0] * 0.5, 2 * spacing);
+      var lvlP = levelC[r0], depP = levelC[r0] - bedC[r0];
+      //On a summit the ground outside falls away on every side, so the bank needs a flat crest
+      //wider than a cell before it blends down: a one-cell lip leaks on the diagonals.
+      var crestP = 1.5 * spacing;
+      var bankP = Math.max(2 * spacing, P.carveBankK * widthOf[r0]) + crestP;
+      var outerP = poolM + bankP, rP = Math.ceil(outerP / spacing);
+      var capP = (g[s0] - (lvlP - depP)) + edgeMarginN;
+      var px = s0 % w, py = (s0 - px) / w;
+      //Only where a pool can be HELD. On a slope the berm's downhill side would have to stand
+      //more than carveMaxBankFillM over the ground; capped, it leaks, and the water fans down
+      //the hillside beside its own channel (island-sholes' long island). There the channel,
+      //starting right at the source, is the better answer. The outlet is exempt: it is
+      //supposed to be low, and the channel cuts through the berm there anyway.
+      var pathC = [], pc = r0;
+      for(var ps = 0; ps < 2 * rP && pc >= 0 && isR[pc]; ps++){ pathC.push(pc); pc = down[pc]; }
+      var outletR2 = Math.pow(widthOf[r0] * 0.5 / spacing + 1, 2), ringLo = Infinity;
+      for(var ry = py - rP; ry <= py + rP; ry++){
+        if(ry < 0 || ry >= h) continue;
+        for(var rx = px - rP; rx <= px + rP; rx++){
+          if(rx < 0 || rx >= w) continue;
+          var rr = Math.sqrt((rx - px) * (rx - px) + (ry - py) * (ry - py)) * spacing;
+          if(rr < poolM || rr > poolM + crestP) continue;
+          var nearOut = false;
+          for(var q = 0; q < pathC.length && !nearOut; q++){
+            var qx = pathC[q] % w, qy = (pathC[q] - qx) / w;
+            if((rx - qx) * (rx - qx) + (ry - qy) * (ry - qy) <= outletR2) nearOut = true;
+          }
+          if(!nearOut && g[ry * w + rx] < ringLo) ringLo = g[ry * w + rx];
+        }
+      }
+      if(ringLo !== Infinity && (lvlP + fbN - ringLo) * vScale > P.carveMaxBankFillM){ stats.poolsSkipped = (stats.poolsSkipped || 0) + 1; continue; }
+      for(var yy = py - rP; yy <= py + rP; yy++){
+        if(yy < 0 || yy >= h) continue;
+        for(var xx = px - rP; xx <= px + rP; xx++){
+          if(xx < 0 || xx >= w) continue;
+          var rPM = Math.sqrt((xx - px) * (xx - px) + (yy - py) * (yy - py)) * spacing;
+          if(rPM > outerP) continue;
+          j = yy * w + xx;
+          if(body[j] >= 0) continue;
+          if(rPM <= poolM){
+            if(capP > cutCap[j]) cutCap[j] = capP;
+            var uP = (rPM / poolM - 0.6) / 0.4;
+            uP = uP < 0 ? 0 : uP;
+            var bP = lvlP - depP * (1 - uP * uP * (3 - 2 * uP));
+            if(bP < bed[j]) bed[j] = bP;
+          } else {
+            var tP = Math.max(0, rPM - poolM - crestP) / (bankP - crestP);
+            tP = tP * tP * (3 - 2 * tP);
+            var lipP = (lvlP + fbN) * (1 - tP) + g[j] * tP;
+            if(lipP > bank[j]) bank[j] = lipP;
+          }
+        }
+      }
+      stats.pools++;
+    }
+
     var maxFillN = P.carveMaxFillM / vScale;
     var maxBankFillN = P.carveMaxBankFillM / vScale;
     for(j = 0; j < n; j++){
+      if(bed[j] !== Infinity) channelMask[j] = 1;
       var target;
       if(bed[j] !== Infinity){
         target = Math.min(Math.max(bed[j], g[j] - cutCap[j]), g[j] + maxFillN);
@@ -1451,9 +1583,10 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       if(dM2 < 0){ stats.carvedCells++; if(-dM2 > stats.maxCutM) stats.maxCutM = -dM2; }
       else { stats.raisedCells++; if(dM2 > stats.maxFillM) stats.maxFillM = dM2; }
     }
-    return { delta: delta, stats: stats };
+    return { delta: delta, stats: stats, channelMask: channelMask };
   }
   T.WaterSolve.carveChannels = carveChannels;
+  T.WaterSolve._mergeParams = _mergeParams;
 
   //Channel slope over up to `cells` steps down the flow path from i, on the height field
   //hN (normalized). Returns metres per metre, floored at minSlope.

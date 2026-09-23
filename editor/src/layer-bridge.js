@@ -3711,6 +3711,7 @@
       .then(function(grid){
         if(!grid){ console.warn('[a-land editor] water solve: no height sampled (terrain not streamed?)'); return null; }
         if(carve) _subtractChannels(grid, n, channelLayers);
+        if(carve && engineParams.lbm && ALand.runtime.terrain && ALand.runtime.terrain.WaterCarveLoop) return _runCarveLoop(grid);
         return _runSolve(grid);
       });
     p = p.then(function(r){ B._waterSolvePromise = null; return r; },
@@ -3723,7 +3724,9 @@
     //units, so nothing downstream — preview, export, tiles, a-water — knows it ran. Behind
     //`settings.water.params.lbm`; without the flag, or without a GPU, this resolves untouched.
     //`bedGrid` is the grid the solve ACTUALLY ran on, which is the carved one when carving.
-    function _refineFV(m, bedGrid){
+    //`inLoop`: a round of the carve loop, which reports its own progress and its own spill (an
+    //early round spilling 5x is what the loop is there to fix, not something to warn about).
+    function _refineFV(m, bedGrid, inLoop){
       var FV = ALand.runtime.terrain && ALand.runtime.terrain.WaterFVBake;
       var d2 = B.director, renderer = d2 && d2.sceneEl && d2.sceneEl.renderer;
       if(!engineParams.lbm) return Promise.resolve(m);        //off by default; stays quiet
@@ -3732,10 +3735,15 @@
       console.log('[a-land] shallow water: solving (' + n + '\u00b2 grid)\u2026');
       var solve = { level: m.level, depth: m.depth, velX: m.velX, velZ: m.velZ,
                     energy: m.energy, type: m.waterType || m.type };
+      var fvParams = engineParams;
+      if(inLoop){
+        fvParams = Object.assign({}, engineParams, {
+          lbm: Object.assign({}, typeof engineParams.lbm === 'object' ? engineParams.lbm : {}, { spillWarn: Infinity }) });
+      }
       return FV.refine({
         grid: bedGrid, w: n, h: n, geom: geom, solve: solve, intents: intents,
-        params: engineParams, renderer: renderer,
-        onProgress: onProgress ? function(f, phase){ onProgress(f, phase || 'shallow water'); } : null
+        params: fvParams, renderer: renderer,
+        onProgress: (onProgress && !inLoop) ? function(f, phase){ onProgress(f, phase || 'shallow water'); } : null
       }).then(function(st){
         if(st){
           m.fvStats = st;
@@ -3771,20 +3779,68 @@
     }
     function _runSolve(grid){
       if(typeof Worker === 'undefined') return _runInline(grid);
+      return _workerSolve(grid, carve, false, simProgress).then(function(m){
+        if(m === 'inline') return _runInline(grid);
+        return m ? _refineFV(m, m.bed).then(_park) : null;
+      });
+    }
+    //One D8 solve in the worker. Resolves to its done message, null on failure, or 'inline' when
+    //no worker could be spawned. `grid` is transferred (the caller loses it).
+    function _workerSolve(grid, carveIt, routing, progress){
       return new Promise(function(resolve){
         var worker;
         try { worker = new Worker('/editor/src/water-solve-worker.js'); }
-        catch(err){ console.warn('[a-land editor] water worker spawn failed, running inline:', err); resolve(_runInline(grid)); return; }
+        catch(err){ console.warn('[a-land editor] water worker spawn failed, running inline:', err); resolve('inline'); return; }
         worker.onmessage = function(ev){
           var m = ev.data || {};
-          if(m.type === 'progress'){ if(simProgress) simProgress(m.frac, m.phase); return; }
+          if(m.type === 'progress'){ if(progress) progress(m.frac, m.phase); return; }
           if(m.type === 'error'){ console.error('[a-land editor] water solve failed:', m.message); worker.terminate(); resolve(null); return; }
-          if(m.type === 'done'){ worker.terminate(); resolve(_refineFV(m, m.bed).then(_park)); }
+          if(m.type === 'done'){ worker.terminate(); resolve(m); }
         };
         worker.onerror = function(err){ console.error('[a-land editor] water worker error:', err.message); worker.terminate(); resolve(null); };
+        //The loop solves several times, so the dry mask goes as a copy: transferring it would
+        //leave the next round without one.
+        var sendIntents = intents;
+        if(intents.dryMask && routing) sendIntents = Object.assign({}, intents, { dryMask: intents.dryMask.slice() });
         var transfers = [grid.buffer];
-        if(intents.dryMask) transfers.push(intents.dryMask.buffer);
-        worker.postMessage({ cmd: 'solve', grid: grid, w: n, h: n, geom: geom, intents: intents, params: engineParams, carve: carve }, transfers);
+        if(sendIntents.dryMask) transfers.push(sendIntents.dryMask.buffer);
+        worker.postMessage({ cmd: 'solve', grid: grid, w: n, h: n, geom: geom, intents: sendIntents, params: engineParams,
+                             carve: carveIt, routing: routing }, transfers);
+      });
+    }
+    //THE CARVE LOOP (WaterCarveLoop.js). With the shallow-water pass on, the carve has to hold
+    //ITS water, not D8's: carve, solve the shallow water, wall off (or keep as a side channel)
+    //whatever leaves the channel, and again, and ship the round that holds best. D8 runs in the
+    //worker each round; the loop itself and the shallow water run here. One Channels layer lands
+    //at the end, carrying the whole delta (carve, pools and walls).
+    function _runCarveLoop(grid){
+      var Loop = ALand.runtime.terrain.WaterCarveLoop;
+      var Solve = ALand.runtime.terrain.WaterSolve;
+      var solveD8 = function(g){
+        var copy = g.slice();                     //the loop keeps its grids; the worker takes a copy
+        if(typeof Worker === 'undefined') return Promise.resolve(Solve.run({ grid: copy, w: n, h: n, geom: geom, intents: intents, params: engineParams }));
+        return _workerSolve(copy, false, true, null).then(function(m){
+          if(m === 'inline') return Solve.run({ grid: g.slice(), w: n, h: n, geom: geom, intents: intents, params: engineParams });
+          if(!m) throw new Error('the D8 solve failed');
+          return m;
+        });
+      };
+      return Loop.run({
+        grid: grid, w: n, h: n, geom: geom, intents: intents, params: engineParams,
+        solveD8: solveD8,
+        refineFV: function(bed, m){ return _refineFV(m, bed, true).then(function(mm){ return mm.fvStats || null; }); },
+        onProgress: simProgress,
+        log: function(line){ console.log(line); }
+      }).then(function(out){
+        var m = out.solve;
+        m.carveDelta = out.carveDelta; m.carveStats = out.carveStats;
+        if(isFinite(out.carveStats.loopSpill) && out.carveStats.loopSpill > 2.5)
+          console.warn('[a-land] carve loop: the best round still wets ' + out.carveStats.loopSpill.toFixed(2) +
+                       'x the ground D8 predicted. Lower the sources, or raise carveIterations.');
+        return _park(m);
+      }, function(err){
+        console.error('[a-land] carve loop failed, falling back to a plain carve:', err);
+        return _runSolve(grid);
       });
     }
     function _runInline(grid){
@@ -3814,18 +3870,30 @@
       }
       return out;
     }
-    //The sampled grid includes the current carve; take it back out (nearest-cell resample when
-    //the carve was made at another resolution) so re-solving never deepens the channels.
+    //The sampled grid includes the current carve; take it back out so re-solving never deepens
+    //the channels. BILINEAR, the way the terrain applied it (LayerReplay.applyBakeAssetToTile:
+    //cell centres at (i + 0.5) / n, bilinear at LOD 0). This used to take the NEAREST cell, which
+    //agrees with that only when the carve was made at the solve's own resolution: a 2048 carve
+    //taken out of a 4096 solve left ridges and grooves decimetres high along both edges of every
+    //old channel, and the shallow water ran down them as side streams beside each river (the
+    //"triplets", island-sholes 2026-09-22).
     function _subtractChannels(grid, gn, layers){
       for(var k = 0; k < layers.length; k++){
         var a = layers[k].asset, l = layers[k].layer;
         if(!a || !a.delta || l.visible === false) continue;
         var op = (l.opacity != null ? l.opacity : 1);
+        var aw = a.w, ah = a.h, D = a.delta;
         for(var y = 0; y < gn; y++){
-          var ay = Math.min(a.h - 1, Math.floor((y + 0.5) / gn * a.h));
+          var fy = (y + 0.5) / gn * ah - 0.5;
+          if(fy < 0) fy = 0; else if(fy > ah - 1) fy = ah - 1;
+          var y0 = fy | 0, y1 = y0 < ah - 1 ? y0 + 1 : y0, ty = fy - y0;
           for(var x = 0; x < gn; x++){
-            var ax = Math.min(a.w - 1, Math.floor((x + 0.5) / gn * a.w));
-            grid[y * gn + x] -= op * a.delta[ay * a.w + ax];
+            var fx = (x + 0.5) / gn * aw - 0.5;
+            if(fx < 0) fx = 0; else if(fx > aw - 1) fx = aw - 1;
+            var x0 = fx | 0, x1 = x0 < aw - 1 ? x0 + 1 : x0, tx = fx - x0;
+            var v = (D[y0 * aw + x0] * (1 - tx) + D[y0 * aw + x1] * tx) * (1 - ty)
+                  + (D[y1 * aw + x0] * (1 - tx) + D[y1 * aw + x1] * tx) * ty;
+            grid[y * gn + x] -= op * v;
           }
         }
       }
@@ -3854,7 +3922,13 @@
     var hasSea = (tv.seaLevelV != null) || (B.waterSettings().seaLevelM != null);
     if(!hasSea && !B.waterIntentCount() && !B._waterSolve) return Promise.resolve(false);
     //carve:false — the height tiles are already exported (see generateWaterSolve's note).
-    return B.generateWaterSolve({ carve: false }, null).then(function(r){ return !!r; });
+    //AT THE LAST SOLVE'S RESOLUTION. This used to re-solve at native (4096 on island-sholes)
+    //while Solve Water ran at the panel's 2048: the carve loop's walls and pools, placed for a
+    //2 m grid, then met a different routing and an unlooped shallow-water pass, and the tiles
+    //shipped the spill the loop had removed (2026-09-22). One resolution end to end: raise
+    //Solve Water's resolution to get a native bake, and the loop runs there too.
+    var res = (B._waterSolve && B._waterSolve.w) || (B.waterSettings() || {}).resolution || 2048;
+    return B.generateWaterSolve({ carve: false, resolution: res }, null).then(function(r){ return !!r; });
   };
 
   //Viewport preview: one translucent surface mesh built from the solved level field at

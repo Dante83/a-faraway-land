@@ -9,6 +9,8 @@
 //  main → worker : { cmd:'solve', grid, w, h, geom, intents, params, carve }   (grid transferred)
 //                  carve: true → solve, WaterSolve.carveChannels, then solve AGAIN on the
 //                  carved ground; the done message then also carries `carveDelta`.
+//                  routing: true → the done message also carries D8's `down`, `order` and
+//                  `body` (WaterCarveLoop recarves from them and measures spill against bodies).
 //  worker → main : { type:'progress', frac, phase }
 //  worker → main : { type:'done', level, depth, velX, velZ, energy, waterType,
 //                    discharge, oceanDry, bodies, waterfalls, stats, w, h } (fields transferred)
@@ -52,13 +54,16 @@ self.onmessage = function(e){
                      res.energy.buffer, res.type.buffer, res.discharge.buffer, solvedBed.buffer];
     if(res.oceanDry) transfers.push(res.oceanDry.buffer);
     if(carveDelta) transfers.push(carveDelta.buffer);
+    var routing = d.routing ? { down: res.down, order: res.order, body: res.body } : null;
+    if(routing) transfers.push(res.down.buffer, res.order.buffer, res.body.buffer);
     self.postMessage({
       type: 'done',
       level: res.level, depth: res.depth, velX: res.velX, velZ: res.velZ,
       energy: res.energy, waterType: res.type, discharge: res.discharge,
       oceanDry: res.oceanDry || null,
       bodies: res.bodies, waterfalls: res.waterfalls, stats: res.stats, w: res.w, h: res.h,
-      bed: solvedBed, carveDelta: carveDelta, carveStats: carveStats
+      bed: solvedBed, carveDelta: carveDelta, carveStats: carveStats,
+      down: routing && routing.down, order: routing && routing.order, body: routing && routing.body
     }, transfers);
   } catch(err){
     self.postMessage({ type: 'error', message: (err && err.message) || String(err) });

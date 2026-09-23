@@ -628,6 +628,83 @@ uniform vec3  u_uwMurk;
 uniform float u_uwDownwell;
 uniform float u_uwLinearOut;   // 1 when the target is a LINEAR RT, not the sRGB canvas
 
+// A SIBLING OCEAN'S CAUSTICS (a-land-water-contract §4, water-caustics-receive), received
+// here because a submerged viewer looks at THIS shader's ground: from above the water, a-water
+// relights the seabed it sees through the surface and draws its caustics itself, but under it
+// nothing did, and the web of light that slid over the seabed from above was gone the moment
+// the camera went in (Dante, 2026-09-22). Same posture as the u_uw* block: a-water writes every
+// value once per frame through TerrainMaterial.setCaustics, the pattern texture included, and
+// owns the model's numbers; this side only evaluates it, the same way its water shader does, as
+// a mean-1 multiplier on the SUN's direct light (energy is redistributed, not added).
+//   u_causticShape = (amplitude, texture mean, contrast e-fold depth m, focus depth m)
+//   u_causticScale = (base UV per m, tile per m of depth, min tile m, dispersion per m)
+uniform float u_causticsOn;         // 1 while a-water wants the ground under its surface lit
+uniform sampler2D u_causticMap;     // a-water's caustic pattern (R and G: two interlocked webs)
+uniform float u_causticTime;        // seconds, a-water's own clock
+uniform float u_causticIntensity;   // a-water's causticIntensityMultiplier
+uniform vec3  u_causticSunDir;      // world, the direction the sun's light TRAVELS in the water
+uniform vec4  u_causticShape;
+uniform vec4  u_causticScale;
+uniform vec3  u_causticFlow;        // xz: the current the viewer is in (m/s); z: advect period s, 0 = still
+
+// One tap pair of the pattern: two scrolls at non-parallel speeds, min of the two webs
+// (a-water's causticShader, t/8 included; keep in step).
+float alandCausticTap(vec2 uv){
+  float tm = u_causticTime / 8.0;
+  return min(texture(u_causticMap, uv + vec2(0.8, 0.1) * tm).r,
+             texture(u_causticMap, uv - vec2(0.2, 0.7) * tm).g);
+}
+// Two octaves at the depth's scale, with red and blue split by dispersion (a-water's
+// causticOctaves; keep in step).
+vec3 alandCausticOctaves(vec2 pxz, float downPath, float level0, float levelT, float baseUV){
+  vec3 raw = vec3(0.0);
+  for (int k = 0; k < 2; k++) {
+    float s = baseUV * exp2(level0 + float(k));
+    vec2 uv = s * pxz;
+    float split = s * u_causticScale.w * downPath;
+    raw += (k == 0 ? 1.0 - levelT : levelT)
+         * vec3(alandCausticTap(uv + split), alandCausticTap(uv), alandCausticTap(uv - split));
+  }
+  return raw;
+}
+// The multiplier on the sun's direct light at a submerged ground point (a-water's seabed
+// branch; keep in step). Projected ALONG the refracted sun ray: the pattern is sampled where
+// this point's sun ray pierced the surface, so a low sun slides and stretches the web and a
+// steep face does not get a smeared top-down slice. Its scale follows depth (two octaves
+// blended, never one scale times a varying depth, which would warp it), it needs ~focus depth
+// to converge, and its contrast fades with depth.
+vec3 alandCausticMod(vec3 worldPos){
+  if (u_causticsOn < 0.5) return vec3(1.0);
+  float below = u_uwSurfaceY - worldPos.y;
+  if (below <= 0.0) return vec3(1.0);
+  vec3 L = normalize(u_causticSunDir);
+  float upY = max(-L.y, 0.05);
+  float downPath = below / upY;
+  vec2 hitXZ = worldPos.xz - L.xz / upY * below;   // where the ray came through the surface
+  float baseUV = u_causticScale.x;
+  float tile = clamp(u_causticScale.y * downPath, u_causticScale.z, 1.0 / baseUV);
+  float level = log2(1.0 / (tile * baseUV));
+  float level0 = floor(level);
+  float levelT = level - level0;
+  vec3 raw;
+  if (u_causticFlow.z > 0.0) {
+    // In a current the pattern rides it, as the ripples that focus it do: two phases half a
+    // cycle apart, crossfaded so the scroll never visibly stretches (a-water's creek bed).
+    float per = u_causticFlow.z;
+    float phA = fract(u_causticTime / per);
+    float phB = fract(phA + 0.5);
+    float wA = abs(1.0 - 2.0 * phA);
+    raw = mix(alandCausticOctaves(hitXZ - u_causticFlow.xy * phA * per, downPath, level0, levelT, baseUV),
+              alandCausticOctaves(hitXZ - u_causticFlow.xy * phB * per + vec2(3.7, 1.9), downPath, level0, levelT, baseUV),
+              wA);
+  } else {
+    raw = alandCausticOctaves(hitXZ, downPath, level0, levelT, baseUV);
+  }
+  vec3 sampleC = smoothstep(vec3(0.0), vec3(1.0), raw);   // a-water's contrast curve (LO 0, HI 1)
+  float fade = exp(-downPath / u_causticShape.z) * smoothstep(0.0, u_causticShape.w, downPath);
+  return max(vec3(0.0), vec3(1.0) + fade * u_causticIntensity * u_causticShape.x * (sampleC - vec3(u_causticShape.y)));
+}
+
 // Private copies of the three grading helpers the underwater branch needs. They
 // exist in whichever fog chunk is installed (a-water's scaffold and
 // a-starry-sky's both declare fogsRGBToLinear / fogLinearTosRGB /
@@ -1818,6 +1895,9 @@ void main() {
   //       lighting code uses: declare locals OUTSIDE the loop and reassign
   //       inside.
   #if NUM_DIR_LIGHTS > 0
+    // The sibling ocean's caustics on the sun's light, while the viewer is under its surface
+    // (u_causticsOn; 1.0 everywhere else, see alandCausticMod).
+    vec3 sunCaustic = alandCausticMod(v_worldPos);
     DirectionalLight dl;
     vec3 dirL;
     vec3 dlColor;
@@ -1867,6 +1947,7 @@ void main() {
       // direction, which is why it sits outside this guard.
       #if UNROLLED_LOOP_INDEX == 0
         dirShadow *= sunObjectShadow(v_worldPos);
+        dlColor *= sunCaustic;
       #endif
       lit += ggxBRDF(N, V, dirL, albedo, roughness, metalness) * dlColor * dirShadow;
       // Ground bounce off THIS light. Inside the loop so a moon fills a valley the same

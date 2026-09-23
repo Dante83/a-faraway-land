@@ -1391,7 +1391,7 @@ window.ALandEditor = window.ALandEditor || {};
                 [r2(lx - nz * t.halfW), r2(ly), r2(lz + nx * t.halfW)]],
           normal: [+nx.toFixed(4), +nz.toFixed(4)],
           drop: r2(t.drop), treadAbove: r2(ly), treadBelow: r2(vr0 + t.below * vScale),
-          approach: r2(t.approach), landing: r2(t.landing), wetWidth: r2(t.wetWidth),
+          approach: r2(t.approach), landing: r2(t.landing), shoulder: r2(t.shoulder || 0), wetWidth: r2(t.wetWidth),
           depth: r2(t.depth), discharge: r2(t.discharge),
           pool: { centre: [r2(X(t.pool.x)), r2(vr0 + t.pool.level * vScale), r2(Z(t.pool.y))],
                   radius: r2(t.pool.radius), depth: r2(t.pool.depth), kind: t.pool.kind },

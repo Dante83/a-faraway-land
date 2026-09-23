@@ -7,6 +7,8 @@
 //
 //Protocol:
 //  main → worker : { cmd:'solve', grid, w, h, geom, intents, params, carve }   (grid transferred)
+//                  fallSites (optional): the carved fall sites of the ground as sampled (the
+//                  Channels layer's), so the solve stamps their water (carve: false only).
 //                  carve: true → solve, WaterSolve.carveChannels, then solve AGAIN on the
 //                  carved ground; the done message then also carries `carveDelta` and the
 //                  carve's `fallSites` (plain objects, grid coordinates).
@@ -31,6 +33,7 @@ self.onmessage = function(e){
     var span = d.carve ? 0.5 : 1;
     var res = Solve.run({
       grid: d.grid, w: d.w, h: d.h, geom: d.geom, intents: d.intents, params: d.params,
+      fallSites: d.carve ? null : d.fallSites,           //carved ground as exported: its sites
       onProgress: function(frac, phase){ self.postMessage({ type: 'progress', frac: frac * span, phase: phase }); }
     });
     var carveDelta = null, carveStats = null, fallSites = null;
@@ -44,7 +47,7 @@ self.onmessage = function(e){
         carved[i] = v < 0 ? 0 : (v > 1 ? 1 : v);   //the terrain fold clamps the same way
       }
       res = Solve.run({
-        grid: carved, w: d.w, h: d.h, geom: d.geom, intents: d.intents, params: d.params,
+        grid: carved, w: d.w, h: d.h, geom: d.geom, intents: d.intents, params: d.params, fallSites: fallSites,
         onProgress: function(frac, phase){ self.postMessage({ type: 'progress', frac: 0.5 + 0.5 * frac, phase: phase }); }
       });
     }

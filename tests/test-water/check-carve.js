@@ -125,7 +125,8 @@ function ridgeCase(maxCut){
     const r = Math.hypot(x - 64, y - 22);
     if(r >= 16 && r <= 20) g[y * n + x] += 12 / vScale;
   }
-  const p = { routeWander: 0, autoLakes: false, carveMaxCutM: maxCut };
+  //the plain carve's cap (a fall site over the rim has its own, carveFallMaxCutM: check-fall-sites)
+  const p = { routeWander: 0, autoLakes: false, carveMaxCutM: maxCut, carveFallSites: false };
   const o = { w: n, h: n, geom: GEOM, params: p, intents: opts.intents };
   const res = Solve.run(Object.assign({ grid: g }, o));
   const cc = Solve.carveChannels(Object.assign({ grid: g, solve: res }, o));

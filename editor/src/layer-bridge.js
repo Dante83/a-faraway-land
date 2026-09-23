@@ -3790,14 +3790,14 @@
     }
     function _runSolve(grid){
       if(typeof Worker === 'undefined') return _runInline(grid);
-      return _workerSolve(grid, carve, false, simProgress).then(function(m){
+      return _workerSolve(grid, carve, false, simProgress, carve ? null : _savedFallSites()).then(function(m){
         if(m === 'inline') return _runInline(grid);
         return m ? _refineFV(m, m.bed).then(_park) : null;
       });
     }
     //One D8 solve in the worker. Resolves to its done message, null on failure, or 'inline' when
     //no worker could be spawned. `grid` is transferred (the caller loses it).
-    function _workerSolve(grid, carveIt, routing, progress){
+    function _workerSolve(grid, carveIt, routing, progress, fallSites){
       return new Promise(function(resolve){
         var worker;
         try { worker = new Worker('/editor/src/water-solve-worker.js'); }
@@ -3816,7 +3816,7 @@
         var transfers = [grid.buffer];
         if(sendIntents.dryMask) transfers.push(sendIntents.dryMask.buffer);
         worker.postMessage({ cmd: 'solve', grid: grid, w: n, h: n, geom: geom, intents: sendIntents, params: engineParams,
-                             carve: carveIt, routing: routing }, transfers);
+                             carve: carveIt, routing: routing, fallSites: fallSites || null }, transfers);
       });
     }
     //THE CARVE LOOP (WaterCarveLoop.js). With the shallow-water pass on, the carve has to hold
@@ -3827,11 +3827,11 @@
     function _runCarveLoop(grid){
       var Loop = ALand.runtime.terrain.WaterCarveLoop;
       var Solve = ALand.runtime.terrain.WaterSolve;
-      var solveD8 = function(g){
+      var solveD8 = function(g, fallSites){
         var copy = g.slice();                     //the loop keeps its grids; the worker takes a copy
-        if(typeof Worker === 'undefined') return Promise.resolve(Solve.run({ grid: copy, w: n, h: n, geom: geom, intents: intents, params: engineParams }));
-        return _workerSolve(copy, false, true, null).then(function(m){
-          if(m === 'inline') return Solve.run({ grid: g.slice(), w: n, h: n, geom: geom, intents: intents, params: engineParams });
+        if(typeof Worker === 'undefined') return Promise.resolve(Solve.run({ grid: copy, w: n, h: n, geom: geom, intents: intents, params: engineParams, fallSites: fallSites }));
+        return _workerSolve(copy, false, true, null, fallSites).then(function(m){
+          if(m === 'inline') return Solve.run({ grid: g.slice(), w: n, h: n, geom: geom, intents: intents, params: engineParams, fallSites: fallSites });
           if(!m) throw new Error('the D8 solve failed');
           return m;
         });
@@ -3857,12 +3857,14 @@
     function _runInline(grid){
       var Solve = ALand.runtime.terrain && ALand.runtime.terrain.WaterSolve;
       if(!Solve){ console.warn('[a-land editor] WaterSolve not loaded'); return null; }
-      var res = Solve.run({ grid: grid, w: n, h: n, geom: geom, intents: intents, params: engineParams, onProgress: simProgress });
+      var res = Solve.run({ grid: grid, w: n, h: n, geom: geom, intents: intents, params: engineParams, onProgress: simProgress,
+                            fallSites: carve ? null : _savedFallSites() });
       if(!carve) return _refineFV(res, grid).then(_park);
       var c = Solve.carveChannels({ grid: grid, w: n, h: n, geom: geom, params: engineParams, solve: res });
       var carved = new Float32Array(grid.length);
       for(var ci = 0; ci < carved.length; ci++){ var cv = grid[ci] + c.delta[ci]; carved[ci] = cv < 0 ? 0 : (cv > 1 ? 1 : cv); }
-      var res2 = Solve.run({ grid: carved, w: n, h: n, geom: geom, intents: intents, params: engineParams, onProgress: simProgress });
+      var res2 = Solve.run({ grid: carved, w: n, h: n, geom: geom, intents: intents, params: engineParams, onProgress: simProgress,
+                             fallSites: c.fallSites });
       res2.carveDelta = c.delta; res2.carveStats = c.stats; res2.fallSites = c.fallSites;
       return _refineFV(res2, carved).then(_park);
     }

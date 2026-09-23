@@ -3,19 +3,27 @@
 //reach, a vertical face, steps of at most carveFallMaxStepM, a plunge pool 0.3 x the drop at each
 //landing, banks blended inside the corridor. Synthetic creeks on 1 m cells, all running OFF the
 //grid's axes (atan ½), so the lip must follow the reach and not D8's axis or diagonal.
-//  1. An 18 m sheer ledge with a 0.6 m sill behind its lip and a 1.5 m rock notch in it: three
-//     6 m steps (a gorge cut back into the approach), lips square and level, no sill, pools at
-//     0.3 x the drop, each step one exported segment carrying its site.
+//  1. An 18 m sheer ledge with a 0.6 m sill behind its lip and a 1.5 m rock notch in it: ONE
+//     plunge (no limit on a step, Dante 2026-09-23), the lip square and level, a flat approach a
+//     wet width long, dry shoulders each side with the face running straight across them, a pool
+//     0.3 x the drop, one exported segment carrying the site. With carveFallMaxStepM 8 it is still
+//     the old three-step gorge staircase.
 //  2. A 45° chute: a staircase whose treads hold the jet's landing and its pool.
 //  3. A plunge into a lake: the lake is the pool, and it is never carved.
-//  4. A sea cliff: a notch in the channel only, a scour pool in the seabed with its sand in a
-//     rim that stays under the sea.
+//  4. A sea cliff: one plunge through a notch, a scour pool in the seabed with its sand in a rim
+//     that stays under the sea, and nothing moved past the site's shaped band.
 //  5. carveFallSites:false: no sites.
-//  6. A site deeper than carveFallMaxCutM is skipped; its segment exports without a site.
+//  6. A site whose treads would cut deeper than carveFallMaxCutM is skipped; its segment exports
+//     without a site.
 //  7. The carve <-> shallow-water loop (WaterCarveLoop) holds with the pools in place and ships
 //     the sites of the round it keeps.
 //  8. Two ledges 10 m apart are ONE staircase: the second's approach reaches back to the first's
 //     pool at the first's lower tread, so no strip of old ground stands between them as a sill.
+//     Re-solved with its sites, each pool stands at the next approach's water, not at its spill
+//     (no water climbing out of a pool), and every approach carries q = Q/W.
+//  9. The brink drawdown (plain run(), no carve): over a flat approach to a ledge the surface
+//     never rises downstream and stands near critical depth at the lip; without it Manning piled
+//     the water up behind the lip (falls-lab C's "upwelling").
 const fs = require('fs');
 const path = require('path');
 const { loadEngine, assert } = require('./common');
@@ -47,7 +55,7 @@ function solve(g, params, intents){
   const r1 = Solve.run({ grid: g, w: m, h: m, geom, intents, params: P });
   const c = Solve.carveChannels({ grid: g, w: m, h: m, geom, solve: r1, params: P });
   const g2 = Float32Array.from(g, (v, i) => v + c.delta[i]);
-  const r2 = Solve.run({ grid: g2, w: m, h: m, geom, intents, params: P });
+  const r2 = Solve.run({ grid: g2, w: m, h: m, geom, intents, params: P, fallSites: c.fallSites });
   const hit = Solve.attachFallSites(r2.waterfalls, c.fallSites, geom.spacingWorld);
   return { r1, c, g2, r2, hit };
 }
@@ -72,34 +80,33 @@ const desc = sites => sites.map(S => `${S.step + 1}/${S.steps} ${S.drop.toFixed(
                         + (u > L - 2 && u <= L && v > 2 && v < 3.5 ? -1.5 : 0);     //a rock notch in it
   const intents = { sources: [{ ...srcAt(6), discharge: 9.1 }] };
   const R = solve(creek(floorAt, extra), {}, intents);
-  const S = R.c.fallSites;
-  assert(S.length === 3 && S.every(s => s.cascade === S[0].cascade && Math.abs(s.drop - 6) < 0.4),
-         `the 18 m ledge is three steps of about 6 m (${desc(S)})`);
-  const off = Math.max(...S.map(s => Math.abs(deg(Math.atan2(s.fy, s.fx) - Math.atan2(fy, fx)))));
-  assert(off < 3, `each lip is square to the reach, not to D8's axis (worst ${off.toFixed(2)}°)`);
-  let worstLip = 0, worstSill = 0;
-  for(const s of S){
-    const row = cellsNear(s, -1.5, 0, s.halfW - 1).map(c => M(R.g2[c.i]));
-    worstLip = Math.max(worstLip, Math.max(...row) - Math.min(...row));
-    //the approach: nothing along it stands above the lip row (no sill), nothing sits in a hollow
-    const app = cellsNear(s, -Math.min(s.approach, D.carveFallApproachM) + 0.5, 0, s.halfW - 1).map(c => M(R.g2[c.i]) - M(s.level));
-    worstSill = Math.max(worstSill, Math.max(...app.map(Math.abs)));
-  }
-  assert(worstLip < 0.03, `each lip is level across the wet width (worst spread ${(100 * worstLip).toFixed(1)} cm)`);
-  assert(worstSill < 0.1, `each approach is a flat tread at the lip: no sill, no notch (worst ${(100 * worstSill).toFixed(1)} cm)`);
-  const pools = S.filter(s => s.pool.kind === 'dug').map(s => {
-    const low = Math.min(...cellsNear(s, 0.5, s.landing + 1, 1.5).map(c => M(R.g2[c.i])));
-    return (M(s.below) - low) / s.drop;
-  });
-  assert(pools.length === 3 && pools.every(k => Math.abs(k - D.carveFallPoolK) < 0.05),
-         `each landing is a pool ${D.carveFallPoolK} x its drop deep (${pools.map(k => k.toFixed(2)).join(', ')})`);
-  assert(R.c.stats.maxCutM <= D.carveFallMaxCutM + D.carveFallPoolK * 6 + 0.01,
-         `the gorge stays inside its cap, pools below it (deepest cut ${R.c.stats.maxCutM.toFixed(1)} m)`);
-  const segs = R.r2.waterfalls.filter(f => f.site);
-  assert(R.hit === 3 && segs.length === 3, `each step's segment carries its site (${R.hit} of ${R.r2.waterfalls.length} segments)`);
+  const S = R.c.fallSites, t = S[0];
+  assert(S.length === 1 && Math.abs(t.drop - 17.8) < 0.5, `the 18 m ledge is one plunge (${desc(S)})`);
+  const off = Math.abs(deg(Math.atan2(t.fy, t.fx) - Math.atan2(fy, fx)));
+  assert(off < 3, `the lip is square to the reach, not to D8's axis (${off.toFixed(2)}°)`);
+  const row = cellsNear(t, -1.5, 0, t.halfW - 1).map(c => M(R.g2[c.i]));
+  assert(Math.max(...row) - Math.min(...row) < 0.03, `the lip is level across the wet width, notch and all (spread ${(100 * (Math.max(...row) - Math.min(...row))).toFixed(1)} cm)`);
+  const app = cellsNear(t, -t.approach + 0.5, 0, t.halfW - 1).map(c => M(R.g2[c.i]) - M(t.level));
+  assert(t.approach >= t.wetWidth - 0.01 && Math.max(...app.map(Math.abs)) < 0.1,
+         `the approach is a flat tread a wet width long, no sill (${t.approach.toFixed(1)} m, worst ${(100 * Math.max(...app.map(Math.abs))).toFixed(1)} cm)`);
+  const shelfM = M(t.level) + t.depth + D.carveFreeboardM;
+  const sh = cellsNear(t, -t.approach / 2, -0.5, t.halfW + t.shoulder - 0.5).filter(c => Math.abs(c.t) > t.halfW + 0.5).map(c => M(R.g2[c.i]) - shelfM);
+  assert(sh.length > 10 && Math.max(...sh.map(Math.abs)) < 0.05, `dry shoulders a freeboard over the water each side (${sh.length} cells, worst ${(100 * Math.max(...sh.map(Math.abs))).toFixed(1)} cm)`);
+  const faceSide = cellsNear(t, 0.8, 3.5, t.halfW + t.shoulder - 0.5).filter(c => Math.abs(c.t) > t.halfW + 0.5).map(c => M(t.level) - M(R.g2[c.i]));
+  assert(faceSide.length > 4 && Math.min(...faceSide) > 0.5 * t.drop, `the face runs on straight across the shoulders (${faceSide.length} cells, least ${Math.min(...faceSide).toFixed(1)} m below the lip)`);
+  const low = Math.min(...cellsNear(t, 0.5, t.landing + 1, 1.5).map(c => M(R.g2[c.i])));
+  const kP = (M(t.below) - low) / t.drop;
+  assert(t.pool.kind === 'dug' && Math.abs(kP - D.carveFallPoolK) < 0.05, `the landing is a pool ${D.carveFallPoolK} x the drop deep (${kP.toFixed(2)})`);
+  let appCut = 0; for(const c of cellsNear(t, -t.approach, -0.5, t.halfW)) appCut = Math.max(appCut, M(creek(floorAt, extra)[c.i]) - M(R.g2[c.i]));
+  assert(appCut < 2, `no gorge: the approach cuts no more than its sill and channel (${appCut.toFixed(2)} m)`);
+  assert(R.hit === 1 && R.r2.waterfalls.filter(f => f.site).length === 1, `its segment carries the site (${R.hit} of ${R.r2.waterfalls.length})`);
+  //the old gorge staircase is still there behind carveFallMaxStepM
+  const G8 = solve(creek(floorAt, extra), { carveFallMaxStepM: 8 }, intents).c.fallSites;
+  assert(G8.length === 3 && G8.every(s => Math.abs(s.drop - 6) < 0.4), `carveFallMaxStepM 8: the three-step gorge staircase (${desc(G8)})`);
   const R2 = solve(creek(floorAt, extra), {}, intents);
   let dMax = 0; for(let i = 0; i < R.c.delta.length; i++) dMax = Math.max(dMax, Math.abs(R.c.delta[i] - R2.c.delta[i]));
   assert(dMax === 0, `the carve is deterministic (max diff ${dMax})`);
+  const S0 = S;
   const re = Solve.rescaleFallSites(S, m, 2 * m);
   assert(Math.abs(re[0].x - (2 * (S[0].x + 0.5) - 0.5)) < 1e-9 && re[0].drop === S[0].drop,
          `sites rescale to another grid (x ${S[0].x.toFixed(2)} -> ${re[0].x.toFixed(2)})`);
@@ -112,7 +119,7 @@ const desc = sites => sites.map(S => `${S.step + 1}/${S.steps} ${S.drop.toFixed(
              refineFV: (bed, s) => Promise.resolve({ boxes: [], spillRatio: 0 }) })
     .then(r => {
       assert(r.rounds.length === 1 && r.rounds[0].spill <= Solve._mergeParams({}).carveSpillTarget &&
-             r.fallSites.length === 3,
+             r.fallSites.length === 1,
              `the carve loop holds with the pools in place (spill ${r.rounds[0].spill}x) and ships ${r.fallSites.length} sites`);
       const bed = r.bed, lows = r.fallSites.filter(t => t.pool.kind === 'dug').map(t => {
         const c = cellsNear(t, t.landing - 0.5, t.landing + 0.5, 0.8)[0];
@@ -124,7 +131,7 @@ const desc = sites => sites.map(S => `${S.step + 1}/${S.steps} ${S.drop.toFixed(
 
   //6. the same ledge under a 5 m cut cap: no room for the gorge, so no site, and the segment
   //   exports as a plain fall for a-water to trace
-  const C = solve(creek(floorAt, extra), { carveFallMaxCutM: 5 }, intents);
+  const C = solve(creek(floorAt, extra), { carveFallMaxCutM: 0.3 }, intents);
   assert(C.c.fallSites.length === 0 && C.c.stats.fallSitesSkipped >= 1 && C.r2.waterfalls.length >= 1 &&
          C.r2.waterfalls.every(f => !f.site),
          `a site deeper than carveFallMaxCutM is skipped (${C.c.stats.fallSitesSkipped}), its fall exports plain`);
@@ -163,18 +170,19 @@ const desc = sites => sites.map(S => `${S.step + 1}/${S.steps} ${S.drop.toFixed(
   const intents = { sources: [{ ...srcAt(6), discharge: 9.1 }], seaLevel: (0 - vr0) / geom.vScale };
   const R = solve(creek(floorAt), {}, intents);
   const S = R.c.fallSites, last = S[S.length - 1];
-  assert(S.length === 2 && last && last.pool.kind === 'sea', `the cliff is a staircase into the sea (${desc(S)})`);
+  assert(S.length === 1 && last && last.pool.kind === 'sea', `the cliff is one plunge into the sea (${desc(S)})`);
   let scour = 0, rim = 0, rimTop = -Infinity, cliffMoved = 0;
   for(let i = 0; i < m * m; i++){
     const x = i % m, y = (i - x) / m, [u, v] = uvOf(x, y);
     const ocean = R.r1.body[i] >= 0 && R.r1.bodies[R.r1.body[i]].kind === 'ocean';
     if(ocean && R.c.delta[i] < 0){ scour++; }
     if(ocean && R.c.delta[i] > 0){ rim++; rimTop = Math.max(rimTop, M(R.g2[i])); }
-    if(!ocean && Math.abs(v) > last.halfW + D.carveFallBlendM + 1.5 && u > L - 3 && u < L + 3 && R.c.delta[i] !== 0) cliffMoved++;
+    const band = Math.max(last.halfW + last.shoulder, last.pool.radius) + Math.max(D.carveFallBlendM, D.carveFallBlendK * last.wetWidth);
+    if(!ocean && Math.abs(v) > band + 1.5 && u > L - 3 && u < L + 3 && R.c.delta[i] !== 0) cliffMoved++;
   }
   assert(scour > 20, `a scour pool is dug in the seabed at the landing (${scour} cells)`);
   assert(rim > 0 && rimTop <= -0.3 + 1e-3, `its sand is a rim round it that stays under the sea (${rim} cells, top ${rimTop.toFixed(2)} m)`);
-  assert(cliffMoved === 0, `the cliff outside the channel is untouched (${cliffMoved} cells moved)`);
+  assert(cliffMoved === 0, `the cliff past the site's shaped band is untouched (${cliffMoved} cells moved)`);
 }
 
 //--- 8. two ledges, one staircase ---
@@ -192,7 +200,37 @@ const desc = sites => sites.map(S => `${S.step + 1}/${S.steps} ${S.drop.toFixed(
     const drop = M(S[0].below) - M(S[1].level);
     assert(drop >= 0 && drop < 0.1 && Math.max(...between) <= drop + 0.01,
            `...the second's approach runs level from the first's pool to its lip (highest ${(100 * Math.max(...between)).toFixed(1)} cm over it; levels ${M(S[0].below).toFixed(3)} / ${M(S[1].level).toFixed(3)})`);
+    //the water: the first pool stands at the second approach's top water, and the approaches carry Q/W
+    const at = (t, sM) => { const x = Math.round(t.x + t.fx * sM), y = Math.round(t.y + t.fy * sM); return y * m + x; };
+    const pool = R.r2.level[at(S[0], S[0].landing)], appTop = R.r2.level[at(S[1], -S[1].approach + 1)];
+    assert(Math.abs(M(pool) - M(appTop)) < 0.03 && R.r2.depth[at(S[0], S[0].landing)] > 0,
+           `...its pool stands at the next approach's water, not its spill (${M(pool).toFixed(2)} vs ${M(appTop).toFixed(2)} m)`);
+    let worstQ = 0;
+    for(const t of S) for(const c of cellsNear(t, -t.approach + 1, -0.5, t.halfW - 1)){
+      const q = R.r2.depth[c.i] * Math.hypot(R.r2.velX[c.i], R.r2.velZ[c.i]);
+      worstQ = Math.max(worstQ, Math.abs(q / (t.discharge / t.wetWidth) - 1));
+    }
+    assert(worstQ < 0.05, `...and every approach carries q = Q/W (worst ${(100 * worstQ).toFixed(1)} %)`);
   }
+}
+
+//--- 9. the brink drawdown ---
+{
+  const floorAt = u => u < 50 ? 60 - 0.02 * u : (u < 66 ? 59 : (u < 67 ? 59 - 6 * (u - 66) : 53 - 0.01 * (u - 67)));
+  const g = creek(floorAt), intents = { sources: [{ ...srcAt(6), discharge: 9.1 }] };
+  const line = on => {
+    const r = Solve.run({ grid: g, w: m, h: m, geom, intents, params: { routeWander: 0, brinkDrawdown: on } });
+    const pts = [];
+    for(let u = 50; u <= 65.5; u += 0.5){ const x = Math.round(ox + fx * u - 0.5), y = Math.round(oy + fy * u - 0.5), i = y * m + x;
+      if(r.depth[i] > 0) pts.push({ u, lvl: M(r.level[i]), d: r.depth[i] }); }
+    let rise = 0; for(let k = 1; k < pts.length; k++) rise = Math.max(rise, pts[k].lvl - pts[k - 1].lvl);
+    return { pts, rise, lip: pts[pts.length - 1] };
+  };
+  const on = line(true), off = line(false);
+  const yc = Math.cbrt(Math.pow(9.1 / (4 * Math.sqrt(9.1)), 2) / 9.81);
+  assert(off.rise > 0.1, `(control) without it the flat approach piles water up downstream (rises ${off.rise.toFixed(2)} m)`);
+  assert(on.rise < 0.02 && on.lip.d > 0.6 * yc && on.lip.d < 1.8 * yc,
+         `the surface never rises toward the lip (${on.rise.toFixed(3)} m) and meets it near critical depth (${on.lip.d.toFixed(2)} m, yc ${yc.toFixed(2)}; last ${on.pts.slice(-6).map(p => p.u + ":" + p.d.toFixed(2)).join(" ")})`);
 }
 
 //--- 5. carveFallSites:false ---

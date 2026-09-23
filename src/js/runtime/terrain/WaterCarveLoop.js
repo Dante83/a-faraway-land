@@ -317,7 +317,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var bed = new Float32Array(n);
       for(var i = 0; i < n; i++){ var v = G0[i] + delta[i]; bed[i] = v < 0 ? 0 : (v > 1 ? 1 : v); }
       prog(r, 0.05, 'carve loop ' + (r + 1) + ': routing');
-      return o.solveD8(bed).then(function(d8){
+      return o.solveD8(bed, c.fallSites).then(function(d8){
         var before = { depth: d8.depth.slice(), level: d8.level.slice(), type: (d8.waterType || d8.type).slice(),   //a worker message's own `type` is 'done'
                        body: d8.body, discharge: d8.discharge };
         prog(r, 0.3, 'carve loop ' + (r + 1) + ': shallow water');

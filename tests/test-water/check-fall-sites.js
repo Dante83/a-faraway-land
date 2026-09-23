@@ -14,6 +14,8 @@
 //  6. A site deeper than carveFallMaxCutM is skipped; its segment exports without a site.
 //  7. The carve <-> shallow-water loop (WaterCarveLoop) holds with the pools in place and ships
 //     the sites of the round it keeps.
+//  8. Two ledges 10 m apart are ONE staircase: the second's approach reaches back to the first's
+//     pool at the first's lower tread, so no strip of old ground stands between them as a sill.
 const fs = require('fs');
 const path = require('path');
 const { loadEngine, assert } = require('./common');
@@ -173,6 +175,24 @@ const desc = sites => sites.map(S => `${S.step + 1}/${S.steps} ${S.drop.toFixed(
   assert(scour > 20, `a scour pool is dug in the seabed at the landing (${scour} cells)`);
   assert(rim > 0 && rimTop <= -0.3 + 1e-3, `its sand is a rim round it that stays under the sea (${rim} cells, top ${rimTop.toFixed(2)} m)`);
   assert(cliffMoved === 0, `the cliff outside the channel is untouched (${cliffMoved} cells moved)`);
+}
+
+//--- 8. two ledges, one staircase ---
+{
+  const floorAt = u => u < 60 ? 60 - 0.01 * u : (u < 61 ? 59.4 - 4 * (u - 60) : (u < 71 ? 55.4 - 0.01 * (u - 61) : (u < 72 ? 55.3 - 4 * (u - 71) : 51.3 - 0.01 * (u - 72))));
+  //the rim of an old bowl between them, broken where the creek runs (a sill across the wet width, no dam)
+  const bump = (u, v) => (u > 67 && u < 68.5 && Math.abs(v) > 1.5 ? 0.8 : 0);
+  const R = solve(creek(floorAt, bump), {}, { sources: [{ ...srcAt(6), discharge: 4 }] });
+  const S = R.c.fallSites;
+  assert(S.length === 2 && S[0].cascade === S[1].cascade && S[0].step === 0 && S[1].step === 1 && S.every(t => t.steps === 2),
+         `two ledges 10 m apart are one staircase (${desc(S)})`);
+  if(S.length === 2){
+    const between = cellsNear(S[1], -S[1].approach + 0.5, -0.5, 1.5).map(c => M(R.g2[c.i]) - M(S[1].level));
+    //the approach falls gently toward its lip from the tread above, never rising on the way
+    const drop = M(S[0].below) - M(S[1].level);
+    assert(drop >= 0 && drop < 0.1 && Math.max(...between) <= drop + 0.01,
+           `...the second's approach runs level from the first's pool to its lip (highest ${(100 * Math.max(...between)).toFixed(1)} cm over it; levels ${M(S[0].below).toFixed(3)} / ${M(S[1].level).toFixed(3)})`);
+  }
 }
 
 //--- 5. carveFallSites:false ---

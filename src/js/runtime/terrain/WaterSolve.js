@@ -107,6 +107,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
                                 //treads this deep (pools below them not counted); a site
                                 //needing more is left to the plain carve
     carveFallBlendM:    3,      //bank blend outside the wet width, back to the ground
+    carveFallAxisSnapDeg: 6,    //a lip within this of a grid axis/diagonal is laid ON it (FUDGE:
+                                //square to the reach within 6°, but a straight row of cells, no jog)
     carveFallScourRimK: 0.5,    //sea landings: share of the scoured sand piled in a rim round
                                 //the pool (Dante: "a bit of rising ... in a ring about it")
     carveMaxCutM:       3,      //deepest a creek trenches through a rise along its reach. Past
@@ -1833,6 +1835,12 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     };
     var cascade = 0;
     var bedJ = [], bedV = [], bankJ = [], bankV = [], seaJ = [], seaV = [];
+    //CASCADES. A site whose lip is a short walk below another's foot is the next step of the same
+    //staircase: its approach reaches back to meet that site's pool, at that site's lower tread.
+    //Stamped apart, the strip between them kept the old ground (falls-lab B: a 1.5 m rim of the
+    //original bowl stood 0.3-0.9 m over both treads, a sill in front of the next lip).
+    var linkOf = new Int32Array(n).fill(-1), recs = [], byCascade = [];
+    var linkGapM = 12;
 
     for(var o = 0; o < n; o++){
       var z0 = order[o];
@@ -1850,6 +1858,12 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       if(foot < 0) continue;
       var landBody = bodyKind(foot);
       var topN = bedC[z0];
+      var rec = linkOf[z0] >= 0 ? recs[linkOf[z0]] : null;
+      if(rec && (topN - rec.belowN) * vS > 1.0) rec = null;
+      //...and meets it at its tread, unless the step above lands in a lake: the ground between is
+      //then that lake's rim, and cutting the approach through it would drain it (the gorge rule)
+      var meet = !!(rec && rec.dug);
+      if(meet) topN = Math.min(topN, rec.belowN);
       var footN = landBody ? landBody.level : (isR[foot] ? bedC[foot] : g[foot]);
       var D = (topN - footN) * vS;
       if(!(D >= P.waterfallMinDropM)) continue;
@@ -1869,6 +1883,14 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var fl = Math.sqrt(fx * fx + fy * fy);
       if(!(fl > 0)) continue;
       fx /= fl; fy /= fl;
+      //Near a grid axis or diagonal, ON it: a lip a degree or two off an axis is a row of cells
+      //with a one-cell jog (a 0.5 m step in falls-lab C's takeoff line), and the chord is only good
+      //to a few degrees anyway where D8 wanders over a pool (4.4° on falls-lab B's last step).
+      var snapR = P.carveFallAxisSnapDeg * DEG2RAD;
+      if(snapR > 0){
+        var ang = Math.atan2(fy, fx), q8 = Math.round(ang / (Math.PI / 4)) * (Math.PI / 4);
+        if(Math.abs(ang - q8) <= snapR){ fx = Math.cos(q8); fy = Math.sin(q8); if(Math.abs(fx) < 1e-12) fx = 0; if(Math.abs(fy) < 1e-12) fy = 0; }
+      }
       var sOf = function(c){ var cx = c % w, cy = (c - cx) / w; return ((cx - ox) * fx + (cy - oy) * fy) * sp; };
       //the centreline profile the lips are placed on: upstream, the run, the foot
       var prof = upPath.concat(cells, [foot]);
@@ -1928,6 +1950,13 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       }
       if((holdEnd ? p[1] : p[1] - La) < sHold - 0.5 * sp){ out.skipped++; continue; }
       var sStart = p[1] - La, sEnd = p[nS] + pl.xL + pl.poolR;
+      if(meet){
+        var sPrev = ((rec.ex - ox) * fx + (rec.ey - oy) * fy) * sp;
+        if(sPrev < sStart && sPrev > sStart - linkGapM) sStart = sPrev;
+      }
+      //the approach falls carveMinSlope to the lip; a linked one runs from the tread above
+      var appRise = slopeN;
+      if(meet && p[1] - sStart > 1e-6) appRise = Math.max(slopeN, (rec.belowN - A[1]) / (p[1] - sStart));
       var hw = 0.5 * W, outer = hw + P.carveFallBlendM, poolDN = P.carveFallPoolK * pl.h / vS;
       var kinds = [], lands = [];
       for(k = 1; k <= nS; k++){
@@ -1950,7 +1979,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           if(body[j] >= 0) continue;                  //standing water is never carved (the sea: below)
           var kk = 0;
           while(kk < nS && sC > p[kk + 1]) kk++;      //lips passed
-          var tread = kk < nS ? A[kk + 1] + slopeN * (p[kk + 1] - sC) : A[nS + 1];
+          var tread = kk < nS ? A[kk + 1] + (kk === 0 ? appRise : slopeN) * (p[kk + 1] - sC) : A[nS + 1];
           var bv = tread;
           if(kk > 0 && kinds[kk] !== 'lake'){
             var rr = Math.sqrt((sC - p[kk] - pl.xL) * (sC - p[kk] - pl.xL) + tC * tC);
@@ -2007,23 +2036,40 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       for(k = 0; k < bankJ.length; k++){ j = bankJ[k]; if(bankV[k] > out.bank[j]) out.bank[j] = bankV[k]; }
       for(k = 0; k < seaJ.length; k++) out.sea[seaJ[k]] += seaV[k];
       for(k = 0; k < bedJ.length; k++) if(isR[bedJ[k]]) out.own[bedJ[k]] = 1;
+      var cid = rec ? rec.cascade : cascade++, stepBase = rec ? rec.nextStep : 0;
+      if(!byCascade[cid]) byCascade[cid] = [];
       for(k = 1; k <= nS; k++){
         var lipX = ox + fx * p[k] / sp, lipY = oy + fy * p[k] / sp;
         var poolX = ox + fx * (p[k] + pl.xL) / sp, poolY = oy + fy * (p[k] + pl.xL) / sp;
-        out.sites.push({
-          cascade: cascade, step: k - 1, steps: nS,
+        var site = {
+          cascade: cid, step: stepBase + k - 1, steps: nS,
           x: lipX, y: lipY, fx: fx, fy: fy,                 //lip centre (grid cells) and the reach
           halfW: hw, wetWidth: W, discharge: Qz,            //m, m, m3/s
           level: A[k], below: A[k + 1],                     //bed above / below the lip (normalized)
           drop: (A[k] - A[k + 1]) * vS,
-          approach: k === 1 ? La : p[k] - p[k - 1],         //tread length before this lip (m)
+          approach: k === 1 ? p[1] - sStart : p[k] - p[k - 1],   //tread length before this lip (m)
           landing: pl.xL, depth: dT,                        //jet reach (m), tread water depth (m)
           pool: { x: poolX, y: poolY, radius: pl.poolR, kind: kinds[k],
                   depth: kinds[k] === 'lake' ? 0 : P.carveFallPoolK * pl.h,
                   level: kinds[k] === 'dug' ? A[k + 1] + dTN : lands[k].level }
-        });
+        };
+        out.sites.push(site); byCascade[cid].push(site);
       }
-      cascade++;
+      //the next site that starts within reach below this one's foot is its next step
+      var ri = recs.length;
+      recs.push({ cascade: cid, nextStep: stepBase + nS, belowN: A[nS + 1], dug: kinds[nS] === 'dug',
+                  ex: ox + fx * sEnd / sp, ey: oy + fy * sEnd / sp });
+      var lc2 = foot, walked = 0, reachM = Math.max(0, sEnd - sFoot) + linkGapM;
+      while(lc2 >= 0 && walked <= reachM){
+        if(linkOf[lc2] < 0) linkOf[lc2] = ri;
+        var nd = down[lc2];
+        if(nd < 0) break;
+        walked += _stepLen(lc2, nd, w, sp); lc2 = nd;
+      }
+    }
+    for(k = 0; k < byCascade.length; k++){
+      var cs = byCascade[k] || [];
+      for(var q3 = 0; q3 < cs.length; q3++) cs[q3].steps = cs.length;
     }
     return out;
   }

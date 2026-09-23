@@ -2305,13 +2305,16 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     var surf = function(t, d){ return t.level + (yAt(t, d) + S0 * d) / vS; };
     var byCascade = {};
     for(var k = 0; k < sites.length; k++){ var c = sites[k].cascade; (byCascade[c] = byCascade[c] || [])[sites[k].step] = sites[k]; }
-    var put = function(j, lvl, vx, vz){
+    var put = function(j, lvl, vx, vz, e){
       if(!(lvl > g[j])) return;
       wl[j] = lvl; depth[j] = (lvl - g[j]) * vS;
       velX[j] = vx; velZ[j] = vz;
-      var Fr = Math.sqrt(vx * vx + vz * vz) / Math.sqrt(GRAVITY * Math.max(depth[j], 0.02));
-      energy[j] = Math.min(1, Fr / P.froudeWhitewater);
-      if(type[j] !== P.typeWhitewater) type[j] = energy[j] >= P.whitewaterTypeAt ? P.typeWhitewater : P.typeRiver;
+      if(e == null){
+        var Fr = Math.sqrt(vx * vx + vz * vz) / Math.sqrt(GRAVITY * Math.max(depth[j], 0.02));
+        e = Math.min(1, Fr / P.froudeWhitewater);
+      }
+      energy[j] = e;
+      type[j] = e >= P.whitewaterTypeAt ? P.typeWhitewater : P.typeRiver;
       written++;
     };
     for(k = 0; k < sites.length; k++){
@@ -2329,6 +2332,13 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           poolLvl = (je >= 0 && wl[je] > 0) ? wl[je] : t.pool.level;
         }
       }
+      //The approach is the glassy tongue before a brink, not whitewater: the Froude number does
+      //climb to 1 at the lip, but the water is accelerating smoothly, and energy from it put a
+      //band of foam on the approach that stopped dead at the sheet (Dante, falls-lab A,
+      //2026-09-23). It keeps the creek's own energy where the approach begins and calms to 0 at
+      //the lip.
+      var ex0 = Math.round(t.x - t.fx * (t.approach + 1) / sp), ey0 = Math.round(t.y - t.fy * (t.approach + 1) / sp);
+      var eUp = (ex0 >= 0 && ey0 >= 0 && ex0 < w && ey0 < h && wl[ey0 * w + ex0] >= 0) ? Math.min(energy[ey0 * w + ex0], P.whitewaterTypeAt - 0.05) : 0;
       var bx = Math.round(t.x), by = Math.round(t.y), touched = {};
       for(var y = Math.max(0, by - ext); y <= Math.min(h - 1, by + ext); y++){
         for(var x = Math.max(0, bx - ext); x <= Math.min(w - 1, bx + ext); x++){
@@ -2336,11 +2346,20 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           var j = y * w + x;
           //a pool the carve dug is an auto-lake of the re-solve: part of the site, not a lake
           var own = body[j] < 0 || (bodies[body[j]] && bodies[body[j]].auto);
+          //the shoulders are dry rock: the D8 discs left films and pools on them (falls-lab B's
+          //approach, E's lip), which drew as flat shards of creek beside the fall
+          var shoulderW = t.shoulder || 0;
+          if(shoulderW > 0 && Math.abs(tM) > t.halfW + 0.5 && Math.abs(tM) <= t.halfW + shoulderW && own && wl[j] >= 0 &&
+             sM >= -t.approach && sM <= (poolLvl != null ? t.landing + poolR : 1)){
+            var inPoolDisc = poolLvl != null && Math.sqrt((sM - t.landing) * (sM - t.landing) + tM * tM) <= poolR;
+            if(!inPoolDisc){ wl[j] = -1; depth[j] = 0; velX[j] = 0; velZ[j] = 0; energy[j] = 0; type[j] = 0; written++; continue; }
+          }
           if(sM <= 0 && sM >= -t.approach && Math.abs(tM) <= t.halfW && own){
             //q over the water actually standing here (a linked step's approach reaches back over
             //the pool above, metres deep)
             var d = -sM, lv0 = surf(t, d), v = qw / Math.max((lv0 - g[j]) * vS, 0.05);
-            put(j, lv0, t.fx * v, t.fy * v);
+            var uA = Math.min(1, d / Math.max(t.approach, 1e-3));
+            put(j, lv0, t.fx * v, t.fy * v, eUp * uA * uA * (3 - 2 * uA));
           } else if(poolLvl != null && sM > 0){
             //the disc, and the whole wet width over the pool's reach (the tread beside the disc
             //lies under the pool's surface too; left dry, it stood 0.3 m under water next door)
@@ -2348,7 +2367,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
             if(pr > poolR && !(Math.abs(tM) <= t.halfW && sM <= t.landing + poolR)) continue;
             if(body[j] >= 0 && bodies[body[j]] && bodies[body[j]].kind === 'ocean') continue;
             var dep = (poolLvl - g[j]) * vS, vp = dep > 0.05 ? Math.min(qw / dep, 1) : 0;
-            put(j, poolLvl, t.fx * vp, t.fy * vp);
+            put(j, poolLvl, t.fx * vp, t.fy * vp, body[j] >= 0 ? energy[j] : null);
             if(body[j] >= 0 && bodies[body[j]] && bodies[body[j]].auto) touched[body[j]] = 1;
           }
         }

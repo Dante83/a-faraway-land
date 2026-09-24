@@ -111,4 +111,24 @@ const tileSize = 128;                                                    //4×4 
          `coarse depth tracks the field (lod1 ${dBack.toFixed(1)} m vs solve ${dSolve.toFixed(1)} m)`);
 }
 
+//A carved fall's lip (fields.fallSites): the 1 m texels straddling it are DRY. Half on the lip,
+//such a texel held the lip's level half a texel out over the face, and the creek drew a shelf
+//and a drape there, and waterfall strands "plunged" into it (falls-lab, 2026-09-23).
+{
+  const w = 64, h = 64, n = w * h, worldX = 32, worldZ = 32;             //0.5 m cells
+  const F = { w, h, level: new Float32Array(n).fill(0.5), depth: new Float32Array(n).fill(0.5),
+              velX: new Float32Array(n), velZ: new Float32Array(n), energy: new Float32Array(n), type: new Uint8Array(n),
+              fallSites: [{ x: 31.5, y: 31.5, fx: 0, fy: 1, halfW: 5, shoulder: 1 }] };   //lip at world z 16, x 16
+  const t = 32, tile = X.buildTile(F, { texels: t, tileMinX: 0, tileMinZ: 0, tileSpan: 32, worldX, worldZ, maxDepth: 60, velocityRange: 16 });
+  const step = 32 / (t - 1), wetAt = (tx, tz) => tile.level[4 * (tz * t + tx) + 3] > 0;
+  let straddleWet = 0, straddle = 0, elseDry = 0;
+  for(let tz = 0; tz < t; tz++) for(let tx = 0; tx < t; tx++){
+    const wx = tx * step, wz = tz * step;
+    const onLip = Math.abs(wz - 16) < 0.5 * step && Math.abs(wx - 16) <= 6 + 0.5 * step;
+    if(onLip){ straddle++; if(wetAt(tx, tz)) straddleWet++; } else if(!wetAt(tx, tz)) elseDry++;
+  }
+  assert(straddle > 0 && straddleWet === 0 && elseDry === 0,
+         `texels straddling a carved lip are dry (${straddle} of them, ${straddleWet} wet), the rest stay wet (${elseDry} dry)`);
+}
+
 console.log(process.exitCode ? 'check-export: FAIL' : 'check-export: PASS');

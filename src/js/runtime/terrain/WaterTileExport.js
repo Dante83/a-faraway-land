@@ -149,6 +149,18 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var minWet = this.MIN_WET_DEPTH, minFrac = this.MIN_WET_FRACTION;
       var boxed = half >= (worldX / fields.w) * 0.5 || half >= (worldZ / fields.h) * 0.5;
 
+      //Carved fall lips (fields.fallSites, WaterSolve 1c): a texel whose footprint straddles a
+      //lip is DRY. Its wet half is the lip's water, so it held the lip's level half a texel out
+      //over the face, and every consumer read a shelf of water there: a creek strip draped down
+      //the cliff, a band at the brink, strands "plunging" into it (falls-lab, 2026-09-23). The
+      //creek now ends at the lip and the waterfall sheet takes it from there.
+      var lips = [];
+      var fs = fields.fallSites || [];
+      for(var li = 0; li < fs.length; li++){
+        var F = fs[li], cX = worldX / fields.w, cZ = worldZ / fields.h;
+        lips.push({ x: (F.x + 0.5) * cX, z: (F.y + 0.5) * cZ, nx: F.fx, nz: F.fy,
+                    across: F.halfW + (F.shoulder || 0) + half, reach: half * (Math.abs(F.fx) + Math.abs(F.fy)) });
+      }
       var level = new Uint8ClampedArray(4 * t * t);
       var flow  = new Uint8ClampedArray(4 * t * t);
       var cls   = new Uint8ClampedArray(4 * t * t);
@@ -160,7 +172,12 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           var wx = minX + tx * step;
           var o = 4 * (ty * t + tx);
           var s = _sample(fields, wx, wz, half, half, worldX, worldZ);
-          if(!(s.depth > minWet) || (boxed && s.wetFraction < minFrac)){
+          var onLip = false;
+          for(var lk = 0; lk < lips.length && !onLip; lk++){
+            var L = lips[lk], ddx = wx - L.x, ddz = wz - L.z;
+            if(Math.abs(ddx * L.nx + ddz * L.nz) < L.reach && Math.abs(-ddx * L.nz + ddz * L.nx) <= L.across) onLip = true;
+          }
+          if(onLip || !(s.depth > minWet) || (boxed && s.wetFraction < minFrac)){
             //Dry texel: all-zero level (A=0 is the mask), EXACT-ZERO velocity, empty class.
             flow[o] = 128; flow[o + 1] = 0; flow[o + 2] = 128; flow[o + 3] = 0;
             //(raw 32768 big-endian = 128,0 — "no velocity", not "hard -range".)

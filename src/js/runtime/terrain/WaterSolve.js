@@ -2069,7 +2069,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var maxCut = 0;
       var s0 = sStart - rampUp, s1 = sEnd + rampDn;
       var poolStraight = Math.max(0, hw - 1);
-      var outer = Math.max(hw + shoulder, poolStraight + pl.poolR) + blend;
+      var outer = hw + shoulder + blend;
       var ext = Math.ceil((Math.max(Math.abs(s0), Math.abs(s1)) + outer) / sp) + 1;
       for(y = Math.max(0, oy - ext); y <= Math.min(h - 1, oy + ext); y++){
         for(x = Math.max(0, ox - ext); x <= Math.min(w - 1, ox + ext); x++){
@@ -2088,6 +2088,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
             //face, which cut through the base of every sheet (falls-lab B and D, 2026-09-23).
             var tSt = Math.max(0, Math.abs(tC) - poolStraight);
             var rr = Math.sqrt((sC - p[kk] - pl.xL) * (sC - p[kk] - pl.xL) + tSt * tSt);
+            //...and no wider than the water and half a shoulder: its round ends reached past the
+            //shoulders into the shaped band and left a pit of water of its own there (D, 2026-09-23)
+            if(Math.abs(tC) > hw + 0.5 * shoulder) rr = Infinity;
             if(rr < pl.poolR){
               var u = (rr / pl.poolR - 0.6) / 0.4; u = u < 0 ? 0 : u;
               pb = A[kk + 1] - poolDN * (1 - u * u * (3 - 2 * u)); inPool = true;
@@ -2389,9 +2392,12 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
             var tSt2 = Math.max(0, Math.abs(tM) - Math.max(0, t.halfW - 1));
             var pr = Math.sqrt((sM - t.landing) * (sM - t.landing) + tSt2 * tSt2);
             if(pr > poolR && !(Math.abs(tM) <= t.halfW && sM <= t.landing + poolR)) continue;
+            if(Math.abs(tM) > t.halfW + 0.5 * (t.shoulder || 0)) continue;
             if(body[j] >= 0 && bodies[body[j]] && bodies[body[j]].kind === 'ocean') continue;
             var dep = (poolLvl - g[j]) * vS, vp = dep > 0.05 ? Math.min(qw / dep, 1) : 0;
-            if(!(poolLvl > g[j]) && body[j] < 0){ dry(j); continue; }        //the face, above the pool
+            //the face, above the pool; past the landing the rim is where the pool spills on into
+            //the creek, and drying it cut the pool off (D's lower pool, 2026-09-23)
+            if(!(poolLvl > g[j]) && body[j] < 0){ if(sM <= t.landing) dry(j); continue; }
             put(j, poolLvl, t.fx * vp, t.fy * vp, body[j] >= 0 ? energy[j] : null);
             if(body[j] >= 0 && bodies[body[j]] && bodies[body[j]].auto) touched[body[j]] = 1;
           } else if(poolLvl == null && sM > 0 && sM <= t.landing + 1 && Math.abs(tM) <= t.halfW + (t.shoulder || 0) && body[j] < 0){

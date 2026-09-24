@@ -2012,10 +2012,23 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var hw = 0.5 * W, poolDN = P.carveFallPoolK * pl.h / vS;
       var shoulder = Math.max(P.carveFallShoulderM, P.carveFallShoulderK * W);
       var blend = Math.max(P.carveFallBlendM, P.carveFallBlendK * W);
-      var kinds = [], lands = [];
+      var kinds = [], lands = [], touch = [];
       for(k = 1; k <= nS; k++){
         var lc = cellOf(ox + fx * (p[k] + pl.xL) / sp, oy + fy * (p[k] + pl.xL) / sp);
         var lb = bodyKind(lc);
+        touch[k] = (lb && lb.kind !== 'ocean') ? lb : null;   //a dug pool that runs into a lake stands at its level
+        //A lake is the pool only where it takes the WHOLE landing line: falls-lab C's bowl is
+        //narrower at the cliff foot than its 21 m curtain, and the edges landed on the bank
+        //(splash and foam lopsided onto the land, Dante 2026-09-23). Then the site digs its pool,
+        //which runs into the lake.
+        if(!(lb && lb.kind === 'ocean')){
+          for(var q5 = -2; q5 <= 2; q5++){
+            var tq = 0.5 * q5 * hw, lq = cellOf(ox + (fx * (p[k] + pl.xL) - fy * tq) / sp, oy + (fy * (p[k] + pl.xL) + fx * tq) / sp);
+            var bq = bodyKind(lq);
+            if(bq && bq.kind !== 'ocean' && !touch[k]) touch[k] = bq;
+            if(bq !== lb) lb = null;
+          }
+        }
         kinds[k] = lb ? (lb.kind === 'ocean' ? 'sea' : 'lake') : 'dug';
         lands[k] = lb;
       }
@@ -2055,7 +2068,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       bedJ.length = bedV.length = bankJ.length = bankV.length = seaJ.length = seaV.length = 0;
       var maxCut = 0;
       var s0 = sStart - rampUp, s1 = sEnd + rampDn;
-      var outer = Math.max(hw + shoulder, pl.poolR) + blend;
+      var poolStraight = Math.max(0, hw - 1);
+      var outer = Math.max(hw + shoulder, poolStraight + pl.poolR) + blend;
       var ext = Math.ceil((Math.max(Math.abs(s0), Math.abs(s1)) + outer) / sp) + 1;
       for(y = Math.max(0, oy - ext); y <= Math.min(h - 1, oy + ext); y++){
         for(x = Math.max(0, ox - ext); x <= Math.min(w - 1, ox + ext); x++){
@@ -2069,7 +2083,11 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           var tread = floorAt(sC);
           var pb = Infinity, inPool = false;
           if(kk > 0 && kinds[kk] !== 'lake'){
-            var rr = Math.sqrt((sC - p[kk] - pl.xL) * (sC - p[kk] - pl.xL) + tC * tC);
+            //a STADIUM, not a disc: full depth across the whole wet width, rounding off only past
+            //it. A disc left the sheet's outer edges landing on tread-level rock in front of the
+            //face, which cut through the base of every sheet (falls-lab B and D, 2026-09-23).
+            var tSt = Math.max(0, Math.abs(tC) - poolStraight);
+            var rr = Math.sqrt((sC - p[kk] - pl.xL) * (sC - p[kk] - pl.xL) + tSt * tSt);
             if(rr < pl.poolR){
               var u = (rr / pl.poolR - 0.6) / 0.4; u = u < 0 ? 0 : u;
               pb = A[kk + 1] - poolDN * (1 - u * u * (3 - 2 * u)); inPool = true;
@@ -2143,7 +2161,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           landing: pl.xL, depth: dT,                        //jet reach (m), tread water depth (m)
           pool: { x: poolX, y: poolY, radius: pl.poolR, kind: kinds[k],
                   depth: kinds[k] === 'lake' ? 0 : P.carveFallPoolK * pl.h,
-                  level: kinds[k] === 'dug' ? A[k + 1] + dTN : lands[k].level }
+                  level: kinds[k] === 'dug' ? (touch[k] ? touch[k].level : A[k + 1] + dTN) : lands[k].level }
         };
         out.sites.push(site); byCascade[cid].push(site);
       }
@@ -2305,6 +2323,10 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     var surf = function(t, d){ return t.level + (yAt(t, d) + S0 * d) / vS; };
     var byCascade = {};
     for(var k = 0; k < sites.length; k++){ var c = sites[k].cascade; (byCascade[c] = byCascade[c] || [])[sites[k].step] = sites[k]; }
+    var dry = function(j){
+      if(wl[j] < 0) return;
+      wl[j] = -1; depth[j] = 0; velX[j] = 0; velZ[j] = 0; energy[j] = 0; type[j] = 0; written++;
+    };
     var put = function(j, lvl, vx, vz, e){
       if(!(lvl > g[j])) return;
       wl[j] = lvl; depth[j] = (lvl - g[j]) * vS;
@@ -2321,7 +2343,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var t = sites[k], hwC = t.halfW / sp, qw = t.discharge / t.wetWidth;
       var next = byCascade[t.cascade] && byCascade[t.cascade][t.step + 1];
       var reach = Math.max(t.approach, 0) + 1, poolR = t.pool ? t.pool.radius : 0;
-      var ext = Math.ceil((Math.max(reach, t.landing + poolR) + t.halfW) / sp) + 2;
+      var ext = Math.ceil((Math.max(reach, t.landing + poolR) + t.halfW + poolR) / sp) + 2;
       //the pool stands where the water past it starts: the next approach's top, else the creek
       var poolLvl = null;
       if(t.pool && t.pool.kind === 'dug'){
@@ -2351,7 +2373,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           var shoulderW = t.shoulder || 0;
           if(shoulderW > 0 && Math.abs(tM) > t.halfW + 0.5 && Math.abs(tM) <= t.halfW + shoulderW && own && wl[j] >= 0 &&
              sM >= -t.approach && sM <= (poolLvl != null ? t.landing + poolR : 1)){
-            var inPoolDisc = poolLvl != null && Math.sqrt((sM - t.landing) * (sM - t.landing) + tM * tM) <= poolR;
+            var tSt3 = Math.max(0, Math.abs(tM) - Math.max(0, t.halfW - 1));
+            var inPoolDisc = poolLvl != null && Math.sqrt((sM - t.landing) * (sM - t.landing) + tSt3 * tSt3) <= poolR;
             if(!inPoolDisc){ wl[j] = -1; depth[j] = 0; velX[j] = 0; velZ[j] = 0; energy[j] = 0; type[j] = 0; written++; continue; }
           }
           if(sM <= 0 && sM >= -t.approach && Math.abs(tM) <= t.halfW && own){
@@ -2363,12 +2386,19 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           } else if(poolLvl != null && sM > 0){
             //the disc, and the whole wet width over the pool's reach (the tread beside the disc
             //lies under the pool's surface too; left dry, it stood 0.3 m under water next door)
-            var pr = Math.sqrt((sM - t.landing) * (sM - t.landing) + tM * tM);
+            var tSt2 = Math.max(0, Math.abs(tM) - Math.max(0, t.halfW - 1));
+            var pr = Math.sqrt((sM - t.landing) * (sM - t.landing) + tSt2 * tSt2);
             if(pr > poolR && !(Math.abs(tM) <= t.halfW && sM <= t.landing + poolR)) continue;
             if(body[j] >= 0 && bodies[body[j]] && bodies[body[j]].kind === 'ocean') continue;
             var dep = (poolLvl - g[j]) * vS, vp = dep > 0.05 ? Math.min(qw / dep, 1) : 0;
+            if(!(poolLvl > g[j]) && body[j] < 0){ dry(j); continue; }        //the face, above the pool
             put(j, poolLvl, t.fx * vp, t.fy * vp, body[j] >= 0 ? energy[j] : null);
             if(body[j] >= 0 && bodies[body[j]] && bodies[body[j]].auto) touched[body[j]] = 1;
+          } else if(poolLvl == null && sM > 0 && sM <= t.landing + 1 && Math.abs(tM) <= t.halfW + (t.shoulder || 0) && body[j] < 0){
+            //Landing in a lake or the sea: between the lip and the water is the face. The D8 stamp
+            //left its fall cells wet at the creek's depth there, and a 1 m texel over them stood
+            //metres of water on the rock (a chunk of "lake floating in the sky", Dante 2026-09-23).
+            dry(j);
           }
         }
       }

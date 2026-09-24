@@ -153,11 +153,16 @@ const desc = sites => sites.map(S => `${S.step + 1}/${S.steps} ${S.drop.toFixed(
 {
   const L = 60;
   const floorAt = u => u < L ? 60 - 0.01 * u : (u < L + 1 ? 59.4 - 6 * (u - L) : 53.4 - 0.01 * (u - L - 1));
-  const lake = (u, v) => { const r = Math.hypot(u - (L + 14), v) / 14; return r < 1 ? -3 * (1 - r * r) : 0; };
+  //wide enough to take the whole landing line (a narrower one gets a dug pool running into it)
+  const lake = (u, v) => { const r = Math.hypot(u - (L + 12), v) / 16; return r < 1 ? -4 * (1 - r * r) : 0; };
   const intents = { sources: [{ ...srcAt(6), discharge: 4 }] };
   const R = solve(creek(floorAt, lake), {}, intents);
   const S = R.c.fallSites;
-  assert(S.length === 1 && S[0].pool.kind === 'lake', `the fall lands in the lake, which is its pool (${desc(S)})`);
+  //the lake is the pool where it takes the whole landing line; where it does not (this one is
+  //lopsided round the creek's own path), a dug pool runs into it at the lake's level
+  const lakeM = M(R.r1.bodies[0].level), poolM = S[0] && M(S[0].pool.level);
+  assert(S.length === 1 && (S[0].pool.kind === 'lake' || (S[0].pool.kind === 'dug' && Math.abs(poolM - lakeM) < 0.35)),
+         `the fall lands in the lake, or a pool dug into it at its level (${desc(S)}, pool ${poolM.toFixed(2)} m, lake ${lakeM.toFixed(2)} m)`);
   let touched = 0, lakeCells = 0;
   for(let i = 0; i < m * m; i++) if(R.r1.body[i] >= 0){ lakeCells++; if(R.c.delta[i] !== 0) touched++; }
   assert(lakeCells > 100 && touched === 0, `the lake is never carved (${lakeCells} cells, ${touched} touched)`);

@@ -38,7 +38,8 @@
         {label: 'material height', wire: false, view: 5},
         {label: 'neutral-lit',     wire: false, view: 6},
         {label: 'triplanar wts',   wire: false, view: 7},
-        {label: 'POM offset',      wire: false, view: 8}
+        {label: 'POM offset',      wire: false, view: 8},
+        {label: 'wet ground (bank/film/under)', wire: false, view: 11}
       ];
 
       var chip = document.createElement('div');

@@ -231,10 +231,12 @@ ALand.core.validateMap = function(mapJson){
   //`height` is the optional material-scale heightmap for parallax-occlusion
   //mapping. Missing → MaterialLibrary substitutes a flat 128 layer (no POM).
   //`surfaceType` (e.g. 'grass'|'rock'|'water') + optional `acoustic` {low,mid,high}
-  //override tag the surface for the sound bake (echo-engine's materialAbsorption); both
-  //are ignored by the renderer. See core/acoustics.js. Optional `movement` overrides the
-  //surface's navmesh/avatar movement properties (friction/sink/deformation — see
-  //core/movement.js); also renderer-ignored. Names get cross-referenced from layer
+  //override tag the surface for the sound bake (echo-engine's materialAbsorption).
+  //surfaceType also picks the wet-ground defaults (MaterialLibrary.WETNESS_BY_SURFACE),
+  //which optional `porosity` (0..1) and `capillaryRiseM` (m) override per material.
+  //See core/acoustics.js. Optional `movement` overrides the surface's navmesh/avatar
+  //movement properties (friction/sink/deformation — see core/movement.js); also
+  //renderer-ignored. Names get cross-referenced from layer
   //channelMaps below.
   var materialNames = {};
   if(!Array.isArray(mapJson.materials)){
@@ -276,6 +278,8 @@ ALand.core.validateMap = function(mapJson){
       if(m.persistDir !== undefined && typeof m.persistDir !== 'string') errors.push(label + '.persistDir must be a string');
       //Sound (echo-engine) acoustic tags — optional, renderer-agnostic.
       if(m.surfaceType !== undefined && typeof m.surfaceType !== 'string') errors.push(label + '.surfaceType must be a string');
+      if(m.porosity !== undefined && !(typeof m.porosity === 'number' && m.porosity >= 0 && m.porosity <= 1)) errors.push(label + '.porosity must be a number in [0,1]');
+      if(m.capillaryRiseM !== undefined && !(typeof m.capillaryRiseM === 'number' && m.capillaryRiseM >= 0)) errors.push(label + '.capillaryRiseM must be a number >= 0');
       if(m.acoustic !== undefined){
         if(typeof m.acoustic !== 'object' || m.acoustic === null){
           errors.push(label + '.acoustic must be an object {low,mid,high}');

@@ -94,12 +94,46 @@ ALand.runtime.MaterialLibrary._resolveHeightBlend = function(mat, hasHeight){
   return ALand.runtime.MaterialLibrary._HB_DEFAULT;
 };
 
+//How a material takes WATER (terrain.frag alandWetState). Porosity 0..1 says how much wetting
+//darkens it and how little it glosses (a porous surface drinks the water); capillary rise is
+//how far up a bank the water table wets it, in metres. Keyed by the same surfaceType the
+//movement and acoustics tables use, and overridable per material in map.json with `porosity`
+//and `capillaryRiseM`. Ballpark numbers (soil physics: fine sand ~0.1-0.3 m of capillary
+//rise, silty soil 0.5 m and more, gravel centimetres); tune them on a real bank, not here.
+//A material with no surfaceType takes 'default'.
+ALand.runtime.MaterialLibrary.WETNESS_BY_SURFACE = {
+  //          porosity  capillary m
+  rock:    { porosity: 0.15, capillaryRiseM: 0.03 },
+  stone:   { porosity: 0.10, capillaryRiseM: 0.02 },
+  sand:    { porosity: 1.00, capillaryRiseM: 0.25 },
+  soil:    { porosity: 0.90, capillaryRiseM: 0.50 },
+  grass:   { porosity: 0.45, capillaryRiseM: 0.40 },
+  moss:    { porosity: 0.80, capillaryRiseM: 0.40 },
+  snow:    { porosity: 0.50, capillaryRiseM: 0.10 },
+  wood:    { porosity: 0.60, capillaryRiseM: 0.10 },
+  foliage: { porosity: 0.30, capillaryRiseM: 0.10 },
+  water:   { porosity: 0.00, capillaryRiseM: 0.00 },
+  mud:     { porosity: 0.60, capillaryRiseM: 0.60 },
+  ice:     { porosity: 0.00, capillaryRiseM: 0.00 },
+  gravel:  { porosity: 0.50, capillaryRiseM: 0.05 },
+  'default': { porosity: 0.60, capillaryRiseM: 0.30 }
+};
+ALand.runtime.MaterialLibrary._resolveWetness = function(mat){
+  var T = ALand.runtime.MaterialLibrary.WETNESS_BY_SURFACE;
+  var base = (mat && T[mat.surfaceType]) || T['default'];
+  var por = (mat && mat.porosity != null) ? +mat.porosity : base.porosity;
+  var cap = (mat && mat.capillaryRiseM != null) ? +mat.capillaryRiseM : base.capillaryRiseM;
+  return { porosity: Math.min(Math.max(por, 0), 1), capillaryRiseM: Math.max(cap, 0) };
+};
+
 //(Re)build the N×2 RGBA32F parameter table, read by integer texel index.
 //  ROW 0 (y=0), one texel per material:
 //    r = 1/tiling (UV per world unit — the shader wants the inverse of map.json "tiling")
 //    g = heightBlend strength   b = displacementScale (world metres)   a = hasHeight
 //  ROW 1 (y=1):
-//    r = heightLo   g = height GAIN (1/(hi−lo))   b, a = unused
+//    r = heightLo   g = height GAIN (1/(hi−lo))
+//    b = porosity 0..1   a = capillary rise (m)   — the wet band (terrain.frag alandWetState),
+//        see _resolveWetness
 //Row 1 is what lets the shader normalize each material's height map to a full 0..1 before
 //comparing materials (see _heightRange). It is a second ROW rather than more channels
 //because row 0's channel order is pinned by the shader and by tests/test-splat-index.
@@ -120,6 +154,9 @@ ALand.runtime.MaterialLibrary.prototype._buildParamsTex = function(){
     var span = hi - lo;
     data[(n + i)*4]     = lo;
     data[(n + i)*4 + 1] = (span > 1e-4) ? 1 / span : 1;
+    var wet = ALand.runtime.MaterialLibrary._resolveWetness(this.materials[i]);
+    data[(n + i)*4 + 2] = wet.porosity;
+    data[(n + i)*4 + 3] = wet.capillaryRiseM;
   }
   if(this.paramsTex && this.paramsTex.image && this.paramsTex.image.width === n &&
      this.paramsTex.image.height === 2){
@@ -655,6 +692,8 @@ ALand.runtime.MaterialLibrary.prototype.addMaterial = function(spec, images, opt
   //row, acoustic {low,mid,high} overrides it outright. Consumed by the sound probe bake +
   //soundscape export (acoustics.resolve falls back to 'default' when both are unset).
   if(spec.surfaceType) mat.surfaceType = spec.surfaceType;
+  if(spec.porosity != null) mat.porosity = spec.porosity;
+  if(spec.capillaryRiseM != null) mat.capillaryRiseM = spec.capillaryRiseM;
   if(spec.acoustic) mat.acoustic = spec.acoustic;
   //Movement profile (optional; see core/movement.js): same surfaceType tag names the
   //preset row, movement {…} partially overrides it. Consumed by the navmesh bake +
@@ -754,6 +793,9 @@ ALand.runtime.MaterialLibrary.prototype.updateMaterial = function(index, spec, i
   if(spec.folder !== undefined) mat.folder = spec.folder;
   //Acoustic profile: undefined = leave alone; null = clear back to the type default.
   if(spec.surfaceType !== undefined){ if(spec.surfaceType) mat.surfaceType = spec.surfaceType; else delete mat.surfaceType; }
+  //Wetness overrides: undefined = leave alone; null = back to the surfaceType's value.
+  if(spec.porosity !== undefined){ if(spec.porosity != null) mat.porosity = spec.porosity; else delete mat.porosity; }
+  if(spec.capillaryRiseM !== undefined){ if(spec.capillaryRiseM != null) mat.capillaryRiseM = spec.capillaryRiseM; else delete mat.capillaryRiseM; }
   if(spec.acoustic !== undefined){ if(spec.acoustic) mat.acoustic = spec.acoustic; else delete mat.acoustic; }
   if(spec.movement !== undefined){ if(spec.movement) mat.movement = spec.movement; else delete mat.movement; }
   //NOT mat.height — that is the on-disk path string, written by saveMaterials. See addMaterial.

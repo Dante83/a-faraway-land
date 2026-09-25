@@ -162,11 +162,19 @@ var _waterFieldUniforms = {
   u_waterFieldCenter:    {value: null},   //3 x THREE.Vector2, world XZ centres
   u_waterFieldHalfWidth: {value: null},   //3 floats, metres
   u_waterClipOn:         {value: 0.0},
+  u_waterFieldOn:        {value: 0.0},   //1 while all three cascades are bound; the caustics read the still level from them
   //Bank band (m) over which flowing water flattens the material relief — see the
   //banner above alandWaterDispKeep in terrain.vert. setWaterField copies
   //TerrainMaterial.waterDispFlattenBandM in every frame and writes 0 with no field
   //bound, so the vertex stage never reads an unbound sampler.
-  u_waterDispFlattenBandM: {value: 0.0}
+  u_waterDispFlattenBandM: {value: 0.0},
+  //Wet ground beside the water (terrain.frag alandWetState). Same posture as the band above:
+  //setWaterField copies TerrainMaterial.wetness in every frame and writes u_wetOn 0 with no
+  //field bound, so the fragment stage never reads an unbound sampler for it.
+  u_wetOn:   {value: 0.0},
+  u_wetBand: {value: null},   //THREE.Vector4 (bank band m, extra band m by running water, capillary scale, submerge fade m)
+  u_wetLook: {value: null},   //THREE.Vector4 (albedo at full porosity, saturation gain, film roughness, film normal flatten)
+  u_wetDamp: {value: null}    //THREE.Vector2 (damp reach multiple, damp darkness)
 };
 
 //The caster twin's fragment stage, GLSL3.
@@ -515,7 +523,15 @@ ALand.runtime.TerrainMaterial = function(opts){
   this.uniforms.u_waterFieldCenter    = _waterFieldUniforms.u_waterFieldCenter;
   this.uniforms.u_waterFieldHalfWidth = _waterFieldUniforms.u_waterFieldHalfWidth;
   this.uniforms.u_waterClipOn         = _waterFieldUniforms.u_waterClipOn;
+  this.uniforms.u_waterFieldOn        = _waterFieldUniforms.u_waterFieldOn;
   this.uniforms.u_waterDispFlattenBandM = _waterFieldUniforms.u_waterDispFlattenBandM;
+  if(!_waterFieldUniforms.u_wetBand.value) _waterFieldUniforms.u_wetBand.value = new THREE.Vector4(1, 0, 1, 0.05);
+  if(!_waterFieldUniforms.u_wetLook.value) _waterFieldUniforms.u_wetLook.value = new THREE.Vector4(1, 0, 0.5, 0);
+  this.uniforms.u_wetOn   = _waterFieldUniforms.u_wetOn;
+  this.uniforms.u_wetBand = _waterFieldUniforms.u_wetBand;
+  this.uniforms.u_wetLook = _waterFieldUniforms.u_wetLook;
+  if(!_waterFieldUniforms.u_wetDamp.value) _waterFieldUniforms.u_wetDamp.value = new THREE.Vector2(1, 0);
+  this.uniforms.u_wetDamp = _waterFieldUniforms.u_wetDamp;
 
   var vertexSrc = ALand.runtime.shaders.terrainVert;
   var fragmentSrc = ALand.runtime.shaders.terrainFrag;
@@ -810,6 +826,8 @@ ALand.runtime.TerrainMaterial.setWaterField = function(params){
     _waterFieldUniforms.u_waterFieldCascade2.value = null;
     _waterFieldUniforms.u_waterClipOn.value = 0.0;
     _waterFieldUniforms.u_waterDispFlattenBandM.value = 0.0;
+    _waterFieldUniforms.u_wetOn.value = 0.0;
+    _waterFieldUniforms.u_waterFieldOn.value = 0.0;
     return false;
   }
   if(!_waterFieldUniforms.u_waterFieldCenter.value){
@@ -833,6 +851,19 @@ ALand.runtime.TerrainMaterial.setWaterField = function(params){
   var band = +ALand.runtime.TerrainMaterial.waterDispFlattenBandM;
   _waterFieldUniforms.u_waterDispFlattenBandM.value =
     (params.cascades[0] && band > 0) ? band : 0.0;
+  //Wet ground samples whichever cascade owns the fragment, so it needs all three.
+  var wk = ALand.runtime.TerrainMaterial.wetness;
+  var allBound = !!(params.cascades[0] && params.cascades[1] && params.cascades[2]);
+  _waterFieldUniforms.u_waterFieldOn.value = allBound ? 1.0 : 0.0;
+  _waterFieldUniforms.u_wetOn.value = (allBound && wk && wk.enabled) ? 1.0 : 0.0;
+  if(wk){
+    if(!_waterFieldUniforms.u_wetBand.value) _waterFieldUniforms.u_wetBand.value = new THREE.Vector4();
+    if(!_waterFieldUniforms.u_wetLook.value) _waterFieldUniforms.u_wetLook.value = new THREE.Vector4();
+    _waterFieldUniforms.u_wetBand.value.set(+wk.bankBandM, +wk.runningBandM, +wk.capillaryScale, +wk.submergeFadeM);
+    _waterFieldUniforms.u_wetLook.value.set(+wk.albedoAtFullPorosity, +wk.saturation, +wk.filmRoughness, +wk.filmFlatten);
+    if(!_waterFieldUniforms.u_wetDamp.value) _waterFieldUniforms.u_wetDamp.value = new THREE.Vector2();
+    _waterFieldUniforms.u_wetDamp.value.set(+wk.dampReach, +wk.dampDarkness);
+  }
   return true;
 };
 
@@ -840,6 +871,34 @@ ALand.runtime.TerrainMaterial.setWaterField = function(params){
 //console edit sticks: metres of dry bank beside flowing water over which the material
 //relief fades back in. 0 = off (the relief stands under creeks as before).
 ALand.runtime.TerrainMaterial.waterDispFlattenBandM = 3.0;
+
+//Wet ground beside a sibling's water (terrain.frag alandWetState), live knobs read on every
+//setWaterField like the band above. Per-material porosity and capillary rise live in
+//MaterialLibrary (row 1 of paramsTex); these are the scene-wide ones.
+//  bankBandM            lap band: metres of bank from the waterline that can wet at all
+//  runningBandM         extra band beside running water (scaled by its flow weight)
+//  capillaryScale       multiplies every material's capillary rise (how high up the bank)
+//  submergeFadeM        depth over which ground goes from bank-wet to fully submerged
+//  albedoAtFullPorosity albedo multiplier on fully wet sand/soil (Lekner & Dorf: ~0.5-0.6)
+//  saturation           saturation gain at full porosity (wet ground reads richer)
+//  filmRoughness        roughness of a standing water film
+//  filmFlatten          how far a film flattens the material's detail normal (fills the pores)
+//  dampReach            the damp tail: how many times the wet band's height AND width it reaches
+//  dampDarkness         the damp tail's darkening, as a fraction of fully wet (never glossy)
+//⚠ Starting points, not measurements: tune them in the browser on a real bank.
+ALand.runtime.TerrainMaterial.wetness = {
+  enabled: true,
+  bankBandM: 1.5,
+  runningBandM: 2.5,
+  capillaryScale: 1.0,
+  submergeFadeM: 0.05,
+  albedoAtFullPorosity: 0.55,
+  saturation: 0.35,
+  filmRoughness: 0.08,
+  filmFlatten: 0.6,
+  dampReach: 2.5,
+  dampDarkness: 0.6
+};
 
 //Turn the water-surface clip on or off without disturbing the field, returning the
 //PREVIOUS state so a caller can put it back — the same shape as

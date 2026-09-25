@@ -658,7 +658,7 @@ uniform vec4  u_causticShape;
 uniform vec4  u_causticScale;
 uniform vec3  u_causticFlow;        // xz: the current the viewer is in (m/s); z: advect period s, 0 = still
 uniform vec3  u_causticShimmer;     // (on, strength: fraction of the sun at the waterline, reach m)
-uniform vec2  u_causticGlow;        // (falloff r0 m, shadow radius m)
+uniform vec3  u_causticGlow;        // (falloff r0 m, shadow radius m, pattern depth m)
 uniform sampler2D u_waterLight;     // the sunlit water, top-down, mip-mapped (WaterLightField)
 uniform vec3  u_waterLightFrame;    // (centre x, centre z, half-width m); half-width 0 = none yet
 
@@ -758,7 +758,10 @@ vec3 alandCausticUnder(vec3 worldPos){
 //    ARE a blurred shadow map of the water). A mountain's shadow over the water kills it; a
 //    tree's barely dents it.
 //  - The grey caustic pattern (reflection does not disperse), projected along the sun's mirror
-//    direction so a vertical face does not streak, on the water's own clock.
+//    direction so a vertical face does not streak, on the water's own clock. Drawn as the
+//    underwater caustic looks at shimmerPatternDepthM of water (cell size and contrast), NOT at
+//    the receiver's distance from the water: that is a metre or two, which picked the finest
+//    0.25 m cells and read as faint scratches beside the underwater web (Dante, 2026-09-25).
 //  - Strength: shimmerStrength x the sun. Additive, so it shows where the direct sun does not.
 //  - Only faces that SEE the water get it. A tilted face sees (1 - N.y)/2 of a plane below it
 //    (the view factor): nothing for flat ground, half for a wall, all of it for an overhang or a
@@ -799,7 +802,7 @@ vec3 alandShimmer(vec3 worldPos, vec3 N){
   g_shimmerFactors.r = sunlit;
   vec3 dR = vec3(sunA.x, -sunA.y, sunA.z);
   vec2 pxz = worldPos.xz - dR.xz * (h / max(dR.y, 0.2));
-  vec3 pat = alandCausticPattern(pxz, max(r, 0.3), false);
+  vec3 pat = alandCausticPattern(pxz, max(u_causticGlow.z, 0.3), false);
   return (u_causticShimmer.y * sunlit * falloff * seen) * pat;
 }
 // @aland-caustics-end

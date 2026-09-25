@@ -130,7 +130,7 @@ var _causticUniforms = {
   u_causticSunDir:    {value: null},   //THREE.Vector3, world, the direction the light TRAVELS
   u_causticSunAir:    {value: null},   //THREE.Vector3, world, the direction sunlight travels in AIR
   u_causticShimmer:   {value: null},   //THREE.Vector3 (on, strength, reach m), from ALand.runtime.waterCaustics
-  u_causticGlow:      {value: null},   //THREE.Vector2 (falloff r0 m, shadow radius m), from the same
+  u_causticGlow:      {value: null},   //THREE.Vector3 (falloff r0 m, shadow radius m, pattern depth m), from the same
   //The sunlit water as a light source (ObjectMaterial's WaterLightField): its map, and the frame
   //it was baked in (centre x, centre z, half-width m; half-width 0 = nothing baked yet).
   u_waterLight:       {value: null},
@@ -518,7 +518,7 @@ ALand.runtime.TerrainMaterial = function(opts){
   if(!_causticUniforms.u_causticFlow.value)   _causticUniforms.u_causticFlow.value   = new THREE.Vector3(0, 0, 0);
   if(!_causticUniforms.u_causticSunAir.value) _causticUniforms.u_causticSunAir.value = new THREE.Vector3(0, -1, 0);
   if(!_causticUniforms.u_causticShimmer.value) _causticUniforms.u_causticShimmer.value = new THREE.Vector3(0, 0, 8);
-  if(!_causticUniforms.u_causticGlow.value) _causticUniforms.u_causticGlow.value = new THREE.Vector2(1.5, 12);
+  if(!_causticUniforms.u_causticGlow.value) _causticUniforms.u_causticGlow.value = new THREE.Vector3(1.5, 12, 5);
   if(!_causticUniforms.u_waterLightFrame.value) _causticUniforms.u_waterLightFrame.value = new THREE.Vector3(0, 0, 0);
   for(var ck in _causticUniforms) this.uniforms[ck] = _causticUniforms[ck];
   //...and the water-level field it clips against. See _waterFieldUniforms.
@@ -810,8 +810,9 @@ ALand.runtime.TerrainMaterial.setCaustics = function(params){
   var wc = ALand.runtime.waterCaustics;
   if(!U.u_causticShimmer.value) U.u_causticShimmer.value = new THREE.Vector3();
   U.u_causticShimmer.value.set(wc && wc.shimmer ? 1 : 0, wc ? +wc.shimmerStrength : 0, wc ? +wc.shimmerReachM : 8);
-  if(!U.u_causticGlow.value) U.u_causticGlow.value = new THREE.Vector2();
-  U.u_causticGlow.value.set(wc ? +wc.shimmerFalloffM : 1.5, wc ? +wc.shimmerShadowRadiusM : 12);
+  if(!U.u_causticGlow.value) U.u_causticGlow.value = new THREE.Vector3();
+  U.u_causticGlow.value.set(wc ? +wc.shimmerFalloffM : 1.5, wc ? +wc.shimmerShadowRadiusM : 12,
+                            wc ? +wc.shimmerPatternDepthM : 5);
   if(!U.u_waterLightFrame.value) U.u_waterLightFrame.value = new THREE.Vector3(0, 0, 0);
   U.u_causticShape.value.set(params.shape.x, params.shape.y, params.shape.z, params.shape.w);
   U.u_causticScale.value.set(params.scale.x, params.scale.y, params.scale.z, params.scale.w);
@@ -839,6 +840,8 @@ ALand.runtime.TerrainMaterial.setCaustics = function(params){
 //  shimmerReachM         distance from the water where it has faded to nothing
 //  shimmerShadowRadiusM  how wide a patch of water decides "is the water in sun": a mountain's
 //                        shadow over it kills the glow, a tree's barely dents it
+//  shimmerPatternDepthM  the glow's caustic is drawn as the underwater one looks at this depth
+//                        (bigger = larger cells, softer contrast)
 ALand.runtime.waterCaustics = {
   version: 1,
   terrain: true,
@@ -847,7 +850,8 @@ ALand.runtime.waterCaustics = {
   shimmerStrength: 0.25,
   shimmerFalloffM: 1.5,
   shimmerReachM: 8.0,
-  shimmerShadowRadiusM: 12.0
+  shimmerShadowRadiusM: 12.0,
+  shimmerPatternDepthM: 5.0
 };
 
 //The caustic and water-field uniform OBJECTS, for ObjectMaterial to splice into object materials

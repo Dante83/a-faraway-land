@@ -40,7 +40,8 @@
         {label: 'triplanar wts',   wire: false, view: 7},
         {label: 'POM offset',      wire: false, view: 8},
         {label: 'wet ground (bank/film/under)', wire: false, view: 11},
-        {label: 'water shimmer (x20)', wire: false, view: 12}
+        {label: 'water glow (x20)', wire: false, view: 12},
+        {label: 'water glow factors (sun/falloff/facing)', wire: false, view: 13}
       ];
 
       var chip = document.createElement('div');

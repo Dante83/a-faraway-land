@@ -765,7 +765,11 @@ vec3 alandCausticUnder(vec3 worldPos){
 //    hull's underside. Doubled so a wall facing the water gets full strength, and weighted by
 //    whether the face turns toward the water or away from it: a sea cliff glows, its landward
 //    back and the beach at its foot do not (Dante, 2026-09-25).
+// Its factors, for debug view 13: (sunlit fraction of the nearby water, distance falloff, faces
+// the water). Written as alandShimmer gets to each one, so a zero shows which test stopped it.
+vec3 g_shimmerFactors = vec3(0.0);
 vec3 alandShimmer(vec3 worldPos, vec3 N){
+  g_shimmerFactors = vec3(0.0);
   if (u_causticsOn < 0.5 || u_causticsUnder > 0.5 || u_causticShimmer.x < 0.5) return vec3(0.0);
   vec3 sunA = normalize(u_causticSunAir);
   if (sunA.y > -0.02) return vec3(0.0);             // no sun on the water
@@ -782,14 +786,17 @@ vec3 alandShimmer(vec3 worldPos, vec3 N){
     seen *= mix(1.0, toward, clamp(nh, 0.0, 1.0));
   }
   seen = min(seen, 1.0);
+  g_shimmerFactors.b = seen;
   float r = sqrt(h * h + d * d);
   float reachM = max(u_causticShimmer.z, 0.1);
   if (r >= reachM) return vec3(0.0);
   float r0 = max(u_causticGlow.x, 0.05);
   float falloff = (1.0 - smoothstep(0.5 * reachM, reachM, r)) / (1.0 + (r / r0) * (r / r0));
+  g_shimmerFactors.g = falloff;
   vec2 m = alandWaterLightAt(worldPos.xz, max(u_causticGlow.y, r));
   if (m.y < 0.01) return vec3(0.0);
   float sunlit = clamp(m.x / m.y, 0.0, 1.0);
+  g_shimmerFactors.r = sunlit;
   vec3 dR = vec3(sunA.x, -sunA.y, sunA.z);
   vec2 pxz = worldPos.xz - dR.xz * (h / max(dR.y, 0.2));
   vec3 pat = alandCausticPattern(pxz, max(r, 0.3), false);
@@ -1981,6 +1988,7 @@ void main() {
 
   vec3 V = normalize(u_cameraPos - v_worldPos);
   vec3 dbgShimmer = vec3(0.0);   // debug view 12; set in the sun loop
+  vec3 dbgShimmerFactors = vec3(0.0);   // debug view 13
 
   // Three.js puts light directions in VIEW space (transformDirection by
   // viewMatrix in WebGLLights.uploadLight). Our shading is in WORLD space
@@ -2111,6 +2119,7 @@ void main() {
     vec3 sunCaustic = alandCausticUnder(v_worldPos);
     vec3 sunShimmer = alandShimmer(v_worldPos, N);
     dbgShimmer = sunShimmer;
+    dbgShimmerFactors = g_shimmerFactors;
     DirectionalLight dl;
     vec3 dirL;
     vec3 dlColor;
@@ -2595,6 +2604,10 @@ void main() {
       // lends this point, x20 so faint values read; over dim ground.
       dbg = mix(vec3(0.1) + 0.15 * max(dot(macroN, vec3(0.3, 0.9, 0.3)), 0.0),
                 min(dbgShimmer * 20.0, vec3(1.0)), step(1e-5, dot(dbgShimmer, vec3(1.0))));
+    } else if (u_debugView == 13) {
+      // The water glow's factors: red = sunlit fraction of the nearby water, green = distance
+      // falloff, blue = faces the water. Black = an earlier test (sun, reach, no water) stopped it.
+      dbg = dbgShimmerFactors;
     }
     fragColor = vec4(dbg, 1.0);
   }

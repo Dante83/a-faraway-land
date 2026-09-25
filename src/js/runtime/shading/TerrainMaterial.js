@@ -809,7 +809,16 @@ ALand.runtime.TerrainMaterial.setCaustics = function(params){
   U.u_causticsUnder.value = (params.viewerUnderwater === undefined || params.viewerUnderwater) ? 1.0 : 0.0;
   var wc = ALand.runtime.waterCaustics;
   if(!U.u_causticShimmer.value) U.u_causticShimmer.value = new THREE.Vector3();
-  U.u_causticShimmer.value.set(wc && wc.shimmer ? 1 : 0, wc ? +wc.shimmerStrength : 0, wc ? +wc.shimmerReachM : 8);
+  //Strength by sun height (Dante's tuning, 2026-09-25): shimmerStrength with the sun 30° up or
+  //higher, rising to shimmerStrengthLowSun toward the horizon (5°).
+  var strength = 0;
+  if(wc){
+    var elev = Math.asin(Math.max(-1, Math.min(1, -air.y)));
+    var t = Math.max(0, Math.min(1, (elev - 5 * Math.PI / 180) / (25 * Math.PI / 180)));
+    t = t * t * (3 - 2 * t);
+    strength = (+wc.shimmerStrengthLowSun) + ((+wc.shimmerStrength) - (+wc.shimmerStrengthLowSun)) * t;
+  }
+  U.u_causticShimmer.value.set(wc && wc.shimmer ? 1 : 0, strength, wc ? +wc.shimmerReachM : 8);
   if(!U.u_causticGlow.value) U.u_causticGlow.value = new THREE.Vector3();
   U.u_causticGlow.value.set(wc ? +wc.shimmerFalloffM : 1.5, wc ? +wc.shimmerShadowRadiusM : 12,
                             wc ? +wc.shimmerPatternDepthM : 5);
@@ -835,7 +844,9 @@ ALand.runtime.TerrainMaterial.setCaustics = function(params){
 //lighting what stands near it, with its moving caustic on it; a LOOK term, see there).
 //Live knobs, copied on every setCaustics (a sibling calls it once per frame):
 //  shimmer               the glow on/off
-//  shimmerStrength       fraction of the sun's light at the waterline (a look choice, not physics)
+//  shimmerStrength       fraction of the sun's light at the waterline with the sun 30°+ up (a look
+//                        choice, not physics; Dante's tuning 2026-09-25: 1.5)
+//  shimmerStrengthLowSun the same toward the horizon (5°), blended in between (2.0)
 //  shimmerFalloffM       r0 of the 1/(1+(r/r0)^2) falloff with distance from the water
 //  shimmerReachM         distance from the water where it has faded to nothing
 //  shimmerShadowRadiusM  how wide a patch of water decides "is the water in sun": a mountain's
@@ -847,7 +858,8 @@ ALand.runtime.waterCaustics = {
   terrain: true,
   objects: true,
   shimmer: true,
-  shimmerStrength: 0.25,
+  shimmerStrength: 1.5,
+  shimmerStrengthLowSun: 2.0,
   shimmerFalloffM: 1.5,
   shimmerReachM: 8.0,
   shimmerShadowRadiusM: 12.0,

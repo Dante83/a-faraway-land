@@ -776,9 +776,11 @@ vec3 alandShimmer(vec3 worldPos, vec3 N){
   if (u_causticsOn < 0.5 || u_causticsUnder > 0.5 || u_causticShimmer.x < 0.5) return vec3(0.0);
   vec3 sunA = normalize(u_causticSunAir);
   if (sunA.y > -0.02) return vec3(0.0);             // no sun on the water
-  float h = worldPos.y - alandCausticLevelAt(worldPos.xz);
-  if (h < -0.05) return vec3(0.0);                  // under the water: that is the underwater receive
-  h = max(h, 0.0);
+  // Ground under the STILL level is not "under the water" here: the dark wet strip between the
+  // wave troughs and the still level is bare rock half the time, and wherever the water does
+  // cover it a-water draws its own surface (and seabed) over this shading. So it glows like the
+  // waterline, at full strength (Dante, 2026-09-25: the glow stopped at the wet line).
+  float h = max(worldPos.y - alandCausticLevelAt(worldPos.xz), 0.0);
   float seen = clamp(1.0 - N.y, 0.0, 2.0);          // 2 x the view factor of the water plane below
   if (seen <= 0.01) return vec3(0.0);
   vec3 shore = alandCausticShoreAt(worldPos.xz);

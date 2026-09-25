@@ -40,7 +40,7 @@ const rows = value.programs.filter(p => p.units > 0)
                            .sort((a, b) => b.units - a.units);
 for (const p of rows) {
   console.log((p.linked ? '[ ok ] ' : '[LINK] ') + String(p.units).padStart(3)
-            + ' samplers   ' + p.names.join(' '));
+            + ' samplers   ' + (p.tag ? '[' + p.tag + '] ' : '') + p.names.join(' '));
   if (!p.linked) failed++;
 }
 

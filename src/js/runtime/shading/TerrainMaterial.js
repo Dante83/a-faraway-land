@@ -123,10 +123,13 @@ var _oceanFogUniforms = {
 //and u_causticsOn gates every tap, so a scene without a-water pays one uniform test.
 var _causticUniforms = {
   u_causticsOn:       {value: 0.0},
+  u_causticsUnder:    {value: 0.0},    //1 while the VIEWER is submerged (underwater receive); 0 = shimmer
   u_causticMap:       {value: null},
   u_causticTime:      {value: 0.0},
   u_causticIntensity: {value: 1.0},
   u_causticSunDir:    {value: null},   //THREE.Vector3, world, the direction the light TRAVELS
+  u_causticSunAir:    {value: null},   //THREE.Vector3, world, the direction sunlight travels in AIR
+  u_causticShimmer:   {value: null},   //THREE.Vector3 (on, reach m, gain), from ALand.runtime.waterCaustics
   u_causticShape:     {value: null},   //THREE.Vector4 (amplitude, texture mean, contrast depth, focus)
   u_causticScale:     {value: null},   //THREE.Vector4 (base UV, tile per depth, min tile, dispersion)
   u_causticFlow:      {value: null}    //THREE.Vector3 (current x, current z m/s, advect period s; 0 = still)
@@ -508,6 +511,8 @@ ALand.runtime.TerrainMaterial = function(opts){
   if(!_causticUniforms.u_causticShape.value)  _causticUniforms.u_causticShape.value  = new THREE.Vector4(0, 0, 1, 1);
   if(!_causticUniforms.u_causticScale.value)  _causticUniforms.u_causticScale.value  = new THREE.Vector4(1, 0, 1, 0);
   if(!_causticUniforms.u_causticFlow.value)   _causticUniforms.u_causticFlow.value   = new THREE.Vector3(0, 0, 0);
+  if(!_causticUniforms.u_causticSunAir.value) _causticUniforms.u_causticSunAir.value = new THREE.Vector3(0, -1, 0);
+  if(!_causticUniforms.u_causticShimmer.value) _causticUniforms.u_causticShimmer.value = new THREE.Vector3(0, 20, 1);
   for(var ck in _causticUniforms) this.uniforms[ck] = _causticUniforms[ck];
   //...and the water-level field it clips against. See _waterFieldUniforms.
   if(!_waterFieldUniforms.u_waterFieldCenter.value){
@@ -764,14 +769,17 @@ ALand.runtime.TerrainMaterial.setOceanFogEnabled = function(on){
   return was;
 };
 
-//Bind (or clear) a sibling ocean's caustics for EVERY terrain material at once (shared
-//entries, so a handful of writes total). Pass null when the viewer surfaces: from above, the
-//ocean draws its caustics over the seabed it refracts, and doing it here too would double them.
-//The depth below the surface comes from the fog block's u_uwSurfaceY (setOceanFog), the same
-//surface the murk is measured from.
+//Bind (or clear) a sibling ocean's caustics for EVERY terrain and object material at once
+//(shared entries, so a handful of writes total; ObjectMaterial splices the same objects). A
+//sibling sends it every frame (a-water WATER-TYPES Phase 9b): viewerUnderwater picks the
+//underwater receive, otherwise the reflected-sun shimmer. From above, the seabed seen through
+//the surface is the ocean's own pixel and it draws its caustics there. Depth is measured from
+//the field's STILL level (terrain.frag alandCausticLevelAt), never the probed surface.
 //
 //  params: {map: THREE.Texture, time: s, intensity,
 //           sunDir: {x,y,z}   (world, the direction the light travels IN THE WATER),
+//           sunDirAir: {x,y,z} (world, the direction the light travels in air; the shimmer),
+//           viewerUnderwater: bool (omitted = true, the pre-9b contract: sent only when submerged),
 //           shape:  {x: amplitude, y: texture mean, z: contrast depth m, w: focus depth m},
 //           scale:  {x: base UV per m, y: tile per m of depth, z: min tile m, w: dispersion per m},
 //           flow:   {x, z: the current the viewer is in, m/s; period: advect period s} (optional;
@@ -786,6 +794,13 @@ ALand.runtime.TerrainMaterial.setCaustics = function(params){
   U.u_causticTime.value = params.time || 0;
   U.u_causticIntensity.value = (params.intensity === undefined) ? 1.0 : params.intensity;
   U.u_causticSunDir.value.set(params.sunDir.x, params.sunDir.y, params.sunDir.z);
+  if(!U.u_causticSunAir.value) U.u_causticSunAir.value = new THREE.Vector3();
+  var air = params.sunDirAir || params.sunDir;
+  U.u_causticSunAir.value.set(air.x, air.y, air.z);
+  U.u_causticsUnder.value = (params.viewerUnderwater === undefined || params.viewerUnderwater) ? 1.0 : 0.0;
+  var wc = ALand.runtime.waterCaustics;
+  if(!U.u_causticShimmer.value) U.u_causticShimmer.value = new THREE.Vector3();
+  U.u_causticShimmer.value.set(wc && wc.shimmer ? 1 : 0, wc ? +wc.shimmerReachM : 20, wc ? +wc.shimmerGain : 1);
   U.u_causticShape.value.set(params.shape.x, params.shape.y, params.shape.z, params.shape.w);
   U.u_causticScale.value.set(params.scale.x, params.scale.y, params.scale.z, params.scale.w);
   if(!U.u_causticFlow.value) U.u_causticFlow.value = new THREE.Vector3();
@@ -793,7 +808,34 @@ ALand.runtime.TerrainMaterial.setCaustics = function(params){
   if(fl && fl.period > 0) U.u_causticFlow.value.set(fl.x || 0, fl.z || 0, fl.period);
   else U.u_causticFlow.value.set(0, 0, 0);
   U.u_causticsOn.value = 1.0;
+  //Placed objects run the same math (ObjectMaterial splices it in on the first hand-over).
+  if(ALand.runtime.ObjectMaterial && ALand.runtime.ObjectMaterial.armCaustics){
+    ALand.runtime.ObjectMaterial.armCaustics();
+  }
   return true;
+};
+
+//WHAT A SIBLING OCEAN CAN HAND THE CAUSTICS TO. a-water reads this to stand its own SpotLight
+//projector down and remove it (it would light the same terrain twice and costs every lit program
+//two texture units): a-land draws them on terrain AND placed objects, under the water for a
+//submerged viewer, and the sun reflected off the water onto what faces it from above.
+//Live knobs, copied on every setCaustics (a sibling calls it once per frame):
+//  shimmer        reflected-sun shimmer on/off
+//  shimmerReachM  path from the water beyond which it fades out (m)
+//  shimmerGain    1 = physical (Schlick reflectance of the sun); above 1 is a look choice
+ALand.runtime.waterCaustics = {
+  version: 1,
+  terrain: true,
+  objects: true,
+  shimmer: true,
+  shimmerReachM: 20.0,
+  shimmerGain: 1.0
+};
+
+//The caustic and water-field uniform OBJECTS, for ObjectMaterial to splice into object materials
+//by reference, so one setCaustics/setWaterField write reaches terrain and objects alike.
+ALand.runtime.TerrainMaterial.sharedWaterUniforms = function(){
+  return {caustics: _causticUniforms, field: _waterFieldUniforms};
 };
 
 //Toggle without disturbing the parameters, returning the PREVIOUS state: for a pass that

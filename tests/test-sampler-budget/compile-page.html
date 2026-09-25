@@ -110,15 +110,20 @@ try {
   out.stage = 'render';
   renderer.render(scene, cam);
 
-  //Sampler counts on the LINKED programs, the same walk check-budget.mjs does.
+  //Sampler counts on the LINKED programs, the same walk check-budget.mjs does. Collected after
+  //EACH render, because arming the caustics below recompiles the object material and three
+  //releases the program it replaces.
   const SAMPLER = new Set(['SAMPLER_2D','SAMPLER_CUBE','SAMPLER_3D','SAMPLER_2D_SHADOW',
     'SAMPLER_CUBE_SHADOW','SAMPLER_2D_ARRAY','SAMPLER_2D_ARRAY_SHADOW','INT_SAMPLER_2D',
     'INT_SAMPLER_3D','INT_SAMPLER_CUBE','INT_SAMPLER_2D_ARRAY','UNSIGNED_INT_SAMPLER_2D',
     'UNSIGNED_INT_SAMPLER_3D','UNSIGNED_INT_SAMPLER_CUBE','UNSIGNED_INT_SAMPLER_2D_ARRAY']
     .filter(n => gl[n] !== undefined).map(n => gl[n]));
 
+  const seen = new Set();
+  const collect = (tag) => {
   for (const p of renderer.info.programs || []) {
-    if (!p.program) continue;
+    if (!p.program || seen.has(p.program)) continue;
+    seen.add(p.program);
     const n = gl.getProgramParameter(p.program, gl.ACTIVE_UNIFORMS) | 0;
     let units = 0; const names = [];
     for (let i = 0; i < n; i++) {
@@ -127,8 +132,29 @@ try {
       units += info.size;
       names.push(info.name.replace(/\[0\]$/, ''));
     }
-    out.programs.push({ units, names: names.sort(),
+    out.programs.push({ units, names: names.sort(), tag,
                         linked: !!gl.getProgramParameter(p.program, gl.LINK_STATUS) });
+  }
+  };
+  collect('');
+
+  //--- the water caustics, ARMED (a-water WATER-TYPES Phase 9b) ----------------------------
+  //Objects only compile the caustic span once a sibling hands caustics over, so hand them over
+  //the way a-water does and render again: this compiles the armed object variant AND exercises
+  //the arming path (the span cut out of terrain.frag, the shared uniforms, the recompile).
+  out.stage = 'caustics';
+  if (ALand.runtime.ObjectMaterial) {
+    const tex = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
+    tex.needsUpdate = true;
+    ALand.runtime.TerrainMaterial.setCaustics({
+      map: tex, time: 0, intensity: 1,
+      sunDir: {x: 0.2, y: -0.9, z: 0.1}, sunDirAir: {x: 0.4, y: -0.8, z: 0.2},
+      viewerUnderwater: false,
+      shape: {x: 3, y: 0.25, z: 8, w: 0.25}, scale: {x: 0.3, y: 0.65, z: 0.25, w: 0.0006}
+    });
+    if (!ALand.runtime.ObjectMaterial.armCaustics()) out.errors.push('ObjectMaterial.armCaustics() refused');
+    renderer.render(scene, cam);
+    collect('caustics');
   }
   out.limit = gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS);
   out.stage = 'done';

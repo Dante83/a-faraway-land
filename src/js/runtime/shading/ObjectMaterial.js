@@ -214,6 +214,60 @@ ALand.runtime = ALand.runtime || {};
   //the program cache key so three recompiles instead of reusing a stale program.
   var _generation = 0;
 
+  //--- a sibling's caustics (a-water WATER-TYPES Phase 9b) --------------------------------------
+  //a-land owns the caustic look on everything it shades, so objects run the SAME math as the
+  //terrain: the span between terrain.frag's @aland-caustics markers, cut out of the terrain
+  //source once. One copy, and no new generated file for every page to load.
+  //
+  //ARMED LAZILY. Nothing is compiled in until a sibling first hands caustics over
+  //(TerrainMaterial.setCaustics calls armCaustics), because the receive costs two texture units
+  //per object program (the pattern and field cascade 0) and a scene without an ocean should not
+  //pay them. Arming recompiles every adopted material once, at load, the same moment a-water
+  //removes its SpotLight projector (which recompiles them anyway and gives the two units back).
+  var _causticsArmed = false;
+  var _causticSpanCache = null;
+  function _causticSpan(){
+    if(_causticSpanCache !== null) return _causticSpanCache || null;
+    var src = ALand.runtime.shaders && ALand.runtime.shaders.terrainFrag;
+    var B = '// @aland-caustics-begin', E = '// @aland-caustics-end';
+    var a = (typeof src === 'string') ? src.indexOf(B) : -1;
+    var b = (a >= 0) ? src.indexOf(E, a) : -1;
+    if(a < 0 || b < 0){
+      console.warn('[ObjectMaterial] terrain.frag has no @aland-caustics span — objects will not ' +
+                   'receive the water caustics (regenerate shaders.js?).');
+      _causticSpanCache = '';
+      return null;
+    }
+    _causticSpanCache = src.slice(a + B.length, b);
+    return _causticSpanCache;
+  }
+  //The span's three lookups on the object side. Field cascade 0 only (256 m around the camera at
+  //1 m, which covers anything seen underwater or beside a bank); beyond it there is no water.
+  //highp: the level is a world Y, and a default-precision sampler reads it at ~fp16.
+  var OBJ_CAUSTIC_LOOKUPS = [
+    'precision highp sampler2D;',
+    'uniform sampler2D u_waterFieldCascade0;',
+    'uniform vec2  u_waterFieldCenter[3];',
+    'uniform float u_waterFieldHalfWidth[3];',
+    'uniform float u_waterFieldOn;',
+    'vec4 alandObjWaterField(vec2 xz, out float inside) {',
+    '  vec2 uv = (xz - u_waterFieldCenter[0]) / (2.0 * u_waterFieldHalfWidth[0]) + 0.5;',
+    '  inside = (u_waterFieldOn > 0.5 && all(greaterThan(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0)))) ? 1.0 : 0.0;',
+    '  return texture(u_waterFieldCascade0, uv);',
+    '}',
+    'float alandCausticLevelAt(vec2 xz) {',
+    '  float inside; vec4 f = alandObjWaterField(xz, inside);',
+    '  return inside > 0.5 ? f.r : -1.0e4;',
+    '}',
+    'float alandCausticWaterAt(vec2 xz) {',
+    '  float inside; vec4 f = alandObjWaterField(xz, inside);',
+    '  return inside > 0.5 ? smoothstep(-0.5, 0.5, f.b) : 0.0;',
+    '}',
+    'float alandCausticSunVisAt(vec3 p, vec3 L) {',
+    '  return alandHorizonShadow(p.xz, L) * alandObjectSunShadow(p);',
+    '}'
+  ].join('\n');
+
   function _vec3(x, y, z){ return new THREE.Vector3(x, y, z); }
 
   //--- the injected GLSL --------------------------------------------------------------
@@ -615,7 +669,7 @@ ALand.runtime = ALand.runtime || {};
   //sun's shadows. The horizon term has no such limit — it is evaluated from whatever
   //direction the light is actually in — so it applies to all of them, exactly as terrain.frag
   //does it.
-  function _sunLitChunk(){
+  function _sunLitChunk(caustics){
     var chunk = THREE.ShaderChunk && THREE.ShaderChunk.lights_fragment_begin;
     var ANCHOR = 'getDirectionalLightInfo( directionalLight, directLight );';
     if(typeof chunk !== 'string' || chunk.indexOf(ANCHOR) === -1){
@@ -647,6 +701,9 @@ ALand.runtime = ALand.runtime || {};
       //BEFORE the shadow multiply, not after: alandVis is a visibility fraction and has to
       //scale whatever the light is actually worth. Assigning after would throw the shadow away.
       '    if (u_alandSunLuxOn > 0.5) directLight.color = u_alandSunLuxRGB;',
+      //The water caustics on the sun, under the water for a submerged viewer (1.0 otherwise):
+      //the twin of terrain.frag's dlColor *= sunCaustic. After the magnitude, before the shadow.
+      caustics ? '    directLight.color *= alandCausticUnder(vAlandWorldPos);' : '',
       '  #endif',
       '  directLight.color *= alandVis;',
       '}'
@@ -1132,6 +1189,17 @@ ALand.runtime = ALand.runtime || {};
         if(s && !s.uniforms[name]) s.uniforms[name] = _extraUniforms[name];
       }
       return _extraUniforms[name];
+    },
+
+    //Compile the water caustics into every adopted material, once (see _causticsArmed).
+    //TerrainMaterial.setCaustics calls this on the first valid hand-over. Returns whether armed.
+    armCaustics: function(){
+      if(_causticsArmed) return true;
+      if(!_causticSpan()) return false;
+      if(!ALand.runtime.TerrainMaterial || !ALand.runtime.TerrainMaterial.sharedWaterUniforms) return false;
+      _causticsArmed = true;
+      this.invalidate();
+      return true;
     },
 
     //Tell every adopted material to recompile — call after registering a new GLSL chunk.
@@ -2219,6 +2287,17 @@ ALand.runtime = ALand.runtime || {};
         shader.uniforms.u_alandWindPlant  = { value: _windPlantOf(m) };
         shader.uniforms.u_alandWindPlant2 = { value: _windPlant2Of(m) };
         for(k in _extraUniforms) shader.uniforms[k] = _extraUniforms[k];
+        //The water caustics' uniforms: TerrainMaterial's own objects, so one setCaustics /
+        //setWaterField write reaches terrain and objects alike.
+        var causticsOn = _causticsArmed && !!_causticSpan();
+        if(causticsOn){
+          var W = ALand.runtime.TerrainMaterial.sharedWaterUniforms();
+          for(k in W.caustics) shader.uniforms[k] = W.caustics[k];
+          shader.uniforms.u_waterFieldCascade0  = W.field.u_waterFieldCascade0;
+          shader.uniforms.u_waterFieldCenter    = W.field.u_waterFieldCenter;
+          shader.uniforms.u_waterFieldHalfWidth = W.field.u_waterFieldHalfWidth;
+          shader.uniforms.u_waterFieldOn        = W.field.u_waterFieldOn;
+        }
         m.userData._alandShader = shader;
 
         //--- the GLSL3 output shim -------------------------------------------------
@@ -2327,6 +2406,8 @@ ALand.runtime = ALand.runtime || {};
             PROBE_GLSL,
             GROUND_GLSL,
             SUN_GLSL,
+            causticsOn ? _causticSpan() : '',
+            causticsOn ? OBJ_CAUSTIC_LOOKUPS : '',
             _chunks(ext, 'objectPrelude')
           ].join('\n'));
 
@@ -2391,6 +2472,10 @@ ALand.runtime = ALand.runtime || {};
             '    vec3 alandSunC = directionalLights[0].color;',
             '    if (u_alandSunLuxOn > 0.5) alandSunC = u_alandSunLuxRGB;',
             '    irradiance += alandGroundBounce(vAlandWorldPos, alandSunW, alandSunC);',
+            //The sun reflected off the water onto faces that see it from above (0 elsewhere):
+            //irradiance in lux, so three's Lambert response is the right one, and it is NOT under
+            //this point's own sun shadow (it arrives from below; alandShimmer shadows the water).
+            causticsOn ? '    irradiance += alandShimmer(vAlandWorldPos, alandN) * alandSunC;' : '',
             '  #endif',
             _chunks(ext, 'objectIndirect'),
             '}'
@@ -2466,7 +2551,7 @@ ALand.runtime = ALand.runtime || {};
         //three consumes each directional light the moment it evaluates it). So expand the
         //stock chunk in place — AFTER the indirect hook above, which needs the #include line
         //to still be there to append to. The two are order-dependent, not independent.
-        var sunLit = _sunLitChunk();
+        var sunLit = _sunLitChunk(causticsOn);
         if(sunLit){
           shader.fragmentShader = shader.fragmentShader
             .replace('#include <lights_fragment_begin>', sunLit);

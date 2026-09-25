@@ -241,8 +241,8 @@ ALand.runtime = ALand.runtime || {};
     _causticSpanCache = src.slice(a + B.length, b);
     return _causticSpanCache;
   }
-  //The span's three lookups on the object side. Field cascade 0 only (256 m around the camera at
-  //1 m, which covers anything seen underwater or beside a bank); beyond it there is no water.
+  //The span's lookup on the object side. Field cascade 0 only (256 m around the camera at 1 m,
+  //which covers anything seen underwater or beside a bank); beyond it there is no water.
   //highp: the level is a world Y, and a default-precision sampler reads it at ~fp16.
   var OBJ_CAUSTIC_LOOKUPS = [
     'precision highp sampler2D;',
@@ -258,13 +258,6 @@ ALand.runtime = ALand.runtime || {};
     'float alandCausticLevelAt(vec2 xz) {',
     '  float inside; vec4 f = alandObjWaterField(xz, inside);',
     '  return inside > 0.5 ? f.r : -1.0e4;',
-    '}',
-    'float alandCausticWaterAt(vec2 xz) {',
-    '  float inside; vec4 f = alandObjWaterField(xz, inside);',
-    '  return inside > 0.5 ? smoothstep(-1.5, 0.0, f.b) : 0.0;',   //a texel of slack, see terrain.frag
-    '}',
-    'float alandCausticSunVisAt(vec3 p, vec3 L) {',
-    '  return alandHorizonShadow(p.xz, L) * alandObjectSunShadow(p);',
     '}'
   ].join('\n');
 
@@ -3212,4 +3205,134 @@ ALand.runtime = ALand.runtime || {};
     t.needsUpdate = true;
     return t;
   }
+
+  //--- WaterLightField: the sunlit water as a light source (a-water WATER-TYPES Phase 9b) --------
+  //The terrain's and objects' reflected-sun shimmer (terrain.frag alandShimmer) gathers the water
+  //around a mirror point over a patch that grows with distance, because a choppy sea is a ROUGH
+  //mirror. This bakes what it gathers: a top-down map of how much sunlit water there is,
+  //  texel = water(x) * sun visibility at x (horizon * objects' sun shadow, at the still level)
+  //so a cliff's or a tree's shadow on the water darkens what the water throws back. F and the
+  //sun's colour are uniform over the map and applied by the receiver. Mip-mapped, so a receiver's
+  //patch is ONE trilinear fetch at the mip matching its footprint.
+  //
+  //The model is WindBendField's: one small camera-following field, one fullscreen pass a frame.
+  //It lives in this closure, not its own file, because it needs SUN_GLSL and the bus as they are,
+  //and every page that draws objects already loads this file (a new file is a <script> tag on
+  //every page and in editor/src/compile.js).
+  //
+  //THE GRID IS a-water's FIELD CASCADE 0 (same centre, half-width and resolution), so each texel
+  //reads one field texel. The frame is recorded in u_waterLightFrame AT BAKE TIME rather than the
+  //receivers reading the cascade's centre: the two systems tick in whichever order A-Frame gives
+  //them, and when the cascade re-centres a receiver would otherwise read this map one snap off.
+  //
+  //Built lazily by land-terrain (_tickWaterLight) once a sibling has handed caustics over; baked
+  //only while the viewer is above the water (the shimmer's only reader).
+  R.WaterLightField = function(opts){
+    this.renderer = opts.renderer;
+    this.resolution = opts.resolution || 512;
+    this.target = null;
+    this._scene = null;
+    this._camera = null;
+    this._mat = null;
+    this._savedViewport = new THREE.Vector4();
+    this._savedScissor = new THREE.Vector4();
+    this._build();
+  };
+  (function(P){
+    P._build = function(){
+      var res = this.resolution;
+      //One channel is all a relative exitance needs; half float filters and mip-maps on WebGL2.
+      this.target = new THREE.WebGLRenderTarget(res, res, {
+        type: THREE.HalfFloatType,
+        format: (THREE.RedFormat != null ? THREE.RedFormat : THREE.RGBAFormat),
+        minFilter: THREE.LinearMipmapLinearFilter,
+        magFilter: THREE.LinearFilter,
+        wrapS: THREE.ClampToEdgeWrapping,
+        wrapT: THREE.ClampToEdgeWrapping,
+        depthBuffer: false,
+        stencilBuffer: false,
+        generateMipmaps: true
+      });
+      var W = ALand.runtime.TerrainMaterial.sharedWaterUniforms();
+      var uniforms = {}, k;
+      for(k in _bus) uniforms[k] = _bus[k];          //SUN_GLSL's horizon + cascades, by reference
+      uniforms.u_waterFieldCascade0  = W.field.u_waterFieldCascade0;
+      uniforms.u_waterFieldCenter    = W.field.u_waterFieldCenter;
+      uniforms.u_waterFieldHalfWidth = W.field.u_waterFieldHalfWidth;
+      uniforms.u_waterFieldOn        = W.field.u_waterFieldOn;
+      uniforms.u_causticSunAir       = W.caustics.u_causticSunAir;
+      this._mat = new THREE.ShaderMaterial({
+        glslVersion: THREE.GLSL3,
+        uniforms: uniforms,
+        depthTest: false,
+        depthWrite: false,
+        vertexShader: [
+          'out vec2 vUv;',
+          'void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }'
+        ].join('\n'),
+        fragmentShader: [
+          'precision highp sampler2D;',
+          'layout(location = 0) out highp vec4 wlOut;',
+          SUN_GLSL,
+          'uniform sampler2D u_waterFieldCascade0;',
+          'uniform vec2  u_waterFieldCenter[3];',
+          'uniform float u_waterFieldHalfWidth[3];',
+          'uniform float u_waterFieldOn;',
+          'uniform vec3  u_causticSunAir;',
+          'in vec2 vUv;',
+          'void main() {',
+          '  wlOut = vec4(0.0, 0.0, 0.0, 1.0);',
+          '  if (u_waterFieldOn < 0.5) return;',
+          '  vec4 f = texture(u_waterFieldCascade0, vUv);',
+          //A texel of slack on the dry side: the field's shoreline runs half way between 1 m texel
+          //centres, often half a metre out from where the water meets a steep rock.
+          '  float water = smoothstep(-1.5, 0.0, f.b);',
+          '  if (water <= 0.0) return;',
+          '  vec2 xz = u_waterFieldCenter[0] + (vUv - 0.5) * 2.0 * u_waterFieldHalfWidth[0];',
+          '  vec3 L = -normalize(u_causticSunAir);',
+          '  float vis = alandHorizonShadow(xz, L) * alandObjectSunShadow(vec3(xz.x, f.r, xz.y));',
+          '  wlOut.r = water * vis;',
+          '}'
+        ].join('\n')
+      });
+      this._camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+      this._scene = new THREE.Scene();
+      var quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this._mat);
+      quad.frustumCulled = false;
+      this._scene.add(quad);
+    };
+
+    //Bake one frame and publish it. Returns false (and publishes nothing) without a field.
+    P.update = function(){
+      var W = ALand.runtime.TerrainMaterial.sharedWaterUniforms();
+      var F = W.field;
+      if(!(F.u_waterFieldOn.value > 0.5) || !F.u_waterFieldCenter.value) return false;
+      var c = F.u_waterFieldCenter.value[0], hw = F.u_waterFieldHalfWidth.value[0];
+      //Render through the target's own viewport and restore the host's from getViewport(): see
+      //WindBendField.update for the pixel-ratio bug the other ways of doing this bought.
+      var r = this.renderer;
+      var prevTarget = r.getRenderTarget();
+      var prevScissor = r.getScissorTest();
+      r.getViewport(this._savedViewport);
+      r.getScissor(this._savedScissor);
+      r.setRenderTarget(this.target);
+      r.render(this._scene, this._camera);         //three regenerates the mips on unbind
+      r.setRenderTarget(prevTarget);
+      r.setViewport(this._savedViewport);
+      r.setScissor(this._savedScissor);
+      r.setScissorTest(prevScissor);
+      W.caustics.u_waterLight.value = this.target.texture;
+      W.caustics.u_waterLightFrame.value.set(c.x, c.y, hw);
+      return true;
+    };
+
+    P.dispose = function(){
+      if(this.target) this.target.dispose();
+      if(this._mat) this._mat.dispose();
+      var W = ALand.runtime.TerrainMaterial && ALand.runtime.TerrainMaterial.sharedWaterUniforms
+            ? ALand.runtime.TerrainMaterial.sharedWaterUniforms() : null;
+      if(W){ W.caustics.u_waterLight.value = null;
+             if(W.caustics.u_waterLightFrame.value) W.caustics.u_waterLightFrame.value.z = 0; }
+    };
+  })(R.WaterLightField.prototype);
 })();

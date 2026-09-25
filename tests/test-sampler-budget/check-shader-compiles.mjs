@@ -45,6 +45,8 @@ for (const p of rows) {
 }
 
 console.log('');
+if (value.waterLight) console.log('WaterLightField bake readback (water / land): ' +
+                                 value.waterLight.water.toFixed(3) + ' / ' + value.waterLight.land.toFixed(3));
 console.log('ObjectMaterial glslVersion after adopt(): ' + (value.objectGlslVersion || '(not built)'));
 console.log('device MAX_TEXTURE_IMAGE_UNITS: ' + value.limit
           + '; worst variant here: ' + (rows.length ? rows[0].units : 0));

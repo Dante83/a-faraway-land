@@ -687,6 +687,22 @@ AFRAME.registerComponent('land-terrain', {
   //ALLOCATED LAZILY, on the first frame something is actually set to sway. A world with no
   //foliage ticked — which is every world today, since config.wind has never been true — costs
   //one property read per frame and no GPU memory at all.
+  //The sunlit water as a light source for the reflected-sun shimmer (ObjectMaterial's
+  //WaterLightField; a-water WATER-TYPES Phase 9b). Nothing is built until a sibling has handed
+  //caustics over and bound its water field, and nothing is baked while the viewer is under the
+  //water: the shimmer is the map's only reader and it is an above-water effect.
+  _tickWaterLight: function(){
+    var R = ALand.runtime, sc = this.el.sceneEl;
+    if(!sc || !sc.renderer || !R.WaterLightField || !R.TerrainMaterial || !R.TerrainMaterial.sharedWaterUniforms) return;
+    var wc = R.waterCaustics;
+    if(!wc || !wc.shimmer) return;
+    var W = R.TerrainMaterial.sharedWaterUniforms();
+    if(!(W.caustics.u_causticsOn.value > 0.5) || W.caustics.u_causticsUnder.value > 0.5) return;
+    if(!(W.field.u_waterFieldOn.value > 0.5)) return;
+    if(!this._waterLight) this._waterLight = new R.WaterLightField({renderer: sc.renderer});
+    this._waterLight.update();
+  },
+
   _tickWind: function(time){
     if(this.data.wind === 'off') return;
     var sc = this.el.sceneEl;
@@ -821,6 +837,7 @@ AFRAME.registerComponent('land-terrain', {
   tick: function(time, timeDelta){
     if(this.director) this.director.tick(time, timeDelta);
     this._tickWind(time);
+    this._tickWaterLight();
 
     //Keep the reflected sky in step with the real one. SkyEnvironment finds a sibling's sky
     //dome by itself (a-starry-sky adds its atmosphere to the scene only once its assets and

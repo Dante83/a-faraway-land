@@ -155,6 +155,43 @@ try {
     if (!ALand.runtime.ObjectMaterial.armCaustics()) out.errors.push('ObjectMaterial.armCaustics() refused');
     renderer.render(scene, cam);
     collect('caustics');
+
+    //--- the WaterLightField bake (the rough-mirror shimmer's source) ----------------------
+    //A synthetic 16x16 field cascade: water (shoreSDF +3 m) on the left half, land (-3 m) on the
+    //right. With no horizon atlas and no sun cascades bound, sun visibility is 1, so the baked map
+    //must equal the water mask: ~1 left, 0 right. Read back as RGBA/FLOAT from its framebuffer
+    //(the one readback combination WebGL2 guarantees for a float colour buffer).
+    out.stage = 'waterLight';
+    if (ALand.runtime.WaterLightField) {
+      const N = 16, fd = new Float32Array(N * N * 4);
+      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+        const o = (y * N + x) * 4;
+        fd[o] = 0.0; fd[o + 1] = x < N / 2 ? 2.0 : 0.0; fd[o + 2] = x < N / 2 ? 3.0 : -3.0; fd[o + 3] = 0.0;
+      }
+      const ft = new THREE.DataTexture(fd, N, N, THREE.RGBAFormat, THREE.FloatType);
+      ft.needsUpdate = true;
+      ALand.runtime.TerrainMaterial.setWaterField({
+        cascades: [ft, ft, ft], centers: [{x: 0, y: 0}, {x: 0, y: 0}, {x: 0, y: 0}], halfWidths: [8, 32, 128]
+      });
+      const wl = new ALand.runtime.WaterLightField({ renderer, resolution: N });
+      if (!wl.update()) out.errors.push('WaterLightField.update() refused with a field bound');
+      const px = new Float32Array(4), read = (x) => {
+        renderer.setRenderTarget(wl.target);
+        gl.readPixels(x, N / 2, 1, 1, gl.RGBA, gl.FLOAT, px);
+        renderer.setRenderTarget(null);
+        return px[0];
+      };
+      out.waterLight = { water: read(2), land: read(N - 3) };
+      if (!(out.waterLight.water > 0.99 && out.waterLight.land < 0.01)) {
+        out.errors.push('WaterLightField bake: expected water ~1 / land 0, got ' + JSON.stringify(out.waterLight));
+      }
+      const f = ALand.runtime.TerrainMaterial.sharedWaterUniforms().caustics.u_waterLightFrame.value;
+      if (f.z !== 8) out.errors.push('WaterLightField frame not published: ' + JSON.stringify(f));
+      collect('waterLight bake');
+      //...and the armed object + terrain again, now with the map bound.
+      renderer.render(scene, cam);
+      collect('caustics+waterLight');
+    }
   }
   out.limit = gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS);
   out.stage = 'done';

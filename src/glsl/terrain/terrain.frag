@@ -674,15 +674,20 @@ float alandCausticTap(vec2 uv){
              texture(u_causticMap, uv - vec2(0.2, 0.7) * tm).g);
 }
 // Two octaves at the path's scale, with red and blue split by dispersion (a-water's
-// causticOctaves; keep in step).
-vec3 alandCausticOctaves(vec2 pxz, float path, float level0, float levelT, float baseUV){
+// causticOctaves; keep in step). disperse = false is the reflected light: reflection does not
+// separate colours (only refraction does), so it takes one tap per octave, grey.
+vec3 alandCausticOctaves(vec2 pxz, float path, float level0, float levelT, float baseUV, bool disperse){
   vec3 raw = vec3(0.0);
   for (int k = 0; k < 2; k++) {
     float s = baseUV * exp2(level0 + float(k));
     vec2 uv = s * pxz;
-    float split = s * u_causticScale.w * path;
-    raw += (k == 0 ? 1.0 - levelT : levelT)
-         * vec3(alandCausticTap(uv + split), alandCausticTap(uv), alandCausticTap(uv - split));
+    float w = (k == 0 ? 1.0 - levelT : levelT);
+    if (disperse) {
+      float split = s * u_causticScale.w * path;
+      raw += w * vec3(alandCausticTap(uv + split), alandCausticTap(uv), alandCausticTap(uv - split));
+    } else {
+      raw += w * vec3(alandCausticTap(uv));
+    }
   }
   return raw;
 }
@@ -691,7 +696,7 @@ vec3 alandCausticOctaves(vec2 pxz, float path, float level0, float levelT, float
 // blended, never one scale times a varying path, which would warp it), it needs ~focus path
 // to converge, and its contrast fades with the path. In a current it rides the current as the
 // ripples that focus it do: two phases half a cycle apart, crossfaded (a-water's creek bed).
-vec3 alandCausticPattern(vec2 pxz, float path){
+vec3 alandCausticPattern(vec2 pxz, float path, bool disperse){
   float baseUV = u_causticScale.x;
   float tile = clamp(u_causticScale.y * path, u_causticScale.z, 1.0 / baseUV);
   float level = log2(1.0 / (tile * baseUV));
@@ -703,11 +708,11 @@ vec3 alandCausticPattern(vec2 pxz, float path){
     float phA = fract(u_causticTime / per);
     float phB = fract(phA + 0.5);
     float wA = abs(1.0 - 2.0 * phA);
-    raw = mix(alandCausticOctaves(pxz - u_causticFlow.xy * phA * per, path, level0, levelT, baseUV),
-              alandCausticOctaves(pxz - u_causticFlow.xy * phB * per + vec2(3.7, 1.9), path, level0, levelT, baseUV),
+    raw = mix(alandCausticOctaves(pxz - u_causticFlow.xy * phA * per, path, level0, levelT, baseUV, disperse),
+              alandCausticOctaves(pxz - u_causticFlow.xy * phB * per + vec2(3.7, 1.9), path, level0, levelT, baseUV, disperse),
               wA);
   } else {
-    raw = alandCausticOctaves(pxz, path, level0, levelT, baseUV);
+    raw = alandCausticOctaves(pxz, path, level0, levelT, baseUV, disperse);
   }
   vec3 sampleC = smoothstep(vec3(0.0), vec3(1.0), raw);   // a-water's contrast curve (LO 0, HI 1)
   float fade = exp(-path / u_causticShape.z) * smoothstep(0.0, u_causticShape.w, path);
@@ -724,7 +729,7 @@ vec3 alandCausticUnder(vec3 worldPos){
   vec3 L = normalize(u_causticSunDir);
   float upY = max(-L.y, 0.05);
   vec2 hitXZ = worldPos.xz - L.xz / upY * below;   // where the ray came through the surface
-  return alandCausticPattern(hitXZ, below / upY);
+  return alandCausticPattern(hitXZ, below / upY, true);
 }
 // SHIMMER: sunlight reflected off the water onto a point above it, as a fraction of the sun's
 // irradiance (the caller multiplies by the sun's colour and its own diffuse response). The
@@ -755,7 +760,7 @@ vec3 alandShimmer(vec3 worldPos, vec3 N){
   float vis = alandCausticSunVisAt(W, -sunA);
   float cosI = -sunA.y;
   float F = 0.02 + 0.98 * pow(1.0 - cosI, 5.0);
-  return (F * water * vis * facing * reach * u_causticShimmer.z) * alandCausticPattern(W.xz, t);
+  return (F * water * vis * facing * reach * u_causticShimmer.z) * alandCausticPattern(W.xz, t, false);
 }
 // @aland-caustics-end
 
@@ -860,9 +865,14 @@ float alandWaterFieldLevelAt(vec2 worldXZ) {
 float alandCausticLevelAt(vec2 xz) {
   return (u_waterFieldOn > 0.5) ? alandWaterFieldLevelAt(xz) : u_uwSurfaceY;
 }
+// A TEXEL OF SLACK ON THE DRY SIDE. The field's shoreline (shoreSDF 0) runs half way between
+// 1 m wet and dry texel centres, often half a metre or more out from where the water really
+// meets a steep rock. The shimmer's water point for anything low on a face lies closer in than
+// that (h / tan(sun elevation): 0.3 m at noon for h 0.7 m), so a strict test called it dry and
+// nothing below about a metre up a rock shimmered (Dante, 2026-09-25).
 float alandCausticWaterAt(vec2 xz) {
   if (u_waterFieldOn < 0.5) return 0.0;
-  return smoothstep(-0.5, 0.5, alandWaterFieldAt(xz).b);   // shoreSDF, positive over water
+  return smoothstep(-1.5, 0.0, alandWaterFieldAt(xz).b);   // shoreSDF, positive over water
 }
 float alandCausticSunVisAt(vec3 worldPos, vec3 L) {
   return horizonShadow(worldPos.xz, L) * sunObjectShadow(worldPos);

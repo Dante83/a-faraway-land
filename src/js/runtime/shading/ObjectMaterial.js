@@ -261,7 +261,7 @@ ALand.runtime = ALand.runtime || {};
     '}',
     'float alandCausticWaterAt(vec2 xz) {',
     '  float inside; vec4 f = alandObjWaterField(xz, inside);',
-    '  return inside > 0.5 ? smoothstep(-0.5, 0.5, f.b) : 0.0;',
+    '  return inside > 0.5 ? smoothstep(-1.5, 0.0, f.b) : 0.0;',   //a texel of slack, see terrain.frag
     '}',
     'float alandCausticSunVisAt(vec3 p, vec3 L) {',
     '  return alandHorizonShadow(p.xz, L) * alandObjectSunShadow(p);',

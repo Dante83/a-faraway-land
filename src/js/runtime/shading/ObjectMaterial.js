@@ -259,9 +259,13 @@ ALand.runtime = ALand.runtime || {};
     '  float inside; vec4 f = alandObjWaterField(xz, inside);',
     '  return inside > 0.5 ? f.r : -1.0e4;',
     '}',
-    'float alandCausticShoreDistAt(vec2 xz) {',
-    '  float inside; vec4 f = alandObjWaterField(xz, inside);',
-    '  return inside > 0.5 ? max(-f.b, 0.0) : 1.0e4;',
+    'vec3 alandCausticShoreAt(vec2 xz) {',
+    '  float inside, ix, iz;',
+    '  vec4 f = alandObjWaterField(xz, inside);',
+    '  if (inside < 0.5) return vec3(1.0e4, 0.0, 0.0);',
+    '  float sx = alandObjWaterField(xz + vec2(1.0, 0.0), ix).b;',
+    '  float sz = alandObjWaterField(xz + vec2(0.0, 1.0), iz).b;',
+    '  return vec3(max(-f.b, 0.0), sx - f.b, sz - f.b);',   //the shore distance rises toward the water
     '}'
   ].join('\n');
 

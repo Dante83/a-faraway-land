@@ -664,9 +664,10 @@ uniform vec3  u_waterLightFrame;    // (centre x, centre z, half-width m); half-
 
 // Defined by each consumer: the STILL water level at a point (never the wave-displaced surface:
 // measured from a bobbing surface the pattern swims with every wave, a-water's round 17), and
-// the horizontal distance to the nearest water, in metres (0 over water).
+// the shore: x = horizontal distance to the nearest water in metres (0 over water), yz = the
+// shore distance's gradient, which points toward the water (not normalised; 0 = no answer).
 float alandCausticLevelAt(vec2 xz);
-float alandCausticShoreDistAt(vec2 xz);
+vec3 alandCausticShoreAt(vec2 xz);
 
 // The water around xz, averaged over a disc of about radiusM: one trilinear fetch from the
 // WaterLightField's mip chain. x = sunlit water (water x the sun's visibility there), y = water.
@@ -759,6 +760,11 @@ vec3 alandCausticUnder(vec3 worldPos){
 //  - The grey caustic pattern (reflection does not disperse), projected along the sun's mirror
 //    direction so a vertical face does not streak, on the water's own clock.
 //  - Strength: shimmerStrength x the sun. Additive, so it shows where the direct sun does not.
+//  - Only faces that SEE the water get it. A tilted face sees (1 - N.y)/2 of a plane below it
+//    (the view factor): nothing for flat ground, half for a wall, all of it for an overhang or a
+//    hull's underside. Doubled so a wall facing the water gets full strength, and weighted by
+//    whether the face turns toward the water or away from it: a sea cliff glows, its landward
+//    back and the beach at its foot do not (Dante, 2026-09-25).
 vec3 alandShimmer(vec3 worldPos, vec3 N){
   if (u_causticsOn < 0.5 || u_causticsUnder > 0.5 || u_causticShimmer.x < 0.5) return vec3(0.0);
   vec3 sunA = normalize(u_causticSunAir);
@@ -766,7 +772,16 @@ vec3 alandShimmer(vec3 worldPos, vec3 N){
   float h = worldPos.y - alandCausticLevelAt(worldPos.xz);
   if (h < -0.05) return vec3(0.0);                  // under the water: that is the underwater receive
   h = max(h, 0.0);
-  float d = alandCausticShoreDistAt(worldPos.xz);
+  float seen = clamp(1.0 - N.y, 0.0, 2.0);          // 2 x the view factor of the water plane below
+  if (seen <= 0.01) return vec3(0.0);
+  vec3 shore = alandCausticShoreAt(worldPos.xz);
+  float d = shore.x;
+  float nh = length(N.xz), gl = length(shore.yz);
+  if (nh > 1e-3 && gl > 1e-4) {
+    float toward = 0.5 + 0.5 * dot(N.xz / nh, shore.yz / gl);
+    seen *= mix(1.0, toward, clamp(nh, 0.0, 1.0));
+  }
+  seen = min(seen, 1.0);
   float r = sqrt(h * h + d * d);
   float reachM = max(u_causticShimmer.z, 0.1);
   if (r >= reachM) return vec3(0.0);
@@ -778,7 +793,7 @@ vec3 alandShimmer(vec3 worldPos, vec3 N){
   vec3 dR = vec3(sunA.x, -sunA.y, sunA.z);
   vec2 pxz = worldPos.xz - dR.xz * (h / max(dR.y, 0.2));
   vec3 pat = alandCausticPattern(pxz, max(r, 0.3), false);
-  return (u_causticShimmer.y * sunlit * falloff) * pat;
+  return (u_causticShimmer.y * sunlit * falloff * seen) * pat;
 }
 // @aland-caustics-end
 
@@ -883,9 +898,12 @@ float alandWaterFieldLevelAt(vec2 worldXZ) {
 float alandCausticLevelAt(vec2 xz) {
   return (u_waterFieldOn > 0.5) ? alandWaterFieldLevelAt(xz) : u_uwSurfaceY;
 }
-float alandCausticShoreDistAt(vec2 xz) {
-  if (u_waterFieldOn < 0.5) return 1.0e4;
-  return max(-alandWaterFieldAt(xz).b, 0.0);        // shoreSDF: negative metres over land
+vec3 alandCausticShoreAt(vec2 xz) {
+  if (u_waterFieldOn < 0.5) return vec3(1.0e4, 0.0, 0.0);
+  float s0 = alandWaterFieldAt(xz).b;               // shoreSDF: negative metres over land
+  float sx = alandWaterFieldAt(xz + vec2(1.0, 0.0)).b;
+  float sz = alandWaterFieldAt(xz + vec2(0.0, 1.0)).b;
+  return vec3(max(-s0, 0.0), sx - s0, sz - s0);     // rises toward the water
 }
 #include <lights_pars_begin>
 #include <shadowmap_pars_fragment>

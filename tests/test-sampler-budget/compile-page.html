@@ -158,8 +158,8 @@ try {
 
     //--- the WaterLightField bake (the rough-mirror shimmer's source) ----------------------
     //A synthetic 16x16 field cascade: water (shoreSDF +3 m) on the left half, land (-3 m) on the
-    //right. With no horizon atlas and no sun cascades bound, sun visibility is 1, so the baked map
-    //must equal the water mask: ~1 left, 0 right. Read back as RGBA/FLOAT from its framebuffer
+    //right. With no horizon atlas and no sun cascades bound, sun visibility is 1, so both channels
+    //(sunlit water, water) must equal the water mask: ~1 left, 0 right. Read back as RGBA/FLOAT from its framebuffer
     //(the one readback combination WebGL2 guarantees for a float colour buffer).
     out.stage = 'waterLight';
     if (ALand.runtime.WaterLightField) {
@@ -179,10 +179,11 @@ try {
         renderer.setRenderTarget(wl.target);
         gl.readPixels(x, N / 2, 1, 1, gl.RGBA, gl.FLOAT, px);
         renderer.setRenderTarget(null);
-        return px[0];
+        return [px[0], px[1]];
       };
-      out.waterLight = { water: read(2), land: read(N - 3) };
-      if (!(out.waterLight.water > 0.99 && out.waterLight.land < 0.01)) {
+      const w = read(2), l = read(N - 3);
+      out.waterLight = { water: w[0], land: l[0], waterMask: w[1], landMask: l[1] };
+      if (!(w[0] > 0.99 && l[0] < 0.01 && w[1] > 0.99 && l[1] < 0.01)) {
         out.errors.push('WaterLightField bake: expected water ~1 / land 0, got ' + JSON.stringify(out.waterLight));
       }
       const f = ALand.runtime.TerrainMaterial.sharedWaterUniforms().caustics.u_waterLightFrame.value;

@@ -241,7 +241,7 @@ ALand.runtime = ALand.runtime || {};
     _causticSpanCache = src.slice(a + B.length, b);
     return _causticSpanCache;
   }
-  //The span's lookup on the object side. Field cascade 0 only (256 m around the camera at 1 m,
+  //The span's lookups on the object side. Field cascade 0 only (256 m around the camera at 1 m,
   //which covers anything seen underwater or beside a bank); beyond it there is no water.
   //highp: the level is a world Y, and a default-precision sampler reads it at ~fp16.
   var OBJ_CAUSTIC_LOOKUPS = [
@@ -258,6 +258,10 @@ ALand.runtime = ALand.runtime || {};
     'float alandCausticLevelAt(vec2 xz) {',
     '  float inside; vec4 f = alandObjWaterField(xz, inside);',
     '  return inside > 0.5 ? f.r : -1.0e4;',
+    '}',
+    'float alandCausticShoreDistAt(vec2 xz) {',
+    '  float inside; vec4 f = alandObjWaterField(xz, inside);',
+    '  return inside > 0.5 ? max(-f.b, 0.0) : 1.0e4;',
     '}'
   ].join('\n');
 
@@ -3207,13 +3211,13 @@ ALand.runtime = ALand.runtime || {};
   }
 
   //--- WaterLightField: the sunlit water as a light source (a-water WATER-TYPES Phase 9b) --------
-  //The terrain's and objects' reflected-sun shimmer (terrain.frag alandShimmer) gathers the water
-  //around a mirror point over a patch that grows with distance, because a choppy sea is a ROUGH
-  //mirror. This bakes what it gathers: a top-down map of how much sunlit water there is,
-  //  texel = water(x) * sun visibility at x (horizon * objects' sun shadow, at the still level)
-  //so a cliff's or a tree's shadow on the water darkens what the water throws back. F and the
-  //sun's colour are uniform over the map and applied by the receiver. Mip-mapped, so a receiver's
-  //patch is ONE trilinear fetch at the mip matching its footprint.
+  //The water glow (terrain.frag alandShimmer) asks "how much of the water near here is in sun".
+  //This bakes the answer as a top-down map:
+  //  R = water(x) * sun visibility at x (horizon * objects' sun shadow, at the still level)
+  //  G = water(x)
+  //so a cliff's or a tree's shadow on the water shows in R, and R/G at any mip is the sunlit
+  //FRACTION of the water in that patch, exact even where the patch is half shore. Mip-mapped, so
+  //a patch of any size is ONE trilinear fetch: the mips are a blurred shadow map of the water.
   //
   //The model is WindBendField's: one small camera-following field, one fullscreen pass a frame.
   //It lives in this closure, not its own file, because it needs SUN_GLSL and the bus as they are,
@@ -3241,10 +3245,10 @@ ALand.runtime = ALand.runtime || {};
   (function(P){
     P._build = function(){
       var res = this.resolution;
-      //One channel is all a relative exitance needs; half float filters and mip-maps on WebGL2.
+      //Two channels (sunlit water, water); half float filters and mip-maps on WebGL2.
       this.target = new THREE.WebGLRenderTarget(res, res, {
         type: THREE.HalfFloatType,
-        format: (THREE.RedFormat != null ? THREE.RedFormat : THREE.RGBAFormat),
+        format: (THREE.RGFormat != null ? THREE.RGFormat : THREE.RGBAFormat),
         minFilter: THREE.LinearMipmapLinearFilter,
         magFilter: THREE.LinearFilter,
         wrapS: THREE.ClampToEdgeWrapping,
@@ -3291,7 +3295,7 @@ ALand.runtime = ALand.runtime || {};
           '  vec2 xz = u_waterFieldCenter[0] + (vUv - 0.5) * 2.0 * u_waterFieldHalfWidth[0];',
           '  vec3 L = -normalize(u_causticSunAir);',
           '  float vis = alandHorizonShadow(xz, L) * alandObjectSunShadow(vec3(xz.x, f.r, xz.y));',
-          '  wlOut.r = water * vis;',
+          '  wlOut.rg = vec2(water * vis, water);',
           '}'
         ].join('\n')
       });

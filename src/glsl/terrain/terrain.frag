@@ -657,25 +657,25 @@ uniform vec3  u_causticSunAir;      // world, the direction the sun's light trav
 uniform vec4  u_causticShape;
 uniform vec4  u_causticScale;
 uniform vec3  u_causticFlow;        // xz: the current the viewer is in (m/s); z: advect period s, 0 = still
-uniform vec3  u_causticShimmer;
-uniform float u_causticSlope;       // the sea's wave-slope variance, slope²
-uniform vec2  u_causticLobe;        // (lobe scale, min rms slope)
+uniform vec3  u_causticShimmer;     // (on, strength: fraction of the sun at the waterline, reach m)
+uniform vec2  u_causticGlow;        // (falloff r0 m, shadow radius m)
 uniform sampler2D u_waterLight;     // the sunlit water, top-down, mip-mapped (WaterLightField)
 uniform vec3  u_waterLightFrame;    // (centre x, centre z, half-width m); half-width 0 = none yet
 
 // Defined by each consumer: the STILL water level at a point (never the wave-displaced surface:
-// measured from a bobbing surface the pattern swims with every wave, a-water's round 17).
+// measured from a bobbing surface the pattern swims with every wave, a-water's round 17), and
+// the horizontal distance to the nearest water, in metres (0 over water).
 float alandCausticLevelAt(vec2 xz);
+float alandCausticShoreDistAt(vec2 xz);
 
-// How much sunlit water there is around xz, averaged over a disc of about radiusM: one
-// trilinear fetch from the WaterLightField's mip chain (each texel is water x the sun's
-// visibility there, so shadows on the water are already in it).
-float alandWaterLightAt(vec2 xz, float radiusM){
-  if (u_waterLightFrame.z <= 0.0) return 0.0;
+// The water around xz, averaged over a disc of about radiusM: one trilinear fetch from the
+// WaterLightField's mip chain. x = sunlit water (water x the sun's visibility there), y = water.
+vec2 alandWaterLightAt(vec2 xz, float radiusM){
+  if (u_waterLightFrame.z <= 0.0) return vec2(0.0);
   vec2 uv = (xz - u_waterLightFrame.xy) / (2.0 * u_waterLightFrame.z) + 0.5;
-  if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return 0.0;
+  if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec2(0.0);
   float texelM = 2.0 * u_waterLightFrame.z / float(textureSize(u_waterLight, 0).x);
-  return textureLod(u_waterLight, uv, log2(max(radiusM / texelM, 1.0))).r;
+  return textureLod(u_waterLight, uv, log2(max(radiusM / texelM, 1.0))).rg;
 }
 
 // One tap pair of the pattern: two scrolls at non-parallel speeds, min of the two webs
@@ -743,52 +743,42 @@ vec3 alandCausticUnder(vec3 worldPos){
   vec2 hitXZ = worldPos.xz - L.xz / upY * below;   // where the ray came through the surface
   return alandCausticPattern(hitXZ, below / upY, true);
 }
-// SHIMMER: sunlight reflected off the water onto a point above it, as a fraction of the sun's
-// irradiance (the caller multiplies by the sun's colour and its own diffuse response).
+// SHIMMER, the WATER GLOW: sunlit water lighting what stands near it, as a fraction of the
+// sun's irradiance (the caller multiplies by the sun's colour and its own diffuse response).
 //
-// A ROUGH MIRROR, not a flat one. A choppy sea throws the sun into a lobe whose half-angle is
-// about atan(2σ) (σ the rms wave slope; a facet tilted by a turns the reflection by 2a), so a
-// point P gathers the sunlit water in a patch around the mirror point W, a patch that grows with
-// P's distance from the water. That is why real shimmer is soft, reaches into shade that looks
-// out on sunlit water, and back-lights things; the flat mirror (one ray, one water point) was
-// razor-sharp and dark in shade (Dante, 2026-09-25). shimmerLobeScale 0 is that flat mirror.
-//  - dR is the mirror direction (the sun's air direction, y flipped); W = P - dR·t, t = the
-//    path up from the local still level.
-//  - M = the sunlit water around W from the WaterLightField mips, footprint radius
-//    r = t·tan(θ) stretched by 1/dR.y for a low sun's grazing ellipse.
-//  - Schlick with water's r0 0.02 at the sun's incidence: ~2% under a high sun, steeply more near
-//    the horizon. Over uniformly sunlit water the whole thing equals the flat-mirror answer, so
-//    shimmerGain 1 stays physical; the lobe only moves the light, it adds none.
-//  - Facing is softened by the lobe (a face tilted a little away still catches its edge), so
-//    there is no hard cutoff line on a rock.
-//  - The caustic pattern (grey: reflection does not disperse) keeps its contrast only while the
-//    footprint is smaller than its cells: crisp ripples of light just above the water, a soft
-//    glow higher up. Mean 1, so energy is unchanged.
+// ⚠ A LOOK TERM, NOT PHYSICS. The physical answer (the sun reflected off a rough mirror, with
+// Schlick's ~2% at a high sun) was built and measured first, and it is invisible wherever the
+// sun already falls and barely there in shade (Dante, 2026-09-25). What the eye reads near water
+// is closer to local GI: shade beside sunlit water glows, with the water's moving light on it.
+// So, on Dante's spec:
+//  - Falloff 1 / (1 + (r/r0)^2) in the distance r to the water (height above its still level
+//    and distance from its shore): 1 at the waterline, inverse-square beyond r0.
+//  - Occlusion: the SUNLIT FRACTION of the water within a wide radius (the WaterLightField mips
+//    ARE a blurred shadow map of the water). A mountain's shadow over the water kills it; a
+//    tree's barely dents it.
+//  - The grey caustic pattern (reflection does not disperse), projected along the sun's mirror
+//    direction so a vertical face does not streak, on the water's own clock.
+//  - Strength: shimmerStrength x the sun. Additive, so it shows where the direct sun does not.
 vec3 alandShimmer(vec3 worldPos, vec3 N){
   if (u_causticsOn < 0.5 || u_causticsUnder > 0.5 || u_causticShimmer.x < 0.5) return vec3(0.0);
   vec3 sunA = normalize(u_causticSunAir);
-  if (sunA.y > -0.02) return vec3(0.0);             // sun on or under the horizon
-  vec3 dR = vec3(sunA.x, -sunA.y, sunA.z);
-  float sigma = max(sqrt(max(u_causticSlope, 0.0)), u_causticLobe.y);
-  float theta = min(atan(2.0 * sigma) * max(u_causticLobe.x, 0.0), 1.2);
-  float sinT = sin(theta);
-  float facing = clamp((dot(N, -dR) + sinT) / (1.0 + sinT), 0.0, 1.0);
-  if (facing <= 0.0) return vec3(0.0);
+  if (sunA.y > -0.02) return vec3(0.0);             // no sun on the water
   float h = worldPos.y - alandCausticLevelAt(worldPos.xz);
-  if (h <= 0.0) return vec3(0.0);
-  float t = h / dR.y;
-  float reachM = max(u_causticShimmer.y, 0.1);
-  float reach = 1.0 - smoothstep(0.5 * reachM, reachM, t);
-  if (reach <= 0.0) return vec3(0.0);
-  vec3 W = worldPos - dR * t;
-  float r = t * tan(theta) / max(dR.y, 0.2);
-  float M = alandWaterLightAt(W.xz, r);
-  if (M <= 0.0) return vec3(0.0);
-  float cosI = -sunA.y;
-  float F = 0.02 + 0.98 * pow(1.0 - cosI, 5.0);
-  float tile = clamp(u_causticScale.y * t, u_causticScale.z, 1.0 / u_causticScale.x);
-  vec3 pat = mix(vec3(1.0), alandCausticPattern(W.xz, t, false), exp(-r / tile));
-  return (F * M * facing * reach * u_causticShimmer.z) * pat;
+  if (h < -0.05) return vec3(0.0);                  // under the water: that is the underwater receive
+  h = max(h, 0.0);
+  float d = alandCausticShoreDistAt(worldPos.xz);
+  float r = sqrt(h * h + d * d);
+  float reachM = max(u_causticShimmer.z, 0.1);
+  if (r >= reachM) return vec3(0.0);
+  float r0 = max(u_causticGlow.x, 0.05);
+  float falloff = (1.0 - smoothstep(0.5 * reachM, reachM, r)) / (1.0 + (r / r0) * (r / r0));
+  vec2 m = alandWaterLightAt(worldPos.xz, max(u_causticGlow.y, r));
+  if (m.y < 0.01) return vec3(0.0);
+  float sunlit = clamp(m.x / m.y, 0.0, 1.0);
+  vec3 dR = vec3(sunA.x, -sunA.y, sunA.z);
+  vec2 pxz = worldPos.xz - dR.xz * (h / max(dR.y, 0.2));
+  vec3 pat = alandCausticPattern(pxz, max(r, 0.3), false);
+  return (u_causticShimmer.y * sunlit * falloff) * pat;
 }
 // @aland-caustics-end
 
@@ -888,10 +878,14 @@ vec4 alandWaterFieldAt(vec2 worldXZ) {
 float alandWaterFieldLevelAt(vec2 worldXZ) {
   return alandWaterFieldAt(worldXZ).r;
 }
-// The caustic span's lookup (see @aland-caustics-begin), on the terrain's side: all three field
+// The caustic span's lookups (see @aland-caustics-begin), on the terrain's side: all three field
 // cascades, falling back to the probed surface only when no field is bound.
 float alandCausticLevelAt(vec2 xz) {
   return (u_waterFieldOn > 0.5) ? alandWaterFieldLevelAt(xz) : u_uwSurfaceY;
+}
+float alandCausticShoreDistAt(vec2 xz) {
+  if (u_waterFieldOn < 0.5) return 1.0e4;
+  return max(-alandWaterFieldAt(xz).b, 0.0);        // shoreSDF: negative metres over land
 }
 #include <lights_pars_begin>
 #include <shadowmap_pars_fragment>
@@ -2152,8 +2146,8 @@ void main() {
       #endif
       lit += ggxBRDF(N, V, dirL, albedo, roughness, metalness) * dlColor * dirShadow;
       #if UNROLLED_LOOP_INDEX == 0
-        // Reflected sun: diffuse only, and NOT under this point's own sun shadow (it arrives
-        // from below, off the water; its own shadow is the water point's, inside alandShimmer).
+        // Water glow: diffuse only, and NOT under this point's own sun shadow (it comes off the
+        // water; the water's own shadowing is inside alandShimmer).
         lit += (1.0 - metalness) * albedo * RECIPROCAL_PI * sunShimmer * dlColor;
       #endif
       // Ground bounce off THIS light. Inside the loop so a moon fills a valley the same
@@ -2579,8 +2573,8 @@ void main() {
       dbg = mix(vec3(0.12) + 0.2 * max(dot(macroN, vec3(0.3, 0.9, 0.3)), 0.0),
                 vec3(wetDamp * (1.0 - wetS.w), wetS.z, wetS.w), step(0.001, wetDamp));
     } else if (u_debugView == 12) {
-      // Reflected-sun shimmer (alandShimmer): the fraction of the sun's irradiance reflected
-      // onto this point off the water, x20 so a 2% high-sun reflection reads; over dim ground.
+      // Water glow (alandShimmer): the fraction of the sun's irradiance the nearby sunlit water
+      // lends this point, x20 so faint values read; over dim ground.
       dbg = mix(vec3(0.1) + 0.15 * max(dot(macroN, vec3(0.3, 0.9, 0.3)), 0.0),
                 min(dbgShimmer * 20.0, vec3(1.0)), step(1e-5, dot(dbgShimmer, vec3(1.0))));
     }

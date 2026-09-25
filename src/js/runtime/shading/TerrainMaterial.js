@@ -129,9 +129,8 @@ var _causticUniforms = {
   u_causticIntensity: {value: 1.0},
   u_causticSunDir:    {value: null},   //THREE.Vector3, world, the direction the light TRAVELS
   u_causticSunAir:    {value: null},   //THREE.Vector3, world, the direction sunlight travels in AIR
-  u_causticShimmer:   {value: null},   //THREE.Vector3 (on, reach m, gain), from ALand.runtime.waterCaustics
-  u_causticSlope:     {value: 0.0},    //the sea's wave-slope variance (slope²), from a-water
-  u_causticLobe:      {value: null},   //THREE.Vector2 (lobe scale, min rms slope), from ALand.runtime.waterCaustics
+  u_causticShimmer:   {value: null},   //THREE.Vector3 (on, strength, reach m), from ALand.runtime.waterCaustics
+  u_causticGlow:      {value: null},   //THREE.Vector2 (falloff r0 m, shadow radius m), from the same
   //The sunlit water as a light source (ObjectMaterial's WaterLightField): its map, and the frame
   //it was baked in (centre x, centre z, half-width m; half-width 0 = nothing baked yet).
   u_waterLight:       {value: null},
@@ -518,8 +517,8 @@ ALand.runtime.TerrainMaterial = function(opts){
   if(!_causticUniforms.u_causticScale.value)  _causticUniforms.u_causticScale.value  = new THREE.Vector4(1, 0, 1, 0);
   if(!_causticUniforms.u_causticFlow.value)   _causticUniforms.u_causticFlow.value   = new THREE.Vector3(0, 0, 0);
   if(!_causticUniforms.u_causticSunAir.value) _causticUniforms.u_causticSunAir.value = new THREE.Vector3(0, -1, 0);
-  if(!_causticUniforms.u_causticShimmer.value) _causticUniforms.u_causticShimmer.value = new THREE.Vector3(0, 20, 1);
-  if(!_causticUniforms.u_causticLobe.value) _causticUniforms.u_causticLobe.value = new THREE.Vector2(1, 0.05);
+  if(!_causticUniforms.u_causticShimmer.value) _causticUniforms.u_causticShimmer.value = new THREE.Vector3(0, 0, 8);
+  if(!_causticUniforms.u_causticGlow.value) _causticUniforms.u_causticGlow.value = new THREE.Vector2(1.5, 12);
   if(!_causticUniforms.u_waterLightFrame.value) _causticUniforms.u_waterLightFrame.value = new THREE.Vector3(0, 0, 0);
   for(var ck in _causticUniforms) this.uniforms[ck] = _causticUniforms[ck];
   //...and the water-level field it clips against. See _waterFieldUniforms.
@@ -788,7 +787,8 @@ ALand.runtime.TerrainMaterial.setOceanFogEnabled = function(on){
 //           sunDir: {x,y,z}   (world, the direction the light travels IN THE WATER),
 //           sunDirAir: {x,y,z} (world, the direction the light travels in air; the shimmer),
 //           viewerUnderwater: bool (omitted = true, the pre-9b contract: sent only when submerged),
-//           slopeVariance: slope² of the sea's waves (the reflected sun's lobe width; omitted = 0),
+//           slopeVariance: slope² of the sea's waves (accepted; unused since the glow replaced the
+//                          rough-mirror shimmer, kept for a future baked water view),
 //           shape:  {x: amplitude, y: texture mean, z: contrast depth m, w: focus depth m},
 //           scale:  {x: base UV per m, y: tile per m of depth, z: min tile m, w: dispersion per m},
 //           flow:   {x, z: the current the viewer is in, m/s; period: advect period s} (optional;
@@ -809,10 +809,9 @@ ALand.runtime.TerrainMaterial.setCaustics = function(params){
   U.u_causticsUnder.value = (params.viewerUnderwater === undefined || params.viewerUnderwater) ? 1.0 : 0.0;
   var wc = ALand.runtime.waterCaustics;
   if(!U.u_causticShimmer.value) U.u_causticShimmer.value = new THREE.Vector3();
-  U.u_causticShimmer.value.set(wc && wc.shimmer ? 1 : 0, wc ? +wc.shimmerReachM : 20, wc ? +wc.shimmerGain : 1);
-  U.u_causticSlope.value = Math.max(+params.slopeVariance || 0, 0);
-  if(!U.u_causticLobe.value) U.u_causticLobe.value = new THREE.Vector2();
-  U.u_causticLobe.value.set(wc ? +wc.shimmerLobeScale : 1, wc ? +wc.shimmerMinSlope : 0.05);
+  U.u_causticShimmer.value.set(wc && wc.shimmer ? 1 : 0, wc ? +wc.shimmerStrength : 0, wc ? +wc.shimmerReachM : 8);
+  if(!U.u_causticGlow.value) U.u_causticGlow.value = new THREE.Vector2();
+  U.u_causticGlow.value.set(wc ? +wc.shimmerFalloffM : 1.5, wc ? +wc.shimmerShadowRadiusM : 12);
   if(!U.u_waterLightFrame.value) U.u_waterLightFrame.value = new THREE.Vector3(0, 0, 0);
   U.u_causticShape.value.set(params.shape.x, params.shape.y, params.shape.z, params.shape.w);
   U.u_causticScale.value.set(params.scale.x, params.scale.y, params.scale.z, params.scale.w);
@@ -831,23 +830,24 @@ ALand.runtime.TerrainMaterial.setCaustics = function(params){
 //WHAT A SIBLING OCEAN CAN HAND THE CAUSTICS TO. a-water reads this to stand its own SpotLight
 //projector down and remove it (it would light the same terrain twice and costs every lit program
 //two texture units): a-land draws them on terrain AND placed objects, under the water for a
-//submerged viewer, and the sun reflected off the water onto what faces it from above.
+//submerged viewer, and the WATER GLOW for one above it (terrain.frag alandShimmer: sunlit water
+//lighting what stands near it, with its moving caustic on it; a LOOK term, see there).
 //Live knobs, copied on every setCaustics (a sibling calls it once per frame):
-//  shimmer        reflected-sun shimmer on/off
-//  shimmerReachM  path from the water beyond which it fades out (m)
-//  shimmerGain    1 = physical (Schlick reflectance of the sun); above 1 is a look choice
-//  shimmerLobeScale  multiplies the reflected lobe's width (1 = the sea's own slopes; 0 = the
-//                    old flat mirror, sharp and single-point, for A/B)
-//  shimmerMinSlope   rms slope floor: lakes and creeks still ripple when the sea is calm
+//  shimmer               the glow on/off
+//  shimmerStrength       fraction of the sun's light at the waterline (a look choice, not physics)
+//  shimmerFalloffM       r0 of the 1/(1+(r/r0)^2) falloff with distance from the water
+//  shimmerReachM         distance from the water where it has faded to nothing
+//  shimmerShadowRadiusM  how wide a patch of water decides "is the water in sun": a mountain's
+//                        shadow over it kills the glow, a tree's barely dents it
 ALand.runtime.waterCaustics = {
   version: 1,
   terrain: true,
   objects: true,
   shimmer: true,
-  shimmerReachM: 20.0,
-  shimmerGain: 1.0,
-  shimmerLobeScale: 1.0,
-  shimmerMinSlope: 0.05
+  shimmerStrength: 0.25,
+  shimmerFalloffM: 1.5,
+  shimmerReachM: 8.0,
+  shimmerShadowRadiusM: 12.0
 };
 
 //The caustic and water-field uniform OBJECTS, for ObjectMaterial to splice into object materials

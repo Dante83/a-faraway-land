@@ -111,7 +111,15 @@ var _oceanFogUniforms = {
   u_uwExtinction: {value: null},  //THREE.Vector3, per-channel (absorption + scattering) per metre
   u_uwMurk:       {value: null},  //THREE.Vector3, the inscatter colour a long path asymptotes to
   u_uwDownwell:   {value: 1.0},   //how strongly depth below the surface dims the ground, 0..1
-  u_uwLinearOut:  {value: 0.0}    //1 when the target is a linear RT — skip the sRGB/tonemap grade
+  u_uwLinearOut:  {value: 0.0},   //1 when the target is a linear RT — skip the sRGB/tonemap grade
+  //The sibling's underwater LIGHT VOLUME (optional, setOceanFog's `volume`): replaces u_uwMurk
+  //with the light the water scatters along each ray. u_uwVolOn 0 = keep u_uwMurk.
+  u_uwVolOn:       {value: 0.0},
+  u_uwVolAtlas:    {value: null},
+  u_uwVolViewProj: {value: null},  //THREE.Matrix4
+  u_uwVolCam:      {value: null},  //THREE.Vector4 (camera xyz, range m)
+  u_uwVolGrid:     {value: null},  //THREE.Vector4 (froxels across, down, slices, tiles across)
+  u_uwVolShape:    {value: null}   //THREE.Vector4 (slice power, atlas w, atlas h, 0)
 };
 
 //A SIBLING OCEAN'S CAUSTICS, received under its surface (a-land-water-contract §4,
@@ -515,6 +523,16 @@ ALand.runtime.TerrainMaterial = function(opts){
   this.uniforms.u_uwMurk       = _oceanFogUniforms.u_uwMurk;
   this.uniforms.u_uwDownwell   = _oceanFogUniforms.u_uwDownwell;
   this.uniforms.u_uwLinearOut  = _oceanFogUniforms.u_uwLinearOut;
+  if(!_oceanFogUniforms.u_uwVolViewProj.value) _oceanFogUniforms.u_uwVolViewProj.value = new THREE.Matrix4();
+  if(!_oceanFogUniforms.u_uwVolCam.value)      _oceanFogUniforms.u_uwVolCam.value      = new THREE.Vector4(0, 0, 0, 1);
+  if(!_oceanFogUniforms.u_uwVolGrid.value)     _oceanFogUniforms.u_uwVolGrid.value     = new THREE.Vector4(1, 1, 1, 1);
+  if(!_oceanFogUniforms.u_uwVolShape.value)    _oceanFogUniforms.u_uwVolShape.value    = new THREE.Vector4(1, 1, 1, 0);
+  this.uniforms.u_uwVolOn       = _oceanFogUniforms.u_uwVolOn;
+  this.uniforms.u_uwVolAtlas    = _oceanFogUniforms.u_uwVolAtlas;
+  this.uniforms.u_uwVolViewProj = _oceanFogUniforms.u_uwVolViewProj;
+  this.uniforms.u_uwVolCam      = _oceanFogUniforms.u_uwVolCam;
+  this.uniforms.u_uwVolGrid     = _oceanFogUniforms.u_uwVolGrid;
+  this.uniforms.u_uwVolShape    = _oceanFogUniforms.u_uwVolShape;
   //...and its caustics. See _causticUniforms.
   if(!_causticUniforms.u_causticSunDir.value) _causticUniforms.u_causticSunDir.value = new THREE.Vector3(0, -1, 0);
   if(!_causticUniforms.u_causticShape.value)  _causticUniforms.u_causticShape.value  = new THREE.Vector4(0, 0, 1, 1);
@@ -739,9 +757,23 @@ ALand.runtime.TerrainMaterial.setEnvironment = function(tex){
 //and this side only applies textbook Beer-Lambert to it. If the ocean changes how it
 //computes those numbers, nothing here has to move.
 //
-//  params: {surfaceY, extinction:{x,y,z}, murk:{x,y,z}, downwell}
+//  params: {surfaceY, extinction:{x,y,z}, murk:{x,y,z}, downwell,
+//           volume (optional): the sibling's light volume, which replaces `murk` wherever it is
+//             valid: {atlas: texture, viewProj: Matrix4, cam, grid, shape: Vector4 (see
+//             _oceanFogUniforms), debugInscatterOnly}; null = murk only}
 ALand.runtime.TerrainMaterial.setOceanFog = function(params){
-  if(!params){ _oceanFogUniforms.u_uwFogOn.value = 0.0; return false; }
+  if(!params){ _oceanFogUniforms.u_uwFogOn.value = 0.0; _oceanFogUniforms.u_uwVolOn.value = 0.0; return false; }
+  var V = params.volume, F = _oceanFogUniforms;
+  if(V && V.atlas && F.u_uwVolViewProj.value){
+    F.u_uwVolAtlas.value = V.atlas;
+    F.u_uwVolViewProj.value.copy(V.viewProj);
+    F.u_uwVolCam.value.copy(V.cam);
+    F.u_uwVolGrid.value.copy(V.grid);
+    F.u_uwVolShape.value.copy(V.shape);
+    F.u_uwVolOn.value = V.debugInscatterOnly ? 2.0 : 1.0;
+  } else {
+    F.u_uwVolOn.value = 0.0;
+  }
   if(!_oceanFogUniforms.u_uwExtinction.value) _oceanFogUniforms.u_uwExtinction.value = new THREE.Vector3();
   if(!_oceanFogUniforms.u_uwMurk.value)       _oceanFogUniforms.u_uwMurk.value       = new THREE.Vector3();
   _oceanFogUniforms.u_uwSurfaceY.value = params.surfaceY;

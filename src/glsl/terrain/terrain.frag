@@ -627,6 +627,37 @@ uniform vec3  u_uwExtinction;
 uniform vec3  u_uwMurk;
 uniform float u_uwDownwell;
 uniform float u_uwLinearOut;   // 1 when the target is a LINEAR RT, not the sRGB canvas
+// The sibling's underwater LIGHT VOLUME (a-water UNDERWATER-VOLUME.md): the light the water
+// scatters toward the camera, per froxel, as a 2D atlas of depth slices. When valid it
+// replaces u_uwMurk·(1 − T): the water is lit where the sun reaches it, brighter toward the
+// surface. Parameters only, like the rest of the block; a-water owns the model. Hand copy of
+// a-water's UnderwaterVolumePass.CONSUMER_GLSL: keep in step.
+uniform float u_uwVolOn;       // 0 off, 1 on, 2 = debug: the volume's light only
+uniform sampler2D u_uwVolAtlas;
+uniform mat4  u_uwVolViewProj;
+uniform vec4  u_uwVolCam;      // (the volume's camera xyz, range m)
+uniform vec4  u_uwVolGrid;     // (froxels across, down, slices, tiles across)
+uniform vec4  u_uwVolShape;    // (slice power, atlas w, atlas h, 0)
+vec3 alandUwVolSlice(vec2 px, float k) {
+  float ty = floor(k / u_uwVolGrid.w);
+  float tx = k - ty * u_uwVolGrid.w;
+  return texture(u_uwVolAtlas, (vec2(tx, ty) * u_uwVolGrid.xy + px) / u_uwVolShape.yz).rgb;
+}
+// rgb = in-scattered light between the camera and worldPos; w = 1 valid, 0 = use u_uwMurk
+// (off, or this pass is not the volume's camera: a mirror or capture).
+vec4 alandUwVolume(vec3 worldPos) {
+  if (u_uwVolOn < 0.5) return vec4(0.0);
+  if (length(cameraPosition - u_uwVolCam.xyz) > 0.25) return vec4(0.0);
+  vec4 clip = u_uwVolViewProj * vec4(worldPos, 1.0);
+  if (clip.w <= 1e-4) return vec4(0.0);
+  vec2 px = clamp((clip.xy / clip.w * 0.5 + 0.5) * u_uwVolGrid.xy, vec2(0.5), u_uwVolGrid.xy - 0.5);
+  float s = pow(clamp(length(worldPos - u_uwVolCam.xyz) / u_uwVolCam.w, 0.0, 1.0), 1.0 / u_uwVolShape.x);
+  float c = s * u_uwVolGrid.z - 1.0;    // slice k holds the light up to its far face
+  if (c < 0.0) return vec4(alandUwVolSlice(px, 0.0) * (c + 1.0), 1.0);
+  float k0 = floor(c);
+  float k1 = min(k0 + 1.0, u_uwVolGrid.z - 1.0);
+  return vec4(mix(alandUwVolSlice(px, k0), alandUwVolSlice(px, k1), c - k0), 1.0);
+}
 
 // A SIBLING OCEAN'S CAUSTICS (a-land-water-contract §4, water-caustics-receive; a-water
 // WATER-TYPES Phase 9b). a-land owns the caustic look on everything it shades, terrain AND
@@ -2548,7 +2579,13 @@ void main() {
       // samples. Grading here would double it.
       bool uwSRGB = (u_uwLinearOut < 0.5);
       vec3 uwLinear = uwSRGB ? alandSRGBToLinearV3(fragColor.rgb) : fragColor.rgb;
-      uwLinear = uwLinear * uwDown * uwT + u_uwMurk * (vec3(1.0) - uwT);
+      // The light volume when this is its camera's pass (in-scatter only; T stays analytic).
+      vec4 uwVol = uwSRGB ? alandUwVolume(v_worldPos) : vec4(0.0);
+      if (uwVol.w > 0.5) {
+        uwLinear = (u_uwVolOn > 1.5) ? uwVol.rgb : uwLinear * uwDown * uwT + uwVol.rgb;
+      } else {
+        uwLinear = uwLinear * uwDown * uwT + u_uwMurk * (vec3(1.0) - uwT);
+      }
       fragColor.rgb = uwSRGB ? alandLinearToSRGBV3(alandAESFilmic(uwLinear)) : uwLinear;
     } else {
     #ifdef FOG_EXP2

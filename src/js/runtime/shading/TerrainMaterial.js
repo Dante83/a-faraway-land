@@ -137,7 +137,11 @@ var _causticUniforms = {
   u_waterLightFrame:  {value: null},
   u_causticShape:     {value: null},   //THREE.Vector4 (amplitude, texture mean, contrast depth, focus)
   u_causticScale:     {value: null},   //THREE.Vector4 (base UV, tile per depth, min tile, dispersion)
-  u_causticFlow:      {value: null}    //THREE.Vector3 (current x, current z m/s, advect period s; 0 = still)
+  u_causticFlow:      {value: null},   //THREE.Vector3 (current x, current z m/s, advect period s; 0 = still)
+  //The current PER POINT, superseding u_causticFlow while bound: a-water's flow window (gb = m/s).
+  u_causticFlowMap:   {value: null},
+  u_causticFlowFrame: {value: null},   //THREE.Vector4 (centre x, centre z, half-width m, advect period s); half-width 0 = none
+  u_causticFlowTune:  {value: null}    //THREE.Vector4 (flowing from m/s, fully by m/s, min tile still m, min tile flowing m)
 };
 
 //A SIBLING OCEAN'S WATER-LEVEL FIELD, shared by reference across every patch
@@ -516,6 +520,8 @@ ALand.runtime.TerrainMaterial = function(opts){
   if(!_causticUniforms.u_causticShape.value)  _causticUniforms.u_causticShape.value  = new THREE.Vector4(0, 0, 1, 1);
   if(!_causticUniforms.u_causticScale.value)  _causticUniforms.u_causticScale.value  = new THREE.Vector4(1, 0, 1, 0);
   if(!_causticUniforms.u_causticFlow.value)   _causticUniforms.u_causticFlow.value   = new THREE.Vector3(0, 0, 0);
+  if(!_causticUniforms.u_causticFlowFrame.value) _causticUniforms.u_causticFlowFrame.value = new THREE.Vector4(0, 0, 0, 0);
+  if(!_causticUniforms.u_causticFlowTune.value)  _causticUniforms.u_causticFlowTune.value  = new THREE.Vector4(0.05, 0.25, 0.25, 1);
   if(!_causticUniforms.u_causticSunAir.value) _causticUniforms.u_causticSunAir.value = new THREE.Vector3(0, -1, 0);
   if(!_causticUniforms.u_causticShimmer.value) _causticUniforms.u_causticShimmer.value = new THREE.Vector3(0, 0, 8);
   if(!_causticUniforms.u_causticGlow.value) _causticUniforms.u_causticGlow.value = new THREE.Vector3(1.5, 12, 5);
@@ -792,7 +798,12 @@ ALand.runtime.TerrainMaterial.setOceanFogEnabled = function(on){
 //           shape:  {x: amplitude, y: texture mean, z: contrast depth m, w: focus depth m},
 //           scale:  {x: base UV per m, y: tile per m of depth, z: min tile m, w: dispersion per m},
 //           flow:   {x, z: the current the viewer is in, m/s; period: advect period s} (optional;
-//                   omitted = still water, the pattern only shimmers)}
+//                   omitted = still water, the pattern only shimmers),
+//           flowField: the current PER POINT, which supersedes `flow` (optional):
+//                   {map: texture, gb = current m/s; centerX, centerZ, halfWidth: the square it
+//                    covers, m; period: advect period s; flowLo, flowHi: the speed ramp, m/s, over
+//                    which water counts as flowing; minTileM, minTileFlowingM: still / flowing
+//                    water's smallest cell, m (scale.z is then unused)}}
 ALand.runtime.TerrainMaterial.setCaustics = function(params){
   if(!params || !params.map){ _causticUniforms.u_causticsOn.value = 0.0; return false; }
   var U = _causticUniforms;
@@ -829,6 +840,17 @@ ALand.runtime.TerrainMaterial.setCaustics = function(params){
   var fl = params.flow;
   if(fl && fl.period > 0) U.u_causticFlow.value.set(fl.x || 0, fl.z || 0, fl.period);
   else U.u_causticFlow.value.set(0, 0, 0);
+  if(!U.u_causticFlowFrame.value) U.u_causticFlowFrame.value = new THREE.Vector4();
+  if(!U.u_causticFlowTune.value)  U.u_causticFlowTune.value  = new THREE.Vector4();
+  var ff = params.flowField;
+  if(ff && ff.map && ff.halfWidth > 0){
+    U.u_causticFlowMap.value = ff.map;
+    U.u_causticFlowFrame.value.set(ff.centerX, ff.centerZ, ff.halfWidth, ff.period || 0);
+    U.u_causticFlowTune.value.set(ff.flowLo, Math.max(ff.flowHi, ff.flowLo + 1e-3), ff.minTileM, ff.minTileFlowingM);
+  } else {
+    U.u_causticFlowMap.value = null;
+    U.u_causticFlowFrame.value.set(0, 0, 0, 0);
+  }
   U.u_causticsOn.value = 1.0;
   //Placed objects run the same math (ObjectMaterial splices it in on the first hand-over).
   if(ALand.runtime.ObjectMaterial && ALand.runtime.ObjectMaterial.armCaustics){

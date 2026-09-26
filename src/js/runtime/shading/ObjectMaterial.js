@@ -220,9 +220,9 @@ ALand.runtime = ALand.runtime || {};
   //source once. One copy, and no new generated file for every page to load.
   //
   //ARMED LAZILY. Nothing is compiled in until a sibling first hands caustics over
-  //(TerrainMaterial.setCaustics calls armCaustics), because the receive costs two texture units
-  //per object program (the pattern and field cascade 0) and a scene without an ocean should not
-  //pay them. Arming recompiles every adopted material once, at load, the same moment a-water
+  //(TerrainMaterial.setCaustics calls armCaustics), because the receive costs texture units
+  //per object program (the pattern, the water light, the flow window and field cascade 0) and a
+  //scene without an ocean should not pay them. Arming recompiles every adopted material once, at load, the same moment a-water
   //removes its SpotLight projector (which recompiles them anyway and gives the two units back).
   var _causticsArmed = false;
   var _causticSpanCache = null;

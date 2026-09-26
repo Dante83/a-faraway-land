@@ -657,6 +657,11 @@ uniform vec3  u_causticSunAir;      // world, the direction the sun's light trav
 uniform vec4  u_causticShape;
 uniform vec4  u_causticScale;
 uniform vec3  u_causticFlow;        // xz: the current the viewer is in (m/s); z: advect period s, 0 = still
+// The current PER POINT (supersedes u_causticFlow while bound): a-water's FlowFoamPass window,
+// gb = the current in m/s, the same field its flowing surface's ripples ride.
+uniform sampler2D u_causticFlowMap;
+uniform vec4  u_causticFlowFrame;   // (centre x, centre z, half-width m, advect period s); half-width 0 = none
+uniform vec4  u_causticFlowTune;    // (flowing from m/s, fully by m/s, min tile still m, min tile flowing m)
 uniform vec3  u_causticShimmer;     // (on, strength: fraction of the sun at the waterline, reach m)
 uniform vec3  u_causticGlow;        // (falloff r0 m, shadow radius m, pattern depth m)
 uniform sampler2D u_waterLight;     // the sunlit water, top-down, mip-mapped (WaterLightField)
@@ -709,20 +714,42 @@ vec3 alandCausticOctaves(vec2 pxz, float path, float level0, float levelT, float
 // blended, never one scale times a varying path, which would warp it), it needs ~focus path
 // to converge, and its contrast fades with the path. In a current it rides the current as the
 // ripples that focus it do: two phases half a cycle apart, crossfaded (a-water's creek bed).
+//
+// The current is read WHERE THE LIGHT CROSSED THE SURFACE (pxz), from a-water's flow window:
+// one velocity for the whole screen (the viewer's, the old hand-over) dragged the sea bed's web
+// along with a creek the viewer stood in, and froze the creek's when the viewer was at sea.
+// Returns (current xz m/s, flowing 0..1: a-water's FlowHandoff speed ramp). Without a window,
+// the viewer's current everywhere. textureLod: called from inside non-uniform branches.
+vec3 alandCausticCurrentAt(vec2 pxz){
+  if (u_causticFlowFrame.z <= 0.0) return vec3(u_causticFlow.xy, u_causticFlow.z > 0.0 ? 1.0 : 0.0);
+  vec2 off = pxz - u_causticFlowFrame.xy;
+  vec2 d = abs(off);
+  float inside = 1.0 - smoothstep(0.9 * u_causticFlowFrame.z, u_causticFlowFrame.z, max(d.x, d.y));
+  if (inside <= 0.0) return vec3(0.0);             // beyond the window: still (faint by then)
+  vec2 v = textureLod(u_causticFlowMap, off / (2.0 * u_causticFlowFrame.z) + 0.5, 0.0).gb * inside;
+  return vec3(v, smoothstep(u_causticFlowTune.x, u_causticFlowTune.y, length(v)));
+}
 vec3 alandCausticPattern(vec2 pxz, float path, bool disperse){
+  bool perPoint = u_causticFlowFrame.z > 0.0;
+  vec3 cur = alandCausticCurrentAt(pxz);
+  // Flowing water's cells are coarser (a look choice, a-water's CAUSTIC_MIN_TILE_M), by the same ramp.
+  float minTile = perPoint ? mix(u_causticFlowTune.z, u_causticFlowTune.w, cur.z) : u_causticScale.z;
+  float per = perPoint ? u_causticFlowFrame.w : u_causticFlow.z;
   float baseUV = u_causticScale.x;
-  float tile = clamp(u_causticScale.y * path, u_causticScale.z, 1.0 / baseUV);
+  float tile = clamp(u_causticScale.y * path, minTile, 1.0 / baseUV);
   float level = log2(1.0 / (tile * baseUV));
   float level0 = floor(level);
   float levelT = level - level0;
   vec3 raw;
-  if (u_causticFlow.z > 0.0) {
-    float per = u_causticFlow.z;
+  if (per > 0.0) {
+    // Both phases everywhere (the branch has to stay uniform: the taps use implicit derivatives).
+    // Phase B's decorrelating offset scales with `flowing`, so on still water the two phases are
+    // the same pattern and the crossfade cannot pulse.
     float phA = fract(u_causticTime / per);
     float phB = fract(phA + 0.5);
     float wA = abs(1.0 - 2.0 * phA);
-    raw = mix(alandCausticOctaves(pxz - u_causticFlow.xy * phA * per, path, level0, levelT, baseUV, disperse),
-              alandCausticOctaves(pxz - u_causticFlow.xy * phB * per + vec2(3.7, 1.9), path, level0, levelT, baseUV, disperse),
+    raw = mix(alandCausticOctaves(pxz - cur.xy * phA * per, path, level0, levelT, baseUV, disperse),
+              alandCausticOctaves(pxz - cur.xy * phB * per + cur.z * vec2(3.7, 1.9), path, level0, levelT, baseUV, disperse),
               wA);
   } else {
     raw = alandCausticOctaves(pxz, path, level0, levelT, baseUV, disperse);

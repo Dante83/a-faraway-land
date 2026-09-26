@@ -547,10 +547,28 @@ AFRAME.registerComponent('land-terrain', {
   //Order-independent (nothing per-frame to lose a race with) and camera-independent by
   //construction. A plain Object3D, so _foreignSun's isDirectionalLight traverse and the
   //director's _findSun both step straight over it.
+  //
+  //a-starry-sky has since fixed its rig (2026-09-26, branch camera-anchored-sun-light): it
+  //owns a camera-following target named 'starry-sky-source-light-target'. That rig is
+  //recognised below and left alone; the origin anchor is only for older builds.
   _anchorForeignSun: function(light){
     if(!light || light.userData.alandSunAnchored) return;
     var root = this.el.sceneEl && this.el.sceneEl.object3D;
     if(!root) return;
+
+    //a-starry-sky after the fix (branch camera-anchored-sun-light): the light has a target of
+    //its own that follows the camera, with the light kept 5000 m from it along the sun, so
+    //position − target is already the exact direction. Pinning THAT target at the origin
+    //would break it again (the position is camera-relative now), so keep the rig and only
+    //take the shadow map, for the same reason as below.
+    var t0 = light.target;
+    if(t0 && t0.name === 'starry-sky-source-light-target'){
+      light.castShadow = false;
+      light.userData.alandSunAnchored = true;
+      console.info('[a-land] sibling sun follows the camera correctly — keeping its rig, ' +
+                   'dropping its shadow map');
+      return;
+    }
 
     //ONLY the broken rig. A light aimed at a static object is aimed there on purpose, and
     //re-pointing it at the origin would be us breaking someone else's scene. A camera is the

@@ -137,6 +137,9 @@ ALand.runtime = ALand.runtime || {};
   //the grade line appears twice in a-starry-sky.v1.2.0.min.js, once per template branch, and
   //the material carries whichever branch it was built with).
   var GRADE_LINE = 'combinedPass = LinearTosRGB(vec4(MyAESFilmicToneMapping(combinedPass), 1.0)).rgb;';
+  //a-starry-sky development (2026-09) grades through a selectable skyToneMap() instead. Either
+  //line is the same stage: linear radiance in, display sRGB out.
+  var GRADE_LINES = [GRADE_LINE, 'combinedPass = LinearTosRGB(vec4(skyToneMap(combinedPass), 1.0)).rgb;'];
   var DITHER_LINE = 'combinedPass += (texelFetch(blueNoiseTexture, (ivec2(gl_FragCoord.xy) + temporalOffset) % 128, 0).rgb - vec3(0.5)) / vec3(128.0);';
 
   //CACHED BY MATERIAL, NOT AS A SINGLE SLOT. The first version held one clone plus the material
@@ -157,7 +160,11 @@ ALand.runtime = ALand.runtime || {};
     if(mat.uuid && _rawByUuid[mat.uuid]) return _rawByUuid[mat.uuid];
 
     var src = mat.fragmentShader;
-    if(src.indexOf(GRADE_LINE) === -1){
+    var grade = null;
+    for(var g = 0; g < GRADE_LINES.length && !grade; ++g){
+      if(src.indexOf(GRADE_LINES[g]) !== -1) grade = GRADE_LINES[g];
+    }
+    if(!grade){
       //Not a shader we recognise. Say so ONCE — every later capture asks again (the dome's
       //material can be rebuilt) and a warning per frame would bury the console.
       if(!_rawWarned){
@@ -170,7 +177,7 @@ ALand.runtime = ALand.runtime || {};
     }
 
     var clone = mat.clone();
-    clone.fragmentShader = src.split(GRADE_LINE).join('//a-land: grade removed, this capture wants radiance')
+    clone.fragmentShader = src.split(grade).join('//a-land: grade removed, this capture wants radiance')
                               .split(DITHER_LINE).join('//a-land: dither removed');
 
     //SHARE THE UNIFORMS BY REFERENCE. Material.clone() runs cloneUniforms(), which DEEP-COPIES

@@ -719,7 +719,7 @@ AFRAME.registerComponent('land-terrain', {
     //Above the water its reader is the glow; under it, a-water's light volume (the shadow of
     //islands, cliffs and objects on the water column, read at each point's surface crossing).
     var under = W.caustics.u_causticsUnder.value > 0.5;
-    if(under ? !wc.volumeLight : !wc.shimmer) return;
+    if(under ? !wc.volumeLight : !(wc.shimmer || wc.waterShadow)) return;
     if(!(W.field.u_waterFieldOn.value > 0.5)) return;
     if(!this._waterLight) this._waterLight = new R.WaterLightField({renderer: sc.renderer});
     this._waterLight.update();

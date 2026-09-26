@@ -921,7 +921,10 @@ ALand.runtime.waterCaustics = {
   //Keep the WaterLightField baked while the viewer is UNDER the water too: a-water's light
   //volume reads it (waterLightField() below) as the sun's visibility where each ray of the
   //refracted sun entered the water.
-  volumeLight: true
+  volumeLight: true,
+  //...and above it for the sibling's WATER SURFACE: its terrain and object shadow on the sea is
+  //this map (a-land drops the sky light's shadow map, so the water has no other source).
+  waterShadow: true
 };
 
 //The sunlit water map (ObjectMaterial's WaterLightField) for a sibling: {map, frame} where map

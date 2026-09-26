@@ -917,7 +917,20 @@ ALand.runtime.waterCaustics = {
   shimmerFalloffM: 1.5,
   shimmerReachM: 8.0,
   shimmerShadowRadiusM: 12.0,
-  shimmerPatternDepthM: 5.0
+  shimmerPatternDepthM: 5.0,
+  //Keep the WaterLightField baked while the viewer is UNDER the water too: a-water's light
+  //volume reads it (waterLightField() below) as the sun's visibility where each ray of the
+  //refracted sun entered the water.
+  volumeLight: true
+};
+
+//The sunlit water map (ObjectMaterial's WaterLightField) for a sibling: {map, frame} where map
+//is R = water x sun visibility, G = water, mip-mapped, and frame is a Vector3 (centre x, centre
+//z, half-width m) recorded at bake time. null until something has baked it.
+ALand.runtime.TerrainMaterial.waterLightField = function(){
+  var U = _causticUniforms;
+  if(!U.u_waterLight.value || !U.u_waterLightFrame.value || !(U.u_waterLightFrame.value.z > 0)) return null;
+  return {map: U.u_waterLight.value, frame: U.u_waterLightFrame.value};
 };
 
 //The caustic and water-field uniform OBJECTS, for ObjectMaterial to splice into object materials

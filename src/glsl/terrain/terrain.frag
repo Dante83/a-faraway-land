@@ -2550,7 +2550,9 @@ void main() {
       vec3  uwRay = v_worldPos - cameraPosition;
       float uwTotal = length(uwRay);
       float uwPath = uwTotal;
-      if (cameraPosition.y >= u_uwSurfaceY) {
+      // Keyed on the MIRROR pass (linear target), not on the camera's height alone: the level
+      // is the STILL one, and a submerged camera in a wave trough can sit above it.
+      if (u_uwLinearOut > 0.5 && cameraPosition.y >= u_uwSurfaceY) {
         // Guarded divide: a ray exactly parallel to the surface makes this 0/0, and
         // a NaN through clamp() is undefined — one stray white or black fragment
         // with no way to trace it. Such a ray never crosses the surface anyway.
@@ -2560,7 +2562,11 @@ void main() {
                 : 1.0;
         uwPath = (1.0 - t) * uwTotal;
       }
-      float uwDepth = max(0.0, u_uwSurfaceY - v_worldPos.y);
+      // Downwelling depth from THIS fragment's still level (the field: a lake dims its own
+      // bed), never a wave-displaced one: the seabed does not bob, and depth read from the
+      // probe pumped the whole floor with every wave (a-water, 2026-09-26).
+      float uwLevelHere = (u_waterFieldOn > 0.5) ? alandWaterFieldLevelAt(v_worldPos.xz) : u_uwSurfaceY;
+      float uwDepth = max(0.0, uwLevelHere - v_worldPos.y);
       vec3 uwT = exp(-u_uwExtinction * uwPath);
       vec3 uwDown = exp(-u_uwExtinction * uwDepth * u_uwDownwell);
 

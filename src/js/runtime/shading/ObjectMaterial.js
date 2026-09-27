@@ -241,6 +241,82 @@ ALand.runtime = ALand.runtime || {};
     _causticSpanCache = src.slice(a + B.length, b);
     return _causticSpanCache;
   }
+
+  //--- the tone map three will not give us offscreen ------------------------------------------
+  //THE OBJECT HALF OF terrain.frag's u_offscreenTone, and the same bug. The lux this file
+  //substitutes for the sun is paid back by renderer.toneMappingExposure (~1.8e-5 at noon), but
+  //three applies the tone map — exposure included — ONLY when the draw goes to the canvas. So in
+  //any render target an object lands ~55,000x hot: a-water's underwater mirror and Snell's window
+  //(captured under NoToneMapping; it grades them itself on sampling) showed every object we light
+  //as pure white, first seen on peaceful-island's Liam (2026-09-27). The terrain has carried the
+  //fix since round 13; objects took the lux and never the payback. Same rule as there: the
+  //library that moved the exposure owns the consequence, because the capture is a mixed-unit
+  //buffer no single scale on the sampling side can correct.
+  //
+  //ONE CURVE, THE TERRAIN'S. The function is cut out of terrain.frag by name (the caustic span's
+  //trick, without markers so no shader regen is needed), and fed by the same decision,
+  //TerrainMaterial.resolveOffscreenTone, per draw from material.onBeforeRender (three calls it
+  //with the target bound, before the uniform upload). The shader only reads it under
+  //`#ifndef TONE_MAPPING`, three's own screen-versus-target answer, so on screen it is inert.
+  //
+  //The uniform keeps the terrain's name, so the cut function compiles unchanged, but it is a
+  //SEPARATE object from the terrain's: each is written per draw immediately before it is read,
+  //so neither needs the other.
+  var _offscreenToneUniform = {value: new THREE.Vector2(1, 0)};
+  var _offscreenToneSpanCache = null;
+  function _offscreenToneSpan(){
+    if(_offscreenToneSpanCache !== null) return _offscreenToneSpanCache || null;
+    var src = ALand.runtime.shaders && ALand.runtime.shaders.terrainFrag;
+    var a = (typeof src === 'string') ? src.indexOf('vec3 alandRRTAndODTFit(') : -1;
+    var f = (a >= 0) ? src.indexOf('vec3 alandOffscreenToneMap(', a) : -1;
+    var open = (f >= 0) ? src.indexOf('{', f) : -1;
+    var end = -1;
+    //The closing brace of alandOffscreenToneMap, by depth — its body holds two const mat3( ... )
+    //initialisers but no braces, so this finds the function's own.
+    for(var i = open, depth = 0; open >= 0 && i < src.length; i++){
+      var ch = src.charAt(i);
+      if(ch === '{') depth++;
+      else if(ch === '}' && --depth === 0){ end = i + 1; break; }
+    }
+    if(end < 0){
+      console.warn('[ObjectMaterial] terrain.frag has no alandOffscreenToneMap — objects will ' +
+                   'land at raw lux in render targets (white in a-water\'s underwater mirror).');
+      _offscreenToneSpanCache = '';
+      return null;
+    }
+    _offscreenToneSpanCache = 'uniform vec2 u_offscreenTone;\n' + src.slice(a, end);
+    return _offscreenToneSpanCache;
+  }
+  //After <tonemapping_fragment> (so anything a sky adds inside that chunk is paid back with the
+  //rest) and before <colorspace_fragment>: the terrain's slot, after its lighting and aerial
+  //perspective and before its encode and fog.
+  function _spliceOffscreenTone(shader){
+    var T = '#include <tonemapping_fragment>';
+    var span = _offscreenToneSpan();
+    if(!span || shader.fragmentShader.indexOf(T) === -1) return false;
+    if(shader.fragmentShader.indexOf('alandOffscreenToneMap') !== -1) return false;
+    shader.fragmentShader = span + '\n' + shader.fragmentShader.replace(T, [
+      T,
+      '#ifndef TONE_MAPPING',
+      '  gl_FragColor.rgb = alandOffscreenToneMap(max(gl_FragColor.rgb, vec3(0.0)));',
+      '#endif'
+    ].join('\n'));
+    shader.uniforms.u_offscreenTone = _offscreenToneUniform;
+    return true;
+  }
+  var _offscreenToneHooked = new WeakSet();
+  function _hookOffscreenTone(m){
+    if(_offscreenToneHooked.has(m)) return;
+    _offscreenToneHooked.add(m);
+    var prev = m.onBeforeRender;
+    m.onBeforeRender = function(renderer){
+      if(prev) prev.apply(this, arguments);
+      var TM = ALand.runtime.TerrainMaterial;
+      var r = TM && TM.resolveOffscreenTone ? TM.resolveOffscreenTone(renderer) : {exposure: 1, mode: 0};
+      _offscreenToneUniform.value.set(r.exposure, r.mode);
+    };
+  }
+
   //The span's lookups on the object side. Field cascade 0 only (256 m around the camera at 1 m,
   //which covers anything seen underwater or beside a bank); beyond it there is no water.
   //highp: the level is a world Y, and a default-precision sampler reads it at ~fp16.
@@ -2571,6 +2647,9 @@ ALand.runtime = ALand.runtime || {};
               '}'
             ].join('\n'));
         }
+
+        //The exposure three will not apply in a render target (see _spliceOffscreenTone).
+        _spliceOffscreenTone(shader);
       };
 
       //Patched and unpatched programs must not share a cache entry, and a new chunk
@@ -2593,6 +2672,7 @@ ALand.runtime = ALand.runtime || {};
         var fog = TM && TM.starryFogVariant ? TM.starryFogVariant() : 'aland-std-fog';
         return 'aland-object-' + _generation + '-' + fog;
       };
+      _hookOffscreenTone(m);
       m.needsUpdate = true;
       _adopted.push(m);
       return m;
@@ -2747,6 +2827,7 @@ ALand.runtime = ALand.runtime || {};
       m.customProgramCacheKey = function(){
         return (prevKey ? prevKey.call(this) : 'stock') + keyTag;
       };
+      _hookOffscreenTone(m);
       _photometrySet.add(m);
       m.needsUpdate = true;
       return true;
@@ -3125,6 +3206,9 @@ ALand.runtime = ALand.runtime || {};
           '}'
         ].join('\n'));
       }
+      //The lux is only half the substitution; the other half is paying it back where three
+      //does not (see _spliceOffscreenTone). ensurePhotometry installs the per-draw hook.
+      _spliceOffscreenTone(shader);
       return true;
     },
 

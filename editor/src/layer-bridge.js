@@ -3778,6 +3778,9 @@
         //collide with the message discriminator); the inline path keeps `type`.
         energy: m.energy, type: m.waterType || m.type, discharge: m.discharge,
         oceanDry: m.oceanDry || null,
+        //Per-cell body id (-1 = none: rivers and creeks). The export writes it to
+        //waterClass.B; FV leaves it alone (its extra wet cells read as no body).
+        body: m.body || null,
         bodies: m.bodies, waterfalls: m.waterfalls, fallSites: sites, stats: m.stats,
         w: m.w, h: m.h, worldX: size[0], worldZ: size[1],
         vr: vr, vScale: vScale, seaLevel: intents.seaLevel,

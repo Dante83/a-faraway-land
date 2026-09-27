@@ -39,11 +39,13 @@ ALand.runtime.streaming = ALand.runtime.streaming || {};
   //--- scalar decoders — the exact inverse of WaterTileExport.encode ------------------
   function depthFromByte(b, maxDepth){ var t = b / 255; return t * t * maxDepth; }
   function velFrom16(raw, range){ return (raw - 32768) / 32767 * range; }
+  function bodyFromByte(b){ return b > 0 ? b - 1 : null; }
 
   //Bilinear sample over one decoded tile trio (edge-aligned texels, texel 0 ON the min
   //edge — the height-tile convention). Mirrors WaterTileExport._sample's bilinear
   //branch: depth over all corners (dry = 0), level renormalised over WET corners only,
-  //type from the wettest-weighted corner. Pure — Node tests drive it directly.
+  //type and body from the wettest-weighted corner (body: index into simulation.bodies[],
+  //null for rivers and pre-Phase-8 tiles, whose class.B is 0). Pure — Node tests drive it.
   function sampleTile(tile, fx, fy, ranges){
     var t = tile.w, L = tile.level, F = tile.flow, C = tile.cls;
     if(fx < 0) fx = 0; else if(fx > t - 1) fx = t - 1;
@@ -53,7 +55,7 @@ ALand.runtime.streaming = ALand.runtime.streaming || {};
     var tx = fx - x0, tz = fy - y0;
     var idx = [y0 * t + x0, y0 * t + x1, y1 * t + x0, y1 * t + x1];
     var wt  = [(1 - tx) * (1 - tz), tx * (1 - tz), (1 - tx) * tz, tx * tz];
-    var out = { depth: 0, level: 0, vx: 0, vz: 0, energy: 0, type: 0 };
+    var out = { depth: 0, level: 0, vx: 0, vz: 0, energy: 0, type: 0, body: null };
     var wetW = 0, bestW = -1;
     for(var k = 0; k < 4; k++){
       var o = idx[k] * 4, wk = wt[k];
@@ -68,7 +70,7 @@ ALand.runtime.streaming = ALand.runtime.streaming || {};
         var n = ((L[o] << 16) | (L[o + 1] << 8) | L[o + 2]) / 16777215;
         out.level += (ranges.vr0 + n * ranges.vScale) * wk;
         wetW += wk;
-        if(wk > bestW){ bestW = wk; out.type = C[o + 1]; }
+        if(wk > bestW){ bestW = wk; out.type = C[o + 1]; out.body = bodyFromByte(C[o + 2]); }
       }
     }
     if(wetW > 0) out.level /= wetW; else return null;   //fully dry footprint
@@ -153,7 +155,7 @@ ALand.runtime.streaming = ALand.runtime.streaming || {};
   //Pure pieces exposed for Node tests (decode roundtrip vs WaterTileExport.encode).
   WaterReader.decodePngRGBA = decodePngRGBA;
   WaterReader.sampleTile = sampleTile;
-  WaterReader.decode = { depthFromByte: depthFromByte, velFrom16: velFrom16 };
+  WaterReader.decode = { depthFromByte: depthFromByte, velFrom16: velFrom16, bodyFromByte: bodyFromByte };
 
   if(typeof module !== 'undefined' && module.exports) module.exports = WaterReader;
 })();

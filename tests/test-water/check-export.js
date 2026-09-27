@@ -78,6 +78,40 @@ const tileSize = 128;                                                    //4×4 
   assert(rawX === 32768 && rawZ === 32768, 'lake texel velocity is raw 32768/32768 — bit-exact still on the wire');
   assert(tile.cls[o] === 0, 'lake texel energy is 0');
   assert(tile.cls[o + 1] === 1, 'lake texel seeds the lake water type');
+  //Phase 8 (a-water getWaterStateAt.bodyId): class.B = body index + 1.
+  const bodyId = E.bodyFromByte(tile.cls[o + 2]);
+  assert(bodyId !== null && res.bodies[bodyId] && res.bodies[bodyId].kind === 'lake',
+         `lake texel carries its lake's body id in class.B (${bodyId})`);
+  assert(bodyId === res.body[40 * n + 40], 'class.B body matches the solve cell under it');
+  //The runtime reader decodes the same id from the same bytes.
+  new Function('ALand', fs.readFileSync(path.resolve(__dirname, '../../src/js/runtime/streaming/WaterReader.js'), 'utf8'))(ALand);
+  const WR = ALand.runtime.streaming.WaterReader;
+  const back = WR.sampleTile({ w: t, level: tile.level, flow: tile.flow, cls: tile.cls }, u, u,
+                             { maxDepth: 60, velocityRange: 16, vr0: 0, vScale: 1 });
+  assert(back && back.body === bodyId, `WaterReader.sampleTile decodes the body id (${back && back.body})`);
+}
+
+//--- body ids: rivers carry none, no solve body means none, bytes round-trip -------------
+{
+  assert(E.bodyByte(-1) === 0 && E.bodyFromByte(0) === null, 'no body encodes to 0 and decodes to null');
+  assert(E.bodyFromByte(E.bodyByte(0)) === 0 && E.bodyFromByte(E.bodyByte(253)) === 253, 'body ids round-trip');
+  assert(E.bodyByte(255) === 0, 'a body past the byte range writes "none", never a wrapped id');
+  let riverTexels = 0, riverWithBody = 0;
+  for(const j of X.tileJobs(worldX, worldZ, tileSize, 0)){
+    const tile = X.buildTile(res, Object.assign({ tileMinX: j.minX, tileMinZ: j.minZ, tileSpan: j.span }, OPTS));
+    if(!tile) continue;
+    for(let o = 0; o < tile.cls.length; o += 4){
+      if(!tile.level[o + 3]) continue;
+      const vx = (tile.flow[o] * 256 + tile.flow[o + 1]) - 32768, vz = (tile.flow[o + 2] * 256 + tile.flow[o + 3]) - 32768;
+      if(vx === 0 && vz === 0) continue;             //still water: lake or ocean
+      riverTexels++; if(tile.cls[o + 2]) riverWithBody++;
+    }
+  }
+  assert(riverTexels > 0 && riverWithBody === 0, `flowing texels carry no body (${riverWithBody} of ${riverTexels})`);
+  const noBody = Object.assign({}, res, { body: undefined });
+  const tile = X.buildTile(noBody, Object.assign({ tileMinX: 128, tileMinZ: 128, tileSpan: tileSize }, OPTS));
+  let any = 0; for(let o = 2; o < tile.cls.length; o += 4) any |= tile.cls[o];
+  assert(any === 0, 'a solve without body ids writes class.B = 0 everywhere (pre-Phase-8 tiles)');
 }
 
 //--- shared-edge coherence: adjacent tiles agree on their border texels ------------------

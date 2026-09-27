@@ -11,7 +11,8 @@
 //              EXACTLY zero — still water is bit-exact still (the "lakes don't move"
 //              clause), and steps at ±16 m/s are ~0.5 mm/s.
 //  waterClass  R = turbulence energy (the backend cross-fade field), G = water-type
-//              index, B/A reserved.
+//              index, B = body (index into simulation.bodies[] + 1; 0 = none — rivers,
+//              creeks, or a solve without body ids), A reserved (written 255).
 //
 //DRY TILES ARE OMITTED: buildTile returns null when nothing in the tile footprint is
 //wet, and the exporter simply doesn't write those files — a missing water tile means
@@ -51,6 +52,14 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     },
     velFrom16: function(raw, range){
       return (raw - 32768) / 32767 * range;
+    },
+    //Body id (index into simulation.bodies[], -1 = none) → byte, id + 1. A world with more
+    //than 254 bodies writes 0 past the 254th: "no body" is honest, a wrapped id is not.
+    bodyByte: function(id){
+      return (id >= 0 && id < 255) ? id + 1 : 0;
+    },
+    bodyFromByte: function(b){
+      return b > 0 ? b - 1 : null;
     }
   };
 
@@ -59,14 +68,16 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //at least a cell it box-averages; finer than a cell it bilinearly interpolates — so
   //LOD-0 tiles at native solve resolution read the field essentially verbatim and every
   //coarser lod is its box-filtered derivation.
-  //Returns {depth, level, vx, vz, energy, type}: depth averaged over the whole footprint
+  //Returns {depth, level, vx, vz, energy, type, body}: depth averaged over the whole footprint
   //(dry cells count as 0 — mass-consistent), level averaged over WET cells only (a dry
   //neighbour must not drag a shoreline surface toward 0), vel/energy over the whole
-  //footprint (dry contribute 0, matching depth), type from the wettest cell.
+  //footprint (dry contribute 0, matching depth), type and body from the wettest cell
+  //(body -1 when the solve carried none).
   function _sample(fields, wx, wz, halfX, halfZ, worldX, worldZ){
     var w = fields.w, h = fields.h;
     var cellX = worldX / w, cellZ = worldZ / h;
-    var out = { depth: 0, level: 0, vx: 0, vz: 0, energy: 0, type: 0 };
+    var out = { depth: 0, level: 0, vx: 0, vz: 0, energy: 0, type: 0, body: -1 };
+    var B = fields.body || null;
 
     if(halfX >= cellX * 0.5 || halfZ >= cellZ * 0.5){
       //Box: average all cells whose centre falls inside the footprint.
@@ -83,7 +94,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           out.depth += d; out.vx += fields.velX[i]; out.vz += fields.velZ[i]; out.energy += fields.energy[i];
           if(d > 0){
             wetCount++; levelSum += fields.level[i];
-            if(d > bestDepth){ bestDepth = d; out.type = fields.type[i]; }
+            if(d > bestDepth){ bestDepth = d; out.type = fields.type[i]; if(B) out.body = B[i]; }
           }
         }
       }
@@ -111,7 +122,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       out.energy += fields.energy[ii] * wk;
       if(dk > 0){
         out.level += fields.level[ii] * wk; wetW += wk;
-        if(wk > bestW){ bestW = wk; out.type = fields.type[ii]; }
+        if(wk > bestW){ bestW = wk; out.type = fields.type[ii]; if(B) out.body = B[ii]; }
       }
     }
     out.wetFraction = wetW;
@@ -136,7 +147,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     MIN_WET_FRACTION: 0.5,
 
     //Build one tile's three RGBA payloads, or null when its footprint is fully dry.
-    //  fields — WaterSolve.run() output ({level, depth, velX, velZ, energy, type, w, h}).
+    //  fields — WaterSolve.run() output ({level, depth, velX, velZ, energy, type, body?, w, h}).
     //  opts   — { texels, tileMinX, tileMinZ, tileSpan, worldX, worldZ,
     //             maxDepth, velocityRange }.
     buildTile: function(fields, opts){
@@ -196,7 +207,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           flow[o + 3] = rz & 255;
           cls[o]     = Math.round(Math.min(1, Math.max(0, s.energy)) * 255);
           cls[o + 1] = s.type & 255;
-          cls[o + 2] = 0;
+          cls[o + 2] = E.bodyByte(s.body);
           cls[o + 3] = 255;
         }
       }

@@ -58,8 +58,11 @@ self.onmessage = function(e){
                      res.energy.buffer, res.type.buffer, res.discharge.buffer, solvedBed.buffer];
     if(res.oceanDry) transfers.push(res.oceanDry.buffer);
     if(carveDelta) transfers.push(carveDelta.buffer);
-    var routing = d.routing ? { down: res.down, order: res.order, body: res.body } : null;
-    if(routing) transfers.push(res.down.buffer, res.order.buffer, res.body.buffer);
+    //`body` always travels: the tile export writes it to waterClass.B (a-water's bodyId).
+    //down/order only when the carve loop asks for routing.
+    var routing = d.routing ? { down: res.down, order: res.order } : null;
+    if(routing) transfers.push(res.down.buffer, res.order.buffer);
+    transfers.push(res.body.buffer);
     self.postMessage({
       type: 'done',
       level: res.level, depth: res.depth, velX: res.velX, velZ: res.velZ,
@@ -67,7 +70,7 @@ self.onmessage = function(e){
       oceanDry: res.oceanDry || null,
       bodies: res.bodies, waterfalls: res.waterfalls, stats: res.stats, w: res.w, h: res.h,
       bed: solvedBed, carveDelta: carveDelta, carveStats: carveStats, fallSites: fallSites,
-      down: routing && routing.down, order: routing && routing.order, body: routing && routing.body
+      down: routing && routing.down, order: routing && routing.order, body: res.body
     }, transfers);
   } catch(err){
     self.postMessage({ type: 'error', message: (err && err.message) || String(err) });

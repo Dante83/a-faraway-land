@@ -1036,6 +1036,14 @@ uniform float u_wetOn;     // 1 while a sibling's field is bound and TerrainMate
 uniform vec4  u_wetBand;   // (bank band m, extra band m beside running water, capillary scale, submerge fade m)
 uniform vec4  u_wetLook;   // (albedo multiplier at full porosity, saturation gain, film roughness, film normal flatten)
 uniform vec2  u_wetDamp;   // (damp reach: multiple of the wet band's height and width, damp darkness 0..1 of wet's)
+// THE LIVE SURF (a-water 9c, first cut; TerrainMaterial.setSwashSurface). The field is the STILL
+// level, so on a surf beach the band sat at the mean waterline: the swash ran past it and the
+// backwash uncovered a dark, glossy "submerged" strip below it (Dante, 2026-09-30). Where this map
+// is bound: r = the live level (still + breaker + swash), g = the recent high water (falls back at
+// a drying rate). Lakes and rivers carry their still level in r, so nothing changes there.
+uniform sampler2D u_swashMap;
+uniform vec4  u_swashFrame;  // (centre x, centre z, half-width m, 1 = bound)
+uniform vec4  u_swashLook;   // (memory wetness, memory film, memory fade m, 0)
 
 // The dielectric F0 every specular path uses (ggxBRDF, the area lights, the environment).
 // 0.04 dry; main() lowers it where the wet band puts a film of water on the ground.
@@ -1057,10 +1065,26 @@ vec4 alandWetState(vec3 worldPos, int ids[SPLAT_SLOTS], float wts[SPLAT_SLOTS], 
   if (wsum > 0.0) { por /= wsum; cap /= wsum; } else { por = 0.6; cap = 0.3; }
 
   vec4 wf = alandWaterFieldAt(worldPos.xz);
-  float below = wf.r - worldPos.y;
+  float level = wf.r;
+  float memWet = 0.0;
+  bool surf = false;
+  if (u_swashFrame.w > 0.5) {
+    vec2 suv = (worldPos.xz - u_swashFrame.xy) / (2.0 * u_swashFrame.z) + 0.5;
+    if (all(greaterThan(suv, vec2(0.0))) && all(lessThan(suv, vec2(1.0)))) {
+      vec4 sw = texture(u_swashMap, suv);
+      // Fade the surf out over the window's outer tenth, back to the still level.
+      vec2 e = min(suv, 1.0 - suv);
+      float k = smoothstep(0.0, 0.1, min(e.x, e.y));
+      level = mix(wf.r, sw.r, k);
+      memWet = k * smoothstep(0.0, max(u_swashLook.z, 0.001), sw.g - worldPos.y);
+      surf = k > 0.0;
+    }
+  }
+  float below = level - worldPos.y;
   // Submerged: under the local surface AND on (or within a metre of) its wet side, so ground
-  // behind a dam, below a lake's level but nowhere near it, is not called wet.
-  float sub = smoothstep(0.0, u_wetBand.w, below) * (1.0 - smoothstep(0.0, 1.0, -wf.b));
+  // behind a dam, below a lake's level but nowhere near it, is not called wet. Under the live
+  // surf, the surf itself is the gate: its sheet runs well up the dry side.
+  float sub = smoothstep(0.0, u_wetBand.w, below) * (surf ? 1.0 : (1.0 - smoothstep(0.0, 1.0, -wf.b)));
   // Bank: capillary rise in height, the lap band in distance. Running water wets a wider bank.
   float h = max(-below, 0.0);
   float d = max(-wf.b, 0.0);
@@ -1068,7 +1092,12 @@ vec4 alandWetState(vec3 worldPos, int ids[SPLAT_SLOTS], float wts[SPLAT_SLOTS], 
   float band = max(u_wetBand.x + u_wetBand.y * flowW, 0.01);
   float capH = max(cap * u_wetBand.z, 0.005);
   float bank = (1.0 - smoothstep(0.0, capH, h)) * (1.0 - smoothstep(0.0, band, d));
-  float wet = max(sub, bank);
+  // On a surf beach the lap band is measured from the LIVE waterline (height above it), not the
+  // mean one: d = 0 leaves the capillary rise to shape it.
+  if (surf) bank = 1.0 - smoothstep(0.0, capH, h);
+  // Ground the surf has just left: wet (and a little glossy) until the drying memory drops
+  // below it.
+  float wet = max(max(sub, bank), memWet * u_swashLook.x);
   // THE DAMP TAIL. Above the saturated capillary fringe the soil is PARTLY saturated, its
   // moisture falling off with height: darker than dry, never glossy (no water stands on it).
   // The same profile stretched by u_wetDamp.x in height and distance, at u_wetDamp.y of full
@@ -1085,7 +1114,7 @@ vec4 alandWetState(vec3 worldPos, int ids[SPLAT_SLOTS], float wts[SPLAT_SLOTS], 
   // patch of thin water (Dante, 2026-09-25). And since the film no longer depends on `sub`,
   // `sub`'s texel-scale shoreSDF gate can no longer draw a staircase in the gloss.
   float subView = sub * step(0.5, u_uwFogOn);
-  float film = max(smoothstep(0.7, 1.0, bank), sub) * (1.0 - subView);
+  float film = max(max(smoothstep(0.7, 1.0, bank), sub), memWet * u_swashLook.y) * (1.0 - subView);
   return vec4(wet, por, film, subView);
 }
 

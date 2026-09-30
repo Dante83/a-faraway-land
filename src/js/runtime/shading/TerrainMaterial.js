@@ -194,7 +194,15 @@ var _waterFieldUniforms = {
   u_wetOn:   {value: 0.0},
   u_wetBand: {value: null},   //THREE.Vector4 (bank band m, extra band m by running water, capillary scale, submerge fade m)
   u_wetLook: {value: null},   //THREE.Vector4 (albedo at full porosity, saturation gain, film roughness, film normal flatten)
-  u_wetDamp: {value: null}    //THREE.Vector2 (damp reach multiple, damp darkness)
+  u_wetDamp: {value: null},   //THREE.Vector2 (damp reach multiple, damp darkness)
+  //THE LIVE SURF (a-water WATER-TYPES 9c, first cut). The field above is the STILL level, so the
+  //ocean's wet band sat at the mean waterline: the swash ran past it, and the backwash uncovered
+  //a dark glossy "submerged" strip below it (Dante, 2026-09-30). a-water publishes this frame's
+  //near-shore surface: r = live level (still + breaker + swash), g = the recent high water, which
+  //falls back at a drying rate. Frame: (centre x, centre z, half-width m, 1 = bound).
+  u_swashMap:   {value: null},
+  u_swashFrame: {value: null},
+  u_swashLook:  {value: null}   //THREE.Vector4 (memory wetness 0..1, memory film 0..1, memory fade m, 0)
 };
 
 //The caster twin's fragment stage, GLSL3.
@@ -568,6 +576,11 @@ ALand.runtime.TerrainMaterial = function(opts){
   this.uniforms.u_wetLook = _waterFieldUniforms.u_wetLook;
   if(!_waterFieldUniforms.u_wetDamp.value) _waterFieldUniforms.u_wetDamp.value = new THREE.Vector2(1, 0);
   this.uniforms.u_wetDamp = _waterFieldUniforms.u_wetDamp;
+  if(!_waterFieldUniforms.u_swashFrame.value) _waterFieldUniforms.u_swashFrame.value = new THREE.Vector4(0, 0, 1, 0);
+  if(!_waterFieldUniforms.u_swashLook.value) _waterFieldUniforms.u_swashLook.value = new THREE.Vector4(0.8, 0.5, 0.05, 0);
+  this.uniforms.u_swashMap   = _waterFieldUniforms.u_swashMap;
+  this.uniforms.u_swashFrame = _waterFieldUniforms.u_swashFrame;
+  this.uniforms.u_swashLook  = _waterFieldUniforms.u_swashLook;
 
   var vertexSrc = ALand.runtime.shaders.terrainVert;
   var fragmentSrc = ALand.runtime.shaders.terrainFrag;
@@ -1011,6 +1024,33 @@ ALand.runtime.TerrainMaterial.setWaterField = function(params){
     _waterFieldUniforms.u_wetDamp.value.set(+wk.dampReach, +wk.dampDarkness);
   }
   return true;
+};
+
+//The sibling ocean's live surf, once per frame (see u_swashMap). null clears it, and the wet
+//band falls back to the still level.
+//  params: {map: texture, center: {x, y} world XZ, halfWidth: m}
+ALand.runtime.TerrainMaterial.setSwashSurface = function(params){
+  var U = _waterFieldUniforms;
+  if(!U.u_swashFrame.value) U.u_swashFrame.value = new THREE.Vector4(0, 0, 1, 0);
+  if(!U.u_swashLook.value) U.u_swashLook.value = new THREE.Vector4();
+  var sw = ALand.runtime.TerrainMaterial.swash;
+  var on = !!(params && params.map && sw && sw.enabled);
+  U.u_swashMap.value = on ? params.map : null;
+  if(on) U.u_swashFrame.value.set(params.center.x, params.center.y, params.halfWidth, 1.0);
+  else U.u_swashFrame.value.w = 0.0;
+  if(sw) U.u_swashLook.value.set(+sw.memoryWetness, +sw.memoryFilm, +sw.memoryFadeM, 0.0);
+  return on;
+};
+//Live knobs for the surf's wetting, read on every setSwashSurface.
+//  enabled        use the live surf (false = the still-level band, as before)
+//  memoryWetness  how wet ground the surf has just left reads (0..1 of fully wet)
+//  memoryFilm     how glossy it reads (the film drains into the sand)
+//  memoryFadeM    metres under the recent high water over which it comes to full
+ALand.runtime.TerrainMaterial.swash = {
+  enabled: true,
+  memoryWetness: 0.8,
+  memoryFilm: 0.5,
+  memoryFadeM: 0.05
 };
 
 //Live knob, read on every setWaterField (a sibling ocean calls it once per frame), so a

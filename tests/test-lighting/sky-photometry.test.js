@@ -278,6 +278,20 @@ assertNoJump('EV100, through sunset and the night-adaptation knee',
   var high = P.skyLuxRGB(deg(80), 2), low = P.skyLuxRGB(deg(3), 2);
   ok(high[2] > high[0], 'a high sky is blue-dominant');
   ok(low[2] / P.luma(low) < high[2] / P.luma(high), '...and loses that blue dominance at dusk');
+
+  //...but after sunset it is blue again (the blue hour, then the moonlit or starlit sky), not the
+  //neutral grey 1 - T gives once the beam is gone (2026-10-03).
+  [-4, -8, -12, -20, -45].forEach(function(d){
+    var s = P.skyLuxRGB(deg(d), 2);
+    ok(s[2] > 1.2 * s[0] && s[2] > s[1], 'the sky at ' + d + ' deg is blue-dominant (' + s.map(function(v){ return (v / s[2]).toFixed(2); }).join(', ') + ')');
+  });
+  //The hue change moves colour only: luma is continuous across the blend band.
+  var worst = 0;
+  for(var d2 = 4; d2 > -6; d2 -= 0.05){
+    var a1 = P.luma(P.skyLuxRGB(deg(d2), 2)), a2 = P.luma(P.skyLuxRGB(deg(d2 - 0.05), 2));
+    worst = Math.max(worst, Math.abs(Math.log(a1 / a2)));
+  }
+  ok(worst < 0.05, 'the sky\'s luma has no step through the hue blend (worst ' + worst.toFixed(4) + ' log per 0.05 deg)');
 })();
 
 //--- 11. a full day, with nothing finite left to chance -------------------------------------

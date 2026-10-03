@@ -3276,7 +3276,30 @@ ALand.runtime = ALand.runtime || {};
     },
 
     //Frame tick: the one animated uniform every chunk can rely on.
-    setTime: function(t){ _bus.u_alandTime.value = t; }
+    setTime: function(t){ _bus.u_alandTime.value = t; },
+
+    //FOR A SIBLING (a-water's foam, waterfall curtain and mist, 2026-10-02): the land's light
+    //occlusion, exactly as objects receive it, so white water standing in a canyon is shadowed
+    //and sky-occluded the way a rock beside it is. Read-only and BY REFERENCE: the textures and
+    //vectors are the live bus values (the director keeps them current through setHorizonShadow
+    //and setGroundLight), so read this every frame rather than caching it. Never write to them.
+    //  horizon: {tex, atlas Vector4(cols, rows, sliceW, sliceH), origin Vector2, extent Vector2,
+    //            K, soft}: skyline angles, sampled as horizonShadow() in shaders.js does
+    //            (az = atan(L.x, L.z), 0 = +Z, clockwise; lit = smoothstep(-soft, soft, alt - angle))
+    //  ground:  {tex, origin Vector2, extent Vector2}: R ao, GB bent normal XZ, A SKY VISIBILITY
+    //Either is null when it is off (unbaked, or its preview is switched off).
+    siblingLight: function(){
+      var u = _bus;
+      return {
+        horizon: (u.u_alandHzOn.value > 0.5 && u.u_alandHzTex.value) ? {
+          tex: u.u_alandHzTex.value, atlas: u.u_alandHzAtlas.value, origin: u.u_alandHzOrigin.value,
+          extent: u.u_alandHzExtent.value, K: u.u_alandHzK.value, soft: u.u_alandHzSoft.value
+        } : null,
+        ground: (u.u_alandGndOn.value > 0.5 && u.u_alandGndTex.value) ? {
+          tex: u.u_alandGndTex.value, origin: u.u_alandGndOrigin.value, extent: u.u_alandGndExtent.value
+        } : null
+      };
+    }
   };
 
   //The R/G/B slice atlases as ONE DataArrayTexture, layer per channel. A plain concatenation

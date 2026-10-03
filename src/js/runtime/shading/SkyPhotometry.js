@@ -150,6 +150,22 @@ ALand.runtime = ALand.runtime || {};
   //from reaching zero and taking EV100 with it.
   var STARLIGHT_LUX = 0.0015;
 
+  //--- the sky's colour after sunset ------------------------------------------------------------
+  //
+  //The hue below is 1 - transmittance at the SUN's altitude: the light the low beam lost to
+  //scattering, which is what colours a sunlit sky. Once the sun is down the beam is gone, T is ~0
+  //in every channel, and 1 - T is WHITE: the sky's light went neutral grey from sunset to sunrise
+  //(measured 2026-10-03: (0.148, 0.148, 0.148) at night in a-water, whose foam then read a dull
+  //grey under a deep blue dome). Real skies are not grey then. Through twilight the zenith stays
+  //blue (ozone's Chappuis band absorbs the red end of the long path: the blue hour), and at night
+  //the moonlit sky is simply sunlight scattered again, Rayleigh-blue. So below TWILIGHT_HUE_HI the
+  //hue blends to the clear-sky blue, fully by TWILIGHT_HUE_LO, and stays there. Only the HUE moves:
+  //the magnitude is still set by luma below, so the exposure and every brightness are unchanged.
+  //The dusk band above TWILIGHT_HUE_HI keeps its warm loss of blue (test 10 pins that).
+  var TWILIGHT_HUE_HI = 2.0;    //degrees: the sunlit-sky hue alone above this...
+  var TWILIGHT_HUE_LO = -4.0;   //...the clear-sky blue alone below this (the blue hour)
+  var CLEAR_SKY_HUE = [0.55, 0.75, 1.0];
+
   //--- the moon -------------------------------------------------------------------------------
   //
   //Full moon at the zenith delivers ~0.32 lux. Phases fall off through the standard lunar phase
@@ -267,7 +283,18 @@ ALand.runtime = ALand.runtime || {};
       //it carries colour only — magnitude is decided below.
       var hue = [1 - T[0], 1 - T[1], 1 - T[2]];
       var hs = _luma(hue);
-      if(!(hs > 1e-9)) hue = [0.55, 0.75, 1.0], hs = _luma(hue);
+      if(!(hs > 1e-9)) hue = CLEAR_SKY_HUE.slice(), hs = _luma(hue);
+      //After sunset: toward the clear-sky blue (see TWILIGHT_HUE_HI). Both normalised to unit luma
+      //first, so the blend moves colour only.
+      if(deg < TWILIGHT_HUE_HI){
+        var tw = Math.min(1, (TWILIGHT_HUE_HI - deg) / (TWILIGHT_HUE_HI - TWILIGHT_HUE_LO));
+        tw = tw * tw * (3 - 2 * tw);
+        var cs = _luma(CLEAR_SKY_HUE);
+        hue = [hue[0] / hs + tw * (CLEAR_SKY_HUE[0] / cs - hue[0] / hs),
+               hue[1] / hs + tw * (CLEAR_SKY_HUE[1] / cs - hue[1] / hs),
+               hue[2] / hs + tw * (CLEAR_SKY_HUE[2] / cs - hue[2] / hs)];
+        hs = _luma(hue);
+      }
 
       var analytic = [raw[0] * FORWARD_SCATTER, raw[1] * FORWARD_SCATTER, raw[2] * FORWARD_SCATTER];
 

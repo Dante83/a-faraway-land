@@ -2540,9 +2540,10 @@ ALand.runtime = ALand.runtime || {};
             '  #if NUM_DIR_LIGHTS > 0',
             //directionalLights[].direction is VIEW space and already points TOWARD the light
             //(three computes it as lightPos - targetPos and uses it directly as L). We only
-            //rotate it back to world. transposeMat3 from <common>, NOT transpose() — object
-            //materials compile as GLSL1, where the builtin does not exist.
-            '    vec3 alandSunW = normalize(transposeMat3(mat3(viewMatrix)) * directionalLights[0].direction);',
+            //rotate it back to world. The transpose() BUILTIN, not three's transposeMat3: r184
+            //dropped that helper from <common>, and every program here is GLSL ES 3.00 anyway
+            //(WebGL2, and adopt() forces GLSL3), where the builtin always exists.
+            '    vec3 alandSunW = normalize(transpose(mat3(viewMatrix)) * directionalLights[0].direction);',
             //Same substituted magnitude the direct term uses — the bounce is that light coming
             //back off the ground, so if the two disagree the fill and the key are lit by
             //different suns.

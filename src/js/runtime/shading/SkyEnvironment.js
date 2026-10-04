@@ -582,6 +582,19 @@ ALand.runtime = ALand.runtime || {};
   //That non-linearity is precisely what the rescale exists to absorb, and it can only absorb it
   //by tracking. So: every rebuild, no freeze.
 
+  //SkyPhotometry IS A CLEAR SKY. The capture is not: it is the real dome, clouds and all. Matched
+  //per channel to the clear model, an overcast capture was scaled straight back to clear-sky blue
+  //and clear-sky level -- the blue sheen on everything under a grey sky. So the target takes the
+  //clouds too: a-starry-sky publishes the ratio of its mean sky light with the clouds to without
+  //(StarrySky.worldLighting.cloudSkyTint, per channel, 1 with no clouds), which is exactly what
+  //turns the model's clear sky into the one in the capture.
+  function _cloudyTarget(target){
+    var S = (typeof window !== 'undefined') && window.StarrySky;
+    var tint = S && S.worldLighting && S.worldLighting.cloudSkyTint;
+    if(!target || !tint || tint.length < 3) return target;
+    return [target[0] * tint[0], target[1] * tint[1], target[2] * tint[2]];
+  }
+
   function _maybeRescale(renderer, sun){
     var SP = ALand.runtime.SkyPhotometry;
     if(!SP){
@@ -613,7 +626,7 @@ ALand.runtime = ALand.runtime || {};
     var b = SP.evaluate({sunAltitude: alt, moonAltitude: mn ? mn.altitude : -1,
                         moonPhase: mn ? mn.phase : Math.PI});
 
-    var next = _rescaleRatio(E, b.skyLuxRGB, _envScale);
+    var next = _rescaleRatio(E, _cloudyTarget(b.skyLuxRGB), _envScale);
     if(!next) return;
     _envScale = next;
 

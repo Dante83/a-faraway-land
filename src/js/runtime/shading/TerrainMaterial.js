@@ -628,6 +628,16 @@ ALand.runtime.TerrainMaterial = function(opts){
     if(ALand.runtime.TerrainMaterial.starryAerialActive()){
       shader.fragmentShader = '#define ALAND_STARRY_AERIAL\n' + shader.fragmentShader;
     }
+    //a-starry-sky's clouds on the ground. STARRY_WORLD_LIGHTING is what makes three's
+    //<lights_pars_begin> (which terrain.frag already includes) pull in the sky's chunk;
+    //ALAND_STARRY_CLOUD_SHADOW is ours, for the places in terrain.frag that use it. The
+    //uniforms go in BY REFERENCE, for the same reason as the env block above: the sky
+    //writes them once a frame and every patch must see that one write.
+    var worldLighting = ALand.runtime.TerrainMaterial.starryWorldLighting();
+    if(worldLighting){
+      for(var wk in worldLighting.uniforms) shader.uniforms[wk] = worldLighting.uniforms[wk];
+      shader.fragmentShader = '#define STARRY_WORLD_LIGHTING\n#define ALAND_STARRY_CLOUD_SHADOW\n' + shader.fragmentShader;
+    }
   };
   this.material.customProgramCacheKey = function(){
     return ALand.runtime.TerrainMaterial.starryFogVariant();
@@ -1232,12 +1242,25 @@ ALand.runtime.TerrainMaterial.starryAerialActive = function(){
          THREE.ShaderChunk.fog_pars_fragment.indexOf('applyAerialPerspective') !== -1;
 };
 
-//One string naming BOTH decisions, for customProgramCacheKey. Three.js caches programs on
+//a-starry-sky's world lighting (its clouds' shadow on the ground), or null. Both halves have
+//to be there: the uniforms to bind and the chunk the shader will #include. The chunk lands in
+//the same synchronous step as the sky's fog chunks, so the recompile their scene.fog change
+//triggers already sees it.
+ALand.runtime.TerrainMaterial.starryWorldLighting = function(){
+  var sky = window.StarrySky;
+  if(!sky || !sky.worldLighting || !sky.worldLighting.uniforms) return null;
+  if(typeof THREE.ShaderChunk.starry_world_lighting_pars !== 'string') return null;
+  return sky.worldLighting;
+};
+
+//One string naming every decision, for customProgramCacheKey. Three.js caches programs on
 //defines it knows about and never on chunk CONTENTS, so every variant this file can compile
 //has to be named here or two of them collide and whichever compiled first is handed to the
 //other. ObjectMaterial keys off the same function.
 ALand.runtime.TerrainMaterial.starryFogVariant = function(){
-  if(!ALand.runtime.TerrainMaterial.starryFogActive()) return 'aland-std-fog';
-  return ALand.runtime.TerrainMaterial.starryAerialActive() ? 'aland-starry-aerial'
-                                                            : 'aland-starry-fog';
+  //...and whether the sky's cloud shadows are compiled in, which changes the program too.
+  var clouds = ALand.runtime.TerrainMaterial.starryWorldLighting() ? '|starry-clouds' : '';
+  if(!ALand.runtime.TerrainMaterial.starryFogActive()) return 'aland-std-fog' + clouds;
+  return (ALand.runtime.TerrainMaterial.starryAerialActive() ? 'aland-starry-aerial'
+                                                             : 'aland-starry-fog') + clouds;
 };

@@ -1430,7 +1430,8 @@ vec2 envDFGApprox(vec3 N, vec3 V, float roughness) {
 // the LTC textures, so src/js/vendor/rect-area-lights.js must be loaded before
 // any RectAreaLight is created or these sample garbage.
 //
-// transposeMat3 comes from <common>. Rect area lights CANNOT cast shadows (a
+// transpose() is the GLSL3 builtin; three r184 dropped its transposeMat3 helper from
+// <common>, which this used to call. Rect area lights CANNOT cast shadows (a
 // three.js engine limitation, not ours) — there is no shadow term below.
 #if NUM_RECT_AREA_LIGHTS > 0
 vec2 LTC_Uv(const in vec3 N, const in vec3 V, const in float roughness) {
@@ -1469,7 +1470,7 @@ vec3 LTC_Evaluate(const in vec3 N, const in vec3 V, const in vec3 P, const in ma
   T1 = normalize(V - N * dot(V, N));
   T2 = -cross(N, T1);
 
-  mat3 mat = mInv * transposeMat3(mat3(T1, T2, N));
+  mat3 mat = mInv * transpose(mat3(T1, T2, N));
 
   vec3 coords[4];
   coords[0] = mat * (rectCoords[0] - P);
@@ -2136,6 +2137,24 @@ void main() {
     skyVis = lm.a;
   }
 
+  // a-starry-sky's clouds over this point (its world lighting; TerrainMaterial compiles this in
+  // when the sky is there). x is how much of the sky's directional light gets through, applied
+  // in the light loop below. The sky terms take one of two answers, because they come from two
+  // different kinds of source:
+  //   cloudSkyAbs  for the hemisphere/ambient lights, which a-starry-sky fills from its CLEAR
+  //                sky tables and which know nothing about clouds: the full dimming under a deck.
+  //   cloudSkyRel  for the captured dome, which already HAS the clouds in it on average: only
+  //                this spot against the deck as a whole, or an even overcast is counted twice.
+  // Neither touches skyVis itself, which also drives the ground bounce (1 - skyVis).
+  vec3  starryCloud = vec3(1.0);
+  float cloudSkyAbs = 1.0;
+  float cloudSkyRel = 1.0;
+  #ifdef ALAND_STARRY_CLOUD_SHADOW
+    starryCloud = starryCloudDominantShadow(v_worldPos);
+    cloudSkyAbs = starryCloudSkyVisibilityFrom(starryCloud);
+    cloudSkyRel = starryCloudSkyContrastFrom(starryCloud);
+  #endif
+
   // Ambient/hemisphere light colors are IRRADIANCE; the Lambertian surface
   // response is albedo/PI (BRDF_Lambert — what every stock Three.js material
   // applies in RE_IndirectDiffuse). Multiplying irradiance by bare albedo
@@ -2171,7 +2190,7 @@ void main() {
     analyticSky = (u_envOn > 0.5) ? 0.0 : 1.0;
   #endif
 
-  vec3 lit = ambientLightColor * RECIPROCAL_PI * ao * skyOcc * albedo * analyticSky
+  vec3 lit = ambientLightColor * RECIPROCAL_PI * ao * skyOcc * albedo * analyticSky * cloudSkyAbs
            + bakedIrr * RECIPROCAL_PI * albedo;
 
   // The sky's DIFFUSE half — the same dome the reflection below samples, read at roughness
@@ -2187,7 +2206,7 @@ void main() {
   // response with its own PI already divided out. Adding a 1/PI would under-light by 3.14x.
   #ifdef ENVMAP_TYPE_CUBE_UV
     if (u_envOn > 0.5) {
-      lit += textureCubeUV(u_envMap, N, 1.0).rgb * u_envScale * ao * skyOcc * albedo;
+      lit += textureCubeUV(u_envMap, N, 1.0).rgb * u_envScale * ao * skyOcc * albedo * cloudSkyRel;
     }
   #endif
 
@@ -2263,6 +2282,12 @@ void main() {
         dirShadow *= sunObjectShadow(v_worldPos);
         dlColor *= sunCaustic;
       #endif
+      // The clouds, on the sky's own light only (whichever index it landed at), and on dlColor
+      // rather than dirShadow: under a cloud's shadow the ground around this point is shaded
+      // too, so the shimmer and the ground bounce below lose the light with it.
+      #ifdef ALAND_STARRY_CLOUD_SHADOW
+        if (dot(dirL, starryLightDirectionWorld) > 0.9999) dlColor *= starryCloud.x;
+      #endif
       lit += ggxBRDF(N, V, dirL, albedo, roughness, metalness) * dlColor * dirShadow;
       #if UNROLLED_LOOP_INDEX == 0
         // Water glow: diffuse only, and NOT under this point's own sun shadow (it comes off the
@@ -2302,7 +2327,7 @@ void main() {
       // ...and being its sky irradiance is exactly why analyticSky zeroes them the moment a
       // captured dome is bound: same quantity, better measurement, count it once. See the
       // note above the `lit` assignment.
-      lit += hemiContrib * RECIPROCAL_PI * ao * skyOcc * albedo * analyticSky;
+      lit += hemiContrib * RECIPROCAL_PI * ao * skyOcc * albedo * analyticSky * cloudSkyAbs;
     }
     #pragma unroll_loop_end
   #endif
@@ -2467,7 +2492,7 @@ void main() {
       vec3 envF0 = mix(vec3(g_dielectricF0), albedo, metalness);
       vec2 envAB = envDFGApprox(N, V, roughness);
       vec3 envPre = textureCubeUV(u_envMap, reflect(-V, N), roughness).rgb * u_envScale;
-      lit += envPre * (envF0 * envAB.x + envAB.y) * skyVis * ao;
+      lit += envPre * (envF0 * envAB.x + envAB.y) * skyVis * ao * cloudSkyRel;
     }
   #endif
 

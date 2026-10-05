@@ -326,6 +326,9 @@ AFRAME.registerComponent('land-terrain', {
         //Empty (not null) when there is no wind field yet, so a caller can iterate without a
         //guard. See core/wind-voices for what the tiers mean and why a bed alone is not enough.
         getWindSourcesAt: function(x, z, opts){ return self._windSources(x, z, opts); },
+        //This world's own wind recipes (map.json sound.windRecipes → wind-recipes.json from the
+        //wind-breaker bench), or null: echo merges them over its defaults.
+        getWindRecipes: function(){ return self._windRecipes || null; },
         //Navmesh/avatar reads (a-land-avatar-contract) — all null-safe: without the
         //relevant bake/export each answers null (or derives live) and the consumer
         //degrades. getGroundAt is THE query: multi-level (terrain + object surfaces),
@@ -886,7 +889,8 @@ AFRAME.registerComponent('land-terrain', {
     var R = ALand.runtime, C = ALand.core;
     if(!R.WindSourceScan || !C.WindVoices) return EMPTY_SOURCES;
     if(!this._windScan){
-      this._windScan = R.WindSourceScan.create(this.director);
+      this._windScan = R.WindSourceScan.create(this.director, this._windEnv || null);
+      this._loadWindEnv();
       this._windVoices = C.WindVoices.create(opts && opts.voices);
       this._windCreak = C.WindCreak ? C.WindCreak.create() : null;
       this._windPlants = {};
@@ -897,20 +901,41 @@ AFRAME.registerComponent('land-terrain', {
     var dt = (this._windLastTime - (this._windSrcT || this._windLastTime)) / 1000;
     this._windSrcT = this._windLastTime;
 
-    var cands = this._windScan.scanObjects(x, z, vo.clusterRadiusM, false);
+    //With a baked wind environment, the live instance sweep only has to find the NEAR trees
+    //(the clusters come from the bake), so it need not reach out to clusterRadiusM.
+    var cells = this._windScan.scanCells ? this._windScan.scanCells(x, z, vo.clusterRadiusM) : null;
+    var reach = (cells && cells.length) ? vo.nearRadiusM * (1 + vo.hysteresis) + 2 : vo.clusterRadiusM;
+    var cands = this._windScan.scanObjects(x, z, reach, false);
     var ground = this._windScan.scanGround(x, z, dt > 0 ? dt : 0, vo.sectors);
+    //Walls, if the listener is in a gorge: they ride the ground tier as 'canyon' sources.
+    var st0 = this._wind.state(t);
+    var walls = this._windScan.scanTerrain ? this._windScan.scanTerrain(x, z, dt > 0 ? dt : 0, vo.sectors, st0.dirDeg) : null;
+    if(walls && walls.length){
+      var all = this._windGroundAll || (this._windGroundAll = []);
+      all.length = 0;
+      for(var gi = 0; gi < ground.length; gi++) all.push(ground[gi]);
+      for(var wi = 0; wi < walls.length; wi++) all.push(walls[wi]);
+      ground = all;
+    }
 
     var voices = this._windVoices.update({
       listener: { x: x, y: 0, z: z },
       candidates: cands,
+      cells: cells,
       ground: ground,
-      state: this._wind.state(t),
+      state: st0,
       //⚠ THE LOCAL FIELD, SAMPLED AT EACH EMITTER — not the free stream. This is what makes a
       //hollow quiet and a ridge roar (shelterAt is folded into windAt), and it is also, for
       //nothing extra, why the upwind treeline sings before the downwind one: a gust front is a
       //real structure crossing the world at the wind speed, and forty metres apart is several
       //seconds apart. A single free-stream number could not produce that at any price.
       windAt: function(wx, wz){ return self._wind.windAt(wx, wz, t); },
+      //…and the local MEAN at the same point: shelter without the gust, so echo can keep a
+      //hollow-vs-ridge difference at full strength while softening each recipe's gusts.
+      meanAt: function(wx, wz){
+        var sh = self._wind.shelterAt ? self._wind.shelterAt(wx, wz, st0.dirDeg) : null;
+        return st0.speedMs * (sh && sh.speedScale >= 0 ? sh.speedScale : 1);
+      },
       //The plant's own response rate, from the fitted law rather than from a guess — grass
       //near 3 Hz, a 15 m tree near 0.35 Hz. Same law the shader's sway is built on, so what
       //you hear and what you see fluctuate together.
@@ -931,6 +956,40 @@ AFRAME.registerComponent('land-terrain', {
       }, wf);
     }
     return voices;
+  },
+
+  //The baked wind environment (runtime/terrain/WindEnv), named by map.json's
+  //`sound.windEnv` and written by ⌘B beside it. Fetched ONCE, the first time anything asks for
+  //wind sources — a world nobody listens to never downloads it. Absent, unreadable or a
+  //version this runtime does not know: the scan simply keeps reading the world live.
+  _loadWindEnv: function(){
+    if(this._windEnvAsked) return;
+    this._windEnvAsked = true;
+    var WE = ALand.runtime.terrain && ALand.runtime.terrain.WindEnv;
+    var spec = this.director && this.director.mapJson && this.director.mapJson.sound &&
+               this.director.mapJson.sound.windEnv;
+    var self = this, base = String(this.data.src || '').replace(/[?#].*$/, '');
+    var cut = base.lastIndexOf('/');
+    //The world's own recipes ride the same lazy moment, independent of the env.
+    var rspec = this.director && this.director.mapJson && this.director.mapJson.sound &&
+                this.director.mapJson.sound.windRecipes;
+    if(rspec){
+      var rurl = /^https?:|^\//.test(rspec) ? rspec : (cut === -1 ? '' : base.slice(0, cut + 1)) + rspec;
+      fetch(rurl).then(function(r){ return r.ok ? r.json() : null; }, function(){ return null; })
+        .then(function(doc){
+          if(doc && doc.recipes){ self._windRecipes = doc; console.info('[a-land] world wind recipes: ' + Object.keys(doc.recipes).join(', ')); }
+        }, function(){ console.warn('[a-land] ' + rspec + ' is not valid JSON; using echo\'s default wind recipes'); });
+    }
+    if(!WE || !spec || !spec.url) return;
+    var url = /^https?:|^\//.test(spec.url) ? spec.url : (cut === -1 ? '' : base.slice(0, cut + 1)) + spec.url;
+    fetch(url).then(function(r){ return r.ok ? r.arrayBuffer() : null; }, function(){ return null; })
+      .then(function(buf){
+        var env = buf ? WE.parse(buf) : null;
+        if(!env){ if(buf) console.warn('[a-land] ' + spec.url + ' is not a wind environment this runtime reads; reading the world live'); return; }
+        self._windEnv = env;
+        if(self._windScan && self._windScan.setEnv) self._windScan.setEnv(env);
+        console.info('[a-land] wind environment: ' + env.header.nx + '×' + env.header.nz + ' cells of ' + env.header.cellM + ' m');
+      });
   },
 
   //The field itself, for a host that wants the vector at a point (footsteps, cloth, a sail)

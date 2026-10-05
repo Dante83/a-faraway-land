@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Wind you can hear — the pure halves, headless.
 #
+# What a surface SOUNDS like (the recipes) is tested in echo-engine:
+#   tests/test-echo-engine/node/wind-recipe.test.js  (laws + rendered audio)
+#   tests/test-echo-engine/node/wind-layer.test.js   (the plumbing)
+#
 # Everything here runs in node against the real source files of BOTH repos, loaded the way
 # the dist concat loads them. Nothing is mocked, because the two things most likely to break
 # are the two things a mock would paper over: the cross-repo mirror of the surface table, and
@@ -13,9 +17,6 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-echo "=== wind voice: the model ==="
-node tests/test-wind-sound/wind-voice.test.js
-
 echo
 echo "=== the source ladder: near / cluster / ground ==="
 node tests/test-wind-sound/wind-voices.test.js
@@ -23,6 +24,10 @@ node tests/test-wind-sound/wind-voices.test.js
 echo
 echo "=== the bridge: instancer + splat -> candidates ==="
 node tests/test-wind-sound/source-scan.test.js
+
+echo
+echo "=== the baked wind environment stands in for the live reads ==="
+node tests/test-wind-sound/wind-env.test.js
 
 echo
 echo "=== the creak: the first caller of createOscillator() ==="

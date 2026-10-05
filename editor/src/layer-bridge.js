@@ -5358,6 +5358,79 @@
     });
   };
 
+  //THE WIND ENVIRONMENT BAKE (runtime/terrain/WindEnv): what the wind blows over, where —
+  //surface types, swaying canopy energy, gorge walls — reduced to a coarse grid so a build
+  //never decodes the splat or walks every instance to know it. Same inputs the editor already
+  //trusts: the uniform height grid the probe bake uses, the live material mask, the instancer.
+  //Resolves the bake result (stashed on B._windEnv for exportWindEnv) or null.
+  //
+  //⚠ getMaterialMaskAt answers null for a tile whose bytes are still in flight, so the
+  //surface is sampled in WARM-UP passes until the number of unknown cells stops falling (or
+  //three passes): the first pass is what asks for the bytes. Whatever is still unknown ships
+  //as unknown, and the runtime reads those cells live — never a guessed surface.
+  B.bakeWindEnv = function(onProgress){
+    var d = B.director, WE = ALand.runtime.terrain && ALand.runtime.terrain.WindEnv;
+    var WSS = ALand.runtime.WindSourceScan;
+    if(!d || !WE) return Promise.resolve(null);
+    var size = B.getWorldSize();
+    if(!size) return Promise.resolve(null);
+    var n = 512;
+    return B.sampleHeightGridUniform(n).then(function(grid){
+      if(!grid) return null;
+      var vr = ALand.core.heightEncoding(d.mapJson), lo = +vr[0], sc = (+vr[1] - lo) || 1;
+      var X = size[0], Z = size[1];
+      var heightAt = function(wx, wz){
+        var fx = wx / X * (n - 1), fy = wz / Z * (n - 1);
+        if(fx < 0) fx = 0; else if(fx > n - 1) fx = n - 1;
+        if(fy < 0) fy = 0; else if(fy > n - 1) fy = n - 1;
+        var x0 = fx | 0, y0 = fy | 0, x1 = x0 < n - 1 ? x0 + 1 : x0, y1 = y0 < n - 1 ? y0 + 1 : y0;
+        var u = fx - x0, v = fy - y0;
+        var g = grid[y0 * n + x0] * (1 - u) * (1 - v) + grid[y0 * n + x1] * u * (1 - v) +
+                grid[y1 * n + x0] * (1 - u) * v + grid[y1 * n + x1] * u * v;
+        return lo + g * sc;
+      };
+      var mats = (d.mapJson && d.mapJson.materials) || [], typeOf = {};
+      for(var i = 0; i < mats.length; i++) if(mats[i] && mats[i].name) typeOf[mats[i].name] = mats[i].surfaceType || 'default';
+      var surfaceAt = function(wx, wz){
+        var m = d.getMaterialMaskAt ? d.getMaterialMaskAt(wx, wz) : null;
+        if(!m) return null;
+        var out = {}, any = false;
+        for(var name in m){
+          if(!m.hasOwnProperty(name) || !(m[name] > 0)) continue;
+          var t = typeOf[name] || 'default';
+          out[t] = (out[t] || 0) + m[name]; any = true;
+        }
+        return any ? out : null;
+      };
+      var cellM = WE.cellFor(X, Z), nx = Math.ceil(X / cellM), nz = Math.ceil(Z / cellM);
+      var unknownCount = function(){
+        var u = 0;
+        for(var z = 0; z < nz; z++) for(var x = 0; x < nx; x++)
+          if(!surfaceAt((x + 0.5) * cellM, (z + 0.5) * cellM)) u++;
+        return u;
+      };
+      var wait = function(ms){ return new Promise(function(r){ setTimeout(r, ms); }); };
+      var pass = 0, last = Infinity;
+      var warm = function(){
+        var u = unknownCount();
+        if(u === 0 || u >= last || ++pass >= 3) return Promise.resolve(u);
+        last = u;
+        return wait(400).then(warm);
+      };
+      return warm().then(function(unknown){
+        var cands = WSS ? WSS.create(d).scanObjects(X / 2, Z / 2, 1e9, true).slice() : [];
+        var res = WE.bake({ worldX: X, worldZ: Z, cellM: cellM, surfaceAt: surfaceAt,
+                            heightAt: heightAt, candidates: cands, onProgress: onProgress });
+        res.unknownSurfaceCells = unknown;
+        res.instances = cands.length;
+        B._windEnv = { result: res, bakedAt: Date.now() };
+        console.info('[a-land editor] wind environment baked: ' + nx + '×' + nz + ' cells of ' + cellM +
+                     ' m, ' + cands.length + ' swaying instances, ' + unknown + ' cells of unknown surface');
+        return res;
+      });
+    });
+  };
+
   //Is there a light bake worth exporting, and is it current? Resolves truthy when
   //exportLightTiles should run.
   //

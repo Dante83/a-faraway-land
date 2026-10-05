@@ -101,6 +101,14 @@
     'runtime/objects/ObjectLibrary.js', 'runtime/objects/ObjectInstancer.js',
     //Must follow both: it constructs the instancer and reads the library's asset shape.
     'runtime/objects/ObjectScene.js',
+    //WIND YOU CAN HEAR. land-terrain's _windSources answered an empty list in every build,
+    //because the three files it needs were never shipped: the scan (instancer + painted
+    //ground + gorge walls → candidates), the voice ladder (near / cluster / ground), and the
+    //creak. echo-engine turns the list into sound; the page loads echo itself. WindEnv reads
+    //the baked wind environment (wind-env.bin) so a build need not decode the splat or walk
+    //every instance to know what is blowing where.
+    'core/wind-voices.js', 'core/wind-creak.js',
+    'runtime/terrain/WindEnv.js', 'runtime/objects/WindSourceScan.js',
     //ROADS. The route runtime, bake-time-only by accident rather than by decision: a
     //route's paint and its carved bed are ordinary texture/terrain ops and bake into the tile
     //pyramids, but its MESH — bent kit pieces and the curve-following texture strip — was only
@@ -339,8 +347,11 @@
     //tiles (runtime/terrain/HorizonRuntime.js) and `lighting.horizon` in map.json is a
     //descriptor, not a file. ⚠ A dist directory built before this change still has a stale
     //horizon.png sitting in it; nothing reads it.
+    //wind-env.bin is the baked wind environment (⌘B); wind-recipes.json is a world's OWN
+    //tuned recipes from the wind-breaker bench, merged over echo's defaults. Both optional.
     var loose = ['soundscape.json', 'soundscape-probes.bin', 'navmesh.json',
-                 'navmesh-surfaces.bin', 'lighting-probes.bin', 'lights.json'];
+                 'navmesh-surfaces.bin', 'lighting-probes.bin', 'lights.json',
+                 'wind-env.bin', 'wind-recipes.json'];
     phases.push({name: 'sidecars', files: loose, optional: true, dense: false});
 
     phases.push({name: 'lib', files: RUNTIME_JS.concat(RUNTIME_COPY), runtime: true, dense: true});

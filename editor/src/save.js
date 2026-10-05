@@ -1016,6 +1016,34 @@ window.ALandEditor = window.ALandEditor || {};
       .then(function(){ return manifest.emitters.length; });
   };
 
+  //--- the baked wind environment (runtime/terrain/WindEnv) -------------------------------
+  //wind-env.bin beside map.json, and a pointer in map.json's `sound` block so a runtime only
+  //fetches it when it exists. Self-describing binary: the header rides inside the file.
+  var WIND_ENV_FILE = 'wind-env.bin';
+  window.ALandEditor.exportWindEnv = function(director){
+    var B = window.ALandEditor, WE = ALand.runtime.terrain && ALand.runtime.terrain.WindEnv;
+    var res = B._windEnv && B._windEnv.result;
+    director = director || B.director;
+    if(!res || !WE || !director) return Promise.resolve(0);
+    var buf = WE.encode(res);
+    return blobToBase64(new Blob([buf])).then(function(b64){ return postTile(P(WIND_ENV_FILE), b64); })
+      //A world's own recipes (wind-recipes.json in the project, exported from the bench): point
+      //map.json at it when it exists, and drop the pointer when it has been deleted.
+      .then(function(){
+        return fetch(B.projectUrl('wind-recipes.json'), { method: 'HEAD', cache: 'no-store' })
+          .then(function(r){ return r.ok; }, function(){ return false; });
+      })
+      .then(function(hasRecipes){
+        var mapJson = director.mapJson;
+        mapJson.sound = mapJson.sound || {};
+        mapJson.sound.windEnv = { url: WIND_ENV_FILE, version: WE.VERSION, cellM: res.header.cellM };
+        if(hasRecipes) mapJson.sound.windRecipes = 'wind-recipes.json';
+        else delete mapJson.sound.windRecipes;
+        return postTile(MAP_PATH, jsonToBase64(window.ALandEditor.cleanMapJson(mapJson)));
+      })
+      .then(function(){ return 1; });
+  };
+
   //--- water tile stack + simulation block (a-water/a-land-water-contract.md §2) ---
   //The solve's fields export as three per-tile PNG pyramids (water-level / water-flow /
   //water-class) plus a `simulation` block in map.json. These tiles carry DATA in the
@@ -1910,6 +1938,23 @@ window.ALandEditor = window.ALandEditor || {};
             return Promise.resolve(ac).then(function(){ return true; });
           },
           function(){ return B.exportSoundscape ? B.exportSoundscape(director) : 0; },
+          count);
+      })
+      .then(function(count){
+        //The wind environment: what the wind blows over, baked against the terrain and paint
+        //that just settled. Any world with painted materials or swaying objects gets one —
+        //it is cheap (a few seconds at most) and it is what lets a BUILD hear the wind
+        //without decoding its own splat.
+        var B = window.ALandEditor;
+        var mats = (director.mapJson && director.mapJson.materials) || [];
+        var sways = !!(B.objects && B.objects.getAssets && B.objects.getAssets().some(function(a){ return a && a.config && a.config.wind; }));
+        if(!mats.length && !sways){
+          rep.steps.push({name: 'wind', status: 'skipped', files: 0});
+          return count;
+        }
+        return _derived(rep, 'wind',
+          function(){ return B.bakeWindEnv ? B.bakeWindEnv() : null; },
+          function(){ return B.exportWindEnv ? B.exportWindEnv(director) : 0; },
           count);
       })
       .then(function(count){

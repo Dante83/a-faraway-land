@@ -20,6 +20,7 @@ const ALand = { core: {}, runtime: {} };
 for(const f of ['src/js/core/acoustics.js', 'src/js/core/wind-field.js',
                 'src/js/core/wind-voices.js', 'src/js/core/wind-creak.js',
                 'src/js/runtime/objects/ObjectLibrary.js',
+                'src/js/runtime/terrain/WindEnv.js',
                 'src/js/runtime/objects/WindSourceScan.js']){
   new Function('ALand', 'THREE', fs.readFileSync(path.resolve(ROOT, f), 'utf8'))(ALand, {});
 }
@@ -155,6 +156,47 @@ section('the ground ring gives DIRECTIONS');
   ok(none.length === 0, 'an unstreamed world contributes no ground voices at all, rather than default ones');
 }
 
+section('a boundary sector carries BOTH surfaces, as two voices');
+{
+  //Half the sector's samples are sand, half grass: both get a voice, neither is a blend.
+  const inst = fakeInstancer([]);
+  const d = director(inst, {
+    getMaterialMaskAt: (x, z) => (Math.hypot(x, z) < 10 ? { 'dune': 0.6, 'meadow-grass': 0.4 } : { 'meadow-grass': 0.9 })
+  });
+  const g = WSS.create(d).scanGround(0, 0, 999, 8);
+  const s0 = g.filter(v => v.sector === 0);
+  ok(s0.length === 2 && s0.some(v => v.cls === 'grass') && s0.some(v => v.cls === 'sand'),
+     'sector 0 has a grass voice AND a sand voice (' + s0.map(v => v.cls + ' ' + v.weight.toFixed(2)) + ')');
+  approx(s0.reduce((a, v) => a + v.weight, 0), 1, 1e-6, 'and their weights are the shares of one sector');
+  const pure = WSS.create(director(inst, { getMaterialMaskAt: () => ({ 'meadow-grass': 1, 'dune': 0.05 }) })).scanGround(0, 0, 999, 8);
+  ok(pure.length === 8, 'a 5% sprinkle is NOT worth a second voice (' + pure.length + ' voices)');
+}
+
+section('the terrain: a gorge howls, a plain does not');
+{
+  const inst = fakeInstancer([]);
+  //A V-valley running north-south: the ground rises 0.8 m per metre east and west of x = 0.
+  const vee = director(inst, { getHeightAt: (x, z, miss) => Math.abs(x) * 0.8 });
+  const flat = director(inst, { getHeightAt: (x, z, miss) => 0 });
+  const plain = WSS.create(flat).scanTerrain(0, 0, 999, 8, 270);
+  ok(plain.length === 0, 'flat open ground has no canyon voice (' + plain.length + ')');
+  const westerly = WSS.create(vee).scanTerrain(0, 0, 999, 8, 270);   //wind FROM the west, across the valley
+  ok(westerly.length > 0 && westerly.every(v => v.cls === 'canyon'), 'the valley floor has canyon voices (' + westerly.length + ')');
+  const westW = westerly.filter(v => v.x < 0).reduce((a, v) => a + v.weight, 0);
+  const eastW = westerly.filter(v => v.x > 0).reduce((a, v) => a + v.weight, 0);
+  ok(westW > eastW * 1.5, 'the wall the wind comes OVER sings loudest (west ' + westW.toFixed(2) + ' vs east ' + eastW.toFixed(2) + ')');
+  ok(westerly.every(v => v.y > 5), 'and each voice sits up on its rim, not at your feet');
+  //A height miss is unknown, never sea level.
+  const unstreamed = WSS.create(director(inst, { getHeightAt: (x, z, miss) => (Math.hypot(x, z) < 1 ? 0 : miss) })).scanTerrain(0, 0, 999, 8, 270);
+  ok(unstreamed.length === 0, 'unstreamed tiles around you make no walls');
+  //One mound to the north is not an enclosure.
+  const mound = director(inst, { getHeightAt: (x, z, miss) => (z < -10 && Math.abs(x) < 20 ? 60 : 0) });
+  ok(WSS.create(mound).scanTerrain(0, 0, 999, 8, 0).length === 0, 'a single hill to one side is not a gorge');
+  //A crater — walls all round — is.
+  const bowl = director(inst, { getHeightAt: (x, z, miss) => Math.hypot(x, z) * 0.7 });
+  ok(WSS.create(bowl).scanTerrain(0, 0, 999, 8, 90).length === 8, 'a bowl rings from every side');
+}
+
 section('end to end: scan → ladder → creak');
 {
   //The whole a-land side in one go, which is what land-terrain._windSources wires up. Nothing
@@ -191,7 +233,8 @@ section('end to end: scan → ladder → creak');
     t += 1 / 60;
   }
 
-  ok(out.length > 0 && out.length <= 20, 'a bounded voice list comes out (' + out.length + ')');
+  const cap = WV.DEFAULTS.maxNear + WV.DEFAULTS.maxCluster + WV.DEFAULTS.maxGround;
+  ok(out.length > 0 && out.length <= cap, 'a bounded voice list comes out (' + out.length + ' ≤ ' + cap + ')');
   ok(out.some(v => v.tier === 'near' && v.cls === 'needleleaf'), 'the pine at 8 m is a near voice');
   ok(out.some(v => v.tier === 'cluster'), 'the stand at 70 m is a cluster');
   ok(out.some(v => v.tier === 'ground' && v.cls === 'grass'), 'and the meadow underfoot is a ground voice');

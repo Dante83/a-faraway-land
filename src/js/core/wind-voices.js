@@ -46,7 +46,7 @@ ALand.core = ALand.core || {};
     rings: 2,                 //distance bins inside clusterRadiusM
     maxNear: 6,
     maxCluster: 8,
-    maxGround: 6,
+    maxGround: 8,                //surfaces (two per boundary sector) + canyon walls share this
     //⚠ HYSTERESIS, OR THE LADDER CLICKS. An instance sitting exactly at nearRadiusM would
     //otherwise promote and demote every time the listener breathes, and each transition is a
     //voice starting or stopping. Promoted at nearRadiusM, demoted only at nearRadiusM×(1+h).
@@ -54,8 +54,9 @@ ALand.core = ALand.core || {};
     //Below this a voice is inaudible and spending a filter bank on it is waste. Not zero:
     //exactly zero would let a voice flicker in and out at the threshold.
     minGain: 0.02,
-    //Band counts per tier — THE COST KNOB. A stat voice is nBands biquads plus nBands gains
-    //plus one setValueCurveAtTime per band per block, so this is most of what the layer costs.
+    //Band counts per tier. ⚠ VESTIGIAL: they sized the retired statistical wind voice, and
+    //echo's recipe voices ignore them (a recipe costs the same at every tier — a few biquads).
+    //Kept on the source records so an older echo still reads a sane number.
     bandsNear: 24,
     bandsCluster: 10,
     bandsGround: 12,
@@ -145,11 +146,15 @@ ALand.core = ALand.core || {};
     //  candidates  [{ id, cls, x, y, z, heightM }] — every instance the runtime found in
     //              range, already filtered to things that make a sound at all
     //  ground      [{ cls, x, y, z, weight }] — pre-sectored painted-surface samples
+  //  cells       optional [{ cell:true, cls, x, z, hEq, heightM }] — BAKED canopy (WindEnv).
+  //              When present these are binned as the clusters INSTEAD of the candidates,
+  //              and the candidates only compete for near voices.
     //  state       { speedMs, turbulenceIntensity } — the free-stream wind
     //  windAt      optional (x, z) -> { speed } — the LOCAL wind, with terrain shelter and
     //              the gust band already in it. This is what makes a hollow quiet, a ridge
     //              roar, and the upwind treeline sing before the downwind one.
-    //  fluctHzFor  optional (heightM) -> Hz — the source's own response rate
+    //  meanAt      optional (x, z) -> m/s — the local MEAN (free stream × shelter, no gust)
+  //  fluctHzFor  optional (heightM) -> Hz — the source's own response rate
     //              (a-land: WindField.naturalHzForHeight). Defaults to 1 Hz.
     api.update = function(input){
       input = input || {};
@@ -159,6 +164,7 @@ ALand.core = ALand.core || {};
       var U0 = st.speedMs > 0 ? st.speedMs : 0;
       var I0 = st.turbulenceIntensity >= 0 ? st.turbulenceIntensity : 0.2;
       var windAt = input.windAt || null;
+      var meanAt = input.meanAt || null;
       var fhz = input.fluctHzFor || null;
       var farR = o.clusterRadiusM, nearR = o.nearRadiusM;
       var demoteR = nearR * (1 + o.hysteresis);
@@ -176,6 +182,7 @@ ALand.core = ALand.core || {};
       //those, so the numeric test goes first and the map is barely touched.
       for(i = 0; i < cands.length; i++){
         c = cands[i];
+        if(c.cell) continue;
         dx = c.x - L.x; dz = c.z - L.z;
         d = Math.sqrt(dx * dx + dz * dz);
         if(d > demoteR) continue;
@@ -225,15 +232,22 @@ ALand.core = ALand.core || {};
         binWX[bi] += c2.x * w; binWZ[bi] += c2.z * w; binWY[bi] += (c2.y || 0) * w;
         binWS[bi] += w; binH[bi] += c2.heightM * w; binN[bi] += sign;
       };
-      for(i = 0; i < cands.length; i++){
-        c = cands[i];
+      //⚠ BAKED CELLS REPLACE THE LIVE INSTANCES HERE, never add to them. A cell already holds
+      //the ENERGY of every instance in it (WindEnv bakes Σh²), so binning the live instances as
+      //well would count each tree twice. The live list still decides who is NEAR (①), and ③b
+      //still subtracts those few — from the cells' bins, which do contain them.
+      var binSrc = (input.cells && input.cells.length) ? input.cells : cands;
+      for(i = 0; i < binSrc.length; i++){
+        c = binSrc[i];
         dx = c.x - L.x; dz = c.z - L.z;
         d = Math.sqrt(dx * dx + dz * dz);
         if(d > farR) continue;
         var ci = clsIdx[c.cls]; if(ci === undefined) ci = internCls(c.cls);
         var bi = ci * SR + WV.sectorOf(dx, dz, o.sectors) * o.rings + WV.ringOf(d, 0, farR, o.rings);
         if(!binSeen[bi]){ binSeen[bi] = 1; touched.push(bi); }
-        var w = WV.contribution(c.heightM, d, o.minDistM);
+        //A baked cell carries its energy as an equivalent height √Σh² (`hEq`); an instance is
+        //its own height.
+        var w = WV.contribution(c.hEq > 0 ? c.hEq : c.heightM, d, o.minDistM);
         //⚠ POWERS ADD, NOT AMPLITUDES. Two trees rustling are not one tree twice as loud —
         //they are incoherent sources, so it is the ENERGY that sums and the amplitude is the
         //root of it. Summing amplitudes makes a wood roughly √n too loud, which at n = 400
@@ -243,6 +257,8 @@ ALand.core = ALand.core || {};
         binH[bi] += c.heightM * w;
         binN[bi]++;
       }
+      //(① runs over `cands` only, and a cell is flagged — it is a whole patch of canopy, never
+      //"that tree over there".)
 
       //③b take the promoted ones back out of the bins they were counted into, so a near tree
       //is not also part of the cluster behind it.
@@ -257,6 +273,13 @@ ALand.core = ALand.core || {};
         var w = windAt(x, z);
         return (w && w.speed >= 0) ? w.speed : U0;
       }
+      //The local MEAN — free stream × terrain shelter, no gust. echo separates the two: shelter
+      //keeps its full physical effect, the second-to-second gust is softened per recipe.
+      function localMean(x, z){
+        if(!meanAt) return U0;
+        var m = meanAt(x, z);
+        return (m >= 0) ? m : U0;
+      }
 
       for(i = 0; i < nearCount; i++){
         c = nearList[i].c;
@@ -265,7 +288,7 @@ ALand.core = ALand.core || {};
           key: 'n:' + c.id, cls: c.cls, tier: 'near',
           x: c.x, y: c.y || 0, z: c.z,
           gain: nearList[i].w,
-          speedMs: uNear, turbulence: I0,
+          speedMs: uNear, speedMeanMs: localMean(c.x, c.z), turbulence: I0,
           fluctHz: fhz ? fhz(c.heightM) : 1,
           nBands: o.bandsNear, count: 1, heightM: c.heightM
         });
@@ -289,8 +312,10 @@ ALand.core = ALand.core || {};
           key: 'c:' + clsList[ci2] + ':' + ((rem / o.rings) | 0) + ':' + (rem % o.rings),
           cls: clsList[ci2], tier: 'cluster',
           x: cx, y: cy, z: cz,
-          gain: Math.sqrt(binP2[bi2]),
-          speedMs: local(cx, cz), turbulence: I0,
+          //Clamped: subtracting a near tree from a CELL's bin can overshoot when the tree's own
+          //position falls in a neighbouring bin to its cell's centre. Grit, never NaN.
+          gain: Math.sqrt(binP2[bi2] > 0 ? binP2[bi2] : 0),
+          speedMs: local(cx, cz), speedMeanMs: localMean(cx, cz), turbulence: I0,
           fluctHz: fhz ? fhz(hAvg) : 1,
           nBands: o.bandsCluster, count: binN[bi2], heightM: hAvg
         });
@@ -307,7 +332,7 @@ ALand.core = ALand.core || {};
           key: 'g:' + gc.cls + ':' + (gc.sector == null ? i : gc.sector), cls: gc.cls, tier: 'ground',
           x: gc.x, y: gc.y || 0, z: gc.z,
           gain: gc.weight,
-          speedMs: local(gc.x, gc.z), turbulence: I0,
+          speedMs: local(gc.x, gc.z), speedMeanMs: localMean(gc.x, gc.z), turbulence: I0,
           //The ground does not sway, so it has no natural frequency of its own. What it does
           //have is the rate the eddies that scour it arrive at, which for a near-surface
           //boundary layer is fast — a hiss that flickers, not one that heaves.

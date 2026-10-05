@@ -80,7 +80,12 @@ ALand.core.KNOWN_MAP_FIELDS = [
   //
   //It does NOT invalidate the light bake. Every `lighting` product above is sun-independent
   //by construction, so moving `sun` re-lights the world with no re-bake at all.
-  'lighting', 'simulation', 'physics', 'sun'
+  //
+  //`sound` — a-land's OWN sound bakes (echo's product is still soundscape.json, above). Today
+  //only `sound.windEnv = { url: 'wind-env.bin', version, cellM }`: the baked wind environment
+  //(runtime/terrain/WindEnv) — surface types, swaying-canopy energy and gorge walls on a
+  //coarse grid, so a build can hear what the wind blows over without decoding its splat.
+  'lighting', 'simulation', 'physics', 'sun', 'sound'
 ];
 
 //Vertical ranges. TWO fields, deliberately distinct — read this before touching

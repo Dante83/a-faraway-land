@@ -116,42 +116,34 @@ eq(manifest.materialAbsorption['plain-dirt'], absOnly(echoMaterials.MATERIALS.de
   ok(!missing && locked, 'acoustics TABLE mirrors echo MATERIALS across absorption+scattering+transmission+wind');
 }
 
-//Every surface type carries a COMPLETE wind block. A missing key is undefined arithmetic
-//downstream — NaN in a gain, which is silence with nothing in any console.
+//Every surface type carries a wind block with a finite `creak`. A missing key is undefined
+//arithmetic downstream — NaN in a gain, which is silence with nothing in any console.
 {
-  const KEYS = ['dMm', 'spreadOct', 'rustle', 'tilt', 'level0', 'speedExp', 'contactHz', 'creak'];
   const T = ALand.core.acoustics.TABLE;
   let bad = [];
   ALand.core.acoustics.SURFACE_TYPES.forEach(t => {
     const w = T[t] && T[t].wind;
     if(!w) return bad.push(t + ':missing');
-    KEYS.forEach(k => { if(typeof w[k] !== 'number' || !isFinite(w[k])) bad.push(t + '.' + k); });
+    if(typeof w.creak !== 'number' || !isFinite(w.creak)) bad.push(t + '.creak');
   });
-  ok(bad.length === 0, 'every surface type has a complete wind block' + (bad.length ? ' — ' + bad.join(', ') : ''));
+  ok(bad.length === 0, 'every surface type has a wind block' + (bad.length ? ' — ' + bad.join(', ') : ''));
 }
 
-//The pine/oak split is the whole reason the two rows exist, so assert it is REAL and not
-//two near-identical rows that happen to have different names.
+//What a surface SOUNDS like is echo's recipe bundle now. The tree split is the reason the
+//rows exist, so assert each tree resolves to its OWN recipe, and that only wood creaks.
 {
-  const n = ALand.core.acoustics.TABLE.needleleaf.wind;
-  const b = ALand.core.acoustics.TABLE.broadleaf.wind;
-  ok(b.rustle - n.rustle > 0.5, `needleleaf is tonal and broadleaf impulsive (rustle ${n.rustle} vs ${b.rustle})`);
-  ok(n.dMm < b.dMm, `a needle is thinner than a leaf stalk, so it sings higher (${n.dMm} vs ${b.dMm} mm)`);
-  ok(n.speedExp > b.speedExp, `a dipole tone steepens faster in wind than contact rustle (${n.speedExp} vs ${b.speedExp})`);
-  //'foliage' is the pre-split row and must stay BETWEEN them, or an unauthored world starts
-  //sounding confidently like the wrong tree.
-  const f = ALand.core.acoustics.TABLE.foliage.wind;
-  ok(f.rustle > n.rustle && f.rustle < b.rustle, 'foliage sits between needleleaf and broadleaf');
-
-  //A PALM IS A THIRD THING, not a blend of the two. Its distinction is the RHYTHM, not the
-  //spectrum: at high `rustle` the broadband floor swamps the Strouhal peak, so an oak and a
-  //palm land ~0.2 octaves apart in spectral centroid and would be indistinguishable if
-  //contactHz were still the hardcoded constant it used to be.
-  const p = ALand.core.acoustics.TABLE.palm.wind;
-  ok(p.dMm > b.dMm, 'a palm leaflet edge is thicker than an oak stalk (' + p.dMm + ' vs ' + b.dMm + ' mm)');
-  ok(b.contactHz > p.contactHz * 2, 'and an oak rushes far faster than a palm clatters (' +
-     b.contactHz + ' vs ' + p.contactHz + ' Hz)');
-  ok(p.creak === 0 && b.creak > 0,
+  require(path.join(ECHO, 'src/js/core/texture/WindRecipe.js'));
+  require(path.join(ECHO, 'src/js/core/texture/wind-recipes.js'));
+  const WR = globalThis.Echo.core.texture.WindRecipe;
+  const id = c => WR.recipeFor(c).id;
+  ok(id('needleleaf') !== id('broadleaf') && id('palm') !== id('broadleaf') && id('palm') !== id('needleleaf'),
+     'pine, oak and palm are three different recipes (' + [id('needleleaf'), id('broadleaf'), id('palm')] + ')');
+  ok(id('foliage') !== 'default', 'the unsplit canopy has a recipe of its own, not the ground default');
+  ALand.core.acoustics.SURFACE_TYPES.forEach(t => {
+    ok(WR.recipeFor(t).layers.length > 0, t + ' resolves to a recipe with layers');
+  });
+  const T = ALand.core.acoustics.TABLE;
+  ok(T.palm.wind.creak === 0 && T.broadleaf.wind.creak > 0,
      'a monocot column does not stick-slip, so a palm does not creak and an oak does');
 }
 

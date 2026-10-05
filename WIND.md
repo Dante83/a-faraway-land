@@ -1153,7 +1153,140 @@ if(w) echo.setContext({ wind: w.speedMs });          // ⚠ METRES PER SECOND
 
 `getWindField()` returns the field itself for anything wanting the vector at a point.
 
+## The wind's SOUND, second attempt: recipes you tune by ear
+
+**Supersedes the synthesis half of the next section.** The spatial plumbing below (the LOD
+ladder, the scan, the splat fix, the creak, the two ear voices) is kept unchanged. What was
+replaced is how a voice makes its sound.
+
+### Why the first synth stalled
+
+It drove McDermott–Simoncelli statistics (about 30 ERB bands × mean/std/skew/kurt/mod/corr)
+from parameters computed out of aeroacoustics. MS works by ANALYSING a recording; this kept the
+synthesis half and fed it numbers nobody had ever measured. Four rounds each found a real bug
+(a folding skew warp, an 8.9× mod-band tilt, one knob doing two jobs, a gust counted twice), and
+the character was still wrong, because twelve coupled parameters with no ground truth and no
+ear in the loop cannot converge on taste.
+
+### The model now: wind is the sound of what it hits
+
+Strouhal shedding gives the one physical law worth keeping: **f ≈ 0.2 · U / d**.
+
+| obstacle | d | 5 m/s | 15 m/s |
+|---|---|---|---|
+| pine needle, wire, glass edge | 1 mm | 1 kHz | 3 kHz |
+| twig | 5 mm | 200 Hz | 600 Hz |
+| branch | 5 cm | 20 Hz | 60 Hz |
+| wall, boulder, ridge | 0.5 m+ | sub-audio | sub-audio |
+
+So small, sharp things set the PITCH, and it rises with the wind. Big things never make a tone:
+they set the gust RHYTHM (the wind field already carries that) and the broadband RUMBLE (a
+`body` layer). Gorges are the exception: walls give resonance and edge tones, hence a `canyon`
+recipe driven by terrain geometry rather than paint.
+
+A **recipe** (echo-engine `core/texture/WindRecipe.js`) is a few LAYERS. Each layer is one noise
+colour → one biquad → a gain that follows the wind:
+- centre frequency from Strouhal (`dMm`) or fixed (`fc`, bent by `fcExp`);
+- level in dB at `refU`, ∝ U^`uExp`, with an `onset` threshold (sand lifts at ~6 m/s);
+- `flutter`, an audio-rate amplitude modulator whose playbackRate IS the flutter rate, with
+  `sharp` choosing a smooth swell or sparse hard knocks (palm, oak);
+- `wobble`, slow filter-pitch drift (a whistle that never sits still).
+
+Each of the three timescales has its own mechanism: gusts at control rate (25 Hz, setTargetAtTime
+from `windAt` at each emitter), flutter at audio rate inside the graph, and the carrier as shared
+looping noise. Every node is native: no worklet, nothing scheduled ahead, no 30-band
+`setValueCurveAtTime`.
+
+⚠ **The envelope can never fold.** The modulators are built so m ≥ −1 exactly (tanh for smooth,
+a normalised exponential for sharp), so `amp·(1 + depth·m)` never crosses zero. That folding was
+the last model's "dripping". It is asserted in `wind-recipe.test.js`.
+
+⚠ **The compression moved into WindRecipe** (`bundle.compress`), because the bench has no
+WindLayer and must hear exactly what the game plays. The split is unchanged: the local/free
+ratio keeps the full exponent (a hollow is quieter by the real amount), and the weather's overall
+loudness is raised to `compress ×` the exponent. Pitch and onset always use the true local U.
+
+### The bench: `webland/wind-breaker`
+
+Dante's Sep 8 prototype, grown up. `./serve.sh` serves the webland ROOT and the page loads
+echo-engine's and a-land's LIVE sources, so the bench and the world run the same code. It has:
+- per-layer sliders with live fc/level read-outs, plus mute and solo;
+- steady, real-field and sweep wind modes, and a Mix mode to balance recipes against each other;
+- reference A/B with level-match and overlaid 1/3-octave spectra;
+- 24-bit TPDF WAV render, never normalised;
+- Export, which writes `echo-engine/src/js/core/texture/wind-recipes.js` directly.
+
+**Tune there, not in the file.**
+
+### What changed on the a-land side
+
+- `acoustics.js` wind rows are `{creak}` only. What a surface sounds like is the recipe bundle's
+  `classes` map. `gravel` is back in a-land's table; it had been lost with the Sep 7 changes.
+- **Ground sectors carry their TOP TWO surfaces as two voices** (`SECOND_MIN` 0.25). This is the
+  voice-level mixing the old comment asked for, affordable now that a voice is a few biquads.
+- **`scanTerrain`**: horizon angle per sector from the ear (radii 15/40/90 m). A wall is
+  10°→30°. Enclosure is the mean of OPPOSED-pair minima, because a hillside is not a gorge and
+  a bowl is. Each wall sector gets a `canyon` source at its rim, weighted toward the wall the
+  wind comes OVER. `maxGround` is 8, shared by surfaces and walls.
+
+### Fitted to recordings (for_claub/Sounds), and what they said
+
+`for_claub/wind-audit/python/analyse.py` measures third-octave spectra (median, so birds do not
+count) plus swing (1 s), flicker (25 ms, detrended) and kurtosis. `js/fit-recordings.mjs` and
+`js/fit-two-speeds.mjs` solve layer LEVELS (non-negative least squares on band power, the same
+`wind-breaker/src/fit.js` the bench's "Fit to reference" button runs). Findings that changed
+the model:
+- **A canopy has NO fast flutter.** Tree recordings flicker 0.5–0.9 dB, which is what plain noise
+  measures over 25 ms on its own. The rustle IS the noise texture. Every tree recipe's 7–25 Hz
+  "sharp" flutter was the static Dante heard.
+- **Swells are shallow:** trees swing 2–4.5 dB, half what one exponent gave. Hence `recipe.gust`.
+- **Sand is flat pink with deep, slow swells. Snow is the same wind with its mids and highs eaten.**
+- **Pines brighten with the wind:** a light-wind pine has a 12 dB/oct ceiling near 1.6 kHz that
+  rises to ~4 kHz in gusts, i.e. Strouhal setting a CEILING (finest needles), not a peak. Fitted
+  at two speeds, its growth came out U^2.5–2.9 unprompted.
+- ⚠ Recordings below ~200 Hz are microphone low-cut or wind-on-mic; fit trees from 200 Hz.
+
+### Three speeds per voice: free stream, local mean, instantaneous
+
+`drivers = { U, Umean, Ufree, gain }`. `U/Umean` is the gust (× `recipe.gust`), `Umean/Ufree` is
+SHELTER (full physics, always), `Ufree/refU` is the weather (compressed). a-land's wind-voices
+sends `speedMeanMs` (free stream × `shelterAt`). ⚠ Before Umean existed, `gust` softened a
+hollow-vs-ridge difference too.
+
+### Wired into the bakes and the builds
+
+- **⌘B bakes the wind environment** (`runtime/terrain/WindEnv.js`, `B.bakeWindEnv`, step `wind`):
+  per ~16 m cell, the top two surface types, the top two swaying classes as ENERGY Σh² (the
+  ladder sums power, so a cell is exactly as loud as its trees), and gorge wallness per sector
+  with the rim ring. 4 km world: 80 ms, 1.3 MB `wind-env.bin`, pointed at by
+  `map.json sound.windEnv`. Unknown-surface cells (tile bytes not in) ship as unknown and are
+  read live. `WindEnv.wallsAt` is the ONE gorge definition, used by the bake and the live fallback.
+- **The runtime prefers the bake:** ground from the bake, clusters from baked canopy cells (the
+  live instance sweep then only reaches near-voice range), walls from the bake, live wherever
+  the bake is missing. Tested: `tests/test-wind-sound/wind-env.test.js`.
+- **Builds ship it:** compile's RUNTIME_JS gained wind-voices, wind-creak, WindEnv and
+  WindSourceScan (`_windSources` returned an empty list in every build before). `wind-env.bin`
+  and `wind-recipes.json` are optional sidecars.
+- **Per-world recipes:** the bench's *Export for world* writes `wind-recipes.json` holding only
+  what differs from echo's defaults. Put it beside the world's map.json and the next ⌘B points
+  `map.json sound.windRecipes` at it. land-terrain loads it lazily, and echo merges it over its
+  defaults (`WindRecipe.merge`) via `api.getWindRecipes`.
+- **The acoustic environment shapes the ear:** the ear voices are dry, so they never heard the
+  room. `WindLayer.setShelter(occMid at the head)` now calms the ear's wind speed (×(1−0.85e),
+  which also darkens it) and eases its level, so a cave is still air. World voices already
+  took the probe field's occlusion and room.
+
+### ⚠ Still true from below, and still not done
+
+- **NOT browser-verified end to end:** the bake and runtime are proven headless; a real ⌘B,
+  Compile and walk in peaceful-island is still owed.
+- No wind in the editor's Listen panel (the ThreadedEngine vs SceneAdapter split).
+- a-water owns wind-over-water. The `water` recipe is only the wind's own part.
+
 ## The wind is audible now — and a bed was the wrong shape
+
+⚠ **The synthesis described in this section (WindVoice, the statistical descriptor) is RETIRED**;
+see the section above. The plumbing it describes is what still runs.
 
 *"Beds only work if there isn't an isolated tree, though... or a single rock, or sand... Plus
 that kills all our directional sound."*

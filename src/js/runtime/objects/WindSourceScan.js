@@ -33,6 +33,26 @@ ALand.runtime = ALand.runtime || {};
   //does not move; 0.25 s is four times faster than anyone walks out of a material.
   WSS.GROUND_PERIOD_S = 0.25;
 
+  //Canyon detection (scanTerrain). Radii the horizon is sampled at; the horizon angle that
+  //starts to count as a wall and the one that is fully one; the mean wallness all round at
+  //which "some slopes" becomes "enclosed". Ear height, because the angle is seen from the head.
+  //⚠ The WALL geometry itself (radii, horizon angles, ear height) lives in
+  //runtime/terrain/WindEnv.wallsAt, shared with the ⌘B bake so a baked gorge and a live one
+  //are the same gorge. Only the enclosure thresholds are here.
+  WSS.ENCLOSED_MIN = 0.15;
+  WSS.ENCLOSED_FULL = 0.5;
+  WSS.TERRAIN_PERIOD_S = 0.5;
+  function WE(){ return ALand.runtime.terrain && ALand.runtime.terrain.WindEnv; }
+  WSS.smoothstep = function(a, b, x){
+    if(!(x === x)) return 0;
+    var t = (x - a) / (b - a);
+    t = t < 0 ? 0 : (t > 1 ? 1 : t);
+    return t * t * (3 - 2 * t);
+  };
+
+  //A sector's runner-up surface gets its own voice above this share of the sector.
+  WSS.SECOND_MIN = 0.25;
+
   //How far the listener must move before the object sweep re-runs. The instancer uses the
   //same idea for its LOD rebin and for the same reason.
   WSS.RESCAN_M = 2.0;
@@ -47,11 +67,17 @@ ALand.runtime = ALand.runtime || {};
   }
 
   //`director` is a TerrainDirector. Returns an object with update(listener, opts) -> candidates.
-  WSS.create = function(director){
+  //`env` (optional) is a parsed WindEnv — the ⌘B bake. With it, the ground, the canopy beyond
+  //arm's reach and the gorge walls come from the bake; without it (or where the bake did not
+  //know a cell), everything is read live exactly as before. setEnv() can supply it later —
+  //it arrives by fetch, after the scanner already exists.
+  WSS.create = function(director, env){
     var self = {};
+    self.env = env || null;
+    self.setEnv = function(e){ self.env = e || null; groundT = terrT = 1e9; return self; };
     var cands = [];
     var ground = [];
-    var lastX = Infinity, lastZ = Infinity, groundT = 1e9;
+    var lastX = Infinity, lastZ = Infinity, groundT = 1e9, bakedScratch = {};
     //Stable per-instance ids WITHOUT building a string per instance. `nearNow[c.id]` is a map
     //read, and a string key there measured sixty times the cost of the arithmetic around it —
     //see core/wind-voices' note. A number keeps the map fast and keeps the scan allocation-free
@@ -111,7 +137,10 @@ ALand.runtime = ALand.runtime || {};
       if(groundT < WSS.GROUND_PERIOD_S) return ground;
       groundT = 0;
       ground.length = 0;
-      if(!director || !director.getMaterialMaskAt) return ground;
+      var we = WE();
+      if(!director || (!director.getMaterialMaskAt && !self.env)) return ground;
+      var liveMask = director.getMaterialMaskAt ? function(x, z){ return director.getMaterialMaskAt(x, z); }
+                                                : function(){ return null; };
       var mats = (director.mapJson && director.mapJson.materials) || [];
       //name -> surfaceType, rebuilt only when the material list itself changes. Same cache
       //shape getMovementAt uses, for the same reason.
@@ -129,46 +158,108 @@ ALand.runtime = ALand.runtime || {};
         var sx = Math.sin(a), sz = -Math.cos(a);       //0 = north (-z), clockwise
         var acc = null, total = 0;
         for(var r = 0; r < WSS.GROUND_RADII_M.length; r++){
-          var rad = WSS.GROUND_RADII_M[r];
-          var mask = director.getMaterialMaskAt(lx + sx * rad, lz + sz * rad);
+          var rad = WSS.GROUND_RADII_M[r], px = lx + sx * rad, pz = lz + sz * rad;
+          //Baked first: already in SURFACE TYPES. Live where the bake did not know.
+          var baked = (self.env && we) ? we.surfaceAt(self.env, px, pz, bakedScratch) : null;
+          var mask = baked || liveMask(px, pz);
           if(!mask) continue;                          //tile not resident yet — not "bare rock"
           for(var name in mask){
             if(!mask.hasOwnProperty(name)) continue;
             var w = mask[name];
             if(!(w > 0)) continue;
-            var t = byName[name] || 'default';
+            var t = baked ? name : (byName[name] || 'default');
             if(!acc) acc = {};
             acc[t] = (acc[t] || 0) + w;
             total += w;
           }
         }
         if(!acc || total <= 0) continue;
-        //THE DOMINANT TYPE, not a blend. Blending two wind voices' PARAMETERS is not the same
-        //as hearing two surfaces: halfway between a 1 mm needle and a 40 mm boulder is a 20 mm
-        //branch, which sings at a frequency neither surface produces. Mixing belongs at the
-        //VOICE level (two sources, two gains), and the sector ring is already how that happens
-        //— adjacent sectors carry different types where a boundary runs between them.
-        var best = null, bestW = 0;
-        for(var k in acc) if(acc.hasOwnProperty(k) && acc[k] > bestW){ bestW = acc[k]; best = k; }
+        //THE TOP TWO TYPES, each its OWN voice — never a blend of their parameters. Halfway
+        //between a 1 mm needle and a 40 mm boulder is a 20 mm branch, which sings at a pitch
+        //neither surface makes. Two recipe voices at two gains IS hearing two surfaces, and a
+        //recipe voice is cheap enough (a few biquads) that a boundary can afford it. Below
+        //SECOND_MIN of the sector the runner-up is not worth a voice.
+        var best = null, bestW = 0, second = null, secondW = 0;
+        for(var k in acc){
+          if(!acc.hasOwnProperty(k)) continue;
+          if(acc[k] > bestW){ second = best; secondW = bestW; bestW = acc[k]; best = k; }
+          else if(acc[k] > secondW){ secondW = acc[k]; second = k; }
+        }
         if(!best) continue;
         var gx2 = lx + sx * WSS.GROUND_RADII_M[WSS.GROUND_RADII_M.length - 1];
         var gz2 = lz + sz * WSS.GROUND_RADII_M[WSS.GROUND_RADII_M.length - 1];
         var gy2 = director.getHeightAt ? director.getHeightAt(gx2, gz2, NaN) : NaN;
-        ground.push({
-          cls: best, sector: s, x: gx2,
-          //⚠ NaN, not 0, as the miss value. getHeightAt defaults `miss` to 0 — "a lie that
-          //looks like data", as its own header puts it — and a sector whose tile has not
-          //streamed would put its voice at sea level under the listener's feet.
-          y: isFinite(gy2) ? gy2 : (director.getHeightAt ? director.getHeightAt(lx, lz, NaN) : 0) || 0,
-          z: gz2,
-          weight: bestW / total
-        });
+        //⚠ NaN, not 0, as the miss value. getHeightAt defaults `miss` to 0 — "a lie that
+        //looks like data", as its own header puts it — and a sector whose tile has not
+        //streamed would put its voice at sea level under the listener's feet.
+        var gy = isFinite(gy2) ? gy2 : (director.getHeightAt ? director.getHeightAt(lx, lz, NaN) : 0) || 0;
+        ground.push({ cls: best, sector: s, x: gx2, y: gy, z: gz2, weight: bestW / total });
+        if(second && secondW / total >= WSS.SECOND_MIN)
+          ground.push({ cls: second, sector: s, x: gx2, y: gy, z: gz2, weight: secondW / total });
       }
       return ground;
     };
 
+    //--- the terrain: walls that make a gorge howl ---------------------------------------------
+    //The painted surface cannot say "you are in a canyon": that is GEOMETRY. So, per azimuth
+    //sector, how high does the ground rise as seen from the ear? A sector whose horizon stands
+    //well above you is a WALL; enough walls around you is an ENCLOSURE; and wind spilling over
+    //a wall rim separates and resonates there, which is the howl. One 'canyon' source per wall
+    //sector, at its rim, weighted by:
+    //    wallness  (horizon angle, WALL_MIN_DEG → WALL_FULL_DEG)
+    //  × enclosure (the mean wallness all round — one boulder is not a gorge)
+    //  × upwind    (a wall the wind comes OVER sings; the lee wall far less)
+    //Twenty-four height reads every half second. ⚠ A height miss (NaN: tile not streamed) is
+    //skipped, never read as 0 — a missing tile at sea level would look like a cliff edge.
+    var walls = [], terrT = 1e9, wallScratch = { wall: [], rim: [] };
+    self.scanTerrain = function(lx, lz, dt, sectors, dirDeg){
+      terrT += (dt || 0);
+      if(terrT < WSS.TERRAIN_PERIOD_S) return walls;
+      terrT = 0;
+      walls.length = 0;
+      var we = WE();
+      if(!we || !director || !director.getHeightAt) return walls;
+      var S = sectors || we.SECTORS;
+      var heightAt = function(x, z){ return director.getHeightAt(x, z, NaN); };
+      //The bake when it covers this spot (and agrees on the sector count), the live ring if not.
+      var wr = (self.env && self.env.header.sectors === S) ? we.wallsFromEnv(self.env, lx, lz, wallScratch) : null;
+      if(!wr) wr = we.wallsAt(heightAt, lx, lz, S, wallScratch);
+      if(!wr) return walls;
+      var wall = wr.wall, s;
+      //⚠ OPPOSED walls, not merely many: a hill filling a third of one side's horizon is a
+      //hillside, not a gorge. Pair each sector with the one facing it and keep the lower.
+      var opposed = 0, half = Math.floor(S / 2);
+      for(s = 0; s < S; s++) opposed += Math.min(wall[s], wall[(s + half) % S]);
+      var enclosed = WSS.smoothstep(WSS.ENCLOSED_MIN, WSS.ENCLOSED_FULL, opposed / S);
+      if(!(enclosed > 0)) return walls;
+      var from = (+dirDeg || 0) * Math.PI / 180;
+      for(s = 0; s < S; s++){
+        if(!(wall[s] > 0)) continue;
+        var a = (s / S) * Math.PI * 2, R = we.WALL_RADII_M[wr.rim[s]] || we.WALL_RADII_M[0];
+        var rx = lx + Math.sin(a) * R, rz = lz - Math.cos(a) * R;
+        var ry = heightAt(rx, rz);
+        if(!isFinite(ry)) ry = heightAt(lx, lz);
+        var up = Math.cos(a - from);                    //sector bearing vs wind-FROM bearing
+        var weight = wall[s] * enclosed * (0.35 + 0.65 * Math.max(0, up));
+        walls.push({ cls: 'canyon', sector: s, x: rx, y: isFinite(ry) ? ry : 0, z: rz, weight: weight });
+      }
+      return walls;
+    };
+
+    //--- the canopy beyond arm's reach, from the bake ---------------------------------------
+    //Baked canopy cells within radiusM, as `cell` candidates for core/wind-voices (which bins
+    //them as clusters and never promotes them). Empty without a bake — the caller then bins
+    //the live instances as before.
+    var cellList = [];
+    self.scanCells = function(lx, lz, radiusM){
+      cellList.length = 0;
+      var we = WE();
+      if(self.env && we) we.canopyCells(self.env, lx, lz, radiusM, cellList);
+      return cellList;
+    };
+
     self.stats = function(){
-      return { candidates: cands.length, ground: ground.length, ids: nextBase };
+      return { candidates: cands.length, ground: ground.length, walls: walls.length, ids: nextBase };
     };
 
     return self;

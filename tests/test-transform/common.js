@@ -12,6 +12,7 @@ const FILES = [
   'src/js/core/tile-math.js',
   'src/js/runtime/tools/SelectionMask.js',
   'src/js/runtime/tools/HeightField.js',
+  'src/js/runtime/streaming/TileCache.js',   //owns streaming.tileTouched (every height write)
   'src/js/runtime/tools/BrushEngine.js',
   'src/js/runtime/layers/LayerReplay.js'
 ];
@@ -51,9 +52,7 @@ function makeWorld(ALand, pristineFn, paintFn){
       if(director._compBase[id] === undefined && tile && tile.data) director._compBase[id] = tile.data.slice();
     },
     addHeightJournalDelta(id, x, y, texel, w, h, delta){
-      let m = director._heightJournal.get(id);
-      if(!m){ m = new Map(); director._heightJournal.set(id, m); }
-      m.set(texel, (m.get(texel) || 0) + delta);
+      ALand.core.heightJournal.add(director._heightJournal, id, x, y, texel, w, h, delta);
     }
   };
   function addTile(lod, tx, ty){

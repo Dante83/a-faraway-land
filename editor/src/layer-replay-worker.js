@@ -43,15 +43,16 @@ importScripts('/src/js/runtime/tools/stamp.js');
 importScripts('/src/js/runtime/layers/LayerReplay.js');
 importScripts('/src/js/runtime/layers/LayerReplayJob.js');
 
-//Every transferable buffer in a snapshot, so the result crosses back zero-copy.
-function snapshotBuffers(snap, xfer){
+//Every transferable buffer in a snapshot, so the result crosses back zero-copy. Deduped:
+//final and boundary share the journal buffer of any tile the last op didn't touch, and a
+//buffer listed twice makes postMessage throw.
+function snapshotBuffers(snap, xfer, seen){
   if(!snap) return;
+  function add(b){ if(!seen.has(b)){ seen.add(b); xfer.push(b); } }
   var k;
-  for(k in snap.tiles){ if(snap.tiles.hasOwnProperty(k)) xfer.push(snap.tiles[k].buffer); }
-  for(k in snap.cov){ if(snap.cov.hasOwnProperty(k)) xfer.push(snap.cov[k].buffer); }
-  for(var i = 0; i < snap.journal.length; i++){
-    xfer.push(snap.journal[i].texels.buffer, snap.journal[i].deltas.buffer);
-  }
+  for(k in snap.tiles){ if(snap.tiles.hasOwnProperty(k)) add(snap.tiles[k].buffer); }
+  for(k in snap.cov){ if(snap.cov.hasOwnProperty(k)) add(snap.cov[k].buffer); }
+  for(var i = 0; i < snap.journal.length; i++) add(snap.journal[i].data.buffer);
 }
 
 self.onmessage = function(e){
@@ -69,9 +70,9 @@ self.onmessage = function(e){
         self.postMessage({ type: 'progress', done: done, total: total });
       }
     });
-    var xfer = [];
-    snapshotBuffers(res.final, xfer);
-    snapshotBuffers(res.boundary, xfer);
+    var xfer = [], seen = new Set();
+    snapshotBuffers(res.final, xfer, seen);
+    snapshotBuffers(res.boundary, xfer, seen);
     //`unresolved` MUST travel: it is how the compositor knows a replay silently dropped a
     //grid op (assets still loading) and must not be cached as if it were the layer. Leaving
     //it off the message made that guard dead on the worker path — the sync path refused such

@@ -5155,6 +5155,32 @@ window.ALandEditor = window.ALandEditor || {};
       if(!hit) return;
       _snapBrushHit(hit);
       _updateCursor(hit.worldX, hit.worldZ);
+      //DAB SPACING. A dab used to fire on every pointermove: framerate-dependent, and from
+      //afar one twitch of the mouse dropped dozens of near-identical 200k-texel dabs on top
+      //of each other. Now a dab lands every DAB_SPACING × diameter of brush TRAVEL (first
+      //one on pointer-down), interpolated along the drag — which also fills the gaps when a
+      //single move from afar jumps hundreds of metres. Capped per event so a wild jump can't
+      //freeze the tab. Sculpt amplitude is boosted by DAB_GAIN (frozen into the op) so a
+      //normal drag still builds about as fast as before.
+      var T = ALand.runtime.tools;
+      var spacing = Math.max(0.5, T.DAB_SPACING * 2 * B.paramMap.radius(B.ui.toolValues || {}));
+      var last = session.lastDab;
+      if(!last){ session.lastDab = { x: hit.worldX, z: hit.worldZ }; session.carry = 0; _dabAt(hit, e); return; }
+      var ddx = hit.worldX - last.x, ddz = hit.worldZ - last.z, dist = Math.sqrt(ddx * ddx + ddz * ddz);
+      if(dist <= 0) return;
+      var t = spacing - session.carry, n2 = 0;
+      while(t <= dist && n2 < 64){
+        var f = t / dist;
+        _dabAt({ worldX: last.x + ddx * f, worldZ: last.z + ddz * f, worldY: hit.worldY }, e);
+        t += spacing; n2++;
+      }
+      if(n2 >= 64) t = dist + spacing;   //gave up on the rest of a wild jump: restart at the hit
+      session.carry = spacing - (t - dist);
+      session.lastDab = { x: hit.worldX, z: hit.worldZ };
+    }
+
+    //One spaced dab at `hit` (worldX/worldZ). Everything a dab does lives here.
+    function _dabAt(hit, e){
       //Clone tool needs a source. Freeze a full-res copy of the source
       //neighbourhood on the first dab of the drag; bail if no source is set yet.
       if(B.ui.toolId === 'stamp'){
@@ -5170,6 +5196,11 @@ window.ALandEditor = window.ALandEditor || {};
         }
       }
       var opts = _strokeOpts(hit, e);
+      opts.dabGain = ALand.runtime.tools.DAB_GAIN;
+      //The lod neighbourhood tools read, frozen at the stroke's first dab (BrushEngine.
+      //chooseSnapLod) and filed in the op so every replay reads the same surface.
+      if(session.snapLod == null) session.snapLod = B.director.getBrushEngine().chooseSnapLod(opts.radius, hit.worldX, hit.worldZ);
+      opts.snapLod = session.snapLod;
       //Texture-layer strokes paint COVERAGE, not the live height tiles. The committed
       //result is still produced by the op log + TextureCompositor on recompute, but for a
       //LIVE preview we fold the in-flight dabs into the splat on the GPU as they land
@@ -5177,7 +5208,7 @@ window.ALandEditor = window.ALandEditor || {};
       //the preview is a transient, op-log-free fold that the release recompute supersedes.
       if(!(B._isTextureStroke && B._isTextureStroke())){
         var cmd = B.director.paintStroke(opts);
-        if(cmd && cmd.patches){ for(var i = 0; i < cmd.patches.length; i++) session.patches.push(cmd.patches[i]); }
+        if(cmd && cmd.patches) session.agg.add(cmd);
         //Live auto-texture: a height edit changes height-dependent material masks, so re-fold
         //this dab's footprint each frame (the GPU mask reads the just-updated height texture).
         if(B._onSculptDab) B._onSculptDab(hit, opts);
@@ -5196,7 +5227,9 @@ window.ALandEditor = window.ALandEditor || {};
           matIdx: (B.ui.toolValues && B.ui.toolValues.matIdx) || 0,
           //Frozen at the first dab so this stroke's op replays with the SAME clip it
           //was painted through (survives recompute / reload). Null when nothing selected.
-          selection: opts.selection || null
+          selection: opts.selection || null,
+          dabGain: opts.dabGain,
+          snapLod: opts.snapLod
         };
       }
       session.dabs.push({ worldX: hit.worldX, worldZ: hit.worldZ, rotation: opts.tipRotation || 0 });
@@ -5846,8 +5879,24 @@ window.ALandEditor = window.ALandEditor || {};
         if(sh){ B._cloneSource = {x: sh.worldX, z: sh.worldZ}; B._cloneSnapshot = null; _updateCloneMarker(); }
         return;
       }
+      //Shift- (or Alt-) click with Flatten — or any click while its EYEDROPPER pill is armed —
+      //picks the target HEIGHT from the ground under the cursor (no paint) and switches
+      //Flatten to it. Same modifier Clone uses for its source;
+      //Flatten has no invert, so Shift is free.
+      if(B.ui.toolId === 'flatten' && (e.shiftKey || e.altKey || (B.ui.toolValues && B.ui.toolValues.flatPick))){
+        e.preventDefault();
+        var fc = canvas(); if(!fc) return;
+        var fn = _ndc(fc, e);
+        var fh = fn.inside ? B.director.raycastTerrain(fn.x, fn.y) : null;
+        if(fh && B.patchToolValues){
+          var hm = B.director.getHeightAt(fh.worldX, fh.worldZ, NaN);
+          //Disarm the eyedropper pill too: one pick per arm, the next click paints.
+          if(isFinite(hm)) B.patchToolValues('flatten', { flatTarget: 'Height', levelM: Math.round(hm * 2) / 2, flatPick: false });
+        }
+        return;
+      }
       e.preventDefault();
-      session = {patches: [], dabs: [], meta: null};
+      session = {agg: _strokeAgg(), dabs: [], meta: null};
       try{ canvas().setPointerCapture(e.pointerId); }catch(_){}
       dab(e);
     }, {capture: true});
@@ -6303,7 +6352,7 @@ window.ALandEditor = window.ALandEditor || {};
       //A Line/Spline emitter draw is click-to-drop: pointerup does nothing (points land on
       //down; double-click / Enter commits, Escape cancels — see finishSoundLine).
       if(!session) return;
-      var patches = session.patches, meta = session.meta, dabs = session.dabs; session = null;
+      var patches = session.agg.patches(), meta = session.meta, dabs = session.dabs; session = null;
       B._cloneSnapshot = null;   //next clone drag re-freezes from the same source
       //Texture strokes carry no live patches (coverage is folded on recompute), so
       //file them on the strength of their recorded dabs instead.
@@ -6396,9 +6445,82 @@ window.ALandEditor = window.ALandEditor || {};
   //One drag = one undo step. Patches replay forward on redo, reverse on undo, so
   //overlapping dabs restore the true pre-drag state. The raw patch list is exposed for
   //layer-bridge's fast tail-undo, which must check each patched tile is still resident.
+  //One stroke's undo data, coalesced AS THE DABS LAND. A drag is hundreds of dabs, and each
+  //returned before/after copies of every tile it touched plus its own journal deltas; held
+  //until pointer-up that was the bulk of a macro-scale stroke's memory (and then 50 such
+  //strokes sat in the fast-undo tail). Instead, per tile OBJECT: one full copy of the tile as
+  //it was before the stroke's first touch + the union bbox, and per LOD-0 tile one summed
+  //journal region. patches() turns that into one _FieldTilePatch per tile + one journal patch:
+  //the same undo/redo, a fraction of the bytes. Keyed by tile object, not id, so a tile that
+  //was evicted and re-streamed mid-stroke stays two separate patches.
+  function _strokeAgg(){
+    var tiles = new Map(), order = [], jr = new Map(), jOrder = [], other = [], jDirector = null;
+    function grow(t, x0, y0, x1, y1){
+      if(x0 < t.x0) t.x0 = x0; if(y0 < t.y0) t.y0 = y0;
+      if(x1 > t.x1) t.x1 = x1; if(y1 > t.y1) t.y1 = y1;
+    }
+    return {
+      add: function(cmd){
+        var ps = cmd.patches || [];
+        for(var i = 0; i < ps.length; i++){
+          var p = ps[i];
+          if(p.regions){                                   //_HeightJournalPatch
+            jDirector = p.director;
+            for(var r = 0; r < p.regions.length; r++){
+              var rg = p.regions[r], S = rg.S, acc = jr.get(rg.id);
+              if(!acc){
+                acc = { id: rg.id, x: rg.x, y: rg.y, S: S, data: new Float64Array(S * S), x0: S, y0: S, x1: -1, y1: -1 };
+                jr.set(rg.id, acc); jOrder.push(acc);
+              }
+              for(var ry = 0, k = 0; ry < rg.h; ry++){
+                var row = (rg.py0 + ry) * S + rg.px0;
+                for(var rx = 0; rx < rg.w; rx++, k++) acc.data[row + rx] += rg.deltas[k];
+              }
+              grow(acc, rg.px0, rg.py0, rg.px0 + rg.w - 1, rg.py0 + rg.h - 1);
+            }
+            continue;
+          }
+          if(!p.tile || !p.bbox || !p.before){ other.push(p); continue; }
+          var b = p.bbox, t = tiles.get(p.tile);
+          if(!t){
+            //The tile as it is now (just after this dab) with this dab's region put back =
+            //the tile before the stroke touched it.
+            var W = p.tile.width, orig = p.tile.data.slice(), kk = 0;
+            for(var y = b.y; y < b.y + b.h; y++) for(var x = b.x; x < b.x + b.w; x++) orig[y * W + x] = p.before[kk++];
+            t = { p: p, orig: orig, x0: b.x, y0: b.y, x1: b.x + b.w - 1, y1: b.y + b.h - 1 };
+            tiles.set(p.tile, t); order.push(t);
+          } else grow(t, b.x, b.y, b.x + b.w - 1, b.y + b.h - 1);
+        }
+      },
+      patches: function(){
+        var out = [], T = ALand.runtime.tools;
+        for(var i = 0; i < order.length; i++){
+          var t = order[i], p = t.p, W = p.tile.width;
+          var bb = { x: t.x0, y: t.y0, w: t.x1 - t.x0 + 1, h: t.y1 - t.y0 + 1 };
+          var before = new Float32Array(bb.w * bb.h), k = 0;
+          for(var y = bb.y; y < bb.y + bb.h; y++) for(var x = bb.x; x < bb.x + bb.w; x++) before[k++] = t.orig[y * W + x];
+          out.push(new T._FieldTilePatch(p.field, p.director, p.tile, p.id, p.lod, p.x, p.y, bb, before, p.field.copyRegion(p.tile, bb)));
+        }
+        if(jOrder.length){
+          var regions = [];
+          for(var j = 0; j < jOrder.length; j++){
+            var a = jOrder[j], w = a.x1 - a.x0 + 1, h = a.y1 - a.y0 + 1, d = new Float64Array(w * h);
+            for(var yy = 0, q = 0; yy < h; yy++){ var src = (a.y0 + yy) * a.S + a.x0; for(var xx = 0; xx < w; xx++, q++) d[q] = a.data[src + xx]; }
+            regions.push({ id: a.id, x: a.x, y: a.y, S: a.S, px0: a.x0, py0: a.y0, w: w, h: h, deltas: d });
+          }
+          out.push(new T._HeightJournalPatch(jDirector, regions));
+        }
+        for(var o = 0; o < other.length; o++) out.push(other[o]);
+        return out;
+      }
+    };
+  }
+
   function _sessionCommand(patches){
     return {
       patches: patches,
+      //Bytes held, for the fast-undo tail's budget (layer-bridge).
+      bytes: function(){ var n = 0; for(var i = 0; i < patches.length; i++) n += patches[i].bytes ? patches[i].bytes() : 0; return n; },
       undo: function(){ for(var i = patches.length - 1; i >= 0; i--) patches[i].undo(); },
       redo: function(){ for(var i = 0; i < patches.length; i++) patches[i].redo(); }
     };

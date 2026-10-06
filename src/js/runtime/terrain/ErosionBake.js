@@ -282,10 +282,15 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           sed += erodeAmt;
         }
 
-        //Faster on descents (dH<0 with the +gravity coupling is Lague's convention),
-        //and a little water evaporates each step until the droplet peters out. Uses
-        //dHref so the speed profile along a WORLD path is resolution-invariant too.
-        speed = Math.sqrt(Math.max(0, speed * speed + dHref * P.gravity));
+        //Faster on descents: a drop of −dH turns into speed (v² += 2g·drop, gravity folded in).
+        //⚠ dH is NEGATIVE downhill, so it is speed² MINUS dH·g. Lague's original (and this
+        //engine until 2026-10-06) wrote `+ dH·g`, which SLOWS water on every descent: 45 % of
+        //downhill steps ran at speed < 0.05, and since capacity ∝ speed the water dropped its
+        //load halfway down each slope instead of cutting a channel — the bake "didn't look
+        //river-carved". Fixed: mean downhill speed 0.39 → 1.41, channels ~1.7× deeper.
+        //A little water evaporates each step until the droplet peters out. Uses dHref so
+        //the speed profile along a WORLD path is resolution-invariant too.
+        speed = Math.sqrt(Math.max(0, speed * speed - dHref * P.gravity));
         water *= (1 - P.evaporateSpeed);
         sediment[nodeY * w + nodeX] += sed;
       }
@@ -346,6 +351,17 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     }
   }
   var _ex = new Float64Array(8); //scratch reused across cells; avoids per-cell alloc.
+
+  //Raise every interior cell that sits below ALL 8 neighbours to the lowest of them.
+  function _fillCellSinks(g, w, h){
+    for(var y = 1; y < h - 1; y++){
+      for(var x = 1; x < w - 1; x++){
+        var i = y * w + x, mn = Infinity;
+        for(var k = 0; k < 8; k++){ var v = g[i + _NB[k][1] * w + _NB[k][0]]; if(v < mn) mn = v; }
+        if(g[i] < mn) g[i] = mn;
+      }
+    }
+  }
 
   //Reference flux for the thermal channel shield: 8× the mean nonzero flow, so the soft
   //knee (1/(1+(f/ref)²)) leaves cells near the mean untouched and only damps the strong
@@ -658,6 +674,13 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       //Final light settle so freshly deposited fans relax to the rest angle (unmasked:
       //half rate, and fans sit off-channel anyway).
       _thermalPass(g, w, h, Tortho, P.thermalRate * 0.5, talus, null, 0);
+
+      //Fill SINGLE-CELL sinks up to their lowest neighbour. With water that actually speeds up
+      //downhill (see the speed note in _dropletBatch) the bake cuts metres where it used to
+      //scratch, and leaves the odd one-cell dimple ~1 m deep: below the talus angle, so the
+      //settle above never touches it, but a texel lower than all 8 neighbours reads as a
+      //speckle in the lighting. Real hollows wider than one cell are left alone.
+      _fillCellSinks(g, w, h);
 
       //Clamp the eroded surface back into range.
       for(var i = 0; i < w * h; i++){ var v = g[i]; g[i] = v < 0 ? 0 : (v > 1 ? 1 : v); }

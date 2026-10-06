@@ -24,6 +24,7 @@ const FILES = [
   'src/js/core/tile-math.js',
   'src/js/runtime/tools/SelectionMask.js',
   'src/js/runtime/tools/HeightField.js',
+  'src/js/runtime/streaming/TileCache.js',   //owns streaming.tileTouched (every height write)
   'src/js/runtime/tools/BrushEngine.js',
   'src/js/runtime/tools/registry.js',
   'src/js/runtime/tools/raise.js',
@@ -160,7 +161,7 @@ function refBoxDiff(world, lod, tx, ty){
   //World-indexed LOD-0 delta dict from the real journal (dedupes shared borders).
   const deltas = new Map();
   world.director._heightJournal.forEach((entry) => {
-    entry.vals.forEach((delta, texel) => {
+    world.ALand.core.heightJournal.forEachNonzero(entry, (delta, texel) => {
       const lpx = texel % entry.w, lpy = (texel - lpx) / entry.w;
       const gx = entry.x * (ts - 1) + lpx, gy = entry.y * (ts - 1) + lpy;
       deltas.set(gy * (1 << 21) + gx, delta);

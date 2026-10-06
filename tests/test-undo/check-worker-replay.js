@@ -61,14 +61,7 @@ function makeWorld(ALand){
     }
   };
   director.addHeightJournalDelta = function(lod0TileId, x, y, texel, w, h, delta){
-    if(!delta) return;
-    var entry = this._heightJournal.get(lod0TileId);
-    if(!entry){ entry = {x: x, y: y, w: w, h: h, vals: new Map()}; this._heightJournal.set(lod0TileId, entry); }
-    var sum = (entry.vals.get(texel) || 0) + delta;
-    if(sum > -1e-7 && sum < 1e-7){
-      entry.vals['delete'](texel);
-      if(entry.vals.size === 0) this._heightJournal['delete'](lod0TileId);
-    } else entry.vals.set(texel, sum);
+    ALand.core.heightJournal.add(this._heightJournal, lod0TileId, x, y, texel, w, h, delta);
   };
   function addTile(lod, tx, ty){
     const data = new Float32Array(tileSize * tileSize).fill(0.5);
@@ -139,9 +132,9 @@ function journalDiff(a, b){
   const keys = new Set([...a.keys(), ...b.keys()]);
   for(const k of keys){
     const ea = a.get(k), eb = b.get(k);
-    const tex = new Set([...(ea ? ea.vals.keys() : []), ...(eb ? eb.vals.keys() : [])]);
-    for(const x of tex){
-      const va = ea ? (ea.vals.get(x) || 0) : 0, vb = eb ? (eb.vals.get(x) || 0) : 0;
+    const n = (ea || eb).data.length;
+    for(let x = 0; x < n; x++){
+      const va = ea ? ea.data[x] : 0, vb = eb ? eb.data[x] : 0;
       max = Math.max(max, Math.abs(va - vb));
     }
   }

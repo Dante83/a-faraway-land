@@ -186,15 +186,43 @@ ALand.runtime.streaming.TileCache.prototype.set = function(tileId, tile){
   this._evictIfNeeded();
 };
 
+//PINS. A pinned id is never chosen for eviction, whether or not it is resident yet — pin
+//first, then stream it in. Reference counted, so independent pinners compose. Over capacity
+//is tolerated while everything eligible is pinned; unpin() trims back down.
+//
+//The editor pins the COARSE height pyramid (TerrainDirector.pinCoarseHeight): brush filters
+//painted from afar read their neighbourhood at a coarse lod, and a replay must find that lod
+//resident to reproduce the stroke exactly. (Design from the parked water-worx-stash commit.)
+ALand.runtime.streaming.TileCache.prototype.pin = function(tileIds){
+  var pins = this._pins || (this._pins = new Map());
+  for(var i = 0; i < tileIds.length; i++) pins.set(tileIds[i], (pins.get(tileIds[i]) || 0) + 1);
+};
+ALand.runtime.streaming.TileCache.prototype.unpin = function(tileIds){
+  var pins = this._pins;
+  if(!pins) return;
+  for(var i = 0; i < tileIds.length; i++){
+    var c = pins.get(tileIds[i]);
+    if(c > 1) pins.set(tileIds[i], c - 1);
+    else pins['delete'](tileIds[i]);
+  }
+  while(this.map.size > this.maxEntries && this._evictOldest()){}
+};
+ALand.runtime.streaming.TileCache.prototype.isPinned = function(tileId){
+  return !!(this._pins && this._pins.has(tileId));
+};
+
 ALand.runtime.streaming.TileCache.prototype._evictIfNeeded = function(){
   if(this.map.size <= this.maxEntries) return;
   this._evictOldest();
 };
 
+//Evict the least-recently-used UNPINNED tile. Returns false when there was none.
 ALand.runtime.streaming.TileCache.prototype._evictOldest = function(){
   var oldestKey = null;
   var oldestTick = Infinity;
+  var pins = this._pins;
   this.map.forEach(function(entry, key){
+    if(pins && pins.has(key)) return;
     if(entry.lastUsed < oldestTick){
       oldestTick = entry.lastUsed;
       oldestKey = key;
@@ -214,7 +242,9 @@ ALand.runtime.streaming.TileCache.prototype._evictOldest = function(){
     if(this.onEvict) this.onEvict(oldestKey, entry.tile);
     this.map.delete(oldestKey);
     this.version = (this.version || 0) + 1;   //see set(): residency changed
+    return true;
   }
+  return false;
 };
 
 ALand.runtime.streaming.TileCache.prototype.clear = function(){

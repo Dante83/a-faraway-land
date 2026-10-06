@@ -22,3 +22,7 @@ node check-op-stability.js
 echo
 echo "=== check-envelope ==="
 node check-envelope.js
+
+echo
+echo "=== check-flatten ==="
+node check-flatten.js

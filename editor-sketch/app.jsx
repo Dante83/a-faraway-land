@@ -181,6 +181,16 @@ function App() {
   useEffect(() => { const B = window.ALandEditor; if (B) B.setMode(state.mode); }, [state.mode]);
   useEffect(() => { const B = window.ALandEditor; if (B) B.setTool(state.tool); }, [state.tool]);
   useEffect(() => { const B = window.ALandEditor; if (B) B.setToolValues(state.toolValues[state.tool] || {}); }, [state.tool, state.toolValues]);
+  // The one bridge → panel write: a tool can set its OWN values from the viewport (Flatten's
+  // Shift-click picks a height). Goes through React state so the panel shows it and the
+  // setToolValues effect above pushes it back down like any other edit.
+  useEffect(() => {
+    const B = window.ALandEditor;
+    if (B) B.patchToolValues = (tool, patch) => setState(s => ({
+      ...s, toolValues: { ...s.toolValues, [tool]: { ...(s.toolValues[tool] || {}), ...patch } }
+    }));
+    return () => { if (B) B.patchToolValues = null; };
+  }, []);
 
   // Viewport controls → runtime bridge. Nav gesture, view mode, snap grid, and camera
   // projection are all live UI state pushed down the same way as mode/tool above.

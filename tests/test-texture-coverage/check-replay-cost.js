@@ -72,9 +72,7 @@ function makeHeightWorld(){
     _modifiedHeightTiles: new Set(),
     _heightJournal: new Map(),
     addHeightJournalDelta(id, x, y, texel, w, h, delta){
-      let m = director._heightJournal.get(id);
-      if(!m){ m = new Map(); director._heightJournal.set(id, m); }
-      m.set(texel, (m.get(texel) || 0) + delta);
+      ALand.core.heightJournal.add(director._heightJournal, id, x, y, texel, w, h, delta);
     },
     paintStroke(o){ return director.getBrushEngine().applyStroke(o); }
   };

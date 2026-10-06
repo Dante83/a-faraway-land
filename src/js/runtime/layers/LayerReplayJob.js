@@ -20,11 +20,11 @@
 //  }
 //  returns { final: snapshot, boundary: snapshot|null }
 //  snapshot = { tiles:{id→Float32Array}, cov:{id→Float32Array},
-//               journal:[{id, x, y, w, h, texels:Uint32Array, deltas:Float64Array}] }
+//               journal:[{id, x, y, w, h, nz, data:Float64Array}] }
 //
-//The journal crosses thread boundaries flattened (typed arrays are transferable; nested
-//Maps structured-clone slowly at journal sizes). TerrainCompositor._unflattenJournal
-//rebuilds the Map form on install.
+//The journal crosses thread boundaries as heightJournal's wire list: one transferable dense
+//Float64Array per LOD-0 tile (heightJournal.fromWire rebuilds the Map on install). final and
+//boundary may SHARE a buffer for a tile no later op touched — the worker dedupes transfers.
 //
 //Classic ES5. Loads under a bare ALand namespace.
 
@@ -35,11 +35,17 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   var L = ALand.runtime.layers;
 
   //Dab-weighted cost of one op — the unit the async threshold and progress bar share.
+  //A dab costs its AREA: one unit per radius-32 dab, so a 256 m-radius dab is 64 units. It
+  //used to be one unit per dab whatever the size, which kept a few huge from-afar strokes
+  //under the async threshold — replayed on the main thread, no overlay, frozen tab.
   //Grid ops (bake/smooth/transform) re-sample every resident tile once: a flat mid-size
   //charge. Clear is a memset. Shared with TerrainCompositor's async classifier.
   function opCost(op){
     if(!op) return 0;
-    if(op.kind === 'stroke') return ((op.payload && op.payload.dabs) || []).length;
+    if(op.kind === 'stroke'){
+      var p = op.payload || {}, r = p.radius || 0;
+      return ((p.dabs || []).length) * Math.max(1, (r / 32) * (r / 32));
+    }
     if(op.kind === 'clear') return 1;
     return 24;
   }
@@ -104,16 +110,9 @@ ALand.runtime.layers = ALand.runtime.layers || {};
         _onTilePreEdit: function(id, lod, tile){
           if(director._compBase[id] === undefined && tile && tile.data) director._compBase[id] = tile.data.slice();
         },
-        //Accumulate-and-prune journal — mirrors TerrainDirector.addHeightJournalDelta.
+        //Same journal as TerrainDirector.addHeightJournalDelta (ALand.core.heightJournal).
         addHeightJournalDelta: function(lod0TileId, x, y, texel, w, h, delta){
-          if(!delta) return;
-          var entry = this._heightJournal.get(lod0TileId);
-          if(!entry){ entry = {x: x, y: y, w: w, h: h, vals: new Map()}; this._heightJournal.set(lod0TileId, entry); }
-          var sum = (entry.vals.get(texel) || 0) + delta;
-          if(sum > -1e-7 && sum < 1e-7){
-            entry.vals['delete'](texel);
-            if(entry.vals.size === 0) this._heightJournal['delete'](lod0TileId);
-          } else entry.vals.set(texel, sum);
+          ALand.core.heightJournal.add(this._heightJournal, lod0TileId, x, y, texel, w, h, delta);
         }
       };
       var tiles = spec.tiles || [];
@@ -164,13 +163,12 @@ ALand.runtime.layers = ALand.runtime.layers || {};
           if(tile && tile.data) tilesOut[id] = tile.data.slice();
           covOut[id] = cov[id].slice();
         }
+        //A copy-on-write snapshot: the replay that continues after a boundary snapshot clones
+        //any entry it writes, so this one stays frozen without copying a single texel. Deltas
+        //stay f64 on the wire (an f32 round would break live == re-streamed coherence).
         var journal = [];
-        director._heightJournal.forEach(function(entry, tid){
-          //Deltas stay f64 on the wire: the journal is the stream-in composition source,
-          //and an f32 round here would break live == re-streamed byte-coherence.
-          var n = entry.vals.size, texels = new Uint32Array(n), deltas = new Float64Array(n), j = 0;
-          entry.vals.forEach(function(delta, texel){ texels[j] = texel; deltas[j] = delta; j++; });
-          journal.push({ id: tid, x: entry.x, y: entry.y, w: entry.w, h: entry.h, texels: texels, deltas: deltas });
+        ALand.core.heightJournal.snapshot(director._heightJournal).forEach(function(e, tid){
+          journal.push({ id: tid, x: e.x, y: e.y, w: e.w, h: e.h, nz: e.nz, data: e.data });
         });
         return { tiles: tilesOut, cov: covOut, journal: journal };
       }

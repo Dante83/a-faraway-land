@@ -105,14 +105,7 @@ function makeWorld(skip){
     }
   };
   director.addHeightJournalDelta = function(id, x, y, texel, w, h, delta){
-    if(!delta) return;
-    let e = this._heightJournal.get(id);
-    if(!e){ e = { x, y, w, h, vals: new Map() }; this._heightJournal.set(id, e); }
-    const s = (e.vals.get(texel) || 0) + delta;
-    if(s > -1e-7 && s < 1e-7){
-      e.vals.delete(texel);
-      if(e.vals.size === 0) this._heightJournal.delete(id);
-    } else e.vals.set(texel, s);
+    AL.core.heightJournal.add(this._heightJournal, id, x, y, texel, w, h, delta);
   };
   const add = (lod, tx, ty) => {
     if(skip && skip.has(`${lod}:${tx}:${ty}`)) return;
@@ -150,19 +143,16 @@ const stroke = (toolId, radius, dabs) => ({ op: L.Operation({
 //→ every visible grid delta. Used both for an arriving tile and for the reconstruction the
 //coherence check compares the fold against.
 function composeStreamIn(W, tile, id, gmap){
-  tm.boxFilterDeltasToTile(gmap, tile.lod, tile.x, tile.y, tile.width).forEach((delta, i) => {
+  AL.core.heightJournal.picks(gmap, tile.lod, tile.x, tile.y, tile.width).forEach((delta, i) => {
     const nv = tile.data[i] + delta;
     tile.data[i] = nv < 0 ? 0 : (nv > 1 ? 1 : nv);
   });
   const stub = { heightSource: { tileSize, maxLod } };
   for(const asset of VISIBLE_BAKES) L.LayerReplay.applyBakeAssetToTile(stub, tile, id, asset, 1);
 }
+//A frozen (copy-on-write) view of the composite journal.
 function journalMap(W){
-  const gmap = new Map();
-  W.director._heightJournal.forEach((e) => {
-    e.vals.forEach((delta, texel) => { tm.deltaMapSet(gmap, e.x, e.y, texel, e.w, delta); });
-  });
-  return gmap;
+  return AL.core.heightJournal.snapshot(W.director._heightJournal);
 }
 //Stream a pristine tile in the way the editor's height hook does, snapshotting the pristine
 //bytes as base on the way past.
@@ -213,9 +203,9 @@ function journalDiff(ja, jb){
   const ids = new Set([...ja.keys(), ...jb.keys()]);
   for(const id of ids){
     const ea = ja.get(id), eb = jb.get(id);
-    const texels = new Set([...(ea ? ea.vals.keys() : []), ...(eb ? eb.vals.keys() : [])]);
-    for(const t of texels){
-      const d = Math.abs(((ea && ea.vals.get(t)) || 0) - ((eb && eb.vals.get(t)) || 0));
+    const n = (ea || eb).data.length;
+    for(let t = 0; t < n; t++){
+      const d = Math.abs((ea ? ea.data[t] : 0) - (eb ? eb.data[t] : 0));
       if(d > worst){ worst = d; at = id; }
     }
   }

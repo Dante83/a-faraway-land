@@ -40,6 +40,11 @@
   //or bypasses the stack and undo falls back to the compositor as before.
   var _sessCmds = { stack: [], redo: [] };
   var _SESS_MAX = 50;                        //before/after patches aren't free — cap the tail
+  //…and cap it by BYTES too: one 512 m stroke from afar holds tens of MB of patches, so 50 of
+  //them was the out-of-memory. Strokes that fall off the tail undo through the compositor
+  //(checkpoint / replay), which is slower but correct.
+  var _SESS_MAX_BYTES = 256 * 1024 * 1024;
+  function _cmdBytes(c){ return (c && c.bytes) ? c.bytes() : 0; }
   function _sessInvalidate(){ _sessCmds.stack.length = 0; _sessCmds.redo.length = 0; }
   B._sessInvalidate = _sessInvalidate;
 
@@ -144,6 +149,10 @@
         //Pixel-region selection this stroke was clipped through (marquee/lasso), so the
         //replay re-applies the same clip. Absent for unclipped strokes.
         selection: meta.selection || undefined,
+        //Sculpt amplitude per dab for SPACED strokes (absent on per-event strokes → 1).
+        dabGain: meta.dabGain || undefined,
+        //The lod neighbourhood tools read (BrushEngine.chooseSnapLod), frozen per stroke.
+        snapLod: (meta.snapLod != null) ? meta.snapLod : undefined,
         dabs: dabs || []
       } : { dabs: dabs || [] }
     });
@@ -154,8 +163,11 @@
     if(command && command.patches && command.patches.length &&
        layer && B.layers._stack.chunkOf(layer) === 'terrain' &&
        (!meta || !meta.mode || meta.mode === 'geom')){
-      _sessCmds.stack.push({ action: op.action, cmd: command });
+      _sessCmds.stack.push({ action: op.action, cmd: command, bytes: _cmdBytes(command) });
       if(_sessCmds.stack.length > _SESS_MAX) _sessCmds.stack.shift();
+      var held = 0;
+      for(var si = 0; si < _sessCmds.stack.length; si++) held += _sessCmds.stack[si].bytes || 0;
+      while(held > _SESS_MAX_BYTES && _sessCmds.stack.length > 1) held -= _sessCmds.stack.shift().bytes || 0;
       _sessCmds.redo.length = 0;
     }
     B.layers.recordStroke(layerId, op);
@@ -558,6 +570,14 @@
       _foldRunning = false;
       B.foldJob = null;
       _stampFoldedTilesCurrent();   //fold owns what it authored; the sweep owns the rest
+      //Re-author the TEXTURES of every tile this fold actually changed. Height/slope masks read
+      //the height tile; a texture pass that ran before or during the fold (it waits at most
+      //TEX_DEFER_MAX for one) painted against the PRE-fold ground. On load that's every masked
+      //layer over every edited tile — island-sholes came up with its slope-masked stone layer
+      //missing until the texture layers were re-run. Scoped to the changed set, so an ordinary
+      //stroke fold re-authors just its footprint (which _fileStroke already queued: coalesced).
+      var fch = B.director && B.director._foldChangedTiles;
+      if(fch && fch.length && _textureDependsOnHeight()) _scheduleTextureTiles(fch);
       //The fold just rewrote the ground — route surfaces conform to the REAL terrain, so
       //they must re-bend now (a fresh carve commits, the mesh sync runs immediately, and
       //without this hook it conformed to the PRE-fold ground and sat wrong until the next
@@ -9415,15 +9435,28 @@
         //the z=2048 tear. Trigger the recompute — but COALESCED on stream-settle
         //(_scheduleResidencyRecompute): a movement burst lands dozens of stale-making
         //tiles, and one fold per burst is an order of magnitude cheaper than one per tile.
+        //
+        //Only for arrivals that genuinely need a REPLAY, though (TC.arrivalNeedsReplay): one
+        //that every reaching op handles residency-independently — additive strokes, filters
+        //whose snapshot lod is pinned, grid ops — was just composed EXACTLY by the stream-in
+        //above, so a fold is owed only if the plan has something stream-in can't express
+        //(non-add blend / opacity / mask). From afar with big brushes that is nearly every
+        //arrival, and it used to cost a fold — often a full replay — per movement burst.
         var TC = ALand.runtime.layers.TerrainCompositor;
-        var lc = d._layerCache || {};
+        var lc = d._layerCache || {}, foldOwed = null, fplan = null;
         for(var lk in lc){
           if(!lc.hasOwnProperty(lk)) continue;
-          if(TC.entryStaleForTile(lc[lk], tile, d.heightSource.tileSize)){
-            _scheduleResidencyRecompute();
-            break;
-          }
+          var ent = lc[lk];
+          if(!TC.entryStaleForTile(ent, tile, d.heightSource.tileSize)) continue;
+          if(!fplan) fplan = _buildFoldPlan();
+          var lay = null;
+          for(var fp = 0; fp < fplan.length; fp++){ if(fplan[fp].layerId === lk){ lay = fplan[fp]; break; } }
+          if(!lay) continue;                          //hidden/deleted: pruned at the next fold
+          if(TC.arrivalNeedsReplay(d, lay, ent, tile, d.heightSource.tileSize)){ foldOwed = true; break; }
+          if(foldOwed === null) foldOwed = !!(B._needsFold && B._needsFold());
+          if(foldOwed) break;
         }
+        if(foldOwed) _scheduleResidencyRecompute();
         if(_textureDependsOnHeight()) _scheduleTextureTiles([id]);
         _scheduleObjectRedrop();   //new ground under placed objects → re-drop onto it
         _scheduleSoundRedrop();    //…and under placed emitters
@@ -9451,6 +9484,10 @@
     //real ones on the next save.
     _bootStep('manifest', 'active');
     var manifestReady = B.loadManifest ? B.loadManifest(d.mapJson) : Promise.resolve(null);
+    //Keep the coarse height pyramid resident for good (TerrainDirector.pinCoarseHeight) —
+    //after the manifest, so the tiles are fetched from the pristine source when there is one.
+    manifestReady.then(function(){ if(d.pinCoarseHeight) d.pinCoarseHeight(); },
+                       function(){ if(d.pinCoarseHeight) d.pinCoarseHeight(); });
     manifestReady
       .then(function(){ _bootStep('manifest', 'done'); })
       ['catch'](function(err){

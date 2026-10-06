@@ -185,7 +185,8 @@ const TOOL_OPTS = {
   raise:   { title: "Raise",   sub: "GEOM·01", fields: ["size","strength","flow","brush"] },
   lower:   { title: "Lower",   sub: "GEOM·02", fields: ["size","strength","flow","brush"] },
   smooth:  { title: "Smooth",  sub: "GEOM·03", fields: ["size","strength","iter","brush"] },
-  flatten: { title: "Flatten", sub: "GEOM·04", fields: ["size","strength","level","brush"] },
+  flatten: { title: "Flatten", sub: "GEOM·04", fields: ["size","strength","flatTarget","levelM","flatDir","brush"],
+             note: "Eyedropper (or Shift-click): pick a height from the ground as the target." },
   ridge:   { title: "Ridge",   sub: "GEOM·05", fields: ["size","strength","sharpness","brush"] },
   erode:   { title: "Erode",   sub: "GEOM·06", fields: ["size","strength","iter","sediment"] },
   noise:   { title: "Noise",   sub: "GEOM·07", fields: ["size","strength","frequency","octaves","seed"] },
@@ -296,7 +297,10 @@ const TOOL_OPTS = {
 // object could never be typed to a fractional coordinate no matter what the snap grid said.
 // Dragging one of those sliders still won't be precise (they span the entire world), so the
 // gizmo remains the precision instrument; this is what makes TYPED entry honest.
-function Slider({ label, value, onChange, onCommit, min = 0, max = 100, unit = "", step = 1 }) {
+//`log`: the thumb's travel is logarithmic in the value (min must be > 0) — for ranges that span
+//orders of magnitude, like a brush that goes from a 1 m pebble to the whole world. The VALUE is
+//still the real number (metres), so nothing downstream changes; only where the thumb sits does.
+function Slider({ label, value, onChange, onCommit, min = 0, max = 100, unit = "", step = 1, log = false }) {
   const ref = useRef(null);
   const [editing, setEditing] = useState(false);
   const live = onChange || (() => {});
@@ -305,13 +309,15 @@ function Slider({ label, value, onChange, onCommit, min = 0, max = 100, unit = "
   //(0.1 steps otherwise produce 12.300000000000001 in the readout).
   const decimals = (step < 1) ? Math.min(6, Math.ceil(-Math.log10(step))) : 0;
   const quant = (n) => +(Math.round(n / step) * step).toFixed(decimals);
+  const toVal = (t) => log ? min * Math.pow(max / min, t) : t * (max - min) + min;
+  const toPos = (v) => log ? Math.log(Math.max(min, v) / min) / Math.log(max / min) : (v - min) / (max - min);
   const onDown = (e) => {
     if (editing) return;
     let last = value;
     const upd = (ev) => {
       const r = ref.current.getBoundingClientRect();
       const x = Math.max(0, Math.min(r.width, ev.clientX - r.left));
-      last = quant((x / r.width) * (max - min) + min);
+      last = Math.max(min, Math.min(max, quant(toVal(x / r.width))));
       live(last);
     };
     upd(e);
@@ -325,7 +331,7 @@ function Slider({ label, value, onChange, onCommit, min = 0, max = 100, unit = "
     setEditing(false);
   };
   const shown = quant(value);
-  const pct = ((value - min) / (max - min)) * 100;
+  const pct = Math.max(0, Math.min(1, toPos(value))) * 100;
   return (
     <div className="field">
       <div className="lbl">
@@ -1338,14 +1344,30 @@ const AMPLITUDE_TOOLS = { raise: 1, lower: 1, ridge: 1, noise: 1 };
 // Slider percent -> the metres one dab actually moves. Reads the curve from the runtime
 // so the label can never drift from the engine's own mapping, and includes flow because
 // flow linearly scales the deposit (see param-map).
-function fmtBrushMetres(pct, flowPct) {
+//What one dab really does: strength metres × dab gain, capped by brush size (dabMetres), × flow.
+function fmtBrushMetres(pct, flowPct, sizeM) {
   const T = window.ALand?.runtime?.tools;
   if (!T || !T.strengthToMetres) return "—";
-  const m = T.strengthToMetres((pct ?? 60) / 100) * ((flowPct ?? 100) / 100);
+  const r = Math.max(1, (sizeM ?? 64) * 0.5);
+  const m = (T.dabMetres ? T.dabMetres((pct ?? 60) / 100, T.DAB_GAIN, r) : T.strengthToMetres((pct ?? 60) / 100)) * ((flowPct ?? 100) / 100);
   if (m < 0.1)  return `${(m * 100).toFixed(1)} cm`;
   if (m < 10)   return `${m.toFixed(2)} m`;
   if (m < 100)  return `${m.toFixed(1)} m`;
   return `${Math.round(m)} m`;
+}
+
+//The world's vertical range in metres (Flatten's height slider spans it).
+function worldVerticalRange() {
+  const B = window.ALandEditor;
+  const b = B && B.director && B.director.mapJson && B.director.mapJson.bounds;
+  return (b && (b.verticalRange || b.heightEncoding)) || [-200, 4000];
+}
+
+//Largest brush DIAMETER: the world's longest side (512 m before a map has loaded).
+function brushSizeMax() {
+  const B = window.ALandEditor;
+  const sz = B && B.director && B.director.mapJson && B.director.mapJson.bounds && B.director.mapJson.bounds.size;
+  return sz ? Math.max(sz[0], sz[1]) : 512;
 }
 
 function ToolOptions({ toolId, state, setState }) {
@@ -1363,7 +1385,9 @@ function ToolOptions({ toolId, state, setState }) {
 
   const renderField = (f) => {
     switch (f) {
-      case "size":      return <Slider key={f} label="Size"       value={v.size      ?? 64}  min={1} max={512} onChange={(x) => set("size", x)} unit="m" />;
+      //Logarithmic, 1 m → the world's longest side: equal travel per doubling, so a pebble and
+      //a mountain range are both a short drag away. Still a DIAMETER in metres (paramMap.radius).
+      case "size":      return <Slider key={f} label="Size"       value={v.size      ?? 64}  min={1} max={brushSizeMax()} log onChange={(x) => set("size", x)} unit="m" />;
       // Strength means two different things depending on the tool, so it reads two ways.
       // SCULPT tools (raise/lower/ridge/noise) map it logarithmically to absolute METRES
       // per dab — the number that actually tells you what will happen, and the reason the
@@ -1373,7 +1397,7 @@ function ToolOptions({ toolId, state, setState }) {
         ? <div key={f}>
             <Slider label="Strength" value={v.strength ?? 60} onChange={(x) => set("strength", x)} unit="%" />
             <div style={{ fontSize: 9.5, color: "var(--text-faint)", marginTop: -2, fontFamily: "var(--font-mono)" }}>
-              {fmtBrushMetres(v.strength ?? 60, v.flow)} per dab
+              {fmtBrushMetres(v.strength ?? 60, v.flow, v.size)} per dab
             </div>
           </div>
         : <Slider key={f} label="Strength"   value={v.strength  ?? 60}  onChange={(x) => set("strength", x)} unit="%" />;
@@ -1382,6 +1406,27 @@ function ToolOptions({ toolId, state, setState }) {
       case "material":  return <MaterialPicker key={f} active={v.matIdx ?? 0} onChange={(x) => set("matIdx", x)} />;
       case "iter":      return <Slider key={f} label="Iterations" value={v.iter      ?? 4}   min={1} max={32} onChange={(x) => set("iter", x)} />;
       case "level":     return <Slider key={f} label="Target Level" value={v.level   ?? 32}  min={0} max={255} onChange={(x) => set("level", x)} />;
+      //Flatten: what to flatten toward, and which way. The height is in METRES over the world's
+      //own vertical range, and only shows when it's the target.
+      //Target pills + an EYEDROPPER pill: arm it, click the ground, and that height becomes the
+      //target (Height). Shift-click does the same without arming. The bridge disarms it.
+      case "flatTarget": return (
+        <div key={f} className="field">
+          <div className="lbl"><span>Target</span></div>
+          <div className="seg">
+            {["Average", "Height"].map(o => (
+              <div key={o} className={`opt ${(v.flatTarget ?? "Average") === o ? "active" : ""}`} onClick={() => set("flatTarget", o)}>{o}</div>
+            ))}
+            <div className={`opt ${v.flatPick ? "active" : ""}`} title="Pick a height: click the ground (Shift-click works any time)"
+                 style={{ flex: "0 0 auto", display: "flex", alignItems: "center", justifyContent: "center", padding: "0 8px" }}
+                 onClick={() => set("flatPick", !v.flatPick)}><I.Dropper /></div>
+          </div>
+        </div>
+      );
+      case "levelM":    if ((v.flatTarget ?? "Average") !== "Height") return null;
+                        { const vr = worldVerticalRange();
+                          return <Slider key={f} label="Height" value={v.levelM ?? 0} min={vr[0]} max={vr[1]} step={0.5} unit="m" onChange={(x) => set("levelM", x)} />; }
+      case "flatDir":   return <Seg key={f} label="Direction" options={["Both", "Lower only", "Raise only"]} value={v.flatDir ?? "Both"} onChange={(x) => set("flatDir", x)} />;
       case "sharpness": return <Slider key={f} label="Sharpness"  value={v.sharpness ?? 70}  onChange={(x) => set("sharpness", x)} unit="%" />;
       case "frequency": return <Slider key={f} label="Frequency"  value={v.frequency ?? 12}  min={1} max={64} onChange={(x) => set("frequency", x)} />;
       case "octaves":   return <Slider key={f} label="Octaves"    value={v.octaves   ?? 4}   min={1} max={8}  onChange={(x) => set("octaves", x)} />;

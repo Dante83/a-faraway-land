@@ -45,8 +45,14 @@ window.ALandEditor.paramMap = {
     var out = {};
     switch(toolId){
       case 'flatten':
-        //"level" 0..255 → absolute target height [0,1]. Absent → kernel uses mean.
-        if(typeof v.level === 'number') out.level = v.level / 255;
+        //Target: "Average" (the mean under the brush, the default) or "Height" — an absolute
+        //height in METRES (typed, or Shift-click the ground to pick it). Direction: both ways,
+        //or one-way to shave peaks / fill hollows. (Replaces the old 0..255 "Target Level",
+        //which mapped onto the whole encoding envelope — 32 meant ~327 m — and silently switched
+        //Flatten from average to absolute the first time the slider was touched.)
+        out.mode = (v.flatTarget === 'Height') ? 'height' : 'mean';
+        if(out.mode === 'height') out.levelM = (typeof v.levelM === 'number') ? v.levelM : 0;
+        out.direction = v.flatDir === 'Lower only' ? 'lower' : (v.flatDir === 'Raise only' ? 'raise' : 'both');
         break;
       case 'smooth':
         //"Iterations" → real box-blur passes (1..32). More passes = wider, softer

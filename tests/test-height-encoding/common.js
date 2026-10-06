@@ -25,6 +25,7 @@ const FILES = [
   'src/js/core/tile-math.js',
   'src/js/runtime/tools/SelectionMask.js',
   'src/js/runtime/tools/HeightField.js',
+  'src/js/runtime/streaming/TileCache.js',   //owns streaming.tileTouched (every height write)
   'src/js/runtime/tools/BrushEngine.js',
   'src/js/runtime/tools/registry.js',
   'src/js/runtime/tools/raise.js',

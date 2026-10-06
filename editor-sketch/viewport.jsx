@@ -1,7 +1,9 @@
 /* Viewport — real a-land terrain with overlays + resize handles */
 
 // HUD chip formatters. stats = { tris, patches, worldSize:[w,h] } | null.
-function fmtWorld(stats) {
+//⚠ Named apart from startpage.jsx's fmtWorld([w,h]): the sketch's files share ONE global scope,
+//so the later definition silently replaced this one and the HUD read "undefined × undefined m".
+function fmtStatsWorld(stats) {
   if (!stats || !stats.worldSize) return "—";
   return stats.worldSize[0] + "×" + stats.worldSize[1] + "m";
 }
@@ -576,7 +578,7 @@ function Viewport({ state, setState, onAction }) {
       <NavWidget state={state} setState={setState} onFullscreen={toggleFull} isFullscreen={isFull} />
 
       <div className="viewport-status">
-        <div className="chip panel-mini">WORLD <span className="v">{fmtWorld(stats)}</span></div>
+        <div className="chip panel-mini">WORLD <span className="v">{fmtStatsWorld(stats)}</span></div>
         <div className="chip panel-mini">HEIGHT <span className="v">{hovering ? worldPos.y.toFixed(1) + "m" : "—"}</span></div>
         <div className="chip panel-mini">TRIS <span className="v">{fmtTris(stats)}</span></div>
       </div>

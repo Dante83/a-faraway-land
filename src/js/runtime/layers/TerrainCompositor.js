@@ -78,6 +78,15 @@ ALand.runtime.layers = ALand.runtime.layers || {};
 
       var lc = director._layerCache || (director._layerCache = {});
 
+      //Which resident tiles does this fold actually CHANGE? A cheap per-tile checksum now, and
+      //again after the commit; director._foldChangedTiles is the difference. The editor
+      //re-authors those tiles' TEXTURES afterwards: height/slope masks read the height tile,
+      //and a texture pass that ran before or during a long fold (it only waits TEX_DEFER_MAX)
+      //painted them against the pre-fold ground — on load, a slope-masked stone layer simply
+      //missing until the texture layers were re-run (Dante, island-sholes).
+      var preSum = {};
+      cache.map.forEach(function(e, id){ if(e.tile && e.tile.data) preSum[id] = _tileChecksum(e.tile.data); });
+
       //Debug profiling (director._texProfile, from the editor's B._debug): split resolve vs
       //fold and record per-layer path (hit/ckpt/append/FULL + op count), so the console
       //pinpoints a streaming-invalidation FULL replay (the large-brush 3s spike). _layerResult
@@ -207,6 +216,12 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       }
       _composeJournal(director, plan, results);
 
+      var changed = [];
+      cache.map.forEach(function(e, id){
+        if(e.tile && e.tile.data && preSum[id] !== _tileChecksum(e.tile.data)) changed.push(id);
+      });
+      director._foldChangedTiles = changed;
+
       //5. Prune cache entries for layers no longer in the plan (deleted/hidden away).
       var live = {};
       for(var p = 0; p < plan.length; p++) live[plan[p].layerId] = true;
@@ -241,6 +256,16 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       return !(x0 + lws < foot.minX || x0 > foot.maxX ||
                z0 + lws < foot.minZ || z0 > foot.maxZ);
     },
+
+    //Does a tile arriving into `entry` need a REPLAY (repair or full), as opposed to a cheap
+    //derive (_deriveArrivals)? The editor's stream-in hook uses this: an arrival that only
+    //needs deriving doesn't need a fold at all unless the plan has non-add blends/opacity/
+    //masks — stream-in composition already IS the derived row.
+    arrivalNeedsReplay: function(director, layer, entry, tile, tileSize){
+      if(!L.TerrainCompositor.entryStaleForTile(entry, tile, tileSize)) return false;
+      return !_arrivalDerivable(director, _entryView(layer, entry), tile, tileSize);
+    },
+    opResidencyIndependent: function(op, pinLod){ return _opRI(op, pinLod != null ? pinLod : Infinity); },
 
     //Any layer whose resolve would be a FULL replay costing more than this many
     //dab-units goes to the worker instead of freezing the main thread (see recomputeAsync).
@@ -382,16 +407,13 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     _pushCkpt(director, layerId, fin);
   }
 
-  //Rebuild the Map-form journal from LayerReplayJob's flattened wire format.
+  //Rebuild the journal Map from LayerReplayJob's wire list (heightJournal.toWire shape). The
+  //entries come back flagged SHARED: a cached entry's journal is immutable, and final +
+  //boundary may hold the same buffer.
   function _unflattenJournal(flat){
-    var out = new Map();
-    if(!flat) return out;
-    for(var i = 0; i < flat.length; i++){
-      var e = flat[i], vals = new Map();
-      for(var j = 0; j < e.texels.length; j++) vals.set(e.texels[j], e.deltas[j]);
-      out.set(e.id, { x: e.x, y: e.y, w: e.w, h: e.h, vals: vals });
-    }
-    return out;
+    var J = ALand.core.heightJournal.fromWire(flat);
+    J.forEach(function(e){ e.shared = true; });
+    return J;
   }
 
   //Build a stable signature of a layer's replay inputs. The replay (base + ops) is a pure
@@ -898,6 +920,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
         var sig = _layerSig(layer);
         var cand = _repairCandidate(director, layer, sig);
         if(!cand) return;
+        cand = _deriveArrivals(director, layer, cand, ctx, tileSize);
         var missing = _missingForEntry(director, cand, tileSize);
         if(!missing.length) return;                       //already covers the resident set
         _lastBail = null;
@@ -999,18 +1022,14 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       if(win.full){
         if(jn) journal.set(nid, jn); else journal['delete'](nid);
       } else if(jo || jn){
-        var merged = { x: (jn || jo).x, y: (jn || jo).y, w: (jn || jo).w, h: (jn || jo).h, vals: new Map() };
-        if(jo) jo.vals.forEach(function(v, texel){ merged.vals.set(texel, v); });
-        //Drop old deltas inside the window, then take the scratch's.
-        merged.vals.forEach(function(v, texel){
-          var px = texel % t.width, py = (texel / t.width) | 0;
-          if(px >= win.px0 && px <= win.px1 && py >= win.py0 && py <= win.py1) merged.vals['delete'](texel);
-        });
-        if(jn) jn.vals.forEach(function(v, texel){
-          var px = texel % t.width, py = (texel / t.width) | 0;
-          if(px >= win.px0 && px <= win.px1 && py >= win.py0 && py <= win.py1) merged.vals.set(texel, v);
-        });
-        if(merged.vals.size) journal.set(nid, merged); else journal['delete'](nid);
+        //Old deltas outside the window, the scratch's inside it.
+        var tmpl = jn || jo, md = jo ? new Float64Array(jo.data) : new Float64Array(tmpl.w * tmpl.h);
+        for(var wy = win.py0; wy <= win.py1; wy++){
+          var wrb = wy * t.width;
+          for(var wx = win.px0; wx <= win.px1; wx++) md[wrb + wx] = jn ? jn.data[wrb + wx] : 0;
+        }
+        var merged = ALand.core.heightJournal.recount({ x: tmpl.x, y: tmpl.y, w: tmpl.w, h: tmpl.h, data: md, nz: 0, shared: true });
+        if(merged.nz) journal.set(nid, merged); else journal['delete'](nid);
       }
     }
     for(var i = 0; i < missing.length; i++) loaded[missing[i]] = true;
@@ -1019,11 +1038,141 @@ ALand.runtime.layers = ALand.runtime.layers || {};
              loadedAtReplay: loaded, opCount: entry.opCount, journal: journal };
   }
 
+  //Order-sensitive checksum of a tile's bytes (detects any change for the fold's changed-set).
+  function _tileChecksum(d){
+    var a = 0, b = 0;
+    for(var i = 0; i < d.length; i++){ a += d[i]; b += d[i] * ((i % 251) + 1); }
+    return a + ':' + b;
+  }
+
+  //--- DERIVE: arrivals that need no replay at all ----------------------------------
+  //A tile that streams in after a layer's replay only needs a REPLAY when some op that reaches
+  //it reads the surface in a residency-dependent way. Every other op's contribution is already
+  //exact in the entry's journal (strokes) or its grid assets (bake/smooth/noise/captured
+  //transforms), so the row is just pristine + journal + grids — the same composition stream-in
+  //uses — with no BrushEngine, no scratch world and no worker.
+  //
+  //Residency-INDEPENDENT ops (opResidencyIndependent): additive strokes (raise/lower/noise/
+  //stamp — their delta never depended on `current`, bar the 0..1 clamp), neighbourhood strokes
+  //whose frozen snapshot lod is pinned resident (snapLod >= director.heightPinLod; see
+  //BrushEngine.chooseSnapLod and TerrainDirector.pinCoarseHeight), and every grid op. Before
+  //this, a big additive stroke made each arrival inside its bbox plan a replay — and from
+  //afar, coarse arrivals can't cluster, so it bailed to a FULL replay on every movement burst:
+  //the endless "Rebuilding terrain history".
+  //
+  //Not modelled: a REPLACE/RAISE/LOWER layer's soft coverage on a derived tile is 1 wherever
+  //the row changed (the fold's own no-coverage fallback), so its feathered edge is hard there
+  //until the layer next replays.
+  var _footCache = (typeof WeakMap !== 'undefined') ? new WeakMap() : null;
+  //Keyed by the Operation itself (immutable once filed); plan wrappers are rebuilt per fold.
+  function _opFoot(oe){
+    var key = oe.op || oe;
+    var f = _footCache && _footCache.get(key);
+    if(f !== undefined) return f;
+    f = _layerFootprint({ ops: [oe] });
+    if(_footCache) _footCache.set(key, f);
+    return f;
+  }
+  function _opRI(op, pinLod){
+    var p = op.payload || {};
+    if(op.kind === 'stroke'){
+      if(p.mode && p.mode !== 'geom') return true;
+      var reg = ALand.runtime.tools && ALand.runtime.tools.registry;
+      var tool = (reg && reg.get) ? reg.get(op.toolId) : null;
+      if(!tool || !tool.needsSnapshot) return true;
+      return p.snapLod != null && p.snapLod >= pinLod;
+    }
+    if(op.kind === 'transform') return (p.field && p.field !== 'height') || !!p.deltaId;
+    return true;                                      //bake/smooth/noise/clear/…: position-addressed
+  }
+  //Can tile `t` be derived for this op view (no residency-dependent op reaches it)?
+  function _arrivalDerivable(director, view, t, tileSize){
+    var ops = view.ops || [], pinLod = (director.heightPinLod != null) ? director.heightPinLod : Infinity;
+    var clear = false, grid = false;
+    for(var i = 0; i < ops.length; i++){
+      var op = ops[i].op; if(!op) continue;
+      if(op.kind === 'clear') clear = true;
+      if(op.kind === 'bake' || op.kind === 'smooth' || op.kind === 'noise') grid = true;
+      if(_opRI(op, pinLod)) continue;
+      var f = _opFoot(ops[i]);
+      if(!f || _tileOverlaps(t, tileSize, f)) return false;
+    }
+    //A clear drops the grid deltas painted before it, which the derive (journal + every grid)
+    //can't express. Rare: just replay.
+    return !(clear && grid);
+  }
+  //The op view an entry represents (an append base holds only its first opCount ops).
+  function _entryView(layer, entry){
+    var ops = layer.ops || [];
+    return (entry.opCount != null && entry.opCount < ops.length)
+      ? { layerId: layer.layerId, ops: ops.slice(0, entry.opCount) } : layer;
+  }
+  //pristine + the entry's journal + the view's grid assets, for one resident tile.
+  function _deriveRow(director, view, entry, ctx, tid, baseData){
+    var HJ = ALand.core.heightJournal;
+    var em = director.heightCache.map.get(Number(tid)), live = em && em.tile;
+    if(!live || !live.data || !baseData || live.data.length !== baseData.length) return null;
+    var row = baseData.slice(), W = live.width;
+    if(entry.journal && entry.journal.size){
+      var res = HJ.filterToTile(HJ.index(HJ.journalSources(entry.journal, W)), live.lod, live.x, live.y, W);
+      if(res){
+        for(var y = res.y0; y <= res.y1; y++){
+          for(var x = res.x0, i = y * W + res.x0; x <= res.x1; x++, i++){
+            if(res.sums[i] === 0) continue;
+            var nv = row[i] + res.sums[i] / res.denom;
+            row[i] = nv < 0 ? 0 : (nv > 1 ? 1 : nv);
+          }
+        }
+        HJ.release(res);
+      }
+    }
+    var g = _deriveGridTile(director, view, ctx, tid, row);
+    return g || row;
+  }
+  //Fill in every derivable arrival of `entry` and return the (new, installed) entry — or the
+  //same entry when there was nothing to derive. The rest is left for the repair/replay ladder.
+  function _deriveArrivals(director, layer, entry, ctx, tileSize){
+    var missing = _missingForEntry(director, entry, tileSize);
+    if(!missing.length) return entry;
+    var view = _entryView(layer, entry), compBase = director._compBase || {};
+    var cache = director.heightCache, out = null, n = 0;
+    for(var i = 0; i < missing.length; i++){
+      var id = missing[i], em = cache.map.get(Number(id)), t = em && em.tile;
+      if(!t || !t.data || !_arrivalDerivable(director, view, t, tileSize)) continue;
+      var base = compBase[id] || t.data;          //pristine by the _onTilePreEdit invariant
+      var row = _deriveRow(director, view, entry, ctx, id, base);
+      if(!row) continue;
+      if(!out){
+        out = { sig: entry.sig, tiles: {}, cov: {}, foot: entry.foot, grid: entry.grid, loadedAtReplay: {},
+                opCount: entry.opCount, journal: entry.journal };
+        var k;
+        for(k in entry.tiles){ if(entry.tiles.hasOwnProperty(k)) out.tiles[k] = entry.tiles[k]; }
+        for(k in entry.cov){ if(entry.cov.hasOwnProperty(k)) out.cov[k] = entry.cov[k]; }
+        for(k in entry.loadedAtReplay){ if(entry.loadedAtReplay.hasOwnProperty(k)) out.loadedAtReplay[k] = true; }
+      }
+      out.loadedAtReplay[id] = true;
+      //Only a tile the layer actually changes gets a row (a replay leaves untouched tiles out
+      //of its coverage too). Coverage = 1 where it changed; see the banner.
+      var cov = null;
+      for(var j = 0; j < row.length; j++){
+        if(row[j] !== base[j]){ if(!cov) cov = new Float32Array(row.length); cov[j] = 1; }
+      }
+      if(cov){ out.tiles[id] = row; out.cov[id] = cov; }
+      n++;
+    }
+    if(!out) return entry;
+    (director._layerCache || (director._layerCache = {}))[layer.layerId] = out;
+    _pushCkpt(director, layer.layerId, out);
+    _repairLog(director, 'derived:' + n);
+    return out;
+  }
+
   //Return the entry to use: the original when it already covers the resident set, a repaired
   //replacement when the gap was closable, or null when the caller must replay. This is the
   //single decision point every resolve path routes through (cache hit, checkpoint, append).
   function _covering(director, layer, entry, ctx, tileSize){
     if(!entry) return null;
+    entry = _deriveArrivals(director, layer, entry, ctx, tileSize);
     var missing = _missingForEntry(director, entry, tileSize);
     if(!missing.length) return entry;
     return _repairEntry(director, layer, entry, ctx, tileSize, missing);
@@ -1060,13 +1209,9 @@ ALand.runtime.layers = ALand.runtime.layers || {};
         }
         var ja = repaired.journal.get(Number(hid)), jb = jFull.get(Number(hid));
         if(ja || jb){
-          var keys = {}, kk;
-          if(ja) ja.vals.forEach(function(v, t2){ keys[t2] = true; });
-          if(jb) jb.vals.forEach(function(v, t2){ keys[t2] = true; });
-          for(kk in keys){
-            if(!keys.hasOwnProperty(kk)) continue;
-            var va = (ja && ja.vals.get(Number(kk))) || 0, vb = (jb && jb.vals.get(Number(kk))) || 0;
-            var dj = Math.abs(va - vb);
+          var nj = (ja || jb).data.length;
+          for(var kk = 0; kk < nj; kk++){
+            var dj = Math.abs((ja ? ja.data[kk] : 0) - (jb ? jb.data[kk] : 0));
             if(dj > worstJ) worstJ = dj;
           }
         }
@@ -1290,24 +1435,19 @@ ALand.runtime.layers = ALand.runtime.layers || {};
              loadedAtReplay: snap.loaded, opCount: count, journal: _snapshotJournal(director) };
   }
 
-  //Deep-clone the director's LOD-0 height journal (Map<tileId, {x,y,w,h, vals:Map}>) —
-  //the per-layer stroke-delta field captured right after that layer's isolated replay.
+  //Freeze the director's LOD-0 height journal — the per-layer stroke-delta field captured
+  //right after that layer's isolated replay. Copy-on-write: O(tiles), not O(texels) (a deep
+  //clone here, per stroke, per checkpoint, was the per-stroke slowdown that grew with
+  //everything ever painted).
   function _snapshotJournal(director){
-    var out = new Map();
-    director._heightJournal.forEach(function(entry, tid){
-      out.set(tid, { x: entry.x, y: entry.y, w: entry.w, h: entry.h, vals: new Map(entry.vals) });
-    });
-    return out;
+    return ALand.core.heightJournal.snapshot(director._heightJournal);
   }
 
-  //Seed the live journal from a per-layer snapshot (the append path's starting point).
+  //Seed the live journal from a per-layer snapshot (the append path's starting point). The
+  //live journal is empty here (resetHeightToBase cleared it), so seeding == sharing.
   function _seedJournal(director, jsnap){
     if(!jsnap) return;
-    jsnap.forEach(function(entry, tid){
-      entry.vals.forEach(function(delta, texel){
-        director.addHeightJournalDelta(Number(tid), entry.x, entry.y, texel, entry.w, entry.h, delta);
-      });
-    });
+    ALand.core.heightJournal.addScaled(director._heightJournal, jsnap, 1);
   }
 
   //Rebuild the composite LOD-0 height journal from every visible layer's journal snapshot,
@@ -1323,16 +1463,28 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   //tiles compose additively until their next full fold (exact for add/opacity-1 layers,
   //and strictly better than the old revert-to-pristine for the rest).
   function _composeJournal(director, plan, results){
-    director._heightJournal.clear();
-    for(var k = 0; k < plan.length; k++){
-      var res = results[k]; if(!res || !res.journal) continue;
-      var op = (plan[k].opacity != null ? plan[k].opacity : 1);
-      if(op <= 0) continue;
-      res.journal.forEach(function(entry, tid){
-        entry.vals.forEach(function(delta, texel){
-          director.addHeightJournalDelta(Number(tid), entry.x, entry.y, texel, entry.w, entry.h, delta * op);
-        });
-      });
+    var HJ = ALand.core.heightJournal;
+    //Same inputs as last time (the same immutable per-layer journals at the same opacities)
+    //→ re-seed the composite built then, by reference. A residency fold over unchanged layers
+    //used to re-add every painted texel of every layer, every time.
+    var key = [], k;
+    for(k = 0; k < plan.length; k++){
+      var r0 = results[k];
+      key.push(r0 && r0.journal ? r0.journal : null, plan[k].opacity != null ? plan[k].opacity : 1);
     }
+    var last = director._composedJournalKey, same = !!(last && last.length === key.length && director._composedJournal);
+    for(k = 0; same && k < key.length; k++) if(last[k] !== key[k]) same = false;
+    if(!same){
+      var comp = new Map();
+      for(k = 0; k < plan.length; k++){
+        var res = results[k]; if(!res || !res.journal) continue;
+        var op = (plan[k].opacity != null ? plan[k].opacity : 1);
+        if(op <= 0) continue;
+        HJ.addScaled(comp, res.journal, op);
+      }
+      director._composedJournal = HJ.snapshot(comp);
+      director._composedJournalKey = key;
+    }
+    HJ.seed(director._heightJournal, director._composedJournal);
   }
 })();

@@ -36,7 +36,13 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       //Both linear amplitude scales, combined: the stroke's own flow (frozen at author
       //time) and the layer's opacity. The engine applies the product AFTER the log map —
       //folding either into `strength` would slide the position along the curve instead.
-      opacity: (p.flow != null ? p.flow : 1) * (opacity != null ? opacity : 1)
+      opacity: (p.flow != null ? p.flow : 1) * (opacity != null ? opacity : 1),
+      dabGain: p.dabGain || 1,
+      snapLod: (p.snapLod != null) ? p.snapLod : undefined,
+      //Nobody undoes a replayed dab — the op log is the history. Without this every replayed
+      //dab built before/after tile copies and a per-tile journal patch, and replay() held them
+      //all until it returned: peak memory proportional to the layer's whole history.
+      replay: true
     };
     var tip = ctx.resolveTip ? ctx.resolveTip(p.tipId) : null;
     if(tip){ opts.tip = tip; opts.tipRotation = dab.rotation || 0; }

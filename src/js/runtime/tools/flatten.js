@@ -4,11 +4,21 @@
 //
 //The plateau target is decided ONCE in prepare(stroke) and stashed on the stroke,
 //so every pixel eases toward the same level (computing it per-pixel from live data
-//would drift as the stroke writes). Two modes:
-//  'mean'   — flatten toward the average height under the brush (snapshot.mean);
-//  'center' — flatten toward the height at the brush centre (snapshot.sample).
-//The editor may also pass an explicit params.level in [0,1] to target an absolute
-//height; that wins when provided.
+//would drift as the stroke writes).
+//
+//TARGET (params.mode):
+//  'mean'   — the average height under the brush (snapshot.mean). The default.
+//  'height' — an absolute height IN METRES (params.levelM): typed in the tool panel, or picked
+//             by Shift-clicking the ground. Metres, so it means the same thing on any world and
+//             survives a re-encode of the height envelope.
+//DIRECTION (params.direction):
+//  'both'   — pull the ground to the target from above AND below (plain flatten).
+//  'lower'  — only ever cut DOWN to the target: shave peaks, never fill (plateaus, terraces).
+//  'raise'  — only ever fill UP to the target: fill hollows, never cut.
+//
+//Legacy params, kept so existing op logs replay exactly: params.level (a stored-height
+//fraction in [0,1] — what the old 0..255 "Target Level" slider produced) and mode 'center'
+//(the height at the brush centre).
 
 ALand.runtime.tools = ALand.runtime.tools || {};
 (function(){
@@ -17,19 +27,28 @@ ALand.runtime.tools = ALand.runtime.tools || {};
     label: 'Flatten',
     //prepare() reads stroke.snapshot (sample/mean) → the BrushEngine must build one.
     needsSnapshot: true,
-    params: { mode: 'mean' },
+    params: { mode: 'mean', direction: 'both' },
     prepare: function(stroke){
-      if(typeof stroke.params.level === 'number'){
-        stroke.target = stroke.params.level;
-      } else if(stroke.params.mode === 'center'){
+      var p = stroke.params;
+      if(p.mode === 'height' && typeof p.levelM === 'number'){
+        //metres → stored [0,1] through the stroke's own encoding envelope
+        stroke.target = (p.levelM - (stroke.verticalOffset || 0)) / (stroke.verticalScale || 1);
+      } else if(typeof p.level === 'number'){
+        stroke.target = p.level;                           //legacy absolute (stored units)
+      } else if(p.mode === 'center'){
         stroke.target = stroke.snapshot.sample(stroke.worldX, stroke.worldZ);
       } else {
         stroke.target = stroke.snapshot.mean;
       }
+      stroke.flatDir = p.direction === 'lower' ? -1 : (p.direction === 'raise' ? 1 : 0);
     },
     value: function(ctx){
-      var w = ctx.strength * ctx.falloff;
-      return ctx.current + (ctx.stroke.target - ctx.current) * w;
+      var cur = ctx.current, s = ctx.stroke;
+      var nv = cur + (s.target - cur) * ctx.strength * ctx.falloff;
+      //One-way modes: never move against the chosen direction.
+      if(s.flatDir < 0 && nv > cur) return cur;
+      if(s.flatDir > 0 && nv < cur) return cur;
+      return nv;
     }
   });
 })();

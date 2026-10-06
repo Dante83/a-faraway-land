@@ -81,6 +81,16 @@ function dabMetres(bounds, strength, opts){
     `the authoring range does not touch brush amplitude — ${a.toFixed(3)} m vs ${b.toFixed(3)} m`);
 }
 
+//--- 3b. A tiny brush can't stamp a needle (2026-10-06) ----------------------
+//Per-dab height is capped by MAX_DAB_SLOPE × radius: a 1 m brush at 60 % used to stamp ~36 m.
+{
+  const bounds = { size: [256, 256], heightEncoding: [0, 2000] };
+  const tiny = dabMetres(bounds, 0.6, { radius: 1, dabGain: 3 });
+  C.check(tiny <= T.MAX_DAB_SLOPE * 1 + 1e-3, `a 1 m-radius brush moves ≤ ${T.MAX_DAB_SLOPE} m per dab — ${tiny.toFixed(3)} m`);
+  const big = dabMetres(bounds, 0.6, { radius: 100, dabGain: 3 });
+  C.check(Math.abs(big - T.strengthToMetres(0.6) * 3) < 1e-2, `a big brush is uncapped — ${big.toFixed(2)} m`);
+}
+
 //--- 4. Strength drives amplitude monotonically ---------------------------
 {
   const bounds = { size: [256, 256], heightEncoding: [0, 2000] };
@@ -92,9 +102,10 @@ function dabMetres(bounds, strength, opts){
 
   //Each sample must match the curve, i.e. the engine is not applying strength twice.
   let worst = 0;
-  for(const x of samples){ const d = Math.abs(x.m - T.strengthToMetres(x.s)); if(d > worst) worst = d; }
+  //(dabMetres = strengthToMetres, capped by MAX_DAB_SLOPE × radius — radius 20 here.)
+  for(const x of samples){ const d = Math.abs(x.m - T.dabMetres(x.s, 1, 20)); if(d > worst) worst = d; }
   C.check(worst < 1e-3,
-    `dab height equals strengthToMetres(strength) — max error ${worst.toExponential(2)} m ` +
+    `dab height equals dabMetres(strength) — max error ${worst.toExponential(2)} m ` +
     `(a double-applied slider would show up here)`);
 }
 

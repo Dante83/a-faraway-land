@@ -53,12 +53,9 @@ for(let lod = 0; lod <= maxLod; lod++){
 }
 
 //--- the authored edits: a stroke journal plus one whole-world grid bake ----------------
-const journal = new Map();     //LOD-0 tileId -> {x, y, w, h, vals}
+const journal = new Map();     //LOD-0 tileId -> heightJournal entry
 function journalDelta(tx, ty, texel, delta){
-  const id = tm.tileId(0, tx, ty);
-  let e = journal.get(id);
-  if(!e){ e = { x: tx, y: ty, w: tileSize, h: tileSize, vals: new Map() }; journal.set(id, e); }
-  e.vals.set(texel, (e.vals.get(texel) || 0) + delta);
+  AL.core.heightJournal.add(journal, tm.tileId(0, tx, ty), tx, ty, texel, tileSize, tileSize, delta);
 }
 for(const [tx, ty] of [[1, 1], [1, 2], [2, 1]]){
   for(let py = 10; py < 50; py++) for(let px = 10; px < 50; px++){
@@ -76,9 +73,7 @@ const BAKE = { delta: gdelta, w: gn, h: gn, worldX: world, worldZ: world };
 function compose(src, lod, tx, ty){
   const id = tm.tileId(lod, tx, ty);
   const tile = { data: src.slice(), width: tileSize, height: tileSize, x: tx, y: ty, lod };
-  const gmap = new Map();
-  journal.forEach((e) => e.vals.forEach((d, texel) => tm.deltaMapSet(gmap, e.x, e.y, texel, e.w, d)));
-  tm.boxFilterDeltasToTile(gmap, lod, tx, ty, tileSize).forEach((d, i) => {
+  AL.core.heightJournal.picks(journal, lod, tx, ty, tileSize).forEach((d, i) => {
     const nv = tile.data[i] + d;
     tile.data[i] = nv < 0 ? 0 : (nv > 1 ? 1 : nv);
   });

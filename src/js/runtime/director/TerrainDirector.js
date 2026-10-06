@@ -2616,57 +2616,76 @@ ALand.runtime.director.TerrainDirector.prototype.paintStroke = function(opts){
 //automatically once that LOD-0 tile carries the edit.
 ALand.runtime.director.TerrainDirector.prototype._applyHeightJournalToTile = function(tile){
   if(!tile || this._heightJournal.size === 0) return;
-  var tileMath = ALand.core.tileMath;
-  var tileSize = this.heightSource.tileSize;
-  var tb = tileMath.tileBounds(tile.x, tile.y, tile.lod, tileSize);
-
-  //Global-index delta map from every journal entry that can touch this tile
-  //(shared border texels appear in both owners' entries with equal totals and
-  //collide onto one key — the dedupe that used to need a distance tie-break).
-  var gmap = new Map();
-  //Kernel reach in world units: half a coarse texel each side.
-  var pad = (tile.lod > 0 ? (1 << (tile.lod - 1)) : 0) * (tileSize / (tileSize - 1));
-  this._heightJournal.forEach(function(entry){
-    var lb = tileMath.tileBounds(entry.x, entry.y, 0, tileSize);
-    if(lb.maxX < tb.minX - pad || lb.minX > tb.maxX + pad ||
-       lb.maxZ < tb.minZ - pad || lb.minZ > tb.maxZ + pad) return;
-    entry.vals.forEach(function(delta, texel){
-      tileMath.deltaMapSet(gmap, entry.x, entry.y, texel, entry.w, delta);
-    });
-  });
-  if(gmap.size === 0) return;
-
-  var picks = tileMath.boxFilterDeltasToTile(gmap, tile.lod, tile.x, tile.y, tile.width);
-  if(picks.size === 0) return;
+  var HJ = ALand.core.heightJournal, tileMath = ALand.core.tileMath;
+  var S = this.heightSource.tileSize;
+  //filterToTile rejects sources that can't reach this tile by their extents, so the whole
+  //journal can be handed over: it's one entry per touched LOD-0 tile, not per texel.
+  var res = HJ.filterToTile(HJ.index(HJ.journalSources(this._heightJournal, S)), tile.lod, tile.x, tile.y, tile.width);
+  if(!res) return;
   //Editor compositor invariant: every path that mutates tile data fires _onTilePreEdit
   //BEFORE its first write — live brush, selection transform, bake replay, and this
   //journal stream-in — so a tile with no _compBase snapshot is genuinely pristine and
   //the compositor's base fallback can never read session edits as "base" (which would
   //double-apply the layer on the next fold).
   if(this._onTilePreEdit) this._onTilePreEdit(tileMath.tileId(tile.lod, tile.x, tile.y), tile.lod, tile);
-  picks.forEach(function(delta, i){
-    //Add the edit on top of the tile's real (streamed) base height, then clamp.
-    var nv = tile.data[i] + delta;
-    tile.data[i] = nv < 0 ? 0 : (nv > 1 ? 1 : nv);
-  });
+  var W = tile.width, data = tile.data, sums = res.sums, denom = res.denom;
+  for(var py = res.y0; py <= res.y1; py++){
+    for(var px = res.x0, i = py * W + res.x0; px <= res.x1; px++, i++){
+      var sm = sums[i];
+      if(sm === 0) continue;
+      //Add the edit on top of the tile's real (streamed) base height, then clamp.
+      var nv = data[i] + sm / denom;
+      data[i] = nv < 0 ? 0 : (nv > 1 ? 1 : nv);
+    }
+  }
+  HJ.release(res);
   ALand.runtime.streaming.tileTouched(tile);
 };
 
-//Editor (Phase E) journal mutation, used by the BrushEngine (and its undo/redo).
-//Accumulate a height DELTA into one LOD-0 texel (so overlapping strokes stack,
-//and undo can subtract its own contribution). Prunes the texel — and the inner
-//map — once the accumulated delta returns to ~0.
+//Editor (Phase E) journal mutation. Accumulate a height DELTA into one LOD-0 texel (so
+//overlapping strokes stack, and undo can subtract its own contribution). See
+//ALand.core.heightJournal for the storage (dense per tile, copy-on-write).
 ALand.runtime.director.TerrainDirector.prototype.addHeightJournalDelta = function(lod0TileId, x, y, texel, w, h, delta){
-  if(!delta) return;
-  var entry = this._heightJournal.get(lod0TileId);
-  if(!entry){ entry = {x: x, y: y, w: w, h: h, vals: new Map()}; this._heightJournal.set(lod0TileId, entry); }
-  var sum = (entry.vals.get(texel) || 0) + delta;
-  if(sum > -1e-7 && sum < 1e-7){
-    entry.vals['delete'](texel);
-    if(entry.vals.size === 0) this._heightJournal['delete'](lod0TileId);
-  } else {
-    entry.vals.set(texel, sum);
+  ALand.core.heightJournal.add(this._heightJournal, lod0TileId, x, y, texel, w, h, delta);
+};
+//Bulk form for strokes: r = { id, x, y, S, px0, py0, w, h, deltas }, sign ±1.
+ALand.runtime.director.TerrainDirector.prototype.addHeightJournalRegion = function(r, sign){
+  ALand.core.heightJournal.addRegion(this._heightJournal, r, sign);
+};
+
+//The COARSE height pyramid the editor keeps resident for good: every tile at lods
+//heightPinLod..maxLod, where heightPinLod is the finest lod at which that whole set is still
+//<= PIN_BUDGET tiles (lod 2 and up on a 4 km world: 21 tiles, ~5 MB). Brush filters painted
+//from afar freeze a snapshot lod (BrushEngine.chooseSnapLod); at or above heightPinLod that
+//surface is ALWAYS resident — live, in every replay worker (which ships the resident set),
+//and after any camera move — so such a stroke reproduces exactly and a later tile arrival
+//can't invalidate it (TerrainCompositor.opResidencyIndependent). Pinned, then enqueued.
+ALand.runtime.director.TerrainDirector.PIN_BUDGET = 32;
+ALand.runtime.director.TerrainDirector.prototype.pinCoarseHeight = function(){
+  var src = this.heightSource;
+  if(!src || this._heightPinned) return this.heightPinLod;
+  var tm = ALand.core.tileMath, S = src.tileSize;
+  var size = (this.mapJson && this.mapJson.bounds && this.mapJson.bounds.size) || [S, S];
+  var budget = ALand.runtime.director.TerrainDirector.PIN_BUDGET, total = 0, L, lods = [];
+  for(L = src.maxLod; L >= 0; L--){
+    var lws = S * (1 << L), n = Math.ceil(size[0] / lws) * Math.ceil(size[1] / lws);
+    if(total + n > budget) break;
+    total += n; lods.push(L);
   }
+  this.heightPinLod = lods.length ? lods[lods.length - 1] : src.maxLod + 1;
+  var ids = [], reqs = [];
+  for(var k = 0; k < lods.length; k++){
+    L = lods[k];
+    var w = S * (1 << L), nx = Math.ceil(size[0] / w), ny = Math.ceil(size[1] / w);
+    for(var ty = 0; ty < ny; ty++) for(var tx = 0; tx < nx; tx++){ ids.push(tm.tileId(L, tx, ty)); reqs.push([L, tx, ty]); }
+  }
+  this.heightCache.pin(ids);
+  for(var r = 0; r < reqs.length; r++){
+    var q = reqs[r], id = ids[r];
+    if(!this.heightCache.has(id)) this.heightStreamer.enqueue(id, this._urlForTile('height', q[0], q[1], q[2]), 1e6, q[0], q[1], q[2]);
+  }
+  this._heightPinned = true;
+  return this.heightPinLod;
 };
 
 //Editor (Phase E). Return the list of tileIds (LOD 0 only) modified by brush

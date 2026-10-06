@@ -31,6 +31,18 @@ node check-stroke-residency-journal.js
 echo
 echo "=== check-scoped-repair ==="
 node check-scoped-repair.js
+echo
+echo "=== check-macro-paint ==="
+node check-macro-paint.js
+echo
+echo "=== check-ridge-smooth-far ==="
+node check-ridge-smooth-far.js
+echo
+echo "=== check-smooth-size ==="
+node check-smooth-size.js
+echo
+echo "=== check-close-op-far-replay ==="
+node check-close-op-far-replay.js
 
 echo
 echo "=== check-disk-pyramid ==="

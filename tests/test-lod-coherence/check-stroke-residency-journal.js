@@ -70,14 +70,7 @@ function makeWorld(ALand, skipTiles){
     }
   };
   director.addHeightJournalDelta = function(id, x, y, texel, w, h, delta){
-    if(!delta) return;
-    let e = this._heightJournal.get(id);
-    if(!e){ e = { x, y, w, h, vals: new Map() }; this._heightJournal.set(id, e); }
-    const s = (e.vals.get(texel) || 0) + delta;
-    if(s > -1e-7 && s < 1e-7){
-      e.vals.delete(texel);
-      if(e.vals.size === 0) this._heightJournal.delete(id);
-    } else e.vals.set(texel, s);
+    AL.core.heightJournal.add(this._heightJournal, id, x, y, texel, w, h, delta);
   };
   function addTile(lod, tx, ty){
     if(skipTiles && skipTiles.has(lod + ':' + tx + ':' + ty)) return;
@@ -158,9 +151,8 @@ TC.recompute(Wf.director, plan, ctxFor(Wf));
 const jP = entry.journal.get(missingId), jF = Wf.director._layerCache['L1'].journal.get(missingId);
 let jDiv = 0;
 if(jP && jF){
-  const keys = new Set([...jP.vals.keys(), ...jF.vals.keys()]);
-  for(const k of keys){
-    const d = Math.abs((jP.vals.get(k) || 0) - (jF.vals.get(k) || 0));
+  for(let k = 0; k < jP.data.length; k++){
+    const d = Math.abs(jP.data[k] - jF.data[k]);
     if(d > jDiv) jDiv = d;
   }
 }
@@ -181,11 +173,7 @@ console.log(`      (fallback journal divergence for the missing tile: ${(jDiv * 
   Wp.map.set(missingId, { tile: { data, width: tileSize, height: tileSize, x: 0, y: 0, lod: 0, texture: {} }, lastUsed: 0 });
   //the hook's journal apply on arrival (director._applyHeightJournalToTile equivalent)
   const tile = Wp.map.get(missingId).tile;
-  const gmap = new Map();
-  Wp.director._heightJournal.forEach((entry2) => {
-    entry2.vals.forEach((delta, texel) => { tm2.deltaMapSet(gmap, entry2.x, entry2.y, texel, entry2.w, delta); });
-  });
-  const picks = tm2.boxFilterDeltasToTile(gmap, 0, 0, 0, tileSize);
+  const picks = AL.core.heightJournal.picks(Wp.director._heightJournal, 0, 0, 0, tileSize);
   Wp.director._onTilePreEdit(missingId, 0, tile);
   picks.forEach((delta, i) => {
     const nv = tile.data[i] + delta;
@@ -203,11 +191,7 @@ Wp.map.forEach((e) => {
   const base = Wp.director._compBase[Wp.tm.tileId(t.lod, t.x, t.y)];
   if(!base) return;                            //never edited → trivially coherent
   const recon = { data: base.slice(), width: t.width, height: t.height, x: t.x, y: t.y, lod: t.lod };
-  const gmap = new Map();
-  Wp.director._heightJournal.forEach((entry2) => {
-    entry2.vals.forEach((delta, texel) => { Wp.tm.deltaMapSet(gmap, entry2.x, entry2.y, texel, entry2.w, delta); });
-  });
-  const picks = Wp.tm.boxFilterDeltasToTile(gmap, t.lod, t.x, t.y, t.width);
+  const picks = AL.core.heightJournal.picks(Wp.director._heightJournal, t.lod, t.x, t.y, t.width);
   picks.forEach((delta, i) => {
     const nv = recon.data[i] + delta;
     recon.data[i] = nv < 0 ? 0 : (nv > 1 ? 1 : nv);

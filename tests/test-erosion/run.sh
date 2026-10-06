@@ -25,3 +25,11 @@ node check-thermal.js
 echo
 echo "=== check-baseline (vs \${1:-HEAD}) ==="
 node check-baseline.js "$@"
+
+echo
+echo "=== check-erode-brush ==="
+node check-erode-brush.js
+
+echo
+echo "=== check-droplet-speed ==="
+node check-droplet-speed.js

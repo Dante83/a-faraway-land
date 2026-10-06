@@ -1067,7 +1067,11 @@ vec4 alandWetState(vec3 worldPos, int ids[SPLAT_SLOTS], float wts[SPLAT_SLOTS], 
   vec4 wf = alandWaterFieldAt(worldPos.xz);
   float level = wf.r;
   float memWet = 0.0;
-  bool surf = false;
+  // How much the live surf owns this fragment: 1 inside the window, fading to 0 over its outer
+  // tenth. EVERY surf-dependent term blends by it. It used to be a bool (surf = k > 0), so the
+  // bank band and the submerged gate snapped from the surf rule to the still rule at the
+  // window's edge: a hard square around the camera on every shore (Dante, 2026-10-05).
+  float surfK = 0.0;
   if (u_swashFrame.w > 0.5) {
     vec2 suv = (worldPos.xz - u_swashFrame.xy) / (2.0 * u_swashFrame.z) + 0.5;
     if (all(greaterThan(suv, vec2(0.0))) && all(lessThan(suv, vec2(1.0)))) {
@@ -1077,24 +1081,25 @@ vec4 alandWetState(vec3 worldPos, int ids[SPLAT_SLOTS], float wts[SPLAT_SLOTS], 
       float k = smoothstep(0.0, 0.1, min(e.x, e.y));
       level = mix(wf.r, sw.r, k);
       memWet = k * smoothstep(0.0, max(u_swashLook.z, 0.001), sw.g - worldPos.y);
-      surf = k > 0.0;
+      surfK = k;
     }
   }
   float below = level - worldPos.y;
   // Submerged: under the local surface AND on (or within a metre of) its wet side, so ground
   // behind a dam, below a lake's level but nowhere near it, is not called wet. Under the live
   // surf, the surf itself is the gate: its sheet runs well up the dry side.
-  float sub = smoothstep(0.0, u_wetBand.w, below) * (surf ? 1.0 : (1.0 - smoothstep(0.0, 1.0, -wf.b)));
+  float sub = smoothstep(0.0, u_wetBand.w, below) * mix(1.0 - smoothstep(0.0, 1.0, -wf.b), 1.0, surfK);
   // Bank: capillary rise in height, the lap band in distance. Running water wets a wider bank.
   float h = max(-below, 0.0);
   float d = max(-wf.b, 0.0);
   float flowW = clamp(wf.a - 1.0, 0.0, 1.0);
   float band = max(u_wetBand.x + u_wetBand.y * flowW, 0.01);
   float capH = max(cap * u_wetBand.z, 0.005);
-  float bank = (1.0 - smoothstep(0.0, capH, h)) * (1.0 - smoothstep(0.0, band, d));
+  float bankStill = (1.0 - smoothstep(0.0, capH, h)) * (1.0 - smoothstep(0.0, band, d));
   // On a surf beach the lap band is measured from the LIVE waterline (height above it), not the
   // mean one: d = 0 leaves the capillary rise to shape it.
-  if (surf) bank = 1.0 - smoothstep(0.0, capH, h);
+  float bankSurf = 1.0 - smoothstep(0.0, capH, h);
+  float bank = mix(bankStill, bankSurf, surfK);
   // Ground the surf has just left: wet (and a little glossy) until the drying memory drops
   // below it.
   float wet = max(max(sub, bank), memWet * u_swashLook.x);

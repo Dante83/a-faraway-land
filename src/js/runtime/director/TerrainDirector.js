@@ -2292,6 +2292,15 @@ ALand.runtime.director.TerrainDirector.prototype.getWaterAt = function(worldX, w
   return this._waterReader.getWaterAt(worldX, worldZ);
 };
 
+//Whether getWaterAt's null at a point means DRY (true) or "not streamed yet" (false).
+ALand.runtime.director.TerrainDirector.prototype.waterKnownAt = function(worldX, worldZ){
+  if(!this._waterReader){
+    if(!this._ready || !ALand.runtime.streaming || !ALand.runtime.streaming.WaterReader) return false;
+    this._waterReader = new ALand.runtime.streaming.WaterReader(this);
+  }
+  return this._waterReader.isKnownAt ? this._waterReader.isKnownAt(worldX, worldZ) : false;
+};
+
 //The LightReader over an exported bake, built lazily on first use (same shape as the water
 //one). Null when the map carries no `lighting` block — i.e. nothing was ever exported.
 ALand.runtime.director.TerrainDirector.prototype.getLightReader = function(){

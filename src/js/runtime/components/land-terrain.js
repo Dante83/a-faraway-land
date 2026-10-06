@@ -270,11 +270,24 @@ AFRAME.registerComponent('land-terrain', {
       //avatar EMITS body/ground contacts (step/land/slide/sit/…); a-land systems
       //listen (footprint impressions) and so can siblings (echo-engine foley).
       //Dumb synchronous fan-out; a throwing listener never breaks the others.
+      //
+      //THE WATER UNDER A FOOTFALL rides on every contact (round 3 of the water sound, Dante,
+      //2026-10-05): a-land owns the STEPPING CONTRACT, the avatar owns what a step sounds like.
+      //echo used to turn a-water's limb impacts into its own foot splashes, and they came out as
+      //a rat-tat-tat on the sea and a mud "splurk" in it. Instead, any contact without a `water`
+      //field gets one here, from the same exported water tiles the navmesh wades by:
+      //  water: null (dry, or not known yet) |
+      //         { depth (m), level (surface y), flowX, flowZ, flowMS (m/s), energy (0..1),
+      //           body: 'ocean'|'lake'|'river' (a channel has no body), bodyIndex, type (Jerlov
+      //           index into simulation.waterTypes) }
+      //so a footstep set can pick shallow-sea slosh vs river splash vs puddle from facts, with
+      //the ground under the water still in animTag / materialMask.
       var _contactFns = [];
       var contacts = {
         on: function(fn){ if(_contactFns.indexOf(fn) === -1) _contactFns.push(fn); },
         off: function(fn){ var i = _contactFns.indexOf(fn); if(i !== -1) _contactFns.splice(i, 1); },
         emit: function(evt){
+          if(evt && evt.water === undefined && isFinite(evt.x) && isFinite(evt.z)) evt.water = self._waterUnder(evt.x, evt.z);
           for(var i = 0; i < _contactFns.length; i++){
             try { _contactFns[i](evt); } catch(e){ console.error('[a-land] contact listener failed:', e); }
           }
@@ -283,7 +296,10 @@ AFRAME.registerComponent('land-terrain', {
 
       self.api = {
         isReady: function(){ return self.director.isReady(); },
-        getHeightAt: function(x, z){ return self.director.getHeightAt(x, z); },
+        //`miss` (optional) is what an unstreamed point answers; the default is 0, which is SEA
+        //LEVEL in most worlds — a caller that must not invent ground there (echo's terrain
+        //line of sight) passes NaN.
+        getHeightAt: function(x, z, miss){ return self.director.getHeightAt(x, z, miss); },
         getNormalAt: function(x, z){ return self.director.getNormalAt(x, z); },
         //Sound (echo-engine) read: painted material coverage at a world point,
         //{ materialName: weight } or null. Drives surface absorption + biome selection.
@@ -329,6 +345,19 @@ AFRAME.registerComponent('land-terrain', {
         //This world's own wind recipes (map.json sound.windRecipes → wind-recipes.json from the
         //wind-breaker bench), or null: echo merges them over its defaults.
         getWindRecipes: function(){ return self._windRecipes || null; },
+        //MOVING WATER near enough to hear: [{ key, cls ('trickle'|'creek'|'river'|'rapids'|
+        //'fall'), tier, x, y, z, gain, Q, v, e, d (depth), H, A, dist }] — the drivers echo's
+        //WaterRecipe reads — and STILL WATER'S EDGE: { key, cls: 'surf' (the sea) | 'lap' (a
+        //lake, + fetch m), x, y, z, A (metres of shore), nx, nz (the way the bank faces,
+        //waterward) }; the waves are a-water's (sea) or the wind's (lakes) to say, so echo
+        //combines them. Clusters
+        //come from the baked water environment (map.json sound.waterEnv → water-env.bin, ⌘B);
+        //falls from it too, or from map.json's simulation.waterfalls before the first bake that
+        //made one. Same stable-key contract as getWindSourcesAt (core/water-voices). Empty
+        //(not null) for a world with no moving water.
+        getWaterSourcesAt: function(x, z){ return self._waterSources(x, z); },
+        //This world's own water recipes (map.json sound.waterRecipes), or null.
+        getWaterRecipes: function(){ return self._waterRecipes || null; },
         //Navmesh/avatar reads (a-land-avatar-contract) — all null-safe: without the
         //relevant bake/export each answers null (or derives live) and the consumer
         //degrades. getGroundAt is THE query: multi-level (terrain + object surfaces),
@@ -956,6 +985,119 @@ AFRAME.registerComponent('land-terrain', {
       }, wf);
     }
     return voices;
+  },
+
+  //The water under a point, in the contact bus's shape (see `contacts` above). null = dry or
+  //not streamed yet.
+  _waterUnder: function(x, z){
+    var w = this.director && this.director.getWaterAt ? this.director.getWaterAt(x, z) : null;
+    if(!w) return null;
+    var sim = this.director.mapJson && this.director.mapJson.simulation;
+    var B = sim && sim.bodies, bi = w.body, kind = 'river';
+    if(bi !== null && bi !== undefined && B && B[bi]) kind = B[bi].kind === 'ocean' ? 'ocean' : 'lake';
+    var vx = +w.vx || 0, vz = +w.vz || 0;
+    return { depth: w.depth, level: w.level, flowX: vx, flowZ: vz, flowMS: Math.sqrt(vx * vx + vz * vz),
+             energy: +w.energy || 0, body: kind, bodyIndex: bi == null ? null : bi, type: w.type };
+  },
+
+  //THE WATER SOURCE LIST. WaterEnv holds the baked noisy cells, WaterVoices picks and bins
+  //them (pure rules), echo's WaterLayer plays them. Built lazily on first ask, like wind.
+  //
+  //Gated on movement: the list only changes when the listener moves (the water itself is a
+  //steady state), so it is recomputed after 1.5 m of travel or half a second, and the same
+  //array is handed back in between — the per-frame cost is a distance check.
+  _waterSources: function(x, z){
+    if(!this.director) return EMPTY_SOURCES;
+    var C = ALand.core, WE = ALand.runtime.terrain && ALand.runtime.terrain.WaterEnv;
+    if(!C.WaterVoices || !WE) return EMPTY_SOURCES;
+    if(!this._waterVoices){
+      this._waterVoices = C.WaterVoices.create();
+      var sim = this.director.mapJson && this.director.mapJson.simulation;
+      this._waterFallGroups = C.WaterVoices.groupFalls(WE.fallsFromSimulation(sim),
+                                                       this._waterVoices.options.fallMergeM,
+                                                       this._waterVoices.options.fallSpanM);
+      this._loadWaterEnv();
+    }
+    var now = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    var last = this._waterAsk;
+    if(last && this._waterList && last.env === this._waterEnv &&
+       (x - last.x) * (x - last.x) + (z - last.z) * (z - last.z) < 2.25 && now - last.t < 500){
+      return this._waterList;
+    }
+    this._waterAsk = { x: x, z: z, t: now, env: this._waterEnv };
+    var list = this._waterVoices.update({
+      listener: { x: x, z: z }, env: this._waterEnv || null, fallGroups: this._waterFallGroups
+    });
+    //PRIORITY ORDER, because echo's adapter hands out voice ids first come first served and
+    //skips the rest without a word: falls (few, loud, the landmark), then the sea and lakes,
+    //then the river clusters.
+    var shore = this._shoreSources(x, z, now), falls = [], rest = [];
+    for(var i = 0; i < list.length; i++) (list[i].cls === 'fall' ? falls : rest).push(list[i]);
+    this._waterList = falls.concat(shore, rest);
+    return this._waterList.length ? this._waterList : EMPTY_SOURCES;
+  },
+
+  //STILL WATER'S EDGE: cls 'surf' where the terrain crosses the ocean's level, cls 'lap' where a
+  //lake body's water tiles meet dry ground (core/shore-voices), scanned live — no bake. Its own,
+  //slower gate (3 m or a second): a few thousand samples a scan. Empty for a world with neither.
+  _shoreSources: function(x, z, now){
+    var SV = ALand.core.ShoreVoices, dir = this.director;
+    if(!SV || !dir || !dir.getHeightAt) return EMPTY_SOURCES;
+    var sim = dir.mapJson && dir.mapJson.simulation;
+    if(this._shoreSea === undefined){
+      this._shoreSea = SV.seaLevelOf(dir.mapJson);
+      var B = (sim && sim.bodies) || [];
+      this._shoreHasLakes = B.some(function(b){ return b && b.kind === 'lake' && b.areaM2 >= SV.DEFAULTS.minLakeAreaM2; });
+    }
+    if(this._shoreSea === null && !this._shoreHasLakes) return EMPTY_SOURCES;
+    var last = this._shoreAsk;
+    if(last && this._shoreList && (x - last.x) * (x - last.x) + (z - last.z) * (z - last.z) < 9 && now - last.t < 1000){
+      return this._shoreList;
+    }
+    if(!this._shoreVoices) this._shoreVoices = SV.create();
+    this._shoreAsk = { x: x, z: z, t: now };
+    var bodies = (sim && sim.bodies) || [];
+    this._shoreList = this._shoreVoices.update({
+      listener: { x: x, z: z }, seaLevel: this._shoreSea === null ? NaN : this._shoreSea,
+      heightAt: function(px, pz){ return dir.getHeightAt(px, pz, NaN); },
+      lakes: bodies,
+      lakeAt: this._shoreHasLakes && dir.getWaterAt && dir.waterKnownAt ? function(px, pz){
+        var w = dir.getWaterAt(px, pz);
+        if(w) return (w.body !== null && w.body !== undefined && bodies[w.body] && bodies[w.body].kind === 'lake') ? w.body : -1;
+        return dir.waterKnownAt(px, pz) ? -1 : NaN;
+      } : null
+    });
+    return this._shoreList;
+  },
+
+  //map.json `sound.waterEnv` → water-env.bin, fetched once on first ask. Its falls replace the
+  //simulation-derived ones (same source data, but baked together with the cells).
+  _loadWaterEnv: function(){
+    if(this._waterEnvAsked) return;
+    this._waterEnvAsked = true;
+    var WE = ALand.runtime.terrain && ALand.runtime.terrain.WaterEnv;
+    var snd = this.director && this.director.mapJson && this.director.mapJson.sound;
+    var spec = snd && snd.waterEnv;
+    var self = this, base = String(this.data.src || '').replace(/[?#].*$/, '');
+    var cut = base.lastIndexOf('/'), dir = cut === -1 ? '' : base.slice(0, cut + 1);
+    var rel = function(u){ return /^https?:|^\//.test(u) ? u : dir + u; };
+    if(snd && snd.waterRecipes){
+      fetch(rel(snd.waterRecipes)).then(function(r){ return r.ok ? r.json() : null; }, function(){ return null; })
+        .then(function(doc){ if(doc && doc.recipes) self._waterRecipes = doc; }, function(){});
+    }
+    if(!WE || !spec || !spec.url) return;
+    fetch(rel(spec.url)).then(function(r){ return r.ok ? r.arrayBuffer() : null; }, function(){ return null; })
+      .then(function(buf){
+        var env = buf ? WE.parse(buf) : null;
+        if(!env){ if(buf) console.warn('[a-land] ' + spec.url + ' is not a water environment this runtime reads'); return; }
+        self._waterEnv = env;
+        if(env.falls && env.falls.length && ALand.core.WaterVoices){
+          var vo = self._waterVoices.options;
+          self._waterFallGroups = ALand.core.WaterVoices.groupFalls(env.falls, vo.fallMergeM, vo.fallSpanM);
+        }
+        console.info('[a-land] water sound environment: ' + env.n + ' moving-water cells of ' +
+                     env.header.cellM + ' m, ' + (env.falls || []).length + ' falls');
+      });
   },
 
   //The baked wind environment (runtime/terrain/WindEnv), named by map.json's

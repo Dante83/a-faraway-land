@@ -99,6 +99,21 @@ ALand.runtime.streaming = ALand.runtime.streaming || {};
     this._max = 32;
   }
 
+  //Is getWaterAt's answer here AUTHORITATIVE? null means "dry" only when this is true; while
+  //a tile is loading (or not yet asked for) it means "not known yet". A scan that looks for the
+  //EDGE of water (the lake-shore sound) must not read a loading tile as a shoreline.
+  WaterReader.prototype.isKnownAt = function(worldX, worldZ){
+    if(!this.available) return false;
+    var span = this.tileSize;
+    var x = Math.floor(worldX / span), y = Math.floor(worldZ / span);
+    if(x < 0 || y < 0) return true;
+    var key = x + '_' + y;
+    if(this._wet && !this._wet[key]) return true;
+    var entry = this._cache.get(key);
+    if(!entry){ this._load(x, y, key); return false; }
+    return entry !== 'loading';
+  };
+
   WaterReader.prototype.getWaterAt = function(worldX, worldZ){
     if(!this.available) return null;
     var span = this.tileSize;                          //lod-0 tile span in metres

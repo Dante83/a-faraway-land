@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html>
+  <!--
+    WATER SOUND HARNESS — the real plumbing in a real browser, without a world to render.
+
+    island-sholes-swim is where water sound is MEANT to be heard, but a headless browser cannot run
+    it (the terrain + ocean saturate the main thread and nothing answers). This page loads the
+    SAME echo-engine files, the same a-land voice ladder and bake reader, and the same a-water
+    hooks (WaterInteraction + getCameraWaterState), with a stand-in terrain component that answers
+    getWaterSourcesAt from island-sholes' REAL waterfalls plus a synthetic creek. What it proves:
+    the descriptors reach a speaker, splashes become one-shots, the camera going under sets the
+    medium. What it cannot: how any of it sounds in the world.
+
+    Serve webland/ (peaceful-island-swim/serve.sh) and open
+      /a-faraway-land/tests/test-water-sound/water-sound-harness.html
+    Click once (the AudioContext needs a gesture). Console: harness.report(), harness.under(true),
+    harness.slap(), harness.moveTo(x, z).
+  -->
+  <head>
+    <meta charset="utf-8">
+    <title>Water Sound Harness</title>
+    <script src="https://aframe.io/releases/1.7.0/aframe.min.js"></script>
+    <script src="/echo-engine/src/js/Echo.js"></script>
+    <script src="/echo-engine/src/js/core/version.js"></script>
+    <script src="/echo-engine/src/js/core/thread/schema.js"></script>
+    <script src="/echo-engine/src/js/core/thread/RingBuffer.js"></script>
+    <script src="/echo-engine/src/js/core/thread/ParamTransport.js"></script>
+    <script src="/echo-engine/src/js/core/thread/env.js"></script>
+    <script src="/echo-engine/src/js/core/spatializer/audio-math.js"></script>
+    <script src="/echo-engine/src/js/core/spatializer/SourceVoice.js"></script>
+    <script src="/echo-engine/src/js/core/spatializer/ReverbBus.js"></script>
+    <script src="/echo-engine/src/js/core/spatializer/VoicePool.js"></script>
+    <script src="/echo-engine/src/js/core/worklet/recipe-bank-module.js"></script>
+    <script src="/echo-engine/src/js/core/spatializer/RecipeBank.js"></script>
+    <script src="/echo-engine/src/js/core/spatializer/Engine.js"></script>
+    <script src="/echo-engine/src/js/core/medium/air-absorption.js"></script>
+    <script src="/echo-engine/src/js/core/medium/material-absorption.js"></script>
+    <script src="/echo-engine/src/js/core/medium/underwater.js"></script>
+    <script src="/echo-engine/src/js/core/conditions/Conditions.js"></script>
+    <script src="/echo-engine/src/js/core/masks/CoverageMask.js"></script>
+    <script src="/echo-engine/src/js/core/los/LineOfSight.js"></script>
+    <script src="/echo-engine/src/js/core/emitters/Emitter.js"></script>
+    <script src="/echo-engine/src/js/core/emitters/PointEmitter.js"></script>
+    <script src="/echo-engine/src/js/core/emitters/ConeEmitter.js"></script>
+    <script src="/echo-engine/src/js/core/emitters/AreaEmitter.js"></script>
+    <script src="/echo-engine/src/js/core/emitters/LineEmitter.js"></script>
+    <script src="/echo-engine/src/js/core/emitters/ListenerAttachedEmitter.js"></script>
+    <script src="/echo-engine/src/js/core/ecotope/EcotopeEngine.js"></script>
+    <script src="/echo-engine/src/js/core/playlist/Playlist.js"></script>
+    <script src="/echo-engine/src/js/core/texture/GrainGraph.js"></script>
+    <script src="/echo-engine/src/js/core/texture/TextureStats.js"></script>
+    <script src="/echo-engine/src/js/core/texture/WindRecipe.js"></script>
+    <script src="/echo-engine/src/js/core/texture/RecipeVoice.js"></script>
+    <script src="/echo-engine/src/js/core/texture/wind-recipes.js"></script>
+    <script src="/echo-engine/src/js/core/texture/WaterRecipe.js"></script>
+    <script src="/echo-engine/src/js/core/texture/water-recipes.js"></script>
+    <script src="/echo-engine/src/js/core/texture/WaterSplash.js"></script>
+    <script src="/echo-engine/src/js/core/texture/WindCreak.js"></script>
+    <script src="/echo-engine/src/js/core/bake/probe-contract.js"></script>
+    <script src="/echo-engine/src/js/core/bake/probe-field.js"></script>
+    <script src="/echo-engine/src/js/core/worker/PhysicsResolver.js"></script>
+    <script src="/echo-engine/src/js/core/worklet/SnapshotReader.js"></script>
+    <script src="/echo-engine/src/js/runtime/adapters/three-adapter.js"></script>
+    <script src="/echo-engine/src/js/runtime/adapters/a-sound.js"></script>
+    <script src="/echo-engine/src/js/runtime/streaming/SoundscapeStreamer.js"></script>
+    <script src="/echo-engine/src/js/runtime/ThreadedEngine.js"></script>
+    <script src="/echo-engine/src/js/runtime/EcotopeHost.js"></script>
+    <script src="/echo-engine/src/js/runtime/PlaylistHost.js"></script>
+    <script src="/echo-engine/src/js/runtime/WindLayer.js"></script>
+    <script src="/echo-engine/src/js/runtime/WaterLayer.js"></script>
+
+    <script src="/a-faraway-land/src/js/ALand.js"></script>
+    <script src="/a-faraway-land/src/js/runtime/terrain/WaterEnv.js"></script>
+    <script src="/a-faraway-land/src/js/core/water-voices.js"></script>
+    <script src="/a-faraway-land/src/js/core/shore-voices.js"></script>
+
+    <script>window.ARestlessOcean = window.ARestlessOcean || {};</script>
+    <script src="/a-water/src/js/ocean-system/field/water-state.js"></script>
+    <script src="/a-water/src/js/ocean-system/components/water-interactor.js"></script>
+
+    <script>
+    //A stand-in land-terrain: the REAL voice ladder over island-sholes' real falls and a creek.
+    AFRAME.registerComponent('land-terrain', {
+      init: function(){
+        var self = this, WE = ALand.runtime.terrain.WaterEnv, WV = ALand.core.WaterVoices;
+        this.voices = WV.create();
+        this.groups = [];
+        //A creek: 300 m running north from (1500, 2470), 4 m wide, fast and shallow.
+        var cells = [];
+        for(var z = 0; z < 300; z += 8) cells.push(1500, 2470 - z, 18, 32, 1.4, 0.25, 0.6, 0.3);
+        this.env = WE.index({ header: { cellM: 8 }, cells: new Float32Array(cells), falls: [], n: cells.length / 8 });
+        fetch('/a-faraway-project/island-sholes/map.json').then(function(r){ return r.json(); }).then(function(m){
+          var o = self.voices.options;
+          self.groups = WV.groupFalls(WE.fallsFromSimulation(m.simulation), o.fallMergeM, o.fallSpanM);
+          console.log('[harness] island-sholes falls: ' + self.groups.length + ' sounds');
+        });
+        this.api = {
+          getWaterSourcesAt: function(x, z){ return self.voices.update({ listener: { x: x, z: z }, env: self.env, fallGroups: self.groups }); }
+        };
+      }
+    });
+    //A stand-in ocean grid: getCameraWaterState is a-water's REAL global, reading this.
+    window.harnessCam = { valid: true, overDry: false, submersion: 1.7, surfaceY: 0, factor: 0, underwater: false,
+                          band: false, straddle: false, x: 0, y: 0, z: 0, flips: 0, frame: 0 };
+    ARestlessOcean.WaterState.grid = { getCameraWaterState: function(out){ return Object.assign(out || {}, window.harnessCam); } };
+    </script>
+  </head>
+  <body>
+    <a-scene light="defaultLightsEnabled: false" vr-mode-ui="enabled: false" renderer="antialias: false">
+      <a-entity id="world" land-terrain></a-entity>
+      <a-entity id="cam" camera position="1420 22 2468"></a-entity>
+    </a-scene>
+    <script>
+    (function(){
+      var scene = document.querySelector('a-scene');
+      scene.setAttribute('echo-soundscape', { maxVoices: 32 });
+      var sc = function(){ return scene.components['echo-soundscape']; };
+      //Level actually leaving echo's master bus, not "a voice exists".
+      var meter = null;
+      function rms(){
+        var s = sc(); if(!s) return null;
+        if(!meter){ meter = s.ctx.createAnalyser(); meter.fftSize = 2048; s.engine.master.connect(meter); }
+        var d = new Float32Array(meter.fftSize); meter.getFloatTimeDomainData(d);
+        var a = 0; for(var i = 0; i < d.length; i++) a += d[i] * d[i];
+        return Math.sqrt(a / d.length);
+      }
+      //Connect the meter as soon as echo is up, so the first reading has samples behind it.
+      var arm = setInterval(function(){ if(sc() && sc().engine){ rms(); clearInterval(arm); } }, 100);
+      window.harness = {
+        rms: rms,
+        moveTo: function(x, z, y){ var c = document.getElementById('cam').object3D.position; c.set(x, y == null ? c.y : y, z); },
+        under: function(on){ var c = window.harnessCam; c.submersion = on ? -0.6 : 1.7; c.underwater = !!on; c.flips++; },
+        slap: function(){ var p = sc().adapter.listenerPos;
+          ARestlessOcean.WaterInteraction.announceImpact({ kind: 'entry', x: p.x + 1, y: p.y - 1, z: p.z, speed: 3, radius: 0.06 }); },
+        report: function(){
+          var s = sc();
+          return { ctx: s.ctx.state, voices: s.engine.activeVoices(), rms: rms(),
+                   medium: !!s.adapter._medium, water: s.water.describe(),
+                   extra: s.adapter.extraEmitters.map(function(e){ return e.id; }) };
+        }
+      };
+    })();
+    </script>
+  </body>
+</html>

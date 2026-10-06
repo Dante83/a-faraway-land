@@ -109,6 +109,9 @@
     //every instance to know what is blowing where.
     'core/wind-voices.js', 'core/wind-creak.js',
     'runtime/terrain/WindEnv.js', 'runtime/objects/WindSourceScan.js',
+    //WATER YOU CAN HEAR: the baked moving-water cells + falls (water-env.bin) and the voice
+    //ladder that bins them. echo's WaterLayer plays the list; the page loads echo itself.
+    'runtime/terrain/WaterEnv.js', 'core/water-voices.js', 'core/shore-voices.js',
     //ROADS. The route runtime, bake-time-only by accident rather than by decision: a
     //route's paint and its carved bed are ordinary texture/terrain ops and bake into the tile
     //pyramids, but its MESH — bent kit pieces and the curve-following texture strip — was only
@@ -351,7 +354,7 @@
     //tuned recipes from the wind-breaker bench, merged over echo's defaults. Both optional.
     var loose = ['soundscape.json', 'soundscape-probes.bin', 'navmesh.json',
                  'navmesh-surfaces.bin', 'lighting-probes.bin', 'lights.json',
-                 'wind-env.bin', 'wind-recipes.json'];
+                 'wind-env.bin', 'wind-recipes.json', 'water-env.bin'];
     phases.push({name: 'sidecars', files: loose, optional: true, dense: false});
 
     phases.push({name: 'lib', files: RUNTIME_JS.concat(RUNTIME_COPY), runtime: true, dense: true});

@@ -50,6 +50,10 @@ ALand.runtime = ALand.runtime || {};
     return t * t * (3 - 2 * t);
   };
 
+  //Ground under more water than this is not a wind surface: wind cannot reach sand on a river
+  //bed, and the sea floor does not hiss. Its sound is the water's (echo's WaterLayer).
+  WSS.WET_DEPTH_M = 0.03;
+
   //A sector's runner-up surface gets its own voice above this share of the sector.
   WSS.SECOND_MIN = 0.25;
 
@@ -141,6 +145,8 @@ ALand.runtime = ALand.runtime || {};
       if(!director || (!director.getMaterialMaskAt && !self.env)) return ground;
       var liveMask = director.getMaterialMaskAt ? function(x, z){ return director.getMaterialMaskAt(x, z); }
                                                 : function(){ return null; };
+      var waterAt = director.getWaterAt ? function(x, z){ return director.getWaterAt(x, z); }
+                                        : function(){ return null; };
       var mats = (director.mapJson && director.mapJson.materials) || [];
       //name -> surfaceType, rebuilt only when the material list itself changes. Same cache
       //shape getMovementAt uses, for the same reason.
@@ -159,6 +165,10 @@ ALand.runtime = ALand.runtime || {};
         var acc = null, total = 0;
         for(var r = 0; r < WSS.GROUND_RADII_M.length; r++){
           var rad = WSS.GROUND_RADII_M[r], px = lx + sx * rad, pz = lz + sz * rad;
+          //UNDER WATER, NO WIND ON IT. Skipped like a miss, so a sector that is all river or
+          //sea has no ground voice at all, and a shore sector is only its dry half.
+          var wat = waterAt(px, pz);
+          if(wat && wat.depth > WSS.WET_DEPTH_M) continue;
           //Baked first: already in SURFACE TYPES. Live where the bake did not know.
           var baked = (self.env && we) ? we.surfaceAt(self.env, px, pz, bakedScratch) : null;
           var mask = baked || liveMask(px, pz);

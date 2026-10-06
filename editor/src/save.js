@@ -1044,6 +1044,31 @@ window.ALandEditor = window.ALandEditor || {};
       .then(function(){ return 1; });
   };
 
+  //--- the baked water sound environment (runtime/terrain/WaterEnv) ----------------------
+  //water-env.bin beside map.json + `sound.waterEnv` in map.json. ⚠ map.json is patched FROM
+  //DISK, not from director.mapJson: this runs after the water export, which writes the fresh
+  //`simulation` block to disk only, and writing the in-memory copy here would put the stale
+  //one back. The pointer is mirrored into director.mapJson so the later steps that DO write
+  //the in-memory copy (lighting, horizon) keep it.
+  var WATER_ENV_FILE = 'water-env.bin';
+  window.ALandEditor.exportWaterEnv = function(director){
+    var B = window.ALandEditor, WE = ALand.runtime.terrain && ALand.runtime.terrain.WaterEnv;
+    var res = B._waterEnv && B._waterEnv.result;
+    director = director || B.director;
+    if(!res || !WE || !director) return Promise.resolve(0);
+    var spec = { url: WATER_ENV_FILE, version: WE.VERSION, cellM: res.header.cellM };
+    return blobToBase64(new Blob([WE.encode(res)])).then(function(b64){ return postTile(P(WATER_ENV_FILE), b64); })
+      .then(function(){ return loadManifestJson(MAP_URL, 'map.json'); })
+      .then(function(mapJson){
+        director.mapJson.sound = director.mapJson.sound || {};
+        director.mapJson.sound.waterEnv = spec;
+        if(!mapJson) return 1;
+        mapJson.sound = mapJson.sound || {};
+        mapJson.sound.waterEnv = spec;
+        return postTile(MAP_PATH, jsonToBase64(window.ALandEditor.cleanMapJson(mapJson))).then(function(){ return 1; });
+      });
+  };
+
   //--- water tile stack + simulation block (a-water/a-land-water-contract.md §2) ---
   //The solve's fields export as three per-tile PNG pyramids (water-level / water-flow /
   //water-class) plus a `simulation` block in map.json. These tiles carry DATA in the
@@ -1965,6 +1990,15 @@ window.ALandEditor = window.ALandEditor || {};
         return _derived(rep, 'water',
           function(){ return B.refreshWaterForBake ? B.refreshWaterForBake() : false; },
           function(){ return B.exportWaterTiles ? B.exportWaterTiles(director) : 0; },
+          count);
+      })
+      .then(function(count){
+        //WATER YOU CAN HEAR, right after the water step it reads: the solve that step just
+        //parked, reduced to the moving-water cells and falls echo voices. No solve, no step.
+        var B = window.ALandEditor;
+        return _derived(rep, 'water-sound',
+          function(){ return B.bakeWaterEnv ? B.bakeWaterEnv() : null; },
+          function(){ return B.exportWaterEnv ? B.exportWaterEnv(director) : 0; },
           count);
       })
       .then(function(count){

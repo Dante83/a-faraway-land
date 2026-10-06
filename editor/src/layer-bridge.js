@@ -5431,6 +5431,32 @@
     });
   };
 
+  //THE WATER SOUND ENVIRONMENT (runtime/terrain/WaterEnv): which moving water is where and how
+  //much, reduced from the water solve to a sparse list of noisy cells + the falls, so a build
+  //never decodes a water tile to hear a river. Reads the solve the ⌘B water step just parked
+  //(B._waterSolve), so it must run AFTER that step. Resolves the result (stashed on
+  //B._waterEnv for exportWaterEnv) or null when the world has no solve.
+  B.bakeWaterEnv = function(){
+    var S = B._waterSolve, WE = ALand.runtime.terrain && ALand.runtime.terrain.WaterEnv;
+    if(!S || !WE || !S.depth || !S.w) return Promise.resolve(null);
+    var vr0 = +S.vr[0], vS = +S.vScale || 1, kx = S.worldX / S.w, kz = S.worldZ / S.h;
+    //Falls in world metres. The plunge (bottom) is where a fall is loudest.
+    var falls = (S.waterfalls || []).map(function(f){
+      return { x: (f.cx1 + 0.5) * kx, z: (f.cy1 + 0.5) * kz, y: vr0 + f.h1 * vS,
+               topY: vr0 + f.h0 * vS, Q: f.dischargeM3s, H: f.dropM, width: f.widthM };
+    });
+    var res = WE.bake({ level: S.level, depth: S.depth, velX: S.velX, velZ: S.velZ,
+                        energy: S.energy, discharge: S.discharge, w: S.w, h: S.h,
+                        worldX: S.worldX, worldZ: S.worldZ, vr0: vr0, vScale: vS, falls: falls });
+    B._waterEnv = { result: res, bakedAt: Date.now() };
+    var classes = { trickle: 0, creek: 0, river: 0, rapids: 0 }, WV = ALand.core.WaterVoices, F = WE.F, c = res.cells;
+    if(WV) for(var i = 0; i < res.header.count; i++) classes[WV.classify(c[i * F + 6], c[i * F + 4], c[i * F + 5], c[i * F + 7])]++;
+    console.info('[a-land editor] water sound environment baked: ' + res.header.count + ' moving-water cells of ' +
+                 res.header.cellM + ' m (' + classes.trickle + ' trickle, ' + classes.creek + ' creek, ' +
+                 classes.river + ' river, ' + classes.rapids + ' rapids), ' + res.header.falls.length + ' falls');
+    return Promise.resolve(res.header.count || res.header.falls.length ? res : null);
+  };
+
   //Is there a light bake worth exporting, and is it current? Resolves truthy when
   //exportLightTiles should run.
   //

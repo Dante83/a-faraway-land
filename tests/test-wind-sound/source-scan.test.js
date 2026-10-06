@@ -172,6 +172,23 @@ section('a boundary sector carries BOTH surfaces, as two voices');
   ok(pure.length === 8, 'a 5% sprinkle is NOT worth a second voice (' + pure.length + ' voices)');
 }
 
+section('ground under water is not a wind surface');
+{
+  //Sand everywhere; a river covers everything east of x = 2 (60 cm deep), and a 1 cm film of
+  //spill sits west of x = -2. Wind cannot reach the river bed; it can still dry the film.
+  const inst = fakeInstancer([]);
+  const d = director(inst, {
+    getMaterialMaskAt: () => ({ 'dune': 1 }),
+    getWaterAt: (x, z) => (x > 2 ? { depth: 0.6 } : (x < -2 ? { depth: 0.01 } : null))
+  });
+  const g = WSS.create(d).scanGround(0, 0, 999, 8);
+  ok(!g.some(s => s.x > 5), 'no ground voice out over the river (' + g.filter(s => s.x > 5).length + ')');
+  ok(g.some(s => s.x < -5 && s.cls === 'sand'), 'a 1 cm film is still sand in the wind');
+  ok(g.length > 0 && g.length < 8, 'the dry sectors keep their voices (' + g.length + ' of 8)');
+  const sea = WSS.create(director(inst, { getMaterialMaskAt: () => ({ 'dune': 1 }), getWaterAt: () => ({ depth: 4 }) })).scanGround(0, 0, 999, 8);
+  ok(sea.length === 0, 'out at sea: no ground voices at all (' + sea.length + ')');
+}
+
 section('the terrain: a gorge howls, a plain does not');
 {
   const inst = fakeInstancer([]);

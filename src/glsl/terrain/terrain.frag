@@ -1044,6 +1044,22 @@ uniform vec2  u_wetDamp;   // (damp reach: multiple of the wet band's height and
 uniform sampler2D u_swashMap;
 uniform vec4  u_swashFrame;  // (centre x, centre z, half-width m, 1 = bound)
 uniform vec4  u_swashLook;   // (memory wetness, memory film, memory fade m, 0)
+// The same map again, wider and coarser (a-water: ±896 m at 1.75 m against the near ±512 m at
+// 0.5 m). Both are one closed-form function of the waves, so they agree where they overlap, and
+// the far one takes over as the near one fades out. Past it, the still-level band.
+uniform sampler2D u_swashFarMap;
+uniform vec4  u_swashFarFrame;  // (centre x, centre z, half-width m, 1 = bound)
+// Debug view 14: (territory, memory wetness, the far map's share).
+vec3 g_dbgSwash = vec3(0.0);
+
+// How much one surf map owns this point: 1 inside, fading to 0 over its outer tenth, 0 outside
+// or unbound. uv = where to sample it.
+float alandSwashWeight(vec4 frame, vec2 xz, out vec2 uv) {
+  uv = (xz - frame.xy) / (2.0 * frame.z) + 0.5;
+  if (frame.w < 0.5 || any(lessThanEqual(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) return 0.0;
+  vec2 e = min(uv, 1.0 - uv);
+  return smoothstep(0.0, 0.1, min(e.x, e.y));
+}
 
 // The dielectric F0 every specular path uses (ggxBRDF, the area lights, the environment).
 // 0.04 dry; main() lowers it where the wet band puts a film of water on the ground.
@@ -1071,20 +1087,26 @@ vec4 alandWetState(vec3 worldPos, int ids[SPLAT_SLOTS], float wts[SPLAT_SLOTS], 
   // tenth. EVERY surf-dependent term blends by it. It used to be a bool (surf = k > 0), so the
   // bank band and the submerged gate snapped from the surf rule to the still rule at the
   // window's edge: a hard square around the camera on every shore (Dante, 2026-10-05).
+  // The near map owns what it covers, the far map the rest of its own square, and past both the
+  // still level: k = the two maps' combined share, fading back to the still rule at the far edge.
   float surfK = 0.0;
-  if (u_swashFrame.w > 0.5) {
-    vec2 suv = (worldPos.xz - u_swashFrame.xy) / (2.0 * u_swashFrame.z) + 0.5;
-    if (all(greaterThan(suv, vec2(0.0))) && all(lessThan(suv, vec2(1.0)))) {
-      vec4 sw = texture(u_swashMap, suv);
-      // Fade the surf out over the window's outer tenth, back to the still level.
-      vec2 e = min(suv, 1.0 - suv);
-      float k = smoothstep(0.0, 0.1, min(e.x, e.y));
-      level = mix(wf.r, sw.r, k);
-      memWet = k * smoothstep(0.0, max(u_swashLook.z, 0.001), sw.g - worldPos.y);
-      // ...and only where the swash can reach (b, a-water's SwashSurfacePass): beyond it the
-      // surf rule's height-only band wet every low patch in the window, however far inland.
-      surfK = k * sw.b;
-    }
+  vec2 nUV, fUV;
+  float kN = alandSwashWeight(u_swashFrame, worldPos.xz, nUV);
+  float kF = alandSwashWeight(u_swashFarFrame, worldPos.xz, fUV) * (1.0 - kN);
+  float k = kN + kF;
+  if (k > 0.0) {
+    vec4 sw = vec4(0.0);
+    if (kN > 0.0) sw += kN * texture(u_swashMap, nUV);
+    if (kF > 0.0) sw += kF * texture(u_swashFarMap, fUV);
+    sw /= k;
+    level = mix(wf.r, sw.r, k);
+    // Only where the swash can reach (b, a-water's SwashSurfacePass): beyond it the surf rule's
+    // height-only band wet every low patch in the window, however far inland. The MEMORY obeys
+    // it too: the high water is a level, and inland ground below it (a dune slack under sea
+    // level, a hollow behind the berm) was never under the sheet that set it.
+    memWet = k * sw.b * smoothstep(0.0, max(u_swashLook.z, 0.001), sw.g - worldPos.y);
+    surfK = k * sw.b;
+    g_dbgSwash = vec3(surfK, memWet, kF);
   }
   float below = level - worldPos.y;
   // Submerged: under the local surface AND on (or within a metre of) its wet side, so ground
@@ -2744,6 +2766,12 @@ void main() {
       // The water glow's factors: red = sunlit fraction of the nearby water, green = distance
       // falloff, blue = faces the water. Black = an earlier test (sun, reach, no water) stopped it.
       dbg = dbgShimmerFactors;
+    } else if (u_debugView == 14) {
+      // The surf (alandWetState): red = the swash's territory (where the surf rules apply),
+      // green = the recent high water's wetness, blue = the far map's share (0 on the near map),
+      // over dim ground. Black ground = no surf map here at all (the still-level band).
+      dbg = mix(vec3(0.12) + 0.2 * max(dot(macroN, vec3(0.3, 0.9, 0.3)), 0.0),
+                g_dbgSwash, step(0.001, g_dbgSwash.x + g_dbgSwash.y + g_dbgSwash.z));
     }
     fragColor = vec4(dbg, 1.0);
   }

@@ -41,7 +41,8 @@
         {label: 'POM offset',      wire: false, view: 8},
         {label: 'wet ground (bank/film/under)', wire: false, view: 11},
         {label: 'water glow (x20)', wire: false, view: 12},
-        {label: 'water glow factors (sun/falloff/facing)', wire: false, view: 13}
+        {label: 'water glow factors (sun/falloff/facing)', wire: false, view: 13},
+        {label: 'surf (territory/memory wet/near-far)', wire: false, view: 14}
       ];
 
       var chip = document.createElement('div');

@@ -1081,7 +1081,9 @@ vec4 alandWetState(vec3 worldPos, int ids[SPLAT_SLOTS], float wts[SPLAT_SLOTS], 
       float k = smoothstep(0.0, 0.1, min(e.x, e.y));
       level = mix(wf.r, sw.r, k);
       memWet = k * smoothstep(0.0, max(u_swashLook.z, 0.001), sw.g - worldPos.y);
-      surfK = k;
+      // ...and only where the swash can reach (b, a-water's SwashSurfacePass): beyond it the
+      // surf rule's height-only band wet every low patch in the window, however far inland.
+      surfK = k * sw.b;
     }
   }
   float below = level - worldPos.y;

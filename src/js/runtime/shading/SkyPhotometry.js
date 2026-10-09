@@ -90,9 +90,31 @@ ALand.runtime = ALand.runtime || {};
   //the lighting branches), deliberately: if that library's budget ever does arrive, the two
   //exposure curves should agree rather than fight. Its author has also already found that 0.7
   //leaves the moonlit/moonless spread wider than the eye expects — so this is the knob to turn
-  //when night reads wrong, and turning it DOWN compresses the spread.
+  //when night reads wrong. HIGHER = the exposure follows the meter further = a brighter night
+  //(1 is the literal meter, midnight as noon); LOWER = darker, and a narrower spread.
+  //
+  //0.7 → 0.85, 2026-10-06 (Dante: "even on a full moon the world is REALLY dark… I got lost in
+  //the forest"). Measured on peaceful-island at full moon: metered EV100 −4.1, rendered −0.48
+  //at 0.7 — 3.6 stops under the grey card, and the ACES toe crushed what was left to ~1/255 on
+  //the ground. 0.85 renders it at −2.3 (1.8 stops under, ~3.5x the exposure); a moonless night
+  //still lands on EV_FLOOR, so a full moon reads clearly brighter than a new one.
+  //THE EYE HAS LIMITS, AND THIS IS WHERE THEY LIVE. A real eye adapts only so far, and it pays for
+  //what it gains: full dark adaptation takes 20-30 minutes, and below ~0.01 cd/m^2 vision goes
+  //rod-only (scotopic) — colour drains out, blues hold on longest (the Purkinje shift), detail
+  //softens. So a moonlit field is SEEN, but as a grey-blue, low-detail world, never as a dim
+  //copy of day. Two consequences for tuning:
+  //  - don't push NIGHT_ADAPT toward 1 to "fix" a dark night: the eye never adapts that far, and
+  //    EV_FLOOR is the hard stop where it gives up entirely;
+  //  - if night must be BRIGHTER to be playable, take the colour away as it brightens (a mesopic
+  //    desaturation/blue shift on the shaded output), so it still reads as night. Not built yet.
+  //⚠ The meter believes in a CLEAR moon. Under a cloud deck the beam is mostly gone and the
+  //ground is darker again than this predicts — metering the cloud transmittance at the camera
+  //is the next step if overcast nights still read black.
+  //
+  //LIVE: evaluate() reads the exported P.NIGHT_ADAPT / P.NIGHT_REF_EV / P.EV_FLOOR / P.EV_CEIL,
+  //so `ALand.runtime.SkyPhotometry.NIGHT_ADAPT = 0.9` in the console retunes the next frame.
   var NIGHT_REF_EV = 8.0;
-  var NIGHT_ADAPT  = 0.7;
+  var NIGHT_ADAPT  = 0.85;
   var EV_FLOOR = -6.0;     //a starless overcast night; below this there is nothing left to see
   var EV_CEIL  = 17.0;     //snow at noon, before the meter starts crushing it
 
@@ -258,6 +280,36 @@ ALand.runtime = ALand.runtime || {};
     EV_CEIL: EV_CEIL,
     NIGHT_REF_EV: NIGHT_REF_EV,
     NIGHT_ADAPT: NIGHT_ADAPT,
+    SKY_MATCH_MAX: 3.0,
+
+    //NEVER EXPOSE THE GROUND BRIGHTER THAN THE SKY THAT LIGHTS IT.
+    //
+    //a-land meters the world; a-starry-sky draws its own dome with its own exposure, which
+    //ignores ours. The two only agree if the ground's exposure tracks the sky's, and they do not
+    //at twilight. Measured on peaceful-island 2026-10-06 as P = exposure x envScale (envScale =
+    //lux per unit of the captured raw dome, so P is how bright we draw the ground relative to
+    //how bright the sky draws itself):
+    //    noon 0.2 · 16:00 0.3 · sun +8 deg 1.25 · sunrise +3 deg 3.0 · sun -1 deg 6.2 ·
+    //    sun -4 deg 12 · sun -12 deg 1.5 · midnight 1.0
+    //Day and night sit within a few x of each other; TWILIGHT bulges 2-3 stops brighter — the
+    //sky meters for 150 lux and lights the ground like noon, while the dome draws itself as dusk.
+    //That was Dante's "dusk is..." frame (green midday grass, a rainbow mirror for a road) and his
+    //"sunrise oversaturates". Physically a ground of albedo < 1 cannot out-shine the sky lighting
+    //it, so P has a ceiling; SKY_MATCH_MAX is that ceiling, and it binds ONLY in the bulge —
+    //noon, late afternoon, sunrise and night are below it and untouched.
+    //WHY 3 AND NOT THE "PHYSICAL" ~1: P is not a clean invariant across regimes — at night the
+    //moon's beam lights the ground on top of the dome, at dusk the dome is ALL of it — so 1.5
+    //(tried first) put dusk and sunrise darker than midnight, near black. Swept by eye on
+    //peaceful-island: 2.5 dark-but-readable at sun -1 deg, 3.5 a believable dusk at -4 deg;
+    //3 keeps sunrise (P 2-3) as it was and takes the dusk bulge (6-12) down 1-2 stops.
+    //LIVE: ALand.runtime.SkyPhotometry.SKY_MATCH_MAX = 4 (lighter dusks) / 2 (darker).
+    //Returns the lowest EV100 the exposure may take (null when there is no captured sky).
+    skyMatchFloorEV: function(envScaleY){
+      if(!(envScaleY > 0) || !isFinite(envScaleY)) return null;
+      var pMax = (typeof P.SKY_MATCH_MAX === 'number' && P.SKY_MATCH_MAX > 0) ? P.SKY_MATCH_MAX : 1.5;
+      //exposure = 1 / (Q_LENS * 2^EV) <= pMax / envScaleY
+      return Math.log(envScaleY / (Q_LENS * pMax)) / Math.LN2;
+    },
     TOA_LUX: TOA_LUX,
     STARLIGHT_LUX: STARLIGHT_LUX,
     FULL_MOON_LUX: FULL_MOON_LUX,
@@ -393,14 +445,17 @@ ALand.runtime = ALand.runtime || {};
       var ghi = directY * cosZ + _luma(sky);
 
       var L = MID_GREY * ghi / Math.PI;
-      var metered = (L > 1e-12) ? (Math.log(L * ISO / K_METER) / Math.LN2) : EV_FLOOR;
+      //The exported tunables, not the closure's copies — so a live edit actually lands.
+      var floorEV = _num(P.EV_FLOOR, EV_FLOOR), ceilEV = _num(P.EV_CEIL, EV_CEIL);
+      var refEV = _num(P.NIGHT_REF_EV, NIGHT_REF_EV), adapt = _num(P.NIGHT_ADAPT, NIGHT_ADAPT);
+      var metered = (L > 1e-12) ? (Math.log(L * ISO / K_METER) / Math.LN2) : floorEV;
       var ev = metered;
       //Compress the night, keeping the order. Above the reference the meter is believed exactly.
-      if(ev < NIGHT_REF_EV) ev = NIGHT_REF_EV + (ev - NIGHT_REF_EV) * NIGHT_ADAPT;
+      if(ev < refEV) ev = refEV + (ev - refEV) * adapt;
       ev += _num(o.exposureCompensation, 0);
-      if(!isFinite(ev)) ev = EV_FLOOR;
-      if(ev < EV_FLOOR) ev = EV_FLOOR;
-      if(ev > EV_CEIL) ev = EV_CEIL;
+      if(!isFinite(ev)) ev = floorEV;
+      if(ev < floorEV) ev = floorEV;
+      if(ev > ceilEV) ev = ceilEV;
 
       return {
         directLuxRGB: direct,

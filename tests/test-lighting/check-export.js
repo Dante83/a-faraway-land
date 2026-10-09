@@ -37,6 +37,13 @@ const ALand = { VERSION: '0.1.0' };
 ALand.runtime = ALand.runtime || {};
 ALand.runtime.streaming = ALand.runtime.streaming || {};
 new Function('ALand', fs.readFileSync(path.resolve(ROOT, 'src/js/runtime/streaming/LightReader.js'), 'utf8'))(ALand);
+new Function('ALand', 'module', fs.readFileSync(path.resolve(ROOT, 'src/js/runtime/terrain/LightBake.js'), 'utf8'))(ALand, {});
+//A tiny real bake of open flat ground: what "open" actually looks like coming out of the solver.
+function BAKEFLAT(){
+  const n = 17;
+  return ALand.runtime.terrain.LightBake.run({grid: new Float32Array(n * n), w: n, h: n, worldX: 64, worldZ: 64,
+    verticalRange: [0, 100], lights: [], params: {probeSpacing: 32, probeSpacingY: 16, surfaceTexelM: 4, surfaceRays: 32, bounces: 0}});
+}
 
 const X = ALand.runtime.terrain.LightTileExport;
 const E = X.encode;
@@ -319,21 +326,58 @@ const wrote = {};
 
   //DEFAULT_OPEN is the missing-tile VALUE, not an absence — and it is frozen.
   const O = LightReader.DEFAULT_OPEN;
-  assert(O.ao === 1 && O.skyVis === 1 && O.bentZ === 1 && O.bentX === 0,
+  //bentX/bentZ are the XZ components of the bent normal, so "up" is (0, 0) — the same value
+  //the bake writes for an open flat texel. This line asserted bentZ === 1 (a sideways normal)
+  //until 2026-10-06, and so locked the wrong default in.
+  assert(O.ao === 1 && O.skyVis === 1 && O.bentZ === 0 && O.bentX === 0,
     'DEFAULT_OPEN is fully open (ao 1, skyVis 1, bent normal up)');
+  {
+    const flat = BAKEFLAT();
+    //Per texel the bent normal is a finite ray fan's mean, so it scatters a little; its
+    //average over open ground is the thing DEFAULT_OPEN stands in for.
+    const S = flat.surface, N = S.n * S.n;
+    let mx = 0, mz = 0;
+    for(let i = 0; i < N; i++){ mx += S.bentX[i]; mz += S.bentZ[i]; }
+    mx /= N; mz /= N;
+    assert(Math.abs(mx - O.bentX) < 0.05 && Math.abs(mz - O.bentZ) < 0.05,
+      'DEFAULT_OPEN\'s bent normal is what the bake itself writes for open flat ground (mean ' +
+      mx.toFixed(3) + ', ' + mz.toFixed(3) + ')');
+  }
   assert(O.irrR === 0 && O.irrG === 0 && O.irrB === 0, 'DEFAULT_OPEN is unlit');
   try { O.ao = 0.5; } catch(e){ /* strict-mode throw is fine too */ }
   assert(O.ao === 1, 'DEFAULT_OPEN is frozen — a mutated field would silently relight a world');
 
+  //WHICH LOD a build stitches. It took maxLod unconditionally until 2026-10-06: 257 texels
+  //over a 4 km world (16 m) against the editor's 1024² bake (4 m).
+  {
+    const pick = (worldM, n, ts, maxLod) => LightReader.stitchLod({
+      tiles: {tileSize: ts, maxLod: maxLod}, surface: {texels: n, extent: [worldM, worldM]}});
+    const pitch = (worldM, ts, L) => ts * Math.pow(2, L) / (ts - 1);
+    assert(pick(4096, 1024, 256, 4) === 2, 'a 4 km / 1024² bake stitches lod 2 (≈4 m), not maxLod (16 m)');
+    for(const [worldM, n] of [[4096, 1024], [8192, 1024], [2048, 1024], [4096, 512], [1024, 512]]){
+      const L = pick(worldM, n, 256, 5);
+      assert(pitch(worldM, 256, L) <= (worldM / n) * 1.05,
+        'stitched lod ' + L + ' carries the bake\'s resolution (' + worldM + ' m / ' + n + ')');
+      assert(L === 0 || pitch(worldM, 256, L + 1) > (worldM / n) * 1.05 || L === 5,
+        '…and is the coarsest lod that does (' + worldM + ' m / ' + n + ')');
+    }
+    assert(pick(4096, 1024, 256, 4) <= 4 && LightReader.stitchLod({tiles: {tileSize: 256, maxLod: 4}}) === 4,
+      'a map with no surface block keeps the old maxLod behaviour');
+    assert(Math.ceil(65536 / (256 * Math.pow(2, pick(65536, 65536, 256, 8)))) * 255 + 1 <= LightReader.STITCH_MAX_TEXELS,
+      'the atlas cap holds even when the bake is finer than the cap allows');
+  }
+
   //The prefill setLightingFromDisk uses must encode to exactly DEFAULT_OPEN, or unwritten
   //regions of a stitched atlas would not match what getLightAt reports for the same spot.
-  //ao/skyVis/bentZ are exact; bentX is not, and cannot be: sn8 maps [-1,1] onto 0..255, so
+  //ao/skyVis are exact; the bent XZ are not, and cannot be: sn8 maps [-1,1] onto 0..255, so
   //no byte decodes to exactly 0 (128 → 0.0039). Chasing that would break the round-trip the
   //shader relies on, for a bent-normal error four thousandths of a unit wide. Bound it instead.
-  assert(255 / 255 === O.ao && E.snFromByte(255) === O.bentZ && 255 / 255 === O.skyVis,
-    'atlas prefill: ao, skyVis and bentZ decode to DEFAULT_OPEN exactly');
-  assert(Math.abs(E.snFromByte(128) - O.bentX) <= 1 / 255,
-    'atlas prefill: bentX decodes within one quantisation step of DEFAULT_OPEN');
+  assert(255 / 255 === O.ao && 255 / 255 === O.skyVis,
+    'atlas prefill: ao and skyVis decode to DEFAULT_OPEN exactly');
+  assert(Math.abs(E.snFromByte(128) - O.bentX) <= 1 / 255 && Math.abs(E.snFromByte(128) - O.bentZ) <= 1 / 255,
+    'atlas prefill: bent XZ (128,128) decode within one quantisation step of DEFAULT_OPEN');
+  assert(E.sn8(O.bentX) === 128 && E.sn8(O.bentZ) === 128,
+    'DEFAULT_OPEN\'s bent XZ encode to the prefill bytes (128,128)');
 }
 
 //--- 7: the atlas stitch (setLightingFromDisk's geometry) -----------------------------------
@@ -394,6 +438,60 @@ const wrote = {};
   const packed = new Float32Array(12);
   LIGHTS.shPackL1(probes, 0, packed);
   assert(packed.length === 12, 'shPackL1 emits 12 floats (the GPU only ever needs L1)');
+
+  //THE SHIPPED FILE (2026-10-06): L1 half floats + the terrain layout's column bases. A
+  //real bake on a ramp, through encode → bytes → decode, must sample like the live bake does
+  //on its L1 reduction (the L2 the editor holds differs from L1 by the dropped band, so the
+  //fair comparison is against shPackL1 of the same data).
+  {
+    const n = 17, grid = new Float32Array(n * n);
+    for(let iz = 0; iz < n; iz++) for(let ix = 0; ix < n; ix++) grid[iz * n + ix] = ix / (n - 1);
+    const BK = ALand.runtime.terrain.LightBake;
+    const live = BK.run({grid, w: n, h: n, worldX: 128, worldZ: 128, verticalRange: [0, 80],
+      lights: [LIGHTS.normalizeLight({id: 'g', lightKind: 'gi', x: 96, z: 64, yMode: 'absolute', yAbs: 70, y: 70,
+                gi: {shape: 'sphere', radius: 2, emissive: '#ff8040', emissiveIntensity: 300}})],
+      params: {probeSpacing: 16, surfaceTexelM: 8, surfaceRays: 8, bounces: 1}});
+    const enc = LIGHTS.encodeProbeFile(live);
+    const N = live.dims.nx * live.dims.ny * live.dims.nz;
+    assert(enc.manifest.fields === 'sh-l1-packed-rgb' && enc.manifest.layout === 'terrain',
+      'the shipped probe file is L1/f16 and carries the terrain layout');
+    assert(enc.bytes.byteLength <= N * 24 + 3 + live.dims.nx * live.dims.nz * 4,
+      'it is 24 B a probe + the column bases (' + (enc.bytes.byteLength / N).toFixed(1) + ' B/probe vs 108 for L2 f32)');
+    //Through a fresh ArrayBuffer, as fetch() would hand it over.
+    const buf = enc.bytes.buffer.slice(enc.bytes.byteOffset, enc.bytes.byteOffset + enc.bytes.byteLength);
+    const disk = LIGHTS.decodeProbeFile(buf, JSON.parse(JSON.stringify(enc.manifest)));
+    assert(disk.packed && disk.packedHalf && disk.base && disk.layers, 'decode yields packed L1 + bases + ladder');
+    let worstBase = 0;
+    for(let i = 0; i < disk.base.length; i++) worstBase = Math.max(worstBase, Math.abs(disk.base[i] - live.base[i]));
+    assert(worstBase === 0, 'column bases round-trip exactly (float32)');
+    //Reference: the live bake reduced to L1 in float32, sampled the same way.
+    const ref = {dims: live.dims, bounds: live.bounds, layout: live.layout, layers: live.layers, base: live.base,
+                 packed: new Float32Array(N * 12)};
+    const tmp = new Float32Array(12);
+    for(let i = 0; i < N; i++){ LIGHTS.shPackL1(live.probes, i * 27, tmp); ref.packed.set(tmp, i * 12); }
+    let worstRel = 0, peak = 0;
+    for(let k = 0; k < 200; k++){
+      const x = (k * 37) % 128, z = (k * 53) % 128, gy = x / 128 * 80, y = gy + 0.5 + (k % 7) * 6;
+      const a = LIGHTS.sampleProbes(disk, x, y, z, 0, 1, 0), b = LIGHTS.sampleProbes(ref, x, y, z, 0, 1, 0);
+      peak = Math.max(peak, b[0]);
+      worstRel = Math.max(worstRel, Math.abs(a[0] - b[0]));
+    }
+    assert(peak > 0.1 && worstRel <= peak * 2e-3,
+      'the shipped L1/f16 file samples like the live bake\'s L1 (worst ' + worstRel.toExponential(2) +
+      ' lx of a ' + peak.toFixed(1) + ' lx peak — half-float rounding only)');
+    //An old-format file (L2 f32, box) still decodes.
+    const old = new Float32Array(2 * 2 * 2 * 27); old[0] = 1;
+    const oldVol = LIGHTS.decodeProbeFile(old.buffer, {fields: 'sh-l2-rgb', dtype: 'float32', stride: 27,
+      dims: {nx: 2, ny: 2, nz: 2}, bounds: {min: {x: 0, y: 0, z: 0}, max: {x: 1, y: 1, z: 1}}});
+    assert(oldVol.probes && oldVol.layout === 'box', 'an L2/float32 file from before 2026-10-06 still decodes');
+    let threw = false;
+    try { LIGHTS.decodeProbeFile(buf.slice(0, 100), enc.manifest); } catch(e){ threw = true; }
+    assert(threw, 'a truncated file is refused, not sampled');
+    //floatToHalf/halfToFloat are inverse on every finite half.
+    let badH = 0;
+    for(let h = 0; h < 0x7c00; h++){ if(LIGHTS.floatToHalf(LIGHTS.halfToFloat(h)) !== h) badH++; }
+    assert(badH === 0, 'floatToHalf ∘ halfToFloat is the identity on every finite half');
+  }
 }
 
 //--- 9: manifest lockstep with schema.js -----------------------------------------------------

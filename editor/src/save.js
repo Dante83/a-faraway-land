@@ -1715,21 +1715,22 @@ window.ALandEditor = window.ALandEditor || {};
     });
 
     return chain.then(function(){
-      //Probe volume. new Blob([f32]) serialises the whole underlying buffer, which is right
-      //here because LightBake allocates `probes` fresh (it is never a subarray view).
+      //Probe volume, in the shipped format: SH-L1 half floats + the terrain layout's column
+      //bases (core/lights.encodeProbeFile — the reader decodes with its twin). The manifest
+      //it returns is parked for the map.json write below, so the two cannot disagree.
       if(!bake.probes || !bake.probes.length) return null;
-      var bytes = bake.probes.byteLength;
+      var enc = ALand.core.lights.encodeProbeFile(bake);
+      park.probeManifest = enc.manifest;
+      var bytes = enc.bytes.byteLength;
       //Say the size out loud. A big world's probe grid can run to tens of MB, and "the dist
       //build is enormous" is a much harder thing to diagnose after the fact than a line here.
       console.log('[a-land lighting export] probes ' + bake.dims.nx + '×' + bake.dims.ny + '×' + bake.dims.nz +
-                  ' · stride ' + bake.stride + ' · ' + (bytes / 1048576).toFixed(1) + ' MB');
+                  ' · ' + enc.manifest.layout + ' layout · SH-L1 f16 · ' + (bytes / 1048576).toFixed(1) + ' MB');
       if(bytes > 64 * 1048576){
         console.warn('[a-land lighting export] lighting-probes.bin is ' + (bytes / 1048576).toFixed(0) +
-                     ' MB — too big to ship comfortably. The GPU path only consumes shPackL1 (12 of the ' +
-                     '27 floats), so an L1/float16 reduction would be lossless for it at ~22% the size; ' +
-                     'that reduction is not built yet. Consider a coarser probe spacing for now.');
+                     ' MB — too big to ship comfortably. Use a coarser bake quality (probe spacing).');
       }
-      return blobToBase64(new Blob([bake.probes])).then(function(b64){ return postTile(LIGHT_PROBES_PATH, b64); });
+      return blobToBase64(new Blob([enc.bytes])).then(function(b64){ return postTile(LIGHT_PROBES_PATH, b64); });
     }).then(function(){
       //lights.json — the live/baked split, DECIDED rather than recomputed. A standalone
       //runtime cannot re-derive it: the rule needs the bake's own state (see
@@ -1779,14 +1780,10 @@ window.ALandEditor = window.ALandEditor || {};
         mapJson.lighting = {
           version: 1,
           bakedAt: park.bakedAt || Date.now(),
-          probes: (bake.probes && bake.probes.length) ? {
-            file: LIGHT_PROBES_FILE,
-            bounds: bake.bounds,                     //NESTED {min,max} — see schema.js
-            dims: bake.dims,                         //OBJECT {nx,ny,nz} — see schema.js
-            stride: bake.stride,
-            fields: 'sh-l2-rgb', dtype: 'float32', endian: 'little',
-            order: 'x-fastest,y,z'
-          } : null,
+          //The manifest encodeProbeFile wrote alongside the bytes (fields/dtype/stride/layout/
+          //layers/baseOffset) — NESTED bounds, OBJECT dims, see schema.js.
+          probes: (park.probeManifest && bake.probes && bake.probes.length)
+            ? Object.assign({file: LIGHT_PROBES_FILE}, park.probeManifest) : null,
           tiles: {
             url: 'tiles/light', source: 'light', tileSize: tileSize, maxLod: maxLod,
             channels: { r: 'ao', g: 'bentNormalX', b: 'bentNormalZ', a: 'skyVisibility' },
@@ -1798,6 +1795,8 @@ window.ALandEditor = window.ALandEditor || {};
             missing: 'unlit', wrote: wrote          //SAME index — both payloads or neither
           },
           surface: { texels: S.n, extent: [S.worldX, S.worldZ] },
+          //Mean linear ground albedo, for objects' analytic sun ground-bounce (see LightBake).
+          groundAlbedo: bake.groundAlbedo ? bake.groundAlbedo.map(function(v){ return +v.toFixed(4); }) : null,
           lights: { file: LIGHTS_JSON_FILE, count: lightsManifest ? lightsManifest.lights.length : 0,
                     bakedAway: lightsManifest ? lightsManifest.bakedAway.length : 0 },
           stats: {

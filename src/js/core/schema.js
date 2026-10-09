@@ -25,10 +25,18 @@ ALand.core.KNOWN_MAP_FIELDS = [
   //re-bake — only moving geometry or a static light does.
   //  probes: { file: 'lighting-probes.bin',
   //            bounds: {min:{x,y,z}, max:{x,y,z}},   dims: {nx,ny,nz},
-  //            stride: 27, fields: 'sh-l2-rgb', dtype: 'float32', endian: 'little',
-  //            order: 'x-fastest,y,z' }
-  //    — packed SH RADIANCE probes, the SoundProbeBake packing: index = x + nx*(y + ny*z),
-  //    and within a probe, coefficient-major with RGB interleaved (probe[c*3 + {0,1,2}]).
+  //            stride: 12, fields: 'sh-l1-packed-rgb', dtype: 'float16', endian: 'little',
+  //            order: 'x-fastest,y,z',
+  //            layout: 'terrain'|'box', layers: {first, h0, ratio}, baseOffset, baseDtype:'float32' }
+  //    — SH-L1 IRRADIANCE probes with the cosine lobe pre-folded (core/lights.shPackL1: per
+  //    colour (c.x, c.y, c.z, c0), so E(N) = c0 + c·N), half floats, index = x + nx*(y + ny*z).
+  //    `layout: 'terrain'` (the default since 2026-10-06): probe (ix,iy,iz) sits at
+  //    base[ix + nx*iz] + lights.probeLayerHeight(iy, layers) — layers FOLLOW THE GROUND —
+  //    and the nx·nz float32 column bases follow the SH block at byteOffset `baseOffset`.
+  //    `layout: 'box'`: layers evenly spaced over bounds.min.y..max.y.
+  //    One encoder/decoder pair: core/lights.encodeProbeFile / decodeProbeFile.
+  //    OLDER FILES: fields 'sh-l2-rgb', stride 27, dtype float32 — SH-L2 RADIANCE, coefficient-
+  //    major with RGB interleaved (probe[c*3 + {0,1,2}]), always box layout. Still read.
   //    Objects sample it through core/lights.sampleProbes (trilerp + cosine-lobe convolution).
   //    NOTE the shapes: `bounds` is NESTED and `dims` is an OBJECT, because that is what
   //    LightBake.run returns and what ObjectMaterial.setProbeVolume reads. This comment used
@@ -56,6 +64,10 @@ ALand.core.KNOWN_MAP_FIELDS = [
   //    what exists poisons those tiles for the session.
   //  irradianceRange rides here so decode always matches the bake that wrote it; LightBake
   //    snaps it to a 1-2-5-10 ladder (_friendlyRange) so re-bakes rarely re-scale the tiles.
+  //  surface: { texels, extent: [x, z] } — the bake's own lightmap resolution. A build
+  //    stitches the coarsest tile lod that still carries it (LightReader.stitchLod).
+  //  groundAlbedo: [r, g, b] — the world's mean LINEAR ground albedo, for objects' analytic
+  //    sun ground-bounce. Absent → LightBake.DEFAULT_ALBEDO grey.
   //  horizon: { mode: 'runtime', resolution, azimuths, soft, worldX, worldZ, sourceLod? }
   //    — the terrain's SUN SELF-SHADOW, and the one `lighting` product that is a RECIPE
   //    rather than data. Per texel it is the skyline angle in K compass directions, so the

@@ -375,30 +375,174 @@ ALand.core.lights = {
     return [r > 0 ? r : 0, g > 0 ? g : 0, b > 0 ? b : 0];   //ringing can dip negative; clamp
   },
 
-  //Trilinear probe fetch at a world point → irradiance [r,g,b] on a normal. `bake` is the
-  //loaded artifact {bounds, dims, probes}. Out-of-bounds clamps to the edge probe.
-  sampleProbes: function(bake, x, y, z, nx, ny, nz){
-    if(!bake || !bake.probes || !bake.dims) return [0, 0, 0];
-    var d = bake.dims, bmin = bake.bounds.min, bmax = bake.bounds.max;
+  //--- the probe grid's VERTICAL layout ------------------------------------------
+  //Two layouts, named by the volume's `layout`:
+  //  'box'     — the original: ny layers evenly spaced over bounds.min.y..max.y. Every layer
+  //              is a flat sheet across the whole world, so on real relief most of them are
+  //              buried under the hills or hang in empty air above the valleys, and an object
+  //              standing on the ground interpolates between probes tens of metres apart.
+  //  'terrain' — layers FOLLOW THE GROUND (2026-10-06). Column (ix,iz) has a base height
+  //              `base[ix + nx*iz]` (the terrain under it) and layer iy sits at
+  //                  base + first + h0·(ratio^iy − 1)
+  //              — a geometric ladder, dense where objects stand (1 m, ~2 m, ~4 m, …) and
+  //              sparse up high. The inverse is closed-form, so the shader needs no table.
+  //A volume with no `layout` is 'box' (every file written before the terrain layout).
+  probeLayerHeight: function(iy, L){
+    return L.first + L.h0 * (Math.pow(L.ratio, iy) - 1);
+  },
+  //Fractional layer index for a height ABOVE THE COLUMN BASE, clamped to [0, ny-1]. The
+  //exact inverse of probeLayerHeight; ObjectMaterial's alandProbeLayerF is the same line.
+  probeLayerF: function(h, L, ny){
+    var f = Math.log(Math.max(h - L.first, 0) / L.h0 + 1) / Math.log(L.ratio);
+    return f < 0 ? 0 : (f > ny - 1 ? ny - 1 : f);
+  },
+  //The ladder for ny layers from `first` metres to `top` metres above the ground.
+  probeLadder: function(ny, first, top, ratio){
+    ny = Math.max(2, ny | 0); ratio = Math.max(1.01, +ratio || 1.6);
+    return {first: +first, h0: (top - first) / (Math.pow(ratio, ny - 1) - 1), ratio: ratio};
+  },
+
+  //Bilinear column base at fractional grid coords (fx, fz) — the same filter the GPU's
+  //hardware bilinear gives the base layer of the atlas.
+  _probeBase: function(vol, fx, fz){
+    var d = vol.dims, B = vol.base;
+    var x0 = fx | 0, z0 = fz | 0, x1 = Math.min(d.nx - 1, x0 + 1), z1 = Math.min(d.nz - 1, z0 + 1);
+    var tx = fx - x0, tz = fz - z0;
+    return (B[x0 + d.nx * z0] * (1 - tx) + B[x1 + d.nx * z0] * tx) * (1 - tz) +
+           (B[x0 + d.nx * z1] * (1 - tx) + B[x1 + d.nx * z1] * tx) * tz;
+  },
+
+  //Trilinear probe fetch at a world point → irradiance [r,g,b] on a normal. `vol` is a
+  //probe volume {bounds, dims, layout?, layers?, base?} carrying EITHER `probes` (L2
+  //radiance, 27 floats a probe — a live bake) OR `packed` (shPackL1's 12 floats a probe,
+  //the cosine lobe already folded in — what a build ships). Out-of-bounds clamps to the edge.
+  sampleProbes: function(vol, x, y, z, nx, ny, nz){
+    if(!vol || !(vol.probes || vol.packed) || !vol.dims) return [0, 0, 0];
+    var d = vol.dims, bmin = vol.bounds.min, bmax = vol.bounds.max;
     var fx = (x - bmin.x) / Math.max(1e-6, bmax.x - bmin.x) * (d.nx - 1);
-    var fy = (y - bmin.y) / Math.max(1e-6, bmax.y - bmin.y) * (d.ny - 1);
     var fz = (z - bmin.z) / Math.max(1e-6, bmax.z - bmin.z) * (d.nz - 1);
     fx = Math.min(d.nx - 1, Math.max(0, fx));
-    fy = Math.min(d.ny - 1, Math.max(0, fy));
     fz = Math.min(d.nz - 1, Math.max(0, fz));
+    var fy;
+    if(vol.layout === 'terrain') fy = this.probeLayerF(y - this._probeBase(vol, fx, fz), vol.layers, d.ny);
+    else {
+      fy = (y - bmin.y) / Math.max(1e-6, bmax.y - bmin.y) * (d.ny - 1);
+      fy = Math.min(d.ny - 1, Math.max(0, fy));
+    }
     var x0 = fx | 0, y0 = fy | 0, z0 = fz | 0;
     var x1 = Math.min(d.nx - 1, x0 + 1), y1 = Math.min(d.ny - 1, y0 + 1), z1 = Math.min(d.nz - 1, z0 + 1);
     var tx = fx - x0, ty = fy - y0, tz = fz - z0;
     var out = [0, 0, 0];
+    //L1 is linear in its coefficients, so trilerping the evaluations equals evaluating the
+    //trilerped coefficients — which is what the GPU does. The final clamp stays outside.
+    var L1 = !vol.probes;
     for(var c = 0; c < 8; c++){
       var ux = (c & 1) ? x1 : x0, uy = (c & 2) ? y1 : y0, uz = (c & 4) ? z1 : z0;
       var wgt = ((c & 1) ? tx : 1 - tx) * ((c & 2) ? ty : 1 - ty) * ((c & 4) ? tz : 1 - tz);
       if(wgt <= 0) continue;
       var idx = ux + d.nx * (uy + d.ny * uz);
-      var e = this.shIrradiance(bake.probes, idx * 27, nx, ny, nz);
+      var e = L1 ? this.shL1Eval(vol.packed, idx * 12, nx, ny, nz, true)
+                 : this.shIrradiance(vol.probes, idx * 27, nx, ny, nz);
       out[0] += e[0] * wgt; out[1] += e[1] * wgt; out[2] += e[2] * wgt;
     }
+    if(L1){ out[0] = Math.max(0, out[0]); out[1] = Math.max(0, out[1]); out[2] = Math.max(0, out[2]); }
     return out;
+  },
+
+  //Evaluate one shPackL1-packed probe at `off` in a packed buffer: E = c0 + c·N per channel
+  //(the GPU's dot(sh, vec4(N,1))). `raw` skips the clamp, for callers that interpolate
+  //before clamping. evalL1 below is the single-probe, clamped form.
+  shL1Eval: function(p, off, nx, ny, nz, raw){
+    var r = p[off] * nx + p[off + 1] * ny + p[off + 2] * nz + p[off + 3];
+    var g = p[off + 4] * nx + p[off + 5] * ny + p[off + 6] * nz + p[off + 7];
+    var b = p[off + 8] * nx + p[off + 9] * ny + p[off + 10] * nz + p[off + 11];
+    return raw ? [r, g, b] : [Math.max(0, r), Math.max(0, g), Math.max(0, b)];
+  },
+
+  //IEEE half → float, for the shipped probe file (Node-pure; three's DataUtils is not
+  //available here). Handles subnormals, inf and NaN.
+  halfToFloat: function(h){
+    var s = (h & 0x8000) ? -1 : 1, e = (h >> 10) & 0x1f, m = h & 0x3ff;
+    if(e === 0) return s * m * 5.960464477539063e-8;          //2^-24
+    if(e === 31) return m ? NaN : s * Infinity;
+    return s * Math.pow(2, e - 15) * (1 + m / 1024);
+  },
+  //float → IEEE half, round-to-nearest-even. Mirror of halfToFloat so the editor's save and
+  //Node tests share one encoder (three's toHalfFloat is the same contract).
+  floatToHalf: (function(){
+    var f32 = new Float32Array(1), u32 = new Uint32Array(f32.buffer);
+    return function(v){
+      f32[0] = v;
+      var x = u32[0], sign = (x >>> 16) & 0x8000, e = (x >>> 23) & 0xff, m = x & 0x7fffff;
+      if(e === 0xff) return sign | 0x7c00 | (m ? 0x200 : 0);
+      var he = e - 127 + 15;
+      if(he >= 31) return sign | 0x7c00;
+      if(he <= 0){
+        if(he < -10) return sign;
+        m |= 0x800000;
+        var shift = 14 - he, hm = m >>> shift, rem = m & ((1 << shift) - 1), half = 1 << (shift - 1);
+        if(rem > half || (rem === half && (hm & 1))) hm++;
+        return sign | hm;
+      }
+      var hm2 = m >>> 13, rem2 = m & 0x1fff;
+      var out = sign | (he << 10) | hm2;
+      if(rem2 > 0x1000 || (rem2 === 0x1000 && (hm2 & 1))) out++;
+      return out;
+    };
+  })(),
+
+  //--- the shipped probe FILE (lighting-probes.bin) --------------------------------
+  //Since 2026-10-06 a build ships what the GPU samples and nothing more: shPackL1's 12
+  //values a probe as IEEE half floats (24 B, against the old L2 float32's 108 B), then — for
+  //the terrain layout — each column's ground height as float32 (heights need the precision;
+  //there are only nx·nz of them). The manifest (map.json lighting.probes) describes it:
+  //  {fields:'sh-l1-packed-rgb', dtype:'float16', stride:12, layout, layers, baseOffset}
+  //A file with fields 'sh-l2-rgb' is the old format and still decodes (as `probes`).
+  //One encoder and one decoder, here, so the editor's save and the runtime's reader cannot
+  //disagree about a byte.
+  encodeProbeFile: function(vol){
+    var d = vol.dims, N = d.nx * d.ny * d.nz, packed = new Float32Array(12);
+    var terrain = vol.layout === 'terrain' && vol.base;
+    var shBytes = N * 12 * 2, baseOffset = (shBytes + 3) & ~3;
+    var buf = new ArrayBuffer(baseOffset + (terrain ? d.nx * d.nz * 4 : 0));
+    var u16 = new Uint16Array(buf, 0, N * 12);
+    for(var i = 0; i < N; i++){
+      this.shPackL1(vol.probes, i * this.PROBE_STRIDE_L2, packed);
+      for(var c = 0; c < 12; c++) u16[i * 12 + c] = this.floatToHalf(packed[c]);
+    }
+    if(terrain) new Float32Array(buf, baseOffset, d.nx * d.nz).set(vol.base);
+    var manifest = {
+      bounds: vol.bounds, dims: d, stride: 12,
+      fields: 'sh-l1-packed-rgb', dtype: 'float16', endian: 'little', order: 'x-fastest,y,z',
+      layout: terrain ? 'terrain' : 'box'
+    };
+    if(terrain){ manifest.layers = vol.layers; manifest.baseOffset = baseOffset; manifest.baseDtype = 'float32'; }
+    return {bytes: new Uint8Array(buf), manifest: manifest};
+  },
+  //ArrayBuffer + manifest → a probe volume ObjectMaterial.setProbeVolume and sampleProbes
+  //both take. Returns null (with a reason in .error on the thrown path) on any mismatch —
+  //sampling a misdescribed grid is the worst failure, plausible-looking garbage.
+  decodeProbeFile: function(buf, cfg){
+    var d = cfg.dims || {}, N = (d.nx | 0) * (d.ny | 0) * (d.nz | 0);
+    var vol = {dims: d, bounds: cfg.bounds, layout: cfg.layout || 'box'};
+    if(cfg.fields === 'sh-l1-packed-rgb'){
+      if(cfg.dtype !== 'float16' || (cfg.stride | 0) !== 12) throw new Error('unsupported probe encoding ' + cfg.dtype + '/' + cfg.stride);
+      if(buf.byteLength < N * 24) throw new Error('probe file has ' + buf.byteLength + ' B, manifest needs ' + N * 24);
+      var u16 = new Uint16Array(buf, 0, N * 12), f = new Float32Array(N * 12);
+      for(var i = 0; i < f.length; i++) f[i] = this.halfToFloat(u16[i]);
+      vol.packedHalf = u16; vol.packed = f; vol.stride = 12;
+    } else {
+      var p = new Float32Array(buf), stride = cfg.stride || 27;
+      if(N && p.length !== N * stride) throw new Error('probe file has ' + p.length + ' floats, manifest describes ' + N * stride);
+      vol.probes = p; vol.stride = stride;
+    }
+    if(vol.layout === 'terrain'){
+      var off = cfg.baseOffset | 0, nb = (d.nx | 0) * (d.nz | 0);
+      if(!cfg.layers || off + nb * 4 > buf.byteLength) throw new Error('terrain probe layout without its column bases');
+      vol.base = new Float32Array(buf.slice(off, off + nb * 4));
+      vol.layers = cfg.layers;
+    }
+    return vol;
   },
 
   //--- SH-L1 packing for the GPU probe volume ------------------------------------
@@ -411,7 +555,11 @@ ALand.core.lights = {
   //
   //Dropping L2 costs the sharp lobes (a hard directional bounce softens), which is the
   //standard trade every engine makes for probe volumes — L1 is what Unity ships as
-  //SHAr/SHAg/SHAb. The L2 coefficients stay in the file for anything that wants them.
+  //SHAr/SHAg/SHAb. ⚠ The price, measured: a probe that holds ONE delta lobe (a single
+  //bright source) evaluates to 0.75× its true irradiance on a normal facing it under L1
+  //(0.25 + 0.5), against 1.0625× under L2 — truncation, not a bug; the light is not lost,
+  //it is spread toward the sides. Since 2026-10-06 the shipped file is L1 only (see
+  //encodeProbeFile): the GPU never read anything else.
   //
   //Packs to THREE RGBA quadruplets — one per colour channel — laid out (c.x, c.y, c.z, c0)
   //so the shader can do dot(shAr, vec4(N, 1.0)).
@@ -434,12 +582,7 @@ ALand.core.lights = {
   //CPU twin of the shader's evaluation (tests + any CPU-side consumer): irradiance from a
   //packed L1 triple on a normal. Clamped at 0 — L1 ringing can dip negative.
   evalL1: function(packed, nx, ny, nz){
-    var out = [0, 0, 0];
-    for(var c = 0; c < 3; c++){
-      var e = packed[c * 4] * nx + packed[c * 4 + 1] * ny + packed[c * 4 + 2] * nz + packed[c * 4 + 3];
-      out[c] = e > 0 ? e : 0;
-    }
-    return out;
+    return this.shL1Eval(packed, 0, nx, ny, nz, false);
   },
 
   //--- runtime light budget -----------------------------------------------------

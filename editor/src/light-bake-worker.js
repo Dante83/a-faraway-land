@@ -36,11 +36,13 @@ self.onmessage = function(e){
     });
     if(!res){ self.postMessage({ type: 'error', message: 'light bake returned null (bad inputs)' }); return; }
     var S = res.surface;
-    self.postMessage({ type: 'done', result: res }, [
+    var xfer = [
       res.probes.buffer,
       S.irrR.buffer, S.irrG.buffer, S.irrB.buffer,
       S.ao.buffer, S.bentX.buffer, S.bentZ.buffer, S.skyVis.buffer
-    ]);
+    ];
+    if(res.base) xfer.push(res.base.buffer);       //terrain-following probe layout's column bases
+    self.postMessage({ type: 'done', result: res }, xfer);
   } catch(err){
     self.postMessage({ type: 'error', message: String(err && err.message || err) });
   }

@@ -609,7 +609,10 @@ ALand.runtime.director.TerrainDirector.prototype.setLightingBake = function(bake
   //same bake, two consumers, so a house lit by a baked area light gets the light on the
   //side that faces it, and the shadow it casts on the ground agrees with the shadow on
   //its own wall.
-  if(ALand.runtime.ObjectMaterial) ALand.runtime.ObjectMaterial.setProbeVolume(bake || null);
+  if(ALand.runtime.ObjectMaterial){
+    ALand.runtime.ObjectMaterial.setProbeVolume(bake || null);
+    if(bake && bake.groundAlbedo) ALand.runtime.ObjectMaterial.setGroundAlbedo(bake.groundAlbedo);
+  }
 };
 
 //Upload an already-encoded surface pair. The one place the light textures are created, so
@@ -640,15 +643,17 @@ ALand.runtime.director.TerrainDirector.prototype._setLightSurfaceTextures = func
 //{probes,dims,bounds,stride} shape it takes from a live bake, so baked lighting on objects
 //is byte-for-byte what the editor showed, with no shader work at all.
 //
-//Terrain gets the pyramid's COARSEST lod stitched into one world-space texture pair. That
-//is a deliberate scope line, not a shortcut: the terrain light path is a single world-space
-//texture addressed by u_lightOrigin/u_lightExtent, not a per-patch binding, so one coarse
-//image is exactly the shape the shader already wants — and it reproduces what the editor
-//itself displays, since setLightingBake uploads one world-space image too. Per-patch
-//high-res light tiles are a later slice; when it lands, u_lightExtent/u_lightOrigin already
-//parameterise an arbitrary rectangle, so it is a uniform change with NO shader edit.
+//Terrain gets ONE lod of the pyramid stitched into one world-space texture pair — the shape
+//the shader already wants (a single world texture addressed by u_lightOrigin/u_lightExtent).
+//WHICH lod is LightReader.stitchLod's call: the coarsest one that still carries the bake's own
+//resolution, so a build shows what the editor showed. (Until 2026-10-06 this always took
+//maxLod — 257 texels over a 4 km world, 16 m a texel, against the editor's 4 m: every dist
+//build's lightmap was four times blurrier than the bake that wrote it.) Per-patch high-res
+//light tiles are a later slice; u_lightExtent/u_lightOrigin already parameterise an
+//arbitrary rectangle, so that is a uniform change with NO shader edit.
 //
 //Returns Promise<boolean> — true when something was adopted.
+
 ALand.runtime.director.TerrainDirector.prototype.setLightingFromDisk = function(reader){
   var self = this;
   if(!reader || !reader.available) return Promise.resolve(false);
@@ -668,14 +673,18 @@ ALand.runtime.director.TerrainDirector.prototype.setLightingFromDisk = function(
   var probeStep = reader.loadProbes().then(function(vol){
     if(superseded()) return false;
     if(vol && ALand.runtime.ObjectMaterial) ALand.runtime.ObjectMaterial.setProbeVolume(vol);
+    //Absent on a map written before 2026-10-06 → objects keep the default grey, as before.
+    if(cfg.groundAlbedo && ALand.runtime.ObjectMaterial) ALand.runtime.ObjectMaterial.setGroundAlbedo(cfg.groundAlbedo);
     return !!vol;
   });
 
-  //Coarsest lod: span = tileSize·2^maxLod, so this is typically a 1×1 or 2×2 grid.
-  var span = tileSize * Math.pow(2, maxLod);
+  var lod = ALand.runtime.streaming.LightReader.stitchLod(cfg);
+  var span = tileSize * Math.pow(2, lod);
   var nx = Math.max(1, Math.ceil(extent[0] / span));
   var ny = Math.max(1, Math.ceil(extent[1] / span));
-  var wrote = (cfg.tiles && cfg.tiles.wrote && cfg.tiles.wrote[maxLod]) || [];
+  //An unwritten tile at THIS lod is open by its own content (buildTile omits per tile), so
+  //the prefill below is the right answer for it — no coarser-lod fallback is needed.
+  var wrote = (cfg.tiles && cfg.tiles.wrote && cfg.tiles.wrote[lod]) || [];
   var have = {};
   for(var i = 0; i < wrote.length; i++) have[wrote[i][0] + '_' + wrote[i][1]] = true;
 
@@ -688,8 +697,8 @@ ALand.runtime.director.TerrainDirector.prototype.setLightingFromDisk = function(
 
   var stitchStep = Promise.all(jobs.map(function(j){
     return Promise.all([
-      fetch(self._urlForTile('light', maxLod, j.x, j.y)),
-      fetch(self._urlForTile('lightGI', maxLod, j.x, j.y))
+      fetch(self._urlForTile('light', lod, j.x, j.y)),
+      fetch(self._urlForTile('lightGI', lod, j.x, j.y))
     ]).then(function(rs){
       if(!rs[0].ok) return null;
       return Promise.all([
@@ -715,10 +724,11 @@ ALand.runtime.director.TerrainDirector.prototype.setLightingFromDisk = function(
     var texA = new Uint8Array(W * H * 4), texB = new Uint8Array(W * H * 4);
     //Unwritten regions must read as OPEN, not black — the missing-tile rule. Prefill
     //before blitting, or every gap in a sparsely-lit world becomes a dark square.
-    //(255,128,255,255) is DEFAULT_OPEN encoded: ao 1, bentX 0, bentZ +1, skyVis 1.
+    //(255,128,128,255) is DEFAULT_OPEN encoded: ao 1, bent normal XZ (0,0) = straight up,
+    //skyVis 1. (It wrote bentZ +1 once — a sideways normal, bentY 0 — see LightReader.)
     for(var p = 0; p < W * H; p++){
       var q = p * 4;
-      texA[q] = 255; texA[q + 1] = 128; texA[q + 2] = 255; texA[q + 3] = 255;
+      texA[q] = 255; texA[q + 1] = 128; texA[q + 2] = 128; texA[q + 3] = 255;
       texB[q + 3] = 255;                                  //irradiance stays 0 = unlit
     }
     for(var k = 0; k < tiles.length; k++){
@@ -1220,9 +1230,10 @@ ALand.runtime.director.TerrainDirector.prototype._applyHorizonUniforms = functio
 //mips -- and because _setLightSurfaceTextures is the only place either is ever built.
 //
 //⚠ THE TWO DataTextures STAY. They are the blit sources, and ObjectMaterial reads the
-//occlusion half DIRECTLY for the sun's ground bounce (setGroundLight below) -- it compiles as
-//GLSL ES 1.00, which has no sampler2DArray at all. When that flips to GLSL3 this can hand it
-//layer 0 and the standalone _lightTex can go.
+//occlusion half DIRECTLY for the sun's ground bounce (setGroundLight below). (This said objects
+//compile as GLSL ES 1.00; they have not since ObjectMaterial.adopt() moved them to GLSL3 — its
+//probe volume is already a sampler2DArray — so handing objects layer 0 and retiring the
+//standalone _lightTex is now possible, just not done.)
 ALand.runtime.director.TerrainDirector.prototype._buildLightArray = function(w, h){
   var renderer = this.sceneEl && this.sceneEl.renderer;
   var TTA = ALand.runtime.streaming && ALand.runtime.streaming.TileTextureArray;

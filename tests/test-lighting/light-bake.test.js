@@ -74,7 +74,7 @@ function surfAt(res, x, z){
   const res = BAKE.run(Object.assign({}, W, {
     lights: [light({lightKind: 'gi', x: 32, z: 32, yMode: 'absolute', yAbs: 20, y: 20,
                     gi: {shape: 'sphere', radius: 1, emissive: '#ffffff', emissiveIntensity: 100}})],
-    params: {probeSpacing: 8, probeSpacingY: 5, surfaceTexelM: 8, surfaceRays: 8, bounces: 1}
+    params: {probeLayout: 'box', probeSpacing: 8, probeSpacingY: 5, surfaceTexelM: 8, surfaceRays: 8, bounces: 1}
   }));
   ok(res, 'bake returns a result');
   //Check the probe ON its grid point, not between: inverse-square is convex, so trilerping
@@ -91,6 +91,19 @@ function surfAt(res, x, z){
   const e2 = LIGHTS.shIrradiance(res.probes, (pix + d.nx * (piy + d.ny * piz)) * 27, 0, 1, 0);
   const analytic = Math.PI * 100 * (1 / (dist * dist)) * 1.0625;
   near(e2[0], analytic, analytic * 0.12, 'GI sphere probe reads the analytic inverse-square irradiance');
+}
+
+//--- 1b: the ground albedo objects bounce off -----------------------------------
+//Objects can't read the albedo grid (it never ships), so the bake hands them its mean.
+{
+  const W = flatWorld(64);
+  const red = BAKE.run(Object.assign({}, W, {lights: [], albedoAt: () => [0.6, 0.2, 0.1],
+    params: {probeSpacing: 32, probeSpacingY: 16, surfaceTexelM: 8, surfaceRays: 8, bounces: 0}}));
+  ok(red.groundAlbedo && Math.abs(red.groundAlbedo[0] - 0.6) < 1e-6 && Math.abs(red.groundAlbedo[2] - 0.1) < 1e-6,
+     'the bake reports the mean ground albedo it traced (a red world reads red)');
+  const bare = BAKE.run(Object.assign({}, W, {lights: [],
+    params: {probeSpacing: 32, probeSpacingY: 16, surfaceTexelM: 8, surfaceRays: 8, bounces: 0}}));
+  ok(Math.abs(bare.groundAlbedo[1] - BAKE.DEFAULT_ALBEDO[1]) < 1e-6, 'an unpainted world reports the default grey');
 }
 
 //--- 2: the bake/runtime split (double-counting guard) --------------------------
@@ -271,7 +284,7 @@ function surfAt(res, x, z){
   const res = BAKE.run(Object.assign({}, W, {
     lights: [light({lightKind: 'gi', x: 32, z: 32, yMode: 'absolute', yAbs: 20, y: 20,
                     gi: {shape: 'sphere', radius: 2, emissive: '#ffffff', emissiveIntensity: 200}})],
-    params: {probeSpacing: 8, probeSpacingY: 5, surfaceTexelM: 8, surfaceRays: 8, probeRays: 32, bounces: 1}
+    params: {probeLayout: 'box', probeSpacing: 8, probeSpacingY: 5, surfaceTexelM: 8, surfaceRays: 8, bounces: 1}
   }));
   const d = res.dims;
   const pix = Math.round(d.nx / 2), piy = 2, piz = Math.round(d.nz / 2);
@@ -297,13 +310,63 @@ function surfAt(res, x, z){
   const red = BAKE.run(Object.assign({}, W, {
     lights: [light({lightKind: 'gi', x: 32, z: 32, yMode: 'absolute', yAbs: 20, y: 20,
                     gi: {shape: 'sphere', radius: 2, emissive: '#ff0000', emissiveIntensity: 200}})],
-    params: {probeSpacing: 8, probeSpacingY: 5, surfaceTexelM: 8, surfaceRays: 8, probeRays: 32, bounces: 0}
+    params: {probeLayout: 'box', probeSpacing: 8, probeSpacingY: 5, surfaceTexelM: 8, surfaceRays: 8, bounces: 0}
   }));
   const rp = new Float32Array(12);
   LIGHTS.shPackL1(red.probes, off, rp);
   const e = LIGHTS.evalL1(rp, 0, 1, 0);
   ok(e[0] > 0.5 && e[1] < 0.01 && e[2] < 0.01,
      'L1 packing keeps channels independent (a red source stays red: ' + e.map(v => v.toFixed(2)).join(', ') + ')');
+}
+
+//--- 9b: probes FOLLOW THE GROUND (the 'terrain' layout, 2026-10-06) -------------
+//The box layout spread ten flat layers over the whole relief, so on a hilly map most were
+//buried or floating and an object at the ground interpolated across tens of metres. The
+//terrain layout stacks a geometric ladder on each column's own ground.
+{
+  //The ladder and its closed-form inverse are one contract (the GPU computes the inverse).
+  const Ld = LIGHTS.probeLadder(9, 1, 96, 1.6);
+  for(let i = 0; i < 9; i++)
+    near(LIGHTS.probeLayerF(LIGHTS.probeLayerHeight(i, Ld), Ld, 9), i, 1e-9, 'ladder inverse lands on layer ' + i);
+  near(LIGHTS.probeLayerHeight(0, Ld), 1, 1e-9, 'ladder starts probeFirstM above the ground');
+  near(LIGHTS.probeLayerHeight(8, Ld), 96, 1e-9, 'ladder tops out at probeTopM');
+  ok(LIGHTS.probeLayerF(-5, Ld, 9) === 0 && LIGHTS.probeLayerF(1e4, Ld, 9) === 8, 'ladder inverse clamps both ends');
+
+  //A ramp world: ground rises 0 → 200 m across x. Box layout would put most of its layers
+  //underground on the high side; the terrain layout puts layer 0 1 m over the ground EVERYWHERE.
+  const n = 33, grid = new Float32Array(n * n);
+  for(let iz = 0; iz < n; iz++) for(let ix = 0; ix < n; ix++) grid[iz * n + ix] = ix / (n - 1);   //× vr 200
+  const ramp = {grid, w: n, h: n, worldX: 256, worldZ: 256, verticalRange: [0, 200]};
+  const res = BAKE.run(Object.assign({}, ramp, {lights: [],
+    params: {probeSpacing: 32, surfaceTexelM: 16, surfaceRays: 8, bounces: 0}}));
+  ok(res.layout === 'terrain' && res.base && res.base.length === res.dims.nx * res.dims.nz,
+     'the default probe layout is terrain-following and ships its column bases');
+  let worst = 0;
+  for(let iz = 0; iz < res.dims.nz; iz++) for(let ix = 0; ix < res.dims.nx; ix++){
+    const gx = ix * 256 / (res.dims.nx - 1);
+    worst = Math.max(worst, Math.abs(res.base[ix + res.dims.nx * iz] - gx / 256 * 200));
+  }
+  ok(worst < 1e-3, 'each column base IS the ground under it (worst ' + worst.toExponential(2) + ' m)');
+
+  //A lamp low on the ramp's high side. The probe it should light is the one hanging just
+  //above the ground there — which the box layout never had.
+  const lamp = light({kind: 'area', x: 224, z: 128, yMode: 'absolute', yAbs: 175 + 6, y: 175 + 6, intensity: 400,
+                      aimPitch: -Math.PI / 2, area: {shape: 'rect', width: 4, height: 4}, static: true});
+  const P = {probeSpacing: 32, surfaceTexelM: 16, surfaceRays: 8, bounces: 0};
+  const terr = BAKE.run(Object.assign({}, ramp, {lights: [lamp], params: P}));
+  const box  = BAKE.run(Object.assign({}, ramp, {lights: [lamp], params: Object.assign({probeLayout: 'box', probeSpacingY: 16}, P)}));
+  const gY = 224 / 256 * 200, at = (r) => LIGHTS.sampleProbes(r, 224, gY + 1.5, 128, 0, 1, 0)[0];
+  ok(at(terr) > 0.5, 'terrain layout: an object 1.5 m off the ground under a lamp is lit (' + at(terr).toFixed(2) + ' lx)');
+  ok(at(terr) > at(box) * 1.5, 'terrain layout beats the flat box there (' + at(terr).toFixed(2) + ' vs ' + at(box).toFixed(2) + ' lx)');
+
+  //Same height above ground → same layer, on the low side and the high side alike.
+  const fLow  = LIGHTS.probeLayerF(2, res.layers, res.dims.ny);
+  const fHigh = LIGHTS.probeLayerF((200 + 2) - res.base[(res.dims.nx - 1)], res.layers, res.dims.ny);
+  near(fLow, fHigh, 1e-6, '2 m above a valley and 2 m above a ridge read the same layer');
+
+  //The editor's count readout and the bake share ONE sizing rule.
+  const D = BAKE.probeDims(256, 256, BAKE.resolveQuality(Object.assign({quality: 'medium'}, P)), 0);
+  ok(D.nx === res.dims.nx && D.ny === res.dims.ny && D.nz === res.dims.nz, 'probeDims matches the grid the bake builds');
 }
 
 //--- 10: the TERRAIN is traced as a heightfield, not a voxel staircase -----------
@@ -493,9 +556,35 @@ function terrainWorld(worldM, gridN, f){
   //A preset only names the knobs it TRADES, so resolveQuality has to fill the rest from
   //DEFAULTS — a caller reading params.probeSpacing off a preset must not get undefined
   //(layer-bridge's probe-count estimate does exactly that).
+  //…EXCEPT the keys run() fits to the bake itself. A filled-in irradianceRange reads as
+  //"pinned", and then the auto-exposure never runs.
+  const AUTO_FIT = ['irradianceRange'];
   const med = BAKE.resolveQuality({quality: 'medium'});
-  for(const k of Object.keys(BAKE.DEFAULTS))
-    ok(med[k] != null, 'resolveQuality fills every DEFAULTS key (' + k + ')');
+  for(const k of Object.keys(BAKE.DEFAULTS)){
+    if(AUTO_FIT.includes(k)) ok(med[k] == null, 'resolveQuality leaves the auto-fit key ' + k + ' unset');
+    else ok(med[k] != null, 'resolveQuality fills every DEFAULTS key (' + k + ')');
+  }
+  ok(BAKE.resolveQuality({quality: 'medium', irradianceRange: 250}).irradianceRange === 250,
+     'an explicitly pinned irradianceRange still survives resolveQuality');
+
+  //The path the editor actually takes (layer-bridge: resolveQuality → run). Until 2026-10-06
+  //this pinned every editor bake at the 64 lx default, so a bright panel clipped flat and its
+  //hue skewed under ACES — the bug the auto-exposure was written to kill, back by the side door.
+  {
+    const W = flatWorld(64);
+    const params = BAKE.resolveQuality({quality: 'draft', probeSpacing: 32, probeSpacingY: 16,
+                                        surfaceTexelM: 4, surfaceRays: 8, bounces: 0});
+    const hot = BAKE.run(Object.assign({}, W, {
+      lights: [light({kind: 'area', x: 32, z: 32, yMode: 'absolute', yAbs: 6, y: 6, intensity: 4000,
+                      aimPitch: -Math.PI / 2, area: {shape: 'rect', width: 6, height: 6}, static: true})],
+      params: params
+    }));
+    ok(hot.stats.peakIrradiance > 64, 'fixture: the panel really is brighter than the old 64 lx ceiling (' +
+       hot.stats.peakIrradiance.toFixed(0) + ' lx)');
+    ok(hot.surface.irradianceRange >= hot.stats.peakIrradiance,
+       'a quality-dial bake auto-fits its encode range to the peak (range ' + hot.surface.irradianceRange +
+       ' lx vs peak ' + hot.stats.peakIrradiance.toFixed(0) + ' lx) — nothing clips');
+  }
   ok(med.resolution > 0, 'resolveQuality carries `resolution` (the INPUT grid — not a DEFAULTS key)');
 
   //Explicit params beat the preset; an unknown name falls back to medium rather than
@@ -513,6 +602,7 @@ function terrainWorld(worldM, gridN, f){
        order[i].areaSamples >= order[i - 1].areaSamples &&
        order[i].vplCount >= order[i - 1].vplCount &&
        order[i].vplProbeSamples >= order[i - 1].vplProbeSamples &&
+       order[i].probeSpacing <= order[i - 1].probeSpacing &&
        order[i].resolution >= order[i - 1].resolution,
        'quality is monotonic: every knob rises from ' + ['draft', 'medium', 'high', 'ultra'][i - 1] +
        ' to ' + ['draft', 'medium', 'high', 'ultra'][i]);

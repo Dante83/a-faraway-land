@@ -77,11 +77,20 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
 
   var DEFAULTS = {
     //--- probe grid (objects) ---
-    probeSpacing:     16,     //m between probes horizontally
-    probeSpacingY:    8,      //m between probe layers
-    maxProbesPerAxis: 96,     //hard cap on nx/nz
-    maxProbeLayers:   10,     //hard cap on ny
-    headroom:         24,     //m of probed air above the highest solid
+    //'terrain' (default): layers FOLLOW THE GROUND on a geometric ladder from probeFirstM to
+    //probeTopM above it — see core/lights.probeLayerHeight. 'box': the original flat sheets
+    //from bounds.min.y to max.y, probeSpacingY apart (kept for tests that index raw probes
+    //by position, and so the reader still understands files written before 2026-10-06).
+    probeLayout:      'terrain',
+    probeSpacing:     24,     //m between probes horizontally (the quality dial sets this)
+    maxProbesPerAxis: 384,    //hard cap on nx/nz
+    probeLayers:      9,      //terrain layout: layers per column
+    probeFirstM:      1,      //…the lowest, metres above the ground (an object's middle)
+    probeTopM:        96,     //…the highest
+    probeRatio:       1.6,    //…and the ladder's growth: 1, 2.2, 4.1, 7.2, 12, 20, 33, 53, 85 m-ish
+    probeSpacingY:    8,      //box layout only: m between probe layers
+    maxProbeLayers:   10,     //box layout only: hard cap on ny
+    headroom:         24,     //m of probed air above the highest solid (box layout's top)
     //--- surface field (terrain) ---
     surfaceTexelM:    2,      //m per surface texel (the lightmap's real resolution)
     maxSurfaceN:      1024,   //hard cap per axis (1024² = 1M texels)
@@ -131,6 +140,10 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     emitterCutoff:    0.02    //lx — an emitter stops mattering below this; sets its cull radius
   };
 
+  //Params run() FITS to the bake when the caller leaves them out. resolveQuality must not
+  //fill these from DEFAULTS, or the fit can never happen.
+  var AUTO_FIT = {irradianceRange: true};
+
   //Bake quality, as one named dial instead of nine. Every preset is a full override of the
   //knobs that trade time for noise/resolution; anything a caller passes explicitly still
   //wins over the preset. `resolution` is not a LightBake param — it is the INPUT height grid
@@ -152,31 +165,56 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   var QUALITY = {
     draft: {
       resolution: 512,  maxSurfaceN: 512,  surfaceRays: 12, areaSamples: 12, bounceAreaSamples: 4,
-      vplCount: 128,  vplProbeSamples: 32,  giGridDiv: 6
+      vplCount: 128,  vplProbeSamples: 32,  giGridDiv: 6,  probeSpacing: 48
     },
     medium: {
       resolution: 1024, maxSurfaceN: 1024, surfaceRays: 24, areaSamples: 32, bounceAreaSamples: 8,
-      vplCount: 384,  vplProbeSamples: 64,  giGridDiv: 4
+      vplCount: 384,  vplProbeSamples: 64,  giGridDiv: 4,  probeSpacing: 24
     },
     high: {
       resolution: 2048, maxSurfaceN: 1024, surfaceRays: 48, areaSamples: 64, bounceAreaSamples: 16,
-      vplCount: 640,  vplProbeSamples: 96,  giGridDiv: 4
+      vplCount: 640,  vplProbeSamples: 96,  giGridDiv: 4,  probeSpacing: 20
     },
     ultra: {
       resolution: 2048, maxSurfaceN: 1024, surfaceRays: 96, areaSamples: 128, bounceAreaSamples: 24,
-      vplCount: 1024, vplProbeSamples: 128, giGridDiv: 3
+      vplCount: 1024, vplProbeSamples: 128, giGridDiv: 3,  probeSpacing: 16
     }
   };
-  //And note where ultra does NOT spend either: the PROBE GRID stays at high's 128×128×14.
-  //Probes are cubic — a first pass at ultra pushed them to 160×160×18 (461k probes × 160 rays
-  //× 3 bounces) and the bake ran past ten minutes, with the probe pass, not the lightmap,
-  //eating all of it. Probes only light OBJECTS; on a world of open terrain they are the most
-  //expensive thing you can buy and the least of what you see. Raise probeSpacing/probeRays
-  //explicitly if a scene is dense with objects and needs it.
+  //PROBES: the dial now turns their horizontal spacing, and only that. The vertical axis is
+  //fixed at probeLayers (9) terrain-following layers — that is where the density matters
+  //(an object stands within a few metres of the ground, and the old flat box spent most of
+  //its ten layers underground or in the empty air over valleys), and it costs nothing extra
+  //as the map grows. The horizontal count is SQUARE in spacing, so the presets ramp gently
+  //and maxProbesPerAxis caps a big map. Probes ship as SH-L1 half floats (24 B each).
+  //MEASURED 2026-10-06, 4 km synthetic hills, one bright panel + one point (Node, one core):
+  //  medium  old 96²×10 =  92k probes: probe pass  6 s, bake 47 s
+  //          new 172²×9  = 266k probes: probe pass 26 s, bake 66 s   (6.4 MB shipped)
+  //  high    old 96²×10:                probe pass 10 s, bake 85 s
+  //          16 m spacing, 257²×9 = 594k: probe pass 91 s, bake 167 s — too steep, hence 20 m
+  //          (205²×9 ≈ 378k, ≈ 9 MB). A probe near the ground sees more of the lit world than
+  //          one buried or in the empty sky did, so each costs more than the old average.
 
   //--- small pure helpers -------------------------------------------------------------
 
+  //Probe grid size for a world — THE one sizing rule; the editor's count readout uses it too
+  //so it cannot drift from what the bake builds. `vertM` is the box layout's probed height
+  //(maxY - minY); the terrain layout ignores it.
+  function _probeDims(worldX, worldZ, P, vertM){
+    var nx = _clamp(Math.round(worldX / P.probeSpacing) + 1, 2, P.maxProbesPerAxis) | 0;
+    var nz = _clamp(Math.round(worldZ / P.probeSpacing) + 1, 2, P.maxProbesPerAxis) | 0;
+    var ny = P.probeLayout === 'box'
+      ? _clamp(Math.round((vertM || 0) / P.probeSpacingY) + 1, 2, P.maxProbeLayers) | 0
+      : Math.max(2, P.probeLayers | 0);
+    return {nx: nx, ny: ny, nz: nz};
+  }
+
   function _clamp(v, lo, hi){ return v < lo ? lo : (v > hi ? hi : v); }
+
+  function _meanAlbedo(A){
+    var N = A.n * A.n, r = 0, g = 0, b = 0;
+    for(var i = 0; i < N; i++){ r += A.r[i]; g += A.g[i]; b += A.b[i]; }
+    return N ? [r / N, g / N, b / N] : DEFAULT_ALBEDO.slice();
+  }
 
 
   function _mulberry32(seed){
@@ -1017,6 +1055,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     PROBE_STRIDE: PROBE_STRIDE,
     SURFACE_FIELDS: SURFACE_FIELDS,
     QUALITY: QUALITY,
+    probeDims: _probeDims,
 
     //Resolve a quality name into a COMPLETE param set: DEFAULTS ← preset ← explicit params.
     //Basing it on DEFAULTS matters — a preset only names the knobs it trades, so anything it
@@ -1026,7 +1065,10 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       params = params || {};
       var q = QUALITY[params.quality] || QUALITY.medium;
       var out = {}, k;
-      for(k in DEFAULTS) out[k] = DEFAULTS[k];
+      //AUTO_FIT keys are left UNSET unless the caller names them. run() reads a present
+      //irradianceRange as "pinned", so copying the default 64 in here meant every editor
+      //bake clipped its GI at 64 lx and the auto-exposure below never ran.
+      for(k in DEFAULTS) if(!AUTO_FIT[k]) out[k] = DEFAULTS[k];
       for(k in q) out[k] = q[k];
       for(k in params) if(params[k] != null && k !== 'quality') out[k] = params[k];
       out.quality = QUALITY[params.quality] ? params.quality : 'medium';
@@ -1253,18 +1295,29 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       progress(0.6, 'gi');
 
       //--- PROBE PASS ------------------------------------------------------------------
-      var nx = _clamp(Math.round(worldX / P.probeSpacing) + 1, 2, P.maxProbesPerAxis) | 0;
-      var nz = _clamp(Math.round(worldZ / P.probeSpacing) + 1, 2, P.maxProbesPerAxis) | 0;
-      var ny = _clamp(Math.round((maxY - minY) / P.probeSpacingY) + 1, 2, P.maxProbeLayers) | 0;
+      var PD = _probeDims(worldX, worldZ, P, maxY - minY);
+      var nx = PD.nx, ny = PD.ny, nz = PD.nz;
+      var terrainLayout = P.probeLayout !== 'box';
+      var LADDER = terrainLayout ? ALand.core.lights.probeLadder(ny, P.probeFirstM, P.probeTopM, P.probeRatio) : null;
       var bounds = {min: {x: 0, y: minY, z: 0}, max: {x: worldX, y: maxY, z: worldZ}};
       var probes = new Float32Array(nx * ny * nz * PROBE_STRIDE);
       var solidProbe = new Uint8Array(nx * ny * nz);
       var psx = nx > 1 ? worldX / (nx - 1) : 0, psy = ny > 1 ? (maxY - minY) / (ny - 1) : 0, psz = nz > 1 ? worldZ / (nz - 1) : 0;
+      //Terrain layout: each column's base is the ground under it, read through the SAME
+      //bilinear heightfield the rays march, so layer 0 is exactly probeFirstM above it.
+      var probeBase = null, layerH = null;
+      if(terrainLayout){
+        probeBase = new Float32Array(nx * nz);
+        for(iz = 0; iz < nz; iz++) for(ix = 0; ix < nx; ix++) probeBase[ix + nx * iz] = _terrainY(V.H, ix * psx, iz * psz);
+        layerH = new Float32Array(ny);
+        for(iy = 0; iy < ny; iy++) layerH[iy] = ALand.core.lights.probeLayerHeight(iy, LADDER);
+      }
 
       for(iz = 0; iz < nz; iz++){
         for(iy = 0; iy < ny; iy++){
           for(ix = 0; ix < nx; ix++){
-            var px = ix * psx, py = minY + iy * psy, pz = iz * psz;
+            var px = ix * psx, pz = iz * psz;
+            var py = terrainLayout ? probeBase[ix + nx * iz] + layerH[iy] : minY + iy * psy;
             var pIdx = ix + nx * (iy + ny * iz);
             if(_insideSolid(V, px, py, pz)){ solidProbe[pIdx] = 1; continue; }
 
@@ -1377,6 +1430,10 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         //[lo, hi] metres of GROUND, distinct from bounds.min.y/max.y above.
         relief: [reliefLo, reliefHi],
         dims: {nx: nx, ny: ny, nz: nz},
+        //'terrain' → probe (ix,iy,iz) sits at base[ix + nx*iz] + probeLayerHeight(iy, layers).
+        layout: terrainLayout ? 'terrain' : 'box',
+        layers: LADDER,
+        base: probeBase,
         probes: probes,
         stride: PROBE_STRIDE,
         surface: {
@@ -1385,6 +1442,11 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           ao: aoF, bentX: bentX, bentZ: bentZ, skyVis: skyV,
           irradianceRange: range
         },
+        //The world's MEAN ground albedo (linear RGB). The albedo grid is a bake input and
+        //never ships, but objects' analytic sun ground-bounce (ObjectMaterial
+        //alandGroundBounce) needs SOME colour for the ground it bounces off — without this it
+        //was the default grey on every world, so a red-rock canyon never warmed its props.
+        groundAlbedo: _meanAlbedo(A),
         emitters: emitters,
         stats: {
           probes: nx * ny * nz,

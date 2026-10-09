@@ -262,6 +262,49 @@ assertNoJump('EV100, through sunset and the night-adaptation knee',
   var shownSpread = fullM.ev100 - none.ev100;
   ok(shownSpread < realSpread, 'night is compressed rather than metered literally');
   ok(shownSpread > 1, '...but not flattened away entirely');
+
+  //HOW FAR under the grey card a full moon renders. At NIGHT_ADAPT 0.7 it was 3.6 stops (on
+  //peaceful-island, a forest you could get lost in); a moonlit night should read as dim, not
+  //as black. Two stops is the line.
+  var under = fullM.ev100 - fullM.meteredEV100;
+  ok(under > 0 && under <= 2.0, 'a full moon renders within 2 stops of the grey card (' + under.toFixed(2) + ' under)');
+
+  //The exported tunables are LIVE. They were copies the closure never read, so a console
+  //tweak silently did nothing.
+  var keep = P.NIGHT_ADAPT;
+  P.NIGHT_ADAPT = 1.0;
+  var literal = ev({sunAltitude: deg(-30), moonAltitude: deg(90), moonPhase: 0});
+  P.NIGHT_ADAPT = keep;
+  near(literal.ev100, literal.meteredEV100, 1e-9, 'NIGHT_ADAPT = 1 (set live on the module) meters the night literally');
+})();
+
+//--- 9b. one exposure for ground and sky: the twilight cap ----------------------------------
+//skyMatchFloorEV bounds P = exposure x envScale at SKY_MATCH_MAX. Values measured on
+//peaceful-island 2026-10-06 (envScale = lux per raw dome unit, uncapped EV): it must leave noon
+//and night alone, and pull the dusk bulge down.
+(function(){
+  var cases = [
+    {name: 'noon',     envY: 11369, ev: 15.50, binds: false},
+    {name: 'sun +5',   envY: 4570,  ev: 10.89, binds: false},
+    {name: 'night',    envY: 0.24,  ev: -2.34, binds: false},
+    {name: 'dusk -1',  envY: 616,   ev: 6.37,  binds: true},
+    {name: 'dusk -4',  envY: 222,   ev: 3.93,  binds: true}
+  ];
+  cases.forEach(function(c){
+    var f = P.skyMatchFloorEV(c.envY);
+    ok((f > c.ev) === c.binds, 'twilight cap ' + (c.binds ? 'BINDS' : 'leaves alone') + ' ' + c.name +
+       ' (floor ' + f.toFixed(2) + ' vs EV ' + c.ev + ')');
+    var shown = Math.max(c.ev, f), Pv = (1 / (1.2 * Math.pow(2, shown))) * c.envY;
+    ok(Pv <= P.SKY_MATCH_MAX + 1e-9, '…and the ground is never drawn brighter than the cap allows (' + c.name + ', P ' + Pv.toFixed(2) + ')');
+  });
+  //Sunrise at +3 deg measured P 3.01 — right ON the cap, so it moves by a rounding error, no more.
+  ok(Math.max(9.66, P.skyMatchFloorEV(2914)) - 9.66 < 0.05, 'sunrise (+3 deg) is moved by < 0.05 stop');
+  ok(P.skyMatchFloorEV(0) === null && P.skyMatchFloorEV(NaN) === null, 'no captured sky → no cap');
+  var keep = P.SKY_MATCH_MAX, at3 = P.skyMatchFloorEV(616);
+  P.SKY_MATCH_MAX = 6;
+  var at6 = P.skyMatchFloorEV(616);
+  P.SKY_MATCH_MAX = keep;
+  near(at3 - at6, 1, 1e-9, 'SKY_MATCH_MAX is live: doubling it lowers the floor by exactly one stop');
 })();
 
 //--- 10. hue moves the right way ------------------------------------------------------------

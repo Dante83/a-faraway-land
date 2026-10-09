@@ -34,9 +34,10 @@
 //addUniform(). Uniform objects are SHARED BY REFERENCE into every adopted material, so
 //writing one value updates the whole world in a single assignment.
 //
-//BAKED PROBES. setProbeVolume() uploads the LightBake SH grid as three half-float 3D
-//textures (SHAr/SHAg/SHAb — the Unity packing: (c.x, c.y, c.z, c0) per colour channel,
-//cosine convolution pre-folded by core/lights.shPackL1). The fragment then evaluates a
+//BAKED PROBES. setProbeVolume() uploads the LightBake SH grid as a half-float slice atlas,
+//one DataArrayTexture layer per colour (SHAr/SHAg/SHAb — the Unity packing: (c.x, c.y, c.z,
+//c0) per colour channel, cosine convolution pre-folded by core/lights.shPackL1), plus a
+//fourth layer holding each column's ground height for the terrain-following layout. The fragment then evaluates a
 //fragment's indirect diffuse as three dot products against its real shading normal. Per
 //FRAGMENT, not per instance — so indirect light varies down the wall of a house, and a
 //character walking under an archway darkens as they go, with nothing re-uploaded.
@@ -71,6 +72,9 @@ ALand.runtime = ALand.runtime || {};
     u_alandShMin:     {value: _v3()},   //vec3, world min of the probe bounds
     u_alandShInvSize: {value: _v3()},   //vec3, 1/(max-min)
     u_alandShDims:    {value: _v3()},   //vec3, probe counts per axis
+    //(first, h0, 1/ln(ratio), 1 = terrain layout) — core/lights.probeLayerF's ladder.
+    //w = 0 is the flat 'box' layout, which maps Y linearly over the bounds as it always did.
+    u_alandShLayers:  {value: _v4(0, 1, 1, 0)},
     u_alandShOn:      {value: 0},       //0 = no probe volume
 
     //The sun's shadow, in the two halves an a-land scene splits it into. Both are OFF
@@ -351,22 +355,23 @@ ALand.runtime = ALand.runtime || {};
 
   //Declared once in the fragment shader: the probe fetch + evaluation. Cheap enough to
   //always compile in — it early-outs on u_alandShOn.
-  //THE VOLUME IS A 2D SLICE ATLAS, NOT A sampler3D. A 3D texture would need GLSL ES 3.0,
-  //and MeshStandardMaterial compiles as GLSL1 — forcing every object material in the scene
-  //onto glslVersion GLSL3 to save one lerp is a large blast radius for a small win (it
-  //rewrites the shadow/lighting chunks' varying+gl_FragColor plumbing on every object).
-  //So: the ny slices are packed left-to-right into one wide 2D texture. Hardware bilinear
-  //gives us X/Z filtering inside a slice for free; we lerp between two slices by hand for
-  //Y. Six fetches per fragment, GLSL1-safe, and it works on the WebGL2 context we already
-  //require (half-float linear filtering is core there).
+  //THE VOLUME IS A SLICE ATLAS IN A sampler2DArray, NOT A sampler3D: ARRAY LAYER = colour
+  //channel (0 R, 1 G, 2 B; 3 = the column ground heights), and inside a layer the ny Y-slices
+  //are packed left-to-right. Hardware bilinear gives X/Z filtering inside a slice; we lerp
+  //between two slices by hand for Y, which is what lets Y be NON-UNIFORM — the terrain
+  //layout's ladder is a log mapping no 3D texture's linear filter could follow. Six fetches
+  //per fragment (plus one for the ground under it).
   //
   //Atlas layout: width = nx * ny (slice iy occupies columns [iy*nx, (iy+1)*nx)), height = nz.
-  //Slices are stacked along Y because Y is the axis a probe grid is thinnest on.
+  //Layer 3 uses only slice 0's columns: R + G = the column's ground height above
+  //u_alandShMin.y, split hi + lo across two halves (one half float alone is 2 m coarse at
+  //2 km; the sum of two is centimetre-true, and bilinear filtering is linear so it stays so).
   var PROBE_GLSL = [
     'uniform sampler2DArray u_alandShArray;',
     'uniform vec3 u_alandShMin;',
     'uniform vec3 u_alandShInvSize;',
     'uniform vec3 u_alandShDims;',   // (nx, ny, nz)
+    'uniform vec4 u_alandShLayers;', // (first, h0, 1/ln ratio, terrain layout?)
     'uniform float u_alandShOn;',
     '',
     '// One slice fetch. `sy` is the integer slice index along Y. The x coordinate is',
@@ -388,7 +393,17 @@ ALand.runtime = ALand.runtime || {};
     'vec3 alandProbeIrradiance(vec3 wpos, vec3 N) {',
     '  if (u_alandShOn < 0.5) return vec3(0.0);',
     '  vec3 t = clamp((wpos - u_alandShMin) * u_alandShInvSize, 0.0, 1.0);',
-    '  float fy = t.y * (u_alandShDims.y - 1.0);',
+    '  float fy;',
+    '  if (u_alandShLayers.w > 0.5) {',
+    '    // Terrain-following: height above THIS column\'s ground, through the ladder inverse',
+    '    // (core/lights.probeLayerF — keep the two in step).',
+    '    vec2 gb = alandShSlice(3.0, t.xz, 0.0).rg;',
+    '    float h = wpos.y - (u_alandShMin.y + gb.x + gb.y);',
+    '    fy = log(max(h - u_alandShLayers.x, 0.0) / u_alandShLayers.y + 1.0) * u_alandShLayers.z;',
+    '    fy = clamp(fy, 0.0, u_alandShDims.y - 1.0);',
+    '  } else {',
+    '    fy = t.y * (u_alandShDims.y - 1.0);',
+    '  }',
     '  float y0 = floor(fy);',
     '  float y1 = min(y0 + 1.0, u_alandShDims.y - 1.0);',
     '  float fr = fy - y0;',
@@ -846,9 +861,9 @@ ALand.runtime = ALand.runtime || {};
   //
   //M here is rotation × UNIFORM scale, and for those M⁻¹ = Mᵀ/s². Mᵀ·(0,1,0) is just the y
   //component of each column, which is why this is three swizzles and not a matrix inverse:
-  //GLSL ES 1.00 has neither inverse() NOR transpose() (both arrived in ES 3.00), and
-  //MeshStandardMaterial compiles as GLSL1 — see the PROBE_GLSL note on why forcing GLSL3 onto
-  //every object in the scene is not worth it.
+  //GLSL ES 1.00 has neither inverse() NOR transpose() (both arrived in ES 3.00), and this was
+  //written when MeshStandardMaterial compiled as GLSL1. adopt() now compiles objects as GLSL3,
+  //so the builtins exist — but the swizzles are exact and cheaper, so they stay.
   var CONFORM_APPLY = [
     '#ifdef USE_INSTANCING',
     '{',
@@ -2685,23 +2700,28 @@ ALand.runtime = ALand.runtime || {};
       if(i >= 0) _adopted.splice(i, 1);
     },
 
-    //Upload a LightBake result's probe grid as the SH-L1 slice atlas every object samples.
-    //Pass null to clear (objects fall back to real-time lighting only).
+    //Upload a probe volume as the SH-L1 slice atlas every object samples. Pass null to
+    //clear (objects fall back to real-time lighting only). `vol` is a live LightBake result
+    //(`probes`: L2 float32, 27 a probe — packed to L1 here) OR a shipped file from
+    //LightReader.loadProbes (`packedHalf`: shPackL1's 12 values a probe, already half
+    //floats — uploaded as-is). Either may carry the terrain layout's `base` + `layers`.
     //
     //Half-float: SH coefficients are SIGNED and long-tailed (a bright bounce is hundreds
     //of lux, a dim one is hundredths), so a byte encoding would need a sign trick AND an
     //exposure. Half-float carries both honestly, and WebGL2 filters it linearly for free.
-    setProbeVolume: function(bake){
+    setProbeVolume: function(vol){
       var u = _bus;
       if(u.u_alandShArray.value){ u.u_alandShArray.value.dispose(); u.u_alandShArray.value = null; }
 
-      var probes = bake && bake.probes, dims = bake && bake.dims;
-      if(!probes || !dims || typeof THREE === 'undefined'){ u.u_alandShOn.value = 0; _probesLoaded = false; return; }
+      var dims = vol && vol.dims;
+      var L2 = vol && vol.probes, PH = vol && vol.packedHalf;
+      if(!(L2 || PH) || !dims || typeof THREE === 'undefined'){ u.u_alandShOn.value = 0; _probesLoaded = false; return; }
       var half = THREE.DataUtils && THREE.DataUtils.toHalfFloat;
       if(!half){ u.u_alandShOn.value = 0; _probesLoaded = false; console.warn('[ObjectMaterial] THREE.DataUtils.toHalfFloat missing — probe volume disabled'); return; }
 
       var nx = dims.nx | 0, ny = dims.ny | 0, nz = dims.nz | 0;
       var L = ALand.core.lights;
+      var terrain = vol.layout === 'terrain' && vol.base && vol.layers;
       //Atlas: width = nx*ny (slice iy at column offset iy*nx), height = nz. MUST match
       //alandShSlice() above — this packing and that fetch are one contract.
       var W = nx * ny, H = nz;
@@ -2710,10 +2730,17 @@ ALand.runtime = ALand.runtime || {};
       for(var iz = 0; iz < nz; iz++){
         for(var iy = 0; iy < ny; iy++){
           for(var ix = 0; ix < nx; ix++){
-            //Bake packing: idx = ix + nx*(iy + ny*iz).
-            var src = (ix + nx * (iy + ny * iz)) * L.PROBE_STRIDE_L2;
-            L.shPackL1(probes, src, packed);
+            //File/bake packing: idx = ix + nx*(iy + ny*iz).
+            var pi = ix + nx * (iy + ny * iz);
             var dst = ((iz * W) + (iy * nx + ix)) * 4;
+            if(PH){
+              var so = pi * 12;
+              for(var c0 = 0; c0 < 4; c0++){
+                dr[dst + c0] = PH[so + c0]; dg[dst + c0] = PH[so + 4 + c0]; db[dst + c0] = PH[so + 8 + c0];
+              }
+              continue;
+            }
+            L.shPackL1(L2, pi * L.PROBE_STRIDE_L2, packed);
             for(var c = 0; c < 4; c++){
               dr[dst + c] = half(packed[c]);
               dg[dst + c] = half(packed[4 + c]);
@@ -2722,14 +2749,28 @@ ALand.runtime = ALand.runtime || {};
           }
         }
       }
-      u.u_alandShArray.value = _atlasArray([dr, dg, db], W, H);
+      var planes = [dr, dg, db];
+      var mn = vol.bounds.min, mx = vol.bounds.max;
+      if(terrain){
+        //Layer 3: ground height above bounds.min.y as hi + lo halves (see PROBE_GLSL).
+        var dh = new Uint16Array(W * H * 4), fromHalf = THREE.DataUtils.fromHalfFloat || L.halfToFloat;
+        for(var bz = 0; bz < nz; bz++) for(var bx = 0; bx < nx; bx++){
+          var rel = vol.base[bx + nx * bz] - mn.y, hi = half(rel);
+          var o = (bz * W + bx) * 4;
+          dh[o] = hi; dh[o + 1] = half(rel - fromHalf(hi));
+        }
+        planes.push(dh);
+      }
+      u.u_alandShArray.value = _atlasArray(planes, W, H);
 
-      var mn = bake.bounds.min, mx = bake.bounds.max;
       u.u_alandShMin.value = _vec3(mn.x, mn.y, mn.z);
       u.u_alandShInvSize.value = _vec3(1 / Math.max(1e-6, mx.x - mn.x),
                                        1 / Math.max(1e-6, mx.y - mn.y),
                                        1 / Math.max(1e-6, mx.z - mn.z));
       u.u_alandShDims.value = _vec3(nx, ny, nz);
+      var SL = u.u_alandShLayers.value;
+      if(terrain){ SL.x = vol.layers.first; SL.y = vol.layers.h0; SL.z = 1 / Math.log(vol.layers.ratio); SL.w = 1; }
+      else { SL.x = 0; SL.y = 1; SL.z = 1; SL.w = 0; }
       u.u_alandShOn.value = 1;
       _probesLoaded = true;
     },

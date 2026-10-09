@@ -1305,6 +1305,15 @@ AFRAME.registerComponent('land-terrain', {
     //Smoothed in EV, not in exposure: exposure is 1/2^EV, so a linear ramp between two exposures
     //spends most of its time near the dark end and reads as a lurch rather than an adaptation.
     var target = b.ev100;
+    //One exposure for ground and sky: never draw the ground brighter than the captured dome that
+    //lights it (SkyPhotometry.skyMatchFloorEV — binds only at twilight). Only with a real,
+    //un-graded dome: the synthesised editor sky has no exposure of its own to disagree with.
+    if(SE && SE.isCapturing && SE.isCapturing() && SE.isUngraded && SE.isUngraded() && SP.skyMatchFloorEV){
+      var es = SE.envScale();
+      var floorEV = es ? SP.skyMatchFloorEV(0.2126 * es[0] + 0.7152 * es[1] + 0.0722 * es[2]) : null;
+      if(floorEV !== null && target < floorEV) target = floorEV;
+      this._skyMatchEV = floorEV;
+    }
     if(typeof this._evShown !== 'number' || !isFinite(this._evShown)) this._evShown = target;
     else this._evShown += (target - this._evShown) * 0.08;
 

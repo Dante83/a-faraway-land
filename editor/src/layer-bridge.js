@@ -5671,23 +5671,17 @@
     var size = B.getWorldSize && B.getWorldSize();
     var probes = 0;
     if(LB && size){
-      //Mirror LightBake's own clamps, including the VERTICAL one. This used to multiply by
-      //maxProbeLayers flat, which quietly reported the ceiling (a fixed 92160 on a big map)
-      //instead of the grid the bake would really build — a number that never moved, and so
-      //told you nothing. ny needs the world's relief, so fall back to the cap without it.
+      //THE BAKE'S OWN sizing rule (LightBake.probeDims), not a mirror of it — a hand copy
+      //here drifted twice (a flat maxProbeLayers, then the encoding's storage envelope in
+      //place of the real relief). The terrain layout's layer count is fixed, so no relief
+      //is needed; the box layout would want it, and gets the encoding as a stand-in.
       var P = LB.resolveQuality({quality: (B.ui && B.ui.lightingBakeQuality) || 'medium'});
-      var nx = _clampI(Math.round(size[0] / P.probeSpacing) + 1, 2, P.maxProbesPerAxis);
-      var nz = _clampI(Math.round(size[1] / P.probeSpacing) + 1, 2, P.maxProbesPerAxis);
-      //The probe column spans the world's real relief, so it sizes off the encoding.
       var vr = B.director ? ALand.core.heightEncoding(B.director.mapJson) : null;
-      var relief = vr ? Math.max(0, (+vr[1] - +vr[0])) : 0;
-      var ny = relief ? _clampI(Math.round((relief + P.headroom) / P.probeSpacingY) + 1, 2, P.maxProbeLayers)
-                      : P.maxProbeLayers;
-      probes = nx * nz * ny;
+      var D = LB.probeDims(size[0], size[1], P, vr ? Math.max(0, +vr[1] - +vr[0]) + P.headroom : 0);
+      probes = D.nx * D.ny * D.nz;
     }
     return {statics: statics, gi: gi, probes: probes};
   };
-  function _clampI(v, lo, hi){ return v < lo ? lo : (v > hi ? hi : v); }
 
   //Fingerprint of every LIGHTING-relevant input: geometry (terrain/objects reshape the
   //voxel world), materials (albedo tints the bounce), AND the lighting layers themselves —

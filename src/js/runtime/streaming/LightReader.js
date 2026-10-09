@@ -39,7 +39,10 @@ ALand.runtime.streaming = ALand.runtime.streaming || {};
 
   //What a texel means where no tile was written. Frozen: callers compare against it, and
   //one mutated field would silently relight a world.
-  var DEFAULT_OPEN = { ao: 1, bentX: 0, bentZ: 1, skyVis: 1, irrR: 0, irrG: 0, irrB: 0 };
+  //bentX/bentZ are the XZ COMPONENTS of the unit bent normal (Y is reconstructed), so "up"
+  //is (0, 0). It read bentZ 1 until 2026-10-06 — a normal lying flat along +Z, whose
+  //reconstructed Y is 0, which bled into the ground bounce at every written/unwritten edge.
+  var DEFAULT_OPEN = { ao: 1, bentX: 0, bentZ: 0, skyVis: 1, irrR: 0, irrG: 0, irrB: 0 };
   if(Object.freeze) Object.freeze(DEFAULT_OPEN);
 
   //Bilinear sample over one decoded tile pair (edge-aligned texels, texel 0 ON the min
@@ -65,6 +68,11 @@ ALand.runtime.streaming = ALand.runtime.streaming || {};
       out.skyVis += (L[o + 3] / 255) * w;
       //Irradiance interpolates in DECODED lux, not in encoded bytes: the encoding is
       //sqrt-companded, so blending bytes would bend the falloff toward the bright end.
+      //⚠ THE GPU DOES THE OTHER ONE. terrain.frag's hardware bilinear filters the sqrt
+      //BYTES and squares after, so between texels the shader reads a little darker than
+      //this (the square of a mean is at most the mean of the squares). Exact at texel
+      //centres, small between them, and only fixable on the GPU with float textures — so
+      //documented, not chased. Don't "fix" this side to match; it is the correct one.
       out.irrR += irrFromByte(G[o], range) * w;
       out.irrG += irrFromByte(G[o + 1], range) * w;
       out.irrB += irrFromByte(G[o + 2], range) * w;
@@ -183,10 +191,10 @@ ALand.runtime.streaming = ALand.runtime.streaming || {};
     })['catch'](function(){ self._cache.set(key, 'open'); });
   };
 
-  //Fetch the SH probe volume. Resolves to an object shaped EXACTLY like the subset
-  //ObjectMaterial.setProbeVolume reads off a live bake — {probes, dims, bounds, stride} —
-  //so the disk path and the in-editor path hand it the same thing and no adapter exists
-  //to drift. Resolves null when the world shipped no probes.
+  //Fetch the SH probe volume. Resolves to a probe volume (core/lights.decodeProbeFile) that
+  //ObjectMaterial.setProbeVolume and lights.sampleProbes both take — the same shape a live
+  //bake has, with `packedHalf`/`packed` in place of L2 `probes` for the shipped format.
+  //Resolves null when the world shipped no probes.
   LightReader.prototype.loadProbes = function(){
     if(this._probePromise) return this._probePromise;
     var cfg = this.cfg && this.cfg.probes;
@@ -197,25 +205,19 @@ ALand.runtime.streaming = ALand.runtime.streaming || {};
       if(!r.ok) throw new Error('probes ' + r.status);
       return r.arrayBuffer();
     }).then(function(buf){
-      //Float32Array over a host ArrayBuffer is host-endian; every platform we target is
+      //Typed arrays over a host ArrayBuffer are host-endian; every platform we target is
       //little-endian, which is what the manifest declares. Check rather than assume — a
       //big-endian host would read plausible-looking garbage, which is the worst failure.
       if(cfg.endian && cfg.endian !== 'little'){
         console.warn('[a-land LightReader] probe file declares endian "' + cfg.endian + '"; only little is supported');
         return null;
       }
-      var out = {
-        probes: new Float32Array(buf),
-        dims: cfg.dims,           //OBJECT {nx,ny,nz} — see schema.js
-        bounds: cfg.bounds,       //NESTED {min,max}  — see schema.js
-        stride: cfg.stride || 27
-      };
-      var d = out.dims || {};
-      var want = (d.nx | 0) * (d.ny | 0) * (d.nz | 0) * out.stride;
-      if(want && out.probes.length !== want){
-        console.warn('[a-land LightReader] lighting-probes.bin has ' + out.probes.length +
-                     ' floats, manifest describes ' + want + ' (' + d.nx + '×' + d.ny + '×' + d.nz +
-                     ' × stride ' + out.stride + ') — refusing to sample a mismatched grid');
+      //Both the shipped L1/half format and the older L2/float32 one (core/lights.decodeProbeFile).
+      var out;
+      try { out = ALand.core.lights.decodeProbeFile(buf, cfg); }
+      catch(e){
+        console.warn('[a-land LightReader] lighting-probes.bin does not match its manifest (' + e.message +
+                     ') — refusing to sample a mismatched grid');
         return null;
       }
       self._probes = out;
@@ -238,6 +240,29 @@ ALand.runtime.streaming = ALand.runtime.streaming || {};
   //Pure pieces exposed for Node tests (decode equality vs LightTileExport.encode).
   LightReader.sampleTile = sampleTile;
   LightReader.DEFAULT_OPEN = DEFAULT_OPEN;
+
+  //Which lod of the light pyramid to stitch into the runtime's one world-space lightmap
+  //(TerrainDirector.setLightingFromDisk): the COARSEST whose texel pitch still matches the
+  //bake's own (surface.texels over surface.extent). Coarser throws resolution away; finer
+  //only multiplies fetches and bytes, because every tile was resampled from that one bake
+  //and cannot hold more than it did. A tile of tileSize texels at lod L spans tileSize·2^L m,
+  //edge-aligned, so its pitch is tileSize·2^L/(tileSize-1); 5% slack lets a 4.016 m lod
+  //stand in for a 4 m bake. Capped so the atlas stays under STITCH_MAX_TEXELS a side.
+  //No surface block (a map from before it was written) → maxLod, the old behaviour.
+  LightReader.STITCH_MAX_TEXELS = 8192;
+  LightReader.stitchLod = function(cfg){
+    var tiles = (cfg && cfg.tiles) || {}, surf = (cfg && cfg.surface) || {};
+    var maxLod = tiles.maxLod || 0, ts = tiles.tileSize || 0;
+    var ext = surf.extent, n = surf.texels;
+    if(!(ts > 1) || !ext || !(n > 0)) return maxLod;
+    var worldM = Math.max(ext[0], ext[1]), bakePitch = worldM / n;
+    for(var L = maxLod; L >= 0; L--){
+      var span = ts * Math.pow(2, L);
+      if(Math.ceil(worldM / span) * (ts - 1) + 1 > LightReader.STITCH_MAX_TEXELS) return Math.min(maxLod, L + 1);
+      if(span / (ts - 1) <= bakePitch * 1.05) return L;
+    }
+    return 0;
+  };
   LightReader.decode = { irrFromByte: irrFromByte, snFromByte: snFromByte };
   if(typeof module !== 'undefined' && module.exports) module.exports = LightReader;
 })();

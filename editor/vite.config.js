@@ -116,6 +116,45 @@ function editorApiPlugin() {
         }
       });
 
+      //The same write, with the bytes as the RAW body and path/root in the query string.
+      //write-file's base64-in-JSON triples a file in browser memory (data URL, slice, the
+      //stringified body) and a big imported model — a 3D ship — overflows Firefox's string
+      //limit ("allocation size overflow") before a byte leaves the tab. Streamed to disk
+      //here, so the server never holds it whole either. Same roots, same traversal guard.
+      server.middlewares.use('/editor-api/write-raw', async (req, res, next) => {
+        if (req.method !== 'POST') return next();
+        try {
+          const q = new URL(req.url, 'http://x').searchParams;
+          const rel = q.get('path');
+          const base = WRITE_ROOTS[q.get('root') || 'repo'];
+          if (!rel || !base) {
+            res.statusCode = 400;
+            res.end('expected ?path=…&root=' + Object.keys(WRITE_ROOTS).join('|'));
+            return;
+          }
+          const target = path.isAbsolute(rel) ? null : resolveWithin(base, rel);
+          if (!target) {
+            res.statusCode = 403;
+            res.end('path refused');
+            return;
+          }
+          await fs.mkdir(path.dirname(target), {recursive: true});
+          //Write to a temp name and rename, so an interrupted upload never leaves a
+          //truncated GLB under the real name for the next load to choke on.
+          const tmp = target + '.part';
+          const fh = await fs.open(tmp, 'w');
+          try { for await (const c of req) await fh.write(c); }
+          finally { await fh.close(); }
+          await fs.rename(tmp, target);
+          res.statusCode = 200;
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ok: true, path: path.relative(base, target)}));
+        } catch (err) {
+          res.statusCode = 500;
+          res.end(String(err && err.message || err));
+        }
+      });
+
       //Serve the projects root read-only at /projects/*.
       //
       //This mount is what makes projects-outside-the-repo possible at all. Tiles,

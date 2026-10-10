@@ -960,7 +960,9 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
   const [playing, setPlaying] = useState(false);
   const [lodMode, setLodMode] = useState("none");  // "none" | "auto" | "custom"
   const [lodBusy, setLodBusy] = useState(false);   // an attach is parsing
-  const [cfgTab, setCfgTab] = useState("setup");   // Configure pane: "setup" | "materials"
+  const [cfgTab, setCfgTab] = useState("setup");   // Configure pane: "setup" | "materials" | "buoyancy"
+  const [buoyWind, setBuoyWind] = useState(false); // Buoyancy tab: the wind preview is running
+  const [windSpeed, setWindSpeed] = useState(8);   // …at this wind (m/s). Preview-only, never saved.
   const [matBusy, setMatBusy] = useState(false);   // a map is decoding
   const [matLevel, setMatLevel] = useState(0);     // which LOD level the Materials tab is editing
   const matFileRef = useRef(null);                 // hidden input for a hand-assigned PBR map
@@ -988,23 +990,55 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
 
   // Configure inspector reuses the same singleton viewport (only one view is live at a time).
   // Mount it into the inspector pane, point it at the selection, and seed the up-axis.
+  //
+  //The Buoyancy tab hosts it in a DIFFERENT, bigger pane (same ref, other element), so moving
+  //onto or off that tab has to remount it — hence `buoyTab` in the deps.
+  const BUm = (typeof ALand !== "undefined") && ALand.core && ALand.core.buoyancy;
+  const buoyTab = kind === "object" && cfgTab === "buoyancy" && !!draftCfg.buoyant && !!BUm;
   useEffect(() => {
     if (view !== "inspect" || !prev || !inspectPreviewRef.current || !sel) return;
     prev.mount(inspectPreviewRef.current);
     prev.setObject(sel.id);
     prev.setUpAxis(draftCfg.upAxis || "y");
     return () => prev.unmount();
-  }, [view, activeId]);
+  }, [view, activeId, buoyTab]);
   // Live-reflect the up-axis radio in the preview so orientation can be eyeballed.
   useEffect(() => {
     if (view === "inspect" && prev) prev.setUpAxis(draftCfg.upAxis || "y");
   }, [draftCfg.upAxis, view]);
   // Overlay the uploaded collision mesh (wireframe) only while Collider=mesh; clear otherwise.
+  // Not on the Buoyancy tab: there the collider IS the box being edited, and a second cage
+  // around the hull would only confuse which one floats.
   useEffect(() => {
     if (view !== "inspect" || !prev) return;
-    if (draftCfg.collider === "mesh") prev.setCollider(activeId);
+    if (draftCfg.collider === "mesh" && !buoyTab) prev.setCollider(activeId);
     else prev.clearCollider();
-  }, [draftCfg.collider, view, activeId]);
+  }, [draftCfg.collider, view, activeId, buoyTab]);
+
+  // BUOYANCY TAB → the preview. Declared AFTER the mount effect on purpose: effects run in
+  // declaration order, so on a (re)mount the model is borrowed before the ghost is cloned from it.
+  // Handle drags write straight back into the draft (the box IS the draft); Save commits it.
+  const buoyRes = (buoyTab && sel) ? BUm.resolve(draftCfg, sel.size) : null;
+  const buoyKey = buoyRes ? JSON.stringify([buoyRes, draftCfg.scale]) : "";
+  useEffect(() => {
+    if (!buoyRes || view !== "inspect" || !prev || !prev.setBuoyancy) return;
+    prev.setBuoyancy({ size: buoyRes.size, offset: buoyRes.offset, density: buoyRes.density,
+                       scale: draftCfg.scale != null ? +draftCfg.scale : 1 },
+      (box) => setDraftCfg(p => ({ ...p, buoyancy: { ...BUm.resolve(p, sel.size), size: box.size, offset: box.offset } })));
+  }, [buoyKey, view, activeId, buoyTab]);
+  useEffect(() => {
+    if (!buoyTab) { if (buoyWind) setBuoyWind(false); return; }
+    if (prev && prev.setBuoyancyWind) prev.setBuoyancyWind(buoyWind, windSpeed);
+  }, [buoyTab, buoyWind, windSpeed, activeId]);
+  const setBuoy = (patch) => setDraftCfg(p => ({ ...p, buoyancy: { ...BUm.resolve(p, sel && sel.size), ...patch } }));
+  // Ticking "Is buoyant" seeds the box from the model's bounds the first time; unticking keeps the
+  // box, so ticking it again does not throw away a box someone sized by hand.
+  const toggleBuoyant = () => setDraftCfg(p => {
+    const on = !p.buoyant;
+    const next = { ...p, buoyant: on };
+    if (on && !p.buoyancy && BUm) next.buoyancy = BUm.resolve(p, sel && sel.size);
+    return next;
+  });
 
   const onFiles = (e) => {
     const files = e.target.files;
@@ -1040,6 +1074,7 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
     setLodMode(c.lodMode || ((c.customLods && c.customLods.length) ? "custom" : "none"));
     setLodBusy(false);
     setCfgTab("setup"); setMatBusy(false); setMatLevel(0); matPick.current = null;
+    setBuoyWind(false);
     setDraftFolder(t.folder || null);
     if (canInspect && lib.analyzeSplit) {
       const info = lib.analyzeSplit(t.id);
@@ -1446,10 +1481,111 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
     </div>
   );
 
+  // BUOYANCY TAB (styles.md §1). A big preview — the object see-through inside its box collider,
+  // at its waterline; drag a ▢ corner or ● face to size the box, empty space to orbit — and a
+  // ~240 px column: the box in metres, the material's density, and a wind preview. That is all
+  // of it: there is no solver choice (water has one buoyancy model), no auto-fit, no guessed
+  // density and no per-instance override (see the "Cut" list).
+  const buoyancyBody = () => {
+    const r = buoyRes;
+    if (!r) return null;
+    const frac = BUm.submergedFraction(r.density);
+    const sinks = frac >= 1;
+    const draft = r.size[1] * Math.min(1, frac);
+    const scale = draftCfg.scale != null ? +draftCfg.scale : 1;
+    const cs = BUm.correctedSize(sel && sel.size, draftCfg.upAxis);
+    // Fixed per asset (never derived from the value being dragged, or the thumb would run away
+    // from the pointer): twice the model's largest extent, and never under 2 m.
+    const dimMax = Math.max(2, Math.ceil(Math.max(cs[0], cs[1], cs[2]) * scale * 2),
+                            Math.ceil(Math.max(r.size[0], r.size[1], r.size[2])));
+    const setDim = (i) => (v) => { const size = r.size.slice(); size[i] = Math.max(BUm.MIN_SIZE_M, +v); setBuoy({ size }); };
+    return (
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 240px", gap: 16, padding: 16, minHeight: 0 }}>
+        <div style={{ position: "relative", border: "1px solid var(--border)", borderRadius: 5, background: "#0e1014",
+                      overflow: "hidden", minHeight: 0 }}>
+          {prev
+            ? <div ref={inspectPreviewRef} style={{ position: "absolute", inset: 0 }} />
+            : <span style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", color: "var(--text-faint)", fontSize: 11 }}>no preview</span>}
+          <div className="buoy-tip" style={{ left: 10, top: 8 }}>drag ▢ corner / ● face to size · drag empty space to rotate</div>
+          <div className="buoy-tip" style={{ left: 10, bottom: 8, color: "var(--accent-text)" }}>
+            {sinks ? "sinks · no waterline" : `waterline · ${draft.toFixed(2)} m deep`}
+          </div>
+          {buoyWind && <div className="buoy-tip" style={{ right: 10, top: 8 }}>wind {windSpeed} m/s</div>}
+        </div>
+
+        <div style={{ display: "flex", flexDirection: "column", minHeight: 0, overflowY: "auto" }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, paddingBottom: 12 }}>
+            <span style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".06em" }}>Box collider</span>
+            <div>
+              <Slider label="Width" value={r.size[0]} min={BUm.MIN_SIZE_M} max={dimMax} step={0.01} unit=" m" onChange={setDim(0)} />
+              <Slider label="Height" value={r.size[1]} min={BUm.MIN_SIZE_M} max={dimMax} step={0.01} unit=" m" onChange={setDim(1)} />
+              <Slider label="Depth" value={r.size[2]} min={BUm.MIN_SIZE_M} max={dimMax} step={0.01} unit=" m" onChange={setDim(2)} />
+            </div>
+          </div>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "12px 0", borderTop: "1px solid var(--border-soft)" }}>
+            <span style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".06em" }}>Density</span>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+              {BUm.PRESETS.map(pr => (
+                <button key={pr.name} className={`bchip ${Math.abs(r.density - pr.density) < 0.005 ? "on" : ""}`}
+                        onClick={() => setBuoy({ density: pr.density })}>
+                  {pr.name}<span className="v">{pr.density.toFixed(2)}</span>
+                </button>
+              ))}
+            </div>
+            <div style={{ marginTop: 4 }}>
+              <Slider label={`Density · sea ${BUm.SEA_KG_L}`} value={r.density} min={BUm.DENSITY_MIN} max={BUm.DENSITY_MAX}
+                      step={0.01} unit=" kg/L" onChange={(v) => setBuoy({ density: +v })} />
+            </div>
+            {sinks
+              ? <div style={{ padding: "6px 8px", borderRadius: 3, background: "var(--bg-panel-2)", color: "var(--danger)", fontWeight: 500, fontSize: 11 }}>
+                  Sinks — heavier than water</div>
+              : <div style={{ padding: "6px 8px", borderRadius: 3, background: "var(--bg-panel-2)", color: "var(--good)", fontWeight: 500, fontSize: 11 }}>
+                  Floats ~{Math.round(frac * 100)} % under water</div>}
+          </div>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "12px 0", borderTop: "1px solid var(--border-soft)" }}>
+            <span style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".06em" }}>Preview</span>
+            <Slider label="Wind" value={windSpeed} min={0} max={20} step={1} unit=" m/s" onChange={(v) => setWindSpeed(+v)} />
+            <button className={`btn ${buoyWind ? "active" : ""}`} onClick={() => setBuoyWind(w => !w)}
+                    title="Rides the box on a small wind sea in this pane, using a copy of a-water's buoyancy solver. The waves are a stand-in for a-water's at this wind; the world's own sea is what a placed object rides."
+                    style={{ width: "100%", justifyContent: "center",
+                             ...(buoyWind ? { background: "var(--accent-soft)", borderColor: "var(--accent)", color: "var(--accent-text)" } : {}) }}>
+              <I.Wind /> {buoyWind ? "Stop preview" : "Preview with wind"}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   const inspect = () => {
     const a = sel || {};
+    // ONE tab row across the top for every tab. It used to sit at the head of the right-hand
+    // column, which worked while both tabs shared the left column; the Buoyancy tab has a layout
+    // of its own (big preview + controls), and a tab row that jumped sides between tabs would be
+    // the first thing anyone noticed.
+    const tabs = kind === "object" && (
+      <div style={{ display: "flex", gap: 4, padding: "10px 16px 8px", borderBottom: "1px solid var(--border)" }}>
+        {[["setup", "Import options"], ["materials", "Materials"]].concat(draftCfg.buoyant && BUm ? [["buoyancy", "Buoyancy"]] : [])
+          .map(([t, label]) => (
+          <button key={t} onClick={() => setCfgTab(t)}
+                  style={{ ...selStyle, cursor: "pointer", fontSize: 11, padding: "4px 12px",
+                           background: cfgTab === t ? "var(--accent,#6f8aa6)" : "var(--bg2)" }}>
+            {label}{t === "materials" && a.materials ? ` · ${a.materials}` : ""}
+          </button>
+        ))}
+      </div>
+    );
+    if (buoyTab) return (
+      <div className="mbody" style={{ gridTemplateColumns: "1fr", gridTemplateRows: "auto minmax(0, 1fr)" }}>
+        {tabs}
+        {buoyancyBody()}
+      </div>
+    );
     return (
-      <div className="mbody" style={{ gridTemplateColumns: "1fr" }}>
+      <div className="mbody" style={{ gridTemplateColumns: "1fr", gridTemplateRows: kind === "object" ? "auto minmax(0, 1fr)" : "minmax(0, 1fr)" }}>
+        {tabs}
         <div style={{ padding: 16, display: "grid", gridTemplateColumns: "240px 1fr", gap: 16, overflowY: "auto" }}>
           {/* Preview + mesh stats */}
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -1527,18 +1663,6 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
               (preview, scale, stats) deliberately stays put across both, so a retexture can be
               watched live in the same pane it is made from. */}
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-            {kind === "object" && (
-              <div style={{ display: "flex", gap: 4, borderBottom: "1px solid var(--border)", paddingBottom: 8 }}>
-                {[["setup", "Import options"], ["materials", "Materials"]].map(([t, label]) => (
-                  <button key={t} onClick={() => setCfgTab(t)}
-                          style={{ ...selStyle, cursor: "pointer", fontSize: 11, padding: "4px 12px",
-                                   background: cfgTab === t ? "var(--accent,#6f8aa6)" : "var(--bg2)" }}>
-                    {label}{t === "materials" && a.materials ? ` · ${a.materials}` : ""}
-                  </button>
-                ))}
-              </div>
-            )}
-
             {kind === "object" && cfgTab === "materials" && (() => {
               const levels = (lib.levelCount && sel) ? lib.levelCount(sel.id) : 1;
               const lvl = Math.min(matLevel, Math.max(0, levels - 1));
@@ -1938,6 +2062,21 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
               );
             })()}
 
+            {/* FLOATS. Only ticking this shows the Buoyancy tab, where the box, density and the wind
+                preview live — an asset that never touches water never sees any of it. */}
+            {kind === "object" && BUm && (
+              <div style={{ display: "flex", flexDirection: "column", gap: 4, padding: 8, border: "1px solid var(--border)", borderRadius: 6 }}>
+                <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
+                  <input type="checkbox" checked={!!draftCfg.buoyant} onChange={toggleBuoyant}
+                         style={{ accentColor: "var(--accent)", width: 14, height: 14, margin: 0 }} />
+                  <span style={{ fontSize: 12, fontWeight: 500, color: "var(--text)" }}>Is buoyant</span>
+                </label>
+                <span style={{ fontSize: 11, color: "var(--text-dim)", paddingLeft: 22 }}>
+                  Adds the Buoyancy tab. Placed in water, it floats on a-water's sea.
+                </span>
+              </div>
+            )}
+
             {/* TRANSPARENCY — how this asset's alpha channel is read.
 
                 Import guesses this from the pixels, and the guess is load-bearing: a foliage
@@ -2301,7 +2440,8 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
 
   return (
     <div className="scrim" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}
+           style={inspecting && buoyTab ? { width: 1120, height: 720 } : undefined}>
         <div className="mtitle">
           <Ico />
           <span className="t">{inspecting ? `Configure · ${sel.name}` : cfg.title}</span>

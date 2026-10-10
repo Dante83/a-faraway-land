@@ -61,6 +61,19 @@ window.ALandEditor = window.ALandEditor || {};
     });
   }
 
+  //Raw-bytes write for anything big (imported models): no base64, no JSON — see write-raw in
+  //vite.config.js for the Firefox "allocation size overflow" this exists to avoid.
+  function postBlob(path, blob){
+    var q = 'path=' + encodeURIComponent(path) +
+            '&root=' + encodeURIComponent(window.ALandEditor.projectWriteRoot || 'repo');
+    return fetch('/editor-api/write-raw?' + q, {
+      method: 'POST', headers: {'Content-Type': 'application/octet-stream'}, body: blob
+    }).then(function(r){
+      if(!r.ok) return r.text().then(function(t){ throw new Error(path + ': HTTP ' + r.status + ' ' + t); });
+    });
+  }
+  window.ALandEditor._postBlob = postBlob;
+
   function postTile(path, base64){
     return fetch('/editor-api/write-file', {
       method: 'POST',
@@ -281,7 +294,13 @@ window.ALandEditor = window.ALandEditor || {};
       //saveObjects call) — every persisted object asset is a GLB regardless of its original
       //import source (see the export branch below), so there's no format-guessing left to
       //redo; just re-describe it in the manifest and skip re-writing bytes.
-      if(a._persistFile){
+      //
+      //A NAME IS NOT BYTES. _persistFile is stamped synchronously when a write is QUEUED, so
+      //this only trusts it once the write has landed (_persisted — also set on reload) or is
+      //still in flight from an earlier save (_persistPending). It used to trust the name alone:
+      //one failed write and every later save listed the asset in objects.json with no file
+      //behind it — four boats in the manifest, no objects/ folder, every one a 404 in the build.
+      if(a._persistFile && (a._persisted || a._persistPending)){
         manifest.push({ id: a.id, name: a.name, file: a._persistFile, config: a.config || {},
                         folder: a.folder || null, size: a.size || null, format: a.format || null,
                         split: a._split ? { parentId: a.parentId || null, mode: a._split.mode,
@@ -307,14 +326,14 @@ window.ALandEditor = window.ALandEditor || {};
                                             rows: a._split.rows, cols: a._split.cols,
                                             index: a._split.index } : undefined });
         a._persistFile = childFile;   //set synchronously so a rapid second save() doesn't re-export
+        a._persistPending = true;
         (function(asset, name){
           chain = chain.then(function(){
             return _sceneToGLB(asset.scene).then(function(buf){
-              if(!buf){ exportFailed.push(asset.name || asset.id); return; }
-              return blobToBase64(new Blob([buf]))
-                .then(function(b64){ return postTile(OBJECTS_DIR + '/' + name, b64); })
-                .then(function(){ asset._persisted = true; });
-            });
+              if(!buf){ exportFailed.push(asset.name || asset.id); _unclaim(asset); return; }
+              return postBlob(OBJECTS_DIR + '/' + name, new Blob([buf]))
+                .then(function(){ asset._persisted = true; asset._persistPending = false; });
+            })['catch'](function(err){ _unclaim(asset); throw err; });
           });
         })(a, childFile);
         return;
@@ -326,10 +345,11 @@ window.ALandEditor = window.ALandEditor || {};
       manifest.push({ id: a.id, name: a.name, file: fileName, config: a.config || {},
                       folder: a.folder || null, size: a.size || null, format: a.format || null });
       a._persistFile = fileName;
+      a._persistPending = true;
       chain = chain.then(function(){
-        return blobToBase64(a.file)
-          .then(function(b64){ return postTile(OBJECTS_DIR + '/' + fileName, b64); })
-          .then(function(){ a._persisted = true; });
+        return postBlob(OBJECTS_DIR + '/' + fileName, a.file)
+          .then(function(){ a._persisted = true; a._persistPending = false; })
+          ['catch'](function(err){ _unclaim(a); throw err; });
       });
     });
     //ATTACHED LOD LEVELS. Each level is a live scene with no source file of its own (the same
@@ -351,8 +371,7 @@ window.ALandEditor = window.ALandEditor || {};
           chain = chain.then(function(){
             return _sceneToGLB(scene).then(function(buf){
               if(!buf){ exportFailed.push(label); return; }
-              return blobToBase64(new Blob([buf]))
-                .then(function(b64){ return postTile(OBJECTS_DIR + '/' + fileName, b64); })
+              return postBlob(OBJECTS_DIR + '/' + fileName, new Blob([buf]))
                 .then(function(){ entry._persisted = true; });
             });
           });
@@ -713,6 +732,13 @@ window.ALandEditor = window.ALandEditor || {};
         for(var k in e.keys) e.ud[k] = e.keys[k];
       }
     };
+  }
+
+  //A queued object write that did not land: forget the on-disk name so the next save tries
+  //again instead of describing a file that is not there.
+  function _unclaim(a){
+    a._persistPending = false;
+    if(!a._persisted) a._persistFile = null;
   }
 
   function _sceneToGLB(scene){

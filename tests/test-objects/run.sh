@@ -69,3 +69,9 @@ node check-material-levels.js
 echo
 echo "=== check-export-userdata ==="
 node check-export-userdata.js
+echo
+echo "=== check-buoyancy ==="
+node check-buoyancy.js
+echo
+echo "=== check-float ==="
+node check-float.js

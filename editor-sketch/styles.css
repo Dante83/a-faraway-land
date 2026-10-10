@@ -1241,3 +1241,13 @@ canvas.thumb { display: block; }   /* live layer-preview thumbnails (no inline b
 @keyframes fold-march { from { background-position: 0 0; } to { background-position: 24px 0; } }
 @media (prefers-reduced-motion: reduce) { .fold-fill-indeterminate { animation: none; } }
 .fold-sub { font-size: 10px; color: var(--text-dim); }
+
+/* Buoyancy tab — density preset chips (object Configure). Tokens only. */
+.bchip { height: 22px; padding: 0 8px; border: 1px solid var(--border); border-radius: 11px; background: var(--bg-panel);
+  color: var(--text-dim); font: inherit; font-size: 10.5px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
+.bchip:hover { background: var(--bg-hover); color: var(--text); }
+.bchip .v { font-family: var(--font-mono); color: var(--text-faint); }
+.bchip.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
+.bchip.on .v { color: var(--accent-text); }
+.buoy-tip { position: absolute; padding: 3px 8px; border-radius: 3px; background: rgba(20, 21, 26, 0.88);
+  font-family: var(--font-mono); font-size: 10px; color: var(--text-dim); pointer-events: none; }

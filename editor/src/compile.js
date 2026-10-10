@@ -99,6 +99,10 @@
     //the file rather than copying two functions keeps ONE definition of what foliage is, so
     //the live shadow can never disagree with what the light bake traced.
     'runtime/objects/ObjectLibrary.js', 'runtime/objects/ObjectInstancer.js',
+    //Buoyant objects ride a-water's sea. The instancer builds ObjectFloat lazily on its first
+    //tick and it idles unless the PAGE has loaded a-water (ARestlessOcean + its `buoyant`
+    //component) — a build never bundles a sibling, so these two cost nothing on a page without one.
+    'core/buoyancy.js', 'runtime/objects/ObjectFloat.js',
     //Must follow both: it constructs the instancer and reads the library's asset shape.
     'runtime/objects/ObjectScene.js',
     //WIND YOU CAN HEAR. land-terrain's _windSources answered an empty list in every build,
@@ -222,10 +226,17 @@
         if(optional) return false;
         throw new Error(rel + ' → HTTP ' + r.status);
       }
-      return r.blob().then(blobToBase64).then(function(b64){
-        return B._postFile(distPath(rel), b64);
-      }).then(function(){ return true; });
+      return r.blob().then(function(blob){ return writeBlob(distPath(rel), blob); })
+        .then(function(){ return true; });
     });
+  }
+
+  //Raw-bytes POST when the editor has it (save.js's postBlob → write-raw): a big GLB as
+  //base64-in-JSON overflows Firefox's string limit ("allocation size overflow"). Falls back
+  //to the base64 route for a server that predates write-raw.
+  function writeBlob(dest, blob){
+    if(B._postBlob) return B._postBlob(dest, blob);
+    return blobToBase64(blob).then(function(b64){ return B._postFile(dest, b64); });
   }
 
   //Copy a repo file (the runtime JS) into dist/lib/.
@@ -811,6 +822,17 @@
                      'from the in-memory map, which does not carry the lighting/water/physics ' +
                      'blocks the exporters just wrote. This build may ship without them.');
       }
+      //Flush the object LIBRARY before reading it. The instances come from the live layer stack
+      //(objectSceneJson) but the assets they name come from objects.json on DISK — so a model
+      //imported (or re-configured: "Is buoyant") since the last ⌘S compiled as placements
+      //pointing at an asset id the build had never heard of, and the runtime dropped them as
+      //missing. Same rule as map.json above: the build ships the session, not the last save.
+      var flush = B.saveObjects ? B.saveObjects()['catch'](function(err){
+        console.warn('[a-land compile] could not save the object library before compiling — ' +
+                     'objects imported since the last save may be missing from this build', err);
+      }) : Promise.resolve();
+      return flush;
+    }).then(function(){
       return Promise.all([
         loadJson('objects.json'), loadJson('sounds.json'),
         loadJson('cookies.json'), loadJson('navmesh.json'),
@@ -947,9 +969,8 @@
     if(rel === dest) return copyFile(rel, optional);
     return fetch(B.projectUrl(rel)).then(function(r){
       if(!r.ok){ if(optional) return false; throw new Error(rel + ' → HTTP ' + r.status); }
-      return r.blob().then(blobToBase64).then(function(b64){
-        return B._postFile(distPath(dest), b64);
-      }).then(function(){ return true; });
+      return r.blob().then(function(blob){ return writeBlob(distPath(dest), blob); })
+        .then(function(){ return true; });
     });
   }
 

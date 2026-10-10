@@ -31,6 +31,16 @@ ALand.runtime.ObjectPreview = function(){
   this._action = null;       //currently playing AnimationAction
   this._clock = new THREE.Clock();
   this._playing = false;
+  //What the camera orbits. The origin (the model's bbox centre) for browsing; the Buoyancy tab
+  //moves it to the collider, which floats wherever its waterline puts it.
+  this._target = new THREE.Vector3();
+  //Optional per-frame hook (returns true when it changed something that needs a redraw) and
+  //pointer hook ({down, move, up, hover}; `down` returning true claims the drag from the orbit).
+  //Both are how a mode layered on this viewport — BuoyancyPreview — drives it without forking it.
+  this._frameHook = null;
+  this._pointerHook = null;
+  this._hookDrag = false;
+  this._resizeObs = null;
 
   var renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
@@ -68,19 +78,32 @@ ALand.runtime.ObjectPreview = function(){
 ALand.runtime.ObjectPreview.prototype._bindInput = function(){
   var self = this, el = this.renderer.domElement;
   el.addEventListener('pointerdown', function(e){
+    if(self._pointerHook && self._pointerHook.down && self._pointerHook.down(e)){
+      self._hookDrag = true;
+      el.setPointerCapture && el.setPointerCapture(e.pointerId);
+      self._dirty = true;
+      return;
+    }
     self._drag = { x: e.clientX, y: e.clientY };
     el.style.cursor = 'grabbing';
     el.setPointerCapture && el.setPointerCapture(e.pointerId);
   });
   el.addEventListener('pointermove', function(e){
-    if(!self._drag) return;
+    if(self._hookDrag){ if(self._pointerHook && self._pointerHook.move) self._pointerHook.move(e); self._dirty = true; return; }
+    if(!self._drag){ if(self._pointerHook && self._pointerHook.hover) self._pointerHook.hover(e); return; }
     var dx = e.clientX - self._drag.x, dy = e.clientY - self._drag.y;
     self._drag.x = e.clientX; self._drag.y = e.clientY;
     self.orbit.theta -= dx * 0.01;
     self.orbit.phi = Math.max(0.15, Math.min(Math.PI - 0.15, self.orbit.phi - dy * 0.01));
     self._dirty = true;
   });
-  var end = function(e){ self._drag = null; el.style.cursor = 'grab'; el.releasePointerCapture && e && e.pointerId != null && el.releasePointerCapture(e.pointerId); };
+  var end = function(e){
+    if(self._hookDrag){
+      self._hookDrag = false;
+      if(self._pointerHook && self._pointerHook.up) self._pointerHook.up(e);
+      self._dirty = true;
+    }
+    self._drag = null; el.style.cursor = 'grab'; el.releasePointerCapture && e && e.pointerId != null && el.releasePointerCapture(e.pointerId); };
   el.addEventListener('pointerup', end);
   el.addEventListener('pointercancel', end);
   el.addEventListener('wheel', function(e){
@@ -93,11 +116,29 @@ ALand.runtime.ObjectPreview.prototype._bindInput = function(){
 ALand.runtime.ObjectPreview.prototype.mount = function(container){
   if(!container) return;
   container.appendChild(this.renderer.domElement);
+  //FOLLOW THE PANE'S SHAPE. The canvas used to be a fixed 300² stretched to 100% × 100%, which
+  //was invisible while every pane hosting it was square — the Buoyancy tab's is wide, and a
+  //square buffer in it draws everything squashed sideways.
+  var self = this;
+  var fit = function(){
+    var w = container.clientWidth, h = container.clientHeight;
+    if(!(w > 0 && h > 0)) return;
+    self.renderer.setSize(w, h, false);
+    self.camera.aspect = w / h;
+    self.camera.updateProjectionMatrix();
+    self._dirty = true;
+  };
+  fit();
+  if(typeof ResizeObserver !== 'undefined'){
+    this._resizeObs = new ResizeObserver(fit);
+    this._resizeObs.observe(container);
+  }
   this._dirty = true;
   this._start();
 };
 
 ALand.runtime.ObjectPreview.prototype.unmount = function(){
+  if(this._resizeObs){ this._resizeObs.disconnect(); this._resizeObs = null; }
   this._stop();
   this._release();
   var el = this.renderer.domElement;
@@ -228,6 +269,7 @@ ALand.runtime.ObjectPreview.prototype._start = function(){
   var self = this;
   var tick = function(){
     self._raf = requestAnimationFrame(tick);
+    if(self._frameHook && self._frameHook()) self._dirty = true;
     if(self._playing && self._mixer){
       self._mixer.update(self._clock.getDelta());
       self._dirty = true;   //animation advanced — must re-render
@@ -235,12 +277,13 @@ ALand.runtime.ObjectPreview.prototype._start = function(){
     if(!self._dirty) return;
     self._dirty = false;
     var o = self.orbit, sp = Math.sin(o.phi);
+    var tg = self._target;
     self.camera.position.set(
-      o.radius * sp * Math.sin(o.theta),
-      o.radius * Math.cos(o.phi),
-      o.radius * sp * Math.cos(o.theta)
+      tg.x + o.radius * sp * Math.sin(o.theta),
+      tg.y + o.radius * Math.cos(o.phi),
+      tg.z + o.radius * sp * Math.cos(o.theta)
     );
-    self.camera.lookAt(0, 0, 0);
+    self.camera.lookAt(tg);
     self.renderer.render(self.scene, self.camera);
   };
   tick();

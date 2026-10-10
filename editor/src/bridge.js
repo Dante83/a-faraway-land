@@ -1941,6 +1941,11 @@ window.ALandEditor = window.ALandEditor || {};
     playClip:  function(i){ if(this._inst) this._inst.playClip(i); },
     pause:     function(){ if(this._inst) this._inst.pause(); },
     resume:    function(){ if(this._inst) this._inst.resume(); },
+    //Buoyancy tab (BuoyancyPreview): the box collider over a see-through model, at its waterline.
+    //`onChange({size, offset})` fires while a corner/face handle is dragged.
+    setBuoyancy:     function(st, onChange){ var p = this._get(); if(p && p.setBuoyancy) p.setBuoyancy(st, onChange); },
+    clearBuoyancy:   function(){ if(this._inst && this._inst.clearBuoyancy) this._inst.clearBuoyancy(); },
+    setBuoyancyWind: function(on, speed){ if(this._inst && this._inst.setBuoyancyWind) this._inst.setBuoyancyWind(on, speed); },
     //Redraw once. Needed by anything that changes the BORROWED scene from outside the preview
     //(hand-assigned material maps), which the preview's on-demand tick cannot notice by itself.
     //No-op before the preview is constructed — there is nothing showing a stale frame yet.

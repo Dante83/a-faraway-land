@@ -31,6 +31,7 @@ const I = {
   Smudge: () => <Icon><path d="M3 8 C3 8 6 5 8 8 C10 11 13 8 13 8" /><circle cx="3" cy="8" r="1"/></Icon>,
   Sharpen: () => <Icon><path d="M8 2 L11 8 L8 6 L5 8 Z" /><path d="M5 11 L11 11" /><path d="M6 13 L10 13" /></Icon>,
   Mask: () => <Icon><rect x="2" y="2" width="12" height="12"/><path d="M5 5 L11 11 M11 5 L5 11" opacity=".5"/></Icon>,
+  Wind: () => <Icon><path d="M1 6h9a2.5 2.5 0 1 0-2.5-2.5" /><path d="M1 10h12a2 2 0 1 1-2 2" /></Icon>,
   Clone: () => <Icon><rect x="2" y="2" width="9" height="9" rx="1"/><rect x="5" y="5" width="9" height="9" rx="1"/></Icon>,
 
   // object tools

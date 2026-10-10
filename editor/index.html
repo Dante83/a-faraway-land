@@ -35,6 +35,7 @@
     <script src="/src/js/core/shore-voices.js"></script>
     <script src="/src/js/core/wind-creak.js"></script>
     <script src="/src/js/core/plant-skeleton.js"></script>
+    <script src="/src/js/core/buoyancy.js"></script>
     <!-- LTC BRDF lookup textures for THREE.RectAreaLight (area lights). The A-Frame
          build's renderer reads these off THREE.UniformsLib but doesn't ship them, so
          without this vendored script every area light renders black. -->
@@ -149,6 +150,7 @@
     <script src="/src/js/runtime/objects/AmbienceLibrary.js"></script>
     <script src="/src/js/runtime/objects/TextureAnalysis.js"></script>
     <script src="/src/js/runtime/objects/ObjectInstancer.js"></script>
+    <script src="/src/js/runtime/objects/ObjectFloat.js"></script>
     <script src="/src/js/runtime/terrain/WindEnv.js"></script>
     <script src="/src/js/runtime/terrain/WaterEnv.js"></script>
     <script src="/src/js/runtime/objects/WindSourceScan.js"></script>
@@ -157,6 +159,8 @@
     <script src="/src/js/runtime/objects/LightInstancer.js"></script>
     <script src="/src/js/runtime/objects/SoundscapeExport.js"></script>
     <script src="/src/js/runtime/objects/ObjectPreview.js"></script>
+    <!-- The Buoyancy tab's mode of the preview (must follow ObjectPreview: it extends it). -->
+    <script src="/src/js/runtime/objects/BuoyancyPreview.js"></script>
     <script src="/src/js/runtime/components/land-terrain.js"></script>
     <script src="/src/js/runtime/components/aland-fly-controls.js"></script>
     <script src="/src/js/runtime/primitives/a-land-terrain.js"></script>

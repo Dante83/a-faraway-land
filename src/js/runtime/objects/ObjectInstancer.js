@@ -989,6 +989,10 @@ ALand.runtime.ObjectInstancer = function(director){
       //`&& !ung[i]`: an ungrounded instance's record is unchanged BY DEFINITION — what changed is
       //the terrain under it — so the record comparison alone would never retry it.
       if(_xformEqual(src[i], inst) && !ung[i]) continue;
+      //A FLOATING instance's matrix belongs to a-water's buoyant body (ObjectFloat), not to the
+      //ground under its record. Recomputing it here would drop the boat onto the seabed it was
+      //placed over for a frame every time residency changed.
+      if(entry._held && entry._held[i] && src[i]) continue;
       src[i] = inst;
 
       var s = (inst.scale != null ? inst.scale : 1) * (entry.baseScale || 1);
@@ -1155,6 +1159,7 @@ ALand.runtime.ObjectInstancer = function(director){
       if(dx * dx + dz * dz > r2) continue;
       var inst = insts[i];
       if(!inst || (inst.yMode === 'absolute' && inst.yAbs != null)) continue;
+      if(entry._held && entry._held[i]) continue;      //floating: its height is the sea's, not the ground's
       var live = d.getHeightAt(inst.x, inst.z, NaN);
       if(live !== live) continue;                       //still no ground: that is the other fix
       if(Math.abs(live - _placedGroundY(entry, i, inst)) <= REDROP_EPS_M) continue;
@@ -1355,6 +1360,12 @@ ALand.runtime.ObjectInstancer = function(director){
   //maps went with it, because `count` is shared with the cascade pass. World quaternion, not local.
   P.tickLod = function(camPos, camera){
     if(!camPos) return;
+    //Buoyant objects first: the pose a-water solved last tick is written into the cache here, and
+    //each moved entry has its bin throttle cleared so the loop below repacks it.
+    if(ALand.runtime.ObjectFloat){
+      if(!this._float) this._float = new ALand.runtime.ObjectFloat(this);
+      this._float.tick();
+    }
     var k = 1;
     if(camera && camera.isPerspectiveCamera && camera.fov) k = 1 / (2 * Math.tan(camera.fov * Math.PI / 360));
     this._updateFrustum(camera);

@@ -1344,6 +1344,236 @@
     return layerId;
   }
 
+  //--- Terrain import (File → Import Heightmap…) --------------------------------
+  //Each imported file becomes its own terrain layer carrying ONE region-scoped grid op — the
+  //route carve's machinery, so save/load, the replay worker, stream-in coherence and the dist
+  //bake all handle it without knowing imports exist. Two decisions live here:
+  //
+  //  • A grid op is a DELTA over pristine (replay = base + delta), but a heightmap is ABSOLUTE.
+  //    So the stored grid is `imported − pristine`, sampled at the grid's own cell centres:
+  //    replayed, the layer's isolated result is the imported surface.
+  //  • The layer blends 'replace' and is inserted at the BOTTOM of the Terrain group. Replace
+  //    makes the import the ground inside its footprint (coverage is exactly the footprint);
+  //    the bottom keeps every sculpt/carve layer above it folding over the new ground instead
+  //    of being buried under it — on top, it would replace the route carves.
+  //⚠ Stream-in composes grids ADDITIVELY until the next fold (_composeHeightTileFromPristine's
+  //documented approximation for non-add blends). Over a pristine base with nothing beneath the
+  //import — the case this exists for — additive and replace are the same number.
+  var _hmWorker = null, _hmSeq = 0, _hmPend = {};
+  function _hmDecode(name, buf){
+    var HD = ALand.core.heightmapDecode;
+    if(_hmWorker === null){
+      try {
+        _hmWorker = new Worker('/editor/src/heightmap-decode-worker.js');
+        _hmWorker.onmessage = function(e){
+          var m = e.data, p = _hmPend[m.id]; if(!p) return;
+          delete _hmPend[m.id];
+          if(m.ok) p.resolve(m); else p.reject(new Error(m.error));
+        };
+        _hmWorker.onerror = function(){
+          //A worker that can't even load: fail everything in flight over to the main thread.
+          var pend = _hmPend; _hmPend = {}; _hmWorker = false;
+          for(var k in pend) if(pend.hasOwnProperty(k)) pend[k].fallback();
+        };
+      } catch(e){ _hmWorker = false; }
+    }
+    if(!_hmWorker) return new Promise(function(res){ res(HD.decode(new Uint8Array(buf), name)); });
+    return new Promise(function(resolve, reject){
+      var id = ++_hmSeq, keep = buf.slice(0);        //the worker takes `buf`; keep a copy for fallback
+      _hmPend[id] = { resolve: resolve, reject: reject, fallback: function(){
+        try { resolve(HD.decode(new Uint8Array(keep), name)); } catch(err){ reject(err); }
+      } };
+      _hmWorker.postMessage({ id: id, name: name, bytes: buf }, [buf]);
+    });
+  }
+
+  //Greyscale thumbnail, stretched over the tile's own min..max so a flat-ish tile still reads.
+  function _hmPreview(r){
+    var S = 96, c = document.createElement('canvas'); c.width = c.height = S;
+    var g = c.getContext('2d'), img = g.createImageData(S, S), span = (r.hi - r.lo) || 1;
+    for(var y = 0; y < S; y++){
+      var sy = Math.min(r.h - 1, Math.floor((y + 0.5) * r.h / S));
+      for(var x = 0; x < S; x++){
+        var sx = Math.min(r.w - 1, Math.floor((x + 0.5) * r.w / S));
+        var v = Math.round((r.data[sy * r.w + sx] - r.lo) / span * 255), o = (y * S + x) * 4;
+        img.data[o] = img.data[o + 1] = img.data[o + 2] = v; img.data[o + 3] = 255;
+      }
+    }
+    g.putImageData(img, 0, 0);
+    return c.toDataURL('image/png');
+  }
+
+  //Area-average a w×h grid down to gw×gh (only ever used to shrink).
+  function _hmBoxDown(src, w, h, gw, gh){
+    var out = new Float32Array(gw * gh);
+    for(var j = 0; j < gh; j++){
+      var y0 = Math.floor(j * h / gh), y1 = Math.max(y0 + 1, Math.floor((j + 1) * h / gh));
+      for(var i = 0; i < gw; i++){
+        var x0 = Math.floor(i * w / gw), x1 = Math.max(x0 + 1, Math.floor((i + 1) * w / gw)), s = 0;
+        for(var y = y0; y < y1; y++) for(var x = x0; x < x1; x++) s += src[y * w + x];
+        out[j * gw + i] = s / ((x1 - x0) * (y1 - y0));
+      }
+    }
+    return out;
+  }
+
+  //Pristine LOD-0 height (normalized) at the CELL CENTRES of a gw×gh grid spanning the region —
+  //(i+0.5)/gw of the span, the same lattice applyBakeAssetToTile reads the grid on. Walks only
+  //the lod-0 tiles the region touches, transiently (never parked: see _ground0Fetch).
+  //Resolves { base, missing } — `missing` counts tiles with no pristine bytes (base 0 there).
+  function _hmSamplePristine(ox, oz, sx, sz, gw, gh){
+    var d = B.director, size = B.getWorldSize();
+    var T = d.heightSource.tileSize, wpp = T / (T - 1);
+    var ntx = Math.ceil(size[0] / T), ntz = Math.ceil(size[1] / T);
+    var colT = new Int32Array(gw), colF = new Float32Array(gw), rowT = new Int32Array(gh), rowF = new Float32Array(gh);
+    function axis(o, s, n, worldN, nt, tIdx, tF){
+      for(var i = 0; i < n; i++){
+        var w = o + (i + 0.5) * s / n;
+        if(w < 0) w = 0; else if(w > worldN) w = worldN;
+        var t = Math.min(nt - 1, Math.floor(w / T));
+        tIdx[i] = t; tF[i] = (w - t * T) / wpp;
+      }
+    }
+    axis(ox, sx, gw, size[0], ntx, colT, colF);
+    axis(oz, sz, gh, size[1], ntz, rowT, rowF);
+    var base = new Float32Array(gw * gh), missing = 0, jobs = [];
+    for(var ty = rowT[0]; ty <= rowT[gh - 1]; ty++) for(var tx = colT[0]; tx <= colT[gw - 1]; tx++) jobs.push([tx, ty]);
+    function run(job){
+      var tx = job[0], ty = job[1];
+      return _ground0Fetch(tx, ty, false).then(function(rec){
+        if(!rec){ missing++; return; }
+        var W = rec.width, H = rec.height, data = rec.data;
+        for(var j = 0; j < gh; j++){
+          if(rowT[j] !== ty) continue;
+          var fy = Math.min(H - 1, rowF[j]), y0 = Math.floor(fy), y1 = Math.min(H - 1, y0 + 1), ty_ = fy - y0;
+          for(var i = 0; i < gw; i++){
+            if(colT[i] !== tx) continue;
+            var fx = Math.min(W - 1, colF[i]), x0 = Math.floor(fx), x1 = Math.min(W - 1, x0 + 1), tx_ = fx - x0;
+            base[j * gw + i] =
+              (data[y0 * W + x0] * (1 - tx_) + data[y0 * W + x1] * tx_) * (1 - ty_) +
+              (data[y1 * W + x0] * (1 - tx_) + data[y1 * W + x1] * tx_) * ty_;
+          }
+        }
+      });
+    }
+    //Four decodes in flight: enough to hide fetch latency without a 256-tile burst.
+    var next = 0;
+    function lane(){ return next < jobs.length ? run(jobs[next++]).then(lane) : Promise.resolve(); }
+    return Promise.all([lane(), lane(), lane(), lane()]).then(function(){ return { base: base, missing: missing }; });
+  }
+
+  //A new 'replace' terrain layer at the BOTTOM of the Terrain group (see the header above).
+  //Successive calls with the same `at` stack upward: each lands above the one before.
+  function _hmBottomOfTerrain(){
+    var stack = B.layers._stack, ls = stack.layers, rootId = null, i;
+    for(i = 0; i < ls.length; i++){
+      if(ls[i].kind === 'group' && ls[i].root && ls[i].chunk === 'terrain'){ rootId = ls[i].id; break; }
+    }
+    function under(l){
+      for(var p = l.parentId, guard = 0; p && guard < 64; guard++){
+        if(p === rootId) return true;
+        var pl = stack.find(p); p = pl ? pl.parentId : null;
+      }
+      return false;
+    }
+    var at = rootId ? stack.indexOf(rootId) + 1 : ls.length;
+    while(rootId && at < ls.length && under(ls[at])) at++;
+    //…but above the default stack's 'Base Heightmap' (isBase), which stays the floor.
+    while(at > 0 && ls[at - 1].isBase && ls[at - 1].parentId === rootId) at--;
+    return { rootId: rootId, at: at };
+  }
+
+  B.terrainImport = {
+    ACCEPT: ALand.core.heightmapDecode ? ALand.core.heightmapDecode.ACCEPT : '',
+    //Decode one File → an import item: the grid, its footprint in metres (1 px = 1 m, 2^n+1
+    //edges span 2^n, shrunk uniformly to fit a world it would overflow) and a thumbnail.
+    decodeFile: function(file){
+      var HD = ALand.core.heightmapDecode;
+      return file.arrayBuffer().then(function(buf){ return _hmDecode(file.name, buf); }).then(function(r){
+        var lo = Infinity, hi = -Infinity;
+        for(var i = 0; i < r.data.length; i++){ var v = r.data[i]; if(v < lo) lo = v; if(v > hi) hi = v; }
+        var size = B.getWorldSize() || [4096, 4096];
+        var fx = HD.edgeMetres(r.w), fz = HD.edgeMetres(r.h);
+        var s = Math.min(1, size[0] / fx, size[1] / fz);
+        var item = { name: file.name.replace(/\.[^.]+$/, ''), file: file.name,
+                     w: r.w, h: r.h, data: r.data, metres: !!r.metres, format: r.format, bits: r.bits,
+                     lo: lo, hi: hi, sizeX: fx * s, sizeZ: fz * s, scale: s };
+        item.preview = _hmPreview(item);
+        return item;
+      });
+    },
+
+    //File the imports. `tiles` is BOTTOM→TOP (the canvas z-order): [{ item, x, z }] with x/z
+    //the footprint's top-left in world metres (+X right, +Z down the canvas). Normalized items
+    //map 0..1 through opts.blackM..opts.whiteM; metres items are used as-is. One undo group.
+    //Resolves the new layer ids (bottom→top).
+    commit: function(tiles, opts){
+      var d = B.director, size = B.getWorldSize();
+      if(!d || !d._ready || !size || !B.layers || !B.layers._stack) return Promise.reject(new Error('terrain is not loaded yet'));
+      if(!tiles || !tiles.length) return Promise.resolve([]);
+      opts = opts || {};
+      var enc = ALand.core.heightEncoding(d.mapJson), span = (enc[1] - enc[0]) || 1;
+      var black = +opts.blackM || 0, white = (opts.whiteM != null) ? +opts.whiteM : 500;
+      var built = [], clipped = 0, missing = 0;
+      var chain = Promise.resolve();
+      tiles.forEach(function(t){
+        chain = chain.then(function(){
+          var it = t.item, gw = it.w, gh = it.h, src = it.data;
+          if(it.scale < 1){
+            gw = Math.max(2, Math.round(it.w * it.scale)); gh = Math.max(2, Math.round(it.h * it.scale));
+            src = _hmBoxDown(it.data, it.w, it.h, gw, gh);
+          }
+          return _hmSamplePristine(t.x, t.z, it.sizeX, it.sizeZ, gw, gh).then(function(res){
+            missing += res.missing;
+            var delta = new Float32Array(gw * gh), base = res.base;
+            for(var i = 0; i < delta.length; i++){
+              var m = it.metres ? src[i] : black + src[i] * (white - black);
+              var hn = (m - enc[0]) / span;
+              if(hn < 0){ hn = 0; clipped++; } else if(hn > 1){ hn = 1; clipped++; }
+              delta[i] = hn - base[i];
+            }
+            built.push({ item: it, x: t.x, z: t.z, gw: gw, gh: gh, delta: delta });
+          });
+        });
+      });
+      return chain.then(function(){
+        //All assets built before ANY layer is filed: a failure above files nothing.
+        //ONE undo group, and its PRIMARY is the TOP import — the layer left active. A group
+        //unwinds from its primary's end (_popGroup matches `group`, which the primary doesn't
+        //carry), and Ctrl+Z right after an import starts from the active layer.
+        var pos = _hmBottomOfTerrain(), ids = [];
+        var primaryAction = L.nextActionNumber();
+        built.forEach(function(b, bi){
+          var region = { originX: b.x, originZ: b.z, spanX: b.item.sizeX, spanZ: b.item.sizeZ };
+          var bakeId = B._storeGridAsset({ delta: b.delta, w: b.gw, h: b.gh, worldX: size[0], worldZ: size[1],
+                                           originX: region.originX, originZ: region.originZ,
+                                           spanX: region.spanX, spanZ: region.spanZ }, 'import');
+          var l = L.Layer({ kind: 'terrain', name: b.item.name, parentId: pos.rootId, blend: 'replace' });
+          B.layers._stack.layers.splice(pos.at, 0, l);
+          var top = bi === built.length - 1;
+          var op = L.Operation({
+            layerId: l.id, kind: 'bake', toolId: 'import',
+            action: top ? primaryAction : undefined,
+            group: top ? null : primaryAction,
+            params: { file: b.item.file, format: b.item.format, bits: b.item.bits, metres: b.item.metres,
+                      blackM: b.item.metres ? null : black, whiteM: b.item.metres ? null : white },
+            payload: { bakeId: bakeId, resolution: b.gw, worldX: size[0], worldZ: size[1], region: region }
+          });
+          l.opLog.append(op);
+          if(B.layers.onOpFiled) B.layers.onOpFiled(l, op);
+          ids.push(l.id);
+        });
+        if(ids.length) B.layers._activeId = ids[ids.length - 1];
+        if(B.layers._bump) B.layers._bump();
+        if(clipped) console.warn('[a-land] terrain import: ' + clipped + ' sample(s) fell outside the world\'s height encoding [' +
+                                 enc[0] + ', ' + enc[1] + '] m and were clamped');
+        if(missing) console.warn('[a-land] terrain import: ' + missing + ' lod-0 tile(s) had no pristine height; treated as 0');
+        _afterDeltaCommit();
+        return ids;
+      });
+    }
+  };
+
   //Run a whole-field erosion bake against the LIVE composited terrain and drop the result in
   //as a new 'add' terrain layer (non-destructive + undoable via the op log). Runs the sim in a
   //Web Worker so native-res bakes don't freeze the editor and progress is real; falls back to a

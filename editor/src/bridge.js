@@ -1952,46 +1952,6 @@ window.ALandEditor = window.ALandEditor || {};
     invalidate: function(){ if(this._inst && this._inst.invalidate) this._inst.invalidate(); }
   };
 
-  //--- Heightmap asset library (browse + import) ------------------------------
-  //Heightmaps are 24-bit/grey PNGs. This is a light in-bridge library (no runtime class
-  //needed — no GL): it decodes each image for a preview + reads its dimensions. Applying a
-  //heightmap to the live terrain is deferred (terrain base loads from map.json).
-  B.heightmaps = {
-    assets: [],
-    _subs: [],
-    _seq: 0,
-    _emit: function(){ this._subs.slice().forEach(function(fn){ try { fn(); } catch(e){} }); },
-    subscribe: function(fn){ this._subs.push(fn); var self = this; return function(){ var i = self._subs.indexOf(fn); if(i >= 0) self._subs.splice(i, 1); }; },
-    getAssets: function(){ return this.assets; },
-    importFiles: function(fileList){
-      var self = this;
-      var files = Array.prototype.slice.call(fileList || []);
-      var n = 0;
-      files.forEach(function(file){
-        if(!/^image\//.test(file.type) && !/\.(png|tif|tiff|raw|exr)$/i.test(file.name)) return;
-        n++;
-        var asset = { id: 'hm-' + (++self._seq), name: file.name.replace(/\.[^.]+$/, ''),
-                      kind: 'Imported', url: URL.createObjectURL(file), file: file,
-                      width: 0, height: 0, preview: null, _failed: false };
-        self.assets.push(asset); self._emit();
-        var img = new Image();
-        img.onload = function(){
-          asset.width = img.naturalWidth; asset.height = img.naturalHeight;
-          //Downscaled grayscale-ish preview for the gallery card.
-          try {
-            var s = 96, c = document.createElement('canvas'); c.width = c.height = s;
-            c.getContext('2d').drawImage(img, 0, 0, s, s);
-            asset.preview = c.toDataURL('image/png');
-          } catch(e){ /* tainted/oversized — leave preview null */ }
-          URL.revokeObjectURL(asset.url); self._emit();
-        };
-        img.onerror = function(){ asset._failed = true; URL.revokeObjectURL(asset.url); self._emit(); };
-        img.src = asset.url;
-      });
-      return n;
-    }
-  };
-
   function _waitForDirector(){
     var land = B._scene && B._scene.querySelector('a-land-terrain');
     var cam = B._scene && B._scene.querySelector('a-camera');

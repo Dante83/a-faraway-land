@@ -78,7 +78,8 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       var what = (op.payload && op.payload.noiseUid) ? 'Noise (flattened)'
                : (op.toolId === 'shore') ? 'Shore bake'
                : (op.toolId === 'objshape') ? 'Object shaping'
-               : (op.toolId === 'route') ? 'Route carve' : 'Erosion bake';
+               : (op.toolId === 'route') ? 'Route carve'
+               : (op.toolId === 'import') ? 'Terrain import' : 'Erosion bake';
       return what + (n ? ' · ' + n + '²' : '');
     }
     if(op.kind === 'noise'){

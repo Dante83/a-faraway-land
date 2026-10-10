@@ -866,7 +866,7 @@ function ImportModal({ onClose, layerId }) {
   );
 }
 
-// Shared browse-first library modal for Objects + Heightmaps. Same shell/CSS as the
+// Shared browse-first library modal for Objects (and the other asset kinds below). Same shell/CSS as the
 // material modal (nav · gallery · preview · footer). Browse is the default and only step:
 // pick from the library or Import a new asset. Per the agreed UX, there's no per-pick
 // Configure here — heavy one-time setup (LOD/collider for objects) is captured at import
@@ -901,14 +901,6 @@ const ASSET_KINDS = {
     meta: (a) => a.width ? `${a.width}×${a.height}` : (a._failed ? "failed" : "loading…"),
     sub: () => "spot projection",
     thumb: (a) => a.thumbnail,
-  },
-  heightmap: {
-    title: "Heightmaps", icon: "Mountain", noun: "heightmap", primary: "Add Heightmap",
-    accept: ".png,.tif,.tiff,.raw,.exr,image/*",
-    lib: () => window.ALandEditor && window.ALandEditor.heightmaps,
-    meta: (a) => a.width ? `${a.width}×${a.height}` : (a._failed ? "failed" : "loading…"),
-    sub: () => "24-bit relief",
-    thumb: (a) => a.preview,
   },
 };
 
@@ -2959,6 +2951,255 @@ function ErosionModal({ onClose }) {
   );
 }
 
+// Import terrain — ONE popover (File → Import Heightmap…). The dark square is the world; each
+// imported file is a tile you drag into place. Fit to grid snaps to cells (one tile's footprint,
+// 1 px = 1 m) and dropping on another tile swaps the two; grid off is freeform, overlaps allowed,
+// and the last tile clicked is on top. "Import N layers" files each tile as its own terrain layer
+// (B.terrainImport.commit — bottom of the Terrain group, 'replace' blend).
+// Black / White [m] say what a file's greys mean; float files already in metres ignore them.
+const TIMP_PX = 512;
+function TerrainImportModal({ onClose }) {
+  const B = window.ALandEditor;
+  const TI = B && B.terrainImport;
+  const world = (B && B.getWorldSize && B.getWorldSize()) || [4096, 4096];
+  const k = TIMP_PX / Math.max(world[0], world[1]);            // canvas px per metre
+  const W = world[0] * k, H = world[1] * k;
+  const [tiles, setTiles] = useState([]);   // z-order, last = top: { key, seq, item, x, z } (metres)
+  const [sel, setSel] = useState(null);
+  const [grid, setGrid] = useState(true);
+  const [drag, setDrag] = useState(null);   // { key, sx, sy, ox, oz, nx, nz }
+  const [pending, setPending] = useState(0);
+  const [err, setErr] = useState("");
+  const [black, setBlack] = useState(0);
+  const [white, setWhite] = useState(500);
+  const [busy, setBusy] = useState(false);
+  const seqRef = useRef(0);
+  const fileRef = useRef(null);
+
+  // Grid cell = the footprint of the earliest-added tile still here (tiles from one export match).
+  const first = tiles.reduce((a, t) => (!a || t.seq < a.seq ? t : a), null);
+  const cell = first ? [first.item.sizeX, first.item.sizeZ] : [world[0] / 4, world[1] / 4];
+  const ncx = Math.max(1, Math.floor(world[0] / cell[0] + 1e-6)), ncz = Math.max(1, Math.floor(world[1] / cell[1] + 1e-6));
+  const snapAxis = (v, c, n, size) => Math.max(0, Math.min(Math.max(0, n - Math.ceil(size / c - 1e-6)), Math.round(v / c))) * c;
+  const snap = (t, x, z) => [snapAxis(x, cell[0], ncx, t.item.sizeX), snapAxis(z, cell[1], ncz, t.item.sizeZ)];
+  const freeClamp = (t, x, z) => [
+    Math.round(Math.max(-t.item.sizeX / 2, Math.min(world[0] - t.item.sizeX / 2, x))),
+    Math.round(Math.max(-t.item.sizeZ / 2, Math.min(world[1] - t.item.sizeZ / 2, z))),
+  ];
+  const same = (a, b) => Math.abs(a - b) < 1e-3;
+
+  // Nearest free cell to (x, z), given cells already taken ("cx,cz" keys).
+  const nearestFree = (t, x, z, taken) => {
+    const s = snap(t, x, z);
+    if (!taken[s[0] / cell[0] + "," + s[1] / cell[1]]) return s;
+    let best = null;
+    for (let gz = 0; gz < ncz; gz++) for (let gx = 0; gx < ncx; gx++) {
+      if (taken[gx + "," + gz]) continue;
+      const d = Math.hypot(gx * cell[0] - x, gz * cell[1] - z);
+      if (!best || d < best.d) best = { d, x: gx * cell[0], z: gz * cell[1] };
+    }
+    return best ? [best.x, best.z] : s;
+  };
+  const cellKey = (x, z) => Math.round(x / cell[0]) + "," + Math.round(z / cell[1]);
+
+  const addFiles = (fileList) => {
+    const files = Array.from(fileList || []);
+    if (!files.length || !TI) return;
+    setErr("");
+    setPending((n) => n + files.length);
+    files.forEach((f) => {
+      TI.decodeFile(f).then((item) => {
+        const key = "t" + (++seqRef.current), seq = seqRef.current;
+        setTiles((cur) => {
+          // Place in the first free cell (row-major), measured on the grid as it will be once
+          // this tile exists (the first tile defines the cell).
+          const c0 = cur.length ? cell : [item.sizeX, item.sizeZ];
+          const nx = Math.max(1, Math.floor(world[0] / c0[0] + 1e-6)), nz = Math.max(1, Math.floor(world[1] / c0[1] + 1e-6));
+          const used = {};
+          cur.forEach((t) => { used[Math.round(t.x / c0[0]) + "," + Math.round(t.z / c0[1])] = true; });
+          let spot = [0, 0];
+          outer: for (let gz = 0; gz < nz; gz++) for (let gx = 0; gx < nx; gx++) {
+            if (!used[gx + "," + gz]) { spot = [gx * c0[0], gz * c0[1]]; break outer; }
+          }
+          return cur.concat([{ key, seq, item, x: spot[0], z: spot[1] }]);
+        });
+        setSel(key);
+      }).catch((e) => {
+        setErr(`Couldn't read ${f.name}: ${(e && e.message) || e}`);
+      }).finally(() => setPending((n) => n - 1));
+    });
+  };
+
+  const toFront = (key) => setTiles((cur) => {
+    const t = cur.find((x) => x.key === key);
+    return t ? cur.filter((x) => x.key !== key).concat([t]) : cur;
+  });
+  const remove = (key) => {
+    setTiles((cur) => cur.filter((t) => t.key !== key));
+    if (sel === key) setSel(null);
+  };
+
+  const onDown = (t) => (e) => {
+    if (e.button !== 0 || busy) return;
+    e.preventDefault();
+    setSel(t.key);
+    toFront(t.key);
+    setDrag({ key: t.key, sx: e.clientX, sy: e.clientY, ox: t.x, oz: t.z, nx: t.x, nz: t.z });
+  };
+  const dragRef = useRef(null);
+  dragRef.current = drag;
+  useEffect(() => {
+    if (!drag) return;
+    const move = (e) => setDrag((d) => d && Object.assign({}, d, {
+      nx: d.ox + (e.clientX - d.sx) / k, nz: d.oz + (e.clientY - d.sy) / k,
+    }));
+    const up = () => {
+      const d = dragRef.current;
+      setDrag(null);
+      if (!d) return;
+      setTiles((cur) => {
+        const t = cur.find((x) => x.key === d.key); if (!t) return cur;
+        if (!grid) {
+          const p = freeClamp(t, d.nx, d.nz);
+          return cur.map((x) => (x.key === d.key ? Object.assign({}, x, { x: p[0], z: p[1] }) : x));
+        }
+        const p = snap(t, d.nx, d.nz);
+        return cur.map((x) => {
+          if (x.key === d.key) return Object.assign({}, x, { x: p[0], z: p[1] });
+          if (same(x.x, p[0]) && same(x.z, p[1])) return Object.assign({}, x, { x: d.ox, z: d.oz });   // swap
+          return x;
+        });
+      });
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    return () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); };
+  }, [drag && drag.key, grid, cell[0], cell[1]]);
+
+  const toggleGrid = () => {
+    if (grid) { setGrid(false); return; }
+    setTiles((cur) => {
+      const taken = {};
+      return cur.map((t) => {
+        const p = nearestFree(t, t.x, t.z, taken);
+        taken[cellKey(p[0], p[1])] = true;
+        return Object.assign({}, t, { x: p[0], z: p[1] });
+      });
+    });
+    setGrid(true);
+  };
+
+  const allMetres = tiles.length > 0 && tiles.every((t) => t.item.metres);
+  const rangeBad = !allMetres && !(white > black);
+  const n = tiles.length;
+  const doImport = () => {
+    if (!TI || !n || busy || rangeBad) return;
+    setBusy(true); setErr("");
+    TI.commit(tiles.map((t) => ({ item: t.item, x: t.x, z: t.z })), { blackM: black, whiteM: white })
+      .then(() => onClose())
+      .catch((e) => { setBusy(false); setErr(`Import failed: ${(e && e.message) || e}`); });
+  };
+
+  const pos = (t) => (drag && drag.key === t.key ? [drag.nx, drag.nz] : [t.x, t.z]);
+  const dragT = drag && tiles.find((t) => t.key === drag.key);
+  const target = dragT && grid ? snap(dragT, drag.nx, drag.nz) : null;
+  const rows = tiles.slice().sort((a, b) => a.seq - b.seq);
+  const hint = err || (pending ? `Reading ${pending} file${pending === 1 ? "" : "s"}…`
+    : busy ? "Importing…" : !n ? "" : grid ? "Drop on another to swap." : "Freeform — last clicked is on top.");
+
+  const gridPath = [];
+  if (grid) {
+    for (let gx = 1; gx * cell[0] < world[0] - 1e-6; gx++) gridPath.push(`M${gx * cell[0] * k} 0V${H}`);
+    for (let gz = 1; gz * cell[1] < world[1] - 1e-6; gz++) gridPath.push(`M0 ${gz * cell[1] * k}H${W}`);
+  }
+
+  return (
+    <div className="scrim" onClick={() => !busy && onClose()}>
+      <div className="modal timp" onClick={(e) => e.stopPropagation()}>
+        <div className="mtitle">
+          <span className="t" style={{ flex: "none", fontWeight: 500 }}>Import terrain</span>
+          <span className="timp-dim">World · {world[0]} × {world[1]} m</span>
+          <span style={{ flex: 1 }} />
+          <button className="x" onClick={() => !busy && onClose()} aria-label="Close"><I.Close /></button>
+        </div>
+
+        <div className="timp-bar">
+          <button className="btn" onClick={() => fileRef.current && fileRef.current.click()} disabled={busy}>+ Add files…</button>
+          <span className="timp-dim">raw · r16 · png · bmp · tif · exr</span>
+          <input ref={fileRef} type="file" multiple accept={(TI && TI.ACCEPT) || ""} style={{ display: "none" }}
+                 onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
+          <label className="timp-grid">
+            <span>Fit to grid</span>
+            <button className={grid ? "timp-sw" : "timp-sw off"} onClick={toggleGrid} aria-label="Fit to grid" aria-pressed={grid} />
+          </label>
+        </div>
+
+        <div className="timp-body">
+          <svg width={TIMP_PX + 22} height={TIMP_PX + 22} viewBox={`-11 -11 ${TIMP_PX + 22} ${TIMP_PX + 22}`}
+               role="img" aria-label="The world with imported terrain tiles you can drag" className="timp-map">
+            <rect x="-11" y="-11" width={TIMP_PX + 22} height={TIMP_PX + 22} className="timp-out" />
+            <rect x="0" y="0" width={W} height={H} className="timp-world" />
+            {grid && gridPath.length > 0 && <path d={gridPath.join("")} className="timp-gridline" />}
+            {target && (
+              <rect x={target[0] * k} y={target[1] * k} width={dragT.item.sizeX * k} height={dragT.item.sizeZ * k} className="timp-target" />
+            )}
+            {tiles.map((t) => {
+              const p = pos(t), tw = t.item.sizeX * k, th = t.item.sizeZ * k, on = t.key === sel;
+              const isDrag = drag && drag.key === t.key;
+              return (
+                <g key={t.key} transform={`translate(${p[0] * k} ${p[1] * k})`} onPointerDown={onDown(t)}
+                   className={isDrag ? "timp-tile drag" : "timp-tile"} opacity={isDrag ? 0.9 : 1}>
+                  <image href={t.item.preview} width={tw} height={th} preserveAspectRatio="none" />
+                  {tw >= 48 && th >= 32 && (
+                    <g>
+                      <rect x="0" y={th - 20} width={tw} height="20" className="timp-label" />
+                      <text x="6" y={th - 6} className="timp-name">{t.item.name}</text>
+                    </g>
+                  )}
+                  <rect x="0.75" y="0.75" width={Math.max(0, tw - 1.5)} height={Math.max(0, th - 1.5)} fill="none"
+                        className={on ? "timp-edge on" : "timp-edge"} />
+                </g>
+              );
+            })}
+          </svg>
+          <div className="timp-side">
+            <span className="timp-head">Terrains · {n}</span>
+            <div className="timp-list">
+              {rows.map((t) => (
+                <div key={t.key} className={t.key === sel ? "timp-li on" : "timp-li"}
+                     onClick={() => { setSel(t.key); toFront(t.key); }}
+                     title={`${t.item.file} · ${t.item.w}×${t.item.h} · ${Math.round(t.item.sizeX)} × ${Math.round(t.item.sizeZ)} m`}>
+                  <img src={t.item.preview} width="20" height="20" alt="" />
+                  <span className="nm">{t.item.name}</span>
+                  <button className="timp-trash" onClick={(e) => { e.stopPropagation(); remove(t.key); }}
+                          aria-label={`Remove ${t.item.name}`} disabled={busy}><I.Trash /></button>
+                </div>
+              ))}
+              {!n && !pending && <span className="timp-empty">No terrains yet. Add files to start.</span>}
+            </div>
+          </div>
+        </div>
+
+        <div className="timp-foot">
+          {!allMetres && n > 0 && (
+            <span className="timp-range">
+              <label>Black <input type="number" value={black} step="1" disabled={busy}
+                                  onChange={(e) => setBlack(Number(e.target.value))} /> m</label>
+              <label>White <input type="number" value={white} step="1" disabled={busy}
+                                  onChange={(e) => setWhite(Number(e.target.value))} /> m</label>
+            </span>
+          )}
+          <span className={err ? "timp-hint err" : "timp-hint"}>{rangeBad ? "White must be higher than Black." : hint}</span>
+          <button className="btn" onClick={onClose} disabled={busy}>Cancel</button>
+          <button className="btn primary" onClick={doImport} disabled={!n || busy || pending > 0 || rangeBad || !TI}>
+            {busy ? "Importing…" : `Import ${n} ${n === 1 ? "layer" : "layers"}`}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // Smooth a single terrain layer — a whole-field relaxation recorded as a non-destructive,
 // undoable delta op ON that layer. Width controls how far the smoothing reaches; Amount how
 // strongly the surface eases toward smooth. Reuses the bake delta path (LOD-consistent).
@@ -3353,3 +3594,4 @@ window.ErosionModal = ErosionModal;
 window.SmoothModal = SmoothModal;
 window.ShoreModal = ShoreModal;
 window.InsolationModal = InsolationModal;
+window.TerrainImportModal = TerrainImportModal;

@@ -368,7 +368,7 @@ function App() {
       {modal === "sound"     && <AssetBrowseModal kind="sound"     onClose={() => setModal(null)} onSelect={useSoundClip} />}
       {modal === "cookie"    && <AssetBrowseModal kind="cookie"    onClose={() => setModal(null)} onSelect={useCookie} />}
       {modal === "ambience"  && <AmbienceLibraryModal layerId={ambienceTarget} onClose={() => { setModal(null); setAmbienceTarget(null); }} />}
-      {modal === "heightmap" && <AssetBrowseModal kind="heightmap" onClose={() => setModal(null)} onSelect={() => {}} />}
+      {modal === "heightmap" && <TerrainImportModal onClose={() => setModal(null)} />}
       {modal === "bake"      && <BakePopover    onClose={() => setModal(null)} />}
       {modal === "compile"   && <CompilePopover onClose={() => setModal(null)} />}
       {modal === "erosion"   && <ErosionModal   onClose={() => setModal(null)} />}

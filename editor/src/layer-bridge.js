@@ -9718,6 +9718,8 @@
     var manifestReady = B.loadManifest ? B.loadManifest(d.mapJson) : Promise.resolve(null);
     //Keep the coarse height pyramid resident for good (TerrainDirector.pinCoarseHeight) —
     //after the manifest, so the tiles are fetched from the pristine source when there is one.
+    manifestReady.then(function(){ if(B.applyStartCamera) B.applyStartCamera(); },
+                       function(){ if(B.applyStartCamera) B.applyStartCamera(); });
     manifestReady.then(function(){ if(d.pinCoarseHeight) d.pinCoarseHeight(); },
                        function(){ if(d.pinCoarseHeight) d.pinCoarseHeight(); });
     manifestReady

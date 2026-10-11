@@ -1106,6 +1106,54 @@ window.ALandEditor = window.ALandEditor || {};
     return out;
   };
 
+  //--- starting camera --------------------------------------------------------
+  //The scene is mounted with a hard-coded pose (2048, 480, 2560) — the middle of a 4096 m
+  //world — so any other world size opened off the map. Once the manifest is in, replace it:
+  //the pose saved in the .aland session if it is intact and still INSIDE this world, else
+  //a pose looking at the middle of the world.
+  B.captureCamera = function(){
+    if(!B.cameraEl) return null;
+    var o = B.cameraEl.object3D, e = o.rotation;
+    return { position: [o.position.x, o.position.y, o.position.z], rotation: [e.x, e.y, e.z] };
+  };
+
+  B.applyStartCamera = function(){
+    var size = B.getWorldSize();
+    if(!B.cameraEl || !B.cameraEl.object3D || !size){
+      //Boot order isn't guaranteed (manifest can resolve before the scene/camera exists).
+      B._startCamTries = (B._startCamTries || 0) + 1;
+      if(B._startCamTries < 200) setTimeout(B.applyStartCamera, 100);
+      return false;
+    }
+    var fin = function(a, n){
+      return Array.isArray(a) && a.length === n && a.every(function(v){ return typeof v === 'number' && isFinite(v); });
+    };
+    var saved = B.projectSession ? B.projectSession('camera') : null;
+    var R = 180 / Math.PI, pos, rot, used = false;
+    if(saved && fin(saved.position, 3) && fin(saved.rotation, 3) &&
+       saved.position[0] >= 0 && saved.position[0] <= size[0] &&
+       saved.position[2] >= 0 && saved.position[2] <= size[1]){
+      pos = saved.position; rot = saved.rotation; used = true;
+    } else {
+      //Directly over the middle of the world (x/z at half the footprint), pitched down as before.
+      //Altitude shrinks on small worlds so the camera isn't half a kilometre over a 1 km map.
+      var alt = Math.min(480, 0.3 * Math.min(size[0], size[1]));
+      pos = [size[0] / 2, alt, size[1] / 2];
+      rot = [-44 * Math.PI / 180, 0, 0];
+    }
+    //Through the A-Frame attributes (object3D alone is overwritten by the next attribute
+    //update, and the look/fly code reads the attributes), degrees for rotation.
+    B.cameraEl.setAttribute('position', { x: pos[0], y: pos[1], z: pos[2] });
+    B.cameraEl.setAttribute('rotation', { x: rot[0] * R, y: rot[1] * R, z: rot[2] * R });
+    var o = B.cameraEl.object3D;
+    o.position.set(pos[0], pos[1], pos[2]);
+    o.rotation.set(rot[0], rot[1], rot[2]);
+    console.info('[a-land editor] start camera (' + (used ? 'saved' : 'world centre') + '): ' +
+                 pos.map(function(v){ return Math.round(v); }).join(', ') +
+                 ' in a ' + size[0] + '×' + size[1] + ' world');
+    return used;
+  };
+
   //Move the fly camera to a world X/Z (minimap click → teleport). Keeps the camera's
   //current altitude AND orientation; aland-cam-clamp lifts it next tick if the new
   //spot's ground is above the held altitude, so we never bury the camera.

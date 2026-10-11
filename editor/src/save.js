@@ -152,6 +152,9 @@ window.ALandEditor = window.ALandEditor || {};
       var active = B.layers.getActiveLayer();
       B._manifest.session.activeLayerId = active ? active.id : undefined;
     }
+    //Where the camera is, so the next open starts there (applyStartCamera validates it).
+    var cam = B.captureCamera && B.captureCamera();
+    if(cam) B._manifest.session.camera = cam;
     return postTile(LAYERS_PATH, jsonToBase64(B.layers.serialize()))
       //Immediately after layers.json: a bed layer carries only a playlistId, so a save that
       //wrote the stack and then died would leave every ambience layer pointing at nothing.

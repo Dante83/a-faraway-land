@@ -28,6 +28,9 @@ const START_LS_KEY = "aland.recentProjects";
  * the limit here is what is plausible to author, not what is affordable to store. */
 const VERT_CEIL_MAX = 9000;
 const VERT_FLOOR_MIN = -11000;
+/* Both elevation sliders share ONE range, and each stops at the other: the lowest cannot
+ * rise to the highest, nor the highest drop to the lowest. */
+const VERT_GAP = 10;
 
 function readRecents() {
   try {
@@ -92,95 +95,15 @@ function ensureSeed(list) {
 
 /* ---------------------------------------------------------------------------- */
 
-/* Browse — every world on disk, re-read at open time.
- *
- * Distinct from the recents list, which is fetched once when the Start Page mounts:
- * a world scaffolded from the CLI (or in another tab) while this page sat open would
- * not be there. Browse always asks the server again, so it is the answer to "I made
- * one and cannot see it". It also filters, which matters once you have more worlds
- * than fit the panel.
- */
-function BrowseModal({ onPick, onClose }) {
-  const [projects, setProjects] = useState(null);   // null = loading
-  const [root, setRoot] = useState(null);           // absolute projects root, from the server
-  const [error, setError] = useState(null);
-  const [q, setQ] = useState("");
-  const [sel, setSel] = useState(null);
-
-  useEffect(() => {
-    let dead = false;
-    fetch("/editor-api/list-projects")
-      .then((r) => (r.ok ? r.json() : r.text().then((t) => { throw new Error(t || `HTTP ${r.status}`); })))
-      .then((res) => { if (!dead) { setProjects(res.projects || []); setRoot(res.root || null); } })
-      .catch((err) => { if (!dead) { setProjects([]); setError(String((err && err.message) || err)); } });
-    return () => { dead = true; };
-  }, []);
-
-  const list = (projects || []).filter((p) => !q || p.name.toLowerCase().includes(q.toLowerCase()));
-
-  return (
-    <div className="scrim" onClick={onClose}>
-      <div className="modal" style={{ width: 560, height: 440 }} onClick={(e) => e.stopPropagation()}>
-        <div className="mtitle">
-          <span className="t">Browse Projects</span>
-          <button className="x" onClick={onClose}><I.Close /></button>
-        </div>
-        <div style={{ padding: "12px 16px 8px" }}>
-          <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter by name…"
-                 style={{ width: "100%", height: 28, padding: "0 8px", background: "var(--bg-panel-2)", border: "1px solid var(--border)", borderRadius: 3, color: "var(--text)", fontSize: 11.5, boxSizing: "border-box", fontFamily: "inherit" }} />
-        </div>
-        <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "0 8px 8px" }}>
-          {projects === null && <div style={{ padding: 24, fontSize: 11.5, color: "var(--text-faint)", textAlign: "center" }}>Reading projects…</div>}
-          {error && (
-            <div style={{ margin: 8, fontSize: 10, color: "var(--err, #d05a5a)", lineHeight: 1.5, background: "var(--bg-panel-2)", border: "1px solid var(--err, #d05a5a)", borderRadius: 3, padding: "8px 10px" }}>
-              Couldn't read the project list: {error}
-              <br />
-              <span style={{ color: "var(--text-faint)" }}>This needs the Vite dev server — and a restart if it was running before the editor API was added.</span>
-            </div>
-          )}
-          {projects !== null && !error && list.length === 0 && (
-            <div style={{ padding: 24, fontSize: 11.5, color: "var(--text-faint)", textAlign: "center" }}>
-              {q ? `No project matches "${q}".` : "No projects here yet."}
-              {!q && root && <div style={{ fontFamily: "var(--font-mono)", fontSize: 9.5, marginTop: 6 }}>{root}</div>}
-            </div>
-          )}
-          {list.map((p) => (
-            <div key={p.path} onClick={() => setSel(p.path)} onDoubleClick={() => onPick(p)}
-                 style={{ padding: "8px 10px", borderRadius: 2, cursor: "pointer", background: sel === p.path ? "var(--accent-soft)" : "transparent" }}>
-              <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
-                <span style={{ fontSize: 12, color: "var(--text)" }}>{p.name}</span>
-                <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)", flex: 1, overflow: "hidden", textOverflow: "ellipsis" }} title={p.dir || p.path}>{p.dir || p.path}</span>
-                <span style={{ fontSize: 10, color: "var(--text-dim)" }}>{timeAgo(p.modified)}</span>
-              </div>
-              <div style={{ fontFamily: "var(--font-mono)", fontSize: 9.5, color: "var(--text-faint)", marginTop: 2 }}>
-                {fmtWorld(p.size)} · {fmtRange(p.heightEncoding)}
-                {p.baseHeight != null ? ` · starts ${p.baseHeight} m` : ""}
-                {p.manifest === false ? " · no project file yet" : ""}
-              </div>
-            </div>
-          ))}
-        </div>
-        <div className="mfoot">
-          <span className="hint" title={root || ""} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-            {list.length} project{list.length === 1 ? "" : "s"}{root ? ` in ${root}` : ""}
-          </span>
-          <div className="grow" />
-          <button className="btn" onClick={onClose}>Cancel</button>
-          <button className="btn primary" disabled={!sel}
-                  onClick={() => onPick(list.find((p) => p.path === sel))}>Open</button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 function StartPageModal({ onOpen, onNewProject }) {
   const [recents, setRecents] = useState(() => ensureSeed(readRecents()));
   const [selectedId, setSelectedId] = useState(null);
   const [menu, setMenu] = useState(null); // { id, x, y } | null
   const [projectsRoot, setProjectsRoot] = useState(null);
   const [listError, setListError] = useState(null);
-  const [browsing, setBrowsing] = useState(false);
+  const [importError, setImportError] = useState(null);
+  const [importFolder, setImportFolder] = useState(false);   // in-app fallback picker open
+  const [listTick, setListTick] = useState(0);   // bumped when Browse closes, to pick up imports
   const panelRef = useRef(null);
 
   useEffect(() => { writeRecents(recents); }, [recents]);
@@ -205,7 +128,7 @@ function StartPageModal({ onOpen, onNewProject }) {
           return res.projects.map((p) => {
             const old = seen[p.path];
             return {
-              id: p.name, name: p.name, path: p.path, real: true,
+              id: p.name, name: p.name, path: p.path, real: true, dir: p.dir, external: p.external,
               world: p.size, verticalRange: p.heightEncoding, schema: p.schema,
               baseHeight: p.baseHeight,
               // Prefer the locally-remembered open time; fall back to the file mtime so a
@@ -221,7 +144,7 @@ function StartPageModal({ onOpen, onNewProject }) {
       // projects going missing. Say which it is.
       .catch((err) => { if (!dead) setListError(String((err && err.message) || err)); });
     return () => { dead = true; };
-  }, []);
+  }, [listTick]);
 
   useEffect(() => {
     if (!menu) return;
@@ -239,6 +162,30 @@ function StartPageModal({ onOpen, onNewProject }) {
     if (!entry) return;
     setRecents((prev) => prev.map((r) => (r.id === entry.id ? { ...r, lastOpened: Date.now() } : r)));
     onOpen(entry);
+  };
+
+  // Browse: ask the OS for a project file (.aland), register that folder in place, and
+  // refresh the list. Where the dev server has no native dialog (no zenity/kdialog), fall
+  // back to the in-app folder picker rather than doing nothing.
+  const importDir = (dir, name) => {
+    setImportError(null);
+    return fetch("/editor-api/import-project", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dir, name }),
+    })
+      .then((r) => (r.ok ? r.json() : r.text().then((t) => { throw new Error(t || `HTTP ${r.status}`); })))
+      .then((res) => { setSelectedId(res.id); setListTick((t) => t + 1); })
+      .catch((err) => setImportError(String((err && err.message) || err)));
+  };
+  const browse = () => {
+    setImportError(null);
+    pickNative("aland", projectsRoot || "").then((res) => {
+      if (res.unavailable) { setImportFolder(true); return; }
+      if (!res.path) return;                       // cancelled
+      const dir = res.path.replace(/\/[^/]*$/, "") || "/";
+      const name = res.path.split("/").pop().replace(/\.aland$/i, "");
+      return importDir(dir, name);
+    }).catch((err) => setImportError(String((err && err.message) || err)));
   };
 
   const openMenu = (e, id) => {
@@ -278,7 +225,9 @@ function StartPageModal({ onOpen, onNewProject }) {
                          style={{ display: "flex", alignItems: "baseline", gap: 10, height: 38, padding: "0 10px", borderRadius: 2, cursor: "pointer", position: "relative", background: active ? "var(--accent-soft)" : "transparent" }}>
                       {active && <div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 2, background: "var(--accent)" }} />}
                       <span style={{ fontSize: 12, color: "var(--text)", whiteSpace: "nowrap" }}>{item.name}</span>
-                      <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", flex: 1 }}>{item.path}</span>
+                      {/* Only a project living OUTSIDE the projects root gets a path: for the rest it was
+                          just the name again. */}
+                      <span style={{ fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", flex: 1 }} title={item.dir || ""}>{item.external ? item.dir : ""}</span>
                       <span style={{ fontSize: 10, color: "var(--text-dim)", whiteSpace: "nowrap" }}>{timeAgo(item.lastOpened)}</span>
                     </div>
                   );
@@ -287,13 +236,16 @@ function StartPageModal({ onOpen, onNewProject }) {
               <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "10px 14px", borderTop: "1px solid var(--border-soft)", background: "var(--bg-panel-2)" }}>
                 <span style={{ fontSize: 9.5, color: "var(--text-faint)" }}>Double-click a project to open it</span>
                 <div style={{ flex: 1 }} />
-                <button className="btn" onClick={() => setBrowsing(true)}>Browse…</button>
+                <button className="btn" onClick={browse} title="Find a project anywhere on this computer">Browse…</button>
                 <button className="btn" disabled={!selected} onClick={() => openEntry(selected)}>Open</button>
                 <button className="btn primary" onClick={onNewProject}>New Project</button>
               </div>
             </div>
             <div style={{ borderLeft: "1px solid var(--border-soft)", background: "var(--bg-panel-2)", padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
               <div style={{ fontSize: 9.5, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--text-faint)" }}>Details</div>
+              {importError && (
+                <div style={{ fontSize: 10, color: "var(--err, #d05a5a)", lineHeight: 1.5, background: "var(--bg-panel)", border: "1px solid var(--err, #d05a5a)", borderRadius: 3, padding: "6px 8px" }}>{importError}</div>
+              )}
               {listError && (
                 <div style={{ fontSize: 10, color: "var(--err, #d05a5a)", lineHeight: 1.5, background: "var(--bg-panel)", border: "1px solid var(--err, #d05a5a)", borderRadius: 3, padding: "6px 8px" }}>
                   Couldn't read the project list — showing remembered projects, which may be out of date.
@@ -328,16 +280,10 @@ function StartPageModal({ onOpen, onNewProject }) {
             <div style={{ fontSize: 9, color: "var(--text-faint)", padding: "2px 10px 0", fontFamily: "var(--font-mono)" }}>Doesn't touch disk</div>
           </div>
         )}
-        {browsing && (
-          <BrowseModal
-            onClose={() => setBrowsing(false)}
-            onPick={(p) => {
-              if (!p) return;
-              setBrowsing(false);
-              openEntry({ id: p.name, name: p.name, path: p.path, real: true,
-                          world: p.size, verticalRange: p.heightEncoding, schema: p.schema });
-            }}
-          />
+        {importFolder && (
+          <FolderPickerModal title="Find Project" importMode confirmLabel="Import" start={projectsRoot || ""}
+                             onClose={() => setImportFolder(false)}
+                             onPick={(dir, name) => { setImportFolder(false); importDir(dir, name); }} />
         )}
       </div>
     </div>
@@ -345,6 +291,147 @@ function StartPageModal({ onOpen, onNewProject }) {
 }
 
 /* ---------------------------------------------------------------------------- */
+
+/* World extent is built from WORLD_STEP-metre tiles (new-world.py --tile-size), so a side
+ * is at least one tile and a whole number of them. */
+const WORLD_STEP = 256;
+const WORLD_MAX = 65536;
+function snapWorld(n) {
+  if (!Number.isFinite(n)) return null;
+  return Math.min(WORLD_MAX, Math.max(WORLD_STEP, Math.round(n / WORLD_STEP) * WORLD_STEP));
+}
+
+/* The operating system's own file dialog, opened by the dev server (which runs on this
+ * machine). mode: "folder" | "aland". Resolves {path} (null if cancelled) or
+ * {unavailable:true} when the server has no dialog program, so callers can fall back. */
+function pickNative(mode, start) {
+  return fetch(`/editor-api/pick-path?mode=${mode}&start=${encodeURIComponent(start || "")}`)
+    .then((r) => {
+      if (r.status === 501) return { unavailable: true };
+      return r.ok ? r.json() : r.text().then((t) => { throw new Error(t || `HTTP ${r.status}`); });
+    });
+}
+
+const FIELD_STYLE = { width: "100%", height: 26, padding: "0 8px", background: "var(--bg-panel-2)", border: "1px solid var(--border)", borderRadius: 3, color: "var(--text)", fontSize: 11.5, fontFamily: "inherit", boxSizing: "border-box" };
+
+/* A small "i" that reveals an explanation on hover or click. */
+function InfoTip({ children }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <span style={{ position: "relative", display: "inline-flex" }}
+          onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}>
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-label="More information"
+              style={{ width: 14, height: 14, padding: 0, borderRadius: "50%", border: "1px solid var(--border)", background: "var(--bg-panel-2)", color: "var(--text-dim)", fontSize: 9, fontStyle: "italic", fontFamily: "serif", lineHeight: "12px", cursor: "help" }}>i</button>
+      {open && (
+        <div style={{ position: "absolute", left: 20, top: -6, width: 250, zIndex: 20, padding: "8px 10px", background: "var(--bg-panel)", border: "1px solid var(--border)", borderRadius: 3, boxShadow: "0 4px 14px rgba(0,0,0,.4)", fontSize: 10, lineHeight: 1.5, color: "var(--text-dim)", textTransform: "none", letterSpacing: 0, fontStyle: "normal", fontWeight: "normal" }}>
+          {children}
+        </div>
+      )}
+    </span>
+  );
+}
+
+/* Free-typing size field. The draft is a STRING so the user can clear it and type a new
+ * number without being snapped mid-keystroke; validation and rounding happen on blur
+ * (or Enter), and an unusable draft reverts to the last good value. */
+function WorldSizeField({ label, value, onCommit }) {
+  const [draft, setDraft] = useState(String(value));
+  const commit = () => {
+    const n = snapWorld(parseFloat(draft));
+    if (n === null) { setDraft(String(value)); return; }
+    setDraft(String(n));
+    onCommit(n);
+  };
+  const n = parseFloat(draft);
+  const hint = !Number.isFinite(n) ? null
+    : n < WORLD_STEP ? `Minimum ${WORLD_STEP} m`
+    : n > WORLD_MAX ? `Maximum ${WORLD_MAX} m`
+    : n % WORLD_STEP ? `Will become ${snapWorld(n)} m` : null;
+  return (
+    <div>
+      <div style={{ fontSize: 10, color: "var(--text-dim)", marginBottom: 4 }}>{label}</div>
+      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <input type="text" inputMode="numeric" value={draft}
+               onChange={(e) => setDraft(e.target.value.replace(/[^0-9.]/g, ""))}
+               onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+               style={{ ...FIELD_STYLE, border: `1px solid ${hint ? "var(--warn, #c98a3a)" : "var(--border)"}`, fontFamily: "var(--font-mono)" }} />
+        <span style={{ fontSize: 10, color: "var(--text-faint)" }}>m</span>
+      </div>
+      <div style={{ fontSize: 9.5, color: "var(--warn, #c98a3a)", marginTop: 3, minHeight: 12 }}>{hint || ""}</div>
+    </div>
+  );
+}
+
+/* Folder picker. A web page cannot be handed an absolute path by the browser, so this is
+ * drawn here and fed by /editor-api/list-dirs.
+ *
+ * importMode: the folder chosen must itself be a world (hold a map.json), and a project
+ * name field appears — the name it will carry in the list, defaulting to the folder's. */
+function FolderPickerModal({ title, start, confirmLabel = "Select Folder", importMode = false, onPick, onClose }) {
+  const [cwd, setCwd] = useState(null);       // last listing from the server
+  const [typed, setTyped] = useState("");
+  const [error, setError] = useState(null);
+  const [name, setName] = useState("");
+  const [nameEdited, setNameEdited] = useState(false);
+
+  const go = (p) => {
+    setError(null);
+    fetch("/editor-api/list-dirs?path=" + encodeURIComponent(p || ""))
+      .then((r) => (r.ok ? r.json() : r.text().then((t) => { throw new Error(t || `HTTP ${r.status}`); })))
+      .then((res) => {
+        setCwd(res); setTyped(res.path);
+        if (!nameEdited) setName(res.path.split("/").filter(Boolean).pop() || "");
+      })
+      .catch((err) => setError(String((err && err.message) || err)));
+  };
+  useEffect(() => { go(start || ""); }, []);
+
+  const canPick = cwd && (!importMode || cwd.isProject) && (!importMode || name.trim().length > 0);
+  const crumb = { fontSize: 10.5, color: "var(--text-dim)" };
+  return (
+    <div className="scrim" style={{ zIndex: 50 }} onClick={onClose}>
+      <div className="modal" style={{ width: 540, height: 480 }} onClick={(e) => e.stopPropagation()}>
+        <div className="mtitle">
+          <span className="t">{title}</span>
+          <button className="x" onClick={onClose}><I.Close /></button>
+        </div>
+        <div style={{ padding: "12px 16px 8px", display: "flex", gap: 6 }}>
+          <button className="btn" disabled={!cwd || !cwd.parent} title="Up one folder" onClick={() => go(cwd.parent)}>↑</button>
+          <button className="btn" disabled={!cwd} title="Home folder" onClick={() => go(cwd.home)}>Home</button>
+          <input value={typed} onChange={(e) => setTyped(e.target.value)}
+                 onKeyDown={(e) => { if (e.key === "Enter") go(typed); }}
+                 style={{ ...FIELD_STYLE, fontFamily: "var(--font-mono)", flex: 1 }} spellCheck={false} />
+        </div>
+        <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "0 8px 8px" }}>
+          {error && <div style={{ margin: 8, fontSize: 10, color: "var(--err, #d05a5a)", lineHeight: 1.5 }}>{error}</div>}
+          {cwd && cwd.dirs.length === 0 && !error && <div style={{ padding: 24, ...crumb, textAlign: "center", color: "var(--text-faint)" }}>No sub-folders here.</div>}
+          {cwd && cwd.dirs.map((d) => (
+            <div key={d.name} onClick={() => go(cwd.path.replace(/\/+$/, "") + "/" + d.name)}
+                 style={{ padding: "6px 10px", cursor: "pointer", display: "flex", gap: 8, alignItems: "baseline", borderRadius: 2 }}
+                 onMouseEnter={(e) => { e.currentTarget.style.background = "var(--accent-soft)"; }}
+                 onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}>
+              <span style={{ fontSize: 12, color: "var(--text)" }}>{d.name}</span>
+              {d.isProject && <span style={{ fontSize: 9.5, color: "var(--accent)" }}>world</span>}
+            </div>
+          ))}
+        </div>
+        {importMode && (
+          <div style={{ padding: "8px 16px", borderTop: "1px solid var(--border-soft)" }}>
+            <div style={{ fontSize: 10, color: "var(--text-dim)", marginBottom: 4 }}>Project name</div>
+            <input value={name} onChange={(e) => { setNameEdited(true); setName(e.target.value); }} style={FIELD_STYLE} />
+            {cwd && !cwd.isProject && <div style={{ fontSize: 9.5, color: "var(--text-faint)", marginTop: 4 }}>Open the world's own folder (the one holding map.json) to import it.</div>}
+          </div>
+        )}
+        <div className="mfoot">
+          <span className="hint" title={cwd ? cwd.path : ""} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{cwd ? cwd.path : "Reading folders…"}</span>
+          <div className="grow" />
+          <button className="btn" onClick={onClose}>Cancel</button>
+          <button className="btn primary" disabled={!canPick} onClick={() => onPick(cwd.path, name.trim())}>{confirmLabel}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function NewProjectModal({ onCancel, onCreate }) {
   const [name, setName] = useState("untitled-world");
@@ -376,18 +463,25 @@ function NewProjectModal({ onCancel, onCreate }) {
       .catch(() => {});
     return () => { dead = true; };
   }, []);
-  const path = root ? `${root}/${slug(name)}` : slug(name);
+  const [parent, setParent] = useState(null);     // null = the projects root
+  const [pickingFolder, setPickingFolder] = useState(false);
+  const chooseFolder = () => {
+    pickNative("folder", parent || root || "").then((res) => {
+      if (res.unavailable) setPickingFolder(true);
+      else if (res.path) setParent(res.path);
+    }).catch(() => setPickingFolder(true));
+  };
+  const base = parent || root;
+  const path = base ? `${base.replace(/\/+$/, "")}/${slug(name)}` : slug(name);
   const nameOk = name.trim().length > 0;
   const rangeOk = floor < ceiling;
   const baseOk = baseHeight >= floor && baseHeight <= ceiling;
   const canCreate = nameOk && rangeOk && baseOk && !busy;
 
-  const stepMm = ((ceiling - floor) / 16777215) * 1000;
-
   // Squeezing the envelope must not strand the starting elevation outside it — follow it
   // in rather than leaving the form in a state whose only cue is a disabled button.
-  const setFloorClamped = (v) => { setFloor(v); if (baseHeight < v) setBaseHeight(v); };
-  const setCeilingClamped = (v) => { setCeiling(v); if (baseHeight > v) setBaseHeight(v); };
+  const setFloorClamped = (x) => { const v = Math.min(x, ceiling - VERT_GAP); setFloor(v); if (baseHeight < v) setBaseHeight(v); };
+  const setCeilingClamped = (x) => { const v = Math.max(x, floor + VERT_GAP); setCeiling(v); if (baseHeight > v) setBaseHeight(v); };
 
   // Real scaffolding now: POST to the dev server, which shells out to
   // src/python/new-world.sh and writes a flat height + splat pyramid, materials and
@@ -403,6 +497,7 @@ function NewProjectModal({ onCancel, onCreate }) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         name: slug(name), size: width, depth,
+        parent: parent && parent !== root ? parent : undefined,
         encLo: floor, encHi: ceiling, baseHeight,
       }),
     })
@@ -430,50 +525,36 @@ function NewProjectModal({ onCancel, onCreate }) {
         <div className="mbody" style={{ padding: "18px 20px", display: "flex", flexDirection: "column", gap: 14 }}>
           <div>
             <div style={{ fontSize: 11, color: "var(--text-dim)", marginBottom: 4 }}>Location</div>
-            {/* No folder picker: worlds live under the projects root and the name decides
-                the folder, so a Browse button here could only ever be decorative. */}
-            <input value={path} readOnly style={{ width: "100%", height: 26, padding: "0 8px", background: "var(--bg-panel-2)", border: "1px solid var(--border)", borderRadius: 3, color: "var(--text)", fontSize: 11.5, fontFamily: "inherit", boxSizing: "border-box" }} />
-            <div style={{ fontSize: 9.5, color: "var(--text-faint)", marginTop: 4 }}>Derived from the project name. Created fresh — an existing folder is never reused.</div>
+            <div style={{ display: "flex", gap: 6 }}>
+              <input value={path} readOnly title={path} style={{ ...FIELD_STYLE, flex: 1 }} />
+              <button type="button" className="btn" onClick={chooseFolder} title="Choose the folder to create the project in">Choose…</button>
+            </div>
+            <div style={{ fontSize: 9.5, color: "var(--text-faint)", marginTop: 4 }}>
+              A folder named after the project is created inside the chosen folder.
+              {parent && <> <a href="#" onClick={(e) => { e.preventDefault(); setParent(null); }} style={{ color: "var(--accent)" }}>Reset to default</a></>}
+            </div>
           </div>
           <div>
             <div style={{ fontSize: 11, color: "var(--text-dim)", marginBottom: 4 }}>Project Name <span style={{ color: "var(--danger)" }}>*</span></div>
             <input value={name} onChange={(e) => setName(e.target.value)}
                    style={{ width: "100%", height: 26, padding: "0 8px", background: "var(--bg-panel-2)", border: `1px solid ${attempted && !nameOk ? "var(--danger)" : "var(--border)"}`, borderRadius: 3, color: "var(--text)", fontSize: 12, fontFamily: "inherit", boxSizing: "border-box" }} />
           </div>
-          <div style={{ fontSize: 9.5, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--text-faint)", borderTop: "1px solid var(--border-soft)", paddingTop: 12, marginTop: 2 }}>World</div>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, borderTop: "1px solid var(--border-soft)", paddingTop: 12, marginTop: 2 }}>
+            <span style={{ fontSize: 9.5, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--text-faint)" }}>World</span>
+            <InfoTip>
+              The world's footprint in metres, built from square tiles of {WORLD_STEP} m.
+              That is why each side must be at least {WORLD_STEP} m and a whole multiple of
+              it — a value in between is rounded to the nearest one when you leave the field.
+              The size is fixed once the project is created.
+            </InfoTip>
+          </div>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-            {[["Width", width, setWidth], ["Depth", depth, setDepth]].map(([label, val, set]) => (
-              <div key={label}>
-                <div style={{ fontSize: 10, color: "var(--text-dim)", marginBottom: 4 }}>{label}</div>
-                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                  <input type="number" min={64} step={64} value={val} onChange={(e) => set(Math.max(64, +e.target.value || 64))}
-                         style={{ width: "100%", height: 26, padding: "0 8px", background: "var(--bg-panel-2)", border: "1px solid var(--border)", borderRadius: 3, color: "var(--text)", fontFamily: "var(--font-mono)", fontSize: 11.5, boxSizing: "border-box" }} />
-                  <span style={{ fontSize: 10, color: "var(--text-faint)" }}>m</span>
-                </div>
-              </div>
-            ))}
+            <WorldSizeField label="Width" value={width} onCommit={setWidth} />
+            <WorldSizeField label="Depth" value={depth} onCommit={setDepth} />
           </div>
-          <Slider label="Highest possible elevation" value={ceiling} min={10} max={VERT_CEIL_MAX} unit=" m" onChange={setCeilingClamped} />
-          <div>
-            <Slider label="Lowest possible elevation" value={floor} min={VERT_FLOOR_MIN} max={0} unit=" m" onChange={setFloorClamped} />
-            <div style={{ fontSize: 9.5, color: "var(--text-faint)", marginTop: -2, lineHeight: 1.5 }}>
-              The hard limits terrain can ever reach — brushes, noise and bakes all stop here.
-              Pick generously: storage costs only <span style={{ fontFamily: "var(--font-mono)" }}>{stepMm.toFixed(3)} mm</span> of
-              precision, and widening it later means rewriting every tile.
-            </div>
-          </div>
-          <div>
-            <Slider label="Starting elevation" value={baseHeight} min={floor} max={ceiling} unit=" m" onChange={setBaseHeight} />
-            <div style={{ fontSize: 9.5, color: "var(--text-faint)", marginTop: -2, lineHeight: 1.5 }}>
-              {baseHeight < 0
-                ? <>The world starts flat at <span style={{ fontFamily: "var(--font-mono)" }}>{baseHeight} m</span> — {Math.abs(baseHeight)} m
-                   below sea level. {Math.abs(baseHeight) <= 30 ? "Shallow shoals to raise islands out of." : "Open seabed to raise islands out of."}</>
-                : baseHeight === 0
-                  ? <>The world starts flat at sea level. Drag below 0 to begin submerged instead.</>
-                  : <>The world starts flat at <span style={{ fontFamily: "var(--font-mono)" }}>{baseHeight} m</span> — a plateau
-                     to carve valleys into.</>}
-            </div>
-          </div>
+          <Slider label="Highest possible elevation" value={ceiling} min={VERT_FLOOR_MIN} max={VERT_CEIL_MAX} unit=" m" onChange={setCeilingClamped} />
+          <Slider label="Lowest possible elevation" value={floor} min={VERT_FLOOR_MIN} max={VERT_CEIL_MAX} unit=" m" onChange={setFloorClamped} />
+          <Slider label="Starting elevation" value={baseHeight} min={floor} max={ceiling} unit=" m" onChange={setBaseHeight} />
           {error && (
             <div style={{ fontSize: 10, color: "var(--err, #d05a5a)", lineHeight: 1.5, background: "var(--bg-panel-2)", border: "1px solid var(--err, #d05a5a)", borderRadius: 3, padding: "8px 10px" }}>
               {error}
@@ -486,7 +567,7 @@ function NewProjectModal({ onCancel, onCreate }) {
               : !nameOk && attempted ? "Name your project"
               : !rangeOk ? "Floor must be below ceiling"
               : !baseOk ? "Starting height must sit between floor and ceiling"
-              : `Creates ${path} — flat at ${baseHeight} m`
+              : ""
           }</span>
           <div className="grow" />
           <button className="btn" disabled={busy} onClick={onCancel}>Cancel</button>
@@ -494,6 +575,11 @@ function NewProjectModal({ onCancel, onCreate }) {
             {busy ? "Creating…" : "Create"}
           </button>
         </div>
+        {pickingFolder && (
+          <FolderPickerModal title="Choose Location" start={parent || root || ""} confirmLabel="Use This Folder"
+                             onClose={() => setPickingFolder(false)}
+                             onPick={(dir) => { setParent(dir); setPickingFolder(false); }} />
+        )}
       </div>
     </div>
   );
@@ -539,15 +625,13 @@ function LoadingScreen({ variant, project, onDone, onBack }) {
   const activeIdx = steps.findIndex((s) => s.status === "active");
   const doneCount = steps.filter((s) => s.status === "done").length;
   const pct = steps.length ? Math.round((doneCount / steps.length) * 100) : 0;
-  const title = failed ? "Project failed to load" : (variant === "new" ? "Setting up project…" : "Loading project…");
   // Never dereference `project` blindly. This screen is also reached WITHOUT a pick in
   // this page load (the ?project= auto-open after openProject navigates), and a throw
   // here happens during render — React unmounts the whole editor and you get a blank
   // page, which reads as "it didn't load" rather than "the loading screen crashed".
   const projName = (project && project.name) || (window.ALandEditor && window.ALandEditor.projectId) || "project";
-  const subtitle = failed
-    ? `${projName} · ${steps[failedIdx] ? steps[failedIdx].key : ""}`
-    : `${projName} · ${variant === "new" ? "new" : "map.json"}`;
+  // The name lives in the title; there is deliberately no subtitle (it only repeated it).
+  const title = failed ? "Project failed to load" : variant === "new" ? `Setting up ${projName}…` : `Loading ${projName}…`;
 
   return (
     <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center" }}>
@@ -556,7 +640,7 @@ function LoadingScreen({ variant, project, onDone, onBack }) {
           <div className="ic" style={failed ? { background: "rgba(196,122,114,.18)", color: "var(--danger)" } : undefined}>
             {failed ? "!" : <I.Mountain />}
           </div>
-          <div className="t">{title}<span className="s">{subtitle}</span></div>
+          <div className="t" style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={title}>{title}</div>
         </div>
         <div className="bb">
           <div className="bar"><div className="fill" style={{ width: pct + "%", background: failed ? "var(--danger)" : undefined }} /></div>
@@ -674,9 +758,9 @@ function ProjectPropertiesModal({ onClose }) {
           <div style={{ fontSize: 9.5, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--text-faint)" }}>Elevation range</div>
           {/* Moving either slider invalidates a pending clip warning — it was computed
               against the previous target and would otherwise show stale numbers. */}
-          <Slider label="Max height (ceiling)" value={ceiling} min={10} max={VERT_CEIL_MAX} unit=" m" onChange={(x) => { setClip(null); setCeiling(x); }} />
+          <Slider label="Max height (ceiling)" value={ceiling} min={VERT_FLOOR_MIN} max={VERT_CEIL_MAX} unit=" m" onChange={(x) => { setClip(null); setCeiling(Math.max(x, floor + VERT_GAP)); }} />
           <div>
-            <Slider label="Min height (floor)" value={floor} min={VERT_FLOOR_MIN} max={0} unit=" m" onChange={(x) => { setClip(null); setFloor(x); }} />
+            <Slider label="Min height (floor)" value={floor} min={VERT_FLOOR_MIN} max={VERT_CEIL_MAX} unit=" m" onChange={(x) => { setClip(null); setFloor(Math.min(x, ceiling - VERT_GAP)); }} />
             <div style={{ fontSize: 9.5, color: "var(--text-faint)", marginTop: -2, lineHeight: 1.5 }}>
               The real limit terrain can reach — brushes, noise and bakes all stop here.
               Below 0 authors terrain below sea level.

@@ -48,6 +48,37 @@ function resolveWithin(root, rel) {
   return target;
 }
 
+//Projects that live OUTSIDE the projects root (created in a chosen folder, or imported).
+//A project id stays a bare name everywhere — ?project=, write paths, /projects/<id>/… —
+//and this registry maps an id to the folder that really holds it. An id with no entry is
+//<projectsRoot>/<id>, exactly as before, so nothing existing changes. The registry sits
+//inside the projects root so ALAND_PROJECTS_ROOT moves it along with the worlds.
+const registryFile = path.join(projectsRoot, '.aland-registry.json');
+async function readRegistry() {
+  try {
+    const doc = JSON.parse(await fs.readFile(registryFile, 'utf8'));
+    return (doc && typeof doc.projects === 'object' && doc.projects) || {};
+  } catch (e) { return {}; }
+}
+async function writeRegistry(projects) {
+  await fs.mkdir(projectsRoot, {recursive: true});
+  await fs.writeFile(registryFile, JSON.stringify({projects}, null, 2));
+}
+async function projectDir(id) {
+  const reg = await readRegistry();
+  return Object.prototype.hasOwnProperty.call(reg, id) ? reg[id] : path.join(projectsRoot, id);
+}
+//Resolve '<id>/rest/of/path' to a file on disk, honouring the registry. Same traversal
+//guard as everywhere: the id is one segment and the remainder may not escape its folder.
+async function resolveProjectFile(rel) {
+  const parts = String(rel).replace(/^\/+/, '').split('/');
+  const id = parts.shift();
+  if (!id || id === '.' || id === '..' || id.startsWith('.')) return null;
+  const base = await projectDir(id);
+  return parts.length ? resolveWithin(base, parts.join('/')) : base;
+}
+const PROJECT_ID_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
+
 //Serve the entire repo root so editor/index.html can <script>-include
 ///dist/a-land.v0.1.0.js and the runtime sources by absolute path. Worlds themselves
 //are NOT here — they live under the projects root and are served read-only at
@@ -98,13 +129,13 @@ function editorApiPlugin() {
             res.end('absolute paths are not accepted; send a path relative to the chosen root');
             return;
           }
-          const target = resolveWithin(base, body.path);
+          const target = rootName === 'projects' ? await resolveProjectFile(body.path) : resolveWithin(base, body.path);
           if (!target) {
             res.statusCode = 403;
             res.end('path traversal blocked');
             return;
           }
-          const rel = path.relative(base, target);
+          const rel = rootName === 'projects' ? body.path : path.relative(base, target);
           await fs.mkdir(path.dirname(target), {recursive: true});
           await fs.writeFile(target, Buffer.from(body.base64, 'base64'));
           res.statusCode = 200;
@@ -132,7 +163,8 @@ function editorApiPlugin() {
             res.end('expected ?path=…&root=' + Object.keys(WRITE_ROOTS).join('|'));
             return;
           }
-          const target = path.isAbsolute(rel) ? null : resolveWithin(base, rel);
+          const target = path.isAbsolute(rel) ? null
+            : (q.get('root') === 'projects' ? await resolveProjectFile(rel) : resolveWithin(base, rel));
           if (!target) {
             res.statusCode = 403;
             res.end('path refused');
@@ -148,7 +180,7 @@ function editorApiPlugin() {
           await fs.rename(tmp, target);
           res.statusCode = 200;
           res.setHeader('Content-Type', 'application/json');
-          res.end(JSON.stringify({ok: true, path: path.relative(base, target)}));
+          res.end(JSON.stringify({ok: true, path: q.get('root') === 'projects' ? rel : path.relative(base, target)}));
         } catch (err) {
           res.statusCode = 500;
           res.end(String(err && err.message || err));
@@ -169,7 +201,7 @@ function editorApiPlugin() {
         if (req.method !== 'GET' && req.method !== 'HEAD') return next();
         try {
           const rel = decodeURIComponent((req.url || '').split('?')[0]).replace(/^\/+/, '');
-          const target = resolveWithin(projectsRoot, rel);
+          const target = await resolveProjectFile(rel);
           if (!target) {
             res.statusCode = 403;
             res.end('path traversal blocked');
@@ -198,27 +230,24 @@ function editorApiPlugin() {
       server.middlewares.use('/editor-api/list-projects', async (req, res, next) => {
         if (req.method !== 'GET') return next();
         try {
-          let entries;
+          //Candidates: every folder under the projects root, plus every registered
+          //project that lives elsewhere. A registered id wins over a same-named folder.
+          const reg = await readRegistry();
+          const cands = new Map();
           try {
-            entries = await fs.readdir(projectsRoot, {withFileTypes: true});
-          } catch (e) {
-            //No projects root yet (fresh machine). An empty list is the honest answer,
-            //and `root` lets the Start Page say WHERE it looked — "no projects found"
-            //without a path is impossible to act on.
-            if (e.code === 'ENOENT') {
-              res.statusCode = 200;
-              res.setHeader('Content-Type', 'application/json');
-              res.end(JSON.stringify({ok: true, projects: [], root: projectsRoot}));
-              return;
+            for (const e of await fs.readdir(projectsRoot, {withFileTypes: true})) {
+              if (e.isDirectory() && !e.name.startsWith('.')) cands.set(e.name, path.join(projectsRoot, e.name));
             }
-            throw e;
+          } catch (e) {
+            //No projects root yet (fresh machine) is fine — `root` lets the Start Page say
+            //WHERE it looked, which "no projects found" alone never could.
+            if (e.code !== 'ENOENT') throw e;
           }
+          for (const [id, dir] of Object.entries(reg)) cands.set(id, dir);
           const out = [];
-          for (const e of entries) {
-            if (!e.isDirectory()) continue;
-            const dir = path.join(projectsRoot, e.name);
+          for (const [id, dir] of cands) {
             const mapPath = path.join(dir, 'map.json');
-            const alandPath = path.join(dir, e.name + '.aland');
+            const alandPath = path.join(dir, id + '.aland');
             try {
               const map = JSON.parse(await fs.readFile(mapPath, 'utf8'));
               const b = map.bounds || {};
@@ -237,11 +266,11 @@ function editorApiPlugin() {
               const st = await fs.stat(manifest ? alandPath : mapPath);
 
               out.push({
-                name: e.name,
-                //The project ID. Historically 'examples/<name>'; now the bare name, which
-                //is what ?project= and the sanitizer want.
-                path: e.name,
+                name: id,
+                //The project ID: the bare name, which is what ?project= and the sanitizer want.
+                path: id,
                 dir,                       //absolute, so the UI can answer "where is it?"
+                external: Object.prototype.hasOwnProperty.call(reg, id),
                 size: b.size || null,
                 heightEncoding: b.heightEncoding || b.verticalRange || null,
                 baseHeight: (b.baseHeight == null ? null : b.baseHeight),
@@ -256,6 +285,162 @@ function editorApiPlugin() {
           res.statusCode = 200;
           res.setHeader('Content-Type', 'application/json');
           res.end(JSON.stringify({ok: true, projects: out, root: projectsRoot}));
+        } catch (err) {
+          res.statusCode = 500;
+          res.end(String(err && err.message || err));
+        }
+      });
+
+      //Browse the machine's folders for the Start Page's folder picker. A browser cannot
+      //hand a web page an absolute path, so the picker is drawn by the page and fed from
+      //here. Directories only — file names are never listed — and dev-server-only, like
+      //the rest of this API.
+      server.middlewares.use('/editor-api/list-dirs', async (req, res, next) => {
+        if (req.method !== 'GET') return next();
+        try {
+          const q = new URL(req.url, 'http://x').searchParams;
+          let dir = q.get('path') || projectsRoot;
+          if (!path.isAbsolute(dir)) { res.statusCode = 400; res.end('absolute path required'); return; }
+          dir = path.resolve(dir);
+          let entries;
+          try { entries = await fs.readdir(dir, {withFileTypes: true}); }
+          catch (e) {
+            //A folder that is not there yet (a fresh projects root) falls back to its
+            //nearest existing parent rather than failing the picker.
+            if (e.code === 'ENOENT') { dir = path.dirname(dir); entries = await fs.readdir(dir, {withFileTypes: true}); }
+            else throw e;
+          }
+          const dirs = [];
+          for (const e of entries) {
+            if (!e.isDirectory() || e.name.startsWith('.')) continue;
+            const isProject = await fs.stat(path.join(dir, e.name, 'map.json')).then(() => true, () => false);
+            dirs.push({name: e.name, isProject});
+          }
+          dirs.sort((a, b) => a.name.localeCompare(b.name));
+          const parent = path.dirname(dir);
+          const isProject = await fs.stat(path.join(dir, 'map.json')).then(() => true, () => false);
+          res.statusCode = 200;
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ok: true, path: dir, parent: parent === dir ? null : parent,
+                                  home: os.homedir(), projectsRoot, isProject, dirs}));
+        } catch (err) {
+          res.statusCode = (err && (err.code === 'EACCES' || err.code === 'EPERM')) ? 403 : 500;
+          res.end(String(err && err.message || err));
+        }
+      });
+
+      //Open the OS's own file dialog on the machine running this dev server (that is the
+      //user's machine) and return what they chose. mode=folder picks a directory;
+      //mode=aland picks a project file. 501 when no dialog program exists, so the page can
+      //fall back to its in-app folder picker. Returns {path:null} on cancel.
+      server.middlewares.use('/editor-api/pick-path', async (req, res, next) => {
+        if (req.method !== 'GET') return next();
+        try {
+          const q = new URL(req.url, 'http://x').searchParams;
+          const folder = q.get('mode') === 'folder';
+          let start = q.get('start') || '';
+          if (!path.isAbsolute(start) || !(await fs.stat(start).then((st) => st.isDirectory(), () => false))) start = os.homedir();
+          const {spawn} = await import('node:child_process');
+          const run = (cmd, args) => new Promise((resolve) => {
+            let out = '';
+            let child;
+            try { child = spawn(cmd, args); } catch (e) { resolve({missing: true}); return; }
+            child.on('error', (e) => resolve({missing: e.code === 'ENOENT'}));
+            child.stdout.on('data', (d) => { out += d; });
+            child.on('close', (code) => resolve({code, out: out.trim()}));
+          });
+          const title = folder ? 'Choose a folder' : 'Find an A-Land project';
+          const attempts = [];
+          if (process.platform === 'darwin') {
+            const script = folder
+              ? `POSIX path of (choose folder with prompt "${title}" default location POSIX file "${start}")`
+              : `POSIX path of (choose file with prompt "${title}" of type {"aland"} default location POSIX file "${start}")`;
+            attempts.push(['osascript', ['-e', script]]);
+          } else if (process.platform === 'win32') {
+            const ps = folder
+              ? `Add-Type -AssemblyName System.Windows.Forms; $d=New-Object System.Windows.Forms.FolderBrowserDialog; $d.SelectedPath='${start}'; if($d.ShowDialog() -eq 'OK'){$d.SelectedPath}`
+              : `Add-Type -AssemblyName System.Windows.Forms; $d=New-Object System.Windows.Forms.OpenFileDialog; $d.InitialDirectory='${start}'; $d.Filter='A-Land project (*.aland)|*.aland'; if($d.ShowDialog() -eq 'OK'){$d.FileName}`;
+            attempts.push(['powershell', ['-NoProfile', '-Command', ps]]);
+          } else {
+            const dir = start.replace(/\/?$/, '/');
+            attempts.push(['zenity', ['--file-selection', '--title=' + title, '--filename=' + dir,
+              ...(folder ? ['--directory'] : ['--file-filter=A-Land project | *.aland'])]]);
+            attempts.push(['kdialog', folder ? ['--getexistingdirectory', start, '--title', title]
+              : ['--getopenfilename', start, '*.aland|A-Land project', '--title', title]]);
+          }
+          for (const [cmd, args] of attempts) {
+            const r = await run(cmd, args);
+            if (r.missing) continue;
+            res.statusCode = 200;
+            res.setHeader('Content-Type', 'application/json');
+            //Non-zero exit with no output is the dialog being cancelled.
+            const chosen = r.code === 0 && r.out ? r.out.replace(/\/+$/, '') || '/' : null;
+            res.end(JSON.stringify({ok: true, path: chosen}));
+            return;
+          }
+          res.statusCode = 501;
+          res.end('no native file dialog available on this machine');
+        } catch (err) {
+          res.statusCode = 500;
+          res.end(String(err && err.message || err));
+        }
+      });
+
+      //Add an existing world folder (anywhere on disk) to the project list. The world is
+      //not copied: it is registered in place under a bare id, so edits land in the folder
+      //the user pointed at.
+      server.middlewares.use('/editor-api/import-project', async (req, res, next) => {
+        if (req.method !== 'POST') return next();
+        try {
+          const chunks = [];
+          for await (const c of req) chunks.push(c);
+          const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+          if (typeof body.dir !== 'string' || !path.isAbsolute(body.dir)) {
+            res.statusCode = 400; res.end('expected { dir: <absolute folder>, name?: <project name> }'); return;
+          }
+          const dir = path.resolve(body.dir);
+          try { JSON.parse(await fs.readFile(path.join(dir, 'map.json'), 'utf8')); }
+          catch (e) {
+            res.statusCode = 400;
+            res.end('"' + dir + '" is not a world folder — it has no readable map.json');
+            return;
+          }
+          const base = path.basename(dir);
+          const id = String(body.name || base).trim();
+          if (!PROJECT_ID_RE.test(id)) {
+            res.statusCode = 400;
+            res.end('project name must be 1-64 chars of letters, digits, dot, dash or underscore (got "' + id + '")');
+            return;
+          }
+          const reg = await readRegistry();
+          //Already in the list (same folder)? Idempotent — hand back the existing id.
+          for (const [rid, rdir] of Object.entries(reg)) {
+            if (path.resolve(rdir) === dir) { res.statusCode = 200; res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ok: true, id: rid, dir, already: true})); return; }
+          }
+          if (path.dirname(dir) === path.resolve(projectsRoot) && base === id) {
+            res.statusCode = 200; res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ok: true, id, dir, already: true})); return;
+          }
+          const taken = Object.prototype.hasOwnProperty.call(reg, id) ||
+            await fs.stat(path.join(projectsRoot, id)).then(() => true, () => false);
+          if (taken) {
+            res.statusCode = 409;
+            res.end('a project named "' + id + '" is already in your list — give this one a different name');
+            return;
+          }
+          //The manifest is <id>.aland. If the project is imported under a new name, carry
+          //the folder's existing manifest across so its settings are not lost to a
+          //freshly synthesized one.
+          if (id !== base) {
+            const from = path.join(dir, base + '.aland'), to = path.join(dir, id + '.aland');
+            const hasTo = await fs.stat(to).then(() => true, () => false);
+            if (!hasTo) await fs.copyFile(from, to).catch(() => {});
+          }
+          reg[id] = dir;
+          await writeRegistry(reg);
+          res.statusCode = 200;
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ok: true, id, dir}));
         } catch (err) {
           res.statusCode = 500;
           res.end(String(err && err.message || err));
@@ -308,13 +493,34 @@ function editorApiPlugin() {
           //instead of a subprocess stderr dump — and the check is on the FOLDER, not on
           //map.json: a name that already names a directory would otherwise mix a new
           //world's tiles in with whatever was there.
-          const dest = path.join(projectsRoot, name);
+          //`parent` lets the user create the world somewhere other than the projects
+          //root. It must be an existing absolute directory; the world then registers
+          //itself so its bare id still resolves.
+          let parent = projectsRoot;
+          if (body.parent !== undefined && body.parent !== null && body.parent !== '') {
+            parent = path.resolve(String(body.parent));
+            let ok = false;
+            try { ok = (await fs.stat(parent)).isDirectory(); } catch (e) {}
+            if (!path.isAbsolute(String(body.parent)) || !ok) {
+              res.statusCode = 400;
+              res.end('parent folder does not exist: ' + body.parent);
+              return;
+            }
+          }
+          const external = path.resolve(parent) !== path.resolve(projectsRoot);
+          const dest = path.join(parent, name);
+          const reg0 = await readRegistry();
           let exists = true;
           try { await fs.stat(dest); } catch (e) { exists = false; }
-          if (exists && body.overwrite !== true) {
+          //The id must also be free: a registered project elsewhere, or a folder of that
+          //name in the projects root, would shadow or be shadowed by this one.
+          const idTaken = Object.prototype.hasOwnProperty.call(reg0, name) ||
+            (external && await fs.stat(path.join(projectsRoot, name)).then(() => true, () => false));
+          if ((exists && body.overwrite !== true) || idTaken) {
             res.statusCode = 409;
-            res.end('a folder named "' + name + '" already exists in ' + projectsRoot +
-                    ' — pick another name');
+            res.end(idTaken ? 'a project named "' + name + '" already exists — pick another name'
+                            : 'a folder named "' + name + '" already exists in ' + parent +
+                              ' — pick another name');
             return;
           }
 
@@ -342,6 +548,11 @@ function editorApiPlugin() {
             res.statusCode = 500;
             res.end((errOut || out || 'new-world.sh failed').trim());
             return;
+          }
+          if (external) {
+            const reg = await readRegistry();
+            reg[name] = dest;
+            await writeRegistry(reg);
           }
           res.statusCode = 200;
           res.setHeader('Content-Type', 'application/json');

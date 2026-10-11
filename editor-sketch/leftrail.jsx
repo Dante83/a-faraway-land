@@ -222,19 +222,21 @@ const WORLD_TOOLS = {
 // tool that has nothing to invert (Linux window managers eat Alt-drag, so Alt is only an alias).
 const WORLD_TOOL_OPTS = {
   heightBrush: { title: "Height Brush", sub: "WORLD·01", fields: ["size","strength","flow","brush"],
-                 note: "Paints the Height value. White is high ground, black is low. Shift-click the map to pick a height." },
+                 note: "Paints the Height value. White is high ground, black is low.",
+                 info: "Shift-click the map to pick its height as the Height value." },
   heightFill:  { title: "Height Fill",  sub: "WORLD·02", fields: ["tolMetres"],
-                 note: "Fills the selection with the Height value. With no selection, it fills the connected area within Tolerance of where you click. Shift-click picks a height." },
+                 note: "Fills the selection with the Height value. With no selection, it fills the connected area within Tolerance of where you click.",
+                 info: "Shift-click the map to pick its height as the Height value." },
   worldPick:   { title: "Eyedropper",   sub: "WORLD·03", fields: [],
                  note: "Click the map to pick its height as the Height value. Shift-click does the same with Flatten, Height Brush and Height Fill." },
   flatten:     { title: "Flatten",      sub: "GEOM·04", fields: ["size","strength","flatTarget","flatDir","brush"],
-                 note: "Height flattens toward the Height slider. Eyedropper (or Shift-click) picks it from the map." },
+                 note: "Height flattens toward the Height slider.",
+                 info: "Shift-click the map (or arm the eyedropper) to pick its height as the target." },
   move:        { title: "Move Selection",   sub: "SEL·01", fields: [],
                  note: "Drag to move what the selection covers. The ground it leaves takes the height around its edge." },
   rotate:      { title: "Rotate Selection", sub: "SEL·02", fields: [],
-                 note: "Drag around the selection's centre to rotate it. Hold Shift to snap to 15°." },
-  scale:       { title: "Scale Selection",  sub: "SEL·03", fields: [],
-                 note: "Drag away from the centre to grow the selection's contents, toward it to shrink them." },
+                 info: "Hold Shift while dragging to snap to 15° steps." },
+  scale:       { title: "Scale Selection",  sub: "SEL·03", fields: [] },
   bucket:      { title: "Fill",         sub: "PAINT·02", fields: ["strength","tolPct"],
                  note: "Fills the selection. With no selection, it fills the connected area of similar coverage. Shift-click empties it instead." },
   bedFill:     { title: "Fill",         sub: "AMB·02",   fields: ["strength","tolPct"],
@@ -250,11 +252,11 @@ const TOOL_OPTS = {
   lower:   { title: "Lower",   sub: "GEOM·02", fields: ["size","strength","flow","brush"] },
   smooth:  { title: "Smooth",  sub: "GEOM·03", fields: ["size","strength","iter","brush"] },
   flatten: { title: "Flatten", sub: "GEOM·04", fields: ["size","strength","flatTarget","levelM","flatDir","brush"],
-             note: "Eyedropper (or Shift-click): pick a height from the ground as the target." },
+             info: "Shift-click the ground (or arm the eyedropper) to pick its height as the target." },
   ridge:   { title: "Ridge",   sub: "GEOM·05", fields: ["size","strength","sharpness","brush"] },
   erode:   { title: "Erode",   sub: "GEOM·06", fields: ["size","strength","iter","sediment"] },
   noise:   { title: "Noise",   sub: "GEOM·07", fields: ["size","strength","frequency","octaves","seed"] },
-  stamp:   { title: "Clone",   sub: "GEOM·08", fields: ["size","strength"], note: "Shift-click terrain to set a clone source (blue crosshair), then drag to copy it. Switching tools clears the source." },
+  stamp:   { title: "Clone",   sub: "GEOM·08", fields: ["size","strength"], info: "Shift-click the terrain to set the clone source (blue crosshair), then drag to copy from it. Switching tools clears the source." },
 
   brush:   { title: "Brush",   sub: "PAINT·01", fields: ["size","strength","flow","brush"] },
   bucket:  { title: "Paint Bucket", sub: "PAINT·02", fields: [], note: "Click to fill the active layer everywhere (its mask still applies if set)." },
@@ -269,8 +271,10 @@ const TOOL_OPTS = {
   erase:    { title: "Erase Objects",sub: "OBJ·06", fields: ["size","brush"], note: "Binary brush — anything under the shape is deleted. Drag to sweep." },
 
   move:    { title: "Move Selection",    sub: "SEL·01", fields: ["snap","axis"] },
-  rotate:  { title: "Rotate Selection",  sub: "SEL·02", fields: ["snap","angle","pivot"] },
-  scale:   { title: "Scale Selection",   sub: "SEL·03", fields: ["snap","uniform","pivot"] },
+  rotate:  { title: "Rotate Selection",  sub: "SEL·02", fields: ["angleSnap","angle","angleStart","pivot"],
+             info: "Shift-click the ground to place the pivot cursor (amber) and turn about it. Pivot switches back to Center any time." },
+  scale:   { title: "Scale Selection",   sub: "SEL·03", fields: ["snap","scaleAxes","pivot"],
+             info: "Shift-click the ground to place the pivot cursor (amber) and grow from it. Pivot switches back to Center any time." },
   select:  { title: "Pick",     sub: "SEL·00", fields: ["mode"] },
   marquee: { title: "Marquee",  sub: "SEL·04", fields: ["mode","feather","snap"] },
   lasso:   { title: "Lasso",    sub: "SEL·05", fields: ["mode","feather","smooth"] },
@@ -399,7 +403,7 @@ function Slider({ label, value, onChange, onCommit, min = 0, max = 100, unit = "
   return (
     <div className="field">
       <div className="lbl">
-        <span>{label}</span>
+        <span title={abbrTitle(label)}>{abbrText(label)}</span>
         {editing ? (
           <input className="v-input" autoFocus
                  defaultValue={shown}
@@ -426,13 +430,60 @@ function Select({ label, value }) {
   );
 }
 
+// A small "i" that reveals an explanation on hover or click. The popup is position:FIXED at the
+// button's screen rect, so a scrolling ancestor (the rail's .opts-scroll) can't clip it; it
+// opens to the right and flips left if that would run off the window.
+function InfoTip({ children }) {
+  const [at, setAt] = useState(null);
+  const btn = useRef(null);
+  const W = 250;
+  const show = () => {
+    const r = btn.current && btn.current.getBoundingClientRect(); if (!r) return;
+    const left = (r.right + 6 + W > window.innerWidth - 8) ? Math.max(8, r.left - 6 - W) : r.right + 6;
+    setAt({ left, top: Math.max(8, r.top - 6) });
+  };
+  return (
+    <span style={{ display: "inline-flex" }} onMouseEnter={show} onMouseLeave={() => setAt(null)}>
+      <button type="button" ref={btn} onClick={() => (at ? setAt(null) : show())} aria-label="More information"
+              style={{ width: 14, height: 14, padding: 0, borderRadius: "50%", border: "1px solid var(--border)", background: "var(--bg-panel-2)", color: "var(--text-dim)", fontSize: 9, fontStyle: "italic", fontFamily: "serif", lineHeight: "12px", cursor: "help" }}>i</button>
+      {at && (
+        <div style={{ position: "fixed", left: at.left, top: at.top, width: W, zIndex: 1000, padding: "8px 10px", background: "var(--bg-panel)", border: "1px solid var(--border)", borderRadius: 3, boxShadow: "0 4px 14px rgba(0,0,0,.4)", fontSize: 10, lineHeight: 1.5, color: "var(--text-dim)", textTransform: "none", letterSpacing: 0, fontStyle: "normal", fontWeight: "normal", pointerEvents: "none" }}>
+          {children}
+        </div>
+      )}
+    </span>
+  );
+}
+
+// ABBREVIATIONS — one spelling across the editor: no trailing dot ("Vert", not "Vert."), and
+// the full name on hover. abbrTitle() expands every known short word in a label, so a label
+// or pill only needs to use the short form; anything with nothing to expand gets no tooltip.
+const ABBR = {
+  Sub: "Subtract", Isect: "Intersect", Contig: "Contiguous", Vert: "Vertex",
+  Var: "Variation", Temp: "Temperature", Int: "Intensity", Rough: "Roughness", Metal: "Metalness",
+  AO: "Ambient occlusion",
+};
+const abbrText = (t) => (typeof t === "string" ? t.replace(/\.$/, "") : t);
+function abbrTitle(t) {
+  if (typeof t !== "string") return undefined;
+  let hit = false;
+  const full = abbrText(t).split(" ").map(w => (ABBR[w] ? (hit = true, ABBR[w]) : w)).join(" ");
+  return hit ? full : undefined;
+}
+// A Seg/CheckSet option is a plain string, or { value, label?, title? } when the stored value
+// and the pill text differ. Legacy stored values with a trailing dot still match their pill.
+const optValue = (o) => (typeof o === "string" ? o : o.value);
+const optLabel = (o) => abbrText(typeof o === "string" ? o : (o.label ?? o.value));
+const optTitle = (o) => (typeof o === "string" ? abbrTitle(o) : (o.title ?? abbrTitle(o.label ?? o.value)));
+const sameOpt = (a, b) => abbrText(a) === abbrText(b);
+
 function Seg({ label, options, value, onChange }) {
   return (
     <div className="field">
-      <div className="lbl"><span>{label}</span></div>
+      <div className="lbl"><span title={abbrTitle(label)}>{abbrText(label)}</span></div>
       <div className="seg">
         {options.map(o => (
-          <div key={o} className={`opt ${value === o ? "active" : ""}`} onClick={() => onChange && onChange(o)}>{o}</div>
+          <div key={optValue(o)} title={optTitle(o)} className={`opt ${sameOpt(value, optValue(o)) ? "active" : ""}`} onClick={() => onChange && onChange(optValue(o))}>{optLabel(o)}</div>
         ))}
       </div>
     </div>
@@ -455,7 +506,7 @@ function CheckSet({ label, options, values, onChange }) {
       <div className="lbl"><span>{label}</span></div>
       <div className="seg">
         {options.map(o => (
-          <div key={o} className={`opt ${vals.includes(o) ? "active" : ""}`} onClick={() => toggle(o)}>{o}</div>
+          <div key={o} title={abbrTitle(o)} className={`opt ${vals.includes(o) ? "active" : ""}`} onClick={() => toggle(o)}>{abbrText(o)}</div>
         ))}
       </div>
     </div>
@@ -1387,17 +1438,46 @@ const LGT_SEL_OPTS = Object.assign({}, INST_SEL_OPTS, {
 // Selection combine mode (New/Add/Sub/Intersect). The button reflects a held modifier LIVE —
 // Shift shows Add, Ctrl shows Sub — matching what the next action will do; clicking sets the
 // default for when no modifier is held.
-function ModeField({ value, onChange, noIntersect }) {
-  const [mods, setMods] = React.useState({ shift: false, ctrl: false });
+// Rotate/Scale pivot. "Cursor" is the amber marker Shift-click drops (B._pivotCursor); before
+// one is placed it falls back to the centre. The old "3D Cursor" value reads as Cursor, the
+// never-wired "Origin" as Center.
+const PIVOT_OPTS = [
+  { value: "Center", title: "The selection's centre" },
+  { value: "Cursor", title: "The pivot cursor — Shift-click the ground to place it" },
+];
+const SCALE_AXES = [
+  { value: "XYZ", title: "Footprint and height together" },
+  { value: "XZ",  title: "Footprint only" },
+  { value: "X",   title: "Stretch along X" },
+  { value: "Z",   title: "Stretch along Z" },
+  { value: "Y",   title: "Height of the relief only" },
+];
+
+// The modifier keys held right now, live (cleared when the window loses focus). Shared by the
+// Mode pills and the World painter's eyedropper cursor.
+function useHeldMods() {
+  const [mods, setMods] = React.useState({ shift: false, ctrl: false, alt: false });
   React.useEffect(() => {
-    const upd = (e) => setMods({ shift: e.shiftKey, ctrl: e.ctrlKey });
-    const clear = () => setMods({ shift: false, ctrl: false });
+    const upd = (e) => setMods({ shift: e.shiftKey, ctrl: e.ctrlKey, alt: e.altKey });
+    const clear = () => setMods({ shift: false, ctrl: false, alt: false });
     window.addEventListener("keydown", upd); window.addEventListener("keyup", upd); window.addEventListener("blur", clear);
     return () => { window.removeEventListener("keydown", upd); window.removeEventListener("keyup", upd); window.removeEventListener("blur", clear); };
   }, []);
+  return mods;
+}
+
+function ModeField({ value, onChange, noIntersect }) {
+  const mods = useHeldMods();
   const effective = mods.shift ? "Add" : (mods.ctrl ? "Sub" : value);
   // Intersect is meaningless for a single click-pick, so the Pick tool drops it.
-  const opts = noIntersect ? ["New", "Add", "Sub"] : ["New", "Add", "Sub", "Intersect"];
+  // Pills are short (four must fit the rail); the full name + modifier shows on hover.
+  const all = [
+    { value: "New", title: "New selection" },
+    { value: "Add", title: "Add to selection (hold Shift)" },
+    { value: "Sub", title: "Subtract from selection (hold Ctrl)" },
+    { value: "Intersect", label: "Isect", title: "Intersect with selection" },
+  ];
+  const opts = noIntersect ? all.slice(0, 3) : all;
   return <Seg label="Mode" options={opts} value={effective} onChange={onChange} />;
 }
 
@@ -1523,7 +1603,7 @@ function ToolOptions({ toolId, state, setState }) {
       case "color":     return null;
       case "blend":     return <Slider key={f} label="Blend Width" value={v.blend ?? 6} min={0} max={40} onChange={(x) => set("blend", x)} unit="m" />;
       case "tolerance": return <Slider key={f} label="Tolerance"  value={v.tolerance ?? 30}  onChange={(x) => set("tolerance", x)} unit="%" />;
-      case "contig":    return <Seg key={f} label="Region" options={["Contig.", "Global"]} value={v.contig ?? "Contig."} onChange={(x) => set("contig", x)} />;
+      case "contig":    return <Seg key={f} label="Region" options={["Contig", "Global"]} value={v.contig ?? "Contig"} onChange={(x) => set("contig", x)} />;
       case "sample":    return <Seg key={f} label="Sample" options={["Layer", "All"]} value={v.sample ?? "All"} onChange={(x) => set("sample", x)} />;
       case "align":     return <Seg key={f} label="Align" options={["Aligned", "Each"]} value={v.align ?? "Aligned"} onChange={(x) => set("align", x)} />;
       case "radius":    return <Slider key={f} label="Radius"     value={v.radius    ?? 3}   min={1} max={16} onChange={(x) => set("radius", x)} unit="px" />;
@@ -1542,8 +1622,8 @@ function ToolOptions({ toolId, state, setState }) {
       // Existing = respect instances already on the ground, so repainting fills gaps instead of
       // stacking. Stroke only = the old behaviour, for deliberately interleaving two species.
       case "avoid":     return <Seg key={f} label="Avoid" options={["Existing", "Stroke only"]} value={v.avoid ?? "Existing"} onChange={(x) => set("avoid", x)} />;
-      case "scaleVar":  return <Slider key={f} label="Scale Var." value={v.scaleVar  ?? 30}  onChange={(x) => set("scaleVar", x)} unit="%" />;
-      case "rotVar":    return <Slider key={f} label="Rotation Var." value={v.rotVar ?? 90}  min={0} max={360} onChange={(x) => set("rotVar", x)} unit="°" />;
+      case "scaleVar":  return <Slider key={f} label="Scale Var" value={v.scaleVar  ?? 30}  onChange={(x) => set("scaleVar", x)} unit="%" />;
+      case "rotVar":    return <Slider key={f} label="Rotation Var" value={v.rotVar ?? 90}  min={0} max={360} onChange={(x) => set("rotVar", x)} unit="°" />;
       case "jitter":    return <Slider key={f} label="Jitter"     value={v.jitter    ?? 20}  onChange={(x) => set("jitter", x)} unit="%" />;
       case "spacing":   return <Slider key={f} label="Spacing"    value={v.spacing   ?? 8}   min={1} max={200} onChange={(x) => set("spacing", x)} unit="m" />;
       case "groupScale":return <Slider key={f} label="Group Scale" value={v.groupScale ?? 100} min={10} max={400} onChange={(x) => set("groupScale", x)} unit="%" />;
@@ -1552,7 +1632,7 @@ function ToolOptions({ toolId, state, setState }) {
       case "scale":     return <Slider key={f} label="Scale"      value={v.scale     ?? 100} min={10} max={400} onChange={(x) => set("scale", x)} unit="%" />;
       case "snap":      return state.mode === "objects"
                           ? <Seg key={f} label="Snap" options={["Off", "Grid"]} value={v.snap ?? "Off"} onChange={(x) => set("snap", x)} />
-                          : <Seg key={f} label="Snap" options={["Off", "Grid", "Vert."]} value={v.snap ?? "Grid"} onChange={(x) => set("snap", x)} />;
+                          : <Seg key={f} label="Snap" options={["Off", "Grid", "Vert"]} value={v.snap ?? "Grid"} onChange={(x) => set("snap", x)} />;
       case "gridSize":  return v.snap === "Grid" ? <Slider key={f} label="Grid Size" value={v.gridSize ?? 4} min={1} max={64} onChange={(x) => set("gridSize", x)} unit="m" /> : null;
       case "gridOffset":return v.snap === "Grid" ? <Slider key={f} label="Grid Offset" value={v.gridOffset ?? 0} min={0} max={64} onChange={(x) => set("gridOffset", x)} unit="m" /> : null;
       case "angleSnap": return <Seg key={f} label="Snap to Angle" options={["Off", "On"]} value={v.angleSnap ?? "Off"} onChange={(x) => set("angleSnap", x)} />;
@@ -1565,7 +1645,7 @@ function ToolOptions({ toolId, state, setState }) {
       // local because a world-axis stretch of a rotated object is a shear the instance matrix
       // (T·R·S) cannot hold. A multi-selection has no single local frame, so it stays world.
       case "space": return <Seg key={f} label="Space" options={["World", "Local"]} value={v.space ?? "World"} onChange={(x) => set("space", x)} />;
-      case "angle":     return (instMode && v.angleSnap !== "On") ? null : <Slider key={f} label="Angle Step" value={v.angle ?? 15} min={1} max={90} onChange={(x) => set("angle", x)} unit="°" />;
+      case "angle":     return (v.angleSnap !== "On") ? null : <Slider key={f} label="Angle Step" value={v.angle ?? 15} min={1} max={90} onChange={(x) => set("angle", x)} unit="°" />;
       // Which axis the Rotate drag spins about. Objects/emitters have a yaw + an off-vertical
       // Euler tilt; a LIGHT instead has an aim (yaw + pitch) and a panel roll about that aim —
       // so lighting names them Yaw/Pitch/Roll, and the bridge maps those onto the right fields.
@@ -1573,6 +1653,12 @@ function ToolOptions({ toolId, state, setState }) {
                           ? <Seg key={f} label="Axis" options={["Yaw", "Pitch", "Roll"]} value={v.rotAxis ?? "Yaw"} onChange={(x) => set("rotAxis", x)} />
                           : <Seg key={f} label="Axis" options={["Y", "X", "Z"]} value={v.rotAxis ?? "Y"} onChange={(x) => set("rotAxis", x)} />;
       case "uniform":   return <Seg key={f} label="Mode" options={["Uniform", "Per-axis"]} value={v.uniform ?? "Uniform"} onChange={(x) => set("uniform", x)} />;
+      // Terrain/paint Scale Selection: which axes the drag grows. X/Z stretch the footprint,
+      // Y the relief's height over the base. Paint has no height, so Y is not offered there.
+      // What the drag grows. The hover titles carry what the removed note used to say.
+      case "scaleAxes": return state.mode === "paint"
+                          ? <Seg key={f} label="Axes" options={SCALE_AXES.filter(o => o.value !== "XYZ" && o.value !== "Y")} value={(v.scaleAxes && v.scaleAxes !== "XYZ" && v.scaleAxes !== "Y") ? v.scaleAxes : "XZ"} onChange={(x) => set("scaleAxes", x)} />
+                          : <Seg key={f} label="Axes" options={SCALE_AXES} value={v.scaleAxes ?? "XYZ"} onChange={(x) => set("scaleAxes", x)} />;
       case "mask":      return <Select key={f} label="Slope Mask" value={v.mask ?? "None"} />;
       case "mode":      return <ModeField key={f} value={v.mode ?? "New"} onChange={(x) => set("mode", x)} noIntersect={toolId === "select"} />;
       case "axis":      return state.mode === "objects"
@@ -1581,7 +1667,7 @@ function ToolOptions({ toolId, state, setState }) {
       // Instance modes own their pivot via the selection hotspot (Move hotspot / Transform
       // inspector), so the Center/3D-Cursor/Origin preset Seg only applies to geom/paint
       // selection (where it's a stub).
-      case "pivot":     return instMode ? null : <Seg key={f} label="Pivot" options={["Center", "3D Cursor", "Origin"]} value={v.pivot ?? "Center"} onChange={(x) => set("pivot", x)} />;
+      case "pivot":     return instMode ? null : <Seg key={f} label="Pivot" options={PIVOT_OPTS} value={(v.pivot === "Cursor" || v.pivot === "3D Cursor") ? "Cursor" : "Center"} onChange={(x) => set("pivot", x)} />;
       case "feather":   return <Slider key={f} label="Feather" value={v.feather ?? 12} min={0} max={128} onChange={(x) => set("feather", x)} unit="px" />;
       // World workspace (metres on the flat map).
       case "featherM":  return <Slider key={f} label="Feather" value={v.featherM ?? 8} min={0} max={256} onChange={(x) => set("featherM", x)} unit="m" />;
@@ -1739,7 +1825,10 @@ function ToolOptions({ toolId, state, setState }) {
   return (
     <div className="tool-opts">
       <div className="title">
-        <span>{def.title}</span>
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+          {def.title}
+          {def.info && <InfoTip>{def.info}</InfoTip>}
+        </span>
       </div>
       {def.note && <div className="opt-note">{def.note}</div>}
       {def.fields.map(renderField)}
@@ -2367,7 +2456,7 @@ function LightInspector({ tool }) {
     <React.Fragment>
       <ColorPicker label="Emissive" value={(first.gi && first.gi.emissive) || "#ffffff"}
                    onChange={(x) => patchAll((c) => { c.gi = Object.assign({}, c.gi, { emissive: x }); })} />
-      <Slider label="Emissive int." value={Math.round((first.gi && first.gi.emissiveIntensity != null) ? first.gi.emissiveIntensity : 100)} min={0} max={1000} unit=" nt"
+      <Slider label="Emissive Int" value={Math.round((first.gi && first.gi.emissiveIntensity != null) ? first.gi.emissiveIntensity : 100)} min={0} max={1000} unit=" nt"
               onCommit={(x) => patchAll((c) => { c.gi = Object.assign({}, c.gi, { emissiveIntensity: x }); })} />
       {(giShape === "rect" || giShape === "disc") && (
         // GI panels orient + size just like area lights (all three axes; #6).

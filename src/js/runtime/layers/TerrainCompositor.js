@@ -433,12 +433,13 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     var sb = SM.bounds(p.selection); if(!sb) return null;
     var px = p.pivotX, pz = p.pivotZ, dx = p.dx || 0, dz = p.dz || 0;
     var ang = p.angle || 0, scl = (p.scale != null ? p.scale : 1);
+    var sclX = (p.scaleX != null ? p.scaleX : scl), sclZ = (p.scaleZ != null ? p.scaleZ : scl);
     var ca = Math.cos(ang), sa = Math.sin(ang);
     var minX = sb.minX, maxX = sb.maxX, minZ = sb.minZ, maxZ = sb.maxZ;
     var cs = [[sb.minX, sb.minZ], [sb.maxX, sb.minZ], [sb.maxX, sb.maxZ], [sb.minX, sb.maxZ]];
     for(var i = 0; i < 4; i++){
-      var ox = cs[i][0] - px, oz = cs[i][1] - pz;
-      var fx = px + scl * (ca * ox - sa * oz) + dx, fz = pz + scl * (sa * ox + ca * oz) + dz;
+      var ox = sclX * (cs[i][0] - px), oz = sclZ * (cs[i][1] - pz);
+      var fx = px + (ca * ox - sa * oz) + dx, fz = pz + (sa * ox + ca * oz) + dz;
       if(fx < minX) minX = fx; if(fx > maxX) maxX = fx;
       if(fz < minZ) minZ = fz; if(fz > maxZ) maxZ = fz;
     }
@@ -466,10 +467,14 @@ ALand.runtime.layers = ALand.runtime.layers || {};
         continue;
       }
       var r = p.radius || 0, dabs = p.dabs || [];
+      //A Clone stroke also READS the layer at dab + cloneOffset — its source footprint is part
+      //of its reach (a tile arriving there changes what it copied).
+      var co = (op.kind === 'stroke' && op.toolId === 'stamp') ? p.cloneOffset : null;
       for(var d = 0; d < dabs.length; d++){
         var dx = dabs[d].worldX, dz = dabs[d].worldZ;
         if(dx == null || dz == null) continue;
         grow({ minX: dx - r, maxX: dx + r, minZ: dz - r, maxZ: dz + r });
+        if(co) grow({ minX: dx + co.x - r, maxX: dx + co.x + r, minZ: dz + co.z - r, maxZ: dz + co.z + r });
       }
     }
     return any ? { minX: minX, maxX: maxX, minZ: minZ, maxZ: maxZ } : null;
@@ -577,7 +582,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   //does. The cone only grows as we walk back, so an op skipped at step k would also miss the
   //(smaller) cone every later step saw.
   //
-  //Additive tools (raise/lower/noise/stamp) never grow it: _recordJournalLod0 stores
+  //Additive tools (raise/lower/noise; a Clone with a source is handled above) never grow it: _recordJournalLod0 stores
   //delta = newVal − current, which for them is independent of `current` — precisely why only
   //the state-dependent tools produced the z=2048 tear. Grid ops are position-addressed.
   //
@@ -608,7 +613,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   //proceeds, so an op skipped at step k would also have missed the smaller region every
   //earlier step saw.
   //
-  //Additive tools (raise/lower/noise/stamp) are skipped entirely: _recordJournalLod0 stores
+  //Additive tools (raise/lower/noise; a Clone with a source is handled above) are skipped entirely: _recordJournalLod0 stores
   //delta = newVal − current, which for them is independent of `current` — precisely why only
   //the state-dependent tools produced the z=2048 tear. Grid ops are position-addressed.
   //
@@ -636,6 +641,8 @@ ALand.runtime.layers = ALand.runtime.layers || {};
         continue;                                          //frozen delta grid: position-addressed
       }
       if(op.kind !== 'stroke') continue;
+      //Clone reads a source footprint elsewhere, through `current` — not a region-local op.
+      if(op.toolId === 'stamp' && p.cloneOffset) return _bailWhy('clone-stroke');
       var tool = (reg && reg.get) ? reg.get(op.toolId) : null;
       if(!tool || !tool.needsSnapshot) continue;           //additive → residency-independent
       var foot = _layerFootprint({ ops: [ops[i]] });
@@ -1077,6 +1084,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     var p = op.payload || {};
     if(op.kind === 'stroke'){
       if(p.mode && p.mode !== 'geom') return true;
+      if(op.toolId === 'stamp' && p.cloneOffset) return false;   //copies whatever was resident at its source
       var reg = ALand.runtime.tools && ALand.runtime.tools.registry;
       var tool = (reg && reg.get) ? reg.get(op.toolId) : null;
       if(!tool || !tool.needsSnapshot) return true;

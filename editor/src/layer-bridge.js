@@ -153,6 +153,8 @@
         dabGain: meta.dabGain || undefined,
         //The lod neighbourhood tools read (BrushEngine.chooseSnapLod), frozen per stroke.
         snapLod: (meta.snapLod != null) ? meta.snapLod : undefined,
+        //Clone: the drag's source offset (source − first dab); replay rebuilds the source from it.
+        cloneOffset: meta.cloneOffset || undefined,
         dabs: dabs || []
       } : { dabs: dabs || [] }
     });
@@ -689,6 +691,40 @@
   }
   B._scheduleRecompute = _scheduleRecompute;
   B._needsFold = _needsFold;
+
+  //The field a height SELECTION TRANSFORM must edit: the target terrain layer's ISOLATED
+  //surface (LayerHeightField), so move/rotate/scale moves that layer's relief and nothing
+  //else. Reading the composite captured every other layer into the active layer's delta.
+  //Needs the compositor's cached result for the layer to be CURRENT — plain painting never
+  //folds, so the entry can lag the op log (or miss tiles streamed in since): fold
+  //synchronously first when it does. Returns { layerId, field } or { error } when the
+  //transform can't be layer-scoped right now (fold in flight, hidden/non-terrain layer).
+  B._transformLayerField = function(){
+    var d = B.director;
+    if(!d || !d._ready) return { error: 'not ready' };
+    var layerId = _targetLayerId(), layer = layerId != null ? B.layers._stack.find(layerId) : null;
+    if(!layer || layer.kind !== 'terrain') return { error: 'the active layer is not a terrain layer' };
+    if(_foldRunning || _pending) return { error: 'terrain is still recomputing — try again in a moment' };
+    var plan = _buildFoldPlan(), item = null;
+    for(var i = 0; i < plan.length; i++) if(plan[i].layerId === layerId){ item = plan[i]; break; }
+    if(!item) return { error: 'the active layer is hidden' };
+    var Field = ALand.runtime.tools.LayerHeightField;
+    if(!item.ops.length) return { layerId: layerId, field: new Field(d, {}) };   //empty layer: nothing to move
+    var TC = ALand.runtime.layers.TerrainCompositor;
+    var sig = ''; for(var k = 0; k < item.ops.length; k++){ var o = item.ops[k].op; sig += (o && o.action != null ? o.action : '?') + '.'; }
+    var lc = d._layerCache || {}, entry = lc[layerId], stale = !entry || entry.sig !== sig;
+    if(!stale){
+      var ts = d.heightSource ? d.heightSource.tileSize : 256;
+      d.heightCache.map.forEach(function(e){ if(!stale && e.tile && TC.entryStaleForTile(entry, e.tile, ts)) stale = true; });
+    }
+    if(stale){
+      _sessInvalidate();                       //the fold rewrites live tiles (see _runRecompute)
+      TC.recompute(d, plan, _replayCtx());
+      _stampFoldedTilesCurrent();
+      entry = (d._layerCache || {})[layerId];
+    }
+    return { layerId: layerId, field: new Field(d, entry ? entry.tiles : {}) };
+  };
 
   //Residency-staleness recompute (a tile streamed in that a cached layer result did not
   //replay over — see the stream-in hook), COALESCED on stream-settle: a camera move lands

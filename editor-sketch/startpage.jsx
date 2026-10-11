@@ -314,22 +314,7 @@ function pickNative(mode, start) {
 
 const FIELD_STYLE = { width: "100%", height: 26, padding: "0 8px", background: "var(--bg-panel-2)", border: "1px solid var(--border)", borderRadius: 3, color: "var(--text)", fontSize: 11.5, fontFamily: "inherit", boxSizing: "border-box" };
 
-/* A small "i" that reveals an explanation on hover or click. */
-function InfoTip({ children }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <span style={{ position: "relative", display: "inline-flex" }}
-          onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}>
-      <button type="button" onClick={() => setOpen((o) => !o)} aria-label="More information"
-              style={{ width: 14, height: 14, padding: 0, borderRadius: "50%", border: "1px solid var(--border)", background: "var(--bg-panel-2)", color: "var(--text-dim)", fontSize: 9, fontStyle: "italic", fontFamily: "serif", lineHeight: "12px", cursor: "help" }}>i</button>
-      {open && (
-        <div style={{ position: "absolute", left: 20, top: -6, width: 250, zIndex: 20, padding: "8px 10px", background: "var(--bg-panel)", border: "1px solid var(--border)", borderRadius: 3, boxShadow: "0 4px 14px rgba(0,0,0,.4)", fontSize: 10, lineHeight: 1.5, color: "var(--text-dim)", textTransform: "none", letterSpacing: 0, fontStyle: "normal", fontWeight: "normal" }}>
-          {children}
-        </div>
-      )}
-    </span>
-  );
-}
+/* InfoTip (the small "i") lives in leftrail.jsx — the left rail uses it for tool hints. */
 
 /* Free-typing size field. The draft is a STRING so the user can clear it and type a new
  * number without being snapped mid-keystroke; validation and rounding happen on blur

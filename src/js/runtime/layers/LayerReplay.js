@@ -99,7 +99,8 @@ ALand.runtime.layers = ALand.runtime.layers || {};
           var tcmd = director.getBrushEngine().applySelectionTransform({
             field: ctx.field(), selection: tp.selection,
             pivotX: tp.pivotX, pivotZ: tp.pivotZ, dx: tp.dx, dz: tp.dz,
-            angle: tp.angle, scale: tp.scale, mode: tp.mode, cutOnly: tp.cutOnly
+            angle: tp.angle, scale: tp.scale, scaleX: tp.scaleX, scaleZ: tp.scaleZ, scaleY: tp.scaleY,
+            mode: tp.mode, cutOnly: tp.cutOnly
           });
           if(tcmd && tcmd.patches && tcmd.patches.length){
             (commandsByLayer[op.layerId] = commandsByLayer[op.layerId] || []).push(_composite(tcmd.patches));
@@ -153,8 +154,17 @@ ALand.runtime.layers = ALand.runtime.layers || {};
         if(!ALand.runtime.tools.registry.get(op.toolId)) continue;
         var dabs = (op.payload && op.payload.dabs) || [];
         var patches = [];
+        //Clone: freeze this layer's surface over the SOURCE footprint (dabs + radius, shifted
+        //by the drag's offset) before its own dabs rewrite it — the same pre-stroke layer
+        //surface the live drag read. Offset 0: these tiles hold only this layer.
+        var clone = null;
+        if(op.toolId === 'stamp' && op.payload && op.payload.cloneOffset && dabs.length){
+          clone = _cloneSourceFor(director, op.payload, ctx.field());
+        }
         for(var d = 0; d < dabs.length; d++){
-          var cmd = director.paintStroke(dabOpts(op, dabs[d], entry.opacity, ctx));
+          var dop = dabOpts(op, dabs[d], entry.opacity, ctx);
+          if(clone){ dop.cloneOffset = op.payload.cloneOffset; dop.cloneSourceSnapshot = clone; }
+          var cmd = director.paintStroke(dop);
           if(cmd && cmd.patches){ for(var k = 0; k < cmd.patches.length; k++) patches.push(cmd.patches[k]); }
         }
         if(patches.length){
@@ -164,6 +174,20 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       return commandsByLayer;
     }
   };
+
+  //A Clone op's frozen source (see stamp.js): copy the replayed tiles under the source
+  //footprint, then sample them as the layer surface (no live composite ⇒ offset 0).
+  function _cloneSourceFor(director, p, field){
+    var off = p.cloneOffset, r = p.radius || 0, dabs = p.dabs;
+    var minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for(var i = 0; i < dabs.length; i++){
+      var x = dabs[i].worldX + off.x, z = dabs[i].worldZ + off.z;
+      if(x < minX) minX = x; if(x > maxX) maxX = x; if(z < minZ) minZ = z; if(z > maxZ) maxZ = z;
+    }
+    var eng = director.getBrushEngine();
+    var rows = eng.copyRowsInBox(field, minX - r - 2, minZ - r - 2, maxX + r + 2, maxZ + r + 2);
+    return eng.buildLayerCloneSource(field, function(id){ return rows[id] || null; }, null);
+  }
 
   //Bilinear sample of a grid (w×h) at float cell coords, edge-clamped.
   function _sampleGrid(g, w, h, fx, fy){

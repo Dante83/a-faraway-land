@@ -14,6 +14,8 @@ const FILES = [
   'src/js/runtime/tools/HeightField.js',
   'src/js/runtime/streaming/TileCache.js',   //owns streaming.tileTouched (every height write)
   'src/js/runtime/tools/BrushEngine.js',
+  'src/js/runtime/tools/registry.js',
+  'src/js/runtime/tools/stamp.js',           //Clone kernel (check-clone)
   'src/js/runtime/layers/LayerReplay.js'
 ];
 
@@ -95,8 +97,15 @@ function restoreTiles(world, snap){
 //Read the composited LOD-0 value at a world point (nearest texel).
 function readLod0(world, wx, wz){
   const ts = world.tileSize, tm = world.tm;
-  const tp = tm.worldToTile(wx, wz, 0, ts);
-  const tile = world.director.heightCache.get(tm.tileId(0, tp.x, tp.y));
+  let tp = tm.worldToTile(wx, wz, 0, ts);
+  let tile = world.director.heightCache.get(tm.tileId(0, tp.x, tp.y));
+  //The world's last texel row/column sits on x = worldW: worldToTile points one tile past the
+  //end, but the texel is the previous tile's border texel.
+  if(!tile){
+    const bx = (wx === tp.x * ts) ? tp.x - 1 : tp.x, bz = (wz === tp.y * ts) ? tp.y - 1 : tp.y;
+    tile = world.director.heightCache.get(tm.tileId(0, bx, bz));
+    tp = { x: bx, y: bz };
+  }
   if(!tile) return -1;
   const wpp = ts / (ts - 1);
   const px = Math.min(ts - 1, Math.max(0, Math.round((wx - tp.x * ts) / wpp)));

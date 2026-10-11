@@ -172,6 +172,7 @@ function WorldCanvas({ state, setState }) {
   const [hint, setHint] = useState(null);
   const hintTimer = useRef(0);
   const flash = (msg) => { setHint(msg); clearTimeout(hintTimer.current); hintTimer.current = setTimeout(() => setHint(null), 2600); };
+  const mods = useHeldMods();
   const selMode = (e) => e.shiftKey ? "Add" : (e.ctrlKey ? "Sub" : (tv.mode || "New"));
 
   const onDown = (e) => {
@@ -290,7 +291,12 @@ function WorldCanvas({ state, setState }) {
     if (selDraft.kind === "marquee") shapes.push({ key: "d", rect: [sx(Math.min(selDraft.a[0], selDraft.b[0])), sz(Math.min(selDraft.a[1], selDraft.b[1])), Math.abs(selDraft.b[0] - selDraft.a[0]) * v.scale, Math.abs(selDraft.b[1] - selDraft.a[1]) * v.scale] });
     else { const p = []; for (let k = 0; k < selDraft.pts.length; k += 2) p.push(sx(selDraft.pts[k]) + "," + sz(selDraft.pts[k + 1])); shapes.push({ key: "d", poly: p.join(" "), open: true }); }
   }
-  const ringR = v && WORLD_BRUSH_TOOLS[state.tool] ? B.paramMap.radius(tv) * v.scale : 0;
+  // Eyedropper while the next click SAMPLES rather than paints (Shift on a pick tool or Clone,
+  // Flatten's armed pill, the Eyedropper tool) — the ring hides so it can't read as a dab.
+  // Shift only: Linux window managers take Alt-click, so an Alt pick never reaches the page.
+  const picking = state.tool === "worldPick" || (state.tool === "flatten" && tv.flatPick) ||
+                  (mods.shift && (WORLD_PICK_TOOLS[state.tool] || state.tool === "stamp"));
+  const ringR = v && WORLD_BRUSH_TOOLS[state.tool] && !picking ? B.paramMap.radius(tv) * v.scale : 0;
   const cloneSrc = WP && WP.getCloneSource();
   // The transform pivot: live while dragging, else the selection's centre (what a drag will use).
   let selCentre = WP && WP.transformPivot();
@@ -311,7 +317,8 @@ function WorldCanvas({ state, setState }) {
          onMouseMove={(e) => { const r = e.currentTarget.getBoundingClientRect(); setCursor({ x: e.clientX - r.left, y: e.clientY - r.top }); }}
          onMouseLeave={() => setCursor(null)}
          onContextMenu={(e) => e.preventDefault()}>
-      <canvas ref={canvasRef} style={{ width: box.w, height: box.h, cursor: spaceRef.current ? "grab" : "crosshair" }}
+      <canvas ref={canvasRef} className={picking && !spaceRef.current ? "cursor-pick" : undefined}
+              style={{ width: box.w, height: box.h, cursor: spaceRef.current ? "grab" : "crosshair" }}
               onMouseDown={onDown} />
 
       <svg className="world-overlay" width={box.w} height={box.h}>

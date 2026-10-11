@@ -182,7 +182,7 @@
           strength: strength * flow, amplitude: amp, encSpan: 1, sign: p.invert ? -1 : 1,
           verticalOffset: 0, verticalScale: 1, params: params, snapshot: null, snapLod: 0, field: 'height',
           hardness: shape.hardness, squareness: shape.squareness, tip: tip,
-          tipRotation: 0, _tipCos: 1, _tipSin: 0, selection: sel, cloneSource: null, sourceSnapshot: null
+          tipRotation: 0, _tipCos: 1, _tipSin: 0, selection: sel, cloneOffset: null, sourceSnapshot: null
         };
         var ctx = { current: 0, worldX: 0, worldZ: 0, falloff: 0, strength: stroke.strength, sign: stroke.sign,
                     amplitude: amp, encSpan: 1, params: params, stroke: stroke };
@@ -409,7 +409,6 @@
       stroke.worldX = wx; stroke.worldZ = wz;
       stroke.selection = (S.selection && T.SelectionMask.isActive(S.selection)) ? S.selection : null;
       stroke.snapshot = _snapshot(H, wx, wz, shape, stroke.selection);
-      if(st.cloneOffset) stroke.cloneSource = { x: wx + st.cloneOffset[0], z: wz + st.cloneOffset[1] };
       if(kernel.prepare) kernel.prepare(stroke);
       var ctx = st.ctx;
       _forDab(n, size, wx, wz, shape, stroke.selection, function(idx, f, px, pz){
@@ -522,9 +521,12 @@
         //the source reads a copy frozen at stroke start (never the grid it's writing).
         var src = WP.getCloneSource();
         if(!src) return false;
-        st.cloneOffset = [src.x - wx, src.z - wz];
+        st.cloneOffset = { x: src.x - wx, z: src.z - wz };
+        //The grid IS this layer's surface (no composite, no base under it in grid space), so
+        //relief = the frozen value, base 0, offset 0 — stamp.js's layer contract trivially.
         var frozen = S.H.slice();
-        st.cloneSnap = { sample: function(x, z){ return _sampleGrid(frozen, x, z); } };
+        st.cloneSnap = { relief: function(x, z){ return _sampleGrid(frozen, x, z); },
+                         base: function(){ return 0; }, offset: function(){ return 0; } };
       }
       //Amplitude in METRES: the same log map + dab gain + slope cap a 3D stroke uses, × flow.
       var amp = T.dabMetres(strength, T.DAB_GAIN, shape.radius) * flow;
@@ -535,7 +537,7 @@
         verticalOffset: 0, verticalScale: 1, params: params, snapshot: null, snapLod: 0, field: 'height',
         hardness: shape.hardness, squareness: shape.squareness, tip: shape.tip,
         tipRotation: 0, _tipCos: 1, _tipSin: 0, selection: null,
-        cloneSource: null, sourceSnapshot: st.cloneSnap || null
+        cloneOffset: st.cloneOffset || null, sourceSnapshot: st.cloneSnap || null
       };
       st.ctx = { current: 0, worldX: 0, worldZ: 0, falloff: 0, strength: st.mix, sign: st.stroke0.sign,
                  amplitude: amp, encSpan: 1, params: params, stroke: st.stroke0 };

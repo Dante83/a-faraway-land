@@ -460,7 +460,8 @@ ALand.runtime.layers = ALand.runtime.layers || {};
         director.getBrushEngine().applySelectionTransform({
           field: new ALand.runtime.tools.CoverageField(director, store, allow),
           selection: tp.selection, pivotX: tp.pivotX, pivotZ: tp.pivotZ,
-          dx: tp.dx, dz: tp.dz, angle: tp.angle, scale: tp.scale, mode: tp.mode, cutOnly: tp.cutOnly,
+          dx: tp.dx, dz: tp.dz, angle: tp.angle, scale: tp.scale, scaleX: tp.scaleX, scaleZ: tp.scaleZ,
+          mode: tp.mode, cutOnly: tp.cutOnly,
           source: srcAsset ? _gridSource(srcAsset) : null
         });
         continue;

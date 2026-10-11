@@ -3,18 +3,26 @@
 //a copy of the terrain AROUND that point — its relief, bumps and detail, not just
 //its average height.
 //
-//Model (non-aligned): the source is the fixed neighbourhood around the Shift-
-//clicked point S. Each dab maps the brush footprint 1:1 onto S's neighbourhood —
-//the pixel under the brush CENTRE takes S's height, pixels toward the rim take
-//S±offset — so every dab stamps a copy of S's surroundings wherever you paint.
-//Shift-click again to move S; switching tools clears it.
+//Model (PSP-style, aligned per DRAG): the first dab of a drag fixes the offset
+//O = S − firstDab, and every pixel the drag touches copies from (pixel + O). The source
+//travels WITH the brush, so one drag clones outward across as large an area as you paint
+//— not just the brush-sized patch around S, over and over. Releasing the button and
+//starting a new drag re-anchors at S. Shift-click again to move S; switching tools clears it.
 //
-//Source data comes from a FROZEN, full-resolution snapshot the editor builds once
-//per drag (BrushEngine.buildCloneSource) and hands in on the stroke:
-//  stroke.cloneSource    = { x, z }          the anchor point S
-//  stroke.sourceSnapshot = { sample(wx,wz) } bilinear normalized height around S
-//Reading that frozen copy (instead of the live heightfield) means Clone copies
-//real relief and can't smear its own in-progress edits.
+//LAYER-SCOPED: the source is the ACTIVE LAYER's own relief (its height over the base
+//ground under it), not the composite of every layer — so cloning on one layer never
+//copies another layer's hills. The copy is re-seated on the destination's base:
+//  target(layer) = base(dst) + relief(dst + O)
+//and the kernel blends the LAYER's value toward it. Live tiles hold the COMPOSITE, so the
+//snapshot also reports what the other layers add at the destination (offset); during a
+//per-layer replay the tiles hold only this layer and that offset is 0.
+//
+//Source data is FROZEN at the start of the drag (live: the compositor's cached layer
+//tiles; replay: a copy of the replayed tiles before the op's dabs), so Clone can't smear
+//its own in-progress edits, and replay reads exactly what the live drag read:
+//  stroke.cloneOffset    = { x, z }
+//  stroke.sourceSnapshot = BrushEngine.buildLayerCloneSource(...)
+//An op filed WITHOUT cloneOffset (before 2026-10-11) carried no source and replays as nothing.
 //
 //KERNEL CONTRACT (see registry.js / BrushEngine.js):
 //  value(ctx) — returns ABSOLUTE new normalized height [0,1]; engine clamps.
@@ -30,20 +38,18 @@ ALand.runtime.tools = ALand.runtime.tools || {};
 
     value: function(ctx){
       var stroke = ctx.stroke;
-      var ss = stroke.sourceSnapshot, src = stroke.cloneSource;
-      //No source set / snapshot built yet → nothing to clone. (The bridge also
-      //blocks the stroke, but guard so a stray call can't disturb the terrain.)
-      if(!ss || !src) return ctx.current;
-
-      //Map this pixel's offset-from-brush-centre onto the source neighbourhood.
-      var srcX = src.x + (ctx.worldX - stroke.worldX);
-      var srcZ = src.z + (ctx.worldZ - stroke.worldZ);
-      var srcH = ss.sample(srcX, srcZ);            //frozen, bilinear, normalized
-
-      //Blend the target toward the cloned height by brush weight, so overlapping
-      //dabs feather at the rim and repeated passes converge onto the source.
+      var ss = stroke.sourceSnapshot, off = stroke.cloneOffset;
+      //No source set → nothing to clone. (The bridge also blocks the stroke, but guard so
+      //a stray call can't disturb the terrain.)
+      if(!ss || !off) return ctx.current;
+      var rel = ss.relief(ctx.worldX + off.x, ctx.worldZ + off.z);
+      if(rel === null) return ctx.current;         //off the world / not streamed: transparent
+      var layerCur = ctx.current - ss.offset(ctx.worldX, ctx.worldZ);
+      var target = ss.base(ctx.worldX, ctx.worldZ) + rel;
+      //Blend the layer toward the cloned height by brush weight, so overlapping dabs
+      //feather at the rim and repeated passes converge onto the source.
       var w = ctx.strength * ctx.falloff;
-      return ctx.current + (srcH - ctx.current) * w;
+      return ctx.current + (target - layerCur) * w;
     }
   });
 })();

@@ -145,11 +145,12 @@ window.ALandEditor = window.ALandEditor || {};
   B.onChange = null;       //React sets: fn() — called after stroke/undo/save to refresh status
 
   //Clone-tool (Stamp) interaction state. _cloneSource is the Shift-clicked world
-  //point to copy FROM (cleared on tool switch); _cloneSnapshot is a FROZEN,
-  //full-res copy of the source neighbourhood, built once per drag so the copy is
-  //stable and detailed (see BrushEngine.buildCloneSource).
+  //point to copy FROM (cleared on tool switch). Each DRAG fixes offset = source − first dab
+  //and clones outward with the brush (see stamp.js); the per-drag state — offset, the
+  //frozen layer source, the pre-stroke composite rows — lives on the stroke session.
+  //_cloneLive is where the source crosshair sits mid-drag (it travels with the brush).
   B._cloneSource = null;     //{x, z} | null
-  B._cloneSnapshot = null;   //{ sample(wx,wz) } | null
+  B._cloneLive = null;       //{x, z} | null
 
   //--- Brush-tip registry -----------------------------------------------------
   //The bridge owns the canonical tip list so a brushIdx resolves the same way for
@@ -297,7 +298,7 @@ window.ALandEditor = window.ALandEditor || {};
     //Switching tools clears the clone source (the next Clone session starts fresh), any
     //in-progress Path, and the hover ghost. Scale-marker gizmos are LEFT in place (a persistent
     //size reference while you switch to Place/Line and build next to them) — cleared on mode exit.
-    B._cloneSource = null; B._cloneSnapshot = null;
+    B._cloneSource = null; B._cloneLive = null;
     _stopScatterFill();   //a hold-to-fill timer must not outlive the tool that started it
     if(B._cancelObjectPath) B._cancelObjectPath();
     if(B._cancelSoundLine) B._cancelSoundLine();
@@ -309,12 +310,13 @@ window.ALandEditor = window.ALandEditor || {};
     if(B._updateSelectionOverlay) B._updateSelectionOverlay();
     if(B._updateObjSelOverlay) B._updateObjSelOverlay();
     if(B._updateObjGizmo) B._updateObjGizmo();
-    _syncCameraControls(); _updateCloneMarker();
+    _syncCameraControls(); _updateCloneMarker(); _updatePivotMarker();
   };
   B.setToolValues = function(toolValues){
     B.ui.toolValues = toolValues || {};
     _selectedTip();   //warm the tip decode so it's ready by the time a stroke lands
     if(B._updateObjGizmo) B._updateObjGizmo();   //Move Axis change toggles the Free-mode Y arrow
+    if(B._updatePivotMarker) B._updatePivotMarker();   //Pivot Center ↔ Cursor
   };
 
   //A tool is "paintable" iff a kernel registered under its id. Selection / object
@@ -2159,12 +2161,6 @@ window.ALandEditor = window.ALandEditor || {};
       var jit = (typeof tv.jitter === 'number') ? tv.jitter / 100 : 0;
       opts.tipRotation = baseRad + (jit > 0 ? (Math.random() * 2 - 1) * jit * Math.PI : 0);
     }
-    //Clone tool: hand the kernel the source anchor + the frozen source snapshot
-    //for this drag (see stamp.js / buildCloneSource). Absent → kernel no-ops.
-    if(B.ui.toolId === 'stamp' && B._cloneSource && B._cloneSnapshot){
-      opts.cloneSource = B._cloneSource;
-      opts.cloneSourceSnapshot = B._cloneSnapshot;
-    }
     return opts;
   }
 
@@ -2266,8 +2262,43 @@ window.ALandEditor = window.ALandEditor || {};
     //binary shape — round/square/tip — is visible under the cursor).
     B._cursorFill.visible = _strokeActive() || (B.ui.mode === 'objects' && (B.ui.toolId === 'erase' || B.ui.toolId === 'scatter'));
   }
+  //PICK cursor: while Shift/Alt is held on Clone (sets the source) or Flatten (samples the
+  //target height) — or Flatten's eyedropper pill is armed — the next click SAMPLES instead of
+  //painting. Say so: swap the brush ring for an eyedropper pointer (.cursor-pick in
+  //styles.css). B._pickMods tracks the held modifiers; key changes re-run _updateCursor at the
+  //last hovered point so the swap happens without moving the mouse.
+  B._pickMods = false;
+  B._lastCursorW = null;
+  function _pickArmed(){
+    if(B.ui.mode !== 'geom') return false;
+    var id = B.ui.toolId, tv = B.ui.toolValues || {};
+    if(id === 'stamp') return B._pickMods;
+    if(id === 'flatten') return B._pickMods || !!tv.flatPick;
+    return false;
+  }
+  function _setPickCursor(on){
+    var c = B._scene && (B._scene.canvas || B._scene.querySelector('canvas'));
+    if(c && c.classList) c.classList.toggle('cursor-pick', !!on);
+  }
+  function _refreshPickCursor(){
+    if(B._lastCursorW) _updateCursor(B._lastCursorW.x, B._lastCursorW.z);
+    else _setPickCursor(_pickArmed());
+  }
+  B._refreshPickCursor = _refreshPickCursor;
+  function _onPickMods(e){
+    var t = e.target; if(t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
+    //Shift only: Linux window managers take Alt-click for themselves, so an Alt pick never
+    //reaches the canvas — showing the eyedropper on Alt promised a click that wouldn't land.
+    var on = !!e.shiftKey;
+    if(on !== B._pickMods){ B._pickMods = on; _refreshPickCursor(); }
+  }
+  window.addEventListener('keydown', _onPickMods);
+  window.addEventListener('keyup', _onPickMods);
+  window.addEventListener('blur', function(){ if(B._pickMods){ B._pickMods = false; _refreshPickCursor(); } });
+
   function _updateCursor(worldX, worldZ){
     _ensureCursor(); if(!B._cursor) return;
+    B._lastCursorW = { x: worldX, z: worldZ };
     var tv = B.ui.toolValues || {};
     var r = B.paramMap.radius(tv);
     //Morph the outline round→square with the same squareness the brush paints, so the
@@ -2297,13 +2328,16 @@ window.ALandEditor = window.ALandEditor || {};
     //…and the Ambience bed paints, which are brushes in every sense but what they deposit.
     //Bucket is excluded: it has no radius, so a ring would be lying about its footprint.
     var isBedBrush = _isBedTool() && B.ui.toolId !== 'bedFill';
-    B._cursor.visible = (_strokeActive() || _isObjectTool() || isWaterBrush || isNavBrush || isBedBrush) && !isPointTool;
+    var picking = _pickArmed();
+    _setPickCursor(picking);
+    B._cursor.visible = (_strokeActive() || _isObjectTool() || isWaterBrush || isNavBrush || isBedBrush) && !isPointTool && !picking;
     _updateCursorFill(worldX, worldZ, r);
+    if(picking && B._cursorFill) B._cursorFill.visible = false;
     _updatePointMarker(worldX, worldZ, isPointTool);
     _updatePathOverlay();   //show stored vector paths while the Line/Path tool is active
     _updateRouteOverlay();  //…and the Paths chunk's routes while in paths mode
   }
-  function _hideCursor(){ if(B._cursor) B._cursor.visible = false; if(B._cursorFill) B._cursorFill.visible = false; if(B._pointMarker) B._pointMarker.visible = false; }
+  function _hideCursor(){ B._lastCursorW = null; if(B._cursor) B._cursor.visible = false; if(B._cursorFill) B._cursorFill.visible = false; if(B._pointMarker) B._pointMarker.visible = false; }
 
   //Clone-source marker — a small blue CROSSHAIR hugging the terrain at the
   //Shift-clicked source, marking the point Clone copies from. Two perpendicular
@@ -2329,7 +2363,8 @@ window.ALandEditor = window.ALandEditor || {};
     if(!show) return;
     var r = B.paramMap.radius(B.ui.toolValues || {});
     var L = Math.max(4, r * 0.5);                 //arm half-length
-    var cx = B._cloneSource.x, cz = B._cloneSource.z;
+    var at = B._cloneLive || B._cloneSource;   //mid-drag the source travels with the brush
+    var cx = at.x, cz = at.z;
     var arr = B._cloneMarker.geometry.attributes.position.array;
     var k = 0;
     function emitArm(alongX){
@@ -2349,6 +2384,57 @@ window.ALandEditor = window.ALandEditor || {};
     emitArm(true); emitArm(false);
     B._cloneMarker.geometry.attributes.position.needsUpdate = true;
   }
+
+  //PIVOT CURSOR — where Rotate/Scale Selection turn and grow about when their Pivot option is
+  //"Cursor" (else the selection's centre). Shift-click the ground with Rotate or Scale to drop
+  //it there (that also switches Pivot to Cursor). Editor-session state: it outlives tool
+  //switches so Rotate and Scale share it, and is never saved. Drawn as an amber ring + cross
+  //(the gizmo's pivot colour) hugging the terrain.
+  B._pivotCursor = null;      //{x, z} | null
+  function _pivotIsCursor(){
+    var pv = (B.ui.toolValues || {}).pivot;
+    return pv === 'Cursor' || pv === '3D Cursor';   //'3D Cursor' = the old pill's stored value
+  }
+  var PIV_RING = 32, PIV_ARM = 4;
+  function _ensurePivotMarker(){
+    if(B._pivotMarker || !B.director || !B.director.parentObject3D || !window.THREE) return;
+    var geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array((PIV_RING + 4 * PIV_ARM) * 2 * 3), 3));
+    var mat = new THREE.LineBasicMaterial({ color: 0xffcc44, transparent: true, opacity: 0.95, depthTest: false });
+    B._pivotMarker = new THREE.LineSegments(geo, mat);
+    B._pivotMarker.renderOrder = 1000;
+    B._pivotMarker.frustumCulled = false;
+    B._pivotMarker.visible = false;
+    B.director.parentObject3D.add(B._pivotMarker);
+  }
+  function _updatePivotMarker(){
+    _ensurePivotMarker(); if(!B._pivotMarker) return;
+    var t = B.ui.toolId;
+    var show = !!B._pivotCursor && (B.ui.mode === 'geom' || B.ui.mode === 'paint') &&
+               (t === 'rotate' || t === 'scale') && _pivotIsCursor();
+    B._pivotMarker.visible = show;
+    if(!show) return;
+    var cx = B._pivotCursor.x, cz = B._pivotCursor.z, R = 3, L = 6;
+    var arr = B._pivotMarker.geometry.attributes.position.array, k = 0;
+    function seg(x0, z0, x1, z1){
+      arr[k++] = x0; arr[k++] = B.director.getHeightAt(x0, z0) + 0.6; arr[k++] = z0;
+      arr[k++] = x1; arr[k++] = B.director.getHeightAt(x1, z1) + 0.6; arr[k++] = z1;
+    }
+    for(var i = 0; i < PIV_RING; i++){
+      var a0 = i / PIV_RING * Math.PI * 2, a1 = (i + 1) / PIV_RING * Math.PI * 2;
+      seg(cx + Math.cos(a0) * R, cz + Math.sin(a0) * R, cx + Math.cos(a1) * R, cz + Math.sin(a1) * R);
+    }
+    //Four arms from just outside the ring to L, each split so it follows the ground.
+    for(var d = 0; d < 4; d++){
+      var ux = [1, -1, 0, 0][d], uz = [0, 0, 1, -1][d];
+      for(var j = 0; j < PIV_ARM; j++){
+        var r0 = R * 0.5 + (L - R * 0.5) * j / PIV_ARM, r1 = R * 0.5 + (L - R * 0.5) * (j + 1) / PIV_ARM;
+        seg(cx + ux * r0, cz + uz * r0, cx + ux * r1, cz + uz * r1);
+      }
+    }
+    B._pivotMarker.geometry.attributes.position.needsUpdate = true;
+  }
+  B._updatePivotMarker = _updatePivotMarker;
 
   //Line/Path start marker — a small red diagonal X hugging the terrain at the cursor, so you see
   //the PRECISE point the run starts/continues from (the radius ring is meaningless for these
@@ -2687,8 +2773,10 @@ window.ALandEditor = window.ALandEditor || {};
   //Forward-map a selection descriptor by the affine (pivot, dx/dz, angle, scale). A
   //rotated rect can't stay axis-aligned, so it converts to a 4-point lasso.
   function _transformSelection(sel, px, pz, p){
-    var ca = Math.cos(p.angle), sa = Math.sin(p.angle), s = p.scale;
-    function fwd(x, z){ var ox = x - px, oz = z - pz; return { x: px + s * (ca * ox - sa * oz) + p.dx, z: pz + s * (sa * ox + ca * oz) + p.dz }; }
+    var ca = Math.cos(p.angle), sa = Math.sin(p.angle);
+    var sX = (p.scaleX != null ? p.scaleX : p.scale), sZ = (p.scaleZ != null ? p.scaleZ : p.scale);
+    var s = Math.sqrt(sX * sZ);   //feather follows the mean footprint factor
+    function fwd(x, z){ var ox = sX * (x - px), oz = sZ * (z - pz); return { x: px + (ca * ox - sa * oz) + p.dx, z: pz + (sa * ox + ca * oz) + p.dz }; }
     var out = { shapes: [] };
     for(var i = 0; i < sel.shapes.length; i++){
       var sh = sel.shapes[i];
@@ -5219,6 +5307,44 @@ window.ALandEditor = window.ALandEditor || {};
     function cancelSoundLine(){ soundLineSession = null; _soundLineGhost(null); }
     B._cancelSoundLine = cancelSoundLine;
 
+    //Clone drag setup (first dab): the ACTIVE LAYER's own surface — the compositor's isolated
+    //cache, synced first, exactly what Move/Rotate/Scale read (B._transformLayerField) — is
+    //the frozen source, so Clone never copies another layer's relief. Null (logged) when the
+    //layer can't be read right now (hidden, a fold in flight, not a terrain layer).
+    function _cloneBegin(hit){
+      var lf = B._transformLayerField ? B._transformLayerField() : { error: 'no layer bridge' };
+      if(lf.error){ console.info('[a-land] clone: ' + lf.error); return null; }
+      var d = B.director, field = lf.field, lt = field.layerTiles || {};
+      var st = { offset: { x: B._cloneSource.x - hit.worldX, z: B._cloneSource.z - hit.worldZ }, pre: {}, field: field };
+      //Layer row: the cached isolated tile; else (layer never touched it) the pre-layer base;
+      //else the composite as it was before this drag (no layer ever touched it ⇒ it IS base).
+      function layerRow(id, tile){
+        var r = lt[id];
+        if(r && r.length === tile.data.length) return r;
+        return (d._compBase && d._compBase[id]) || st.pre[id] || tile.data;
+      }
+      function liveRow(id, tile){ return st.pre[id] || tile.data; }
+      st.source = d.getBrushEngine().buildLayerCloneSource(field, layerRow, liveRow);
+      return st;
+    }
+    //Freeze the composite of every cached tile (all lods) under a dab before it writes, so the
+    //kernel's "what the other layers add here" reads the pre-drag value, not this drag's paint.
+    function _cloneFreezeLive(st, wx, wz, r){
+      var d = B.director, tm = ALand.core.tileMath, hs = d.heightSource;
+      for(var lod = 0; lod <= hs.maxLod; lod++){
+        var lws = hs.tileSize * (1 << lod);
+        var x0 = Math.floor((wx - r - 2) / lws), x1 = Math.floor((wx + r + 2) / lws);
+        var y0 = Math.floor((wz - r - 2) / lws), y1 = Math.floor((wz + r + 2) / lws);
+        for(var ty = y0; ty <= y1; ty++) for(var tx = x0; tx <= x1; tx++){
+          if(tx < 0 || ty < 0) continue;
+          var id = tm.tileId(lod, tx, ty);
+          if(st.pre[id]) continue;
+          var t = st.field.cache.get(id);
+          if(t && t.data) st.pre[id] = t.data.slice();
+        }
+      }
+    }
+
     function dab(e){
       var c = canvas(); if(!c) return;
       var n = _ndc(c, e); if(!n.inside) return;
@@ -5258,22 +5384,28 @@ window.ALandEditor = window.ALandEditor || {};
 
     //One spaced dab at `hit` (worldX/worldZ). Everything a dab does lives here.
     function _dabAt(hit, e){
-      //Clone tool needs a source. Freeze a full-res copy of the source
-      //neighbourhood on the first dab of the drag; bail if no source is set yet.
+      //Clone needs a source. The FIRST dab of the drag sets it up (_cloneBegin): the offset
+      //source − here, and the active layer's frozen surface to copy from. Every dab first
+      //freezes the composite under its footprint (the kernel works in layer space and needs
+      //the other layers' share there — see stamp.js).
       if(B.ui.toolId === 'stamp'){
         if(!B._cloneSource){
           if(B._debug && !session._warnedNoSrc){ session._warnedNoSrc = true;
             console.warn('[a-land editor] Clone: Shift-click terrain to set a source first.'); }
           return;
         }
-        if(!B._cloneSnapshot){
-          var rr = B.paramMap.radius(B.ui.toolValues || {});
-          B._cloneSnapshot = B.director.getBrushEngine().buildCloneSource(
-            B._cloneSource.x, B._cloneSource.z, rr);
+        if(!session.clone){
+          session.clone = _cloneBegin(hit);
+          if(!session.clone){ session.cloneFailed = true; }
         }
+        if(session.cloneFailed) return;
+        _cloneFreezeLive(session.clone, hit.worldX, hit.worldZ, B.paramMap.radius(B.ui.toolValues || {}));
+        B._cloneLive = { x: hit.worldX + session.clone.offset.x, z: hit.worldZ + session.clone.offset.z };
+        _updateCloneMarker();
       }
       var opts = _strokeOpts(hit, e);
       opts.dabGain = ALand.runtime.tools.DAB_GAIN;
+      if(session.clone){ opts.cloneOffset = session.clone.offset; opts.cloneSourceSnapshot = session.clone.source; }
       //The lod neighbourhood tools read, frozen at the stroke's first dab (BrushEngine.
       //chooseSnapLod) and filed in the op so every replay reads the same surface.
       if(session.snapLod == null) session.snapLod = B.director.getBrushEngine().chooseSnapLod(opts.radius, hit.worldX, hit.worldZ);
@@ -5306,7 +5438,8 @@ window.ALandEditor = window.ALandEditor || {};
           //was painted through (survives recompute / reload). Null when nothing selected.
           selection: opts.selection || null,
           dabGain: opts.dabGain,
-          snapLod: opts.snapLod
+          snapLod: opts.snapLod,
+          cloneOffset: session.clone ? { x: session.clone.offset.x, z: session.clone.offset.z } : undefined
         };
       }
       session.dabs.push({ worldX: hit.worldX, worldZ: hit.worldZ, rotation: opts.tipRotation || 0 });
@@ -5610,6 +5743,16 @@ window.ALandEditor = window.ALandEditor || {};
         _updateSelectionOverlay(_lassoShape(selSession.pts));
         try{ canvas().setPointerCapture(e.pointerId); }catch(_){}
       } else if(_isTransformTool()){
+        //Shift-click with Rotate/Scale drops the PIVOT CURSOR instead of starting a drag, and
+        //switches Pivot to Cursor so the next drag uses it.
+        var tid = B.ui.toolId;
+        if((tid === 'rotate' || tid === 'scale') && (e.shiftKey || e.altKey)){
+          B._pivotCursor = { x: hit.worldX, z: hit.worldZ };
+          if(B.patchToolValues) B.patchToolValues(tid, { pivot: 'Cursor' });
+          else { B.ui.toolValues = Object.assign({}, B.ui.toolValues, { pivot: 'Cursor' }); }
+          _updatePivotMarker();
+          return;
+        }
         transformDown(e);
       }
     }
@@ -5813,23 +5956,42 @@ window.ALandEditor = window.ALandEditor || {};
       var c = canvas(); if(!c) return;
       var n = _ndc(c, e); if(!n.inside) return;
       var SM = ALand.runtime.tools.SelectionMask;
-      if(!SM.isActive(B.selection)) return;     //nothing selected ⇒ nothing to transform
+      //Nothing selected ⇒ act on EVERYTHING: an implicit hard-edged rect over the whole
+      //world. It is NOT written to B.selection, so no marquee appears and the next drag
+      //is again "all" (see endStroke).
+      var sel = B.selection, implicitAll = false;
+      if(!SM.isActive(sel)){
+        var ws = B.getWorldSize(); if(!ws) return;
+        sel = { shapes: [ { kind: 'rect', op: 'add', feather: 0, minX: 0, minZ: 0, maxX: ws[0], maxZ: ws[1] } ] };
+        implicitAll = true;
+      }
       var handle = _toolHandle();
       var hit = B.director.raycastTerrain(n.x, n.y);
       if(!hit) return;
-      var b = SM.bounds(B.selection);
+      var b = SM.bounds(sel);
       var pivotX = (b.minX + b.maxX) / 2, pivotZ = (b.minZ + b.maxZ) / 2;
+      //Pivot "Cursor": rotate/scale about the placed pivot cursor (unplaced ⇒ the centre).
+      if(_toolHandle() !== 'move' && _pivotIsCursor() && B._pivotCursor){ pivotX = B._pivotCursor.x; pivotZ = B._pivotCursor.z; }
       var isPaint = (B.ui.mode === 'paint');
       var engine = B.director.getBrushEngine();
-      var field = isPaint ? null : new ALand.runtime.tools.HeightField(B.director);
+      //Height: edit the ACTIVE LAYER's own relief (its isolated surface), never the
+      //composite — otherwise every other visible layer gets moved too and its negative
+      //image is filed into this layer (see B._transformLayerField).
+      var field = null;
+      if(!isPaint){
+        var lf = B._transformLayerField ? B._transformLayerField() : { error: 'no layer bridge' };
+        if(lf.error){ console.info('[a-land] transform: ' + lf.error); return; }
+        field = lf.field;
+      }
       var source = (!isPaint && engine._buildRegionSource) ? engine._buildRegionSource(field, b.minX, b.minZ, b.maxX, b.maxZ) : null;
       xfSession = {
         handle: handle, isPaint: isPaint, engine: engine, field: field, source: source,
-        origSelection: B.selection, pivotX: pivotX, pivotZ: pivotZ,
+        origSelection: sel, implicitAll: implicitAll, pivotX: pivotX, pivotZ: pivotZ,
         start: { x: hit.worldX, z: hit.worldZ },
         startAng: Math.atan2(hit.worldZ - pivotZ, hit.worldX - pivotX),
         startDist: Math.max(0.5, Math.sqrt((hit.worldX - pivotX) * (hit.worldX - pivotX) + (hit.worldZ - pivotZ) * (hit.worldZ - pivotZ))),
         mode: (B.ui.toolId === 'duplicate') ? 'duplicate' : 'move',
+        scaleAxes: (B.ui.toolValues && B.ui.toolValues.scaleAxes) || (isPaint ? 'XZ' : 'XYZ'),
         prevCmd: null, lastParams: null
       };
       try{ canvas().setPointerCapture(e.pointerId); }catch(_){}
@@ -5837,13 +5999,32 @@ window.ALandEditor = window.ALandEditor || {};
 
     //Affine params for the current pointer position, per grabbed handle.
     function _xfParams(hit){
-      var s = xfSession, p = { dx: 0, dz: 0, angle: 0, scale: 1 };
+      var s = xfSession, p = { dx: 0, dz: 0, angle: 0, scale: 1, scaleX: 1, scaleZ: 1, scaleY: 1 };
       if(s.handle === 'move'){
         //Land the dragged point on the global snap grid (no-op when Snap is Free).
         p.dx = B.snapWorld(hit.worldX) - s.start.x; p.dz = B.snapWorld(hit.worldZ) - s.start.z;
       }
-      else if(s.handle === 'rotate'){ p.angle = Math.atan2(hit.worldZ - s.pivotZ, hit.worldX - s.pivotX) - s.startAng; }
-      else if(s.handle === 'scale'){ p.scale = Math.max(0.05, Math.sqrt((hit.worldX - s.pivotX) * (hit.worldX - s.pivotX) + (hit.worldZ - s.pivotZ) * (hit.worldZ - s.pivotZ)) / s.startDist); }
+      else if(s.handle === 'rotate'){
+        //Snap to Angle / Angle Step / Angle Start — the same rule the object gizmo uses.
+        p.angle = _gzSnapAngle(Math.atan2(hit.worldZ - s.pivotZ, hit.worldX - s.pivotX) - s.startAng);
+      }
+      else if(s.handle === 'scale'){
+        //Scale Axes (tool option): which of X / Z (footprint) and Y (relief height) the drag
+        //grows. A single footprint axis measures the drag ALONG that axis; the rest use the
+        //radial distance from the pivot. Paint has no height, so Y is dropped there.
+        var ax = s.scaleAxes, r;
+        if(ax === 'X' || ax === 'Z'){
+          var k = (ax === 'X') ? 'worldX' : 'worldZ', c = (ax === 'X') ? s.pivotX : s.pivotZ;
+          r = Math.abs(hit[k] - c) / Math.max(0.5, Math.abs(s.start[ax === 'X' ? 'x' : 'z'] - c));
+        } else {
+          r = Math.sqrt((hit.worldX - s.pivotX) * (hit.worldX - s.pivotX) + (hit.worldZ - s.pivotZ) * (hit.worldZ - s.pivotZ)) / s.startDist;
+        }
+        r = Math.max(0.05, r);
+        if(ax === 'XYZ' || ax === 'XZ' || ax === 'X') p.scaleX = r;
+        if(ax === 'XYZ' || ax === 'XZ' || ax === 'Z') p.scaleZ = r;
+        if((ax === 'XYZ' || ax === 'Y') && !s.isPaint) p.scaleY = r;
+        p.scale = Math.sqrt(p.scaleX * p.scaleZ);   //legacy uniform field (UI/notes only; X/Z win on replay)
+      }
       return p;
     }
 
@@ -5953,7 +6134,7 @@ window.ALandEditor = window.ALandEditor || {};
         var cc = canvas(); if(!cc) return;
         var nn = _ndc(cc, e);
         var sh = nn.inside ? B.director.raycastTerrain(nn.x, nn.y) : null;
-        if(sh){ B._cloneSource = {x: sh.worldX, z: sh.worldZ}; B._cloneSnapshot = null; _updateCloneMarker(); }
+        if(sh){ B._cloneSource = {x: sh.worldX, z: sh.worldZ}; B._cloneLive = null; _updateCloneMarker(); }
         return;
       }
       //Shift- (or Alt-) click with Flatten — or any click while its EYEDROPPER pill is armed —
@@ -6202,7 +6383,7 @@ window.ALandEditor = window.ALandEditor || {};
             xfSession.prevCmd = xfSession.engine.applySelectionTransform({
               field: xfSession.field, selection: xfSession.origSelection, source: xfSession.source,
               pivotX: xfSession.pivotX, pivotZ: xfSession.pivotZ,
-              dx: pr.dx, dz: pr.dz, angle: pr.angle, scale: pr.scale, mode: xfSession.mode,
+              dx: pr.dx, dz: pr.dz, angle: pr.angle, scale: pr.scale, scaleX: pr.scaleX, scaleZ: pr.scaleZ, scaleY: pr.scaleY, mode: xfSession.mode,
               preview: true                       //visible tiles only — no per-move journal/snapshot stall
             });
           }
@@ -6226,6 +6407,7 @@ window.ALandEditor = window.ALandEditor || {};
           if(_isObjectTool() && B._clearObjectPreview) B._clearObjectPreview();
         }
         _updateCloneMarker();   //keep the source ring hugging terrain as tiles load
+        _updatePivotMarker();   //…and the pivot cursor
       }
       if(session && _strokeActive()) dab(e);
     }, {capture: true});
@@ -6276,7 +6458,8 @@ window.ALandEditor = window.ALandEditor || {};
       if(xfSession){
         var xs = xfSession; xfSession = null;
         var p = xs.lastParams;
-        var moved = p && (Math.abs(p.dx) + Math.abs(p.dz) > 0.5 || Math.abs(p.angle) > 1e-3 || Math.abs(p.scale - 1) > 1e-3);
+        var moved = p && (Math.abs(p.dx) + Math.abs(p.dz) > 0.5 || Math.abs(p.angle) > 1e-3 ||
+                          Math.abs(p.scaleX - 1) > 1e-3 || Math.abs(p.scaleZ - 1) > 1e-3 || Math.abs(p.scaleY - 1) > 1e-3);
         if(!moved){
           if(xs.prevCmd) xs.prevCmd.undo();
           _updateSelectionOverlay();
@@ -6293,7 +6476,7 @@ window.ALandEditor = window.ALandEditor || {};
           var xcmd = xs.engine.applySelectionTransform({
             field: xs.field, selection: xs.origSelection, source: xs.source,
             pivotX: xs.pivotX, pivotZ: xs.pivotZ,
-            dx: p.dx, dz: p.dz, angle: p.angle, scale: p.scale, mode: xs.mode,
+            dx: p.dx, dz: p.dz, angle: p.angle, scale: p.scale, scaleX: p.scaleX, scaleZ: p.scaleZ, scaleY: p.scaleY, mode: xs.mode,
             captureDelta: true
           });
           xtra = _deltaPayload(xcmd);
@@ -6302,7 +6485,7 @@ window.ALandEditor = window.ALandEditor || {};
           var xfOp = B._fileTransform({
             field: xs.isPaint ? 'coverage' : 'height',
             selection: xs.origSelection, pivotX: xs.pivotX, pivotZ: xs.pivotZ,
-            dx: p.dx, dz: p.dz, angle: p.angle, scale: p.scale, mode: xs.mode,
+            dx: p.dx, dz: p.dz, angle: p.angle, scale: p.scale, scaleX: p.scaleX, scaleZ: p.scaleZ, scaleY: p.scaleY, mode: xs.mode,
             deltaId: xtra && xtra.deltaId, region: xtra && xtra.region
           });
           //A geometry transform carries the painted splat: file one grouped parametric
@@ -6315,13 +6498,13 @@ window.ALandEditor = window.ALandEditor || {};
             for(var cvi = 0; cvi < covIds.length; cvi++){
               B._fileTransform({ field: 'coverage', selection: xs.origSelection,
                 pivotX: xs.pivotX, pivotZ: xs.pivotZ,
-                dx: p.dx, dz: p.dz, angle: p.angle, scale: p.scale, mode: xs.mode,
+                dx: p.dx, dz: p.dz, angle: p.angle, scale: p.scale, scaleX: p.scaleX, scaleZ: p.scaleZ, mode: xs.mode,
                 region: xtra && xtra.region },
                 { layerId: covIds[cvi], group: xfOp.action });
             }
           }
         }
-        if(xs.mode !== 'duplicate') B.selection = _transformSelection(xs.origSelection, xs.pivotX, xs.pivotZ, p);
+        if(xs.mode !== 'duplicate' && !xs.implicitAll) B.selection = _transformSelection(xs.origSelection, xs.pivotX, xs.pivotZ, p);
         _updateSelectionOverlay();
         if(B.onChange) B.onChange();
         return;
@@ -6430,7 +6613,7 @@ window.ALandEditor = window.ALandEditor || {};
       //down; double-click / Enter commits, Escape cancels — see finishSoundLine).
       if(!session) return;
       var patches = session.agg.patches(), meta = session.meta, dabs = session.dabs; session = null;
-      B._cloneSnapshot = null;   //next clone drag re-freezes from the same source
+      if(B._cloneLive){ B._cloneLive = null; _updateCloneMarker(); }   //next drag re-anchors at the source
       //Texture strokes carry no live patches (coverage is folded on recompute), so
       //file them on the strength of their recorded dabs instead.
       var isTex = !!(B._isTextureStroke && B._isTextureStroke());

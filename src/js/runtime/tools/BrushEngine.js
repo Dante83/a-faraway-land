@@ -268,11 +268,9 @@ ALand.runtime.tools.BrushEngine.prototype.applyStroke = function(opts){
     snapLod: snapLod,
     field: field.name
   };
-  //Clone tool: a FROZEN, full-resolution copy of the source region (built once
-  //per drag by the editor via buildCloneSource and passed in here), plus the
-  //source anchor point. The kernel maps its footprint onto this snapshot, so
-  //Clone copies real relief and never reads the live heightmap it's editing.
-  stroke.cloneSource    = opts.cloneSource || null;
+  //Clone tool: the drag's fixed source offset + its FROZEN layer source (buildLayerCloneSource,
+  //built once per drag live / once per op on replay). See stamp.js.
+  stroke.cloneOffset    = opts.cloneOffset || null;
   stroke.sourceSnapshot = opts.cloneSourceSnapshot || null;
   //Brush-tip hardness (0 soft → 1 hard) from the selected tip; shapes the falloff.
   stroke.hardness = opts.hardness || 0;
@@ -894,48 +892,70 @@ ALand.runtime.tools.BrushEngine.prototype._buildSnapshot = function(field, world
   };
 };
 
-//Build a FROZEN, bilinear, best-resolution sampler over a square region centred
-//on (cx,cz) spanning ±(radius+pad). Reads the director's decoded heightfield ONCE
-//(now, at call time) into a private grid, so the Clone tool copies a stable source
-//even as the stroke edits live tiles — and bilinear interpolation gives smooth
-//relief instead of the blocky near-constant that nearest-at-coarse-LOD produced.
-//Grid dimension is capped (MAX_DIM) so a huge brush doesn't explode the sample
-//count: the step grows instead, which is fine because a big brush copies big
-//features. Returns { sample(wx,wz) → normalized [0,1] }. Editor calls this once
-//per clone drag and hands the result back through opts.cloneSourceSnapshot.
-ALand.runtime.tools.BrushEngine.prototype.buildCloneSource = function(cx, cz, radius){
-  var director = this.director;
-  //Inverts getHeightAt (metres) back to stored [0,1], so it must use the same
-  //denominator getHeightAt does: the encoding.
-  var vRange = ALand.core.heightEncoding(director.mapJson);
-  var span = (vRange[1] - vRange[0]) || 1;
-  var pad = radius + 2;
-  var MAX_DIM = 128;
-  var step = Math.max(1, (2 * pad) / MAX_DIM);
-  var n = Math.max(2, Math.ceil((2 * pad) / step) + 1);
-  var originX = cx - pad, originZ = cz - pad;
-  var grid = new Float32Array(n * n);
-  for(var gz = 0; gz < n; gz++){
-    var wz = originZ + gz * step;
-    for(var gx = 0; gx < n; gx++){
-      var wx = originX + gx * step;
-      grid[gz * n + gx] = (director.getHeightAt(wx, wz) - vRange[0]) / span;
+//CLONE source over ONE LAYER's relief (the Clone tool, stamp.js). Reads frozen rows, never
+//the tiles the stroke is writing:
+//  field             — locates tiles (field.cache) and their texel layout.
+//  layerRow(id,tile) — Float32Array: the layer's ABSOLUTE heights before the stroke (its
+//                      isolated surface = base + this layer's ops), or null.
+//  liveRow(id,tile)  — Float32Array: the live COMPOSITE before the stroke, or null. Live
+//                      painting passes it (offset = live − layer, what the OTHER layers add);
+//                      a per-layer replay passes null (its tiles hold only this layer ⇒ 0).
+//Base = the pre-layer surface (director._compBase), or the layer row where no snapshot exists
+//(a tile no layer ever edited IS its base). Bilinear over the finest cached lod.
+//Returns { relief(wx,wz) → layer − base | null where no tile is cached (off-world /
+//          unstreamed ⇒ the kernel leaves that pixel alone), base(wx,wz), offset(wx,wz) }.
+ALand.runtime.tools.BrushEngine.prototype.buildLayerCloneSource = function(field, layerRow, liveRow){
+  var self = this, tileMath = ALand.core.tileMath, director = this.director;
+  var maxLod = director.heightSource.maxLod, tileSize = director.heightSource.tileSize;
+  function rowOk(r, tile){ return (r && r.length === tile.data.length) ? r : null; }
+  //Bilinear of valAt(i) over the finest cached tile at (wx,wz); NaN when none is cached.
+  function tap(wx, wz, valAt){
+    for(var lod = 0; lod <= maxLod; lod++){
+      var hit = self._tileAtWorld(field, wx, wz, lod, tileSize);
+      if(!hit) continue;
+      var tile = hit.tile, id = tileMath.tileId(lod, hit.x, hit.y);
+      var L = rowOk(layerRow(id, tile), tile) || tile.data;
+      var Bs = rowOk(director._compBase && director._compBase[id], tile) || L;
+      var V = liveRow ? (rowOk(liveRow(id, tile), tile) || tile.data) : null;
+      var b = tileMath.tileBounds(hit.x, hit.y, lod, tileSize), W = tile.width;
+      var u = (wx - b.minX) / (b.maxX - b.minX) * (W - 1);
+      var v = (wz - b.minZ) / (b.maxZ - b.minZ) * (tile.height - 1);
+      if(u < 0) u = 0; else if(u > W - 1) u = W - 1;
+      if(v < 0) v = 0; else if(v > tile.height - 1) v = tile.height - 1;
+      var x0 = Math.floor(u), y0 = Math.floor(v);
+      var x1 = x0 < W - 1 ? x0 + 1 : x0, y1 = y0 < tile.height - 1 ? y0 + 1 : y0;
+      var fu = u - x0, fv = v - y0;
+      var i00 = y0 * W + x0, i10 = y0 * W + x1, i01 = y1 * W + x0, i11 = y1 * W + x1;
+      return (valAt(L, Bs, V, i00) * (1 - fu) + valAt(L, Bs, V, i10) * fu) * (1 - fv) +
+             (valAt(L, Bs, V, i01) * (1 - fu) + valAt(L, Bs, V, i11) * fu) * fv;
+    }
+    return NaN;
+  }
+  function reliefAt(L, Bs, V, i){ return L[i] - Bs[i]; }
+  function baseAt(L, Bs, V, i){ return Bs[i]; }
+  function offAt(L, Bs, V, i){ return V ? V[i] - L[i] : 0; }
+  return {
+    relief: function(wx, wz){ var r = tap(wx, wz, reliefAt); return (r === r) ? r : null; },
+    base:   function(wx, wz){ var r = tap(wx, wz, baseAt); return (r === r) ? r : 0; },
+    offset: function(wx, wz){ var r = tap(wx, wz, offAt); return (r === r) ? r : 0; }
+  };
+};
+
+//Copy every cached tile row (all lods) overlapping a world AABB — the frozen pre-op source a
+//Clone REPLAY reads (see LayerReplay): the op's own dabs rewrite these tiles as it runs.
+ALand.runtime.tools.BrushEngine.prototype.copyRowsInBox = function(field, minX, minZ, maxX, maxZ){
+  var tileMath = ALand.core.tileMath, hs = this.director.heightSource, out = {};
+  for(var lod = 0; lod <= hs.maxLod; lod++){
+    var lws = hs.tileSize * (1 << lod);
+    var x0 = Math.floor(minX / lws) - 1, x1 = Math.floor(maxX / lws) + 1;
+    var y0 = Math.floor(minZ / lws) - 1, y1 = Math.floor(maxZ / lws) + 1;
+    for(var ty = y0; ty <= y1; ty++) for(var tx = x0; tx <= x1; tx++){
+      if(tx < 0 || ty < 0) continue;
+      var id = tileMath.tileId(lod, tx, ty), t = field.cache.get(id);
+      if(t && t.data) out[id] = t.data.slice();
     }
   }
-  return {
-    sample: function(wx, wz){
-      var fx = (wx - originX) / step, fz = (wz - originZ) / step;
-      if(fx < 0) fx = 0; else if(fx > n - 1) fx = n - 1;
-      if(fz < 0) fz = 0; else if(fz > n - 1) fz = n - 1;
-      var x0 = Math.floor(fx), z0 = Math.floor(fz);
-      var x1 = x0 < n - 1 ? x0 + 1 : x0, z1 = z0 < n - 1 ? z0 + 1 : z0;
-      var tx = fx - x0, tz = fz - z0;
-      var a = grid[z0 * n + x0], b = grid[z0 * n + x1];
-      var c = grid[z1 * n + x0], d = grid[z1 * n + x1];
-      return a * (1 - tx) * (1 - tz) + b * tx * (1 - tz) +
-             c * (1 - tx) * tz       + d * tx * tz;
-    }
-  };
+  return out;
 };
 
 //Build a FROZEN, bilinear sampler of a FIELD's current values over a world AABB
@@ -950,12 +970,52 @@ ALand.runtime.tools.BrushEngine.prototype.buildCloneSource = function(cx, cz, ra
 //    layer EMPTY underneath (not a platform at the surrounding average) — for terrain it
 //    reveals the base height, for textures it clears coverage. This is what stops the
 //    "leaves a chunk behind" grooves/platform on both height and texture moves.
-//Returns { sample(wx,wz)->[0,1], outsideMean, base(wx,wz)->[0,1] }.
+//  • validAt(wx,wz) — 0..1 opacity of the source there (0 where nothing was cached, e.g.
+//    beyond the world edge) — the stamp is transparent wherever the source has no data.
+//Returns { sample(wx,wz)->[0,1], outsideMean, base(wx,wz)->[0,1], validAt(wx,wz)->[0,1] }.
 //Hard cap on the frozen source grid (cells per axis): 1024² Float32 = 4 MB. A var so
 //tests can shrink it to exercise the degraded-resolution path.
 ALand.runtime.tools.BrushEngine.REGION_SRC_MAX_DIM = 1024;
 //Hard cap on a captured transform-delta grid (cells per axis): 2048² Float32 = 16 MB.
 ALand.runtime.tools.BrushEngine.DELTA_MAX_DIM = 2048;
+
+//Off-world source (metres): a selection dragged so its source hangs past the world edge
+//EXTENDS the edge row outward — fully opaque for the first OFFWORLD_HOLD_M, then fading to
+//transparent over OFFWORLD_FADE_M more. A nudge then carries an edge-touching hill cleanly (no
+//cliff strip where nothing "came in"), while a long drag tapers off instead of extruding the
+//edge profile for hundreds of metres.
+ALand.runtime.tools.BrushEngine.OFFWORLD_HOLD_M = 8;
+ALand.runtime.tools.BrushEngine.OFFWORLD_FADE_M = 16;
+
+//World extent [w, h] from map.json, or null (tests/old maps: no clamping, no fade).
+ALand.runtime.tools.BrushEngine.prototype._worldSize = function(){
+  var b = this.director.mapJson && this.director.mapJson.bounds, s = b && b.size;
+  return (s && s.length === 2 && s[0] > 0 && s[1] > 0) ? s : null;
+};
+
+//The cached tile holding world point (wx,wz) at `lod`, or null. ⚠ The world's LAST texel
+//row/column sits exactly on x = worldW (z = worldH): worldToTile maps that to a tile one past
+//the end, which never exists — so every lookup there used to miss, the transform skipped those
+//texels, and each move left the outermost row at its old height (walls/trenches along the far
+//edges). A miss on a tile's MIN edge retries the neighbour that shares that border texel.
+ALand.runtime.tools.BrushEngine.prototype._tileAtWorld = function(field, wx, wz, lod, tileSize){
+  var tileMath = ALand.core.tileMath;
+  var tp = tileMath.worldToTile(wx, wz, lod, tileSize);
+  var t = field.cache.get(tileMath.tileId(lod, tp.x, tp.y));
+  if(t) return { tile: t, x: tp.x, y: tp.y };
+  var lws = tileSize * (1 << lod), eps = 1e-6 * lws;
+  var onX = (wx - tp.x * lws) < eps, onZ = (wz - tp.y * lws) < eps;
+  if(!onX && !onZ) return null;
+  var cands = [];
+  if(onX) cands.push([tp.x - 1, tp.y]);
+  if(onZ) cands.push([tp.x, tp.y - 1]);
+  if(onX && onZ) cands.push([tp.x - 1, tp.y - 1]);
+  for(var i = 0; i < cands.length; i++){
+    t = field.cache.get(tileMath.tileId(lod, cands[i][0], cands[i][1]));
+    if(t) return { tile: t, x: cands[i][0], y: cands[i][1] };
+  }
+  return null;
+};
 
 ALand.runtime.tools.BrushEngine.prototype._buildRegionSource = function(field, minX, minZ, maxX, maxZ){
   var tileMath = ALand.core.tileMath;
@@ -963,8 +1023,12 @@ ALand.runtime.tools.BrushEngine.prototype._buildRegionSource = function(field, m
   var tileSize = this.director.heightSource.tileSize;
   var compBase = this.director._compBase || {};
   var isHeight = (field.name === 'height');
+  var world = this._worldSize();
   var spanX = Math.max(1, maxX - minX), spanZ = Math.max(1, maxZ - minZ);
   var pad = 0.15 * Math.max(spanX, spanZ) + 4;       //ring used for the fill level
+  //…and wide enough to hold the whole off-world fade band past an edge-touching selection.
+  var offM = ALand.runtime.tools.BrushEngine.OFFWORLD_HOLD_M + ALand.runtime.tools.BrushEngine.OFFWORLD_FADE_M;
+  if(world && pad < offM + 2) pad = offM + 2;
   var ox = minX - pad, oz = minZ - pad, w = spanX + 2 * pad, h = spanZ + 2 * pad;
   //Grid pitch: one cell per LOD-0 texel, so the frozen source keeps full field detail —
   //the old fixed 160-cell cap pre-blurred every rotate/scale stamp of a selection wider
@@ -978,11 +1042,12 @@ ALand.runtime.tools.BrushEngine.prototype._buildRegionSource = function(field, m
   //Clamped bilinear read of the best cached LOD at a world point. Tiles are edge-aligned
   //(border texel shared with the neighbour), so clamping all 4 taps inside one tile stays
   //continuous across seams; nearest sampling here was the other half of the stamp aliasing.
+  var self = this;
   function fieldAt(wx, wz){
     for(var lod = 0; lod <= maxLod; lod++){
-      var tp = tileMath.worldToTile(wx, wz, lod, tileSize);
-      var tile = field.cache.get(tileMath.tileId(lod, tp.x, tp.y));
-      if(!tile) continue;
+      var hit = self._tileAtWorld(field, wx, wz, lod, tileSize);
+      if(!hit) continue;
+      var tile = hit.tile, tp = hit;
       var b = tileMath.tileBounds(tp.x, tp.y, lod, tileSize);
       var u = (wx - b.minX) / (b.maxX - b.minX) * (tile.width - 1);
       var v = (wz - b.minZ) / (b.maxZ - b.minZ) * (tile.height - 1);
@@ -1000,15 +1065,31 @@ ALand.runtime.tools.BrushEngine.prototype._buildRegionSource = function(field, m
   //First pass: read the field, marking cells with no cached tile as INVALID
   //(fieldAt returns -1). Clamping those to 0 was the "phantom data" bug — it read
   //the sea-floor for un-streamed tiles and carved trenches/walls at the edges.
-  var valid = new Uint8Array(nx * nz);
+  //Off-world cells (world size known) read the CLAMPED edge value with a validity that fades
+  //to 0 over OFFWORLD_FADE_M — see that constant. Filling them with the layer's mean instead
+  //bled a foreign level into the edge through the bilinear taps.
+  var valid = new Float32Array(nx * nz);
+  var holdM = ALand.runtime.tools.BrushEngine.OFFWORLD_HOLD_M, fadeM = ALand.runtime.tools.BrushEngine.OFFWORLD_FADE_M;
   var ringSum = 0, ringCnt = 0, allSum = 0, allCnt = 0;
   for(var gz = 0; gz < nz; gz++){
     var wz = oz + gz * step;
     for(var gx = 0; gx < nx; gx++){
-      var wx = ox + gx * step, gi = gz * nx + gx;
-      var val = fieldAt(wx, wz);
+      var wx = ox + gx * step, gi = gz * nx + gx, vw = 1, sx = wx, sz = wz;
+      if(world){
+        var ex = wx < 0 ? -wx : (wx > world[0] ? wx - world[0] : 0);
+        var ez = wz < 0 ? -wz : (wz > world[1] ? wz - world[1] : 0);
+        if(ex > 0 || ez > 0){
+          var od = Math.sqrt(ex * ex + ez * ez);
+          if(od >= holdM + fadeM){ grid[gi] = 0; valid[gi] = 0; continue; }
+          var ft = od <= holdM ? 0 : (od - holdM) / fadeM; vw = 1 - ft * ft * (3 - 2 * ft);
+          sx = wx < 0 ? 0 : (wx > world[0] ? world[0] : wx);
+          sz = wz < 0 ? 0 : (wz > world[1] ? world[1] : wz);
+        }
+      }
+      var val = fieldAt(sx, sz);
       if(val < 0){ grid[gi] = 0; valid[gi] = 0; continue; }
-      grid[gi] = val; valid[gi] = 1;
+      grid[gi] = val; valid[gi] = vw;
+      if(vw < 1) continue;   //extended edge: not real ring/mean data
       allSum += val; allCnt++;
       //Ring sample (outside the core region) → the surrounding fill level.
       if(wx < minX || wx > maxX || wz < minZ || wz > maxZ){ ringSum += val; ringCnt++; }
@@ -1018,18 +1099,18 @@ ALand.runtime.tools.BrushEngine.prototype._buildRegionSource = function(field, m
   //overall mean, else 0. Filling holes with a real level (not 0) keeps the resample
   //smooth and stops the boundary artifact.
   var fallback = ringCnt > 0 ? ringSum / ringCnt : (allCnt > 0 ? allSum / allCnt : 0);
-  for(var fi = 0; fi < grid.length; fi++){ if(!valid[fi]) grid[fi] = fallback; }
+  for(var fi = 0; fi < grid.length; fi++){ if(!(valid[fi] > 0)) grid[fi] = fallback; }
   //Per-point LAYER BASE. Coverage's base is always 0 (empty = no texture). Height's base
   //is the pre-edit surface snapshot (director._compBase, the height under this layer); a
   //tile with no snapshot yet was never sculpted, so its current value already IS its base.
   //Returns -1 only if no cached tile covers the point (caller falls back to outsideMean).
   function baseAt(wx, wz){
     if(!isHeight) return 0;
+    if(world){ wx = wx < 0 ? 0 : (wx > world[0] ? world[0] : wx); wz = wz < 0 ? 0 : (wz > world[1] ? world[1] : wz); }
     for(var lod = 0; lod <= maxLod; lod++){
-      var tp = tileMath.worldToTile(wx, wz, lod, tileSize);
-      var id = tileMath.tileId(lod, tp.x, tp.y);
-      var tile = field.cache.get(id);
-      if(!tile) continue;
+      var hit = self._tileAtWorld(field, wx, wz, lod, tileSize);
+      if(!hit) continue;
+      var tp = hit, tile = hit.tile, id = tileMath.tileId(lod, tp.x, tp.y);
       var b = tileMath.tileBounds(tp.x, tp.y, lod, tileSize);
       var u = (wx - b.minX) / (b.maxX - b.minX) * (tile.width - 1);
       var v = (wz - b.minZ) / (b.maxZ - b.minZ) * (tile.height - 1);
@@ -1053,6 +1134,20 @@ ALand.runtime.tools.BrushEngine.prototype._buildRegionSource = function(field, m
     }
     return -1;
   }
+  //Bilinear VALIDITY (0..1) at a world point: 1 where the source read real data, 0 off the
+  //world edge / where no tile at any LOD was cached. The stamp multiplies its opacity by
+  //this, so a selection dragged past the map edge (or partly over un-streamed ground)
+  //treats the missing part as TRANSPARENT instead of stamping the ring-mean fill level —
+  //that fill was the "giant flat crease" dragged back into the world. Outside the grid ⇒ 0.
+  function validAt(wx, wz){
+    var fx = (wx - ox) / step, fz = (wz - oz) / step;
+    if(fx < 0 || fz < 0 || fx > nx - 1 || fz > nz - 1) return 0;
+    var x0 = Math.floor(fx), z0 = Math.floor(fz);
+    var x1 = x0 < nx - 1 ? x0 + 1 : x0, z1 = z0 < nz - 1 ? z0 + 1 : z0;
+    var tx = fx - x0, tz = fz - z0;
+    return valid[z0 * nx + x0] * (1 - tx) * (1 - tz) + valid[z0 * nx + x1] * tx * (1 - tz) +
+           valid[z1 * nx + x0] * (1 - tx) * tz       + valid[z1 * nx + x1] * tx * tz;
+  }
   function sampleGrid(wx, wz){
     var fx = (wx - ox) / step, fz = (wz - oz) / step;
     if(fx < 0) fx = 0; else if(fx > nx - 1) fx = nx - 1;
@@ -1066,26 +1161,35 @@ ALand.runtime.tools.BrushEngine.prototype._buildRegionSource = function(field, m
   return {
     outsideMean: fallback,
     base: baseAt,
+    validAt: validAt,
     sample: sampleGrid,
-    //Box-average over ±rWorld metres — the minification filter for scale-down stamps.
+    //TENT filter of radius rWorld metres — the minification filter for scale-down stamps.
     //When several source texels land on one destination texel, a single bilinear tap
-    //picks an arbitrary one of them (shimmer/aliasing); averaging the footprint is
-    //the correct downsample. Falls back to the plain tap for a sub-cell radius.
+    //picks an arbitrary one of them (shimmer/aliasing); averaging the footprint is the
+    //correct downsample. The weights must vary CONTINUOUSLY with the sample point: the old
+    //box snapped its edges to whole cells (Math.round), so at ×0.55 it flipped between 2×2
+    //and 3×3 cells from one destination texel to the next — a regular cross-hatch.
+    //A tent never drops below one cell (radius 1 cell == the plain bilinear tap).
     sampleArea: function(wx, wz, rWorld){
       var r = rWorld / step;
-      if(r < 0.5) return sampleGrid(wx, wz);
+      if(r <= 1) return sampleGrid(wx, wz);
       var cx = (wx - ox) / step, cz = (wz - oz) / step;
-      var x0 = Math.round(cx - r), x1 = Math.round(cx + r);
-      var z0 = Math.round(cz - r), z1 = Math.round(cz + r);
-      if(x0 < 0) x0 = 0; if(z0 < 0) z0 = 0;
-      if(x1 > nx - 1) x1 = nx - 1; if(z1 > nz - 1) z1 = nz - 1;
-      if(x1 < x0 || z1 < z0) return sampleGrid(wx, wz);
-      var sum = 0, cnt = 0;
+      if(cx < 0) cx = 0; else if(cx > nx - 1) cx = nx - 1;
+      if(cz < 0) cz = 0; else if(cz > nz - 1) cz = nz - 1;
+      var x0 = Math.max(0, Math.ceil(cx - r)), x1 = Math.min(nx - 1, Math.floor(cx + r));
+      var z0 = Math.max(0, Math.ceil(cz - r)), z1 = Math.min(nz - 1, Math.floor(cz + r));
+      var sum = 0, wsum = 0, inv = 1 / r;
       for(var gz = z0; gz <= z1; gz++){
+        var wzt = 1 - Math.abs(gz - cz) * inv;
+        if(wzt <= 0) continue;
         var row = gz * nx;
-        for(var gx = x0; gx <= x1; gx++){ sum += grid[row + gx]; cnt++; }
+        for(var gx = x0; gx <= x1; gx++){
+          var wt = wzt * (1 - Math.abs(gx - cx) * inv);
+          if(wt <= 0) continue;
+          sum += grid[row + gx] * wt; wsum += wt;
+        }
       }
-      return sum / cnt;
+      return wsum > 0 ? sum / wsum : sampleGrid(wx, wz);
     }
   };
 };
@@ -1113,16 +1217,24 @@ ALand.runtime.tools.BrushEngine.prototype.applySelectionTransform = function(opt
   var sb = SM.bounds(selection);
   var source = opts.source || this._buildRegionSource(field, sb.minX, sb.minZ, sb.maxX, sb.maxZ);
   var isMove = opts.mode !== 'duplicate';
+  var world = this._worldSize();
   var cutOnly = !!opts.cutOnly;   //clear the selection to base with NO stamp (the Cut half of cut/paste)
 
   var px = opts.pivotX, pz = opts.pivotZ;
   var dx = opts.dx || 0, dz = opts.dz || 0;
-  var ang = opts.angle || 0, scl = (opts.scale != null ? opts.scale : 1);
-  if(scl < 1e-3) scl = 1e-3;
-  var ca = Math.cos(ang), sa = Math.sin(ang), iscl = 1 / scl;
-  //Inverse map: destination (x,z) → its source point (undo translate, then 1/scale·R(-ang)).
-  function invX(x, z){ var ox = x - dx - px, oz = z - dz - pz; return px + iscl * (ca * ox + sa * oz); }
-  function invZ(x, z){ var ox = x - dx - px, oz = z - dz - pz; return pz + iscl * (-sa * ox + ca * oz); }
+  //Scale per axis: scaleX/scaleZ stretch the footprint (applied BEFORE the rotation, in the
+  //selection's own frame), scaleY multiplies the layer's RELIEF (its height over base). A bare
+  //`scale` is the legacy uniform-footprint form: X = Z = scale, Y = 1, so old ops replay as filed.
+  var scl = (opts.scale != null ? opts.scale : 1);
+  var sclX = (opts.scaleX != null ? opts.scaleX : scl), sclZ = (opts.scaleZ != null ? opts.scaleZ : scl);
+  var sclY = (opts.scaleY != null ? opts.scaleY : 1);
+  if(sclX < 1e-3) sclX = 1e-3; if(sclZ < 1e-3) sclZ = 1e-3;
+  var ang = opts.angle || 0;
+  var ca = Math.cos(ang), sa = Math.sin(ang), isX = 1 / sclX, isZ = 1 / sclZ;
+  var iscl = 1 / Math.sqrt(sclX * sclZ);   //mean footprint factor (feather / filter sizing)
+  //Inverse map: destination (x,z) → its source point (undo translate, R(-ang), then 1/scale per axis).
+  function invX(x, z){ var ox = x - dx - px, oz = z - dz - pz; return px + isX * (ca * ox + sa * oz); }
+  function invZ(x, z){ var ox = x - dx - px, oz = z - dz - pz; return pz + isZ * (-sa * ox + ca * oz); }
 
   //Stamp-side selection: the mask is evaluated in SOURCE space (inverse-mapped), so the
   //scale would also scale the on-screen feather band — compressed to a hard edge at
@@ -1130,7 +1242,7 @@ ALand.runtime.tools.BrushEngine.prototype.applySelectionTransform = function(opt
   //band ≈ the authored width (clamped so extreme scales stay sane). The cut keeps the
   //original selection: the vacated hole is in destination space already.
   var stampSel = selection;
-  if(Math.abs(scl - 1) > 1e-3 && selection.shapes){
+  if(Math.abs(iscl - 1) > 1e-3 && selection.shapes){
     var fMul = Math.min(4, Math.max(0.25, iscl)), shs = [];
     for(var si = 0; si < selection.shapes.length; si++){
       var s0 = selection.shapes[si], sc = {};
@@ -1140,10 +1252,13 @@ ALand.runtime.tools.BrushEngine.prototype.applySelectionTransform = function(opt
     }
     stampSel = { shapes: shs };
   }
-  //Minification filter: at scale < ~2/3 several source texels collapse onto one
-  //destination texel, so the stamp box-averages the source footprint (half a
-  //destination texel, mapped to source space) instead of single-tapping it.
-  var minRad = (iscl > 1.5 && source.sampleArea) ? iscl * 0.5 : 0;
+  //Minification filter: at scale < 1 several source texels collapse onto one
+  //destination texel, so the stamp tent-filters the source over one destination texel
+  //(mapped to source space) instead of single-tapping it. sampleArea falls back to the
+  //bilinear tap itself once that radius drops to a single source cell.
+  var maxIs = isX > isZ ? isX : isZ;
+  var lod0Pitch = tileSize / (tileSize - 1);
+  var minRad = (maxIs > 1 && source.sampleArea) ? maxIs * lod0Pitch : 0;
 
   //Composed final value at a world point given its current field value (cut then stamp).
   function finalVal(wx, wz, cur){
@@ -1157,7 +1272,17 @@ ALand.runtime.tools.BrushEngine.prototype.applySelectionTransform = function(opt
       if(wc > 0){ var bv = source.base(wx, wz); if(bv < 0) bv = source.outsideMean; v += (bv - v) * wc; }
     }
     if(cutOnly) return v;   //Cut: clear-to-base only, no stamp
-    var sx = invX(wx, wz), sz = invZ(wx, wz), ws = SM.weightAt(stampSel, sx, sz);
+    var sx = invX(wx, wz), sz = invZ(wx, wz);
+    //A selection that reaches the world edge continues past it: an off-world source point
+    //takes the selection weight at its clamped in-world twin (the fade lives in validAt).
+    //Without this, select-all — a rect ending exactly at the edge — dropped every off-world
+    //source to weight 0 and a small nudge left a cliff strip along the edge.
+    var mx = sx, mz = sz;
+    if(world){ mx = mx < 0 ? 0 : (mx > world[0] ? world[0] : mx); mz = mz < 0 ? 0 : (mz > world[1] ? world[1] : mz); }
+    var ws = SM.weightAt(stampSel, mx, mz);
+    //Source with no data here (off the world edge / never streamed) = opacity ZERO: the
+    //stamp leaves the destination alone rather than inventing a fill level.
+    if(ws > 0 && source.validAt) ws *= source.validAt(sx, sz);
     if(ws > 0){
       //Stamp the layer's CONTRIBUTION, not its absolute value: lift the source's delta over
       //its OWN base (sample − base at the source point) and re-seat it on the DESTINATION's
@@ -1167,15 +1292,16 @@ ALand.runtime.tools.BrushEngine.prototype.applySelectionTransform = function(opt
       //raw sample, so textures are unaffected.
       var srcVal = minRad > 0 ? source.sampleArea(sx, sz, minRad) : source.sample(sx, sz);
       var sB = source.base(sx, sz), dB = source.base(wx, wz);
-      var stamped = (sB >= 0 && dB >= 0) ? (dB + (srcVal - sB)) : srcVal;
+      if(sB < 0 && source.validAt) return v;   //no base under the source point ⇒ transparent
+      var stamped = (sB >= 0 && dB >= 0) ? (dB + sclY * (srcVal - sB)) : srcVal;
       v += (stamped - v) * ws;
     }
     return v;
   }
 
   //Union AABB of the source region and the forward-transformed source region, padded.
-  function fwdX(x, z){ var ox = x - px, oz = z - pz; return px + scl * (ca * ox - sa * oz) + dx; }
-  function fwdZ(x, z){ var ox = x - px, oz = z - pz; return pz + scl * (sa * ox + ca * oz) + dz; }
+  function fwdX(x, z){ var ox = sclX * (x - px), oz = sclZ * (z - pz); return px + (ca * ox - sa * oz) + dx; }
+  function fwdZ(x, z){ var ox = sclX * (x - px), oz = sclZ * (z - pz); return pz + (sa * ox + ca * oz) + dz; }
   var cs = [[sb.minX, sb.minZ], [sb.maxX, sb.minZ], [sb.maxX, sb.maxZ], [sb.minX, sb.maxZ]];
   var uMinX = sb.minX, uMaxX = sb.maxX, uMinZ = sb.minZ, uMaxZ = sb.maxZ;
   for(var ci = 0; ci < 4; ci++){
@@ -1349,9 +1475,9 @@ ALand.runtime.tools.BrushEngine.prototype._captureRegionDelta = function(field, 
       //not have edited it either.
       var cur = -1;
       for(var lod = 0; lod <= maxLod; lod++){
-        var tp = tileMath.worldToTile(wx, wz, lod, tileSize);
-        var tile = field.cache.get(tileMath.tileId(lod, tp.x, tp.y));
-        if(!tile) continue;
+        var hit = this._tileAtWorld(field, wx, wz, lod, tileSize);
+        if(!hit) continue;
+        var tp = hit, tile = hit.tile;
         var b = tileMath.tileBounds(tp.x, tp.y, lod, tileSize);
         var u = (wx - b.minX) / (b.maxX - b.minX), v = (wz - b.minZ) / (b.maxZ - b.minZ);
         var pxi = Math.min(tile.width - 1, Math.max(0, Math.round(u * (tile.width - 1))));

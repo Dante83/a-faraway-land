@@ -59,3 +59,34 @@ ALand.runtime.tools.HeightField.prototype.writeRegion = function(tile, bbox, pix
 ALand.runtime.tools.HeightField.prototype.markModified = function(tileId, lod){
   if(lod === 0) this.director._modifiedHeightTiles.add(tileId);
 };
+
+//LayerHeightField — a HeightField that READS one terrain layer's ISOLATED surface (base +
+//that layer's ops only, as the TerrainCompositor caches it) and WRITES the change into the
+//live composited tiles as an offset. The selection transform runs through it so a move/
+//rotate/scale moves only the ACTIVE layer's relief: the captured delta is relative to the
+//layer (so its replay over the layer's isolated result reproduces it exactly) and the live
+//tiles get composite += (new − old). Reading the composite instead filed every OTHER layer's
+//relief into the active layer's delta — hide that other layer and its negative image stayed.
+//  layerTiles — tileId → Float32Array of the layer's isolated absolute heights (the cache
+//  entry's `tiles`). A tile the layer never touched reads its pristine base (_compBase, or
+//  the live bytes when no snapshot exists: an unsnapshotted tile was never edited at all).
+//Only valid for 'add'-style folding (a non-add plan re-folds right after the commit anyway).
+ALand.runtime.tools.LayerHeightField = function(director, layerTiles){
+  ALand.runtime.tools.HeightField.call(this, director);
+  this.layerTiles = layerTiles || {};
+};
+ALand.runtime.tools.LayerHeightField.prototype = Object.create(ALand.runtime.tools.HeightField.prototype);
+ALand.runtime.tools.LayerHeightField.prototype.constructor = ALand.runtime.tools.LayerHeightField;
+ALand.runtime.tools.LayerHeightField.prototype._row = function(tile){
+  var id = ALand.core.tileMath.tileId(tile.lod, tile.x, tile.y);
+  var r = this.layerTiles[id] || (this.director._compBase && this.director._compBase[id]);
+  return (r && r.length === tile.data.length) ? r : null;
+};
+ALand.runtime.tools.LayerHeightField.prototype.read = function(tile, i){
+  var r = this._row(tile);
+  return r ? r[i] : tile.data[i];
+};
+ALand.runtime.tools.LayerHeightField.prototype.write = function(tile, i, value){
+  var v = tile.data[i] + (value - this.read(tile, i));
+  tile.data[i] = v < 0 ? 0 : (v > 1 ? 1 : v);
+};

@@ -1062,6 +1062,8 @@ window.ALandEditor = window.ALandEditor || {};
   //               (NOT clamped; reliefImage() contrast-stretches it for display).
   //'base' vs 'delta' is what tells a sculpt layer apart from the base layer: an unsculpted
   //world reads flat in 'delta' and full in 'base', instead of both showing the same relief.
+  //(Per-layer isolation now comes from the op-log replay at the top; the global read below is
+  //the fallback when that can't answer.)
   //NOTE: this is GLOBAL, not per-layer. Plain sculpts take the compositor's fast path and
   //never populate the per-layer cache, so there's no reliable LIVE per-layer breakdown —
   //'delta' therefore reflects ALL terrain edits, not just one layer's. We read the live
@@ -1070,6 +1072,28 @@ window.ALandEditor = window.ALandEditor || {};
   B.sampleTerrainIsolation = function(layerIds, n, mode){
     var d = B.director;
     if(!B._heightReady()) return null;
+    //PER-LAYER when the world painter's replay can answer: each layer's own op log replayed
+    //over the pristine base (B.worldPainter.layerHeightGrid). The global read below can't
+    //tell layers apart — a sculpt layer showed EVERY layer's edits (= All) and the base
+    //layer showed the pristine map without its own strokes (flat on a new world).
+    //'base' → pristine + that layer's ops (absolute); 'delta' → Σ (own − base) over layerIds.
+    var WP = B.worldPainter;
+    if((mode === 'base' || mode === 'delta') && WP && WP.layerHeightGrid && layerIds && layerIds.length){
+      var vr = ALand.core.heightEncoding(d.mapJson), span = (vr[1] - vr[0]) || 1;
+      var nn = n | 0; if(nn < 8) nn = 128;
+      var acc = null, ok = true;
+      for(var li = 0; li < layerIds.length && ok; li++){
+        var r = WP.layerHeightGrid(layerIds[li], nn);
+        if(!r){ ok = false; break; }
+        if(!acc) acc = new Float32Array(nn * nn);
+        for(var q = 0; q < acc.length; q++){
+          if(mode === 'base'){ var v = (r.own[q] - vr[0]) / span; acc[q] = v < 0 ? 0 : (v > 1 ? 1 : v); }
+          else acc[q] += (r.own[q] - r.base[q]) / span;
+        }
+        if(mode === 'base') break;      //one base layer
+      }
+      if(ok && acc) return acc;
+    }
     var size = B.getWorldSize(); if(!size) return null;
     var tileMath = ALand.core.tileMath, src = d.heightSource;
     var tileSize = src.tileSize, maxLod = src.maxLod;

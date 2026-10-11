@@ -126,6 +126,91 @@
     return g || new Float32Array(n * n);
   }
 
+  //ONE terrain layer's own height, residency-independent, at n×n over the whole world, in
+  //METRES: the layer's op log replayed over the PRISTINE coarse base, exactly as the
+  //compositor isolates a layer (LayerReplay: base-reset tiles + this layer's ops; the fold
+  //then adds result − base). Returns { base, own } — own − base is the layer's contribution.
+  //Strokes run the REAL kernels over this grid, as World painting does (see _dab); grid ops
+  //(bake / smooth / noise / captured transform) re-apply their delta asset; clear resets.
+  //Approximate where the 3D replay reads finer data (snapshot lod, LOD-0 journal), and
+  //blind to the layer's mask/opacity/blend (the fold's business) — it shows CONTENT.
+  function _replayTerrain(l, n, size){
+    var bs = _sampleCoarse(n, size, true), base = bs.H, G = base.slice();
+    var enc = _enc(), span = (enc[1] - enc[0]) || 1;
+    var auth = ALand.core.authoringRange ? ALand.core.authoringRange(B.director.mapJson) : enc;
+    var lo = auth[0], hi = auth[1], SM = T.SelectionMask;
+    var ops = L.effectiveOps ? L.effectiveOps((l.opLog && l.opLog.ops) || []) : ((l.opLog && l.opLog.ops) || []);
+    function at(wx, wz){
+      var fx = wx / size[0] * n - 0.5, fz = wz / size[1] * n - 0.5;
+      if(fx < 0) fx = 0; else if(fx > n - 1) fx = n - 1;
+      if(fz < 0) fz = 0; else if(fz > n - 1) fz = n - 1;
+      var x0 = fx | 0, z0 = fz | 0, x1 = x0 < n - 1 ? x0 + 1 : x0, z1 = z0 < n - 1 ? z0 + 1 : z0;
+      var tx = fx - x0, tz = fz - z0;
+      return (G[z0 * n + x0] * (1 - tx) + G[z0 * n + x1] * tx) * (1 - tz) +
+             (G[z1 * n + x0] * (1 - tx) + G[z1 * n + x1] * tx) * tz;
+    }
+    function addAsset(a){
+      if(!a || !a.delta) return;
+      for(var j = 0; j < n; j++) for(var i = 0; i < n; i++){
+        var idx = j * n + i, v = G[idx] + _assetAt(a, (i + 0.5) / n * size[0], (j + 0.5) / n * size[1]) * span;
+        G[idx] = v < lo ? lo : (v > hi ? hi : v);
+      }
+    }
+    for(var k = 0; k < ops.length; k++){
+      var op = ops[k], p = op.payload || {};
+      try {
+        if(op.kind === 'clear'){ G.set(base); continue; }
+        if(op.kind === 'bake' || op.kind === 'smooth'){ addAsset(p.bakeId ? B._bakeAssets[p.bakeId] : null); continue; }
+        if(op.kind === 'noise'){ addAsset(B._resolveNoiseField ? B._resolveNoiseField(op) : null); continue; }
+        if(op.kind === 'transform'){
+          if((!p.field || p.field === 'height') && p.deltaId) addAsset(B._bakeAssets[p.deltaId]);
+          continue;
+        }
+        if(op.kind !== 'stroke' || (p.mode && p.mode !== 'geom')) continue;
+        var kernel = T.registry.get(op.toolId);
+        if(!kernel || !kernel.value) continue;
+        var params = {};
+        if(kernel.params) for(var pk in kernel.params) params[pk] = kernel.params[pk];
+        if(op.params) for(var pk2 in op.params) params[pk2] = op.params[pk2];
+        var flow = p.flow != null ? p.flow : 1, strength = p.strength != null ? p.strength : 1;
+        var radius = p.radius || 10, amp = T.dabMetres(strength, p.dabGain || 1, radius) * flow;
+        var tip = (p.tipId && B._resolveTip) ? B._resolveTip(p.tipId) : null;
+        var sel = (p.selection && SM && SM.isActive(p.selection)) ? p.selection : null;
+        var shape = { radius: radius, hardness: p.hardness || 0, squareness: p.squareness || 0, tip: tip };
+        var stroke = {
+          worldX: 0, worldZ: 0, radius: radius, radiusSq: radius * radius,
+          strength: strength * flow, amplitude: amp, encSpan: 1, sign: p.invert ? -1 : 1,
+          verticalOffset: 0, verticalScale: 1, params: params, snapshot: null, snapLod: 0, field: 'height',
+          hardness: shape.hardness, squareness: shape.squareness, tip: tip,
+          tipRotation: 0, _tipCos: 1, _tipSin: 0, selection: sel, cloneSource: null, sourceSnapshot: null
+        };
+        var ctx = { current: 0, worldX: 0, worldZ: 0, falloff: 0, strength: stroke.strength, sign: stroke.sign,
+                    amplitude: amp, encSpan: 1, params: params, stroke: stroke };
+        var snapSample = { worldPerPixel: size[0] / n, lattice: null, mean: 0, sample: at };
+        var dabs = p.dabs || [];
+        for(var d = 0; d < dabs.length; d++){
+          var wx = dabs[d].worldX, wz = dabs[d].worldZ, rot = dabs[d].rotation || 0;
+          stroke.worldX = wx; stroke.worldZ = wz;
+          stroke.tipRotation = rot; stroke._tipCos = Math.cos(rot); stroke._tipSin = Math.sin(rot);
+          var acc = 0, wsum = 0;
+          _forDab(n, size, wx, wz, shape, sel, function(idx, f){ acc += G[idx] * f; wsum += f; });
+          snapSample.mean = wsum > 0 ? acc / wsum : at(wx, wz);
+          stroke.snapshot = snapSample;
+          if(kernel.prepare) kernel.prepare(stroke);
+          _forDab(n, size, wx, wz, shape, sel, function(idx, f, px, pz){
+            ctx.current = G[idx]; ctx.worldX = px; ctx.worldZ = pz; ctx.falloff = f;
+            var nv = kernel.value(ctx);
+            if(!(nv === nv)) return;
+            G[idx] = nv < lo ? lo : (nv > hi ? hi : nv);
+          });
+        }
+      } catch(err){
+        console.warn('[a-land] layer preview: op #' + op.action + ' (' + op.kind + '/' + op.toolId + ') skipped', err);
+      }
+    }
+    return { base: base, own: G, missing: bs.missing };
+  }
+
   function _assetAt(a, wx, wz){
     var w = a.w, h = a.h, ox = a.originX || 0, oz = a.originZ || 0;
     var sx = a.spanX || a.worldX || 1, sz = a.spanZ || a.worldZ || 1;
@@ -209,9 +294,12 @@
   //survives untouched. The one place it shows: a Height Brush lands at its target ± the
   //fine detail under it, which is what "paint the broad shape" should do anyway.
   //Bilinear on the finest pinned lod that has the tile; coarser lods are the fallback.
-  function _sampleCoarse(n){
+  //`pristine` reads each tile's pre-edit snapshot (director._compBase) where one was captured
+  //— the base every layer's isolated replay starts from (layerHeightGrid).
+  function _sampleCoarse(n, size, pristine){
     var d = B.director, src = d.heightSource, tm = ALand.core.tileMath;
-    var S0 = src.tileSize, size = S.size, enc = _enc(), span = (enc[1] - enc[0]) || 1;
+    var S0 = src.tileSize, enc = _enc(), span = (enc[1] - enc[0]) || 1;
+    var compBase = pristine ? (d._compBase || {}) : null;
     var lod0 = (d.heightPinLod != null && d.heightPinLod <= src.maxLod) ? d.heightPinLod : 0;
     var H = new Float32Array(n * n), missing = 0;
     for(var j = 0; j < n; j++){
@@ -220,15 +308,16 @@
         var wx = (i + 0.5) / n * size[0], v = null;
         for(var lod = lod0; lod <= src.maxLod && v === null; lod++){
           var tp = tm.worldToTile(wx, wz, lod, S0);
-          var t = d.heightCache.get(tm.tileId(lod, tp.x, tp.y));
+          var tid = tm.tileId(lod, tp.x, tp.y), t = d.heightCache.get(tid);
           if(!t || !t.data) continue;
+          var g = (compBase && compBase[tid] && compBase[tid].length === t.data.length) ? compBase[tid] : t.data;
           var b = tm.tileBounds(tp.x, tp.y, lod, S0);
           var fx = (wx - b.minX) / (b.maxX - b.minX) * (t.width - 1);
           var fy = (wz - b.minZ) / (b.maxZ - b.minZ) * (t.height - 1);
           if(fx < 0) fx = 0; else if(fx > t.width - 1) fx = t.width - 1;
           if(fy < 0) fy = 0; else if(fy > t.height - 1) fy = t.height - 1;
           var x0 = fx | 0, y0 = fy | 0, x1 = x0 < t.width - 1 ? x0 + 1 : x0, y1 = y0 < t.height - 1 ? y0 + 1 : y0;
-          var u = fx - x0, w = fy - y0, g = t.data, tw = t.width;
+          var u = fx - x0, w = fy - y0, tw = t.width;
           v = (g[y0 * tw + x0] * (1 - u) + g[y0 * tw + x1] * u) * (1 - w) +
               (g[y1 * tw + x0] * (1 - u) + g[y1 * tw + x1] * u) * w;
         }
@@ -242,7 +331,7 @@
   function _ensureTerrain(onProgress){
     if(S.H) return Promise.resolve(S.H);
     if(!B._heightReady || !B._heightReady()) return Promise.reject(new Error('terrain height is not loaded yet'));
-    var r = _sampleCoarse(S.n);
+    var r = _sampleCoarse(S.n, S.size);
     if(r.missing) console.warn('[a-land] World workspace: ' + r.missing + ' cell(s) had no resident height tile and read as the encoding floor');
     S.H = r.H; S.H0 = r.H.slice(); S.reliefDirty = true; S.version++;
     if(onProgress) onProgress(1);
@@ -922,7 +1011,23 @@
       WP._maskCache[key] = { sig: sig, g: g };
       return g;
     },
-    _maskCache: {}
+    _maskCache: {},
+
+    //One terrain layer's isolated height at n×n, metres: { base, own } (see _replayTerrain)
+    //— what the minimap's Layer view and the layer thumbnails show for a terrain layer.
+    //Cached per layer until its op log changes. Needs the coarse height pyramid resident.
+    layerHeightGrid: function(id, n){
+      var l = _layer(id), size = _size();
+      if(!l || !size || l.kind !== 'terrain' || !B._heightReady || !B._heightReady()) return null;
+      var ops = (l.opLog && l.opLog.ops) || [], sig = ops.length + ':';
+      for(var i = 0; i < ops.length; i++) sig += ops[i].action + (ops[i].baked ? 'b' : '') + '.';
+      var key = id + '@' + n, c = WP._heightCache[key];
+      if(c && c.sig === sig) return c.r;
+      var r = _replayTerrain(l, n, size);
+      if(!r.missing) WP._heightCache[key] = { sig: sig, r: r };   //tiles still streaming: retry next ask
+      return r;
+    },
+    _heightCache: {}
   };
 
   //Ctrl+Z / ⇧Ctrl+Z inside the workspace undo the workspace's own strokes; the layer op logs

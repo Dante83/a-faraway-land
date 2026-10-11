@@ -181,6 +181,70 @@ const MODES = [
   },
 ];
 
+// ── World workspace ── the whole map painted flat (see editor/src/world-painter.js). Only the
+// chunks that ARE a painted 2D map come along, each with the tools that make sense on a grid;
+// Selection is marquee/lasso as masks only (no move/rotate/scale on a 4 m lattice).
+const _mt = (mode, id) => {
+  const m = MODES.find(x => x.id === mode);
+  for (const sec of (m ? m.sections : [])) { const t = sec.tools.find(x => x.id === id); if (t) return t; }
+  return null;
+};
+const WORLD_SELECT = { id: "xf", label: "Selection", tools: [
+  { id: "marquee", icon: "Marquee", label: "Marquee Select" },
+  { id: "lasso",   icon: "Lasso",   label: "Lasso Select" },
+  { id: "move",    icon: "Move",    label: "Move Selection" },
+  { id: "rotate",  icon: "Rotate",  label: "Rotate Selection" },
+  { id: "scale",   icon: "Scale",   label: "Scale Selection" },
+]};
+const WORLD_TOOLS = {
+  geom: [
+    { id: "sculpt", label: "Sculpt", tools: [
+      _mt("geom", "raise"), _mt("geom", "lower"), _mt("geom", "smooth"), _mt("geom", "flatten"),
+      _mt("geom", "ridge"), _mt("geom", "erode"), _mt("geom", "noise"), _mt("geom", "stamp"),
+      { id: "heightBrush", icon: "HeightBrush", label: "Height Brush" },
+      { id: "heightFill",  icon: "Bucket",      label: "Height Fill" },
+      { id: "worldPick",   icon: "Dropper",     label: "Eyedropper" },
+    ]},
+    WORLD_SELECT,
+  ],
+  paint: [
+    { id: "draw", label: "Brushes", tools: [_mt("paint", "brush"), _mt("paint", "bucket"), _mt("paint", "eraser"), _mt("paint", "smudge")] },
+    WORLD_SELECT,
+  ],
+  ambience: [
+    { id: "paintbeds", label: "Brushes", tools: [_mt("ambience", "bedPaint"), _mt("ambience", "bedFill"), _mt("ambience", "bedErase")] },
+    WORLD_SELECT,
+  ],
+};
+// World-only tools, and the shared ones whose behaviour differs on the flat map (a bucket fills
+// the selection or a similar-valued area instead of the whole layer; feather is in metres).
+// PICKING IS SHIFT-CLICK, the same gesture the 3D viewport uses for Flatten and Clone, on every
+// tool that has nothing to invert (Linux window managers eat Alt-drag, so Alt is only an alias).
+const WORLD_TOOL_OPTS = {
+  heightBrush: { title: "Height Brush", sub: "WORLD·01", fields: ["size","strength","flow","brush"],
+                 note: "Paints the Height value. White is high ground, black is low. Shift-click the map to pick a height." },
+  heightFill:  { title: "Height Fill",  sub: "WORLD·02", fields: ["tolMetres"],
+                 note: "Fills the selection with the Height value. With no selection, it fills the connected area within Tolerance of where you click. Shift-click picks a height." },
+  worldPick:   { title: "Eyedropper",   sub: "WORLD·03", fields: [],
+                 note: "Click the map to pick its height as the Height value. Shift-click does the same with Flatten, Height Brush and Height Fill." },
+  flatten:     { title: "Flatten",      sub: "GEOM·04", fields: ["size","strength","flatTarget","flatDir","brush"],
+                 note: "Height flattens toward the Height slider. Eyedropper (or Shift-click) picks it from the map." },
+  move:        { title: "Move Selection",   sub: "SEL·01", fields: [],
+                 note: "Drag to move what the selection covers. The ground it leaves takes the height around its edge." },
+  rotate:      { title: "Rotate Selection", sub: "SEL·02", fields: [],
+                 note: "Drag around the selection's centre to rotate it. Hold Shift to snap to 15°." },
+  scale:       { title: "Scale Selection",  sub: "SEL·03", fields: [],
+                 note: "Drag away from the centre to grow the selection's contents, toward it to shrink them." },
+  bucket:      { title: "Fill",         sub: "PAINT·02", fields: ["strength","tolPct"],
+                 note: "Fills the selection. With no selection, it fills the connected area of similar coverage. Shift-click empties it instead." },
+  bedFill:     { title: "Fill",         sub: "AMB·02",   fields: ["strength","tolPct"],
+                 note: "Fills the selection. With no selection, it fills the connected area of similar coverage. Shift-click empties it instead." },
+  marquee:     { title: "Marquee",      sub: "SEL·04",   fields: ["mode","featherM"],
+                 note: "Drag a rectangle. Shift adds, Ctrl subtracts, Esc clears. Painting stays inside it." },
+  lasso:       { title: "Lasso",        sub: "SEL·05",   fields: ["mode","featherM"],
+                 note: "Draw a freehand selection. Shift adds, Ctrl subtracts, Esc clears." },
+};
+
 const TOOL_OPTS = {
   raise:   { title: "Raise",   sub: "GEOM·01", fields: ["size","strength","flow","brush"] },
   lower:   { title: "Lower",   sub: "GEOM·02", fields: ["size","strength","flow","brush"] },
@@ -1373,7 +1437,7 @@ function brushSizeMax() {
 function ToolOptions({ toolId, state, setState }) {
   const instMode = !!INST_SEL_MODES[state.mode];
   const selOpts = state.mode === "lighting" ? LGT_SEL_OPTS : INST_SEL_OPTS;
-  const def = (instMode && selOpts[toolId]) || TOOL_OPTS[toolId];
+  const def = (state.workspace === "world" && WORLD_TOOL_OPTS[toolId]) || (instMode && selOpts[toolId]) || TOOL_OPTS[toolId];
   if (!def) return <div className="tool-opts"><div className="title"><span>—</span></div></div>;
   const v = state.toolValues[toolId] || {};
   // Brush tips are scoped per type: Paint mode paints textures, everything else terrain.
@@ -1519,6 +1583,10 @@ function ToolOptions({ toolId, state, setState }) {
       // selection (where it's a stub).
       case "pivot":     return instMode ? null : <Seg key={f} label="Pivot" options={["Center", "3D Cursor", "Origin"]} value={v.pivot ?? "Center"} onChange={(x) => set("pivot", x)} />;
       case "feather":   return <Slider key={f} label="Feather" value={v.feather ?? 12} min={0} max={128} onChange={(x) => set("feather", x)} unit="px" />;
+      // World workspace (metres on the flat map).
+      case "featherM":  return <Slider key={f} label="Feather" value={v.featherM ?? 8} min={0} max={256} onChange={(x) => set("featherM", x)} unit="m" />;
+      case "tolMetres": return <Slider key={f} label="Tolerance" value={v.tolMetres ?? 2} min={0} max={200} onChange={(x) => set("tolMetres", x)} unit="m" />;
+      case "tolPct":    return <Slider key={f} label="Tolerance" value={v.tolPct ?? 5} min={0} max={100} onChange={(x) => set("tolPct", x)} unit="%" />;
       case "smooth":    return <Slider key={f} label="Smoothing" value={v.smooth ?? 30} onChange={(x) => set("smooth", x)} unit="%" />;
       case "offsetX":   return <Slider key={f} label="Offset X" value={v.offsetX ?? 64} min={-512} max={512} onChange={(x) => set("offsetX", x)} unit="px" />;
       case "offsetY":   return <Slider key={f} label="Offset Y" value={v.offsetY ?? 0} min={-512} max={512} onChange={(x) => set("offsetY", x)} unit="px" />;
@@ -2553,8 +2621,70 @@ function ListenBlock() {
   );
 }
 
+// World workspace: the height the Height Brush / Height Fill paint, on a black→white track
+// spanning the map's Black…White range. The value is metres and snaps to the closest of the
+// 256 greys the map can show (painting itself stores floats — only the display is 8-bit).
+function worldRangeOf(state) {
+  const WP = window.ALandEditor && window.ALandEditor.worldPainter;
+  return state.worldRange || (WP ? WP.defaultRange() : [0, 500]);
+}
+function snapToGrey(m, range) {
+  const span = (range[1] - range[0]) || 1;
+  const g = Math.max(0, Math.min(255, Math.round((m - range[0]) / span * 255)));
+  return +(range[0] + g / 255 * span).toFixed(2);
+}
+// Does the active tool read the Height value? Only these do; everything else hides the
+// Height slider and the canvas's Black/White bar, which would just be clutter.
+function worldUsesHeight(state) {
+  if ({ heightBrush: 1, heightFill: 1, worldPick: 1 }[state.tool]) return true;
+  return state.tool === "flatten" && ((state.toolValues.flatten || {}).flatTarget === "Height");
+}
+function worldHeightOf(state) {
+  const r = worldRangeOf(state);
+  return state.worldHeightM != null ? state.worldHeightM : snapToGrey((r[0] + r[1]) / 2, r);
+}
+function HeightSlider({ state, setState }) {
+  const ref = useRef(null);
+  const [editing, setEditing] = useState(false);
+  const range = worldRangeOf(state);
+  const m = worldHeightOf(state);
+  const span = (range[1] - range[0]) || 1;
+  const pct = Math.max(0, Math.min(1, (m - range[0]) / span)) * 100;
+  const setM = (x) => setState(s => ({ ...s, worldHeightM: snapToGrey(x, range) }));
+  const onDown = (e) => {
+    if (editing) return;
+    const upd = (ev) => {
+      const r = ref.current.getBoundingClientRect();
+      setM(range[0] + Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)) * span);
+    };
+    upd(e);
+    const up = () => { window.removeEventListener("mousemove", upd); window.removeEventListener("mouseup", up); };
+    window.addEventListener("mousemove", upd); window.addEventListener("mouseup", up);
+  };
+  const commit = (e) => { const n = parseFloat(e.target.value); if (!Number.isNaN(n)) setM(n); setEditing(false); };
+  return (
+    <div className="world-height">
+      <div className="field" style={{ margin: 0 }}>
+        <div className="lbl">
+          <span>Height</span>
+          {editing
+            ? <input className="v-input" autoFocus defaultValue={m} onBlur={commit}
+                     onKeyDown={(e) => { if (e.key === "Enter") e.target.blur(); if (e.key === "Escape") setEditing(false); }} />
+            : <span className="v" title="Click to type a height (snaps to the closest grey)" onClick={() => setEditing(true)}>{m} m</span>}
+        </div>
+        <div className="slider world-height-track" ref={ref} onMouseDown={onDown}
+             title="Paint height: black is the map's Black, white its White">
+          <div className="thumb" style={{ left: `calc(${pct}% - 1px)` }} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function LeftRail({ state, setState }) {
+  const world = state.workspace === "world";
   const mode = MODES.find(m => m.id === state.mode);
+  const sections = (world && WORLD_TOOLS[state.mode]) || mode.sections;
   const collapsed = state.collapsedSections || {};
   const toggleSection = (key) => setState(s => {
     const c = s.collapsedSections || {};
@@ -2563,7 +2693,7 @@ function LeftRail({ state, setState }) {
   return (
     <div className="leftrail">
       <div className="mode-tabs">
-        {MODES.map(m => {
+        {MODES.filter(m => !world || WORLD_TOOLS[m.id]).map(m => {
           const on = state.mode === m.id;
           // Mode follows the active layer's chunk — you don't pick a mode directly, you select/add
           // a layer of that type. So the inactive tabs are shown disabled with a hint, rather than
@@ -2583,10 +2713,10 @@ function LeftRail({ state, setState }) {
           the thing you most want to walk around inside while painting — gating this on `sound`
           meant you had to switch chunks to hear the region you were painting, and switching
           chunks means selecting a different layer. */}
-      {(state.mode === "sound" || state.mode === "ambience") && <ListenBlock />}
+      {!world && (state.mode === "sound" || state.mode === "ambience") && <ListenBlock />}
 
-      {mode.sections.map(sec => {
-        const key = state.mode + '.' + sec.id;
+      {sections.map(sec => {
+        const key = (world ? "world." : "") + state.mode + '.' + sec.id;
         const isCollapsed = !!collapsed[key];
         return (
           <div key={sec.id} className="tool-section">
@@ -2617,8 +2747,11 @@ function LeftRail({ state, setState }) {
       {/* One scroll region so the tool options + Transform inspector stack flush at the top
           (each is natural-height inside the block), instead of both grabbing flex and leaving
           a gap. Inspector shows only for the Objects selection/transform tools. */}
+      {world && state.mode === "geom" && worldUsesHeight(state) && <HeightSlider state={state} setState={setState} />}
+
       <div className="opts-scroll">
         <ToolOptions toolId={state.tool} state={state} setState={setState} />
+        {world ? null : <>
         {state.mode === "objects" && OBJ_XF_TOOLS[state.tool] && <TransformInspector tool={state.tool} />}
         {state.mode === "sound" && SND_XF_TOOLS[state.tool] && <SoundInspector tool={state.tool} />}
         {/* Ambience has no selection: the bed IS the active layer, so its inspector is always
@@ -2626,6 +2759,7 @@ function LeftRail({ state, setState }) {
         {state.mode === "ambience" && <BedInspector />}
         {state.mode === "lighting" && LGT_XF_TOOLS[state.tool] && <LightInspector tool={state.tool} />}
         {state.mode === "paths" && PTH_XF_TOOLS[state.tool] && <RouteInspector />}
+        </>}
       </div>
     </div>
   );
@@ -2634,3 +2768,8 @@ function LeftRail({ state, setState }) {
 window.LeftRail = LeftRail;
 window.MODES = MODES;
 window.TOOL_OPTS = TOOL_OPTS;
+window.WORLD_TOOLS = WORLD_TOOLS;
+window.worldRangeOf = worldRangeOf;
+window.worldHeightOf = worldHeightOf;
+window.worldUsesHeight = worldUsesHeight;
+window.snapToGrey = snapToGrey;

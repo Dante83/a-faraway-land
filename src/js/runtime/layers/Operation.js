@@ -68,6 +68,9 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   //A short human label for the history panel ("Raise · 12 dabs", "Scatter").
   L.opLabel = function(op){
     if(!op) return '';
+    //The World workspace's push files one grid op per layer it painted, whatever the chunk
+    //(terrain 'bake', texture 'covgrid', bed 'paint' with a grid) — label them as one thing.
+    if(op.payload && op.payload.world) return 'World paint';
     var tool = op.toolId ? (op.toolId.charAt(0).toUpperCase() + op.toolId.slice(1)) : op.kind;
     if(op.kind === 'stroke'){
       var dabs = (op.payload && op.payload.dabs && op.payload.dabs.length) || 1;

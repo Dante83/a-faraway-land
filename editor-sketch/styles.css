@@ -1294,3 +1294,55 @@ canvas.thumb { display: block; }   /* live layer-preview thumbnails (no inline b
   border: 1px solid var(--border); border-radius: var(--r); font-family: var(--font-mono); font-size: 10.5px; }
 .timp-hint { flex: 1; min-width: 0; color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .timp-hint.err { color: var(--danger); }
+
+/* ── World workspace (worldcanvas.jsx) ── the whole map, flat, in black & white. The map's
+   own greys are DATA, not theme: they stay literal black→white in both themes. */
+.world-canvas { position: absolute; inset: 0; overflow: hidden; background: #101114; user-select: none; }
+.world-canvas canvas { display: block; }
+.world-overlay { position: absolute; inset: 0; pointer-events: none; }
+.world-overlay .ants { animation: world-ants 1s linear infinite; }
+@keyframes world-ants { to { stroke-dashoffset: -16; } }
+.world-range {
+  position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 8px; padding: 5px 10px;
+  background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--r);
+  box-shadow: var(--shadow-flat);
+}
+.world-range .field { margin: 0; }
+.world-range .lbl { color: var(--text-dim); font-size: 10px; }
+.world-range .unit { color: var(--text-faint); font-size: 10px; font-family: var(--font-mono); }
+.world-range input {
+  width: 56px; height: 20px; padding: 0 4px; text-align: right;
+  background: var(--bg-panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 2px;
+  font-family: var(--font-mono); font-size: 10.5px;
+}
+.world-range .grad {
+  position: relative; width: 240px; height: 14px; border-radius: 2px;
+  background: linear-gradient(90deg, #000, #fff); border: 1px solid var(--border);
+}
+.world-range .grad .tick { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--warn); }
+.world-zoom { position: absolute; top: 10px; right: 10px; display: flex; gap: 4px; align-items: center; }
+.world-zoom .iconbtn { background: var(--bg-panel); }
+.world-zoom .iconbtn.fit { width: auto; padding: 0 8px; font: inherit; font-size: 10.5px; }
+.world-zoom .pct { min-width: 44px; height: 22px; display: flex; align-items: center; justify-content: center;
+  background: var(--bg-panel); border-radius: 2px; font-size: 10.5px; color: var(--text); }
+.world-loading { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(16, 17, 20, 0.6); }
+.world-empty {
+  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); max-width: 320px;
+  padding: 10px 14px; text-align: center; color: var(--text-dim); font-size: 11px;
+  background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--r);
+}
+.world-height { padding: 10px 8px; border-bottom: 1px solid var(--border-soft); }
+.world-height .slider.world-height-track { height: 18px; background: linear-gradient(90deg, #000, #fff); cursor: ew-resize; }
+.world-height .slider.world-height-track .thumb { width: 3px; background: var(--accent); box-shadow: 0 0 0 1px var(--bg-app); }
+.world-paint-into-hd {
+  height: 24px; display: flex; align-items: center; padding: 0 8px; background: var(--bg-panel-2);
+  border-bottom: 1px solid var(--border-soft); font-family: var(--font-mono); font-size: 9.5px;
+  letter-spacing: .06em; text-transform: uppercase; color: var(--text-dim);
+}
+.world-paint-into-note { padding: 10px 8px; color: var(--text-faint); font-size: 10px; }
+.world-hint {
+  position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%);
+  padding: 6px 12px; color: var(--text); font-size: 11px;
+  background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--r); box-shadow: var(--shadow-pop);
+}

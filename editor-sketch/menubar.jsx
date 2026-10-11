@@ -127,6 +127,9 @@ function MenuBar({ state, setState, onAction }) {
 const WORKSPACES = [
   { id: "terrain", label: "Terrain",      sub: "Sculpt · paint · objects", icon: "Mountain" },
   { id: "preview", label: "Preview",      sub: "Render & inspect",         icon: "Eye" },
+  // Paint the WHOLE map flat, in black & white (height, texture masks, ambience beds).
+  // Painting stays in a 2D grid; leaving the workspace pushes it into the layers.
+  { id: "world",   label: "World",        sub: "Paint the whole map",      icon: "Globe" },
 ];
 
 function WorkspaceSwitcher({ state, setState }) {

@@ -40,30 +40,19 @@ function LayerThumb({ layer }) {
     const draw = () => {
       if (!alive) return;
       if (chunk === "texture") {
-        let cov = null;
-        for (const id of ids) {
-          const g = B.sampleTextureVisible && B.sampleTextureVisible(id, THUMB_N);
-          if (!g) continue;
-          if (!cov) cov = g.slice(); else for (let k = 0; k < cov.length; k++) if (g[k] > cov[k]) cov[k] = g[k];
-        }
+        const cov = mmTextureCoverage(B, ids, THUMB_N);
         if (cov) {
           const img = ctx.createImageData(THUMB_N, THUMB_N);
           for (let k = 0; k < THUMB_N * THUMB_N; k++) { const v = 22 + cov[k] * 226, o = k * 4; img.data[o] = v; img.data[o + 1] = v; img.data[o + 2] = v; img.data[o + 3] = 255; }
           ctx.putImageData(img, 0, 0);
         }
-      } else if (chunk === "objects") {
-        // Object DENSITY only — instance dots on a dark field (no relief). Empty until
-        // scatter lands, so today this reads as a dark swatch.
+      } else if (MM_PLACE[chunk]) {
+        // Placement DENSITY only — instance dots on a dark field (no relief). Every placement
+        // kind (objects, emitters, water bits, path nodes, lights), not just objects: the
+        // others used to fall through to the terrain branch and draw the global sculpt delta.
         const size = B.getWorldSize && B.getWorldSize();
         ctx.fillStyle = "#16202c"; ctx.fillRect(0, 0, THUMB_N, THUMB_N);
-        if (size) {
-          ctx.fillStyle = "rgba(230, 238, 242, 0.95)";
-          for (const id of ids) {
-            const insts = (B.getLayerInstances && B.getLayerInstances(id)) || [];
-            for (let k = 0; k < insts.length; k++)
-              ctx.fillRect(insts[k].x / size[0] * THUMB_N - 0.5, insts[k].z / size[1] * THUMB_N - 0.5, 1.4, 1.4);
-          }
-        }
+        mmDots(ctx, B, ids, THUMB_N, size, "rgba(230, 238, 242, 0.95)", 1.4);
       } else if (layer.kind === "bed") {
         // A bed layer's content IS its painted region, drawn in the layer's own colour —
         // the same hue the minimap and the viewport overlay use.
@@ -969,8 +958,9 @@ function MaskEditor({ layer, onChange }) {
 }
 
 // One row (content layer or group header). The icon doubles as the drag handle.
+// pickerOnly (World workspace): a row you can pick but not delete, drag or re-material.
 function StackNode({ node, depth, active, isGroup, chunk, onSelect, onToggleVis, onToggleCollapse,
-                     onRename, onDelete, onDragStart, onDrop, onOpenMaterial }) {
+                     onRename, onDelete, onDragStart, onDrop, onOpenMaterial, pickerOnly }) {
   const pad = 6 + depth * 14;
   const rootIcon = (isGroup && node.root) ? I[CHUNK_ICON[chunk]] || I.Folder : null;
 
@@ -999,7 +989,7 @@ function StackNode({ node, depth, active, isGroup, chunk, onSelect, onToggleVis,
         </button>
       )}
 
-      <span className="handle" draggable title={node.kind === "texture" ? "Drag to reorder · double-click to pick material" : "Drag to reorder"}
+      <span className="handle" draggable={!pickerOnly} title={pickerOnly ? undefined : (node.kind === "texture" ? "Drag to reorder · double-click to pick material" : "Drag to reorder")}
             onDragStart={(e) => { e.stopPropagation(); onDragStart(node.id); }}
             onClick={(e) => e.stopPropagation()}
             onDoubleClick={node.kind === "texture" ? (e) => { e.stopPropagation(); onOpenMaterial && onOpenMaterial(node.id); } : undefined}>
@@ -1015,7 +1005,7 @@ function StackNode({ node, depth, active, isGroup, chunk, onSelect, onToggleVis,
         {!isGroup && <div className="kind">{layerSubtitle(node)}</div>}
       </div>
 
-      {!node.root && (
+      {!node.root && !pickerOnly && (
         <button className="row-del" title={isGroup ? "Delete group" : "Delete layer"}
                 onClick={(e) => { e.stopPropagation(); onDelete(node.id); }}><I.Trash /></button>
       )}
@@ -1290,6 +1280,42 @@ function RightPanel({ state, setState, onAction }) {
   // above the waterline). All route through MaskEditor.
   const showMask = showBlend || (!!active && !active.root && isContent && (activeChunk === "texture" || activeChunk === "objects"));
   const showOpacity = !!active && !active.root;
+
+  // World workspace: the panel shrinks to a "Paint into" picker — only paintable terrain,
+  // texture and ambience layers (plus the groups that hold them), no blend / opacity / add /
+  // move, and no minimap (the whole map is already the canvas).
+  if (state.workspace === "world") {
+    const WP = B && B.worldPainter;
+    const stackFind = (id) => (B && B.layers && B.layers._stack) ? B.layers._stack.find(id) : null;
+    const canPaint = (l) => !!(WP && WP.isPaintable(stackFind(l.id)));
+    const holds = {};   // group id → true when a paintable layer sits somewhere under it
+    layers.forEach(l => {
+      if (!canPaint(l)) return;
+      let p = l.parentId, g = 0;
+      while (p && g++ < 64) { holds[p] = true; p = byId[p] ? byId[p].parentId : null; }
+    });
+    return (
+      <div className="rightpanel">
+        <div className="world-paint-into-hd">Paint into</div>
+        <div className="layer-list">
+          {layers.map(l => {
+            if (hiddenByCollapse(l)) return null;
+            const isGroup = l.kind === "group";
+            if (isGroup ? !holds[l.id] : !canPaint(l)) return null;
+            return <StackNode key={l.id} node={l} depth={depthOf(l)} active={l.id === activeId}
+                              isGroup={isGroup} chunk={chunkOf(l)}
+                              pickerOnly
+                              onSelect={(id) => isGroup ? (A.toggleCollapsed && A.toggleCollapsed(id)) : (A.select && A.select(id))}
+                              onToggleVis={(id) => A.toggleVisible && A.toggleVisible(id)}
+                              onToggleCollapse={(id) => A.toggleCollapsed && A.toggleCollapsed(id)}
+                              onRename={(id, n) => A.rename && A.rename(id, n)}
+                              onDelete={() => {}} onDragStart={() => {}} onDrop={() => {}} onOpenMaterial={() => {}} />;
+          })}
+        </div>
+        <div className="world-paint-into-note">Pick the layer to paint. Only paintable layers are listed.</div>
+      </div>
+    );
+  }
 
   return (
     <div className="rightpanel">

@@ -329,5 +329,26 @@ const eraseA  = { toolId: 'paintErase', payload: { radius: 15, dabs: [dab(100, 9
                         { worldX: WORLD, worldZ: WORLD }) === null, 'a hidden layer ships nothing');
 }
 
+//--- World-workspace grid ops: a value grid SET by its painted weight ----------------------
+//payload.srcId / weightId resolve through opts.resolveGrid. Fill, then set the left half to 0:
+//the left half empties (a set can lower coverage without being an erase), the right half
+//keeps the fill, and an unresolvable grid is a no-op rather than a flood.
+{
+  const W = 1000, N = 50;
+  const grids = {
+    v: { delta: new Float32Array(4).fill(0), w: 2, h: 2, worldX: W, worldZ: W },
+    m: { delta: new Float32Array([1, 0, 1, 0]), w: 2, h: 2, worldX: W, worldZ: W },
+  };
+  const opts = { resolveGrid: (id) => grids[id] || null };
+  const ops = [{ toolId: 'p', payload: { fill: true } }, { toolId: 'p', payload: { srcId: 'v', weightId: 'm' } }];
+  const g = PR.rasterF32(ops, 'e', N, N, 0, 0, W, W, 0, opts);
+  ok(g[25 * N + 2] < 0.01, 'grid set empties where its weight is 1 (got ' + g[25 * N + 2].toFixed(3) + ')');
+  ok(g[25 * N + 47] > 0.99, 'grid set leaves the fill where its weight is 0');
+  const u = PR.rasterU8(ops, 'e', N, N, 0, 0, W, W, opts);
+  ok(u[25 * N + 2] === 0 && u[25 * N + 47] === 1, 'rasterU8 applies the same set, hard-edged');
+  const orphan = PR.rasterF32([ops[0], { toolId: 'p', payload: { srcId: 'nope', weightId: 'm' } }], 'e', N, N, 0, 0, W, W, 0, opts);
+  ok(orphan[25 * N + 2] > 0.99, 'an unresolvable grid op is a no-op');
+}
+
 console.log((fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

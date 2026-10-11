@@ -177,6 +177,34 @@ for(const name in SHAPES){
   C.identical(grown, ref.tiles, w, 'covgrid stream-in matches cold reference');
 }
 
+//--- 8b. covgrid mode 'set' (World workspace push) can LOWER coverage -----------
+//data·(1−m) + v·m: a bucket floods to 1, then a set grid of value 0 with weight 1 on the
+//left half must empty the left half — the one thing the MAX-fold covgrid can never do.
+//A set whose weight grid is missing must be a no-op, never a flood. Tile-local, so
+//stream-in still matches the cold reference.
+{
+  const val = C.gridAsset('v0', 16, 16, 0, 0, 96, 96, () => 0);
+  const wgt = C.gridAsset('w0', 16, 16, 0, 0, 96, 96, (u) => (u < 0.5 ? 1 : 0));
+  const ctx = C.makeCtx({ v0: val, w0: wgt });
+  const filled = { layerId: 'S0', ops: [C.bucket()] };
+  const setL = { layerId: 'S1', ops: [C.bucket(), { op: { kind: 'covgrid', payload: { srcId: 'v0', weightId: 'w0', mode: 'set' } } }] };
+  const orphan = { layerId: 'S2', ops: [C.bucket(), { op: { kind: 'covgrid', payload: { srcId: 'v0', mode: 'set' } } }] };
+
+  const full = C.coldReference(ALand, filled, ctx, S1.concat(S2));
+  const set = C.coldReference(ALand, setL, ctx, S1.concat(S2));
+  const orph = C.coldReference(ALand, orphan, ctx, S1.concat(S2));
+  const mf = C.totalMass(full.tiles), ms = C.totalMass(set.tiles);
+  C.ok(ms < mf * 0.8 && ms > mf * 0.2, `set covgrid empties its weighted half (mass ${ms.toFixed(0)} of ${mf.toFixed(0)})`);
+  C.ok(Math.abs(C.totalMass(orph.tiles) - mf) < 1e-3, 'set covgrid without a weight grid is a no-op');
+
+  const w = C.makeWorld(ALand);
+  C.addAll(w, S1);
+  TC._test.layerCoverage(w.director, setL, ctx, w.tileSize);
+  C.addAll(w, S2);
+  const grown = TC._test.layerCoverage(w.director, setL, ctx, w.tileSize);
+  C.identical(grown, set.tiles, w, 'set covgrid stream-in matches cold reference');
+}
+
 //--- 9. blur/smudge is the KNOWN NON-tile-local case ----------------------------
 //smooth.prepare reads stroke.snapshot, which _buildSnapshot gathers across tile
 //boundaries via field.cache.get. So a blur layer's coverage depends on which tiles were

@@ -103,6 +103,9 @@ const I = {
   Code: () => <Icon><path d="M5 4 L2 8 L5 12" /><path d="M11 4 L14 8 L11 12" /><path d="M9 3 L7 13" opacity=".6"/></Icon>,
   Upload: () => <Icon><path d="M8 11 L8 3" /><path d="M5 6 L8 3 L11 6" /><path d="M3 13 L13 13" /></Icon>,
   Mountain: () => <Icon><path d="M2 13 L6 5 L9 10 L11 7 L14 13 Z"/></Icon>,
+  Globe: () => <Icon><circle cx="8" cy="8" r="6"/><path d="M2 8 L14 8"/><path d="M8 2 C10.3 4.3 10.3 11.7 8 14 M8 2 C5.7 4.3 5.7 11.7 8 14"/></Icon>,
+  // World workspace: paint an absolute height (the Height slider's grey).
+  HeightBrush: () => <Icon><path d="M2.5 13.5 L13.5 13.5" opacity=".5"/><path d="M4 11 L4 6 M8 11 L8 3 M12 11 L12 7.5"/><path d="M2.5 3 L13.5 3" strokeDasharray="1.5 1.5"/></Icon>,
   Tree: () => <Icon><path d="M8 2 L11 7 L9.5 7 L12 11 L10 11 L11 14 L5 14 L6 11 L4 11 L6.5 7 L5 7 Z"/></Icon>,
   Rock: () => <Icon><path d="M3 12 L5 6 L9 4 L13 9 L11 13 Z"/></Icon>,
   Refresh: () => <Icon><path d="M13 4 A5 5 0 1 0 13 12 M13 2 V5 H10"/></Icon>,

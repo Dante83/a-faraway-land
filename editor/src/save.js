@@ -200,6 +200,7 @@ window.ALandEditor = window.ALandEditor || {};
       if(p.bakeId) ids[p.bakeId] = 1;
       if(p.deltaId) ids[p.deltaId] = 1;
       if(p.srcId) ids[p.srcId] = 1;
+      if(p.weightId) ids[p.weightId] = 1;   //World grid ops: the painted-weight companion of srcId
     }
   }
 

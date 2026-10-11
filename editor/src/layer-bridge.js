@@ -1325,6 +1325,7 @@
     if(B._invalidateRouteSolves) B._invalidateRouteSolves();   //ground moved → routes re-solve on next use
     if(B.onChange) B.onChange();
   }
+  B._afterDeltaCommit = _afterDeltaCommit;   //the World workspace's push files bake ops too
 
   function _commitBake(delta, maps, n, size, vScale, params){
     var d = B.director;
@@ -5021,9 +5022,16 @@
   //Imported brush tips for the bed rasterizer. PaintRaster is pure (no DOM), so a decoded tip
   //has to be handed in; the editor already owns the decode cache for terrain/texture tips and
   //this is the same resolver, so a tip painted with is the tip replayed with.
+  //Also hands in the grid-asset resolver: a World-workspace push files a bed op carrying a
+  //frozen value grid + its painted weight (payload.srcId / weightId), and PaintRaster is pure.
   function _bedTipOpts(){
-    return B._resolveTip ? { resolveTip: B._resolveTip } : null;
+    return {
+      resolveTip: B._resolveTip || null,
+      resolveGrid: function(id){ return (B._bakeAssets && id) ? B._bakeAssets[id] || null : null; }
+    };
   }
+  B._bedTipOpts = _bedTipOpts;
+  B._bedPaintOps = _bedPaintOps;
 
   //Every visible bed LAYER, bottom-to-top (stack order is reversed: layers[0] is topmost).
   //Visibility-gated like every other painted layer, so hiding a bed silences it.

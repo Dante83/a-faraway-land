@@ -2,6 +2,7 @@
 
 const DEFAULT_STATE = /*EDITMODE-BEGIN*/{
   "theme": "dark",
+  "workspace": "terrain",
   "mode": "geom",
   "tool": "raise",
   "navMode": "orbit",
@@ -21,7 +22,10 @@ const DEFAULT_STATE = /*EDITMODE-BEGIN*/{
   "dockRight": true,
   "pLayers": true,
   "pAssets": false,
-  "pInspect": false
+  "pInspect": false,
+  "worldRange": null,
+  "worldHeightM": null,
+  "worldRelief": 35
 }/*EDITMODE-END*/;
 
 // Subscribe any component to the layer store (window.ALandEditor.layers). Returns
@@ -37,6 +41,19 @@ function useStore() {
 }
 
 const HAS_MEM = typeof performance !== "undefined" && !!performance.memory;
+
+// World workspace footer: what the map is and where the paint will land.
+function WorldStatus() {
+  const snap = useStore();
+  const B = window.ALandEditor;
+  const size = (B && B.getWorldSize && B.getWorldSize()) || null;
+  const active = snap && (snap.layers || []).find(l => l.id === snap.activeId);
+  return <>
+    <div className="sb-item">WORLD <span className="v">{size ? `${Math.round(size[0])} × ${Math.round(size[1])} m` : "—"}</span></div>
+    <div className="grow" />
+    <div className="sb-item">PAINTING INTO <span className="v">{active ? active.name : "—"}</span></div>
+  </>;
+}
 
 function StatusBar({ state, onOpenUndoLimit }) {
   const [undoCount, setUndoCount] = useState(0);
@@ -63,6 +80,10 @@ function StatusBar({ state, onOpenUndoLimit }) {
     const id = setInterval(tick, 500);
     return () => clearInterval(id);
   }, []);
+
+  if (state.workspace === "world") {
+    return <div className="statusbar"><WorldStatus /></div>;
+  }
 
   return (
     <div className="statusbar">
@@ -174,6 +195,36 @@ function App() {
       return { ...s, mode, tool };
     });
   }, [activeChunk]);
+
+  // World workspace: only paintable layers (hand-sculpted terrain, painted texture, ambience
+  // beds) are offered, so entering it with anything else active picks the top paintable layer;
+  // and a tool that has no World version (Ridge, Move…) falls back to the mode's first one.
+  // The enter/leave itself (sample the map in, push the paint out) is WorldCanvas's mount.
+  useEffect(() => {
+    if (state.workspace !== "world") return;
+    const B = window.ALandEditor, WP = B && B.worldPainter;
+    if (!WP || !B.layers || !B.layers._stack) return;
+    const active = B.layers.getActiveLayer && B.layers.getActiveLayer();
+    if (!active || !WP.isPaintable(active)) {
+      const first = B.layers._stack.layers.find(l => WP.isPaintable(l));
+      if (first) B.layers.select(first.id);
+    }
+  }, [state.workspace]);
+  // …and the reverse on the way out: the World-only tools (Height Brush/Fill, Eyedropper)
+  // have no 3D kernel, so back in Terrain they'd silently paint nothing.
+  useEffect(() => {
+    if (state.workspace === "world") return;
+    if (!{ heightBrush: 1, heightFill: 1, worldPick: 1 }[state.tool]) return;
+    const md = (window.MODES || []).find(m => m.id === state.mode);
+    if (md) setState(s => ({ ...s, tool: md.sections[0].tools[0].id }));
+  }, [state.workspace, state.tool]);
+  useEffect(() => {
+    if (state.workspace !== "world") return;
+    const W = window.WORLD_TOOLS && window.WORLD_TOOLS[state.mode];
+    if (!W) return;
+    const ids = W.flatMap(sec => sec.tools.map(t => t.id));
+    if (!ids.includes(state.tool)) setState(s => ({ ...s, tool: ids[0] }));
+  }, [state.workspace, state.mode, state.tool]);
 
   // Push UI intent down to the runtime bridge. Kept as SEPARATE effects so each only fires on its
   // own change — calling setMode on a mere tool switch would wrongly clear mode-scoped state (e.g.

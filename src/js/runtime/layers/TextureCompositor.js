@@ -471,11 +471,19 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       //Same tile walk as the routes coverage, same bilinear _gridSource sampler
       //as pastes; MAX-folds so it layers over (never erases) painted coverage,
       //and later eraser strokes still cut into it in op order.
+      //mode 'set' (the World workspace's push): the grid REPLACES coverage wherever its
+      //companion weight grid (payload.weightId) says it was painted — data·(1−m) + v·m — so a
+      //world-scale eraser can lower coverage, which the MAX fold never could. m = 0 leaves
+      //the texel exactly as the ops before it left it.
       if(op.kind === 'covgrid'){
         var gp = op.payload || {};
         var gAsset = (gp.srcId && ctx && ctx.resolveBake) ? ctx.resolveBake(gp.srcId) : null;
+        var gSet = gp.mode === 'set';
+        var mAsset = (gSet && gp.weightId && ctx && ctx.resolveBake) ? ctx.resolveBake(gp.weightId) : null;
+        if(gSet && !(mAsset && mAsset.delta)) gAsset = null;   //a set without its weights is a no-op, never a flood
         if(gAsset && gAsset.delta){
           var gsrc = _gridSource(gAsset);
+          var msrc = gSet ? _gridSource(mAsset) : null;
           var gts = director.heightSource ? director.heightSource.tileSize : 256;
           var rox = gAsset.originX || 0, roz = gAsset.originZ || 0;
           var rsx = gAsset.spanX || 1, rsz = gAsset.spanZ || 1;
@@ -497,7 +505,16 @@ ALand.runtime.layers = ALand.runtime.layers || {};
             for(var py = 0; py < gh; py++){
               var wz = goz + py * spacing, rowBase = py * gw;
               for(var px = 0; px < gw; px++){
-                var v = gsrc.sample(gox + px * spacing, wz);
+                var gwx = gox + px * spacing;
+                if(msrc){
+                  if(gwx < rox || gwx > rox + rsx || wz < roz || wz > roz + rsz) continue;
+                  var gm = msrc.sample(gwx, wz);
+                  if(gm <= 0) continue;
+                  if(gm > 1) gm = 1;
+                  data[rowBase + px] = data[rowBase + px] * (1 - gm) + gsrc.sample(gwx, wz) * gm;
+                  continue;
+                }
+                var v = gsrc.sample(gwx, wz);
                 if(v > data[rowBase + px]) data[rowBase + px] = v;
               }
             }

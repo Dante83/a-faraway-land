@@ -225,6 +225,18 @@ window.ALandEditor = window.ALandEditor || {};
     return desc.tip || null;
   }
 
+  //The current brush SHAPE (hardness, squareness, imported tip), resolved exactly as
+  //_strokeOpts resolves it for a 3D stroke, so the World workspace's 2D brush paints the
+  //same footprint the tool panel's swatch shows.
+  B._strokeShape = function(){
+    var tv = B.ui.toolValues || {}, desc = _activeTipDesc() || {};
+    return {
+      hardness: (typeof tv.hardness === 'number') ? (tv.hardness / 100) : (desc.hardness || 0),
+      squareness: (typeof tv.square === 'number') ? (tv.square / 100) : 0,
+      tip: _selectedTip()
+    };
+  };
+
   //--- Brush-tip public API (React) -------------------------------------------
   //The picker renders the kind's list (so uploaded tips appear) and triggers decode.
   //kind defaults to the active mode's set; React passes it explicitly per panel.
@@ -923,10 +935,16 @@ window.ALandEditor = window.ALandEditor || {};
   //compositor's per-layer coverage cache (director._texLayerCache[layerId].tiles —
   //coverage tiles mirror the splat grid). Texels over tiles the layer hasn't folded
   //(or that aren't streamed) read 0. Null when the layer has no cached coverage yet.
+  //
+  //MAX-POOLED over each cell's footprint, not one nearest texel: at minimap sizes a cell
+  //spans tens of metres, and a point read let every stroke narrower than that fall between
+  //samples (the "my paint doesn't show in the preview" bug). Route-generated texture layers
+  //keep their coverage in a SEPARATE cache (_texRoutesCache) — read that too, or a road's
+  //paint reads black. Per cell the finest lod that has a tile wins.
   B.sampleCoverageGrid = function(layerId, n){
     var d = B.director;
     if(!d || !layerId || !window.ALand || !ALand.core) return null;
-    var lc = d._texLayerCache, entry = lc && lc[layerId];
+    var entry = (d._texLayerCache && d._texLayerCache[layerId]) || (d._texRoutesCache && d._texRoutesCache[layerId]);
     if(!entry || !entry.tiles) return null;
     var size = B.getWorldSize(); if(!size) return null;
     var tileMath = ALand.core.tileMath, tiles = entry.tiles;
@@ -934,21 +952,27 @@ window.ALandEditor = window.ALandEditor || {};
     var tileSize = ssrc.tileSize, maxLod = ssrc.maxLod;
     n = n | 0; if(n < 8) n = 128;
     var out = new Float32Array(n * n), sx = size[0], sz = size[1];
+    var cx = sx / n, cz = sz / n;
     for(var j = 0; j < n; j++){
-      var wz = (j + 0.5) / n * sz;
       for(var i = 0; i < n; i++){
-        var wx = (i + 0.5) / n * sx, v = 0;
+        var wx0 = i * cx, wz0 = j * cz, wcx = wx0 + cx * 0.5, wcz = wz0 + cz * 0.5, v = 0;
         for(var lod = 0; lod <= maxLod; lod++){
-          var tp = tileMath.worldToTile(wx, wz, lod, tileSize);
+          var tp = tileMath.worldToTile(wcx, wcz, lod, tileSize);
           var t = tiles[tileMath.tileId(lod, tp.x, tp.y)];
-          if(t){
-            var b = tileMath.tileBounds(tp.x, tp.y, lod, tileSize);
-            var u = (wx - b.minX) / (b.maxX - b.minX), w = (wz - b.minZ) / (b.maxZ - b.minZ);
-            var px = Math.min(t.width - 1,  Math.max(0, Math.round(u * (t.width - 1))));
-            var py = Math.min(t.height - 1, Math.max(0, Math.round(w * (t.height - 1))));
-            v = t.data[py * t.width + px];
-            break;
+          if(!t) continue;
+          var b = tileMath.tileBounds(tp.x, tp.y, lod, tileSize);
+          var spx = (b.maxX - b.minX) / (t.width - 1), spz = (b.maxZ - b.minZ) / (t.height - 1);
+          //Texel range under the cell (clamped to this tile; a cell straddling a tile edge
+          //reads the part in the tile that holds its centre — plenty for a preview).
+          var px0 = Math.max(0, Math.floor((wx0 - b.minX) / spx)), px1 = Math.min(t.width - 1, Math.ceil((wx0 + cx - b.minX) / spx));
+          var py0 = Math.max(0, Math.floor((wz0 - b.minZ) / spz)), py1 = Math.min(t.height - 1, Math.ceil((wz0 + cz - b.minZ) / spz));
+          //Cap the work per cell: stride so at most ~8×8 texels are read.
+          var stx = Math.max(1, Math.floor((px1 - px0 + 1) / 8)), sty = Math.max(1, Math.floor((py1 - py0 + 1) / 8));
+          for(var py = py0; py <= py1; py += sty){
+            var row = py * t.width;
+            for(var px = px0; px <= px1; px += stx){ var c = t.data[row + px]; if(c > v) v = c; }
           }
+          break;
         }
         out[j * n + i] = v;
       }
@@ -970,8 +994,20 @@ window.ALandEditor = window.ALandEditor || {};
     if(!l || l.kind !== 'texture') return null;
     var tex = l.texture || {};
     n = n | 0; if(n < 8) n = 128;
-    var cov = tex.fill ? null : B.sampleCoverageGrid(layerId, n);   //fill → coverage is 1 everywhere
-    if(!tex.fill && !cov) cov = null;                                //nothing painted yet
+    //fill → coverage is 1 everywhere; so is the BASE layer (it is the floor every other
+    //texture layer paints over — reading its empty paint buffer showed it as black).
+    var full = !!(tex.fill || l.isBase);
+    var cov = full ? null : B.sampleCoverageGrid(layerId, n);
+    //The compositor cache only holds RESIDENT tiles of layers it actually folds (a hidden
+    //layer, or one with no material, has no entry at all) — so paint away from the camera
+    //read black. Max it with the op-log replay, which knows every stroke wherever it is.
+    if(!full && B.worldPainter && B.worldPainter.layerMaskGrid){
+      var rep = B.worldPainter.layerMaskGrid(layerId, n);
+      if(rep){
+        if(!cov) cov = rep.slice();
+        else for(var r = 0; r < cov.length; r++) if(rep[r] > cov[r]) cov[r] = rep[r];
+      }
+    }
     var mask = null, mspec = L.normalizeMask(tex.mask);
     if(L.maskActive(mspec)){
       var heights = B.sampleHeightGrid(n), size = B.getWorldSize();
@@ -983,17 +1019,21 @@ window.ALandEditor = window.ALandEditor || {};
     }
     var out = new Float32Array(n * n);
     for(var k = 0; k < out.length; k++){
-      var a = tex.fill ? 1 : (cov ? (cov[k] || 0) : 0);
+      var a = full ? 1 : (cov ? (cov[k] || 0) : 0);
       out[k] = a * (mask ? mask[k] : 1);
     }
     return out;
   };
 
-  //An objects layer's placed instances ([{x, z, scale, rotation}, ...]). Empty
-  //array today — ObjectScatter is a stub — but the minimap dot-plots whatever lands here.
+  //A placement layer's folded instances ([{x, z, scale, rotationY, ...}, ...]) — objects,
+  //and the other placement kinds (sound emitters, water bits, path nodes, lights), which
+  //ObjectCompositor.fold caches on the layer's OWN payload (layer[layer.kind]), not on
+  //layer.objects. Reading only .objects is why their dots never showed in the minimap.
   B.getLayerInstances = function(layerId){
     var l = B.layers && B.layers._stack ? B.layers._stack.find(layerId) : null;
-    return (l && l.objects && l.objects.instances) || [];
+    if(!l) return [];
+    var own = l[l.kind];
+    return (own && own.instances) || (l.objects && l.objects.instances) || [];
   };
 
   //Content layer ids of `kind` ('terrain'|'texture'|'objects') under a node: the node

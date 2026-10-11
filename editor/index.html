@@ -250,6 +250,9 @@
     <!-- Navmesh debug capsule: a body driven ONLY through the public avatar contract
          (B.api ground queries + contacts bus) — the walking proof of the contract. -->
     <script src="/editor/src/nav-debug.js"></script>
+    <!-- World workspace model (B.worldPainter): paint the whole map in 2D, push on leave.
+         After layer-bridge — it wraps B.undo/B.redo and reads the grid-asset store. -->
+    <script src="/editor/src/world-painter.js"></script>
 
     <!-- React + in-browser Babel for the sketch (zero build). -->
     <script src="https://unpkg.com/react@18.3.1/umd/react.development.js" crossorigin="anonymous"></script>
@@ -263,6 +266,7 @@
     <script type="text/babel" src="/editor-sketch/menubar.jsx"></script>
     <script type="text/babel" src="/editor-sketch/leftrail.jsx"></script>
     <script type="text/babel" src="/editor-sketch/viewport.jsx"></script>
+    <script type="text/babel" src="/editor-sketch/worldcanvas.jsx"></script>
     <script type="text/babel" src="/editor-sketch/rightpanel.jsx"></script>
     <script type="text/babel" src="/editor-sketch/modals.jsx"></script>
     <!-- Ambience playlist library. After leftrail.jsx (reuses Slider/CheckSet/RangeCond and

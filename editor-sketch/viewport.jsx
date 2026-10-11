@@ -229,6 +229,51 @@ function hsvToRgb(h, s, v) {
   return [Math.round(r * 255), Math.round(g * 255), Math.round(b * 255)];
 }
 
+// Placement chunks: their layers' content is instances, drawn as dots.
+const MM_PLACE = { objects: 1, sound: 1, water: 1, paths: 1, lighting: 1 };
+
+// Max of EFFECTIVE texture visibility (paint × mask; fill/base = everywhere) across `ids`.
+function mmTextureCoverage(B, ids, N) {
+  let cov = null;
+  for (const id of ids) {
+    const g = B.sampleTextureVisible && B.sampleTextureVisible(id, N);
+    if (!g) continue;
+    if (!cov) cov = g.slice(); else for (let k = 0; k < cov.length; k++) if (g[k] > cov[k]) cov[k] = g[k];
+  }
+  return cov;
+}
+
+// Instance dots of every layer in `ids`, in canvas px. A dark under-dot keeps them legible
+// on bright relief.
+function mmDots(ctx, B, ids, N, size, light, dot) {
+  if (!size) return;
+  for (const pass of [0, 1]) {
+    ctx.fillStyle = pass ? light : "rgba(10, 14, 20, 0.7)";
+    const r = pass ? dot : dot + 1;
+    for (const id of ids) {
+      const insts = (B.getLayerInstances && B.getLayerInstances(id)) || [];
+      for (let k = 0; k < insts.length; k++)
+        ctx.fillRect(insts[k].x / size[0] * N - r / 2, insts[k].z / size[1] * N - r / 2, r, r);
+    }
+  }
+}
+
+// Alpha-composite a coverage grid over what's on the canvas in one colour (putImageData
+// REPLACES, it does not blend — hence by hand).
+function mmTint(ctx, cov, N, rgb, maxA) {
+  if (!cov) return;
+  const base = ctx.getImageData(0, 0, N, N);
+  for (let k = 0; k < N * N; k++) {
+    const a = Math.min(1, cov[k]) * maxA;
+    if (a <= 0.004) continue;
+    const o = k * 4;
+    base.data[o] = base.data[o] * (1 - a) + rgb[0] * a;
+    base.data[o + 1] = base.data[o + 1] * (1 - a) + rgb[1] * a;
+    base.data[o + 2] = base.data[o + 2] * (1 - a) + rgb[2] * a;
+  }
+  ctx.putImageData(base, 0, 0);
+}
+
 function MiniMap({ inline }) {
   const canvasRef = useRef(null);
   const [mode, setMode] = useState("all");   // "layer" | "all"
@@ -255,6 +300,10 @@ function MiniMap({ inline }) {
     // Content layer ids the selected node isolates (the node itself, or a folder's
     // descendants) for its chunk.
     const ids = showLayer && B.contentLayerIds ? B.contentLayerIds(activeId, activeChunk) : [];
+    // "All" still shows the ACTIVE node's own content on top of the relief (its paint tinted,
+    // its instances as dots) — before, All was relief-only, so texture paint and object dots
+    // never appeared there at all.
+    const overlayIds = (activeId && B.contentLayerIds) ? B.contentLayerIds(activeId, activeChunk) : [];
 
     let alive = true, timer = 0;
 
@@ -264,12 +313,7 @@ function MiniMap({ inline }) {
       if (showLayer && activeChunk === "texture") {
         // Isolated texture: grayscale of EFFECTIVE visibility — paint × mask (and
         // fill layers show via their mask alone) — max across the node's texture layers.
-        let cov = null;
-        for (const id of ids) {
-          const g = B.sampleTextureVisible && B.sampleTextureVisible(id, MM_N);
-          if (!g) continue;
-          if (!cov) cov = g.slice(); else for (let k = 0; k < cov.length; k++) if (g[k] > cov[k]) cov[k] = g[k];
-        }
+        const cov = mmTextureCoverage(B, ids, MM_N);
         const img = ctx.createImageData(MM_N, MM_N);
         for (let k = 0; k < MM_N * MM_N; k++) {
           const c = cov ? cov[k] : 0, g = 22 + c * 226, o = k * 4;
@@ -277,17 +321,11 @@ function MiniMap({ inline }) {
         }
         ctx.putImageData(img, 0, 0);
 
-      } else if (showLayer && activeChunk === "objects") {
-        // Isolated objects: just the node's instance dots on a dark field.
+      } else if (showLayer && MM_PLACE[activeChunk]) {
+        // Isolated placements (objects, emitters, water bits, path nodes, lights): just the
+        // node's instance dots on a dark field.
         ctx.fillStyle = "#16202c"; ctx.fillRect(0, 0, MM_N, MM_N);
-        if (size) {
-          ctx.fillStyle = "rgba(220, 230, 235, 0.95)";
-          for (const id of ids) {
-            const insts = (B.getLayerInstances && B.getLayerInstances(id)) || [];
-            for (let k = 0; k < insts.length; k++)
-              ctx.fillRect(insts[k].x / size[0] * MM_N - 0.75, insts[k].z / size[1] * MM_N - 0.75, 1.6, 1.6);
-          }
-        }
+        mmDots(ctx, B, ids, MM_N, size, "rgba(220, 230, 235, 0.95)", 1.6);
 
       } else {
         // Relief: isolated terrain (Layer mode), else the full world (All). In Layer mode
@@ -299,6 +337,10 @@ function MiniMap({ inline }) {
           : (B.sampleHeightGrid && B.sampleHeightGrid(MM_N));
         if (!grid) { ctx.clearRect(0, 0, MM_N, MM_N); }
         else ctx.putImageData(reliefImage(ctx, grid, MM_N), 0, 0);
+
+        // All: the active node's own content over the relief.
+        if (!showLayer && activeChunk === "texture") mmTint(ctx, mmTextureCoverage(B, overlayIds, MM_N), MM_N, [214, 178, 110], 0.85);
+        if (!showLayer && MM_PLACE[activeChunk]) mmDots(ctx, B, overlayIds, MM_N, size, "rgba(236, 214, 150, 0.98)", 1.8);
 
         // The Ambience chunk composites painted beds OVER that relief, so a region reads
         // against the terrain it belongs to instead of floating on a flat field. It follows
@@ -564,6 +606,17 @@ function Viewport({ state, setState, onAction }) {
 
   const brushSize = (state.toolValues[state.tool] && state.toolValues[state.tool].size) || 80;
   const isBrushy = !!TOOL_OPTS[state.tool]?.fields?.includes("size");
+
+  // World workspace: the flat whole-map canvas sits over the 3D stage. The stage is HIDDEN,
+  // never unmounted — the A-Frame scene (and every tile cache under it) has to survive the trip.
+  if (state.workspace === "world") {
+    return (
+      <div className="viewport" ref={vpRef}>
+        <div className="terrain-stage" ref={stageRef} style={{ visibility: "hidden" }} />
+        <WorldCanvas state={state} setState={setState} />
+      </div>
+    );
+  }
 
   return (
     <div className={`viewport ${isFull ? "is-full" : ""}`} ref={vpRef} onMouseMove={onMove} onMouseLeave={onLeave}>

@@ -38,13 +38,16 @@ ALand.runtime.tools.PaintRaster = {
   //ox, oz     : world-space origin of the rect being rasterized (metres)
   //spanX/spanZ: world-space size of that rect (metres)
   //Returns Uint8Array(wq*hq), or null when there is nothing to draw.
-  rasterU8: function(ops, eraseId, wq, hq, ox, oz, spanX, spanZ){
+  //opts (optional): { resolveGrid(id) } — only World grid ops need it.
+  rasterU8: function(ops, eraseId, wq, hq, ox, oz, spanX, spanZ, opts){
     if(!ops || !ops.length) return null;
     var mask = new Uint8Array(wq * hq);
-    _stamp(ops, eraseId, wq, hq, ox, oz, spanX, spanZ, 0, function(idx, w, isErase){
+    _stamp(ops, eraseId, wq, hq, ox, oz, spanX, spanZ, 0, function(idx, w, isErase, setW){
+      //A grid op SETS toward its value by its weight; hard edge = round the blend.
+      if(setW !== undefined){ mask[idx] = (mask[idx] * (1 - setW) + w * setW) >= 0.5 ? 1 : 0; return; }
       //Hard edge, last op wins — `w` is ignored beyond the inside/outside test.
       mask[idx] = isErase ? 0 : 1;
-    });
+    }, opts);
     return mask;
   },
 
@@ -64,7 +67,10 @@ ALand.runtime.tools.PaintRaster = {
     var mask = new Float32Array(wq * hq);
     var cellM = spanX / wq;
     var feather = Math.max(0, (featherM == null ? 0 : featherM)) / cellM;   //→ cells
-    _stamp(ops, eraseId, wq, hq, ox, oz, spanX, spanZ, feather, function(idx, w, isErase){
+    _stamp(ops, eraseId, wq, hq, ox, oz, spanX, spanZ, feather, function(idx, w, isErase, setW){
+      //A grid op (World workspace push) SETS toward its value by its painted weight — the
+      //one write here that can LOWER a cell without being an erase.
+      if(setW !== undefined){ mask[idx] = mask[idx] * (1 - setW) + w * setW; return; }
       if(isErase){ mask[idx] = 0; return; }   //an erase removes, it does not blend
       if(w > mask[idx]) mask[idx] = w;        //MAX: a doubled-back stroke reinforces
     }, opts);
@@ -245,6 +251,7 @@ function _dabBounds(ops, featherM){
     //A fill covers everything, so there is no box to cull against — return null and let the
     //caller visit every tile. Culling a fill to its (empty) dab list would erase it.
     if(p.fill) return null;
+    if(p.srcId) return null;   //a World grid op spans the world, same as a fill
     var r = (p.radius || 10) + f;
     for(var d = 0; d < dabs.length; d++){
       var x = dabs[d].worldX, z = dabs[d].worldZ;
@@ -275,6 +282,28 @@ function _alPaintStamp(ops, eraseId, wq, hq, ox, oz, spanX, spanZ, featherCells,
       var fw = (typeof p.strength === 'number') ? p.strength : 1;
       var n = wq * hq;
       for(var fi = 0; fi < n; fi++) write(fi, fw, isErase);
+      continue;
+    }
+
+    //GRID — the World workspace's push: a whole-world value grid (payload.srcId) plus the
+    //weight it was painted with (payload.weightId), both frozen Float32 assets resolved by the
+    //caller (opts.resolveGrid → { delta, w, h, originX?, originZ?, spanX?, spanZ? }). Each
+    //cell is SET toward the value by the weight; write's 4th argument carries that weight so
+    //each rasterizer applies it in its own idiom. Unresolvable → no-op (never a flood).
+    if(p.srcId){
+      var resolveGrid = (opts && typeof opts.resolveGrid === 'function') ? opts.resolveGrid : null;
+      var gv = resolveGrid ? resolveGrid(p.srcId) : null;
+      var gm = (resolveGrid && p.weightId) ? resolveGrid(p.weightId) : null;
+      if(!gv || !gv.delta || !gm || !gm.delta) continue;
+      for(var gy = 0; gy < hq; gy++){
+        var gwz = oz + (gy + 0.5) / hq * spanZ;
+        for(var gx = 0; gx < wq; gx++){
+          var gwx = ox + (gx + 0.5) / wq * spanX;
+          var m = _gridAt(gm, gwx, gwz);
+          if(!(m > 0)) continue;
+          write(gy * wq + gx, _gridAt(gv, gwx, gwz), false, m > 1 ? 1 : m);
+        }
+      }
       continue;
     }
 
@@ -334,6 +363,21 @@ function _alPaintStamp(ops, eraseId, wq, hq, ox, oz, spanX, spanZ, featherCells,
       }
     }
   }
+}
+//Bilinear read of a grid asset at a world point (cell centres at (i+0.5)/w of its span —
+//the same lattice every grid asset in the editor is written on). Outside the span reads 0.
+function _gridAt(a, wx, wz){
+  var w = a.w, h = a.h, ox = a.originX || 0, oz = a.originZ || 0;
+  var sx = a.spanX || a.worldX || 1, sz = a.spanZ || a.worldZ || 1;
+  if(wx < ox || wz < oz || wx > ox + sx || wz > oz + sz) return 0;
+  var fx = (wx - ox) / sx * w - 0.5, fz = (wz - oz) / sz * h - 0.5;
+  if(fx < 0) fx = 0; else if(fx > w - 1) fx = w - 1;
+  if(fz < 0) fz = 0; else if(fz > h - 1) fz = h - 1;
+  var x0 = Math.floor(fx), z0 = Math.floor(fz);
+  var x1 = x0 < w - 1 ? x0 + 1 : x0, z1 = z0 < h - 1 ? z0 + 1 : z0;
+  var tx = fx - x0, tz = fz - z0, g = a.delta;
+  return (g[z0 * w + x0] * (1 - tx) + g[z0 * w + x1] * tx) * (1 - tz) +
+         (g[z1 * w + x0] * (1 - tx) + g[z1 * w + x1] * tx) * tz;
 }
 function _stamp(ops, eraseId, wq, hq, ox, oz, spanX, spanZ, featherCells, write, opts){
   return _alPaintStamp(ops, eraseId, wq, hq, ox, oz, spanX, spanZ, featherCells, write, opts);

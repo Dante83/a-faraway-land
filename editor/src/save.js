@@ -1871,13 +1871,16 @@ window.ALandEditor = window.ALandEditor || {};
   }
   //Wrap one subsystem step. `ran` is the refresh's verdict (false = the world has no such
   //authoring); `run` returns the export's file count. Always resolves to `count`.
+  //`ran === 'reused'` = the refresh found its parked bake still current and did not re-bake;
+  //the census says so, because "compile was quick" and "compile skipped a bake" look the same.
   function _step(rep, name, ran, run, count){
     if(!ran){ rep.steps.push({name: name, status: 'skipped', files: 0}); return Promise.resolve(count); }
+    var reused = ran === 'reused', descriptor = ran === 'descriptor';
     return Promise.resolve()
       .then(run)
       .then(function(n){
         n = n | 0;
-        rep.steps.push({name: name, status: n > 0 ? 'exported' : 'empty', files: n});
+        rep.steps.push({name: name, status: n > 0 ? 'exported' : 'empty', files: n, reused: reused, descriptor: descriptor});
         //"Ran, and wrote nothing" is the case that used to hide. Say it out loud: it means
         //the refresh claimed there was something to export and the exporter disagreed.
         if(!n) console.warn('[a-land editor] bake: ' + name + ' ran but exported 0 files — ' +
@@ -1898,7 +1901,7 @@ window.ALandEditor = window.ALandEditor || {};
   function _derived(rep, name, refresh, doExport, count){
     return Promise.resolve()
       .then(refresh)
-      .then(function(ran){ return _step(rep, name, !!ran, doExport, count); },
+      .then(function(ran){ return _step(rep, name, (ran === 'reused' || ran === 'descriptor') ? ran : !!ran, doExport, count); },
         function(e){
           rep.failed++;
           rep.steps.push({name: name, status: 'failed', files: 0,
@@ -1978,7 +1981,7 @@ window.ALandEditor = window.ALandEditor || {};
         //audio artifacts are never stale. Projects with no sound authoring skip all of it.
         var B = window.ALandEditor, hasSound = false;
         var stack = B.layers && B.layers._stack;
-        if(stack) stack.layers.forEach(function(l){ if(l.kind === 'sound') hasSound = true; });
+        if(stack) stack.layers.forEach(function(l){ if(l.kind === 'sound' || l.kind === 'bed') hasSound = true; });
         if(!hasSound && !(B.sounds && B.sounds.getAssets && B.sounds.getAssets().length)){
           rep.steps.push({name: 'sound', status: 'skipped', files: 0});
           return count;
@@ -1989,8 +1992,8 @@ window.ALandEditor = window.ALandEditor || {};
           function(){
             var ac = B.refreshAcousticsForBake ? B.refreshAcousticsForBake() : null;
             //Resolve to a literal true only AFTER the refresh settles — the export reads the
-            //field the refresh just rebuilt, so it must not start early.
-            return Promise.resolve(ac).then(function(){ return true; });
+            //field the refresh just rebuilt, so it must not start early. ('reused' passes through.)
+            return Promise.resolve(ac).then(function(r){ return r === 'reused' ? 'reused' : true; });
           },
           function(){ return B.exportSoundscape ? B.exportSoundscape(director) : 0; },
           count);
@@ -2008,7 +2011,7 @@ window.ALandEditor = window.ALandEditor || {};
           return count;
         }
         return _derived(rep, 'wind',
-          function(){ return B.bakeWindEnv ? B.bakeWindEnv() : null; },
+          function(){ return B.refreshWindEnvForBake ? B.refreshWindEnvForBake() : (B.bakeWindEnv ? B.bakeWindEnv() : null); },
           function(){ return B.exportWindEnv ? B.exportWindEnv(director) : 0; },
           count);
       })
@@ -2053,7 +2056,8 @@ window.ALandEditor = window.ALandEditor || {};
         //itself, so all that is left to ask is whether this world has terrain at all.
         var B = window.ALandEditor;
         return _derived(rep, 'sunShadow',
-          function(){ return B.horizonAppliesToBake ? B.horizonAppliesToBake() : false; },
+          //'descriptor': nothing is baked here — the build sweeps its own atlas at load.
+          function(){ return (B.horizonAppliesToBake && B.horizonAppliesToBake()) ? 'descriptor' : false; },
           function(){ return B.exportHorizonShadow ? B.exportHorizonShadow() : 0; },
           count);
       })
@@ -2074,7 +2078,8 @@ window.ALandEditor = window.ALandEditor || {};
         rep.tiles = count;
         rep.ms = Date.now() - rep.at;
         var parts = rep.steps.map(function(s){
-          return s.name + '=' + s.status + (s.status === 'exported' ? '(' + s.files + ')' : '');
+          return s.name + '=' + s.status + (s.status === 'exported' ? '(' + s.files + ')' : '') +
+                 (s.reused ? '[reused bake]' : '') + (s.descriptor ? '[descriptor only]' : '');
         });
         var line = '[a-land editor] bake: ' + count + ' tiles, ' + rep.ms + 'ms — ' +
                    (parts.length ? parts.join(' ') : 'no derived subsystems');

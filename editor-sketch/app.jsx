@@ -106,7 +106,7 @@ function StatusBar({ state, onOpenUndoLimit }) {
 
 function App() {
   const [state, setState] = useState({ ...DEFAULT_STATE, toolValues: {} });
-  const [modal, setModal] = useState(null); // "import" | "bake" | "history" | "undoLimit" | null
+  const [modal, setModal] = useState(null); // "import" | "compile" | "history" | "undoLimit" | null
   const [materialTarget, setMaterialTarget] = useState(null); // texture layerId the import modal assigns to
   const [ambienceTarget, setAmbienceTarget] = useState(null); // bed layerId the playlist library assigns to
 
@@ -320,14 +320,13 @@ function App() {
     else if (id === "openHeightmap") setModal("heightmap");
     else if (id === "openObjects") setModal("object");
     else if (id === "openSounds") setModal("sound");
-    else if (id === "openBake") setModal("bake");
-    // Compile Land → a self-contained static dist/ build. It runs Bake & Export as a
-    // prelude (compile.js _bakePrelude), so this is the single button that takes authoring
-    // all the way to something you can upload. ⌘B remains the flatten-only step.
+    // Compile Land → a self-contained static dist/ build. It bakes first (compile.js
+    // _bakePrelude), so this is the single button that takes authoring all the way to
+    // something you can upload.
     else if (id === "openCompile") setModal("compile");
     // File ▸ Save. Was unhandled, so the menu item silently did nothing and ⌘S (wired in
     // bridge.js) was the only way to save. Note this writes the op log only — flattening
-    // edits into tiles is Bake & Export, a separate step.
+    // edits into tiles happens in Compile Land.
     else if (id === "save") {
       const B = window.ALandEditor;
       if (B && B.doSave) B.doSave().catch((err) => console.error("[a-land editor] save failed:", err));
@@ -420,7 +419,6 @@ function App() {
       {modal === "cookie"    && <AssetBrowseModal kind="cookie"    onClose={() => setModal(null)} onSelect={useCookie} />}
       {modal === "ambience"  && <AmbienceLibraryModal layerId={ambienceTarget} onClose={() => { setModal(null); setAmbienceTarget(null); }} />}
       {modal === "heightmap" && <TerrainImportModal onClose={() => setModal(null)} />}
-      {modal === "bake"      && <BakePopover    onClose={() => setModal(null)} />}
       {modal === "compile"   && <CompilePopover onClose={() => setModal(null)} />}
       {modal === "erosion"   && <ErosionModal   onClose={() => setModal(null)} />}
       {modal === "insolation"&& <InsolationModal onClose={() => setModal(null)} />}
@@ -466,7 +464,7 @@ function App() {
 // rather than subscribes: progress ticks ~12/s and nothing else re-renders for them.
 //
 // DELIBERATELY NOT SHOWN FOR BAKES, even though a bake raises foldJob hundreds of times.
-// BakePopover and CompilePopover each report the bake themselves now (save.js takes an
+// CompilePopover reports the bake itself now (save.js takes an
 // onProgress and reports real phases), so raising this too stacked a second card on top of
 // a popover already saying the same thing — and with no denominator, since foldJob counts
 // one replay rather than the bake. save.js suppresses foldJob's overlay by feeding its

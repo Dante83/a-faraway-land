@@ -1823,6 +1823,9 @@
                                  lat: params.lat, lon: params.lon, centerISO: centerISO, spreadDays: spreadDays,
                                  refMinutes: m.refMinutes || 0, metric: m.metric || 'minutes' };
           d._insolationTex = tex;
+          //Persist the recipe that made this field, so Compile Land after a reload re-bakes
+          //THIS sun rather than whatever is in memory (see refreshInsolationForBake).
+          if(B.setBakeSetting) B.setBakeSetting('insolation', B._lastInsolationParams);
           //refMinutes = window's expected daylight length, so field·refMinutes = real minutes.
           var maxMin = (m.refMinutes || 0) * m.max, meanMin = (m.refMinutes || 0) * m.mean;
           console.log('[a-land editor] insolation ' + m.w + '×' + m.h + ' · ' + m.days + ' days · ' + m.sunSamples +
@@ -2104,6 +2107,7 @@
   //the blur you tuned is not the blur that ships.
   B.setHorizonShadowSoft = function(rad){
     B._horizonParams.soft = rad;
+    B.setBakeSetting('horizonSoft', rad);
     var active = (B.ui && B.ui.horizonSource === 'shipped') ? B.horizonShipped() : B._horizonShadow;
     if(!active) active = B._horizonShadow || B.horizonShipped();
     if(B.director && B.director.setHorizonShadow && active)
@@ -2133,7 +2137,12 @@
   //the shipped maps can never carry a stale sun. No-op (resolves false) when insolation isn't used.
   B.refreshInsolationForBake = function(onProgress){
     if(!B._insolationInUse()) return Promise.resolve(false);
-    var p = B._lastInsolationParams || B._insolationParams || {};
+    //The last recipe (restored from the .aland after a reload), else NOTHING explicit — so
+    //generateInsolationField falls to the Saved settings. This used to fall back to
+    //B._insolationParams, which is never empty (lat 45, lon 0 from boot) and is passed as
+    //EXPLICIT params, the highest priority: after any reload Compile Land re-baked the sun
+    //for 45°N 0°E and overrode the place/date you had saved.
+    var p = B._lastInsolationParams || {};
     return B.generateInsolationField(p, onProgress).then(function(info){
       if(!info) return false;
       //Force a full re-fold NOW (don't wait on the rAF-debounced schedule) so the modified
@@ -3896,6 +3905,52 @@
   B.waterSettings = function(){ return B.projectSettings('water'); };
   B.saveWaterSettings = function(s){ return B.setProjectSettings('water', s); };
 
+  //BAKE SETTINGS — the panel values a bake reads (lighting/acoustic quality, horizon softness,
+  //the sun row, the last insolation recipe), persisted in the .aland as settings.bakes.
+  //They used to live only in memory (B.ui.lightingBakeQuality, B.acousticQuality, …), so the
+  //panel was right for the session you set them in and Compile Land after a RELOAD quietly
+  //baked the defaults instead. The in-memory fields stay the source every bake reads; this only
+  //mirrors them to disk and restores them at boot (applyBakeSettings, after the manifest loads).
+  //Writes are debounced: two of these are sliders, and a manifest POST per drag frame is silly.
+  var _bakeSetPending = null, _bakeSetTimer = null;
+  B.bakeSettings = function(){ return B.projectSettings('bakes'); };
+  B.setBakeSetting = function(key, value){
+    if(B._applyingBakeSettings) return;
+    //Before the .aland has loaded, the in-memory manifest is an empty placeholder — writing
+    //would save THAT over the real project file. The value still applies in memory.
+    if(!B._manifestLoaded) return;
+    _bakeSetPending = Object.assign({}, _bakeSetPending || B.bakeSettings());
+    _bakeSetPending[key] = value;
+    if(_bakeSetTimer) clearTimeout(_bakeSetTimer);
+    _bakeSetTimer = setTimeout(function(){
+      var v = _bakeSetPending; _bakeSetPending = null; _bakeSetTimer = null;
+      B.setProjectSettings('bakes', v);
+    }, 400);
+  };
+  B.applyBakeSettings = function(){
+    var s = B.bakeSettings();
+    B._applyingBakeSettings = true;
+    try {
+      if(s.lightingQuality) B.ui.lightingBakeQuality = s.lightingQuality;
+      if(s.acousticQuality) B.acousticQuality = s.acousticQuality;
+      if(s.insolation) B._lastInsolationParams = s.insolation;
+      if(s.horizonSoft != null){
+        if(B.setHorizonShadowSoft) B.setHorizonShadowSoft(s.horizonSoft);
+        else B._horizonParams.soft = s.horizonSoft;
+      }
+      if(s.sun && B.setSun) B.setSun(s.sun);
+    } finally { B._applyingBakeSettings = false; }
+    if(B.onChange) B.onChange();
+  };
+  B.setLightingBakeQuality = function(q){
+    B.ui.lightingBakeQuality = q;
+    B.setBakeSetting('lightingQuality', q);
+  };
+  B.setAcousticQuality = function(q){
+    B.acousticQuality = q;
+    B.setBakeSetting('acousticQuality', q);
+  };
+
   //The one switch the shallow-water pass hangs on (settings.water.params.lbm). It lives in the
   //project, so it survives a reload and travels with the world; `opts` may be an options object
   //(see WaterFVBake's header) instead of true. It says so out loud, because a pass that stays
@@ -5464,7 +5519,9 @@
     var parts = [], stack = B.layers && B.layers._stack;
     if(stack) for(var i = 0; i < stack.layers.length; i++){
       var l = stack.layers[i];
-      if(l.kind === 'sound') continue;
+      //Sound emitters hot-reload, and an ambience bed is a painted REGION, not geometry —
+      //neither reshapes the voxel world, so neither stales the probes.
+      if(l.kind === 'sound' || l.kind === 'bed') continue;
       parts.push(l.id + ':' + ((l.opLog && l.opLog.ops) ? l.opLog.ops.length : 0) + ':' + (l.visible ? 1 : 0));
     }
     var mats = (B.director && B.director.mapJson && B.director.mapJson.materials) || [];
@@ -5668,10 +5725,20 @@
   window.ALandEditor.refreshAcousticsForBake = function(){
     var stack = B.layers && B.layers._stack;
     var hasSound = false;
+    //Ambience beds ride the same probe field (a playlist with acoustics on is reverberated
+    //by it), so an ambience-only world needs the bake as much as one with placed emitters.
     if(stack) for(var i = 0; i < stack.layers.length; i++){
-      if(stack.layers[i].kind === 'sound'){ hasSound = true; break; }
+      var k = stack.layers[i].kind;
+      if(k === 'sound' || k === 'bed'){ hasSound = true; break; }
     }
     if(!hasSound) return Promise.resolve(null);
+    //Reuse a bake that still describes this world AT THE PANEL'S QUALITY — re-casting every
+    //probe ray on each compile cost minutes for a byte-identical result.
+    var AB = B._acousticBake;
+    if(AB && AB.result && !B._acousticBakeStale() && AB.quality === B.acousticQuality){
+      console.info('[a-land editor] bake: acoustics REUSED — the ' + AB.quality + ' probe bake still matches this world');
+      return Promise.resolve('reused');
+    }
     return B.generateAcousticBake().then(null, function(e){
       console.error('[a-land editor] acoustic bake at export failed:', e);
       return null;
@@ -5743,12 +5810,41 @@
                             heightAt: heightAt, candidates: cands, onProgress: onProgress });
         res.unknownSurfaceCells = unknown;
         res.instances = cands.length;
-        B._windEnv = { result: res, bakedAt: Date.now() };
+        B._windEnv = { result: res, bakedAt: Date.now(), fingerprint: _windEnvFingerprint() };
         console.info('[a-land editor] wind environment baked: ' + nx + '×' + nz + ' cells of ' + cellM +
                      ' m, ' + cands.length + ' swaying instances, ' + unknown + ' cells of unknown surface');
         return res;
       });
     });
+  };
+
+  //What the wind bake reads: the ground's height and paint (terrain + texture layer edits),
+  //the swaying instances (objects layers), what each material counts as (surfaceType), which
+  //assets sway, and the world size. Same op-count idea as _acousticFingerprint.
+  function _windEnvFingerprint(){
+    var parts = [], stack = B.layers && B.layers._stack;
+    if(stack) for(var i = 0; i < stack.layers.length; i++){
+      var l = stack.layers[i];
+      if(l.kind !== 'terrain' && l.kind !== 'texture' && l.kind !== 'objects' && l.kind !== 'group') continue;
+      parts.push(l.id + ':' + ((l.opLog && l.opLog.ops) ? l.opLog.ops.length : 0) + ':' + (l.visible ? 1 : 0));
+    }
+    var mats = (B.director && B.director.mapJson && B.director.mapJson.materials) || [];
+    for(var m = 0; m < mats.length; m++) parts.push((mats[m] && mats[m].name) + '|' + ((mats[m] && mats[m].surfaceType) || ''));
+    var objs = (B.objects && B.objects.getAssets) ? B.objects.getAssets() : [];
+    for(var o = 0; o < objs.length; o++) parts.push(objs[o].id + '|' + JSON.stringify((objs[o].config && objs[o].config.wind) || null));
+    var size = B.getWorldSize && B.getWorldSize();
+    if(size) parts.push('w' + size[0] + 'x' + size[1]);
+    return parts.join(';');
+  }
+  //Compile's wind step: reuse the parked bake when nothing it reads has moved. Not when it
+  //shipped cells of UNKNOWN surface (tiles still in flight) — a fresh pass may fill them in.
+  B.refreshWindEnvForBake = function(){
+    var W = B._windEnv;
+    if(W && W.result && W.fingerprint === _windEnvFingerprint() && !(W.result.unknownSurfaceCells > 0)){
+      console.info('[a-land editor] bake: wind environment REUSED — nothing it reads has changed');
+      return Promise.resolve('reused');
+    }
+    return B.bakeWindEnv();
   };
 
   //THE WATER SOUND ENVIRONMENT (runtime/terrain/WaterEnv): which moving water is where and how
@@ -5809,8 +5905,15 @@
     }
     //Nothing to light, nothing to occlude, and nothing previously baked → nothing to export.
     if(!hasLighting && !hasTerrain && !B._lightingBake) return Promise.resolve(false);
-    if(B._lightingBake && !B._lightingBakeStale()) return Promise.resolve(true);
-    return B.generateLightingBake({quality: (B.ui && B.ui.lightingBakeQuality) || 'medium'})
+    var lq = (B.ui && B.ui.lightingBakeQuality) || 'medium';
+    //Reuse only at the panel's quality: a fresh Draft bake is not what an Ultra panel means.
+    //(stats.quality is unset on bakes from before quality was recorded — accept those.)
+    var LBs = B._lightingBake && B._lightingBake.stats;
+    if(B._lightingBake && !B._lightingBakeStale() && (!LBs || !LBs.quality || LBs.quality === lq)){
+      console.info('[a-land editor] bake: lighting REUSED — the ' + ((LBs && LBs.quality) || lq) + ' bake still matches this world');
+      return Promise.resolve('reused');
+    }
+    return B.generateLightingBake({quality: lq})
       .then(function(r){ return !!r; }, function(e){
         //Rethrow rather than swallow. The caller (save.js `_derived`) records this as a real
         //failure and the bake census prints it — returning false here made a crashed bake
@@ -9094,6 +9197,11 @@
       for(var m = 0; m < mats.length; m++) if(mats[m] && mats[m].movement){ wants = true; break; }
     }
     if(!wants) return Promise.resolve(false);
+    //A bake whose fingerprint still matches the world is reused — nothing it reads has moved.
+    if(B._navmeshBake && B._navmeshBake.result && !B._navmeshBakeStale()){
+      console.info('[a-land editor] bake: navmesh REUSED — the last bake still matches this world');
+      return Promise.resolve('reused');
+    }
     return B.generateNavmeshBake().then(function(r){ return !!r; }, function(e){
       console.error('[a-land editor] navmesh bake at export failed:', e);
       return false;
@@ -9782,6 +9890,7 @@
     //after the manifest, so the tiles are fetched from the pristine source when there is one.
     manifestReady.then(function(){ if(B.applyStartCamera) B.applyStartCamera(); },
                        function(){ if(B.applyStartCamera) B.applyStartCamera(); });
+    manifestReady.then(function(){ if(B.applyBakeSettings) B.applyBakeSettings(); }, function(){});
     manifestReady.then(function(){ if(d.pinCoarseHeight) d.pinCoarseHeight(); },
                        function(){ if(d.pinCoarseHeight) d.pinCoarseHeight(); });
     manifestReady

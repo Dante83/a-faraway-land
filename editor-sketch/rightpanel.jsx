@@ -242,7 +242,7 @@ function WaterSolveRow() {
   const S = (B && B._waterSolve) || null;
   const intents = (B && B.waterIntentCount) ? B.waterIntentCount() : 0;
   // Sticky solve settings (localStorage via the bridge). Interactive solves default to
-  // 2048 for iteration speed; Bake & Export re-solves at the SAME resolution (refreshWaterForBake),
+  // 2048 for iteration speed; Compile Land re-solves at the SAME resolution (refreshWaterForBake),
   // so the carve loop's walls meet the grid they were built for. Raise it here for a native bake.
   const cfg = (B && B.waterSettings) ? B.waterSettings() : {};
   const P = cfg.params || {};
@@ -323,7 +323,7 @@ function WaterSolveRow() {
             River width = width factor · √(m³/s). Meander lets channels wander off pure
             steepest-descent so parallel streams can merge. Ambient runoff rains rivers out
             of EVERY km² of terrain even with no sources placed (0 = only authored water).
-            Bake & Export always re-solves at native resolution.
+            Compile Land re-solves at the resolution of your last solve.
           </div>
         </div>
       )}
@@ -359,8 +359,9 @@ function LightingBakeRow() {
   const quality = (B && B.ui && B.ui.lightingBakeQuality) || "medium";
   const setQuality = (q) => {
     if (!B) return;
-    B.ui = B.ui || {};
-    B.ui.lightingBakeQuality = q;
+    // Through the bridge, which also persists it to the .aland — Compile Land reads this.
+    if (B.setLightingBakeQuality) B.setLightingBakeQuality(q);
+    else { B.ui = B.ui || {}; B.ui.lightingBakeQuality = q; }
     bump((x) => x + 1);
   };
   const bake = () => {
@@ -1209,6 +1210,269 @@ function NoiseEditor({ layerId }) {
   );
 }
 
+// The bed inspector. Reads the ACTIVE LAYER, because one bed is one layer now — there is no
+// bed marker to select. A layer-properties section for bed layers.
+//
+// This used to BE the playlist editor: a stack of <select> dropdowns, a Mix/Sequence toggle,
+// a raw hue slider and an "↑ move up" button. All of that has moved into the Playlist Library
+// (ambience.jsx), because a playlist is a reusable asset now — a layer references one rather
+// than owning a loose pile of clips, and a 184px rail is the wrong place to reorder a dozen
+// tracks or audition a crossfade.
+//
+// What is left is a property of the LAYER, not the brush: which playlist this painted region
+// plays, and a way to get at it. So it lives in the right panel's layer properties.
+function BedInspector() {
+  const B = window.ALandEditor;
+  const snap = useStore();
+  const A = B && B.layers;
+  const active = (A && A.getActiveLayer && A.getActiveLayer()) || null;
+  if (!active || active.kind !== "bed") return null;
+  const p = (active.bed && active.bed.params) || {};
+  const entry = (B.ambience && B.ambience.forLayer) ? B.ambience.forLayer(active) : null;
+  // A stream entry has a url where a playlist has tracks. Tested inline rather than through
+  // ambience.jsx's helper: this file loads BEFORE that one, and a two-line predicate is not
+  // worth a backwards load-order dependency.
+  const isStream = !!(entry && entry.url !== undefined);
+  const color = (window.ALand && ALand.runtime && ALand.runtime.layers.bedColor)
+    ? ALand.runtime.layers.bedColor(p, entry) : "#7d8a99";
+  const open = () => window.dispatchEvent(new CustomEvent("aland:open-ambience", { detail: { layerId: active.id } }));
+
+  return (
+    <div style={{ padding: "4px 8px 8px" }}>
+      {entry ? (
+        <div onDoubleClick={open} title="Double-click to edit"
+             style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 4, padding: "6px 8px",
+                      borderRadius: 3, background: "var(--bg-panel-2)", border: "1px solid var(--border)",
+                      cursor: "pointer" }}>
+          <span style={{ width: 10, height: 10, borderRadius: 2, flex: "0 0 auto", background: color }} />
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 11, color: "var(--text)", whiteSpace: "nowrap",
+                          overflow: "hidden", textOverflow: "ellipsis" }}>{entry.name}</div>
+            <div style={{ fontSize: 9.5, color: "var(--text-faint)", fontFamily: "var(--font-mono)" }}>
+              {isStream
+                ? "live stream"
+                : `${entry.tracks.length} track${entry.tracks.length === 1 ? "" : "s"} · ${entry.mode === "through" ? "through" : "together"}${entry.acoustics ? " · acoustic" : ""}`}
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div style={{ fontSize: 10, color: "var(--text-faint)", padding: "6px 0", lineHeight: 1.4 }}>
+          Nothing yet — this region is painted but silent.
+        </div>
+      )}
+
+      <button type="button" className="btn sm" style={{ marginTop: 6, width: "100%", justifyContent: "center" }}
+              onClick={open}>
+        {entry ? "Edit playlist…" : "Choose a playlist…"}
+      </button>
+
+      {/* No "Edge softness" here any more. It was a LAYER setting that re-feathered every
+          stroke on the layer at once, so a hard cave mouth and a soft forest fringe could not
+          coexist. Softness is the brush's Hardness now, per stroke; the layer-level control
+          that actually makes sense is Opacity, which is already in the Layers panel.
+          Colour, playback mode, acoustics and the situations gate have all moved onto the
+          PLAYLIST, so that two layers painting the same bed cannot describe it differently. */}
+      <div className="opt-note" style={{ fontSize: 10, opacity: .6, lineHeight: 1.4, marginTop: 8 }}>
+        Paint where this can be heard. Strength paints partial coverage — quieter there.
+        Opacity, in the Layers panel, sets the whole bed's level.
+      </div>
+    </div>
+  );
+}
+
+
+// Listen-here audition (Sound + Ambience chunks; a layer-properties section) — the REAL echo-engine runtime with the listener bound
+// to the editor camera (B.audition, editor/src/audition.js). The button click is the user
+// gesture that unlocks the AudioContext. Shows live voice count + whether baked acoustics
+// drive the reverb, a bake button with progress, and an amber "stale" chip when the world
+// has drifted from what the last probe bake saw (emitter edits hot-reload — never stale).
+// The world situation emitter Conditions are auditioned against. At runtime the GAME owns
+// this (echo-soundscape.setContext); the editor has no game, so the author picks it here.
+// "Any" leaves a category unconstrained, which is exactly how echo reads a missing value —
+// so the default preview hears everything, and narrowing is an explicit act.
+const PREVIEW_CATS = [
+  { key: "timeOfDay", label: "Time",    opts: [["dawn", "Dawn"], ["day", "Day"], ["dusk", "Dusk"], ["night", "Night"]] },
+  { key: "weather",   label: "Weather", opts: [["clear", "Clear"], ["cloudy", "Cloudy"], ["rain", "Rain"], ["snow", "Snow"]] },
+  { key: "waterZone", label: "Water",   opts: [["above", "Above"], ["below", "Below"]] },
+];
+
+function PreviewContext({ A, onChange }) {
+  const ctx = A.previewCtx || {};
+  const set = (k, v) => { A.setPreviewContext({ [k]: v || null }); if (onChange) onChange(); };
+  return (
+    <div style={{ marginTop: 10 }}>
+      <div className="opt-note" style={{ opacity: .7, textTransform: "uppercase", letterSpacing: ".08em", fontSize: 10 }}>
+        Preview as
+      </div>
+      <div style={{ display: "flex", gap: 6, marginTop: 4 }}>
+        {PREVIEW_CATS.map((c) => (
+          <select key={c.key} className="inp sm" title={`Audition emitters as if it were ${c.label.toLowerCase()}: …`}
+                  style={{ flex: 1, minWidth: 0 }}
+                  value={ctx[c.key] || ""} onChange={(e) => set(c.key, e.target.value)}>
+            <option value="">{c.label}: any</option>
+            {c.opts.map(([v, lbl]) => <option key={v} value={v}>{lbl}</option>)}
+          </select>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// Bake quality. The two dials cost completely different things and the UI says so, because
+// the intuition "turn everything up" is wrong here: rays are paid in BAKE SECONDS and the
+// artifact is byte-identical however many you cast, while probe density is paid in SHIPPED
+// MEGABYTES, cubically, in a file the player downloads.
+const QUALITY_ORDER = [
+  ["draft",  "Draft",  "Fast, coarse — for checking a bake lands at all"],
+  ["normal", "Normal", "The default balance"],
+  ["high",   "High",   "4× the rays; finer probes"],
+  ["ultra",  "Ultra",  "16× the rays and 6 bounces — slow, but the artifact stays sane"],
+];
+
+function fmtBytes(b) {
+  if (b == null) return "—";
+  return b >= 1e6 ? (b / 1e6).toFixed(1) + " MB" : (b / 1e3).toFixed(0) + " kB";
+}
+function fmtDur(ms) {
+  if (ms == null) return null;
+  if (ms < 1000) return Math.round(ms) + " ms";
+  if (ms < 90000) return (ms / 1000).toFixed(1) + " s";
+  return (ms / 60000).toFixed(1) + " min";
+}
+
+function BakeQuality({ onChange }) {
+  const B = window.ALandEditor;
+  const q = B.acousticQuality || "normal";
+  const plan = B.planAcousticBake ? B.planAcousticBake(q) : null;
+  // Persisted to the .aland by the bridge, so Compile Land bakes at this quality after a reload.
+  const set = (k) => { if (B.setAcousticQuality) B.setAcousticQuality(k); else B.acousticQuality = k; if (onChange) onChange(); };
+  return (
+    <div style={{ marginTop: 10 }}>
+      <div className="opt-note" style={{ opacity: .7, textTransform: "uppercase", letterSpacing: ".08em", fontSize: 10 }}>
+        Bake quality
+      </div>
+      <div style={{ display: "flex", gap: 4, marginTop: 4 }}>
+        {QUALITY_ORDER.map(([k, label, tip]) => (
+          <button key={k} type="button" className={`btn sm ${q === k ? "active" : ""}`} title={tip}
+                  style={{ flex: 1, minWidth: 0, justifyContent: "center", padding: "4px 2px", fontSize: 10 }}
+                  onClick={() => set(k)}>{label}</button>
+        ))}
+      </div>
+      {plan && (
+        <div style={{ marginTop: 6, fontSize: 10, color: "var(--text-faint)", fontFamily: "var(--font-mono)", lineHeight: 1.5 }}>
+          <div>{plan.rayCount} rays · {plan.maxBounces} bounces — bake time only</div>
+          <div>{plan.nx}×{plan.ny}×{plan.nz} probes · {fmtBytes(plan.bytes)} shipped</div>
+          <div>{plan.spacingX.toFixed(1)}m apart, {plan.spacingY.toFixed(1)}m vertically</div>
+          {plan.estimateMs != null && <div>≈ {fmtDur(plan.estimateMs)} on this machine</div>}
+        </div>
+      )}
+      {plan && plan.clampedXZ && (
+        // Say the CONSEQUENCE first, in something the author can picture, then the reason.
+        // The trap being surfaced is that probeSpacing is advisory — on a big world, asking
+        // for finer spacing changes nothing, which otherwise reads as a broken setting.
+        // Only the HORIZONTAL cap is worth a warning: vertical layers are coarse by design
+        // (acoustics change far less with height than across ground), and mentioning both
+        // produced a scary number that described nothing the author would ever paint.
+        <div style={{ marginTop: 5, fontSize: 10, color: "#e8b04a", lineHeight: 1.45 }}>
+          Caves or dips narrower than {Math.round(plan.spacingX)}m won’t be heard — this world
+          is too wide to sample any finer without a huge download, so finer settings won’t
+          change it.
+        </div>
+      )}
+    </div>
+  );
+}
+
+// One line per painted bed, saying whether it is audible and — when it is not — why.
+// A silent region looks identical whether nothing is assigned to it, its playlist is empty,
+// its clips have gone missing or you are simply standing outside it. Guessing between those
+// is the whole of the "ambience doesn't work" experience, so name the cause instead.
+function BedAudibility({ A }) {
+  const beds = (A && A.describeBeds) ? A.describeBeds() : [];
+  if (!beds.length) return null;
+  return (
+    <div style={{ marginTop: 8, paddingTop: 8, borderTop: "1px solid var(--border-soft)" }}>
+      <div style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase",
+                    letterSpacing: ".06em", marginBottom: 4 }}>
+        Ambience · {beds.length} bed{beds.length === 1 ? "" : "s"}
+      </div>
+      {beds.map(b => (
+        <div key={b.id} style={{ display: "flex", alignItems: "baseline", gap: 6, fontSize: 10, lineHeight: 1.6 }}>
+          <span style={{ width: 6, height: 6, borderRadius: 3, flex: "0 0 auto",
+                         background: b.live ? "var(--good, #7fae8c)" : (b.why === "loading…" ? "var(--warn, #c9a86a)" : "var(--text-faint)") }} />
+          <span style={{ flex: "0 1 auto", minWidth: 0, color: "var(--text-dim)",
+                         whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{b.name}</span>
+          <span style={{ flex: 1, textAlign: "right", color: b.live ? "var(--text-dim)" : "var(--text-faint)",
+                         fontFamily: "var(--font-mono)", whiteSpace: "nowrap" }}>
+            {b.why ? b.why : (b.coverage != null ? `audible · ${Math.round(b.coverage * 100)}%` : "audible")}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function ListenBody() {
+  const B = window.ALandEditor;
+  const [, force] = React.useReducer((x) => x + 1, 0);
+  const [bakeProg, setBakeProg] = useState(0);   // 0 = idle, else 0..1
+  React.useEffect(() => { const id = setInterval(force, 500); return () => clearInterval(id); }, []);
+  const A = B && B.audition;
+  if (!A) return null;
+  const d = A.describe();
+  const hasBake = !!(B._acousticBake && B._acousticBake.result);
+  const stale = !!(B._acousticBakeStale && B._acousticBakeStale());
+  const toggle = () => { (A.active ? Promise.resolve(A.stop()) : A.start()).then(force); };
+  const bake = () => {
+    if (bakeProg) return;
+    setBakeProg(0.01);
+    B.generateAcousticBake(null, (frac) => setBakeProg(Math.max(0.01, Math.min(1, frac))))
+      .then(() => setBakeProg(0), () => setBakeProg(0));
+  };
+  // A failed bake used to look identical to a bake never attempted. Show the reason.
+  const bakeErr = B._acousticBakeError || null;
+  const status = A.state === "error" ? (A.error || "audio unavailable")
+    : A.active ? `${d.voices} playing · ${d.baked ? "baked acoustics" : "distance only"}`
+    : hasBake ? "ready · bake loaded"
+    : bakeErr ? `bake failed — ${bakeErr}`
+    : "no acoustic bake — distance preview only";
+  return (
+    <div style={{ padding: "4px 8px 8px" }}>
+      <button type="button" className={`btn sm ${A.active ? "active" : ""}`}
+              title="Hear the world from the editor camera — echo-engine's real spatializer (HRTF + baked reverb/occlusion)"
+              style={{ width: "100%", justifyContent: "center" }}
+              onClick={toggle}>
+        {A.active ? "■ Stop listening" : "▶ Listen"}
+      </button>
+      <div style={{ marginTop: 6, fontSize: 10, color: (A.state === "error" || bakeErr) ? "#e07a6a" : "var(--text-faint)", fontFamily: "var(--font-mono)" }}>
+        {status}
+      </div>
+      {A.active && (
+        <Slider label="Volume" value={Math.round((A.volume ?? 1) * 100)} min={0} max={200} unit="%"
+                onChange={(x) => { A.setVolume(x / 100); }} />
+      )}
+      <BedAudibility A={A} />
+      <PreviewContext A={A} onChange={force} />
+      <BakeQuality onChange={force} />
+      <button type="button" className="btn sm" disabled={!!bakeProg}
+              title="Voxelize the world + cast the acoustic probe rays (runs in a worker; feeds reverb/occlusion here and in soundscape.json)"
+              style={{ marginTop: 8, width: "100%", justifyContent: "center", opacity: bakeProg ? 0.7 : 1 }}
+              onClick={bake}>
+        {bakeProg ? `Baking… ${Math.round(bakeProg * 100)}%` : (hasBake ? (stale ? "Re-bake acoustics (stale)" : "Re-bake acoustics") : "Bake acoustics")}
+      </button>
+    </div>
+  );
+}
+
+// The section-head chip for ListenBody: the world has drifted from what the last probe bake saw.
+function ListenStaleChip() {
+  const B = window.ALandEditor;
+  const [, force] = React.useReducer((x) => x + 1, 0);
+  React.useEffect(() => { const id = setInterval(force, 500); return () => clearInterval(id); }, []);
+  if (!(B && B._acousticBakeStale && B._acousticBakeStale())) return null;
+  return <span className="prop-chip warn" title="Terrain/objects/materials changed since the last acoustic bake">bake stale</span>;
+}
+
 // The layer panel's "⋯" operations menu. Groups the per-layer terrain ops under one
 // dropdown: Smooth/Clear MODIFY the active layer (disabled unless a content layer is
 // selected); Erosion bake (below the divider) GENERATES a new layer. Terrain chunk only.
@@ -1249,10 +1513,88 @@ function LayerOpsMenu({ isContent, onAction }) {
   );
 }
 
+// Layer properties live in their OWN pane under the list, not stacked above it. Stacked, a tall
+// chunk (Lighting's three rows, an insolation mask, the navmesh capsule) squeezed the list to
+// nothing and you could no longer scroll or pick a layer. Now the props pane is a fixed height set
+// by a draggable divider (a CAP that shrank to content made dragging up do nothing), the list
+// keeps the rest, and every section folds. Cap + folds are a per-viewer convenience → localStorage, never project data.
+const RP_PROPS_KEY = "aland.rightProps";
+const RP_LIST_MIN = 96;   // px the layer list never gives up
+function rpPrefs() {
+  try { return JSON.parse(localStorage.getItem(RP_PROPS_KEY) || "{}") || {}; } catch (e) { return {}; }
+}
+function rpSavePrefs(patch) {
+  try { localStorage.setItem(RP_PROPS_KEY, JSON.stringify({ ...rpPrefs(), ...patch })); } catch (e) {}
+}
+
+function PropSection({ id, label, aside, folded, onToggle, children }) {
+  return (
+    <div className={`prop-section ${folded ? "folded" : ""}`}>
+      <div className="head" onClick={() => onToggle(id)}>
+        <span>{label}</span>
+        <span className="grow" />
+        {aside}
+        <span className="chev" style={{ transform: folded ? "rotate(-90deg)" : "rotate(0)" }}><I.Chev /></span>
+      </div>
+      {!folded && <div className="body">{children}</div>}
+    </div>
+  );
+}
+
 function RightPanel({ state, setState, onAction }) {
   const snap = useStore();
   const dragId = useRef(null);
   const [tab, setTab] = useState("layers"); // "layers" | "assets"
+  const panelRef = useRef(null);
+  const [propsH, setPropsH] = useState(() => rpPrefs().h || null);   // null = default (45%)
+  const [folded, setFolded] = useState(() => rpPrefs().folded || {});
+  const toggleFold = (id) => setFolded((f) => {
+    const next = { ...f, [id]: !f[id] };
+    rpSavePrefs({ folded: next });
+    return next;
+  });
+  // "split" (list over props) | "hidden" (list fills the panel) | "max" (props fill it).
+  const [propsMode, setPropsModeRaw] = useState(() => rpPrefs().mode || "split");
+  const setPropsMode = (m) => { setPropsModeRaw(m); rpSavePrefs({ mode: m }); };
+  // Drag the Properties bar: the pane grows as it moves UP, exactly 1:1 with the cursor. Measured
+  // as a DELTA from the pane's real rendered height at mousedown — computing it from the panel's
+  // bottom edge drifted whenever flex resolved the pane to a different height than asked for.
+  // Clamped so the list keeps RP_LIST_MIN; dragging from hidden/max drops back to a split.
+  const onSplitDown = (e) => {
+    if (e.button !== 0 || e.target.closest("button")) return;
+    e.preventDefault();
+    const panel = panelRef.current;
+    const list = panel && panel.querySelector(".layer-list");
+    const pane = panel && panel.querySelector(".layer-props");
+    if (!panel || !list) return;
+    const startY = e.clientY;
+    const startH = (propsMode === "hidden" || !pane) ? 0 : pane.getBoundingClientRect().height;
+    const listH = propsMode === "max" ? 0 : list.getBoundingClientRect().height;
+    const maxH = startH + listH - RP_LIST_MIN;
+    let h = startH;
+    // While dragging, the list must not react: rows under the cursor would hover/select as if
+    // poked. `rp-dragging` turns off pointer events on the panes and pins the row-resize cursor.
+    panel.classList.add("rp-dragging");
+    document.body.style.cursor = "row-resize";
+    let moved = false;
+    const move = (ev) => {
+      ev.preventDefault();
+      if (!moved) { moved = true; if (propsMode !== "split") setPropsMode("split"); }
+      h = Math.round(Math.max(28, Math.min(maxH, startH + (startY - ev.clientY))));
+      setPropsH(h);
+    };
+    const up = () => {
+      window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up);
+      panel.classList.remove("rp-dragging");
+      document.body.style.cursor = "";
+      if (moved) rpSavePrefs({ h });
+    };
+    window.addEventListener("mousemove", move); window.addEventListener("mouseup", up);
+  };
+  const resetSplit = (e) => {
+    if (e.target.closest("button")) return;
+    setPropsH(null); rpSavePrefs({ h: null }); setPropsMode("split");
+  };
 
   if (!state.showRight) {
     return <div className="collapse-strip" onClick={() => setState(s => ({ ...s, showRight: true }))}
@@ -1317,8 +1659,40 @@ function RightPanel({ state, setState, onAction }) {
     );
   }
 
+  // The layer-properties pane, in order: [id, label, body, head chip]. Ids key the folds, so
+  // they are per-section and shared across layers (fold Mask once, it stays folded).
+  const setMaskPatch = (patch) => {
+    // Call as a METHOD on A so `this` stays the store (a detached `fn(...)` loses it →
+    // "this._stack is undefined"). setMask/setTextureMask both read this._stack.
+    if (activeChunk === "texture") { if (A.setTextureMask) A.setTextureMask(activeId, patch); }
+    else if (activeChunk === "objects") { if (A.setObjectMask) A.setObjectMask(activeId, patch); }
+    else { if (A.setMask) A.setMask(activeId, patch); }
+  };
+  const props = [];
+  if (activeChunk === "water") props.push(["water", "Water solve", <WaterSolveRow />]);
+  if (activeChunk === "lighting") {
+    props.push(["lightBake", "Lighting bake", <LightingBakeRow />]);
+    props.push(["sun", "Sun", <SunRow />]);
+    props.push(["sunShadow", "Sun shadows", <SunShadowRow />]);
+  }
+  if (activeChunk === "navmesh") props.push(["navmesh", "Navmesh", <NavmeshBakeRow />]);
+  if (activeChunk === "paths") props.push(["roadFit", "Road fit", <RoadFitRow onAction={onAction} />]);
+  // The live noise generator sits right above the mask that gates where it lands. Only while
+  // the layer holds a live (unflattened) spec — flattened, it is plain baked height.
+  if (activeChunk === "terrain" && isContent && B && B.getNoiseSpec && B.getNoiseSpec(activeId))
+    props.push(["noise", "Noise", <NoiseEditor layerId={activeId} />]);
+  // Masks gate where a layer applies by the surface below: terrain, texture (rock-on-slopes,
+  // snow-up-high) and objects (scatter only on slopes / in valleys / above the waterline).
+  if (showMask) props.push(["mask", "Mask", <MaskEditor layer={active} onChange={setMaskPatch} />]);
+  // A bed's playlist is a property of the LAYER (the region), not of the brush painting it.
+  if (active && active.kind === "bed") props.push(["bed", "Plays", <BedInspector />]);
+  // Listen + the acoustic bake belong to BOTH sound chunks: ambience beds ride the same engine
+  // and probe field, and are exactly what you want to walk around inside while painting.
+  if (activeChunk === "sound" || activeChunk === "bed")
+    props.push(["listen", "Listen & acoustics", <ListenBody />, <ListenStaleChip />]);
+
   return (
-    <div className="rightpanel">
+    <div className="rightpanel" ref={panelRef}>
       {state.showMinimap && <MiniMap inline />}
 
       {tab === "assets" && <AssetBrowser />}
@@ -1350,30 +1724,7 @@ function RightPanel({ state, setState, onAction }) {
         )}
       </div>
 
-      {activeChunk === "water" && <WaterSolveRow />}
-
-      {activeChunk === "lighting" && <LightingBakeRow />}
-      {activeChunk === "lighting" && <SunRow />}
-      {activeChunk === "lighting" && <SunShadowRow />}
-
-      {activeChunk === "navmesh" && <NavmeshBakeRow />}
-
-      {activeChunk === "paths" && <RoadFitRow onAction={onAction} />}
-
-      {/* Live noise-layer inspector: only renders while the active terrain layer holds a
-          live (unflattened) noise spec — the generator's controls sit right above the mask
-          that gates where it lands. */}
-      {activeChunk === "terrain" && isContent && <NoiseEditor layerId={activeId} />}
-
-      {showMask && <MaskEditor layer={active} onChange={(patch) => {
-        // Call as a METHOD on A so `this` stays the store (a detached `fn(...)` loses it →
-        // "this._stack is undefined"). setMask/setTextureMask both read this._stack.
-        if (activeChunk === "texture") { if (A.setTextureMask) A.setTextureMask(activeId, patch); }
-        else if (activeChunk === "objects") { if (A.setObjectMask) A.setObjectMask(activeId, patch); }
-        else { if (A.setMask) A.setMask(activeId, patch); }
-      }} />}
-
-      <div className="layer-list">
+      <div className="layer-list" style={(props.length > 0 && propsMode === "max") ? { display: "none" } : undefined}>
         {layers.map(l => {
           if (hiddenByCollapse(l)) return null;
           const isGroup = l.kind === "group";
@@ -1389,6 +1740,32 @@ function RightPanel({ state, setState, onAction }) {
                             onOpenMaterial={(id) => onAction && onAction("openMaterial", id)} />;
         })}
       </div>
+
+      {props.length > 0 && <>
+        <div className="rp-split" onMouseDown={onSplitDown} onDoubleClick={resetSplit}
+             title="Drag to resize · double-click to reset">
+          <span className="grip"><I.Grip /></span>
+          <span className="lbl">Properties</span>
+          <span className="grow" />
+          <button className="iconbtn" title={propsMode === "max" ? "Back to split (show the layer list)" : "Fill the panel with properties"}
+                  onClick={() => setPropsMode(propsMode === "max" ? "split" : "max")}>
+            {propsMode === "max" ? <I.FullscreenExit /> : <I.Fullscreen />}
+          </button>
+          <button className="iconbtn" title={propsMode === "hidden" ? "Show properties" : "Hide properties"}
+                  onClick={() => setPropsMode(propsMode === "hidden" ? "split" : "hidden")}>
+            <I.Chev dir={propsMode === "hidden" ? "up" : "down"} />
+          </button>
+        </div>
+        {propsMode !== "hidden" && (
+        <div className={`layer-props ${propsMode === "max" ? "max" : ""}`}
+             style={propsMode === "max" ? undefined : { height: propsH != null ? propsH : "45%" }}>
+          {props.map(([id, label, body, aside]) => (
+            <PropSection key={id} id={id} label={label} aside={aside}
+                         folded={!!folded[id]} onToggle={toggleFold}>{body}</PropSection>
+          ))}
+        </div>
+        )}
+      </>}
       </>}
     </div>
   );

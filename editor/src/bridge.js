@@ -786,6 +786,8 @@ window.ALandEditor = window.ALandEditor || {};
   B.setSun = function(patch){
     var s = B.getSun(), k;
     if(patch) for(k in patch) if(patch.hasOwnProperty(k)) s[k] = patch[k];
+    //Persist to the .aland (settings.bakes.sun; debounced there) so the sun survives a reload.
+    if(patch && B.setBakeSetting) B.setBakeSetting('sun', Object.assign({}, s));
     var e = ALand.core.SunCycle.evaluate(s);
     B.sunState = e;
 

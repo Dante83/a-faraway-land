@@ -15,11 +15,10 @@ const MENU_TREE = [
     { type: "item", id: "impo",   label: "Import Object…",         action: "openObjects" },
     { type: "item", id: "exp",    label: "Export Heightmap…" },
     { type: "sep" },
-    { type: "item", id: "bake",   label: "Bake & Export…",         kbd: "⌘B", action: "openBake" },
-    // Compile bakes first now, so this is the one-button path and the item above is the
-    // "flatten without packaging" shortcut. Say so in the label — the two used to look like
-    // alternatives, and picking the wrong one shipped a stale build with no warning.
-    { type: "item", id: "compile",label: "Compile Land… (bakes first)", action: "openCompile" },
+    // The ONE path from authoring to a build: Compile bakes first (compile.js _bakePrelude).
+    // "Bake & Export" used to sit beside it as a flatten-only step; two items that looked like
+    // alternatives let you ship a stale build, so it is gone.
+    { type: "item", id: "compile",label: "Compile Land…",          action: "openCompile" },
     { type: "sep" },
     { type: "item", id: "prefs",  label: "Preferences…",           action: "openPreferences" },
   ]},

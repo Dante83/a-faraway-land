@@ -652,7 +652,7 @@ const DEFAULT_CONDITION = {
 //     the HOST to report a speed (echo-soundscape.setContext); hosts that don't are permissive.
 //   • all enabled categories/ranges AND together for the final "is this active right now" test.
 //   • the world situation comes from the game at runtime; in the editor it's the Listen
-//     panel's "Preview as" selectors (see ListenBlock).
+//     panel's "Preview as" selectors (see ListenBody, rightpanel.jsx).
 // How often a source sounds, and how much it varies. Everything here maps straight onto
 // echo's ecotope pool machinery — intervals, probability, position scatter, volume/pitch
 // ranges have all shipped for a while; a-land just never authored a pool.
@@ -2052,86 +2052,6 @@ const SND_XF_TOOLS = { select: 1, marquee: 1, move: 1, rotate: 1, duplicate: 1 }
 // sliders and the viewport gizmo file identical ops) and Emitter (clip reassign, volume trim,
 // line curve mode, conditions — all per-instance edits via _patchSoundInstances = one undo
 // step each). Selection may span sound layers; commits scope ops per layer.
-// The bed inspector. Reads the ACTIVE LAYER, because one bed is one layer now — there is no
-// bed marker to select. Shown under the Ambience paint tools.
-//
-// This used to BE the playlist editor: a stack of <select> dropdowns, a Mix/Sequence toggle,
-// a raw hue slider and an "↑ move up" button. All of that has moved into the Playlist Library
-// (ambience.jsx), because a playlist is a reusable asset now — a layer references one rather
-// than owning a loose pile of clips, and a 184px rail is the wrong place to reorder a dozen
-// tracks or audition a crossfade.
-//
-// What is left is the one thing that genuinely belongs beside the brush: which playlist this
-// painted region plays, and a way to get at it.
-function BedInspector() {
-  const B = window.ALandEditor;
-  const snap = useStore();
-  const A = B && B.layers;
-  const active = (A && A.getActiveLayer && A.getActiveLayer()) || null;
-  if (!active || active.kind !== "bed") {
-    return (
-      <div className="opt-note" style={{ fontSize: 10, opacity: .7, lineHeight: 1.4, marginTop: 8 }}>
-        Select a bed layer to paint, or add one with <b>+</b> in the Ambience layers.
-      </div>
-    );
-  }
-  const p = (active.bed && active.bed.params) || {};
-  const entry = (B.ambience && B.ambience.forLayer) ? B.ambience.forLayer(active) : null;
-  // A stream entry has a url where a playlist has tracks. Tested inline rather than through
-  // ambience.jsx's helper: this file loads BEFORE that one, and a two-line predicate is not
-  // worth a backwards load-order dependency.
-  const isStream = !!(entry && entry.url !== undefined);
-  const color = (window.ALand && ALand.runtime && ALand.runtime.layers.bedColor)
-    ? ALand.runtime.layers.bedColor(p, entry) : "#7d8a99";
-  const open = () => window.dispatchEvent(new CustomEvent("aland:open-ambience", { detail: { layerId: active.id } }));
-
-  return (
-    <>
-      <div className="opt-note" style={{ marginTop: 10, opacity: .7, textTransform: "uppercase", letterSpacing: ".08em", fontSize: 10 }}>
-        Plays
-      </div>
-
-      {entry ? (
-        <div onDoubleClick={open} title="Double-click to edit"
-             style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 4, padding: "6px 8px",
-                      borderRadius: 3, background: "var(--bg-panel-2)", border: "1px solid var(--border)",
-                      cursor: "pointer" }}>
-          <span style={{ width: 10, height: 10, borderRadius: 2, flex: "0 0 auto", background: color }} />
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 11, color: "var(--text)", whiteSpace: "nowrap",
-                          overflow: "hidden", textOverflow: "ellipsis" }}>{entry.name}</div>
-            <div style={{ fontSize: 9.5, color: "var(--text-faint)", fontFamily: "var(--font-mono)" }}>
-              {isStream
-                ? "live stream"
-                : `${entry.tracks.length} track${entry.tracks.length === 1 ? "" : "s"} · ${entry.mode === "through" ? "through" : "together"}${entry.acoustics ? " · acoustic" : ""}`}
-            </div>
-          </div>
-        </div>
-      ) : (
-        <div style={{ fontSize: 10, color: "var(--text-faint)", padding: "6px 0", lineHeight: 1.4 }}>
-          Nothing yet — this region is painted but silent.
-        </div>
-      )}
-
-      <button type="button" className="btn sm" style={{ marginTop: 6, width: "100%", justifyContent: "center" }}
-              onClick={open}>
-        {entry ? "Edit playlist…" : "Choose a playlist…"}
-      </button>
-
-      {/* No "Edge softness" here any more. It was a LAYER setting that re-feathered every
-          stroke on the layer at once, so a hard cave mouth and a soft forest fringe could not
-          coexist. Softness is the brush's Hardness now, per stroke; the layer-level control
-          that actually makes sense is Opacity, which is already in the Layers panel.
-          Colour, playback mode, acoustics and the situations gate have all moved onto the
-          PLAYLIST, so that two layers painting the same bed cannot describe it differently. */}
-      <div className="opt-note" style={{ fontSize: 10, opacity: .6, lineHeight: 1.4, marginTop: 8 }}>
-        Paint where this can be heard. Strength paints partial coverage — quieter there.
-        Opacity, in the Layers panel, sets the whole bed's level.
-      </div>
-    </>
-  );
-}
-
 function SoundInspector({ tool }) {
   const B = window.ALandEditor;
   const [, force] = React.useReducer((x) => x + 1, 0);
@@ -2223,7 +2143,7 @@ function SoundInspector({ tool }) {
           writing mode:"loop", so an emitter that was never made periodic stays byte-identical
           to one that was and got reverted. */}
       {/* (Beds are no longer emitter instances — one bed is one LAYER, edited by BedInspector
-          under the Paint Region tool.) */}
+          in the right panel's layer properties.) */}
       {insts.some((c) => c.emitterKind !== "listener") && (
         <TriggerEditor value={insts[0].trigger}
                        onChange={(t) => patchAll((c) => {
@@ -2581,196 +2501,6 @@ function LightInspector({ tool }) {
     </div>
   );
 }
-
-// Listen-here audition (Sound mode) — the REAL echo-engine runtime with the listener bound
-// to the editor camera (B.audition, editor/src/audition.js). The button click is the user
-// gesture that unlocks the AudioContext. Shows live voice count + whether baked acoustics
-// drive the reverb, a bake button with progress, and an amber "stale" chip when the world
-// has drifted from what the last probe bake saw (emitter edits hot-reload — never stale).
-// The world situation emitter Conditions are auditioned against. At runtime the GAME owns
-// this (echo-soundscape.setContext); the editor has no game, so the author picks it here.
-// "Any" leaves a category unconstrained, which is exactly how echo reads a missing value —
-// so the default preview hears everything, and narrowing is an explicit act.
-const PREVIEW_CATS = [
-  { key: "timeOfDay", label: "Time",    opts: [["dawn", "Dawn"], ["day", "Day"], ["dusk", "Dusk"], ["night", "Night"]] },
-  { key: "weather",   label: "Weather", opts: [["clear", "Clear"], ["cloudy", "Cloudy"], ["rain", "Rain"], ["snow", "Snow"]] },
-  { key: "waterZone", label: "Water",   opts: [["above", "Above"], ["below", "Below"]] },
-];
-
-function PreviewContext({ A, onChange }) {
-  const ctx = A.previewCtx || {};
-  const set = (k, v) => { A.setPreviewContext({ [k]: v || null }); if (onChange) onChange(); };
-  return (
-    <div style={{ marginTop: 10 }}>
-      <div className="opt-note" style={{ opacity: .7, textTransform: "uppercase", letterSpacing: ".08em", fontSize: 10 }}>
-        Preview as
-      </div>
-      <div style={{ display: "flex", gap: 6, marginTop: 4 }}>
-        {PREVIEW_CATS.map((c) => (
-          <select key={c.key} className="inp sm" title={`Audition emitters as if it were ${c.label.toLowerCase()}: …`}
-                  style={{ flex: 1, minWidth: 0 }}
-                  value={ctx[c.key] || ""} onChange={(e) => set(c.key, e.target.value)}>
-            <option value="">{c.label}: any</option>
-            {c.opts.map(([v, lbl]) => <option key={v} value={v}>{lbl}</option>)}
-          </select>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-// Bake quality. The two dials cost completely different things and the UI says so, because
-// the intuition "turn everything up" is wrong here: rays are paid in BAKE SECONDS and the
-// artifact is byte-identical however many you cast, while probe density is paid in SHIPPED
-// MEGABYTES, cubically, in a file the player downloads.
-const QUALITY_ORDER = [
-  ["draft",  "Draft",  "Fast, coarse — for checking a bake lands at all"],
-  ["normal", "Normal", "The default balance"],
-  ["high",   "High",   "4× the rays; finer probes"],
-  ["ultra",  "Ultra",  "16× the rays and 6 bounces — slow, but the artifact stays sane"],
-];
-
-function fmtBytes(b) {
-  if (b == null) return "—";
-  return b >= 1e6 ? (b / 1e6).toFixed(1) + " MB" : (b / 1e3).toFixed(0) + " kB";
-}
-function fmtDur(ms) {
-  if (ms == null) return null;
-  if (ms < 1000) return Math.round(ms) + " ms";
-  if (ms < 90000) return (ms / 1000).toFixed(1) + " s";
-  return (ms / 60000).toFixed(1) + " min";
-}
-
-function BakeQuality({ onChange }) {
-  const B = window.ALandEditor;
-  const q = B.acousticQuality || "normal";
-  const plan = B.planAcousticBake ? B.planAcousticBake(q) : null;
-  const set = (k) => { B.acousticQuality = k; if (onChange) onChange(); };
-  return (
-    <div style={{ marginTop: 10 }}>
-      <div className="opt-note" style={{ opacity: .7, textTransform: "uppercase", letterSpacing: ".08em", fontSize: 10 }}>
-        Bake quality
-      </div>
-      <div style={{ display: "flex", gap: 4, marginTop: 4 }}>
-        {QUALITY_ORDER.map(([k, label, tip]) => (
-          <button key={k} type="button" className={`btn sm ${q === k ? "active" : ""}`} title={tip}
-                  style={{ flex: 1, minWidth: 0, justifyContent: "center", padding: "4px 2px", fontSize: 10 }}
-                  onClick={() => set(k)}>{label}</button>
-        ))}
-      </div>
-      {plan && (
-        <div style={{ marginTop: 6, fontSize: 10, color: "var(--text-faint)", fontFamily: "var(--font-mono)", lineHeight: 1.5 }}>
-          <div>{plan.rayCount} rays · {plan.maxBounces} bounces — bake time only</div>
-          <div>{plan.nx}×{plan.ny}×{plan.nz} probes · {fmtBytes(plan.bytes)} shipped</div>
-          <div>{plan.spacingX.toFixed(1)}m apart, {plan.spacingY.toFixed(1)}m vertically</div>
-          {plan.estimateMs != null && <div>≈ {fmtDur(plan.estimateMs)} on this machine</div>}
-        </div>
-      )}
-      {plan && plan.clampedXZ && (
-        // Say the CONSEQUENCE first, in something the author can picture, then the reason.
-        // The trap being surfaced is that probeSpacing is advisory — on a big world, asking
-        // for finer spacing changes nothing, which otherwise reads as a broken setting.
-        // Only the HORIZONTAL cap is worth a warning: vertical layers are coarse by design
-        // (acoustics change far less with height than across ground), and mentioning both
-        // produced a scary number that described nothing the author would ever paint.
-        <div style={{ marginTop: 5, fontSize: 10, color: "#e8b04a", lineHeight: 1.45 }}>
-          Caves or dips narrower than {Math.round(plan.spacingX)}m won’t be heard — this world
-          is too wide to sample any finer without a huge download, so finer settings won’t
-          change it.
-        </div>
-      )}
-    </div>
-  );
-}
-
-// One line per painted bed, saying whether it is audible and — when it is not — why.
-// A silent region looks identical whether nothing is assigned to it, its playlist is empty,
-// its clips have gone missing or you are simply standing outside it. Guessing between those
-// is the whole of the "ambience doesn't work" experience, so name the cause instead.
-function BedAudibility({ A }) {
-  const beds = (A && A.describeBeds) ? A.describeBeds() : [];
-  if (!beds.length) return null;
-  return (
-    <div style={{ marginTop: 8, paddingTop: 8, borderTop: "1px solid var(--border-soft)" }}>
-      <div style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase",
-                    letterSpacing: ".06em", marginBottom: 4 }}>
-        Ambience · {beds.length} bed{beds.length === 1 ? "" : "s"}
-      </div>
-      {beds.map(b => (
-        <div key={b.id} style={{ display: "flex", alignItems: "baseline", gap: 6, fontSize: 10, lineHeight: 1.6 }}>
-          <span style={{ width: 6, height: 6, borderRadius: 3, flex: "0 0 auto",
-                         background: b.live ? "var(--good, #7fae8c)" : (b.why === "loading…" ? "var(--warn, #c9a86a)" : "var(--text-faint)") }} />
-          <span style={{ flex: "0 1 auto", minWidth: 0, color: "var(--text-dim)",
-                         whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{b.name}</span>
-          <span style={{ flex: 1, textAlign: "right", color: b.live ? "var(--text-dim)" : "var(--text-faint)",
-                         fontFamily: "var(--font-mono)", whiteSpace: "nowrap" }}>
-            {b.why ? b.why : (b.coverage != null ? `audible · ${Math.round(b.coverage * 100)}%` : "audible")}
-          </span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function ListenBlock() {
-  const B = window.ALandEditor;
-  const [, force] = React.useReducer((x) => x + 1, 0);
-  const [bakeProg, setBakeProg] = useState(0);   // 0 = idle, else 0..1
-  React.useEffect(() => { const id = setInterval(force, 500); return () => clearInterval(id); }, []);
-  const A = B && B.audition;
-  if (!A) return null;
-  const d = A.describe();
-  const hasBake = !!(B._acousticBake && B._acousticBake.result);
-  const stale = !!(B._acousticBakeStale && B._acousticBakeStale());
-  const toggle = () => { (A.active ? Promise.resolve(A.stop()) : A.start()).then(force); };
-  const bake = () => {
-    if (bakeProg) return;
-    setBakeProg(0.01);
-    B.generateAcousticBake(null, (frac) => setBakeProg(Math.max(0.01, Math.min(1, frac))))
-      .then(() => setBakeProg(0), () => setBakeProg(0));
-  };
-  // A failed bake used to look identical to a bake never attempted. Show the reason.
-  const bakeErr = B._acousticBakeError || null;
-  const status = A.state === "error" ? (A.error || "audio unavailable")
-    : A.active ? `${d.voices} playing · ${d.baked ? "baked acoustics" : "distance only"}`
-    : hasBake ? "ready · bake loaded"
-    : bakeErr ? `bake failed — ${bakeErr}`
-    : "no acoustic bake — distance preview only";
-  return (
-    <div className="tool-section">
-      <div className="head">
-        <span>Listen</span>
-        {stale && <span title="Terrain/objects/materials changed since the last acoustic bake"
-                        style={{ color: "#e8b04a", fontSize: 10, textTransform: "uppercase", letterSpacing: ".06em" }}>bake stale</span>}
-      </div>
-      <div style={{ padding: "0 10px 10px" }}>
-        <button type="button" className={`btn sm ${A.active ? "active" : ""}`}
-                title="Hear the world from the editor camera — echo-engine's real spatializer (HRTF + baked reverb/occlusion)"
-                style={{ width: "100%", justifyContent: "center" }}
-                onClick={toggle}>
-          {A.active ? "■ Stop listening" : "▶ Listen"}
-        </button>
-        <div style={{ marginTop: 6, fontSize: 10, color: (A.state === "error" || bakeErr) ? "#e07a6a" : "var(--text-faint)", fontFamily: "var(--font-mono)" }}>
-          {status}
-        </div>
-        {A.active && (
-          <Slider label="Volume" value={Math.round((A.volume ?? 1) * 100)} min={0} max={200} unit="%"
-                  onChange={(x) => { A.setVolume(x / 100); }} />
-        )}
-        <BedAudibility A={A} />
-        <PreviewContext A={A} onChange={force} />
-        <BakeQuality onChange={force} />
-        <button type="button" className="btn sm" disabled={!!bakeProg}
-                title="Voxelize the world + cast the acoustic probe rays (runs in a worker; feeds reverb/occlusion here and in soundscape.json)"
-                style={{ marginTop: 8, width: "100%", justifyContent: "center", opacity: bakeProg ? 0.7 : 1 }}
-                onClick={bake}>
-          {bakeProg ? `Baking… ${Math.round(bakeProg * 100)}%` : (hasBake ? (stale ? "Re-bake acoustics (stale)" : "Re-bake acoustics") : "Bake acoustics")}
-        </button>
-      </div>
-    </div>
-  );
-}
-
 // World workspace: the height the Height Brush / Height Fill paint, on a black→white track
 // spanning the map's Black…White range. The value is metres and snaps to the closest of the
 // 256 greys the map can show (painting itself stores floats — only the display is 8-bit).
@@ -2858,13 +2588,6 @@ function LeftRail({ state, setState }) {
         })}
       </div>
 
-      {/* Listen + the acoustic bake belong to BOTH sound chunks. Ambience beds are spatialized
-          by the same engine, ride the same probe field when `acoustics` is on, and are exactly
-          the thing you most want to walk around inside while painting — gating this on `sound`
-          meant you had to switch chunks to hear the region you were painting, and switching
-          chunks means selecting a different layer. */}
-      {!world && (state.mode === "sound" || state.mode === "ambience") && <ListenBlock />}
-
       {sections.map(sec => {
         const key = (world ? "world." : "") + state.mode + '.' + sec.id;
         const isCollapsed = !!collapsed[key];
@@ -2904,9 +2627,6 @@ function LeftRail({ state, setState }) {
         {world ? null : <>
         {state.mode === "objects" && OBJ_XF_TOOLS[state.tool] && <TransformInspector tool={state.tool} />}
         {state.mode === "sound" && SND_XF_TOOLS[state.tool] && <SoundInspector tool={state.tool} />}
-        {/* Ambience has no selection: the bed IS the active layer, so its inspector is always
-            up in this mode rather than gated on a transform tool. */}
-        {state.mode === "ambience" && <BedInspector />}
         {state.mode === "lighting" && LGT_XF_TOOLS[state.tool] && <LightInspector tool={state.tool} />}
         {state.mode === "paths" && PTH_XF_TOOLS[state.tool] && <RouteInspector />}
         </>}

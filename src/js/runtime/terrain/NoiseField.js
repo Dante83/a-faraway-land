@@ -26,17 +26,29 @@
 //sits at the CELL CENTRE ((gx+0.5)·worldX/n, (gy+0.5)·worldZ/n).
 //
 //API:
+//  NoiseField.VERSION                   current algorithm version (new layers)
 //  NoiseField.TYPES                     ordered archetype ids
 //  NoiseField.defaults(type)            fresh param object for the type
 //  NoiseField.normalize(type, params)   defaults merged + clamped copy
 //  NoiseField.generate(opts) → Float32Array
 //    opts.type/seed/params  archetype spec (params normalized internally)
+//    opts.version           algorithm version (payload.v); missing = 1, the
+//                           shapers every pre-versioning layer was saved under
 //    opts.n                 full grid resolution (texels per side)
 //    opts.worldX/worldZ     world spans in world units
 //    opts.vScale            vertical range span in meters (delta divisor)
 //    opts.x0/y0/w/h         optional region of the global grid (default full)
 //    opts.out               optional Float32Array(w*h) to fill
 //    opts.onProgress        optional fn(fraction0to1), called per row batch
+//
+//VERSIONING. A live noise layer saves only its spec, never its grid, so ANY
+//change to a shaper's output silently reshapes every saved world on reload.
+//Output changes therefore go behind payload.v: VERSION is what new layers are
+//born with, and older versions keep their exact old code path forever.
+//  v1 — the original shapers.
+//  v2 — volcanic calderas may dig below the plain (calderaDepth > 100% used
+//       to flatten the floor at 0 instead of deepening it).
+//
 //  NoiseField.fieldId(payload, vScale)  stable content hash of everything that
 //                                       changes the output — the cache key.
 
@@ -157,6 +169,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //carvers (canyons/glacial) mostly negative, undulators (hills/terraces) are
   //centred — under the default 'add' blend that reads as raise/carve/undulate.
   //---------------------------------------------------------------------------
+
+  var VERSION = 2;
 
   var SHAPERS = {
 
@@ -330,11 +344,17 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //sharp diagonal cliff in Dante's screenshot. A cone now ends at its OWN
     //radius (≤1.05 cells, within the 3×3 scan's safe reach), so no boundary of
     //the scan can ever show.
-    volcanic: function(wx, wz, P, seed){
+    //v2: a caldera deeper than its cone digs BELOW the plain. v1 folded every
+    //contribution by max from 0, so a negative caldera never won and depths past
+    //100% only flattened the floor at 0. Raising and digging now fold
+    //separately (max of the positives + min of the negatives) — a plain max from
+    //-inf would jump wherever a pit met a neighbour cone's ~0 rim.
+    volcanic: function(wx, wz, P, seed, W){
+      var pits = W && W.v >= 2;
       var px = wx / P.scale, pz = wz / P.scale;
       var cx = Math.floor(px), cz = Math.floor(pz);
       var coneR = Math.min(1.05, P.coneRadius);
-      var shape = 0;
+      var shape = 0, pit = 0;
       for(var dz = -1; dz <= 1; dz++){
         for(var dx = -1; dx <= 1; dx++){
           var ix = cx + dx, iz = cz + dz;
@@ -349,10 +369,11 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           var caldera = (1 - smoothstep01(P.calderaRadius * 0.35, P.calderaRadius, d)) * P.calderaDepth;
           var v = (cone - caldera * cone) * hm;
           if(v > shape) shape = v;
+          else if(pits && v < pit) pit = v;
         }
       }
       var plains = (fbm(px * 0.7, pz * 0.7, seed + 907, 4, 0.5) * 2 - 1) * 0.06;
-      return (shape + plains) * P.amplitude;
+      return (shape + pit + plains) * P.amplitude;
     },
 
     //Terraces: warped fbm quantized into steps with a soft riser band,
@@ -461,6 +482,10 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     crater: [0.01, 0.6], craterDepth: [0, 1], gullies: [0, 2], satellites: [0, 1]
   };
 
+  //Counts — a shaper loops on them, and CPU (`o < 4.5` runs 5) and GPU
+  //(int(4.5) runs 4) would otherwise disagree on a fractional value.
+  var INT_KEYS = { octaves: true, steps: true };
+
   function defaults(type){
     var d = DEFAULTS[type] || DEFAULTS.hills;
     var out = {};
@@ -477,6 +502,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         if(v !== v) continue;
         var c = CLAMPS[k];
         if(c){ if(v < c[0]) v = c[0]; else if(v > c[1]) v = c[1]; }
+        if(INT_KEYS[k]) v = Math.round(v);
         out[k] = v;
       }
     }
@@ -497,7 +523,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     var w = (opts.w | 0) || n, h = (opts.h | 0) || n;
     var sx = opts.worldX / n, sz = opts.worldZ / n;   //world units per texel
     var inv = 1 / Math.max(1e-6, opts.vScale);
-    var W = { x: opts.worldX, z: opts.worldZ };   //world spans (strato's centre needs them)
+    //Shaper context: world spans (strato's centre) + algorithm version.
+    var W = { x: opts.worldX, z: opts.worldZ, v: (opts.version | 0) || 1 };
     var out = opts.out || new Float32Array(w * h);
     for(var j = 0; j < h; j++){
       var wz = (y0 + j + 0.5) * sz;
@@ -521,6 +548,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     var s = payload.type + '|' + (payload.seed | 0) + '|' + (payload.resolution | 0) +
             '|' + (+payload.worldX) + '|' + (+payload.worldZ) + '|' + (+vScale);
     for(var i = 0; i < keys.length; i++) s += '|' + keys[i] + ':' + P[keys[i]];
+    var v = (payload.v | 0) || 1;
+    if(v > 1) s += '|v' + v;   //v1 ids stay what they always were
     var hn = 0x811c9dc5;
     for(var c = 0; c < s.length; c++){
       hn = (hn ^ s.charCodeAt(c)) >>> 0;
@@ -536,6 +565,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   }
 
   ALand.runtime.terrain.NoiseField = {
+    VERSION: VERSION,
     TYPES: TYPES,
     defaults: defaults,
     normalize: normalize,

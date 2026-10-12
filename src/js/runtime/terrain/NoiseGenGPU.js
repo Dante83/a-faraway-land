@@ -20,7 +20,7 @@
 //
 //generate(spec) → Float32Array(n²) | null (null → caller falls back to
 //NoiseField.generate). spec = { type, seed, params, n, worldX, worldZ, vScale,
-//onProgress? } — the same spec NoiseField.generate takes (params normalized via
+//version?, onProgress? } — the same spec NoiseField.generate takes (params normalized via
 //NoiseField.normalize; the uniform pack order is Object.keys(NoiseField.defaults),
 //the one param-order truth both sides share).
 //
@@ -48,6 +48,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     'out vec4 fragColor;',
     'uniform int   u_type;',        //index into NoiseField.TYPES order
     'uniform int   u_seed;',
+    'uniform int   u_version;',     //payload.v (NoiseField VERSIONING; 1 = original shapers)
     'uniform vec2  u_gridOrigin;',  //this pass\'s global texel offset
     'uniform vec2  u_cell;',        //world units per grid cell (worldX/n, worldZ/n)',
     'uniform vec2  u_world;',       //world spans (strato resolves its fractional centre)',
@@ -225,7 +226,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     '  vec2 p = w / u_prm[0];',
     '  vec2 c = floor(p);',
     '  float coneR = min(1.05, u_prm[3]);',
-    '  float shape = 0.0;',
+    '  float shape = 0.0, pit = 0.0;',
     '  for(int dz = -1; dz <= 1; dz++){',
     '    for(int dx = -1; dx <= 1; dx++){',
     '      int ix = int(c.x) + dx, iz = int(c.y) + dz;',
@@ -235,11 +236,13 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     '      float hm = 0.55 + 0.45 * hashv(ix, iz, u_seed + 17);',
     '      float cone = pow(clamp(1.0 - d / coneR, 0.0, 1.0), 1.8);',
     '      float caldera = (1.0 - smoothstep(u_prm[4] * 0.35, u_prm[4], d)) * u_prm[5];',
-    '      shape = max(shape, (cone - caldera * cone) * hm);',
+    '      float v = (cone - caldera * cone) * hm;',
+    '      if(v > shape) shape = v;',
+    '      else if(u_version >= 2 && v < pit) pit = v;',   //v2: calderas dig below the plain
     '    }',
     '  }',
     '  float plains = (fbm(p * 0.7, u_seed + 907, 4, 0.5) * 2.0 - 1.0) * 0.06;',
-    '  return (shape + plains) * u_prm[1];',
+    '  return (shape + pit + plains) * u_prm[1];',
     '}',
     'float shTerraces(vec2 w){',                    //step, edge
     '  float f = warpedFbm(w / u_prm[0], u_seed, 5, 0.4);',
@@ -330,6 +333,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         uniforms: {
           u_type:       { value: 0 },
           u_seed:       { value: 1 },
+          u_version:    { value: 1 },
           u_gridOrigin: { value: [0, 0] },
           u_cell:       { value: [1, 1] },
           u_world:      { value: [1, 1] },
@@ -383,6 +387,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var u = this._mat.uniforms;
       u.u_type.value = type;
       u.u_seed.value = (spec.seed | 0) || 1;
+      u.u_version.value = (spec.version | 0) || 1;
       u.u_cell.value[0] = spec.worldX / n;
       u.u_cell.value[1] = spec.worldZ / n;
       u.u_world.value[0] = spec.worldX;

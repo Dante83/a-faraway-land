@@ -24,3 +24,6 @@ node check-supersede.js
 echo
 echo "=== check-roundtrip ==="
 node check-roundtrip.js
+echo
+echo "=== check-versioning ==="
+node check-versioning.js

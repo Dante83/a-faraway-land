@@ -2677,8 +2677,28 @@
   //identical grid from the payload.
 
   var _noiseCacheOrder = [];                 //fieldId LRU, newest last
-  var NOISE_CACHE_MAX = 3;                   //current + undo-neighbour + preview
+  //Spare slots ON TOP of the pinned fields (see _noisePinned): undo neighbour + previews.
+  var NOISE_CACHE_MAX = 3;
   B._noiseFieldCache = {};
+
+  //fieldIds the visible stack folds RIGHT NOW — never evicted. A flat LRU of 3 thrashed:
+  //every fold walk resolves every visible noise layer in order, so 4 live layers missed
+  //on EVERY lookup (cyclic access over 3 slots) and regenerated each whole-world field on
+  //every walk; with just 2, each preview tick of a slider drag pushed the OTHER layer's
+  //native field out and it regenerated at native res on the next tick.
+  function _noisePinned(vScale){
+    var NF = ALand.runtime.terrain && ALand.runtime.terrain.NoiseField, pinned = {};
+    if(!NF || !B.layers || !B.layers._stack) return pinned;
+    var plan = _buildFoldPlan();
+    for(var i = 0; i < plan.length; i++){
+      var ops = plan[i].ops;
+      for(var j = 0; j < ops.length; j++){
+        var op = ops[j].op;
+        if(op && op.kind === 'noise' && op.payload && op.payload.type) pinned[NF.fieldId(op.payload, vScale)] = true;
+      }
+    }
+    return pinned;
+  }
 
   function _ensureNoiseGPU(){
     if(B._noiseGPU) return B._noiseGPU;
@@ -2714,7 +2734,7 @@
     var spec = {
       type: p.type, seed: p.seed, params: p.params, n: n,
       worldX: p.worldX || (size ? size[0] : 1), worldZ: p.worldZ || (size ? size[1] : 1),
-      vScale: vScale
+      vScale: vScale, version: p.v
     };
     var t0 = window.performance ? performance.now() : 0;
     var gpu = _ensureNoiseGPU();
@@ -2728,8 +2748,16 @@
     var asset = { delta: delta, w: n, h: n, worldX: spec.worldX, worldZ: spec.worldZ, _uid: p.noiseUid || null };
     B._noiseFieldCache[fid] = asset;
     _noiseCacheOrder.push(fid);
-    while(_noiseCacheOrder.length > NOISE_CACHE_MAX){
-      delete B._noiseFieldCache[_noiseCacheOrder.shift()];
+    if(_noiseCacheOrder.length > NOISE_CACHE_MAX){
+      //Oldest UNPINNED first; the field just made is kept even if nothing folds it yet.
+      var pinned = _noisePinned(vScale), nPinned = 0, k;
+      for(k = 0; k < _noiseCacheOrder.length; k++) if(pinned[_noiseCacheOrder[k]]) nPinned++;
+      for(k = 0; k < _noiseCacheOrder.length - 1 && _noiseCacheOrder.length > NOISE_CACHE_MAX + nPinned; ){
+        var old = _noiseCacheOrder[k];
+        if(pinned[old]){ k++; continue; }
+        _noiseCacheOrder.splice(k, 1);
+        delete B._noiseFieldCache[old];
+      }
     }
     return asset;
   };
@@ -2759,7 +2787,7 @@
       return L.Operation({
         layerId: lid, kind: 'noise', toolId: 'noise-gen',
         payload: {
-          noiseUid: uid, type: type,
+          noiseUid: uid, type: type, v: NF.VERSION,
           seed: ((Math.random() * 0x7fffffff) | 0) || 1,   //rolled once, then deterministic forever
           params: NF.defaults(type),
           resolution: B.nativeNoiseResolution(),
@@ -2781,8 +2809,10 @@
     for(var i = eff.length - 1; i >= 0; i--){
       var op = eff[i];
       if(op.kind === 'noise' && op.payload) {
-        var p = op.payload, params = {};
-        for(var k in p.params){ if(p.params.hasOwnProperty(k)) params[k] = p.params[k]; }
+        //Normalized, so a key the saved payload predates shows its default (what the
+        //generator actually uses) instead of the UI's 0 fallback.
+        var p = op.payload, NF = ALand.runtime.terrain && ALand.runtime.terrain.NoiseField;
+        var params = NF ? NF.normalize(p.type, p.params) : {};
         return { op: op, noiseUid: p.noiseUid, type: p.type, seed: p.seed, params: params, resolution: p.resolution };
       }
       if(op.kind === 'bake' && op.payload && op.payload.noiseUid) return null;   //flattened
@@ -2810,14 +2840,17 @@
     function clonePayload(p){
       var params = {};
       for(var k in p.params){ if(p.params.hasOwnProperty(k)) params[k] = p.params[k]; }
-      return { noiseUid: p.noiseUid, type: p.type, seed: p.seed, params: params,
-               resolution: p.resolution, worldX: p.worldX, worldZ: p.worldZ };
+      var out = { noiseUid: p.noiseUid, type: p.type, seed: p.seed, params: params,
+                  resolution: p.resolution, worldX: p.worldX, worldZ: p.worldZ };
+      if(p.v) out.v = p.v;   //an edit keeps the layer's version — same params, same shape
+      return out;
     }
     function applyPatch(p){
       if(!patch) return;
       if(patch.type && NF.TYPES.indexOf(patch.type) >= 0 && patch.type !== p.type){
         p.type = patch.type;
         p.params = NF.defaults(patch.type);   //params are per-type — switching resets
+        p.v = NF.VERSION;                      //…so nothing is left to preserve: go current
       }
       if(patch.seed != null) p.seed = (patch.seed | 0) || 1;
       if(patch.params){
@@ -2870,7 +2903,7 @@
     //Resolve at NATIVE resolution regardless of any preview state on the live op.
     var native = B.nativeNoiseResolution();
     var full = { payload: {
-      noiseUid: p.noiseUid, type: p.type, seed: p.seed, params: p.params,
+      noiseUid: p.noiseUid, type: p.type, v: p.v, seed: p.seed, params: p.params,
       resolution: native, worldX: p.worldX, worldZ: p.worldZ
     } };
     var asset = B._resolveNoiseField(full);

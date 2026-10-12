@@ -520,12 +520,12 @@
     });
   }
 
-  //Current authoring sea level in world meters (live Sea Level tool value wins, else the
-  //sticky water settings), or null when none is set — the one precedence rule everything
-  //shares (ocean-plane preview, shore bake, shoreline/water masks).
+  //The project's sea level in world meters (settings.water.seaLevelM in the .aland), or null
+  //when the world has no sea — the one source everything reads (ocean-plane preview, shore
+  //bake, shoreline/water masks, Solve Water). It is a PROJECT setting, set at New Project and
+  //in Project Properties; it used to be a Water-mode tool slider, which made a world-wide
+  //constant look like something you paint, and only existed while that tool was held.
   B._seaLevelM = function(){
-    var tv = (B.ui && B.ui.toolValues) || {};
-    if(tv.seaLevelV != null) return +tv.seaLevelV;
     var s = B.waterSettings ? B.waterSettings() : {};
     return (s.seaLevelM != null) ? +s.seaLevelM : null;
   };
@@ -2488,9 +2488,8 @@
   //Erosion-pattern one-shot (shores depend on the current terrain, so this can't
   //be a live noise op): uniform LOD-0 sample → ShoreBake (signed chamfer distance
   //to the sea-level contour → beach plane onshore, shallow shelf offshore) → new
-  //'add' "Shore" layer carrying a frozen bake delta. Sea level comes from the
-  //live Sea Level tool value when the tool is active, else the sticky water
-  //settings — the same precedence the ocean-plane preview uses. Returns a
+  //'add' "Shore" layer carrying a frozen bake delta. Sea level is the project's
+  //(B._seaLevelM) — the same one the ocean-plane preview draws. Returns a
   //Promise<layerId|null> (null = no sea level set, or no shoreline to sculpt).
   //params.waterline picks WHICH water gets shored:
   //  { kind:'ocean' } (default)               — global sea level, whole-world coast.
@@ -4015,24 +4014,61 @@
     });
   }
 
-  //Sea-level preview: one world-sized translucent plane at the sticky sea level,
-  //visible only in Water mode (it's huge — everywhere else it's noise). Lives BEFORE
-  //any solve so "where would the ocean sit" is a slider drag, not a bake.
+  //WHO DECIDES WHETHER WATER IS DRAWN. In Water mode the Water panel's Preview checkbox
+  //owns the solved surface and the sea sheet is always up (it is what you are authoring
+  //against). Everywhere else it is the viewport's "Display water" toggle (View popover),
+  //which shows both — so you can sculpt or place objects and see what ends up above or
+  //below the waterline. Off by default: a world-sized sheet is noise when you don't want it.
+  //It's a viewer preference, not project data, so it lives in localStorage.
+  var DISPLAY_WATER_KEY = 'aland.view.displayWater';
+  try { B.ui.displayWater = window.localStorage.getItem(DISPLAY_WATER_KEY) === '1'; }
+  catch(e){ B.ui.displayWater = false; }
+  B.setDisplayWater = function(on){
+    B.ui.displayWater = !!on;
+    try { window.localStorage.setItem(DISPLAY_WATER_KEY, on ? '1' : '0'); } catch(e){}
+    if(B._syncWaterPreviewVisible) B._syncWaterPreviewVisible();
+    B._updateSeaPreview();
+    if(B.onChange) B.onChange();
+  };
+  function _inWaterMode(){ return !!(B.ui && B.ui.mode === 'water'); }
+
+  //The project's sea level (settings.water.seaLevelM). null = this world has no sea.
+  //Applies live — the plane moves and any shoreline/water-depth layer masks refold —
+  //because unlike the height envelope nothing on disk has to be rewritten.
+  B.getSeaLevel = function(){ return B._seaLevelM(); };
+  B.setSeaLevel = function(m){
+    var v = (m == null || m === '' || !isFinite(+m)) ? null : +m;
+    var s = Object.assign({}, B.waterSettings() || {});
+    if(s.seaLevelM === v || (s.seaLevelM == null && v == null)) return;
+    if(v == null) delete s.seaLevelM; else s.seaLevelM = v;
+    B.saveWaterSettings(s);
+    _syncSeaLevelN();
+    B._updateSeaPreview();
+    //Only refold what actually reads the waterline.
+    var seaMask = function(m){ m = L.normalizeMask(m); return L.maskActive(m) && (m.type === 'water' || m.type === 'shoreline'); };
+    var ls = (B.layers && B.layers._stack && B.layers._stack.layers) || [];
+    var terr = false, tex = false;
+    for(var i = 0; i < ls.length; i++){
+      if(ls[i].kind === 'texture'){ if(seaMask((ls[i].texture || {}).mask)) tex = true; }
+      else if(seaMask(ls[i].mask)) terr = true;
+    }
+    if(terr) _scheduleRecompute();
+    if(tex || terr) _scheduleTextureRecompute();
+    if(B.onChange) B.onChange();
+  };
+
+  //Sea-level preview: one world-sized translucent plane at the project's sea level.
+  //Lives BEFORE any solve so "where would the ocean sit" needs no bake.
   var _seaPreviewMesh = null;
   B._updateSeaPreview = function(){
     var d = B.director;
     if(!d || !d.parentObject3D || typeof THREE === 'undefined') return;
-    var sea = B.waterSettings().seaLevelM;
+    var sea = B._seaLevelM();
     //The plane IS the ocean's preview (round 5: the mesh builder skips ocean cells —
     //the plane∩terrain depth intersection draws a pixel-exact coastline that
     //solve-cell quads never could, and the ocean no longer eats the river preview's
-    //vertex budget). So once a solve has an ocean, keep the sheet up in EVERY mode
-    //while the preview toggle is on; without a solve it stays the water-mode
-    //authoring feel it always was.
-    var S = B._waterSolve;
-    var hasOcean = !!(S && S.seaLevel != null && S.bodies && S.bodies.length && S.bodies[0].kind === 'ocean');
-    var show = sea != null &&
-               ((B.ui && B.ui.mode === 'water') || (hasOcean && B.ui && B.ui.waterPreview));
+    //vertex budget). Gating: see WHO DECIDES above.
+    var show = sea != null && (_inWaterMode() || !!B.ui.displayWater);
     if(!show){ if(_seaPreviewMesh) _seaPreviewMesh.visible = false; return; }
     if(!_seaPreviewMesh){
       var size = B.getWorldSize(); if(!size) return;
@@ -4105,11 +4141,13 @@
     mat.alphaMap = tex;
     mat.needsUpdate = true;                 //program change when alphaMap toggles on
   }
-  //Mode changes gate the sea plane; wrap setMode the same way setToolValues is wrapped.
+  //Mode changes gate the sea plane and the solved surface; wrap setMode the same way
+  //setToolValues is wrapped.
   if(B.setMode && !B._waterModeWrap){
     B._waterModeWrap = B.setMode;
     B.setMode = function(mode){
       var r = B._waterModeWrap.apply(B, arguments);
+      if(B._syncWaterPreviewVisible) B._syncWaterPreviewVisible();
       if(B._updateSeaPreview) B._updateSeaPreview();
       return r;
     };
@@ -4138,21 +4176,11 @@
   }
   B._scheduleWaterRecompute = _scheduleWaterRecompute;
 
-  //Sticky solve settings (the insolation localStorage pattern): sea level rides the
-  //Sea Level tool's slider; everything else is engine params.
-  //B.ui.toolValues only ever holds the ACTIVE tool's values (app.jsx swaps it on tool
-  //change), so the Sea Level slider would evaporate the moment the user picks the Lake
-  //tool — capture it into the sticky settings as it changes instead.
+  //Lake tool's live level. (Sea level used to be captured here from a Sea Level tool
+  //slider; it is a project setting now — B.setSeaLevel.)
   if(B.setToolValues && !B._waterSeaWrap){
     B._waterSeaWrap = B.setToolValues;
     B.setToolValues = function(v){
-      if(v && v.seaLevelV != null){
-        var s = B.waterSettings();
-        if(s.seaLevelM !== v.seaLevelV){
-          s.seaLevelM = v.seaLevelV; B.saveWaterSettings(s);
-          if(B._updateSeaPreview) B._updateSeaPreview();   //live plane while sliding
-        }
-      }
       //Lake slider: preview the level live on the last-touched lake (rAF-coalesced
       //marker rebuild — no ops filed; clicking the marker commits via retune).
       if(v && v.lakeLevel != null && B.ui && B.ui.mode === 'water' && B._lastLakeIntent){
@@ -4231,7 +4259,7 @@
     return params.lbm || false;
   };
 
-  //Gather engine intents from the placed markers + the Sea Level tool value. World →
+  //Gather engine intents from the placed markers + the project's sea level. World →
   //solve-grid cells; world-Y meters → normalized heights. Discharge: the Water Source
   //tool's Flow Volume % maps linearly onto 0..10 m³/s (50% default = a healthy creek).
   function _gatherWaterIntents(n, size, vr){
@@ -4240,9 +4268,7 @@
     var toCellY = function(z){ return z / size[1] * n - 0.5; };
     var toNorm = function(m){ return (m - vr[0]) / vScale; };
     var intents = { seaLevel: null, lakes: [], sources: [], sinks: [], dryMask: null };
-    var tv = (B.ui && B.ui.toolValues) || {};
-    var saved = B.waterSettings();
-    var sea = (tv.seaLevelV != null) ? tv.seaLevelV : saved.seaLevelM;
+    var sea = B._seaLevelM();
     if(sea != null) intents.seaLevel = toNorm(+sea);
     intents.dryMask = _rasterDryMask(n, n, 0, 0, size[0], size[1]);
     var _lakeRegionCache = {};               //layerId → Uint8Array|null (one raster per layer)
@@ -4575,8 +4601,7 @@
   //full Bake & Export re-solves before exporting (no-op for worlds with no water intents
   //and no sea level). Returns Promise<bool ran>.
   B.refreshWaterForBake = function(){
-    var tv = (B.ui && B.ui.toolValues) || {};
-    var hasSea = (tv.seaLevelV != null) || (B.waterSettings().seaLevelM != null);
+    var hasSea = B._seaLevelM() != null;
     if(!hasSea && !B.waterIntentCount() && !B._waterSolve) return Promise.resolve(false);
     //carve:false — the height tiles are already exported (see generateWaterSolve's note).
     //AT THE LAST SOLVE'S RESOLUTION. This used to re-solve at native (4096 on island-sholes)
@@ -4596,11 +4621,16 @@
   //solve; toggleable.
   var _waterPreviewMesh = null;
   B.ui.waterPreview = (B.ui.waterPreview !== false);
+  function _waterPreviewVisible(){ return _inWaterMode() ? !!B.ui.waterPreview : !!B.ui.displayWater; }
+  B._syncWaterPreviewVisible = function(){
+    var on = _waterPreviewVisible();
+    if(_waterPreviewMesh) _waterPreviewMesh.visible = on;
+    else if(on && B._waterSolve) B._updateWaterPreview();
+  };
   B.setWaterPreview = function(on){
     B.ui.waterPreview = !!on;
-    if(_waterPreviewMesh) _waterPreviewMesh.visible = B.ui.waterPreview;
-    if(on && !_waterPreviewMesh) B._updateWaterPreview();
-    B._updateSeaPreview();       //preview off → the slider sheet must stand back in
+    B._syncWaterPreviewVisible();
+    B._updateSeaPreview();
   };
   B._updateWaterPreview = function(){
     var d = B.director, S = B._waterSolve;
@@ -4787,7 +4817,7 @@
     _waterPreviewMesh.name = 'water-solve-preview';
     _waterPreviewMesh.renderOrder = 995;
     _waterPreviewMesh.frustumCulled = false;
-    _waterPreviewMesh.visible = B.ui.waterPreview;
+    _waterPreviewMesh.visible = _waterPreviewVisible();
     d.parentObject3D.add(_waterPreviewMesh);
   };
 

@@ -418,6 +418,28 @@ function FolderPickerModal({ title, start, confirmLabel = "Select Folder", impor
   );
 }
 
+// Sea level is a PROJECT setting (settings.water.seaLevelM in the .aland): one world-wide
+// height that the ocean preview, Solve Water, shore bakes and the shoreline/water-depth
+// layer masks all read. It used to be a Water-mode tool slider. null = the world has no sea.
+function SeaLevelField({ value, onChange, min, max }) {
+  const on = value != null;
+  const clamp = (x) => Math.max(min, Math.min(max, x));
+  return (
+    <div>
+      <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: "var(--text-dim)", marginBottom: on ? 4 : 0, cursor: "pointer" }}>
+        <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked ? clamp(0) : null)} />
+        This world has a sea
+        <InfoTip>
+          The ocean's surface height in metres. Solve Water floods every coast open to the
+          world's edge up to it, and shoreline / water-depth layer masks measure from it.
+          Turn on Display water in the viewport's View menu to see it while you work.
+        </InfoTip>
+      </label>
+      {on && <Slider label="Sea level" value={value} min={min} max={max} unit=" m" onChange={(x) => onChange(clamp(x))} />}
+    </div>
+  );
+}
+
 function NewProjectModal({ onCancel, onCreate }) {
   const [name, setName] = useState("untitled-world");
   const [width, setWidth] = useState(4096);
@@ -433,6 +455,8 @@ function NewProjectModal({ onCancel, onCreate }) {
   // you raise islands out of. Far easier to react to than either a dry plain or a
   // kilometre of open ocean.
   const [baseHeight, setBaseHeight] = useState(-10);
+  // 0 m: the shoals above start 10 m under it, so a new world opens as wadeable water.
+  const [seaLevel, setSeaLevel] = useState(0);
   const [attempted, setAttempted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -465,8 +489,9 @@ function NewProjectModal({ onCancel, onCreate }) {
 
   // Squeezing the envelope must not strand the starting elevation outside it — follow it
   // in rather than leaving the form in a state whose only cue is a disabled button.
-  const setFloorClamped = (x) => { const v = Math.min(x, ceiling - VERT_GAP); setFloor(v); if (baseHeight < v) setBaseHeight(v); };
-  const setCeilingClamped = (x) => { const v = Math.max(x, floor + VERT_GAP); setCeiling(v); if (baseHeight > v) setBaseHeight(v); };
+  // The sea follows too: a level outside the envelope is one no terrain can ever meet.
+  const setFloorClamped = (x) => { const v = Math.min(x, ceiling - VERT_GAP); setFloor(v); if (baseHeight < v) setBaseHeight(v); if (seaLevel != null && seaLevel < v) setSeaLevel(v); };
+  const setCeilingClamped = (x) => { const v = Math.max(x, floor + VERT_GAP); setCeiling(v); if (baseHeight > v) setBaseHeight(v); if (seaLevel != null && seaLevel > v) setSeaLevel(v); };
 
   // Real scaffolding now: POST to the dev server, which shells out to
   // src/python/new-world.sh and writes a flat height + splat pyramid, materials and
@@ -484,6 +509,7 @@ function NewProjectModal({ onCancel, onCreate }) {
         name: slug(name), size: width, depth,
         parent: parent && parent !== root ? parent : undefined,
         encLo: floor, encHi: ceiling, baseHeight,
+        seaLevel: seaLevel == null ? undefined : seaLevel,
       }),
     })
       .then((r) => (r.ok ? r.json() : r.text().then((t) => { throw new Error(t); })))
@@ -540,6 +566,7 @@ function NewProjectModal({ onCancel, onCreate }) {
           <Slider label="Highest possible elevation" value={ceiling} min={VERT_FLOOR_MIN} max={VERT_CEIL_MAX} unit=" m" onChange={setCeilingClamped} />
           <Slider label="Lowest possible elevation" value={floor} min={VERT_FLOOR_MIN} max={VERT_CEIL_MAX} unit=" m" onChange={setFloorClamped} />
           <Slider label="Starting elevation" value={baseHeight} min={floor} max={ceiling} unit=" m" onChange={setBaseHeight} />
+          <SeaLevelField value={seaLevel} onChange={setSeaLevel} min={floor} max={ceiling} />
           {error && (
             <div style={{ fontSize: 10, color: "var(--err, #d05a5a)", lineHeight: 1.5, background: "var(--bg-panel-2)", border: "1px solid var(--err, #d05a5a)", borderRadius: 3, padding: "8px 10px" }}>
               {error}
@@ -675,11 +702,14 @@ function ProjectPropertiesModal({ onClose }) {
   const encoding = (B && B.getHeightEncoding && B.getHeightEncoding()) || (bounds && bounds.heightEncoding) || [0, 220];
   const [ceiling, setCeiling] = useState(encoding[1]);
   const [floor, setFloor] = useState(encoding[0]);
+  const sea0 = (B && B.getSeaLevel) ? B.getSeaLevel() : null;
+  const [seaLevel, setSeaLevel] = useState(sea0);
   const [saving, setSaving] = useState(false);
   const [progress, setProgress] = useState(null);   // {frac, phase} while rewriting
   const [error, setError] = useState(null);
   const rangeOk = floor < ceiling;
   const changed = ceiling !== encoding[1] || floor !== encoding[0];
+  const seaChanged = seaLevel !== sea0;
 
   // 24-bit storage: a wider envelope buys headroom and pays in resolution. Showing the
   // tradeoff here is what makes "just pick something generous" an informed choice.
@@ -691,6 +721,9 @@ function ProjectPropertiesModal({ onClose }) {
 
   const save = (allowClip) => {
     if (!ready || !rangeOk || saving) return;
+    // Sea level applies live (nothing on disk to rewrite) and BEFORE the envelope, so it is
+    // already in the .aland when an envelope change reloads the editor.
+    if (seaChanged && B.setSeaLevel) B.setSeaLevel(seaLevel);
     if (!changed) { onClose(); return; }
     if (!B.setHeightEnvelope) { setError("This build has no setHeightEnvelope — use src/python/reencode-height.sh"); return; }
     setError(null);
@@ -743,9 +776,9 @@ function ProjectPropertiesModal({ onClose }) {
           <div style={{ fontSize: 9.5, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--text-faint)" }}>Elevation range</div>
           {/* Moving either slider invalidates a pending clip warning — it was computed
               against the previous target and would otherwise show stale numbers. */}
-          <Slider label="Max height (ceiling)" value={ceiling} min={VERT_FLOOR_MIN} max={VERT_CEIL_MAX} unit=" m" onChange={(x) => { setClip(null); setCeiling(Math.max(x, floor + VERT_GAP)); }} />
+          <Slider label="Max height (ceiling)" value={ceiling} min={VERT_FLOOR_MIN} max={VERT_CEIL_MAX} unit=" m" onChange={(x) => { setClip(null); const v = Math.max(x, floor + VERT_GAP); setCeiling(v); if (seaLevel != null && seaLevel > v) setSeaLevel(v); }} />
           <div>
-            <Slider label="Min height (floor)" value={floor} min={VERT_FLOOR_MIN} max={VERT_CEIL_MAX} unit=" m" onChange={(x) => { setClip(null); setFloor(Math.min(x, ceiling - VERT_GAP)); }} />
+            <Slider label="Min height (floor)" value={floor} min={VERT_FLOOR_MIN} max={VERT_CEIL_MAX} unit=" m" onChange={(x) => { setClip(null); const v = Math.min(x, ceiling - VERT_GAP); setFloor(v); if (seaLevel != null && seaLevel < v) setSeaLevel(v); }} />
             <div style={{ fontSize: 9.5, color: "var(--text-faint)", marginTop: -2, lineHeight: 1.5 }}>
               The real limit terrain can reach — brushes, noise and bakes all stop here.
               Below 0 authors terrain below sea level.
@@ -754,6 +787,8 @@ function ProjectPropertiesModal({ onClose }) {
               {stepMm > 5 ? " — unusually coarse; consider a narrower range." : ""}
             </div>
           </div>
+          <div style={{ fontSize: 9.5, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--text-faint)" }}>Water</div>
+          <SeaLevelField value={seaLevel} onChange={setSeaLevel} min={Math.floor(floor)} max={Math.ceil(ceiling)} />
           {changed && !saving && (
             <div style={{ fontSize: 10, color: "var(--warn, #c98a3a)", lineHeight: 1.5, background: "var(--bg-panel-2)", border: "1px solid var(--border)", borderRadius: 3, padding: "8px 10px" }}>
               Applying rewrites every height tile so your terrain keeps its exact elevations,
@@ -805,6 +840,7 @@ function ProjectPropertiesModal({ onClose }) {
               : !rangeOk ? "Floor must be below ceiling"
               : saving ? "Rewriting terrain — don't close this"
               : changed ? `${encoding[0]} – ${encoding[1]} m  →  ${floor} – ${ceiling} m`
+              : seaChanged ? (seaLevel == null ? "Sea removed" : `Sea level ${sea0 == null ? "none" : sea0 + " m"}  →  ${seaLevel} m`)
               : "No changes"
           }</span>
           <div className="grow" />
@@ -812,7 +848,7 @@ function ProjectPropertiesModal({ onClose }) {
           {/* Explicit () => save(false): passing `save` directly would hand React's click
               event in as allowClip, making every ordinary Apply a destructive one. */}
           <button className="btn primary" disabled={!ready || !rangeOk || saving} onClick={() => save(false)}>
-            {changed ? "Apply" : "Close"}
+            {(changed || seaChanged) ? "Apply" : "Close"}
           </button>
         </div>
       </div>

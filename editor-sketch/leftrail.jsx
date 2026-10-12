@@ -111,15 +111,10 @@ const MODES = [
       //water authoring is "a lake and a height", plus springs. River spline hints may
       //return later as solve overrides.
       { id: "body", label: "Bodies", tools: [
-        { id: "seaLevel",    icon: "Sea",       label: "Sea Level" },
         { id: "lake",        icon: "Lake",      label: "Lake" },
         { id: "lakePaint",   icon: "Mask",      label: "Lake Paint" },
         { id: "waterSource", icon: "Waterfall", label: "Water Source" },
         { id: "dryZone",     icon: "Eraser",    label: "Dry Zone" },
-      ]},
-      { id: "look", label: "Look & Energy", tools: [
-        { id: "waterType", icon: "Droplet",   label: "Water Type" },
-        { id: "flowPaint", icon: "Flow",      label: "Flow Paint" },
       ]},
     ],
   },
@@ -314,8 +309,6 @@ const TOOL_OPTS = {
                info: "Cuts this layer's region back. Erase always wins over paint, so you can carve a clearing out of a forest bed." },
 
   // ── Water — author parameters for a-water ─────────────────────────────
-  seaLevel:  { title: "Sea Level",        sub: "WTR·01", fields: ["seaLevelV"],
-               info: "Ocean height in metres. Moving the slider turns the ocean on; Solve Water floods every coast open to the world's edge." },
   lake:      { title: "Lake",             sub: "WTR·02", fields: ["lakeLevel","lakeSettings"],
                info: "Click to set a water level here. The level always wins: if the basin can't hold it, the overflow pours off the lower edges as rivers. Blue = contained, amber = overflowing. Drag the slider to adjust live, click the marker to commit, Shift-click it to delete." },
   river:     { title: "River / Channel",  sub: "WTR·03", fields: ["mWidth","carve"],
@@ -328,8 +321,6 @@ const TOOL_OPTS = {
                info: "Paint a lake's shape by hand; its water can't leave it. One painted lake per water layer: paint it, then drop a Lake marker inside for the level. Where the edge dips below the level, rivers pour out. Shift-drag erases." },
   dryZone:   { title: "Dry Zone",         sub: "WTR·08", fields: ["size","dryMode"],
                info: "Paint where still water can't stand, for the ocean and lakes alike (a strip across a bay mouth drains the bay). Flowing water still crosses. Shift-drag restores. Solve Water applies it; the sea updates live." },
-  waterType: { title: "Water Type",       sub: "WTR·06", fields: ["jerlov","turbidity","scattering","absorbColor","scatterColor","size","brush"] },
-  flowPaint: { title: "Flow Paint",       sub: "WTR·07", fields: ["direction","flowSpeed","size","brush"] },
 
   // ── Paths — each route type shapes terrain itself; grade/blend are per-route settings ──
   road:      { title: "Road / Trail",       sub: "PTH·01", fields: ["pathWidth","surfaceMode","pathMaterial","texRot","kit","pathGrade","cutBias","surfaceOffset","pathShoulder","endFade","pathSink","autoStairs","stepRise","autoBridge","maxDeck","pathBlend"],
@@ -1766,21 +1757,16 @@ function ToolOptions({ toolId, state, setState }) {
       case "condition": return <ConditionEditor key={f} value={v.condition} onChange={(c) => set("condition", c)} />;
 
       // ── Water ────────────────────────────────────────────────────────
+      // (Sea level is a project setting — Project Properties — not a tool.)
       // Level sliders span the world's elevation range (bounds.heightEncoding) — the same
       // limit terrain itself clamps to, so a water level is always reachable. Falls back
       // to a generic band when the map declares none.
-      case "seaLevelV": {
-        const vr = window.ALandEditor?.getHeightEncoding?.() || null;
-        const lo = vr ? Math.floor(vr[0]) : -50, hi = vr ? Math.ceil(vr[1]) : 200;
-        return <Slider key={f} label="Sea Level" value={v.seaLevelV ?? Math.min(12, hi)} min={lo} max={hi} onChange={(x) => set("seaLevelV", x)} unit="m" />;
-      }
       case "lakeLevel": {
         const vr = window.ALandEditor?.getHeightEncoding?.() || null;
         const lo = vr ? Math.floor(vr[0]) : -50, hi = vr ? Math.ceil(vr[1]) : 200;
         return <Slider key={f} label="Water Level" value={v.lakeLevel ?? Math.min(8, hi)} min={lo} max={hi} onChange={(x) => set("lakeLevel", x)} unit="m" />;
       }
       case "lakeSettings":return <SelectOpts key={f} label="Settings" options={["Calm tarn", "Murky pond", "Clear lake"]} value={v.lakeSettings ?? "Calm tarn"} onChange={(x) => set("lakeSettings", x)} />;
-      case "flowSpeed": return <Slider key={f} label="Flow Speed" value={v.flowSpeed ?? 2} min={0} max={12} onChange={(x) => set("flowSpeed", x)} unit=" m/s" />;
       case "carve":     return <Seg key={f} label="Bed" options={["Carve", "None"]} value={v.carve ?? "Carve"} onChange={(x) => set("carve", x)} />;
       case "dryMode":   return <Seg key={f} label="Mode" options={["Hide water", "Restore"]} value={v.dryMode ?? "Hide water"} onChange={(x) => set("dryMode", x)} />;
       case "lakeMode":  return <Seg key={f} label="Mode" options={["Paint lake", "Erase"]} value={v.lakeMode ?? "Paint lake"} onChange={(x) => set("lakeMode", x)} />;
@@ -1788,11 +1774,6 @@ function ToolOptions({ toolId, state, setState }) {
       case "flowVolume":return <Slider key={f} label="Flow Volume" value={v.flowVolume ?? 50} onChange={(x) => set("flowVolume", x)} unit="%" />;
       case "absorbRate":return <Slider key={f} label="Absorb Rate" value={v.absorbRate ?? 50} onChange={(x) => set("absorbRate", x)} unit="%" />;
       case "ttl":       return <Slider key={f} label="Particle Life" value={v.ttl ?? 4} min={0.2} max={30} onChange={(x) => set("ttl", x)} unit="s" />;
-      case "jerlov":    return <SelectOpts key={f} label="Optical Type" options={["I clear", "II", "III", "1C coastal", "3C murky"]} value={v.jerlov ?? "II"} onChange={(x) => set("jerlov", x)} />;
-      case "turbidity": return <Slider key={f} label="Turbidity" value={v.turbidity ?? 20} onChange={(x) => set("turbidity", x)} unit="%" />;
-      case "scattering":return <Slider key={f} label="Scattering" value={v.scattering ?? 30} onChange={(x) => set("scattering", x)} unit="%" />;
-      case "absorbColor":return <ColorPicker key={f} label="Absorption Colour" value={v.absorbColor ?? "#2e5a6e"} onChange={(x) => set("absorbColor", x)} />;
-      case "scatterColor":return <ColorPicker key={f} label="Scattering Colour" value={v.scatterColor ?? "#9fc6d6"} onChange={(x) => set("scatterColor", x)} />;
       case "direction": return <Slider key={f} label="Direction" value={v.direction ?? 90} min={0} max={359} onChange={(x) => set("direction", x)} unit="°" />;
 
       // ── Paths ────────────────────────────────────────────────────────

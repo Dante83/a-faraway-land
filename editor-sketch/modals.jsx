@@ -3221,7 +3221,7 @@ function SmoothModal({ onClose }) {
  * (wherever the current terrain crosses the sea level). Erosion-pattern one-shot:
  * B.generateShoreBake samples the composited terrain, computes the shoreline distance
  * field, and commits a new "Shore" layer (undo removes it; re-run after resculpting).
- * Needs a sea level — set via the Water ▸ Sea Level tool; the modal shows the level
+ * Needs a sea level — set in Project Properties; the modal shows the level
  * it will use and disables Apply when none exists. */
 const SHORE_PRESETS = {
   // Ocean coast: wide sandy beach, long shallow surf shelf, broad seafloor silting.
@@ -3235,9 +3235,7 @@ function ShoreModal({ onClose }) {
   const B = window.ALandEditor;
   const ready = !!(B && B._heightReady && B._heightReady());
   const native = (B && B.nativeBakeResolution) ? B.nativeBakeResolution() : 4096;
-  const tv = (B && B.ui && B.ui.toolValues) || {};
-  const seaM = (tv.seaLevelV != null) ? tv.seaLevelV
-             : (B && B.waterSettings) ? B.waterSettings().seaLevelM : null;
+  const seaM = (B && B.getSeaLevel) ? B.getSeaLevel() : null;
   const lakes = (B && B.listLakeIntents) ? B.listLakeIntents() : [];
   const mats = (B && B.getMaterials) ? (B.getMaterials() || []) : [];
   const [beachMat, setBeachMat] = useState("");    // "" = terrain only, no texture layer
@@ -3325,7 +3323,7 @@ function ShoreModal({ onClose }) {
           </div>
           {ready && !hasLevel && (
             <p style={{ margin: 0, fontSize: 12, color: "var(--warn, #c98a3a)" }}>
-              No sea level set — use the Water ▸ Sea Level tool first (or pick a lake).
+              This project has no sea level — set one in Project Properties (or pick a lake).
             </p>
           )}
           <div className="field">

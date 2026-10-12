@@ -55,7 +55,7 @@ def default_projects_root():
     return os.path.expanduser('~/Documents/webland/a-faraway-project')
 
 
-def write_manifest(out_dir, name, map_json):
+def write_manifest(out_dir, name, map_json, sea_level=None):
     """The .aland project file — the thing you actually open. Key order is the on-disk
     order, so the magic tag lands on line 2 where `head -2` and a grep both find it."""
     now = int(time.time() * 1000)
@@ -70,8 +70,11 @@ def write_manifest(out_dir, name, map_json):
     doc['sidecars'] = {'layers': 'layers.json', 'assets': 'assets.json',
                        'objects': 'objects.json', 'sounds': 'sounds.json',
                        'cookies': 'cookies.json'}
-    # A new world has no settings and no session yet; the editor fills these in.
+    # A new world has no session yet; the editor fills it in. Sea level is the one
+    # setting chosen at creation (New Project) — the editor reads settings.water.seaLevelM.
     doc['settings'] = {}
+    if sea_level is not None:
+        doc['settings']['water'] = {'seaLevelM': float(sea_level)}
     doc['session'] = {}
     path = os.path.join(out_dir, name + '.aland')
     with open(path, 'w') as f:
@@ -112,6 +115,8 @@ def main():
                     help='storage envelope in metres (default 0 4000)')
     ap.add_argument('--base-height', type=float, default=None,
                     help='starting elevation of the flat plane in metres (default: envelope min)')
+    ap.add_argument('--sea-level', type=float, default=None,
+                    help='sea level in metres, written to the .aland (default: no sea)')
     ap.add_argument('--out', default=None,
                     help='output dir (default <projects root>/<name>; $ALAND_PROJECTS_ROOT overrides the root)')
     ap.add_argument('--force', action='store_true', help='overwrite an existing project dir')
@@ -240,7 +245,7 @@ def main():
         json.dump(map_json, f, indent=2)
         f.write('\n')
 
-    manifest = write_manifest(out_dir, args.name, map_json)
+    manifest = write_manifest(out_dir, args.name, map_json, args.sea_level)
     print('  project   %s' % os.path.basename(manifest))
 
     # Absolute: the path is no longer repo-relative, and os.path.relpath would print a

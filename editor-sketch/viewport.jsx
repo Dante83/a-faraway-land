@@ -441,6 +441,13 @@ function ViewportToolStrip({ state, setState }) {
   // Camera changes go straight to the bridge (never via load-time React state) so the
   // project's default fov is only ever touched when the user picks a focal/projection.
   const setCam = (p) => { const B = window.ALandEditor; if (B && B.setCameraProjection) B.setCameraProjection(p); };
+  // Viewer preference held by the bridge (localStorage); mirrored here so the check redraws.
+  const [displayWater, setDisplayWater] = useState(() => !!window.ALandEditor?.ui?.displayWater);
+  const toggleWater = () => {
+    const B = window.ALandEditor, on = !displayWater;
+    setDisplayWater(on);
+    if (B && B.setDisplayWater) B.setDisplayWater(on);
+  };
 
   const viewLabel = (VIEW_MODES.find(v => v.id === state.viewMode) || VIEW_MODES[3]).label;
   const snapLabel = (state.snapStep > 0) ? state.snapStep + "m" : "Free";
@@ -473,6 +480,14 @@ function ViewportToolStrip({ state, setState }) {
                 <span className="l">{v.label}</span><span className="h">{v.hint}</span>
               </div>
             ))}
+            {/* An overlay, not a shading mode: it stays open on click so you can flip it and
+                watch. Water mode ignores it (the Water panel's Preview owns water there). */}
+            <div className="vt-sep" />
+            <div className="vt-row" title="Draw the sea level and solved water outside Water mode"
+                 onClick={toggleWater}>
+              <span className="ck">{displayWater ? <I.Check /> : null}</span>
+              <span className="l">Display water</span><span className="h">Sea level + solved water</span>
+            </div>
           </VPopover>
         )}
       </div>

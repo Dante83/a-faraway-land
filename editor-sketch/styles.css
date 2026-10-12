@@ -661,6 +661,7 @@ input, select { font: inherit; color: inherit; }
 .vt-row .ck { width: 12px; height: 12px; display: grid; place-items: center; color: var(--accent-text); }
 .vt-row .l { flex: 0 0 auto; }
 .vt-row .h { margin-left: auto; color: var(--text-faint); font-size: 9.5px; font-family: var(--font-mono); }
+.vt-sep { height: 1px; margin: 4px 0; background: var(--border-soft); }
 
 .vt-chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .vt-chips .chip {

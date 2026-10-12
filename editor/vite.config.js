@@ -486,6 +486,8 @@ function editorApiPlugin() {
           const encHi = num(body.encHi, -100000, 100000, 4000, 'encHi');
           if (!bad && !(encHi > encLo)) bad = 'envelope needs max > min';
           const baseH = num(body.baseHeight, encLo, encHi, encLo, 'baseHeight');
+          //Absent = no sea (the .aland gets no settings.water.seaLevelM).
+          const seaLevel = num(body.seaLevel, encLo, encHi, null, 'seaLevel');
           if (bad) { res.statusCode = 400; res.end(bad); return; }
 
           //Never scaffold into a folder that already exists. The Python guard checks the
@@ -532,6 +534,7 @@ function editorApiPlugin() {
             '--envelope', String(encLo), String(encHi),
             '--base-height', String(baseH),
           ];
+          if (seaLevel !== null) args.push('--sea-level', String(seaLevel));
           //`overwrite` is the only way to reuse a folder, and it is explicit. The old
           //`force` passthrough made destroying an existing world a one-key difference
           //from creating a new one.

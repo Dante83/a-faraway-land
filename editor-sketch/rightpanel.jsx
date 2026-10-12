@@ -170,8 +170,8 @@ const MASK_UI = {
   wind:      { unit: "%",  lo: 0,    hi: 100, step: 1, toUI: v => Math.round(v * 100), fromUI: v => +v / 100,
                flo: 0, fhi: 40, ftoUI: v => Math.round(v * 100), ffromUI: v => +v / 100, lab: ["Min exposure", "Max exposure"] },
   // shoreline: min = inland reach, max = offshore reach (meters around the waterline);
-  // water: depth band below the waterline (meters). Both need a sea level (Water ▸ Sea
-  // Level tool or a saved setting) — without one they mask everything OUT.
+  // water: depth band below the waterline (meters). Both need the project's sea level
+  // (Project Properties) — without one they mask everything OUT.
   shoreline: { unit: "m",  lo: 0,    hi: 400, step: 1, toUI: v => Math.round(v),       fromUI: v => +v,
                flo: 0, fhi: 100, ftoUI: v => Math.round(v),      ffromUI: v => +v,      lab: ["Inland reach", "Offshore reach"] },
   water:     { unit: "m",  lo: 0,    hi: 500, step: 1, toUI: v => Math.round(v),       fromUI: v => +v,
@@ -230,8 +230,8 @@ function InsolationBakeRow() {
 // Solve Water — the global hydrology bake (WaterSolve engine via ALandEditor). Water is
 // a WORLD bit, not a per-layer recompute: intents (sea level, lake bits, sources, sinks)
 // live on the water layers; this row derives the actual water from them + the current
-// terrain. Shown whenever the active chunk is Water. Sea level rides the Sea Level
-// tool's slider (untouched = no ocean); results park on B._waterSolve for the viewport
+// terrain. Shown whenever the active chunk is Water. Sea level is the project's
+// (Project Properties; none = no ocean); results park on B._waterSolve for the viewport
 // preview and the Bake & Export tile stack.
 function WaterSolveRow() {
   const B = window.ALandEditor;
@@ -270,7 +270,7 @@ function WaterSolveRow() {
   } else {
     info = intents
       ? `${intents} intent${intents === 1 ? "" : "s"} placed — Solve to derive extent, flow and falls.`
-      : "Place lake / source / sink intents (or set Sea Level), then Solve. Gravity does the rest.";
+      : "Place lake / source / sink intents (sea level is in Project Properties), then Solve. Gravity does the rest.";
   }
   // Round 3: runoff quietly rains rivers everywhere — when it's on, SAY so up front
   // ("why are there rivers without a lake" was this, working as designed).

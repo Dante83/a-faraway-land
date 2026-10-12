@@ -6,9 +6,14 @@
 //features per type: canyons never build, karst both builds and digs, terraces
 //quantize onto step levels, dunes are anisotropic along vs across the travel
 //direction, mesas are bimodal (plain + caprock).
-const { loadNoiseField, WORLD, genFull, stats, check, finish } = require('./common.js');
+const { loadNoiseField, WORLD, genFull: genAt, stats, check, finish } = require('./common.js');
 
 const NF = loadNoiseField();
+//Shape sanity is about what NEW layers get, so it runs at the current version by
+//default; VERSION=1 node check-archetypes.js re-checks the frozen v1 shapes.
+const VER = +process.env.VERSION || NF.VERSION;
+const genFull = (NF, type, o) => genAt(NF, type, Object.assign({ version: VER }, o || {}));
+console.log('generator v' + VER);
 
 for(const type of NF.TYPES){
   const P = NF.defaults(type);

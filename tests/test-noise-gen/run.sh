@@ -27,3 +27,9 @@ node check-roundtrip.js
 echo
 echo "=== check-versioning ==="
 node check-versioning.js
+# GPU mirror parity needs headless Chrome (+ a GPU, or SWIFTSHADER=1): opt in with GPU=1.
+if [ "$GPU" = 1 ]; then
+  echo
+  echo "=== check-gpu-parity ==="
+  node check-gpu-parity.mjs
+fi

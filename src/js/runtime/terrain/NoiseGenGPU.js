@@ -54,6 +54,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     'uniform vec2  u_world;',       //world spans (strato resolves its fractional centre)',
     'uniform float u_invV;',        //1/vScale — meters → normalized height
     'uniform float u_prm[8];',      //params in Object.keys(defaults(type)) order',
+    'uniform float u_drv[4];',      //NoiseField.derive() — v3 per-field thresholds
+    'uniform float u_cal[6];',      //NoiseField.CALIB: MOUNT3, BAD3, TER3
+    'uniform float u_texel;',       //world units per texel (v3 octave / alias limits)
     '',
     'float hashv(int ix, int iz, int sd){',
     '  uint h = (uint(ix) * 73856093u) ^ (uint(iz) * 19349663u) ^ (uint(sd) * 83492791u);',
@@ -71,28 +74,54 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     '  float v01 = hashv(ix0, iz0 + 1, sd), v11 = hashv(ix0 + 1, iz0 + 1, sd);',
     '  return mix(mix(v00, v10, u.x), mix(v01, v11, u.x), u.y);',
     '}',
+    //v3 (u_version >= 3): each octave rotated 36.87° (3-4-5) against the last,
+    //and ridged on gradient noise — see NoiseField's v3 primitives.
+    'vec2 octStep(vec2 q){',
+    '  if(u_version >= 3) return vec2(q.x * 0.8 - q.y * 0.6, q.x * 0.6 + q.y * 0.8) * 2.0;',
+    '  return q * 2.0;',
+    '}',
+    'float gnoise(vec2 p, int sd){',
+    '  vec2 f = floor(p);',
+    '  int ix0 = int(f.x), iz0 = int(f.y);',
+    '  vec2 d = p - f;',
+    '  float a00 = hashv(ix0, iz0, sd) * 6.283185307179586;',
+    '  float a10 = hashv(ix0 + 1, iz0, sd) * 6.283185307179586;',
+    '  float a01 = hashv(ix0, iz0 + 1, sd) * 6.283185307179586;',
+    '  float a11 = hashv(ix0 + 1, iz0 + 1, sd) * 6.283185307179586;',
+    '  float g00 = dot(vec2(cos(a00), sin(a00)), d);',
+    '  float g10 = dot(vec2(cos(a10), sin(a10)), d - vec2(1.0, 0.0));',
+    '  float g01 = dot(vec2(cos(a01), sin(a01)), d - vec2(0.0, 1.0));',
+    '  float g11 = dot(vec2(cos(a11), sin(a11)), d - vec2(1.0, 1.0));',
+    '  vec2 u = d * d * d * (d * (d * 6.0 - 15.0) + 10.0);',
+    '  return mix(mix(g00, g10, u.x), mix(g01, g11, u.x), u.y) * 1.4142135623730951;',
+    '}',
     'float fbm(vec2 p, int sd, int oct, float pers){',
     '  float v = 0.0, a = 1.0, nrm = 0.0;',
     '  vec2 q = p;',
-    '  for(int o = 0; o < 8; o++){',
+    '  for(int o = 0; o < 12; o++){',
     '    if(o >= oct) break;',
     '    v += vnoise(q, sd + o * 127) * a;',
-    '    nrm += a; q *= 2.0; a *= pers;',
+    '    nrm += a; q = octStep(q); a *= pers;',
     '  }',
     '  return v / nrm;',
     '}',
     'float ridged(vec2 p, int sd, int oct, float sharp){',
     '  float sum = 0.0, a = 0.5, nrm = 0.0, w = 1.0;',
     '  vec2 q = p;',
-    '  for(int o = 0; o < 8; o++){',
+    '  for(int o = 0; o < 12; o++){',
     '    if(o >= oct) break;',
-    '    float n = vnoise(q, sd + o * 197) * 2.0 - 1.0;',
+    '    float n = (u_version >= 3) ? gnoise(q, sd + o * 197) : vnoise(q, sd + o * 197) * 2.0 - 1.0;',
     '    float r = pow(max(1.0 - abs(n), 0.0), sharp) * w;',
     '    w = clamp(r * 2.0, 0.0, 1.0);',
-    '    sum += r * a; nrm += a; q *= 2.0; a *= 0.5;',
+    '    sum += r * a; nrm += a; q = octStep(q); a *= 0.5;',
     '  }',
     '  return sum / nrm;',
     '}',
+    'int octFor(float period, int lo, int hi){',
+    '  int n = int(floor(log2(period / (2.0 * u_texel)))) + 1;',
+    '  return clamp(n, lo, hi);',
+    '}',
+    'float nyq(float period, float k){ return clamp(period / (u_texel * k) - 1.0, 0.0, 1.0); }',
     //Jittered lattice feature point of one cell — the shared scatter primitive
     //(karst domes / volcanic cones accumulate per-point contributions over the
     //3×3 neighbourhood; nothing nearest-cell — see the Voronoi-cliff note in
@@ -126,15 +155,20 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     '  float t = u - floor(u);',
     '  float a = 0.45 + 0.35 * u_prm[3];',
     '  float s = 0.10;',
+    '  float fieldM = smoothstep(0.32, 0.6, fbm(w / (u_prm[0] * 14.0), u_seed + 11, 3, 0.5));',
+    '  float hVar = 0.45 + 0.55 * fbm(w / (u_prm[0] * 4.0), u_seed + 19, 3, 0.5);',
+    '  bool v3 = u_version >= 3;',
+    '  if(v3) s = clamp(fieldM * hVar * u_prm[1] / (0.6745 * u_prm[0]), 0.01, max(0.01, 1.0 - a));',
     '  float p = (t < a) ? pow(t / a, 1.7) : ((t < a + s) ? 1.0 - (t - a) / s : 0.0);',
     '  float u2 = u * 5.0, t2 = u2 - floor(u2);',
     '  float rip = ((t2 < 0.7) ? pow(t2 / 0.7, 1.5) : 1.0 - (t2 - 0.7) / 0.3) * 0.08;',
-    '  float fieldM = smoothstep(0.32, 0.6, fbm(w / (u_prm[0] * 14.0), u_seed + 11, 3, 0.5));',
-    '  float hVar = 0.45 + 0.55 * fbm(w / (u_prm[0] * 4.0), u_seed + 19, 3, 0.5);',
+    '  if(v3) rip *= nyq(u_prm[0] / 5.0, 4.0) * ((t < a) ? 1.0 - smoothstep(a * 0.85, a, t) : 0.0);',
     '  return p * (1.0 + rip) * fieldM * hVar * u_prm[1];',
     '}',
     'float shHills(vec2 w){',                       //octaves, persistence
-    '  return (fbm(w / u_prm[0], u_seed, int(u_prm[2]), u_prm[3]) * 2.0 - 1.0) * u_prm[1];',
+    '  int oct = int(u_prm[2]);',
+    '  if(u_version >= 3) oct = min(oct, octFor(u_prm[0], 1, 8));',
+    '  return (fbm(w / u_prm[0], u_seed, oct, u_prm[3]) * 2.0 - 1.0) * u_prm[1];',
     '}',
     'float shMountains(vec2 w){',                   //sharpness, warp
     '  vec2 p = w / u_prm[0];',
@@ -142,12 +176,13 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     '    p.x += (fbm(p * 0.4, u_seed + 1013, 3, 0.5) * 2.0 - 1.0) * u_prm[3] * 1.5;',
     '    p.y += (fbm(p * 0.4, u_seed + 2027, 3, 0.5) * 2.0 - 1.0) * u_prm[3] * 1.5;',
     '  }',
+    '  if(u_version >= 3) return (ridged(p, u_seed, octFor(u_prm[0], 1, 12), u_prm[2]) - u_cal[0]) * u_cal[1] * u_prm[1];',
     '  return (ridged(p, u_seed, 6, u_prm[2]) - 0.25) * u_prm[1];',
     '}',
     'float shMesas(vec2 w){',                       //plateau, edge, roughness
     '  float f = warpedFbm(w / u_prm[0], u_seed, 5, 0.35);',
     '  float th = 0.75 - 0.5 * u_prm[2];',
-    '  float m = smoothstep(th, th + u_prm[3], f);',
+    '  float m = (u_version >= 3) ? smoothstep(u_drv[0], u_drv[1], f) : smoothstep(th, th + u_prm[3], f);',
     '  float rough = fbm(w / u_prm[0] * 9.0, u_seed + 71, 3, 0.5) * 2.0 - 1.0;',
     '  return m * u_prm[1] * (1.0 + rough * u_prm[4] * 0.2);',
     '}',
@@ -155,7 +190,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     '  vec2 p = w / u_prm[0];',
     '  p.x += (fbm(p * 0.6, u_seed + 1013, 3, 0.5) * 2.0 - 1.0) * 0.55;',
     '  p.y += (fbm(p * 0.6, u_seed + 2027, 3, 0.5) * 2.0 - 1.0) * 0.55;',
-    '  float w1 = max(0.02, u_prm[2]) * 0.5;',
+    '  float w1 = (u_version >= 3) ? u_drv[0] : max(0.02, u_prm[2]) * 0.5;',
     '  float F1 = fbm(p, u_seed, 4, 0.5) * 2.0 - 1.0;',
     '  float F2 = fbm(p * 2.3 + vec2(17.1, -8.7), u_seed + 901, 4, 0.5) * 2.0 - 1.0;',
     '  float c1 = max(1.0 - abs(F1) / w1, 0.0);',
@@ -199,7 +234,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     '  return (tower * cluster - sink * u_prm[3] * 0.5 + plain) * u_prm[1];',
     '}',
     'float shBadlands(vec2 w){',                    //step, fluting
-    '  float r = ridged(w / u_prm[0], u_seed, 5, 2.0);',
+    '  bool v3 = u_version >= 3;',
+    '  float r = ridged(w / u_prm[0], u_seed, v3 ? octFor(u_prm[0], 1, 8) : 5, 2.0);',
+    '  if(v3) r = (r - u_cal[2]) * u_cal[3];',
     '  float h = r * u_prm[1];',
     '  float u = h / u_prm[2];',
     '  float band = floor(u);',
@@ -208,8 +245,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     '  float j0 = hashv(int(band), 977, u_seed + 31) - 0.5;',
     '  float j1 = hashv(int(band) + 1, 977, u_seed + 31) - 0.5;',
     '  q += (j0 + (j1 - j0) * rp) * u_prm[2] * 0.35;',
-    '  float flute = ridged(w / (u_prm[0] * 0.06), u_seed + 613, 3, 1.5);',
-    '  return q + (flute - 0.5) * u_prm[3] * u_prm[2];',
+    '  float fp = u_prm[0] * 0.06;',
+    '  float flute = ridged(w / fp, u_seed + 613, v3 ? octFor(fp, 1, 3) : 3, 1.5);',
+    '  return q + (flute - 0.5) * u_prm[3] * u_prm[2] * (v3 ? nyq(fp, 2.0) : 1.0);',
     '}',
     'float shGlacial(vec2 w){',                     //width, floor, relief
     '  vec2 p = w / u_prm[0];',
@@ -220,7 +258,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     '  float q = min(1.0, abs(F) / hw);',
     '  float fQ = min(0.9, u_prm[3]);',
     '  float carve = min(1.0, (1.0 - q * q) / max(0.1, 1.0 - fQ * fQ));',
-    '  return base + (-u_prm[1] - base) * carve;',
+    '  float floorL = -u_prm[1];',
+    '  if(u_version >= 3) floorL += (fbm(p * 0.35 + vec2(7.3, -4.1), u_seed + 733, 3, 0.5) * 2.0 - 1.0) * u_prm[1] * 0.3 * u_prm[5];',
+    '  return base + (floorL - base) * carve;',
     '}',
     'float shVolcanic(vec2 w){',                    //density, coneRadius, calderaRadius, calderaDepth
     '  vec2 p = w / u_prm[0];',
@@ -234,8 +274,15 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     '      float d = distance(p, featPt(ix, iz, u_seed));',
     '      if(d >= coneR) continue;',
     '      float hm = 0.55 + 0.45 * hashv(ix, iz, u_seed + 17);',
-    '      float cone = pow(clamp(1.0 - d / coneR, 0.0, 1.0), 1.8);',
-    '      float caldera = (1.0 - smoothstep(u_prm[4] * 0.35, u_prm[4], d)) * u_prm[5];',
+    '      float cone, caldera;',
+    '      if(u_version >= 3){',   //v3: caldera ∝ cone; flank reaches full height at the rim
+    '        float cr = u_prm[4] * coneR;',
+    '        cone = pow(clamp((coneR - d) / (coneR - cr), 0.0, 1.0), 1.8);',
+    '        caldera = (1.0 - smoothstep(cr * 0.35, cr, d)) * u_prm[5];',
+    '      } else {',
+    '        cone = pow(clamp(1.0 - d / coneR, 0.0, 1.0), 1.8);',
+    '        caldera = (1.0 - smoothstep(u_prm[4] * 0.35, u_prm[4], d)) * u_prm[5];',
+    '      }',
     '      float v = (cone - caldera * cone) * hm;',
     '      if(v > shape) shape = v;',
     '      else if(u_version >= 2 && v < pit) pit = v;',   //v2: calderas dig below the plain
@@ -246,6 +293,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     '}',
     'float shTerraces(vec2 w){',                    //step, edge
     '  float f = warpedFbm(w / u_prm[0], u_seed, 5, 0.4);',
+    '  if(u_version >= 3) f = clamp((f - u_cal[4]) / (u_cal[5] - u_cal[4]), 0.0, 1.0);',
     '  float h = f * u_prm[1];',
     '  float q = terraceQ(h / u_prm[2], u_prm[3]) * u_prm[2];',
     '  return q - u_prm[1] * 0.5;',
@@ -262,6 +310,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     '  if(d < R){',
     '    float t = 1.0 - d / R;',
     '    float flank = pow(t, 2.4);',
+    '    if(u_version >= 3) flank = min(1.0, flank / pow(1.0 - u_prm[4], 2.4));',
     '    float ang = atan(o.y, o.x) + 0.35 * (d / R);',
     '    float v = fbm(vec2(cos(ang) * 2.0 + 11.3, sin(ang) * 2.0 - 7.7), u_seed + 53, 3, 0.5) * 2.0 - 1.0;',
     '    float ravine = pow(1.0 - abs(v), 3.0);',
@@ -338,7 +387,10 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           u_cell:       { value: [1, 1] },
           u_world:      { value: [1, 1] },
           u_invV:       { value: 1 },
-          u_prm:        { value: [0, 0, 0, 0, 0, 0, 0, 0] }
+          u_prm:        { value: [0, 0, 0, 0, 0, 0, 0, 0] },
+          u_drv:        { value: [0, 0, 0, 0] },
+          u_cal:        { value: [0, 0, 0, 0, 0, 0] },
+          u_texel:      { value: 1 }
         },
         vertexShader: VERT,
         fragmentShader: FRAG,
@@ -394,6 +446,12 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       u.u_world.value[1] = spec.worldZ;
       u.u_invV.value = 1 / Math.max(1e-6, spec.vScale);
       for(var k = 0; k < 8; k++) u.u_prm.value[k] = (k < keys.length) ? P[keys[k]] : 0;
+      var ver = (spec.version | 0) || 1;
+      var drv = NF.derive(spec.type, P, ver);
+      for(k = 0; k < 4; k++) u.u_drv.value[k] = drv[k];
+      var C = NF.CALIB;
+      u.u_cal.value = [C.MOUNT3[0], C.MOUNT3[1], C.BAD3[0], C.BAD3[1], C.TER3[0], C.TER3[1]];
+      u.u_texel.value = Math.min(spec.worldX, spec.worldZ) / n;
 
       renderer.autoClear = true;
       var out = new Float32Array(n * n);

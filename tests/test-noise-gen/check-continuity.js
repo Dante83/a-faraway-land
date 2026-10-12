@@ -26,11 +26,14 @@ const WORLD = 4096, VSCALE = 220, EPS = 0.5, N = 6000, LIMIT_M = 4;
 //texel-centre quantization (±5 mm) is negligible against the 0.5 m step.
 const SUB = 100;
 
+//v1 (every pre-versioning layer) and the current version — v3's texel-aware
+//octaves see a 1 cm virtual texel here, i.e. the most detail they ever add.
+for(const version of [1, NF.VERSION])
 for(const type of NF.TYPES){
   const params = NF.defaults(type);
   const out = new Float32Array(1);
   const at = (wx, wz) => NF.generate({ type, seed: 77, params, n: WORLD * SUB, worldX: WORLD, worldZ: WORLD,
-                                       vScale: VSCALE, x0: Math.round(wx * SUB), y0: Math.round(wz * SUB), w: 1, h: 1, out })[0];
+                                       vScale: VSCALE, version, x0: Math.round(wx * SUB), y0: Math.round(wz * SUB), w: 1, h: 1, out })[0];
   //Two-stage: any step moving > LIMIT_M is either a legitimately steep wall
   //(slot-canyon strata approach vertical — the move SHRINKS with the step) or a
   //true discontinuity (the move persists as the step shrinks 8×). Only the
@@ -59,7 +62,7 @@ for(const type of NF.TYPES){
     }
   }
   check(maxResidual < LIMIT_M * 0.6,
-    `${type}: continuous (steep is fine, jumps are not)`,
+    `v${version} ${type}: continuous (steep is fine, jumps are not)`,
     `max step ${maxJump.toFixed(2)}m, max after 8x refine ${maxResidual.toFixed(2)}m`);
 }
 

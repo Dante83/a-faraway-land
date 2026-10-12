@@ -1079,7 +1079,10 @@ function AssetBrowser() {
 // freezes the field into an ordinary bake-grid op — this panel then disappears
 // (getNoiseSpec returns null once flattened) and the layer behaves like an erosion
 // bake. Blend / opacity / mask keep gating it via the normal layer controls.
-// Slider rows per archetype: value = param × mul (Slider is integer-only).
+// Slider rows per archetype: value = param × mul, quantized to `step` (default 1). `log`
+// for size-like rows (fine control at the small end). minV / maxV show a row only for
+// layers on those generator versions (NoiseField VERSIONING) — a param that only one
+// version reads, or whose meaning/range changed between versions.
 const NOISE_TYPE_LABELS = [
   ["dunes", "Sand dunes"], ["hills", "Rolling hills"], ["mountains", "Mountains"],
   ["mesas", "Mesas"], ["canyons", "Canyons"], ["karst", "Karst"],
@@ -1088,76 +1091,78 @@ const NOISE_TYPE_LABELS = [
 ];
 const NOISE_UI = {
   dunes: [
-    { key: "scale", label: "Wavelength", min: 10, max: 600, unit: "m" },
+    { key: "scale", label: "Wavelength", min: 10, max: 600, unit: "m", log: true },
     { key: "amplitude", label: "Dune height", min: 0, max: 60, unit: "m" },
     { key: "orientation", label: "Direction", min: 0, max: 360, unit: "°" },
     { key: "asymmetry", label: "Asymmetry", min: 0, max: 100, unit: "%", mul: 100 },
     { key: "warp", label: "Waviness", min: 0, max: 200, unit: "%", mul: 100 },
   ],
   hills: [
-    { key: "scale", label: "Feature size", min: 20, max: 2000, unit: "m" },
+    { key: "scale", label: "Feature size", min: 20, max: 2000, unit: "m", log: true },
     { key: "amplitude", label: "Relief", min: 0, max: 150, unit: "m" },
     { key: "octaves", label: "Detail octaves", min: 1, max: 8 },
     { key: "persistence", label: "Roughness", min: 10, max: 90, unit: "%", mul: 100 },
   ],
   mountains: [
-    { key: "scale", label: "Range size", min: 100, max: 4000, unit: "m" },
+    { key: "scale", label: "Range size", min: 100, max: 4000, unit: "m", log: true },
     { key: "amplitude", label: "Relief", min: 0, max: 500, unit: "m" },
     { key: "sharpness", label: "Ridge sharpness", min: 5, max: 60, mul: 10 },
     { key: "warp", label: "Contortion", min: 0, max: 200, unit: "%", mul: 100 },
   ],
   mesas: [
-    { key: "scale", label: "Mesa size", min: 50, max: 2000, unit: "m" },
+    { key: "scale", label: "Mesa size", min: 50, max: 2000, unit: "m", log: true },
     { key: "amplitude", label: "Cliff height", min: 0, max: 300, unit: "m" },
     { key: "plateau", label: "Plateau area", min: 2, max: 95, unit: "%", mul: 100 },
     { key: "edge", label: "Cliff width", min: 1, max: 100, unit: "%", mul: 100 },
     { key: "roughness", label: "Top roughness", min: 0, max: 100, unit: "%", mul: 100 },
   ],
   canyons: [
-    { key: "scale", label: "Network size", min: 100, max: 3000, unit: "m" },
+    { key: "scale", label: "Network size", min: 100, max: 3000, unit: "m", log: true },
     { key: "amplitude", label: "Depth", min: 0, max: 300, unit: "m" },
-    { key: "width", label: "Channel width", min: 2, max: 95, unit: "%", mul: 100 },
+    { key: "width", label: "Channel width", min: 2, max: 95, unit: "%", mul: 100, maxV: 2 },
+    { key: "width", label: "Channel width", min: 2, max: 60, unit: "%", mul: 100, minV: 3 },   // v3: share of the map
     { key: "steps", label: "Wall strata", min: 1, max: 16 },
   ],
   karst: [
-    { key: "scale", label: "Tower spacing", min: 40, max: 800, unit: "m" },
+    { key: "scale", label: "Tower spacing", min: 40, max: 800, unit: "m", log: true },
     { key: "amplitude", label: "Tower height", min: 0, max: 300, unit: "m" },
     { key: "density", label: "Tower density", min: 2, max: 100, unit: "%", mul: 100 },
     { key: "sinkDepth", label: "Sinkhole depth", min: 0, max: 200, unit: "%", mul: 100 },
   ],
   badlands: [
-    { key: "scale", label: "Feature size", min: 30, max: 1000, unit: "m" },
+    { key: "scale", label: "Feature size", min: 30, max: 1000, unit: "m", log: true },
     { key: "amplitude", label: "Relief", min: 0, max: 200, unit: "m" },
     { key: "step", label: "Strata height", min: 1, max: 50, unit: "m" },
     { key: "fluting", label: "Fluting", min: 0, max: 200, unit: "%", mul: 100 },
   ],
   glacial: [
-    { key: "scale", label: "Valley size", min: 200, max: 6000, unit: "m" },
+    { key: "scale", label: "Valley size", min: 200, max: 6000, unit: "m", log: true },
     { key: "amplitude", label: "Valley depth", min: 0, max: 400, unit: "m" },
     { key: "width", label: "Valley width", min: 2, max: 95, unit: "%", mul: 100 },
     { key: "floor", label: "Floor flatness", min: 2, max: 95, unit: "%", mul: 100 },
     { key: "relief", label: "Macro relief", min: 0, max: 200, unit: "%", mul: 100 },
+    { key: "basins", label: "Floor basins", min: 0, max: 100, unit: "%", mul: 100, minV: 3 },
   ],
   volcanic: [
-    { key: "scale", label: "Cone spacing", min: 100, max: 3000, unit: "m" },
+    { key: "scale", label: "Cone spacing", min: 100, max: 3000, unit: "m", log: true },
     { key: "amplitude", label: "Cone height", min: 0, max: 600, unit: "m" },
     { key: "density", label: "Cone density", min: 2, max: 100, unit: "%", mul: 100 },
     { key: "coneRadius", label: "Cone radius", min: 5, max: 105, unit: "%", mul: 100 },
-    { key: "calderaRadius", label: "Caldera radius", min: 1, max: 90, unit: "%", mul: 100 },
+    { key: "calderaRadius", label: "Caldera radius", min: 1, max: 90, unit: "%", mul: 100 },   // v3: % of the cone
     { key: "calderaDepth", label: "Caldera depth", min: 0, max: 200, unit: "%", mul: 100 },
   ],
   terraces: [
-    { key: "scale", label: "Feature size", min: 50, max: 2000, unit: "m" },
+    { key: "scale", label: "Feature size", min: 50, max: 2000, unit: "m", log: true },
     { key: "amplitude", label: "Relief", min: 0, max: 300, unit: "m" },
     { key: "step", label: "Step height", min: 1, max: 50, unit: "m" },
     { key: "edge", label: "Riser softness", min: 1, max: 100, unit: "%", mul: 100 },
   ],
   // One layer = ONE mountain, placed by the centre sliders (fractions of the world).
   strato: [
-    { key: "scale", label: "Base radius", min: 200, max: 4000, unit: "m" },
+    { key: "scale", label: "Base radius", min: 200, max: 4000, unit: "m", log: true },
     { key: "amplitude", label: "Peak height", min: 0, max: 800, unit: "m" },
-    { key: "centerX", label: "Center X", min: 0, max: 100, unit: "%", mul: 100 },
-    { key: "centerZ", label: "Center Z", min: 0, max: 100, unit: "%", mul: 100 },
+    { key: "centerX", label: "Center X", min: 0, max: 100, unit: "%", mul: 100, step: 0.1 },
+    { key: "centerZ", label: "Center Z", min: 0, max: 100, unit: "%", mul: 100, step: 0.1 },
     { key: "crater", label: "Crater radius", min: 1, max: 60, unit: "%", mul: 100 },
     { key: "craterDepth", label: "Crater depth", min: 0, max: 100, unit: "%", mul: 100 },
     { key: "gullies", label: "Ravines", min: 0, max: 200, unit: "%", mul: 100 },
@@ -1171,7 +1176,12 @@ function NoiseEditor({ layerId }) {
   const drag = useRef(false);
   if (!spec) return null;
   const set = (patch, phase) => B.setNoiseParams && B.setNoiseParams(layerId, patch, phase);
-  const rows = NOISE_UI[spec.type] || [];
+  const rows = (NOISE_UI[spec.type] || []).filter(r => (!r.minV || spec.v >= r.minV) && (!r.maxV || spec.v <= r.maxV));
+  const commitSeed = (e) => {
+    const n = parseInt(e.target.value, 10);
+    if (Number.isFinite(n) && n !== spec.seed) set({ seed: n }, "commit");
+    else e.target.value = spec.seed;
+  };
   return (
     <div className="mask-editor on">
       <div className="mask-head">
@@ -1180,15 +1190,26 @@ function NoiseEditor({ layerId }) {
                 onChange={(e) => set({ type: e.target.value }, "commit")}>
           {NOISE_TYPE_LABELS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </select>
-        <button className="btn" style={{ fontSize: 10.5 }} title={`Seed ${spec.seed} — reroll for a different layout`}
+        <button className="btn" style={{ fontSize: 10.5 }} title="Reroll for a different layout"
                 onClick={() => set({ seed: (Math.random() * 0x7fffffff) | 0 }, "commit")}>Reroll</button>
       </div>
+      <div className="mask-head">
+        <span className="mask-label" title="Same seed + same settings = the same land, on any world">Seed</span>
+        <input key={spec.seed} className="mask-seed" defaultValue={spec.seed} spellCheck={false}
+               onBlur={commitSeed}
+               onKeyDown={(e) => { if (e.key === "Enter") e.target.blur(); if (e.key === "Escape") { e.target.value = spec.seed; e.target.blur(); } }} />
+        {spec.v < spec.latest && (
+          <button className="btn" style={{ fontSize: 10.5 }}
+                  title={`Made with generator v${spec.v}. Update to v${spec.latest} for the improved shapes and honest sliders — this reshapes the layer (undoable).`}
+                  onClick={() => set({ v: spec.latest }, "commit")}>Update</button>
+        )}
+      </div>
       {rows.map(r => {
-        const mul = r.mul || 1;
-        const cur = Math.round((spec.params[r.key] != null ? spec.params[r.key] : 0) * mul);
+        const mul = r.mul || 1, st = r.step || 1;
+        const cur = Math.round((spec.params[r.key] != null ? spec.params[r.key] : 0) * mul / st) * st;
         return (
           <Slider key={`${spec.type}.${r.key}`} label={r.label} value={cur}
-                  min={r.min} max={r.max} unit={r.unit || ""}
+                  min={r.min} max={r.max} unit={r.unit || ""} step={st} log={!!r.log}
                   onChange={(v) => {
                     if (!drag.current) { set(null, "begin"); drag.current = true; }
                     set({ params: { [r.key]: v / mul } }, "drag");

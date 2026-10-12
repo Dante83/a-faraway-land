@@ -1,0 +1,45 @@
+<!doctype html>
+<!-- gpu-page.html — NoiseGenGPU against the NoiseField CPU reference, every type ×
+     every version. Opened by check-gpu-parity.mjs in headless Chrome. -->
+<html>
+<head><meta charset="utf-8"><title>Noise GPU parity</title></head>
+<body>
+<canvas id="c" width="16" height="16"></canvas>
+<script type="module">
+import * as THREE from '../test-water-lbm/.cache/three.module.js';
+window.THREE = THREE;
+window.ALand = {};
+
+async function loadClassic(src){
+  const text = await (await fetch(src)).text();
+  (0, eval)(text + '\n//# sourceURL=' + src);
+}
+
+window.runAll = async function(){
+  await loadClassic('/src/js/runtime/terrain/NoiseField.js');
+  await loadClassic('/src/js/runtime/terrain/NoiseGenGPU.js');
+  const NF = ALand.runtime.terrain.NoiseField;
+  const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: false });
+  const gpu = new ALand.runtime.terrain.NoiseGenGPU(renderer);
+  const rows = [];
+  for(let version = 1; version <= NF.VERSION; version++){
+    for(const type of NF.TYPES){
+      //2 m texels over 1 km: fine enough for v3's texel-aware octaves to engage.
+      const spec = { type, seed: 4242, params: NF.defaults(type), n: 512, worldX: 1024, worldZ: 1024, vScale: 1, version };
+      const g = gpu.generate(spec);
+      if(!g){ rows.push({ type, version, error: 'gpu returned null' }); continue; }
+      const c = NF.generate(spec);
+      const d = new Float64Array(c.length);
+      let lo = Infinity, hi = -Infinity;
+      for(let i = 0; i < c.length; i++){ d[i] = Math.abs(c[i] - g[i]); lo = Math.min(lo, c[i]); hi = Math.max(hi, c[i]); }
+      d.sort();
+      const span = Math.max(1e-9, hi - lo);
+      rows.push({ type, version, p50: d[d.length >> 1] / span, p99: d[Math.floor(d.length * 0.99)] / span,
+                  max: d[d.length - 1] / span, span });
+    }
+  }
+  return rows;
+};
+</script>
+</body>
+</html>

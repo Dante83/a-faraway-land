@@ -2813,15 +2813,17 @@
         //generator actually uses) instead of the UI's 0 fallback.
         var p = op.payload, NF = ALand.runtime.terrain && ALand.runtime.terrain.NoiseField;
         var params = NF ? NF.normalize(p.type, p.params) : {};
-        return { op: op, noiseUid: p.noiseUid, type: p.type, seed: p.seed, params: params, resolution: p.resolution };
+        return { op: op, noiseUid: p.noiseUid, type: p.type, seed: p.seed, params: params, resolution: p.resolution,
+                 v: (p.v | 0) || 1, latest: NF ? NF.VERSION : 1 };
       }
       if(op.kind === 'bake' && op.payload && op.payload.noiseUid) return null;   //flattened
     }
     return null;
   };
 
-  //Edit a live noise spec. patch = { type } | { seed } | { params: {k: v} } (a type
-  //switch resets params to the new type's defaults). Gesture phases:
+  //Edit a live noise spec. patch = { type } | { seed } | { params: {k: v} } | { v } (a
+  //type switch resets params to the new type's defaults; { v } moves the layer to another
+  //generator version — the "Update" button, which reshapes it, undoably). Gesture phases:
   //  'begin'  — pointer-down: file ONE superseding op (a clone of the current spec) so
   //             the whole drag is a single undo step. No recompute yet.
   //  'drag'   — mutate that op in place at PREVIEW resolution (≤2048 — one GPU pass,
@@ -2853,6 +2855,7 @@
         p.v = NF.VERSION;                      //…so nothing is left to preserve: go current
       }
       if(patch.seed != null) p.seed = (patch.seed | 0) || 1;
+      if(patch.v != null) p.v = Math.max(1, Math.min(NF.VERSION, patch.v | 0));
       if(patch.params){
         for(var k in patch.params){ if(patch.params.hasOwnProperty(k)) p.params[k] = patch.params[k]; }
       }

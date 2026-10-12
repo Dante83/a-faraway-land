@@ -799,6 +799,12 @@ input, select { font: inherit; color: inherit; }
   -webkit-appearance: none; appearance: none;   /* drop the native white chrome */
 }
 .mask-editor.on .mask-type { color: var(--accent-text); border-color: var(--accent); }
+.mask-editor .mask-seed {                       /* the noise layer's typed seed */
+  flex: 1 1 auto; min-width: 0; height: 22px; padding: 0 8px;
+  background: var(--bg-elev); border: 1px solid var(--border); border-radius: 2px;
+  color: var(--text); font-family: var(--font-mono); font-size: 10.5px; outline: none;
+}
+.mask-editor .mask-seed:focus { border-color: var(--accent); }
 .mask-editor .mask-inv {
   margin-left: auto; display: flex; align-items: center; gap: 3px;
   font-size: 9.5px; color: var(--text-dim); cursor: pointer;

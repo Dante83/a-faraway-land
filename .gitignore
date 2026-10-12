@@ -51,3 +51,6 @@ examples/hello-world/image-dir/
 
 # Cached three.js build for the GPU solver's headless test (fetched on first run)
 tests/test-water-lbm/.cache/
+
+# Editor viewport snapshots (written by the snapshot button)
+/snapshots/

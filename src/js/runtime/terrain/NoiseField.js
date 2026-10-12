@@ -26,33 +26,17 @@
 //sits at the CELL CENTRE ((gx+0.5)·worldX/n, (gy+0.5)·worldZ/n).
 //
 //API:
-//  NoiseField.VERSION                   current algorithm version (new layers)
 //  NoiseField.TYPES                     ordered archetype ids
 //  NoiseField.defaults(type)            fresh param object for the type
 //  NoiseField.normalize(type, params)   defaults merged + clamped copy
 //  NoiseField.generate(opts) → Float32Array
 //    opts.type/seed/params  archetype spec (params normalized internally)
-//    opts.version           algorithm version (payload.v); missing = 1, the
-//                           shapers every pre-versioning layer was saved under
 //    opts.n                 full grid resolution (texels per side)
 //    opts.worldX/worldZ     world spans in world units
 //    opts.vScale            vertical range span in meters (delta divisor)
 //    opts.x0/y0/w/h         optional region of the global grid (default full)
 //    opts.out               optional Float32Array(w*h) to fill
 //    opts.onProgress        optional fn(fraction0to1), called per row batch
-//
-//VERSIONING. A live noise layer saves only its spec, never its grid, so ANY
-//change to a shaper's output silently reshapes every saved world on reload.
-//Output changes therefore go behind payload.v: VERSION is what new layers are
-//born with, and older versions keep their exact old code path forever.
-//  v1 — the original shapers.
-//  v2 — volcanic calderas may dig below the plain (calderaDepth > 100% used
-//       to flatten the floor at 0 instead of deepening it).
-//  v3 — rotated-octave fbm + gradient-noise ridged; octaves fill to the texel;
-//       honest % sliders (mesas plateau/cliff, canyon width = map fractions);
-//       honest heights (terraces relief, volcanic/strato rim = amplitude);
-//       dune slip faces at the angle of repose; caldera radius ∝ cone; glacial
-//       floor basins. Each shaper's comment names its v3 change.
 //
 //  NoiseField.fieldId(payload, vScale)  stable content hash of everything that
 //                                       changes the output — the cache key.
@@ -96,45 +80,15 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     return vz0 + uz * (vz1 - vz0);
   }
 
-  //Fractal Brownian motion → [0,1] (normalized by the geometric amplitude sum).
-  //v1/v2: every octave on the same axis-aligned lattice.
-  function fbm1(x, z, seed, octaves, persistence){
-    var value = 0, amp = 1, freq = 1, norm = 0;
-    for(var o = 0; o < octaves; o++){
-      value += vnoise(x * freq, z * freq, seed + o * 127) * amp;
-      norm += amp;
-      freq *= 2;
-      amp *= persistence;
-    }
-    return value / norm;
-  }
-
-  //Ridged multifractal → [0,1]. Classic |n|-fold with the previous octave's
-  //signal gating the next octave's weight, so detail concentrates on ridges.
-  //v1/v2: value noise, axis-aligned octaves.
-  function ridged1(x, z, seed, octaves, sharpness){
-    var sum = 0, amp = 0.5, freq = 1, norm = 0, weight = 1;
-    for(var o = 0; o < octaves; o++){
-      var n = vnoise(x * freq, z * freq, seed + o * 197) * 2 - 1;
-      var r = 1 - (n < 0 ? -n : n);
-      r = Math.pow(r < 0 ? 0 : r, sharpness) * weight;
-      weight = clamp01(r * 2);
-      sum += r * amp;
-      norm += amp;
-      freq *= 2;
-      amp *= 0.5;
-    }
-    return sum / norm;
-  }
-
-  //v3 primitives. Every octave's lattice is ROTATED against the last (a 3-4-5
+  //Octave stacks. Every octave's lattice is ROTATED against the last (a 3-4-5
   //rotation, 36.87°, exact in float) — stacked axis-aligned octaves pile their
   //grid bias up into visibly N/S/E/W-aligned blobs. Ridged uses GRADIENT noise:
   //its ridges are the zero crossings, and value noise's are blobby and lattice-
   //shaped where gradient noise's run as clean sinuous lines.
   var RC = 0.8, RS = 0.6;
 
-  function fbm3(x, z, seed, octaves, persistence){
+  //Fractal Brownian motion → [0,1] (normalized by the geometric amplitude sum).
+  function fbm(x, z, seed, octaves, persistence){
     var value = 0, amp = 1, norm = 0;
     for(var o = 0; o < octaves; o++){
       value += vnoise(x, z, seed + o * 127) * amp;
@@ -167,7 +121,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     return (v0 + uz * (v1 - v0)) * 1.4142135623730951;
   }
 
-  function ridged3(x, z, seed, octaves, sharpness){
+  //Ridged multifractal → [0,1]. Classic |n|-fold with the previous octave's
+  //signal gating the next octave's weight, so detail concentrates on ridges.
+  function ridged(x, z, seed, octaves, sharpness){
     var sum = 0, amp = 0.5, norm = 0, weight = 1;
     for(var o = 0; o < octaves; o++){
       var n = gnoise(x, z, seed + o * 197);
@@ -183,10 +139,6 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     return sum / norm;
   }
 
-  //The fbm/ridged every shaper calls — bound per generate() to the layer's
-  //version (generate is synchronous, so no two versions ever interleave).
-  var fbm = fbm1, ridged = ridged1;
-
   //Octaves until the finest one's period reaches 2 texels (t = world units per
   //texel): more detail on big features, no sub-texel aliasing on small ones.
   function octFor(period, t, lo, hi){
@@ -197,14 +149,14 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //detail the grid can't hold instead of aliasing it into noise).
   function nyq(period, t, k){ return clamp01(period / (t * k) - 1); }
 
-  //Quantile tables (v3) — the value below which fraction i/(len-1) of the
+  //Quantile tables — the value below which fraction i/(len-1) of the
   //field lies, measured over many seeds by tests/test-noise-gen/
   //make-quantiles.js. They turn % sliders into honest areas.
-  //Q_MESA: warpedFbm(5 oct, warp 0.35) under fbm3.
-  //Q_CANYON: |F1| of the canyon shaper (meander-warped 4-oct fbm3·2−1).
+  //Q_MESA: warpedFbm(5 oct, warp 0.35).
+  //Q_CANYON: |F1| of the canyon shaper (meander-warped 4-oct fbm·2−1).
   //@@TABLES@@
-  var Q_MESA = [0.08544,0.23855,0.26723,0.28691,0.30266,0.31555,0.32691,0.33721,0.34676,0.35577,0.36419,0.37205,0.37965,0.38699,0.39404,0.40079,0.40749,0.41388,0.42026,0.42642,0.43257,0.43852,0.44444,0.45008,0.45569,0.46147,0.46712,0.47264,0.47826,0.48374,0.48902,0.49446,0.49981,0.5052,0.51065,0.51619,0.52171,0.52729,0.53282,0.53847,0.54404,0.54969,0.55561,0.56149,0.56743,0.57348,0.5798,0.58597,0.59234,0.59882,0.60574,0.61291,0.6201,0.62779,0.63579,0.64404,0.65293,0.66245,0.67264,0.68413,0.6975,0.71323,0.73299,0.76197,0.92141];
-  var Q_CANYON = [0,0.00558,0.01121,0.0168,0.02243,0.0281,0.03375,0.03941,0.04515,0.05082,0.05646,0.06215,0.06775,0.07346,0.0792,0.08511,0.09094,0.09691,0.10258,0.10856,0.11463,0.12041,0.12638,0.13249,0.13856,0.14473,0.15083,0.157,0.1633,0.16974,0.17623,0.18276,0.18959,0.19624,0.20306,0.20997,0.21711,0.2242,0.23154,0.23897,0.24646,0.25418,0.2622,0.27021,0.27852,0.28714,0.29595,0.3049,0.31433,0.32406,0.33404,0.34466,0.35595,0.36738,0.37952,0.39232,0.40662,0.42238,0.43893,0.45796,0.48001,0.50618,0.54051,0.59032,0.87115];
+  var Q_MESA = [0.07934,0.23772,0.2666,0.28649,0.30231,0.31556,0.32707,0.33752,0.34724,0.35627,0.36482,0.37295,0.38049,0.38792,0.395,0.40174,0.40838,0.4148,0.42099,0.42705,0.433,0.43887,0.44469,0.45043,0.45625,0.4619,0.46738,0.47297,0.4785,0.48394,0.4894,0.49482,0.50028,0.5057,0.51114,0.51661,0.52204,0.52763,0.53313,0.53873,0.5445,0.55011,0.55593,0.56188,0.5677,0.57374,0.57986,0.58624,0.59266,0.59926,0.60605,0.61301,0.62014,0.62766,0.63561,0.64373,0.6529,0.66252,0.67309,0.68471,0.6981,0.71369,0.73318,0.76211,0.92158];
+  var Q_CANYON = [0,0.00558,0.01119,0.01676,0.02236,0.02804,0.03365,0.03926,0.04491,0.05058,0.05622,0.06195,0.0677,0.07344,0.07909,0.08495,0.09075,0.09665,0.10243,0.10833,0.11438,0.12041,0.12651,0.13259,0.13853,0.14471,0.15104,0.15734,0.16375,0.17016,0.17658,0.18324,0.18987,0.19661,0.20345,0.21045,0.21731,0.22444,0.23182,0.23927,0.24689,0.25462,0.2624,0.27066,0.27897,0.28774,0.29655,0.3056,0.31498,0.32486,0.33508,0.34547,0.35654,0.36823,0.3807,0.39366,0.40781,0.42307,0.43992,0.45906,0.48088,0.50708,0.54036,0.59078,0.86819];
   function quant(Q, f){
     var x = clamp01(f) * (Q.length - 1), i = Math.floor(x);
     if(i >= Q.length - 1) return Q[Q.length - 1];
@@ -261,13 +213,11 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //centred — under the default 'add' blend that reads as raise/carve/undulate.
   //---------------------------------------------------------------------------
 
-  var VERSION = 3;
-
-  //v3 calibrations — [offset, scale] / [p1, p99] measured by
-  //tests/test-noise-gen/make-quantiles.js so v3 spans what v1 did (mountains,
-  //badlands) or what the slider says (terraces).
+  //Calibrations — [offset, scale] / [p1, p99] measured by
+  //tests/test-noise-gen/make-quantiles.js so the ridged fields span a fixed share of
+  //`amplitude` (mountains, badlands) and terraces span what the slider says.
   //@@CALIB@@
-  var MOUNT3 = [0.32525,1.04161], BAD3 = [0.08516,1.04949], TER3 = [0.22122,0.7779];
+  var MOUNT3 = [0.32646,1.04559], BAD3 = [0.08637,1.0517], TER3 = [0.22278,0.7781];
 
   var SHAPERS = {
 
@@ -277,9 +227,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //sine field. Crests run sinuous (along-crest fbm warps the across-dune
     //coordinate), dune fields are patchy (low-freq mask opens sandy flats), and
     //small secondary ripples ride the windward slopes.
-    //v3: the slip face sits at the ANGLE OF REPOSE (tan 34° ≈ 0.6745) for the
-    //local dune height, instead of a fixed 10% of the period (47° at defaults,
-    //74° for 40 m dunes); ripples fade out where the grid can't hold them.
+    //The slip face sits at the ANGLE OF REPOSE (tan 34° ≈ 0.6745) for the local
+    //dune height (a fixed share of the period put it at 47°, 74° for 40 m dunes);
+    //ripples fade out where the grid can't hold them.
     dunes: function(wx, wz, P, seed, W){
       var ca = Math.cos(P.orientation * Math.PI / 180);
       var sa = Math.sin(P.orientation * Math.PI / 180);
@@ -288,62 +238,51 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var u = rx + (fbm(rx * 0.35, ry * 0.35, seed + 7, 3, 0.5) * 2 - 1) * P.warp * 2.2;
       var t = u - Math.floor(u);
       var a = 0.45 + 0.35 * P.asymmetry;           //windward fraction of the period
-      var s = 0.10;                                //slip-face fraction
       var fieldM = smoothstep01(0.32, 0.6, fbm(wx / (P.scale * 14), wz / (P.scale * 14), seed + 11, 3, 0.5));
       var hVar = 0.45 + 0.55 * fbm(wx / (P.scale * 4), wz / (P.scale * 4), seed + 19, 3, 0.5);
-      var v3 = W.v >= 3;
-      if(v3){
-        s = fieldM * hVar * P.amplitude / (0.6745 * P.scale);
-        if(s < 0.01) s = 0.01; else if(s > 1 - a) s = 1 - a;
-      }
+      var s = fieldM * hVar * P.amplitude / (0.6745 * P.scale);   //slip-face fraction
+      if(s < 0.01) s = 0.01; else if(s > 1 - a) s = 1 - a;
       var p;
       if(t < a) p = Math.pow(t / a, 1.7);                        //convex ramp → sharp crest
       else if(t < a + s) p = 1 - (t - a) / s;                    //straight slip face
       else p = 0;                                                //interdune flat
       var u2 = u * 5, t2 = u2 - Math.floor(u2);                  //secondary ripples
       var rip = (t2 < 0.7 ? Math.pow(t2 / 0.7, 1.5) : 1 - (t2 - 0.7) / 0.3) * 0.08;
-      //v3: ripples ride the windward slope only (easing out just below the crest)
-      //— on the slip face they steepened it ~5° past repose.
-      if(v3) rip *= nyq(P.scale / 5, W.t, 4) * (t < a ? 1 - smoothstep01(a * 0.85, a, t) : 0);
+      //Ripples ride the windward slope only (easing out just below the crest) — on
+      //the slip face they steepened it ~5° past repose.
+      rip *= nyq(P.scale / 5, W.t, 4) * (t < a ? 1 - smoothstep01(a * 0.85, a, t) : 0);
       return p * (1 + rip) * fieldM * hVar * P.amplitude;
     },
 
     //Rolling hills: plain fbm re-centred to signed relief.
-    //v3: the octave slider is a cap — octaves finer than 2 texels are dropped.
+    //The octave slider is a cap — octaves finer than 2 texels are dropped.
     hills: function(wx, wz, P, seed, W){
-      var oct = W.v >= 3 ? Math.min(P.octaves, octFor(P.scale, W.t, 1, 8)) : P.octaves;
+      var oct = Math.min(P.octaves, octFor(P.scale, W.t, 1, 8));
       return (fbm(wx / P.scale, wz / P.scale, seed, oct, P.persistence) * 2 - 1) * P.amplitude;
     },
 
     //Mountains: domain-warped ridged multifractal, lightly re-centred so
     //inter-range basins dip a little below the base surface.
-    //v3: octaves fill down to the texel (a 4 km range kept 6 → 125 m finest
-    //detail, so big ranges read smooth); MOUNT3 re-centres the gradient-noise
-    //ridged field so its relief spans the same share of `amplitude` as v1.
+    //Octaves fill down to the texel (a fixed 6 left a 4 km range with 125 m
+    //finest detail, so big ranges read smooth); MOUNT3 re-centres the field so
+    //inter-range basins dip a little below the base surface.
     mountains: function(wx, wz, P, seed, W){
       var x = wx / P.scale, z = wz / P.scale;
-      var v3 = W.v >= 3;
       if(P.warp > 0){
         x += (fbm(x * 0.4, z * 0.4, seed + 1013, 3, 0.5) * 2 - 1) * P.warp * 1.5;
         z += (fbm(x * 0.4, z * 0.4, seed + 2027, 3, 0.5) * 2 - 1) * P.warp * 1.5;
       }
-      if(v3) return (ridged(x, z, seed, octFor(P.scale, W.t, 1, 12), P.sharpness) - MOUNT3[0]) * MOUNT3[1] * P.amplitude;
-      return (ridged(x, z, seed, 6, P.sharpness) - 0.25) * P.amplitude;
+      return (ridged(x, z, seed, octFor(P.scale, W.t, 1, 12), P.sharpness) - MOUNT3[0]) * MOUNT3[1] * P.amplitude;
     },
 
     //Mesas: a warped-fbm field thresholded into flat-topped plateaus with a
     //smoothstep cliff band, faint fbm roughness on the caprock only.
-    //v3: Plateau area and Cliff width are true map fractions — the cliff band's
-    //thresholds come from the field's quantiles (derive()), where v1's
-    //`0.75 − 0.5·plateau` put 35% at 14.5% and let a wide edge outrun the field.
+    //Plateau area and Cliff width are true map fractions — the cliff band's
+    //thresholds come from the field's quantiles (derive()); a linear threshold
+    //put 35% at 14.5% and let a wide edge outrun the field.
     mesas: function(wx, wz, P, seed, W){
       var f = warpedFbm(wx / P.scale, wz / P.scale, seed, 5, 0.35);
-      var m;
-      if(W.v >= 3) m = smoothstep01(P._d[0], P._d[1], f);
-      else {
-        var th = 0.75 - 0.5 * P.plateau;
-        m = smoothstep01(th, th + P.edge, f);
-      }
+      var m = smoothstep01(P._d[0], P._d[1], f);
       var rough = (fbm(wx / P.scale * 9, wz / P.scale * 9, seed + 71, 3, 0.5) * 2 - 1);
       return m * P.amplitude * (1 + rough * P.roughness * 0.2);
     },
@@ -354,13 +293,13 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //carved isolated pockets — Dante's disconnected-indents bug). Two contour
     //families at different scales union into a network; walls terrace-quantize
     //into strata. Pure negative carve.
-    //v3: Channel width = the share of the map inside a main channel (derive()
-    //reads it off the |F1| quantiles); v1's width past ~30% carved most of the map.
+    //Channel width = the share of the map inside a main channel (derive() reads
+    //it off the |F1| quantiles); as raw field units, past ~30% it carved most of the map.
     canyons: function(wx, wz, P, seed, W){
       var x = wx / P.scale, z = wz / P.scale;
       x += (fbm(x * 0.6, z * 0.6, seed + 1013, 3, 0.5) * 2 - 1) * 0.55;   //meander warp
       z += (fbm(x * 0.6, z * 0.6, seed + 2027, 3, 0.5) * 2 - 1) * 0.55;
-      var w1 = W.v >= 3 ? P._d[0] : Math.max(0.02, P.width) * 0.5;   //channel half-width in field units
+      var w1 = P._d[0];                            //channel half-width in field units
       var F1 = fbm(x, z, seed, 4, 0.5) * 2 - 1;
       var F2 = fbm(x * 2.3 + 17.1, z * 2.3 - 8.7, seed + 901, 4, 0.5) * 2 - 1;
       var c1 = 1 - Math.abs(F1) / w1;              //main canyons
@@ -427,11 +366,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //The band jitter INTERPOLATES across the riser (same blend as the terrace
     //itself) — keying it on floor(u) alone jumped at every stratum line, a
     //miniature of the Voronoi-cliff bug (caught by check-continuity).
-    //v3: texel-aware octaves; fluting fades out where it would alias.
+    //Texel-aware octaves; fluting fades out where it would alias.
     badlands: function(wx, wz, P, seed, W){
-      var v3 = W.v >= 3;
-      var r = ridged(wx / P.scale, wz / P.scale, seed, v3 ? octFor(P.scale, W.t, 1, 8) : 5, 2.0);
-      if(v3) r = (r - BAD3[0]) * BAD3[1];
+      var r = (ridged(wx / P.scale, wz / P.scale, seed, octFor(P.scale, W.t, 1, 8), 2.0) - BAD3[0]) * BAD3[1];
       var h = r * P.amplitude;                       //meters before quantize
       var u = h / P.step;
       var band = Math.floor(u);
@@ -441,8 +378,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var j1 = hash2(band + 1, 977, seed + 31) - 0.5;
       q += (j0 + (j1 - j0) * rp) * P.step * 0.35;
       var fp = P.scale * 0.06;
-      var flute = ridged(wx / fp, wz / fp, seed + 613, v3 ? octFor(fp, W.t, 1, 3) : 3, 1.5);
-      return q + (flute - 0.5) * P.fluting * P.step * (v3 ? nyq(fp, W.t, 2) : 1);
+      var flute = ridged(wx / fp, wz / fp, seed + 613, octFor(fp, W.t, 1, 3), 1.5);
+      return q + (flute - 0.5) * P.fluting * P.step * nyq(fp, W.t, 2);
     },
 
     //Glacial: HIGHLANDS with U-troughs cut through them — the old version carved
@@ -452,8 +389,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //canyons, so troughs never dead-end). Cross-section is parabolic (true U),
     //min-capped into a flat trough floor; where the upland was high the walls
     //get tall — hanging-valley shoulders for free.
-    //v3: the trough floor is no longer one dead-level plane (which every sea
-    //level drowned at once): a slow field lifts and drops it into rock steps and
+    //The trough floor is not one dead-level plane (which every sea level would
+    //drown at once): a slow field lifts and drops it into rock steps and
     //overdeepened basins — ribbon lakes — scaled by Floor basins.
     glacial: function(wx, wz, P, seed, W){
       var x = wx / P.scale, z = wz / P.scale;
@@ -464,8 +401,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var q = Math.abs(F) / w; if(q > 1) q = 1;
       var fQ = Math.min(0.9, P.floor);               //flat fraction of the half-width
       var carve = Math.min(1, (1 - q * q) / Math.max(0.1, 1 - fQ * fQ));
-      var floorL = -P.amplitude;
-      if(W.v >= 3) floorL += (fbm(x * 0.35 + 7.3, z * 0.35 - 4.1, seed + 733, 3, 0.5) * 2 - 1) * P.amplitude * 0.3 * P.basins;
+      var floorL = -P.amplitude + (fbm(x * 0.35 + 7.3, z * 0.35 - 4.1, seed + 733, 3, 0.5) * 2 - 1) * P.amplitude * 0.3 * P.basins;
       return base + (floorL - base) * carve;         //mix toward the trough floor
     },
 
@@ -477,13 +413,11 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //sharp diagonal cliff in Dante's screenshot. A cone now ends at its OWN
     //radius (≤1.05 cells, within the 3×3 scan's safe reach), so no boundary of
     //the scan can ever show.
-    //v2: a caldera deeper than its cone digs BELOW the plain. v1 folded every
-    //contribution by max from 0, so a negative caldera never won and depths past
-    //100% only flattened the floor at 0. Raising and digging now fold
-    //separately (max of the positives + min of the negatives) — a plain max from
-    //-inf would jump wherever a pit met a neighbour cone's ~0 rim.
-    volcanic: function(wx, wz, P, seed, W){
-      var pits = W.v >= 2, v3 = W.v >= 3;
+    //A caldera deeper than its cone digs BELOW the plain. Raising and digging
+    //fold separately (max of the positives + min of the negatives): a single max
+    //from 0 never let a pit win, and a max from -inf would jump wherever a pit
+    //met a neighbour cone's ~0 rim.
+    volcanic: function(wx, wz, P, seed){
       var px = wx / P.scale, pz = wz / P.scale;
       var cx = Math.floor(px), cz = Math.floor(pz);
       var coneR = Math.min(1.05, P.coneRadius);
@@ -498,22 +432,16 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           var d = Math.sqrt(ddx * ddx + ddz * ddz);
           if(d >= coneR) continue;
           var hm = 0.55 + 0.45 * hash2(ix, iz, seed + 17);
-          var cone, caldera;
-          if(v3){
-            //v3: caldera radius is a FRACTION OF THE CONE (it was cells of spacing,
-            //so a small cone could be eaten whole), and the flank rises to the RIM
-            //at full height — v1 bit the caldera out of the summit, so "Cone height
-            //100 m" topped out at a ~65 m rim.
-            var cr = P.calderaRadius * coneR;
-            cone = Math.pow(clamp01((coneR - d) / (coneR - cr)), 1.8);
-            caldera = (1 - smoothstep01(cr * 0.35, cr, d)) * P.calderaDepth;
-          } else {
-            cone = Math.pow(clamp01(1 - d / coneR), 1.8);   //concave flanks
-            caldera = (1 - smoothstep01(P.calderaRadius * 0.35, P.calderaRadius, d)) * P.calderaDepth;
-          }
+          //Caldera radius is a FRACTION OF THE CONE (as cells of spacing a small
+          //cone could be eaten whole), and the concave flank rises to the RIM at
+          //full height — biting the caldera out of the summit topped "Cone height
+          //100 m" out at a ~65 m rim.
+          var cr = P.calderaRadius * coneR;
+          var cone = Math.pow(clamp01((coneR - d) / (coneR - cr)), 1.8);
+          var caldera = (1 - smoothstep01(cr * 0.35, cr, d)) * P.calderaDepth;
           var v = (cone - caldera * cone) * hm;
           if(v > shape) shape = v;
-          else if(pits && v < pit) pit = v;
+          else if(v < pit) pit = v;
         }
       }
       var plains = (fbm(px * 0.7, pz * 0.7, seed + 907, 4, 0.5) * 2 - 1) * 0.06;
@@ -522,11 +450,11 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
 
     //Terraces: warped fbm quantized into steps with a soft riser band,
     //re-centred so the field undulates around the base surface.
-    //v3: f is stretched to fill [0,1] (TER3 = its p1/p99), so Relief is the
-    //real p1–p99 span — v1's 70 m gave 34 m.
+    //f is stretched to fill [0,1] (TER3 = its p1/p99), so Relief is the real
+    //span — unstretched, 70 m gave 34 m.
     terraces: function(wx, wz, P, seed, W){
       var f = warpedFbm(wx / P.scale, wz / P.scale, seed, 5, 0.4);
-      if(W.v >= 3) f = clamp01((f - TER3[0]) / (TER3[1] - TER3[0]));
+      f = clamp01((f - TER3[0]) / (TER3[1] - TER3[0]));
       var h = f * P.amplitude;
       var q = terraceQ(h / P.step, P.edge) * P.step;
       return q - P.amplitude * 0.5;
@@ -555,9 +483,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       if(d < R){
         var t = 1 - d / R;
         var flank = Math.pow(t, 2.4);                //steep summit, gentle apron
-        //v3: the flank reaches full height AT THE CRATER RIM (then a flat plate the
-        //crater bites into) — v1's crater ate the summit, so 160 m peaked at ~119.
-        if(W.v >= 3){ flank /= Math.pow(1 - P.crater, 2.4); if(flank > 1) flank = 1; }
+        //Full height AT THE CRATER RIM (then a flat plate the crater bites into) —
+        //otherwise the crater eats the summit and 160 m peaks at ~119.
+        flank /= Math.pow(1 - P.crater, 2.4); if(flank > 1) flank = 1;
         //Radial ravines: periodic (unit-circle domain) so no seam at ±π; the
         //t(1-t) envelope bites mid-flank and fades at summit and base.
         var ang = Math.atan2(oz, ox) + 0.35 * (d / R);
@@ -609,8 +537,6 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     karst:     { scale: 300,  amplitude: 110, density: 0.45,   sinkDepth: 0.5 },
     badlands:  { scale: 250,  amplitude: 40,  step: 6,         fluting: 0.3 },
     glacial:   { scale: 1200, amplitude: 90,  width: 0.35,     floor: 0.35, relief: 0.5, basins: 0.5 },
-    //calderaRadius is cells of spacing ≤v2, a fraction of the cone from v3 — no
-    //saved volcanic layer lacks the key, so this default only reaches new (v3) ones.
     volcanic:  { scale: 600,  amplitude: 100, density: 0.5,    coneRadius: 0.45, calderaRadius: 0.27, calderaDepth: 0.35 },
     terraces:  { scale: 400,  amplitude: 70,  step: 8,         edge: 0.15 },
     strato:    { scale: 1000, amplitude: 160, centerX: 0.5,    centerZ: 0.5, crater: 0.12, craterDepth: 0.35, gullies: 0.8, satellites: 0.35 }
@@ -662,12 +588,11 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     return out;
   }
 
-  //Per-field derived constants (v3) — the % sliders resolved through the
+  //Per-field derived constants — the % sliders resolved through the
   //quantile tables ONCE per field, not per texel. → array (≤4), shared by the
   //CPU shapers (P._d) and the GPU (u_drv) so both read the same thresholds.
-  function derive(type, P, version){
+  function derive(type, P){
     var d = [0, 0, 0, 0];
-    if(version < 3) return d;
     if(type === 'mesas'){
       var e = Math.min(P.edge, 0.9), hi = 1 - P.plateau + e * 0.5, lo = hi - e;
       if(hi > 1){ lo -= hi - 1; hi = 1; }
@@ -688,20 +613,16 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     var type = SHAPERS[opts.type] ? opts.type : 'hills';
     var shaper = SHAPERS[type];
     var P = normalize(type, opts.params);
-    var version = (opts.version | 0) || 1;
-    P._d = derive(type, P, version);
-    fbm = version >= 3 ? fbm3 : fbm1;
-    ridged = version >= 3 ? ridged3 : ridged1;
+    P._d = derive(type, P);
     var seed = (opts.seed | 0) || 1;
     var n = opts.n | 0;
     var x0 = opts.x0 | 0, y0 = opts.y0 | 0;
     var w = (opts.w | 0) || n, h = (opts.h | 0) || n;
     var sx = opts.worldX / n, sz = opts.worldZ / n;   //world units per texel
     var inv = 1 / Math.max(1e-6, opts.vScale);
-    //Shaper context: world spans (strato's centre) + algorithm version.
-    var W = { x: opts.worldX, z: opts.worldZ, v: version, t: Math.min(sx, sz) };
+    //Shaper context: world spans (strato's centre) + texel size (octave limits).
+    var W = { x: opts.worldX, z: opts.worldZ, t: Math.min(sx, sz) };
     var out = opts.out || new Float32Array(w * h);
-    try {
     for(var j = 0; j < h; j++){
       var wz = (y0 + j + 0.5) * sz;
       var row = j * w;
@@ -710,7 +631,6 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       }
       if(opts.onProgress && (j & 63) === 63) opts.onProgress((j + 1) / h);
     }
-    } finally { fbm = fbm1; ridged = ridged1; }   //a throw must not leave v3 bound
     return out;
   }
 
@@ -725,8 +645,6 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     var s = payload.type + '|' + (payload.seed | 0) + '|' + (payload.resolution | 0) +
             '|' + (+payload.worldX) + '|' + (+payload.worldZ) + '|' + (+vScale);
     for(var i = 0; i < keys.length; i++) s += '|' + keys[i] + ':' + P[keys[i]];
-    var v = (payload.v | 0) || 1;
-    if(v > 1) s += '|v' + v;   //v1 ids stay what they always were
     var hn = 0x811c9dc5;
     for(var c = 0; c < s.length; c++){
       hn = (hn ^ s.charCodeAt(c)) >>> 0;
@@ -742,8 +660,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   }
 
   ALand.runtime.terrain.NoiseField = {
-    VERSION: VERSION,
-    CALIB: { MOUNT3: MOUNT3, BAD3: BAD3, TER3: TER3 },   //v3 constants the GPU mirror needs as uniforms
+    CALIB: { MOUNT3: MOUNT3, BAD3: BAD3, TER3: TER3 },   //constants the GPU mirror needs as uniforms
     TYPES: TYPES,
     defaults: defaults,
     normalize: normalize,
@@ -751,9 +668,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     generate: generate,
     fieldId: fieldId,
     //Internals exported for the GLSL mirror + tests.
-    _prims: { hash2: hash2, vnoise: vnoise, fbm: fbm1, ridged: ridged1, fbm3: fbm3, ridged3: ridged3, gnoise: gnoise,
-              worley: worley, terraceQ: terraceQ, warpedFbm: warpedFbm, octFor: octFor,
-              useVersion: function(v){ fbm = v >= 3 ? fbm3 : fbm1; ridged = v >= 3 ? ridged3 : ridged1; } }
+    _prims: { hash2: hash2, vnoise: vnoise, fbm: fbm, ridged: ridged, gnoise: gnoise,
+              worley: worley, terraceQ: terraceQ, warpedFbm: warpedFbm, octFor: octFor }
   };
 
 })();

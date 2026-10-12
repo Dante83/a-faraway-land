@@ -1080,9 +1080,7 @@ function AssetBrowser() {
 // (getNoiseSpec returns null once flattened) and the layer behaves like an erosion
 // bake. Blend / opacity / mask keep gating it via the normal layer controls.
 // Slider rows per archetype: value = param × mul, quantized to `step` (default 1). `log`
-// for size-like rows (fine control at the small end). minV / maxV show a row only for
-// layers on those generator versions (NoiseField VERSIONING) — a param that only one
-// version reads, or whose meaning/range changed between versions.
+// for size-like rows (fine control at the small end).
 const NOISE_TYPE_LABELS = [
   ["dunes", "Sand dunes"], ["hills", "Rolling hills"], ["mountains", "Mountains"],
   ["mesas", "Mesas"], ["canyons", "Canyons"], ["karst", "Karst"],
@@ -1119,8 +1117,7 @@ const NOISE_UI = {
   canyons: [
     { key: "scale", label: "Network size", min: 100, max: 3000, unit: "m", log: true },
     { key: "amplitude", label: "Depth", min: 0, max: 300, unit: "m" },
-    { key: "width", label: "Channel width", min: 2, max: 95, unit: "%", mul: 100, maxV: 2 },
-    { key: "width", label: "Channel width", min: 2, max: 60, unit: "%", mul: 100, minV: 3 },   // v3: share of the map
+    { key: "width", label: "Channel width", min: 2, max: 60, unit: "%", mul: 100 },   // share of the map
     { key: "steps", label: "Wall strata", min: 1, max: 16 },
   ],
   karst: [
@@ -1141,14 +1138,14 @@ const NOISE_UI = {
     { key: "width", label: "Valley width", min: 2, max: 95, unit: "%", mul: 100 },
     { key: "floor", label: "Floor flatness", min: 2, max: 95, unit: "%", mul: 100 },
     { key: "relief", label: "Macro relief", min: 0, max: 200, unit: "%", mul: 100 },
-    { key: "basins", label: "Floor basins", min: 0, max: 100, unit: "%", mul: 100, minV: 3 },
+    { key: "basins", label: "Floor basins", min: 0, max: 100, unit: "%", mul: 100 },
   ],
   volcanic: [
     { key: "scale", label: "Cone spacing", min: 100, max: 3000, unit: "m", log: true },
     { key: "amplitude", label: "Cone height", min: 0, max: 600, unit: "m" },
     { key: "density", label: "Cone density", min: 2, max: 100, unit: "%", mul: 100 },
     { key: "coneRadius", label: "Cone radius", min: 5, max: 105, unit: "%", mul: 100 },
-    { key: "calderaRadius", label: "Caldera radius", min: 1, max: 90, unit: "%", mul: 100 },   // v3: % of the cone
+    { key: "calderaRadius", label: "Caldera radius", min: 1, max: 90, unit: "%", mul: 100 },   // % of the cone
     { key: "calderaDepth", label: "Caldera depth", min: 0, max: 200, unit: "%", mul: 100 },
   ],
   terraces: [
@@ -1176,7 +1173,7 @@ function NoiseEditor({ layerId }) {
   const drag = useRef(false);
   if (!spec) return null;
   const set = (patch, phase) => B.setNoiseParams && B.setNoiseParams(layerId, patch, phase);
-  const rows = (NOISE_UI[spec.type] || []).filter(r => (!r.minV || spec.v >= r.minV) && (!r.maxV || spec.v <= r.maxV));
+  const rows = NOISE_UI[spec.type] || [];
   const commitSeed = (e) => {
     const n = parseInt(e.target.value, 10);
     if (Number.isFinite(n) && n !== spec.seed) set({ seed: n }, "commit");
@@ -1198,11 +1195,6 @@ function NoiseEditor({ layerId }) {
         <input key={spec.seed} className="mask-seed" defaultValue={spec.seed} spellCheck={false}
                onBlur={commitSeed}
                onKeyDown={(e) => { if (e.key === "Enter") e.target.blur(); if (e.key === "Escape") { e.target.value = spec.seed; e.target.blur(); } }} />
-        {spec.v < spec.latest && (
-          <button className="btn" style={{ fontSize: 10.5 }}
-                  title={`Made with generator v${spec.v}. Update to v${spec.latest} for the improved shapes and honest sliders — this reshapes the layer (undoable).`}
-                  onClick={() => set({ v: spec.latest }, "commit")}>Update</button>
-        )}
       </div>
       {rows.map(r => {
         const mul = r.mul || 1, st = r.step || 1;

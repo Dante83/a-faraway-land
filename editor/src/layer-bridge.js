@@ -2734,7 +2734,7 @@
     var spec = {
       type: p.type, seed: p.seed, params: p.params, n: n,
       worldX: p.worldX || (size ? size[0] : 1), worldZ: p.worldZ || (size ? size[1] : 1),
-      vScale: vScale, version: p.v
+      vScale: vScale
     };
     var t0 = window.performance ? performance.now() : 0;
     var gpu = _ensureNoiseGPU();
@@ -2787,7 +2787,7 @@
       return L.Operation({
         layerId: lid, kind: 'noise', toolId: 'noise-gen',
         payload: {
-          noiseUid: uid, type: type, v: NF.VERSION,
+          noiseUid: uid, type: type,
           seed: ((Math.random() * 0x7fffffff) | 0) || 1,   //rolled once, then deterministic forever
           params: NF.defaults(type),
           resolution: B.nativeNoiseResolution(),
@@ -2813,17 +2813,15 @@
         //generator actually uses) instead of the UI's 0 fallback.
         var p = op.payload, NF = ALand.runtime.terrain && ALand.runtime.terrain.NoiseField;
         var params = NF ? NF.normalize(p.type, p.params) : {};
-        return { op: op, noiseUid: p.noiseUid, type: p.type, seed: p.seed, params: params, resolution: p.resolution,
-                 v: (p.v | 0) || 1, latest: NF ? NF.VERSION : 1 };
+        return { op: op, noiseUid: p.noiseUid, type: p.type, seed: p.seed, params: params, resolution: p.resolution };
       }
       if(op.kind === 'bake' && op.payload && op.payload.noiseUid) return null;   //flattened
     }
     return null;
   };
 
-  //Edit a live noise spec. patch = { type } | { seed } | { params: {k: v} } | { v } (a
-  //type switch resets params to the new type's defaults; { v } moves the layer to another
-  //generator version — the "Update" button, which reshapes it, undoably). Gesture phases:
+  //Edit a live noise spec. patch = { type } | { seed } | { params: {k: v} } (a type
+  //switch resets params to the new type's defaults). Gesture phases:
   //  'begin'  — pointer-down: file ONE superseding op (a clone of the current spec) so
   //             the whole drag is a single undo step. No recompute yet.
   //  'drag'   — mutate that op in place at PREVIEW resolution (≤2048 — one GPU pass,
@@ -2842,20 +2840,16 @@
     function clonePayload(p){
       var params = {};
       for(var k in p.params){ if(p.params.hasOwnProperty(k)) params[k] = p.params[k]; }
-      var out = { noiseUid: p.noiseUid, type: p.type, seed: p.seed, params: params,
-                  resolution: p.resolution, worldX: p.worldX, worldZ: p.worldZ };
-      if(p.v) out.v = p.v;   //an edit keeps the layer's version — same params, same shape
-      return out;
+      return { noiseUid: p.noiseUid, type: p.type, seed: p.seed, params: params,
+               resolution: p.resolution, worldX: p.worldX, worldZ: p.worldZ };
     }
     function applyPatch(p){
       if(!patch) return;
       if(patch.type && NF.TYPES.indexOf(patch.type) >= 0 && patch.type !== p.type){
         p.type = patch.type;
         p.params = NF.defaults(patch.type);   //params are per-type — switching resets
-        p.v = NF.VERSION;                      //…so nothing is left to preserve: go current
       }
       if(patch.seed != null) p.seed = (patch.seed | 0) || 1;
-      if(patch.v != null) p.v = Math.max(1, Math.min(NF.VERSION, patch.v | 0));
       if(patch.params){
         for(var k in patch.params){ if(patch.params.hasOwnProperty(k)) p.params[k] = patch.params[k]; }
       }
@@ -2906,7 +2900,7 @@
     //Resolve at NATIVE resolution regardless of any preview state on the live op.
     var native = B.nativeNoiseResolution();
     var full = { payload: {
-      noiseUid: p.noiseUid, type: p.type, v: p.v, seed: p.seed, params: p.params,
+      noiseUid: p.noiseUid, type: p.type, seed: p.seed, params: p.params,
       resolution: native, worldX: p.worldX, worldZ: p.worldZ
     } };
     var asset = B._resolveNoiseField(full);

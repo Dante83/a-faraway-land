@@ -13,7 +13,7 @@ const MENU_TREE = [
     { type: "item", id: "imp",    label: "Import Textures…",       kbd: "⌘⇧I", action: "openImport" },
     { type: "item", id: "imph",   label: "Import Heightmap…",      action: "openHeightmap" },
     { type: "item", id: "impo",   label: "Import Object…",         action: "openObjects" },
-    { type: "item", id: "exp",    label: "Export Heightmap…" },
+    { type: "item", id: "exp",    label: "Export Heightmap…",      action: "openExportHeightmap" },
     { type: "sep" },
     // The ONE path from authoring to a build: Compile bakes first (compile.js _bakePrelude).
     // "Bake & Export" used to sit beside it as a flatten-only step; two items that looked like

@@ -1621,6 +1621,95 @@
     }
   };
 
+  //--- Terrain export (File → Export Heightmap…) --------------------------------
+  //The composited LOD-0 terrain — every layer, exactly what the renderer shows at LOD 0 — read
+  //through sampleHeightGridUniform (the bake-input path, so it never reads a coarse tile and
+  //never depends on where the camera has been), then written by core/heightmapEncode at
+  //1 px = 1 m. Every output decodes back through File → Import Heightmap… onto the same footprint.
+  var _hxMaxN = 8192;                   //256 MB of Float32 — past this the sampler is the problem
+  B.terrainExport = {
+    FORMATS: ALand.core.heightmapEncode ? ALand.core.heightmapEncode.FORMATS : {},
+
+    //Sample the whole world once. Resolves { grid: Float32Array n×n METRES (cell centres,
+    //row 0 = −Z), n, lo, hi } | null when the terrain isn't ready.
+    sample: function(onProgress){
+      var d = B.director, size = B.getWorldSize();
+      if(!d || !size) return Promise.resolve(null);
+      var n = Math.min(_hxMaxN, Math.max(8, Math.round(Math.max(size[0], size[1]))));
+      var enc = ALand.core.heightEncoding(d.mapJson), span = enc[1] - enc[0];
+      return B.sampleHeightGridUniform(n, onProgress || null).then(function(g){
+        if(!g) return null;
+        var lo = Infinity, hi = -Infinity;
+        for(var i = 0; i < g.length; i++){ var m = g[i] = enc[0] + g[i] * span; if(m < lo) lo = m; if(m > hi) hi = m; }
+        return { grid: g, n: n, lo: lo, hi: hi, enc: enc };
+      });
+    },
+
+    //The pixel sizes on offer for a format: [{ id, label, w, h, vertex }]. 'native' is one cell
+    //per metre (centres); 'vertex' is the 2^n+1 lattice Unity's terrain wants (square pow-2
+    //worlds only); SL/OpenSim regions must be whole multiples of 256.
+    sizes: function(format){
+      var size = B.getWorldSize() || [4096, 4096], wx = Math.round(size[0]), wz = Math.round(size[1]);
+      var k = Math.min(1, _hxMaxN / Math.max(wx, wz)), nx = Math.round(wx * k), nz = Math.round(wz * k);
+      if(format === 'sl-raw'){
+        var sx = Math.max(256, Math.round(nx / 256) * 256), sz = Math.max(256, Math.round(nz / 256) * 256);
+        return [{ id: 'native', label: sx + ' × ' + sz, w: sx, h: sz }];
+      }
+      var out = [{ id: 'native', label: nx + ' × ' + nz + ' · 1 px = ' + (k < 1 ? (1 / k).toFixed(2) + ' m' : '1 m'), w: nx, h: nz }];
+      if(wx === wz && k === 1 && (wx & (wx - 1)) === 0) out.push({ id: 'vertex', label: (wx + 1) + ' × ' + (wz + 1) + ' · Unity', w: wx + 1, h: wz + 1, vertex: true });
+      for(var f = 2; f <= 4; f *= 2) if(nx / f >= 128) out.push({ id: 'half' + f, label: Math.round(nx / f) + ' × ' + Math.round(nz / f), w: Math.round(nx / f), h: Math.round(nz / f) });
+      return out;
+    },
+
+    //Encode a sample. opts: { format, size (a sizes() id), range: 'fit' | 'encoding' }.
+    //Resolves { bytes, filename, w, h, blackM, whiteM } (black/white null for metres formats).
+    build: function(s, opts){
+      var HE = ALand.core.heightmapEncode, F = HE.FORMATS[opts.format];
+      if(!F) return Promise.reject(new Error('unknown format ' + opts.format));
+      var sz = B.terrainExport.sizes(opts.format).filter(function(z){ return z.id === opts.size; })[0] ||
+               B.terrainExport.sizes(opts.format)[0];
+      return new Promise(function(res){ setTimeout(res, 0); }).then(function(){   //let the "Writing…" paint
+        var grid = _hxResample(s.grid, s.n, sz.w, sz.h, !!sz.vertex);
+        var black = null, white = null;
+        if(!F.metres){
+          if(opts.range === 'encoding'){ black = s.enc[0]; white = s.enc[1]; }
+          else { black = Math.floor(s.lo); white = Math.ceil(s.hi); if(white <= black) white = black + 1; }
+        }
+        var sea = B._seaLevelM ? B._seaLevelM() : null;
+        var bytes = HE.encode(opts.format, grid, sz.w, sz.h, { blackM: black, whiteM: white, waterM: sea != null ? sea : 20 });
+        var name = String((B._manifest && B._manifest.name) || B.projectId || 'terrain').replace(/[^\w\-]+/g, '_');
+        var filename = name + '-heightmap' + (F.metres ? '' : '_' + black + '_' + white + 'm') + '.' + F.ext;
+        return { bytes: bytes, filename: filename, w: sz.w, h: sz.h, blackM: black, whiteM: white };
+      });
+    },
+
+    download: function(r){
+      var url = URL.createObjectURL(new Blob([r.bytes], { type: 'application/octet-stream' }));
+      var a = document.createElement('a'); a.href = url; a.download = r.filename;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function(){ URL.revokeObjectURL(url); }, 10000);
+    }
+  };
+
+  //n×n cell-centred source → gw×gh. Cell lattice samples at (i+0.5)/gw of the world, vertex
+  //lattice at i/(gw−1) (edges ON the world border). Shrinking ≥1.5× box-averages (no aliasing);
+  //otherwise clamped bilinear.
+  function _hxResample(src, n, gw, gh, vertex){
+    if(!vertex && gw === n && gh === n) return src;
+    if(!vertex && gw * 1.5 <= n && gh * 1.5 <= n) return _hmBoxDown(src, n, n, gw, gh);
+    var out = new Float32Array(gw * gh);
+    function at(i, g){ var u = vertex ? i / (g - 1) : (i + 0.5) / g, f = u * n - 0.5; return f < 0 ? 0 : f > n - 1 ? n - 1 : f; }
+    for(var j = 0; j < gh; j++){
+      var fy = at(j, gh), y0 = fy | 0, y1 = Math.min(n - 1, y0 + 1), ty = fy - y0;
+      for(var i = 0; i < gw; i++){
+        var fx = at(i, gw), x0 = fx | 0, x1 = Math.min(n - 1, x0 + 1), tx = fx - x0;
+        out[j * gw + i] = (src[y0 * n + x0] * (1 - tx) + src[y0 * n + x1] * tx) * (1 - ty) +
+                          (src[y1 * n + x0] * (1 - tx) + src[y1 * n + x1] * tx) * ty;
+      }
+    }
+    return out;
+  }
+
   //Run a whole-field erosion bake against the LIVE composited terrain and drop the result in
   //as a new 'add' terrain layer (non-destructive + undoable via the op log). Runs the sim in a
   //Web Worker so native-res bakes don't freeze the editor and progress is real; falls back to a

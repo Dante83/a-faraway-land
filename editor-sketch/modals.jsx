@@ -3126,6 +3126,98 @@ function TerrainImportModal({ onClose }) {
   );
 }
 
+// File → Export Heightmap…: the composited LOD-0 terrain (all layers) to a file. The world is
+// sampled once on open (the slow part); format/size/range only re-encode. bridge.terrainExport.
+const TEXP_SELECT = { background: "var(--bg2)", color: "var(--text)", border: "1px solid var(--border)",
+                      borderRadius: 4, padding: "5px 8px", fontSize: 13, width: "100%" };
+
+function TerrainExportModal({ onClose }) {
+  const B = window.ALandEditor;
+  const TX = B && B.terrainExport;
+  const formats = (TX && TX.FORMATS) || {};
+  const [format, setFormat] = useState("png16");
+  const [size, setSize] = useState("native");
+  const [range, setRange] = useState("fit");
+  const [sample, setSample] = useState(null);
+  const [prog, setProg] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+
+  useEffect(() => {
+    if (!TX) { setErr("Export isn't available."); return; }
+    let live = true;
+    TX.sample((f) => live && setProg(f || 0))
+      .then((s) => { if (!live) return; if (s) setSample(s); else setErr("Terrain isn't loaded yet."); })
+      .catch((e) => live && setErr(`Couldn't read the terrain: ${(e && e.message) || e}`));
+    return () => { live = false; };
+  }, []);
+
+  const F = formats[format] || {};
+  const sizes = TX ? TX.sizes(format) : [];
+  const sz = sizes.find((z) => z.id === size) || sizes[0];
+  const black = sample && !F.metres ? (range === "encoding" ? sample.enc[0] : Math.floor(sample.lo)) : null;
+  const white = sample && !F.metres ? (range === "encoding" ? sample.enc[1] : Math.max(black + 1, Math.ceil(sample.hi))) : null;
+  const slClip = format === "sl-raw" && sample && (sample.lo < 0 || sample.hi > 508);
+
+  const doExport = () => {
+    if (!sample || busy) return;
+    setBusy(true); setErr("");
+    TX.build(sample, { format, size: sz && sz.id, range })
+      .then((r) => { TX.download(r); onClose(); })
+      .catch((e) => { setBusy(false); setErr(`Export failed: ${(e && e.message) || e}`); });
+  };
+
+  const pct = Math.round(prog * 100);
+  const hint = err || (!sample ? `Reading terrain… ${pct}%`
+    : slClip ? "Heights below 0 m or above 508 m will clamp."
+    : black != null ? `Black ${black} m · White ${white} m — enter these when you import.`
+    : "Heights are written in metres.");
+
+  return (
+    <div className="scrim" onClick={() => !busy && onClose()}>
+      <div className="modal" style={{ width: 380 }} onClick={(e) => e.stopPropagation()}>
+        <div className="mtitle">
+          <span className="t">Export heightmap</span>
+          <button className="x" onClick={() => !busy && onClose()} aria-label="Close"><I.Close /></button>
+        </div>
+        <div className="mbody" style={{ padding: "16px 20px", display: "flex", flexDirection: "column", gap: 12 }}>
+          <div className="field">
+            <div className="lbl"><span>Format</span></div>
+            <select value={format} onChange={(e) => { setFormat(e.target.value); setSize("native"); }} disabled={busy} style={TEXP_SELECT}>
+              {Object.keys(formats).map((k) => <option key={k} value={k}>{formats[k].label}</option>)}
+            </select>
+          </div>
+          <div className="field">
+            <div className="lbl"><span>Size</span></div>
+            <select value={sz ? sz.id : ""} onChange={(e) => setSize(e.target.value)} disabled={busy || sizes.length < 2} style={TEXP_SELECT}>
+              {sizes.map((z) => <option key={z.id} value={z.id}>{z.label}</option>)}
+            </select>
+          </div>
+          {!F.metres && (
+            <div className="field">
+              <div className="lbl"><span>Height range</span></div>
+              <select value={range} onChange={(e) => setRange(e.target.value)} disabled={busy} style={TEXP_SELECT}>
+                <option value="fit">Fit to terrain{sample ? ` · ${Math.floor(sample.lo)} – ${Math.ceil(sample.hi)} m` : ""}</option>
+                <option value="encoding">World height range{sample ? ` · ${sample.enc[0]} – ${sample.enc[1]} m` : ""}</option>
+              </select>
+            </div>
+          )}
+          {!sample && !err && (
+            <div className="bar"><div className="fill" style={{ width: pct + "%" }} /></div>
+          )}
+          <span className={err ? "timp-hint err" : "timp-hint"} style={{ whiteSpace: "normal", fontSize: 11 }}>{hint}</span>
+          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 4 }}>
+            <button className="btn" onClick={onClose} disabled={busy}>Cancel</button>
+            <button className="btn primary" onClick={doExport} disabled={!sample || busy}>
+              {busy ? "Writing…" : "Export"}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // Smooth a single terrain layer — a whole-field relaxation recorded as a non-destructive,
 // undoable delta op ON that layer. Width controls how far the smoothing reaches; Amount how
 // strongly the surface eases toward smooth. Reuses the bake delta path (LOD-consistent).
@@ -3518,3 +3610,4 @@ window.SmoothModal = SmoothModal;
 window.ShoreModal = ShoreModal;
 window.InsolationModal = InsolationModal;
 window.TerrainImportModal = TerrainImportModal;
+window.TerrainExportModal = TerrainExportModal;

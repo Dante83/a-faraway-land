@@ -318,6 +318,7 @@ function App() {
     // Double-click a texture layer thumb → open the picker targeting that layer.
     else if (id === "openMaterial") { setMaterialTarget(payload || null); setModal("import"); }
     else if (id === "openHeightmap") setModal("heightmap");
+    else if (id === "openExportHeightmap") setModal("exportHeightmap");
     else if (id === "openObjects") setModal("object");
     else if (id === "openSounds") setModal("sound");
     // Compile Land → a self-contained static dist/ build. It bakes first (compile.js
@@ -422,6 +423,7 @@ function App() {
       {modal === "cookie"    && <AssetBrowseModal kind="cookie"    onClose={() => setModal(null)} onSelect={useCookie} />}
       {modal === "ambience"  && <AmbienceLibraryModal layerId={ambienceTarget} onClose={() => { setModal(null); setAmbienceTarget(null); }} />}
       {modal === "heightmap" && <TerrainImportModal onClose={() => setModal(null)} />}
+      {modal === "exportHeightmap" && <TerrainExportModal onClose={() => setModal(null)} />}
       {modal === "compile"   && <CompilePopover onClose={() => setModal(null)} />}
       {modal === "erosion"   && <ErosionModal   onClose={() => setModal(null)} />}
       {modal === "insolation"&& <InsolationModal onClose={() => setModal(null)} />}

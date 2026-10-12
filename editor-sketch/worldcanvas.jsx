@@ -189,7 +189,9 @@ function WorldCanvas({ state, setState }) {
       WP.setCloneSource(wx, wz);       // Shift-click sets Clone's source, as in 3D
       return;
     } else if (state.tool === "worldPick" || ((e.shiftKey || e.altKey) && WORLD_PICK_TOOLS[state.tool]) ||
-               (state.tool === "flatten" && tv.flatPick) || (e.altKey && kind === "terrain")) {
+               (state.tool === "flatten" && tv.flatPick) || ((e.ctrlKey || e.altKey) && kind === "terrain")) {
+      // Ctrl-click picks height on ANY terrain brush: Shift is taken there (it inverts Raise/Lower),
+      // so the secondary action takes Ctrl. Alt stays an alias.
       pickHeight(wx, wz);
       if (state.tool === "worldPick" || (state.tool === "flatten" && tv.flatPick)) return;
       dragRef.current = { kind: "pick" };

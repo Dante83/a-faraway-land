@@ -253,6 +253,9 @@
     <!-- World workspace model (B.worldPainter): paint the whole map in 2D, push on leave.
          After layer-bridge — it wraps B.undo/B.redo and reads the grid-asset store. -->
     <script src="/editor/src/world-painter.js"></script>
+    <!-- Paint Bucket's click-time region/range mask (B.fillMask). After layer-bridge: it
+         replays fold-plan entries through TextureCompositor into a private tile set. -->
+    <script src="/editor/src/fill-mask.js"></script>
 
     <!-- React + in-browser Babel for the sketch (zero build). -->
     <script src="https://unpkg.com/react@18.3.1/umd/react.development.js" crossorigin="anonymous"></script>

@@ -155,6 +155,8 @@
         snapLod: (meta.snapLod != null) ? meta.snapLod : undefined,
         //Clone: the drag's source offset (source − first dab); replay rebuilds the source from it.
         cloneOffset: meta.cloneOffset || undefined,
+        //Paint Bucket's fill record (amount, erase, …) — see TextureCompositor._bucketFill.
+        fill: meta.fill || undefined,
         dabs: dabs || []
       } : { dabs: dabs || [] }
     });
@@ -2781,6 +2783,17 @@
   //bridge's session object); the authoritative recompute on release (_fileStroke) folds the
   //now-committed op and supersedes the preview. The real per-layer cache is never touched
   //mid-stroke, so the release tail-append stays clean (no double-paint).
+  function _copyCovTiles(tiles){
+    var out = {};
+    for(var id in tiles){
+      var t = tiles[id];
+      out[id] = { data: t.data.slice(), width: t.width, height: t.height, x: t.x, y: t.y, lod: t.lod, texture: { needsUpdate: false } };
+    }
+    return out;
+  }
+  //Fill's click-time mask (editor/src/fill-mask.js) folds the same plan + replay context.
+  B._texFoldPlan = function(){ return _buildTextureFoldPlan(); };
+  B._texReplayCtxPublic = function(){ return _texReplayCtx(); };
   function _activeTexPlanEntry(layerId){
     var plan = _buildTextureFoldPlan();
     for(var i = 0; i < plan.length; i++) if(plan[i].layerId === layerId) return plan[i];
@@ -2853,16 +2866,29 @@
         store: seeded,
         meta: { toolId: B.ui.toolId, radius: opts.radius, strength: opts.strength,
                 invert: !!opts.invert, hardness: opts.hardness, squareness: opts.squareness,
-                tip: opts.tip || null, selection: opts.selection || null }
+                tip: opts.tip || null, selection: opts.selection || null, fill: opts.fill || null,
+                fillMask: opts.fillMask || null }
       };
     }
     var m = pv.meta;
+    //A fill is ONE application per op (the replay runs it once, whatever the dab count), so
+    //the preview fills once and ignores further dabs — at an amount < 100% re-filling per
+    //pointer move would compound, and _fileStroke PROMOTES this store. A GRADIENT re-fills
+    //as its end point moves, so it restores the pre-fill seed first (kept on first apply).
+    if(m.toolId === 'bucket'){
+      var grad = m.fill && m.fill.type === 'gradient';
+      if(!grad){ if(pv.filled) return; }
+      else if(pv.seedTiles) pv.store.tiles = _copyCovTiles(pv.seedTiles);
+      else pv.seedTiles = _copyCovTiles(pv.store.tiles);
+      pv.filled = true;
+    }
     TC.paintPreviewDab(d, pv.store, {
       toolId: m.toolId, worldX: hit.worldX, worldZ: hit.worldZ,
       radius: m.radius, strength: m.strength, invert: m.invert,
       hardness: m.hardness, squareness: m.squareness,
       tip: m.tip, tipRotation: opts.tipRotation || 0,
-      selection: m.selection || null
+      selection: m.selection || null, fill: m.fill || null,
+      fillMask: m.fillMask || null, ctx: _texReplayCtx()
     });
     var ids = (B.ui.toolId === 'bucket') ? null : _texTilesForDab(hit.worldX, hit.worldZ, opts.radius);
     TC.recompute(d, _buildTextureFoldPlan(), _texReplayCtx(),

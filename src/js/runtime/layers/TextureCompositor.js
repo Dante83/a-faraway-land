@@ -312,6 +312,16 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     //recompute({ tileIds, previewLayerId, previewCoverage: store.tiles }) to fold it live.
     paintPreviewDab: function(director, store, spec){ _paintOneDab(director, store, spec); },
 
+    //A Fill record's per-point shape (gradient × pattern × frozen mask, NOT amount/selection)
+    //as { at(wx,wz), bounds? }, null = 1 everywhere, false = fills nothing. The World
+    //workspace's replay approximation uses it so both views of a fill agree to the bit.
+    fillShape: function(fill, ctx, maskAsset){ return _fillShape(fill, ctx, maskAsset); },
+
+    //Replay ONE plan entry's coverage into a fresh store over whatever `director.splatCache`
+    //holds — the editor's Fill hands it a private, whole-extent tile set (editor/src/fill-mask.js)
+    //so a flood can compare coverage the camera never streamed. Returns store.tiles.
+    replayLayerCoverage: function(director, layer, ctx){ return _replayCoverage(director, layer, ctx, null, 0, null); },
+
     //Install an already-resolved coverage `tiles` map as the layer's cache entry for its
     //CURRENT op log — the commit shortcut. The live preview already painted (pre-stroke
     //coverage + this stroke's dabs) into its store, which is byte-identical to replaying the
@@ -351,6 +361,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       layerCoverage: function(d, l, c, ts){ return _layerCoverage(d, l, c, ts); },
       replayCoverage: function(d, l, c, s, o, a){ return _replayCoverage(d, l, c, s, o, a); },
       primeCoverage: function(d, s, lv, a){ return _primeCoverage(d, s, lv, a); },
+      bucketFill: function(d, s, p, a, c){ return _bucketFill(d, s, p, a, c); },
       cloneTiles: function(t){ return _cloneTiles(t); },
       tileLocal: function(l){ return _texTileLocal(l); },
       wholeWorld: function(l){ return _texWholeWorld(l); },
@@ -403,6 +414,180 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       var data = t.data;
       for(var i = 0; i < data.length; i++) data[i] = level;
     });
+  }
+
+  //Paint Bucket (Fill). Walks every loaded splat tile like _primeCoverage, but per texel:
+  //  w      = selection weight (feathered marquee/lasso; 1 with none) × amount × shape(x,z)
+  //  target = 0 for an erase, else 1;   data += (target − data)·w
+  //Selection is honoured for EVERY bucket op — the World workspace's preview already drew
+  //old fills clipped to their selection, so this is the replay catching up to it, not a
+  //change of meaning. Everything else is gated on payload.fill (filed by editors since
+  //2026-10-11): pre-fill ops recorded a slider `strength` (default 60%) and the Shift state
+  //that the replay never read, and honouring them now would quietly re-shade saved worlds.
+  //So a legacy op always floods to full, and only a `fill` op reads the rest.
+  //
+  //Every term is a pure function of the WORLD POINT (plus the frozen mask grid), never of
+  //which tiles are resident — so a fill is tile-local: a tile that streams in later replays
+  //to exactly what it would have been, and the incremental repair path stays exact.
+  //`ctx` resolves fill.maskId (resolveBake) and fill.pattern.tipId (resolveTip); the live
+  //preview hands the in-memory mask straight in as p.fillMask.
+  function _bucketFill(director, store, p, allow, ctx){
+    p = p || {};
+    var SM = ALand.runtime.tools.SelectionMask;
+    var sel = (p.selection && SM && SM.isActive(p.selection)) ? p.selection : null;
+    var fill = p.fill || null;
+    if(!sel && !fill){ _primeCoverage(director, store, 1, allow); return; }
+    var amount = fill ? Math.max(0, Math.min(1, fill.amount != null ? fill.amount : 1)) : 1;
+    var target = (fill && fill.erase) ? 0 : 1;
+    if(amount <= 0) return;
+    var shape = fill ? _fillShape(fill, ctx, p.fillMask) : null;
+    if(shape === false) return;                       //nothing to fill (e.g. mask asset gone)
+    var bounds = sel ? SM.bounds(sel) : null;
+    if(shape && shape.bounds) bounds = bounds ? _isect(bounds, shape.bounds) : shape.bounds;
+    if(bounds && (bounds.maxX < bounds.minX || bounds.maxZ < bounds.minZ)) return;
+    var gts = director.heightSource ? director.heightSource.tileSize : 256;
+    director.splatCache.map.forEach(function(e, id){
+      if(allow && !allow[id]) return;
+      var splat = e.tile; if(!splat) return;
+      var gw = splat.width, gh = splat.height;
+      var lws = gts * Math.pow(2, splat.lod || 0);
+      var gox = splat.x * lws, goz = splat.y * lws;
+      //A tile wholly outside the fill's bounds is untouched — and isn't allocated either,
+      //so an empty tile stays absent exactly as an unpainted one would.
+      if(bounds && (gox > bounds.maxX || gox + lws < bounds.minX || goz > bounds.maxZ || goz + lws < bounds.minZ)) return;
+      var t = store.tiles[id];
+      if(!t){
+        t = { data: new Float32Array(gw * gh), width: gw, height: gh,
+              x: splat.x, y: splat.y, lod: splat.lod, texture: { needsUpdate: false } };
+        store.tiles[id] = t;
+      }
+      var data = t.data;
+      var spacing = lws / (gw > 1 ? (gw - 1) : 1);
+      for(var py = 0; py < gh; py++){
+        var wz = goz + py * spacing, row = py * gw;
+        for(var px = 0; px < gw; px++){
+          var wx = gox + px * spacing, w = amount;
+          if(sel){ w *= SM.weightAt(sel, wx, wz); if(w <= 0) continue; }
+          if(shape){ w *= shape.at(wx, wz); if(w <= 0) continue; }
+          data[row + px] += (target - data[row + px]) * w;
+        }
+      }
+    });
+  }
+  function _isect(a, b){
+    return { minX: Math.max(a.minX, b.minX), minZ: Math.max(a.minZ, b.minZ),
+             maxX: Math.min(a.maxX, b.maxX), maxZ: Math.min(a.maxZ, b.maxZ) };
+  }
+
+  //The fill's SHAPE: everything but amount + selection, as { at(wx,wz) → 0..1, bounds? }.
+  //null = 1 everywhere (Solid with no mask). false = fills nothing.
+  //  fill.type     'solid' | 'gradient' | 'pattern'
+  //  fill.gradient { shape:'linear'|'radial', x0,z0 (start), x1,z1 (end), from, to }  (0..1)
+  //  fill.pattern  { kind:'noise', scale (m), seed, cover, soft }                   (0..1)
+  //                { kind:'image', tipId, scale (m, one tile), rotation (deg), hardness }
+  //  fill.maskId   frozen 0..1 grid: region (contiguous / similar) × height/slope range,
+  //                decided by the editor at click time. Outside its extent → 0.
+  function _fillShape(fill, ctx, maskAsset){
+    var terms = [], bounds = null;
+    if(fill.maskId || maskAsset){
+      var a = maskAsset || ((ctx && ctx.resolveBake) ? ctx.resolveBake(fill.maskId) : null);
+      if(!a || !a.delta) return false;               //mask unresolvable → the op fills nothing
+      var ms = _gridSource(a);
+      var mox = a.originX || 0, moz = a.originZ || 0, msx = a.spanX || 1, msz = a.spanZ || 1;
+      bounds = { minX: mox, minZ: moz, maxX: mox + msx, maxZ: moz + msz };
+      terms.push(function(x, z){
+        if(x < mox || z < moz || x > mox + msx || z > moz + msz) return 0;
+        return ms.sample(x, z);
+      });
+    }
+    if(fill.type === 'gradient' && fill.gradient) terms.push(_gradientFn(fill.gradient));
+    else if(fill.type === 'pattern' && fill.pattern){
+      var pf = _patternFn(fill.pattern, ctx);
+      if(pf) terms.push(pf);
+    }
+    if(!terms.length) return null;
+    var n = terms.length;
+    return {
+      bounds: bounds,
+      at: function(x, z){
+        var w = 1;
+        for(var i = 0; i < n && w > 0; i++) w *= terms[i](x, z);
+        return w;
+      }
+    };
+  }
+
+  //Linear: t is the projection onto start→end. Radial: t is the distance from the start over
+  //the drag's length. Clamped either side, so the ends hold their value out to the world edge.
+  function _gradientFn(g){
+    var x0 = +g.x0 || 0, z0 = +g.z0 || 0, dx = (+g.x1 || 0) - x0, dz = (+g.z1 || 0) - z0;
+    var from = g.from != null ? +g.from : 1, to = g.to != null ? +g.to : 0;
+    var L2 = dx * dx + dz * dz, L = Math.sqrt(L2);
+    if(!(L > 1e-6)) return function(){ return from; };
+    var radial = g.shape === 'radial';
+    return function(x, z){
+      var t = radial ? Math.sqrt((x - x0) * (x - x0) + (z - z0) * (z - z0)) / L
+                     : ((x - x0) * dx + (z - z0) * dz) / L2;
+      if(t < 0) t = 0; else if(t > 1) t = 1;
+      return from + (to - from) * t;
+    };
+  }
+
+  function _patternFn(pt, ctx){
+    var scale = Math.max(0.05, +pt.scale || 8);
+    if(pt.kind === 'image'){
+      var tip = (pt.tipId && ctx && ctx.resolveTip) ? ctx.resolveTip(pt.tipId) : null;
+      var rot = (+pt.rotation || 0) * Math.PI / 180, c = Math.cos(rot), s = Math.sin(rot);
+      var hard = Math.max(0, Math.min(0.999, +pt.hardness || 0)), half = scale * 0.5;
+      return function(x, z){
+        //Rotate the world into the pattern's frame, then wrap into one tile centred on 0.
+        var u = (x * c + z * s) / scale, v = (-x * s + z * c) / scale;
+        var du = (u - Math.floor(u) - 0.5) * scale, dv = (v - Math.floor(v) - 0.5) * scale;
+        if(tip) return tip.weight(du, dv, half);
+        //Procedural tip (Round): a disc per tile, Hardness = how much of it is solid.
+        var r = Math.sqrt(du * du + dv * dv) / half;
+        if(r >= 1) return 0;
+        if(r <= hard) return 1;
+        var f = 1 - (r - hard) / (1 - hard);
+        return f * f * (3 - 2 * f);
+      };
+    }
+    //Noise: 4-octave value-noise fBm, thresholded so Cover is how much of the ground it takes
+    //and Soft how wide the edge is. cover 1 → everything, cover 0 → nothing, at any softness.
+    var seed = (+pt.seed || 0) | 0, cover = Math.max(0, Math.min(1, pt.cover != null ? +pt.cover : 0.5));
+    var soft = Math.max(0.001, Math.min(1, pt.soft != null ? +pt.soft : 0.2));
+    var e0 = (1 - cover) * (1 + soft) - soft;
+    return function(x, z){
+      var n = _fbm(x / scale, z / scale, seed);
+      var t = (n - e0) / soft;
+      if(t <= 0) return 0; if(t >= 1) return 1;
+      return t * t * (3 - 2 * t);
+    };
+  }
+  //Integer hash → [0,1). Pure arithmetic, so the editor, the World preview and every replay
+  //agree to the bit on any platform (Math.imul is exact 32-bit).
+  function _hash2(ix, iz, seed){
+    var h = Math.imul(ix, 374761393) + Math.imul(iz, 668265263) + Math.imul(seed, 1442695041);
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    h ^= h >>> 16;
+    return (h >>> 0) / 4294967296;
+  }
+  function _vnoise(x, z, seed){
+    var ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz;
+    var u = fx * fx * (3 - 2 * fx), v = fz * fz * (3 - 2 * fz);
+    var a = _hash2(ix, iz, seed), b = _hash2(ix + 1, iz, seed);
+    var c = _hash2(ix, iz + 1, seed), d = _hash2(ix + 1, iz + 1, seed);
+    return (a + (b - a) * u) * (1 - v) + (c + (d - c) * u) * v;
+  }
+  function _fbm(x, z, seed){
+    var sum = 0, amp = 0.5, norm = 0, f = 1;
+    for(var o = 0; o < 4; o++){
+      sum += amp * _vnoise(x * f + o * 17.31, z * f - o * 9.73, seed + o * 101);
+      norm += amp; amp *= 0.5; f *= 2;
+    }
+    //Value-noise fBm bunches around 0.5; stretch it so Cover tracks area roughly linearly.
+    var n = (sum / norm - 0.5) * 2.2 + 0.5;
+    return n < 0 ? 0 : (n > 1 ? 1 : n);
   }
 
   //Replay a layer's coverage strokes into a per-tile coverage store, through the real
@@ -525,8 +710,8 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       }
       if(op.kind !== 'stroke') continue;
       var toolId = op.toolId;
-      if(toolId === 'bucket'){ _primeCoverage(director, store, 1, allow); continue; }
       var p = op.payload || {};
+      if(toolId === 'bucket'){ _bucketFill(director, store, p, allow, ctx); continue; }
       var dabs = p.dabs || [];
       var tip = (ctx && ctx.resolveTip) ? ctx.resolveTip(p.tipId) : null;
       for(var d = 0; d < dabs.length; d++){
@@ -549,7 +734,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   //blur/smudge use the shared `smooth` kernel; brush/eraser use COVER (eraser flips sign,
   //Shift flips it back). Defaults match the prior inline replay exactly.
   function _paintOneDab(director, store, spec, allow){
-    if(spec.toolId === 'bucket'){ _primeCoverage(director, store, 1, allow); return; }
+    if(spec.toolId === 'bucket'){ _bucketFill(director, store, spec, allow, spec.ctx); return; }
     var smooth = ALand.runtime.tools.registry.get('smooth');
     var blur = (spec.toolId === 'blur' || spec.toolId === 'smudge') && smooth;
     var kernel = blur ? smooth : COVER;

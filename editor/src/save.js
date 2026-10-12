@@ -204,6 +204,7 @@ window.ALandEditor = window.ALandEditor || {};
       if(p.deltaId) ids[p.deltaId] = 1;
       if(p.srcId) ids[p.srcId] = 1;
       if(p.weightId) ids[p.weightId] = 1;   //World grid ops: the painted-weight companion of srcId
+      if(p.fill && p.fill.maskId) ids[p.fill.maskId] = 1;   //Paint Bucket: frozen region/range mask
     }
   }
 

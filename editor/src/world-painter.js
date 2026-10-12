@@ -96,9 +96,21 @@
       if(op.kind !== 'stroke') continue;
       var sel = (p.selection && SM && SM.isActive(p.selection)) ? p.selection : null;
       if(op.toolId === 'bucket'){
+        //Mirrors TextureCompositor._bucketFill: amount + erase only on ops carrying `fill`.
+        //Shape (gradient / pattern / frozen region mask) comes from the compositor's own
+        //TextureCompositor.fillShape, so the flat map and the 3D replay agree to the bit.
+        var bf = p.fill || null;
+        var bAmt = bf ? Math.max(0, Math.min(1, bf.amount != null ? bf.amount : 1)) : 1;
+        var bTgt = (bf && bf.erase) ? 0 : 1;
+        var TCm = ALand.runtime.layers && ALand.runtime.layers.TextureCompositor;
+        var bShape = (bf && TCm && TCm.fillShape) ? TCm.fillShape(bf, {
+          resolveBake: function(id){ return B._bakeAssets ? B._bakeAssets[id] : null; },
+          resolveTip: function(id){ return B._resolveTip ? B._resolveTip(id) : null; } }) : null;
+        if(bShape === false) continue;
         for(var b = 0; b < g.length; b++){
-          var bw = sel ? SM.weightAt(sel, ((b % n) + 0.5) * cx, (Math.floor(b / n) + 0.5) * cz) : 1;
-          g[b] = g[b] + (1 - g[b]) * bw;
+          var bx = ((b % n) + 0.5) * cx, bz = (Math.floor(b / n) + 0.5) * cz;
+          var bw = bAmt * (sel ? SM.weightAt(sel, bx, bz) : 1) * (bShape ? bShape.at(bx, bz) : 1);
+          g[b] = g[b] + (bTgt - g[b]) * bw;
         }
         continue;
       }

@@ -181,6 +181,10 @@ window.ALandEditor = window.ALandEditor || {};
   function _tipKind(){ return (B.ui && B.ui.mode === 'paint') ? 'texture' : 'terrain'; }
   function _tipList(kind){ return B._tips[kind] || B._tips.terrain; }
   B.onTipsChanged = null;    //React sets: fn() — re-render the picker after decode/import
+  //A short tool hint ("Nothing to fill there…") for the tool panel to show for a moment.
+  //React subscribes via onHint; B._hint keeps the latest so a panel mounting late still sees it.
+  B.onHint = null;
+  B.hint = function(msg){ B._hint = { msg: msg, t: Date.now() }; if(B.onHint) B.onHint(B._hint); };
   function _tipsChanged(){ if(B.onTipsChanged) B.onTipsChanged(); }
 
   //Decode an <img>/canvas-able image element into a descriptor's .tip (a BrushTip).
@@ -2122,6 +2126,36 @@ window.ALandEditor = window.ALandEditor || {};
     };
   }
 
+  //The Paint Bucket's fill record from its tool values (see TextureCompositor._fillShape for
+  //what each field means at replay). Strength defaults to 100% here (World's Fill does too),
+  //not the brushes' 60%. Gradient endpoints are filled in by the drag (_bucketDab); maskId
+  //when the stroke is filed. The click-time region options ride along under _mask —
+  //they're consumed by B.fillMask.build and stripped before filing.
+  function _fillRecord(tv, e){
+    var pct = function(k, d){ return (typeof tv[k] === 'number') ? tv[k] / 100 : d; };
+    var num = function(k, d){ return (typeof tv[k] === 'number') ? tv[k] : d; };
+    var type = ({ Gradient: 'gradient', Pattern: 'pattern' })[tv.fillType] || 'solid';
+    var f = { amount: pct('strength', 1), erase: !!e.shiftKey, type: type };
+    if(type === 'gradient'){
+      f.gradient = { shape: tv.gradShape === 'Radial' ? 'radial' : 'linear',
+                     from: pct('gradFrom', 1), to: pct('gradTo', 0) };
+    } else if(type === 'pattern'){
+      if(tv.patKind === 'Image'){
+        var desc = _activeTipDesc() || {};
+        f.pattern = { kind: 'image', tipId: desc.id, scale: num('patScale', 8), rotation: num('rotate', 0),
+                      hardness: (typeof tv.hardness === 'number') ? tv.hardness / 100 : (desc.hardness || 0) };
+      } else {
+        f.pattern = { kind: 'noise', scale: num('patScale', 8), seed: num('patSeed', 1),
+                      cover: pct('patCover', 0.5), soft: pct('patSoft', 0.2) };
+      }
+    }
+    var region = ({ Contiguous: 'contig', Similar: 'similar' })[tv.fillRegion] || 'all';
+    if(region !== 'all'){
+      f._mask = { region: region, tol: pct('tolPct', 0.05), sample: tv.sample === 'Layer' ? 'layer' : 'all' };
+    }
+    return f;
+  }
+
   function _strokeOpts(hit, e){
     var tool = ALand.runtime.tools.registry.get(B.ui.toolId);
     var tv = B.ui.toolValues || {};
@@ -2141,6 +2175,10 @@ window.ALandEditor = window.ALandEditor || {};
     //Active pixel-region selection (marquee/lasso) clips this stroke to its feathered
     //weight. Null when nothing is selected → BrushEngine treats it as fully open.
     if(ALand.runtime.tools.SelectionMask.isActive(B.selection)) opts.selection = B.selection;
+    //Paint Bucket: the fill's own record (TextureCompositor._bucketFill). Its presence is what
+    //tells the replay this op's amount + erase are meant — legacy bucket ops lack it and
+    //always flood to full. Shift-click empties instead of filling.
+    if(B.ui.mode === 'paint' && B.ui.toolId === 'bucket') opts.fill = _fillRecord(tv, e);
     //Procedural hardness: the live Hardness slider (tv.hardness %, 0 soft → 1 hard)
     //when present, else the selected tip's preset. Ignored when an imported tip
     //overrides the falloff below.
@@ -2395,6 +2433,29 @@ window.ALandEditor = window.ALandEditor || {};
     var pv = (B.ui.toolValues || {}).pivot;
     return pv === 'Cursor' || pv === '3D Cursor';   //'3D Cursor' = the old pill's stored value
   }
+  //Place the shared pivot cursor and switch Pivot to Cursor. ONE cursor for every selection
+  //world: terrain/paint selections and the instance ones (objects/sound/lights), which also
+  //keep a height (`y`, optional — null rides the ground). Every way of setting a hotspot lands
+  //here: Shift-click, dragging the gizmo's amber knob, the inspector's Pivot sliders and its
+  //"Move hotspot" button. It used to be per-selection state that every commit re-centred, so a
+  //hotspot lasted exactly one drag.
+  B._setPivotCursor = function(x, z, y){
+    B._pivotCursor = { x: x, z: z, y: (y != null && isFinite(y)) ? y : null };
+    var tid = B.ui.toolId, tools = (tid === 'rotate' || tid === 'scale') ? [tid] : ['rotate', 'scale'];
+    tools.forEach(function(t){ if(B.patchToolValues) B.patchToolValues(t, { pivot: 'Cursor' }); });
+    //React's patch lands a frame later; the current tool's values must flip NOW for the gizmo.
+    if(tools.indexOf(tid) >= 0) B.ui.toolValues = Object.assign({}, B.ui.toolValues, { pivot: 'Cursor' });
+    _updatePivotMarker();
+    if(B._updateObjGizmo) B._updateObjGizmo();
+  };
+  //Does the current instance-selection tool turn/grow about the cursor? Rotate does; Scale
+  //only in Group mode (In place grows each object about its own centre — no pivot at all).
+  function _selUsesCursor(){
+    if(!B._pivotCursor || !_pivotIsCursor()) return false;
+    var t = B.ui.toolId;
+    return t === 'rotate' || (t === 'scale' && (B.ui.toolValues || {}).scaleMode === 'Group');
+  }
+  B._selUsesCursor = _selUsesCursor;
   var PIV_RING = 32, PIV_ARM = 4;
   function _ensurePivotMarker(){
     if(B._pivotMarker || !B.director || !B.director.parentObject3D || !window.THREE) return;
@@ -2410,8 +2471,9 @@ window.ALandEditor = window.ALandEditor || {};
   function _updatePivotMarker(){
     _ensurePivotMarker(); if(!B._pivotMarker) return;
     var t = B.ui.toolId;
-    var show = !!B._pivotCursor && (B.ui.mode === 'geom' || B.ui.mode === 'paint') &&
-               (t === 'rotate' || t === 'scale') && _pivotIsCursor();
+    var pix = B.ui.mode === 'geom' || B.ui.mode === 'paint';
+    var show = !!B._pivotCursor && (pix ? ((t === 'rotate' || t === 'scale') && _pivotIsCursor())
+                                        : (!!(typeof SEL !== 'undefined' && SEL[B.ui.mode]) && _selUsesCursor()));
     B._pivotMarker.visible = show;
     if(!show) return;
     var cx = B._pivotCursor.x, cz = B._pivotCursor.z, R = 3, L = 6;
@@ -3291,9 +3353,20 @@ window.ALandEditor = window.ALandEditor || {};
 
   //Provider-aware: the SAME gizmo group serves whichever selection world (objects/sound/
   //lighting/paths) the current mode maps to via SEL (see the provider table further down).
+  //Point the selection's pivot at the cursor while Pivot = Cursor applies, and back at the
+  //selection's centre the moment it stops applying (Center picked, tool switched, In place).
+  function _selSyncPivot(prov){
+    if(!prov || !prov.active()) return;
+    if(_selUsesCursor()){
+      var c = B._pivotCursor;
+      prov.setPivot({ x: c.x, z: c.z, y: (c.y != null) ? c.y : B.director.getHeightAt(c.x, c.z) });
+      prov._onCursor = true;
+    } else if(prov._onCursor){ prov._onCursor = false; prov.recenter(); }
+  }
   function _updateSelGizmo(){
     _ensureObjGizmo(); if(!B._objGizmo) return;
     var prov = SEL[B.ui.mode];
+    _selSyncPivot(prov);
     var pivot = (prov && prov.active()) ? prov.pivot() : null;
     var live = !!(pivot && prov.tools[B.ui.toolId] && B.ui.toolId !== 'select' && B.ui.toolId !== 'marquee');
     if(!live){ B._objGizmo.visible = false; _gzSetHover(null); return; }
@@ -3623,7 +3696,9 @@ window.ALandEditor = window.ALandEditor || {};
   //snap identically — a handle drag that ignored the grid would be a nasty surprise.
   //`session.noSnap` is the held-Ctrl bypass (set per pointermove, so it can be pressed or
   //released mid-drag): one free drag without having to go turn the grid off and back on.
-  //Ctrl rather than Alt — Alt+drag is claimed by the window manager on Linux.
+  //Ctrl rather than Alt — Alt+drag is claimed by the window manager on Linux. A DELIBERATE
+  //exception to the Shift-first modifier rule (Dante, 2026-10-11): Ctrl-to-skip-snap is the
+  //cross-app convention, and Shift on the World rotate means ADD snapping.
   function _gzSnapCfg(session){
     if(session && session.noSnap) return null;
     var tv = B.ui.toolValues || {};
@@ -3757,7 +3832,7 @@ window.ALandEditor = window.ALandEditor || {};
       session.payload = { ids: session.ids, dx: 0, dz: 0, dy: y - session.startY, dAngle: 0, dScale: 1, pivotX: session.pivot.x, pivotZ: session.pivot.z };
     } else if(session.kind === 'pivot'){
       var ph = n.inside ? B.director.raycastTerrain(n.x, n.y) : null;
-      if(ph){ session.pivot = { x: ph.worldX, z: ph.worldZ, y: B.director.getHeightAt(ph.worldX, ph.worldZ) }; session.prov.setPivot(session.pivot); _updateSelGizmo(); }
+      if(ph){ session.pivot = { x: ph.worldX, z: ph.worldZ, y: B.director.getHeightAt(ph.worldX, ph.worldZ) }; B._setPivotCursor(ph.worldX, ph.worldZ); }
       return;   //moving the pivot doesn't transform instances → no preview
     } else {
       //Ground drag on the pivot plane (see _selPlaneAt) — NOT a terrain raycast.
@@ -3995,7 +4070,8 @@ window.ALandEditor = window.ALandEditor || {};
       },
       //Erase either by holding the modifier on the Paint tool or by picking Erase outright —
       //the same two ways every other brush in the editor offers.
-      erase: B.ui.toolId === 'bedErase' || !!(e && (e.altKey || e.button === 2)),
+      //Shift is the editor's alternate-action key (Alt = alias; Linux WMs eat Alt-click).
+      erase: B.ui.toolId === 'bedErase' || !!(e && (e.shiftKey || e.altKey)),
       dabs: []
     };
     _bedPaintTo(hit.worldX, hit.worldZ);
@@ -5251,7 +5327,7 @@ window.ALandEditor = window.ALandEditor || {};
       if(!routeSession){
         var grab = _pickRouteNode(hit.worldX, hit.worldZ);
         if(grab){
-          if(e.altKey){ if(B._deleteRoute) B._deleteRoute(grab.pathId); _updateRouteOverlay(); return; }
+          if(e.shiftKey || e.altKey){ if(B._deleteRoute) B._deleteRoute(grab.pathId); _updateRouteOverlay(); return; }   //Shift = alternate action (Alt alias)
           routeDragSession = { pathId: grab.pathId, nodeIndex: grab.nodeIndex, points: grab.points, moved: false };
           try{ canvas().setPointerCapture(e.pointerId); }catch(_){}
           return;
@@ -5382,8 +5458,71 @@ window.ALandEditor = window.ALandEditor || {};
       session.lastDab = { x: hit.worldX, z: hit.worldZ };
     }
 
+    //Paint Bucket on a texture layer. NOT a brush: one fill per click. The first dab decides
+    //everything (mask, record, preview); later dabs only matter to a Gradient, whose END is
+    //wherever the pointer is now. The preview re-applies from the pre-fill seed each time
+    //(layer-bridge), coalesced to one per frame; endStroke flushes it so the store it
+    //promotes is exactly the record it files.
+    function _bucketDab(hit, e){
+      if(!session.meta){
+        var opts = _strokeOpts(hit, e), f = opts.fill;
+        if(f._mask && B.fillMask){
+          var t0 = performance.now();
+          var lid = (B.layers && B.layers.getActiveLayer && B.layers.getActiveLayer()) || null;
+          var res = B.fillMask.build({
+            layerId: lid && lid.id, plan: B._texFoldPlan ? B._texFoldPlan() : [], ctx: B._texReplayCtxPublic ? B._texReplayCtxPublic() : null,
+            seedX: hit.worldX, seedZ: hit.worldZ, selection: opts.selection || null,
+            region: f._mask.region, tol: f._mask.tol, sample: f._mask.sample });
+          if(B._debug) console.info('[a-land fill] mask ' + (res ? res.asset.w + '×' + res.asset.h + ', ' + res.filled + ' cells' : 'none') +
+                                    ' in ' + (performance.now() - t0).toFixed(0) + ' ms');
+          if(res && res.filled === 0){
+            B.hint('Nothing to fill there. Try a looser Tolerance.');
+            session.cancelled = true; return;
+          }
+          if(res) session.fillMask = res.asset;
+        }
+        delete f._mask;
+        opts.fillMask = session.fillMask || null;
+        session.meta = {
+          toolId: 'bucket', mode: B.ui.mode, radius: opts.radius, strength: opts.strength, flow: opts.opacity,
+          invert: !!opts.invert, tipId: _activeTipDesc().id, matIdx: (B.ui.toolValues && B.ui.toolValues.matIdx) || 0,
+          selection: opts.selection || null, fill: f
+        };
+        session.dabs.push({ worldX: hit.worldX, worldZ: hit.worldZ, rotation: 0 });
+        session.bucketOpts = opts;
+        if(f.type === 'gradient'){
+          f.gradient.x0 = f.gradient.x1 = hit.worldX; f.gradient.z0 = f.gradient.z1 = hit.worldZ;
+          return;                                       //nothing to show until the drag has a length
+        }
+        if(B._previewTextureDab) B._previewTextureDab(hit, opts, session);
+        return;
+      }
+      if(session.cancelled) return;
+      var g = session.meta.fill.gradient;
+      if(!g) return;
+      g.x1 = hit.worldX; g.z1 = hit.worldZ;
+      session.dabs[1] = { worldX: hit.worldX, worldZ: hit.worldZ, rotation: 0 };
+      session.bucketHit = hit;
+      if(!session.bucketRaf){
+        session.bucketRaf = requestAnimationFrame(function(){ _bucketFlush(session); });
+      }
+    }
+    function _bucketFlush(sess){
+      if(!sess || !sess.bucketRaf) return;
+      cancelAnimationFrame(sess.bucketRaf); sess.bucketRaf = 0;
+      var g = sess.meta && sess.meta.fill && sess.meta.fill.gradient;
+      if(!g || sess.cancelled) return;
+      var dx = g.x1 - g.x0, dz = g.z1 - g.z0;
+      if(dx * dx + dz * dz < 0.25 && !sess.bucketShown) return;   //< 0.5 m: still a click
+      sess.bucketShown = true;
+      if(B._previewTextureDab) B._previewTextureDab(sess.bucketHit, sess.bucketOpts, sess);
+    }
+
     //One spaced dab at `hit` (worldX/worldZ). Everything a dab does lives here.
     function _dabAt(hit, e){
+      if(B.ui.mode === 'paint' && B.ui.toolId === 'bucket' && B._isTextureStroke && B._isTextureStroke()){
+        _bucketDab(hit, e); return;
+      }
       //Clone needs a source. The FIRST dab of the drag sets it up (_cloneBegin): the offset
       //source − here, and the active layer's frozen surface to copy from. Every dab first
       //freezes the composite under its footprint (the kernel works in layer space and needs
@@ -5439,7 +5578,8 @@ window.ALandEditor = window.ALandEditor || {};
           selection: opts.selection || null,
           dabGain: opts.dabGain,
           snapLod: opts.snapLod,
-          cloneOffset: session.clone ? { x: session.clone.offset.x, z: session.clone.offset.z } : undefined
+          cloneOffset: session.clone ? { x: session.clone.offset.x, z: session.clone.offset.z } : undefined,
+          fill: opts.fill || undefined
         };
       }
       session.dabs.push({ worldX: hit.worldX, worldZ: hit.worldZ, rotation: opts.tipRotation || 0 });
@@ -5514,7 +5654,7 @@ window.ALandEditor = window.ALandEditor || {};
         var bed = _activeBedLayer();
         if(!bed){ if(B._debug) console.warn('[a-land editor] Ambience: select a bed layer first.'); return; }
         var tv = B.ui.toolValues || {};
-        if(B._fileSoundFill) B._fileSoundFill(bed.id, !!(e && (e.altKey || e.button === 2)), B.paramMap.strength(tv));
+        if(B._fileSoundFill) B._fileSoundFill(bed.id, !!(e && (e.shiftKey || e.altKey)), B.paramMap.strength(tv));
         return;
       }
       var hit = B.director.raycastTerrain(n.x, n.y);
@@ -5644,7 +5784,7 @@ window.ALandEditor = window.ALandEditor || {};
         navPaintSession = { baseId: t,
                             dabs: [{ worldX: hit.worldX, worldZ: hit.worldZ }],
                             radius: B.paramMap.radius(tv),
-                            erase: !!(e.altKey || e.ctrlKey),
+                            erase: !!(e.shiftKey || e.altKey),
                             sinkDepthM: (t === 'sinkPaint') ? ((tv.sinkDepth != null ? tv.sinkDepth : 20) / 100) : null };
         if(B._navPaintDab) B._navPaintDab(t, hit.worldX, hit.worldZ, navPaintSession.radius, navPaintSession.erase);
         try{ c.setPointerCapture(e.pointerId); }catch(_){}
@@ -5677,7 +5817,7 @@ window.ALandEditor = window.ALandEditor || {};
         dryZoneSession = { baseId: t,
                            dabs: [{ worldX: hit.worldX, worldZ: hit.worldZ }],
                            radius: B.paramMap.radius(tv),
-                           erase: modeErase || !!(e.altKey || e.ctrlKey) };
+                           erase: modeErase || !!(e.shiftKey || e.altKey) };
         try{ c.setPointerCapture(e.pointerId); }catch(_){}
         return;
       }
@@ -5686,7 +5826,7 @@ window.ALandEditor = window.ALandEditor || {};
       //is hard to move along x/z") — release without moving = the old retune-to-sliders
       //click. Either way one undoable place-with-same-id op, never a stacked twin.
       var near = B._waterIntentAt ? B._waterIntentAt(hit.worldX, hit.worldZ, 8) : null;
-      if(near && e.altKey){ B._eraseWaterIntent(near.layerId, near.id); return; }
+      if(near && (e.shiftKey || e.altKey)){ B._eraseWaterIntent(near.layerId, near.id); return; }   //Shift = alternate action (Alt alias)
       var kindOf = { lake: 'lake', waterSource: 'source', waterSink: 'sink' };
       if(near && near.inst.waterKind === kindOf[t]){
         var upd = Object.assign({}, near.inst);
@@ -5747,10 +5887,7 @@ window.ALandEditor = window.ALandEditor || {};
         //switches Pivot to Cursor so the next drag uses it.
         var tid = B.ui.toolId;
         if((tid === 'rotate' || tid === 'scale') && (e.shiftKey || e.altKey)){
-          B._pivotCursor = { x: hit.worldX, z: hit.worldZ };
-          if(B.patchToolValues) B.patchToolValues(tid, { pivot: 'Cursor' });
-          else { B.ui.toolValues = Object.assign({}, B.ui.toolValues, { pivot: 'Cursor' }); }
-          _updatePivotMarker();
+          B._setPivotCursor(hit.worldX, hit.worldZ);
           return;
         }
         transformDown(e);
@@ -5793,7 +5930,7 @@ window.ALandEditor = window.ALandEditor || {};
       //"Move hotspot" armed: this click only relocates the pivot (keeps the selection + tool).
       if(B._objPivotArmed){
         B._objPivotArmed = false;
-        if(hit && prov.active()){ prov.setPivot({ x: hit.worldX, z: hit.worldZ, y: B.director.getHeightAt(hit.worldX, hit.worldZ) }); _updateSelGizmo(); }
+        if(hit) B._setPivotCursor(hit.worldX, hit.worldZ);
         if(B.onChange) B.onChange();
         return;
       }
@@ -5853,6 +5990,12 @@ window.ALandEditor = window.ALandEditor || {};
         //is how you grab a lever arm for rotate/scale) drags what's selected. A modifier click
         //still means "combine the selection", so it never starts a drag.
         var pk = prov.pick(n, hit);
+        //Shift-click EMPTY ground with Rotate/Scale drops the pivot cursor, as it does on terrain.
+        //(Shift-click on an object still adds it to the selection.)
+        if(!pk && hit && e.shiftKey && (tool === 'rotate' || tool === 'scale')){
+          B._setPivotCursor(hit.worldX, hit.worldZ);
+          return;
+        }
         if(pk && combine){
           prov.setSel(pk.items, combine);
           if(B.onChange) B.onChange();
@@ -5873,6 +6016,7 @@ window.ALandEditor = window.ALandEditor || {};
         }
       }
       if(!prov.active()) return;      //empty ground, nothing selected: nothing to transform
+      _selSyncPivot(prov);
       if(!prov.pivot()) prov.recenter();
       var pivot = prov.pivot(); if(!pivot) return;
       var ids = prov.selIds();
@@ -6612,6 +6756,14 @@ window.ALandEditor = window.ALandEditor || {};
       //A Line/Spline emitter draw is click-to-drop: pointerup does nothing (points land on
       //down; double-click / Enter commits, Escape cancels — see finishSoundLine).
       if(!session) return;
+      //Paint Bucket: settle the gradient preview at the final end point, drop a cancelled
+      //fill (nothing matched / a gradient that never got a length), and park its region mask.
+      if(session.meta && session.meta.toolId === 'bucket'){
+        _bucketFlush(session);
+        var bf = session.meta.fill, bg = bf && bf.gradient;
+        if(session.cancelled || (bg && !session.bucketShown)){ session = null; return; }
+        if(session.fillMask && bf) bf.maskId = B._storeGridAsset(session.fillMask, 'fill');
+      }
       var patches = session.agg.patches(), meta = session.meta, dabs = session.dabs; session = null;
       if(B._cloneLive){ B._cloneLive = null; _updateCloneMarker(); }   //next drag re-anchors at the source
       //Texture strokes carry no live patches (coverage is folded on recompute), so

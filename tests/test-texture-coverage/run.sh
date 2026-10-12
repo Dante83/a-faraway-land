@@ -14,6 +14,10 @@
 #                          (and thereby permanently block) the index halves, and a fold that
 #                          resolves no material must not blank the world. Dante's "textures
 #                          missing right after a project load" bug.
+#   check-bucket.js       — the Paint Bucket replay: selection clip, amount, Shift-erase, and
+#                          legacy (pre-`fill`) ops still flooding to exactly 1.
+#   check-fill-mask.js    — the Fill's click-time region mask: contiguous vs similar, Sample All —
+#                          over a whole-extent replay, not the resident tiles.
 #   check-height-blend.js — height blending must fire at UNEQUAL coverage: the per-material
 #                          height-range measurement, its route to paramsTex row 1, and a port
 #                          of the shader's blend arithmetic. Dante's "we have a fade but we
@@ -22,7 +26,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 fail=0
-for f in check-baseline.js check-incremental.js check-replay-cost.js check-material-atlas.js check-author-ordering.js check-height-blend.js; do
+for f in check-baseline.js check-incremental.js check-replay-cost.js check-material-atlas.js check-author-ordering.js check-height-blend.js check-bucket.js check-fill-mask.js; do
   [ -f "$f" ] || continue
   echo "=== $f ==="
   node "$f" || fail=1

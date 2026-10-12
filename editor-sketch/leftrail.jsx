@@ -222,29 +222,26 @@ const WORLD_TOOLS = {
 // tool that has nothing to invert (Linux window managers eat Alt-drag, so Alt is only an alias).
 const WORLD_TOOL_OPTS = {
   heightBrush: { title: "Height Brush", sub: "WORLD·01", fields: ["size","strength","flow","brush"],
-                 note: "Paints the Height value. White is high ground, black is low.",
-                 info: "Shift-click the map to pick its height as the Height value." },
+                 info: "White is high ground, black is low. Shift-click the map to pick its height." },
   heightFill:  { title: "Height Fill",  sub: "WORLD·02", fields: ["tolMetres"],
-                 note: "Fills the selection with the Height value. With no selection, it fills the connected area within Tolerance of where you click.",
-                 info: "Shift-click the map to pick its height as the Height value." },
+                 info: "Fills the selection with the Height value, or with nothing selected, the connected area within Tolerance of the click. Shift-click the map to pick its height." },
   worldPick:   { title: "Eyedropper",   sub: "WORLD·03", fields: [],
-                 note: "Click the map to pick its height as the Height value. Shift-click does the same with Flatten, Height Brush and Height Fill." },
+                 info: "Click the map to pick its height. Shift-click does the same with Flatten, Height Brush and Height Fill." },
   flatten:     { title: "Flatten",      sub: "GEOM·04", fields: ["size","strength","flatTarget","flatDir","brush"],
-                 note: "Height flattens toward the Height slider.",
-                 info: "Shift-click the map (or arm the eyedropper) to pick its height as the target." },
+                 info: "Flattens toward the Height value. Shift-click the map (or arm the eyedropper) to pick it." },
   move:        { title: "Move Selection",   sub: "SEL·01", fields: [],
-                 note: "Drag to move what the selection covers. The ground it leaves takes the height around its edge." },
+                 info: "Drag to move what the selection covers. The ground it leaves takes the height around its edge." },
   rotate:      { title: "Rotate Selection", sub: "SEL·02", fields: [],
                  info: "Hold Shift while dragging to snap to 15° steps." },
   scale:       { title: "Scale Selection",  sub: "SEL·03", fields: [] },
   bucket:      { title: "Fill",         sub: "PAINT·02", fields: ["strength","tolPct"],
-                 note: "Fills the selection. With no selection, it fills the connected area of similar coverage. Shift-click empties it instead." },
+                 info: "Fills the selection, or with nothing selected, the connected area of similar coverage. Shift-click empties instead." },
   bedFill:     { title: "Fill",         sub: "AMB·02",   fields: ["strength","tolPct"],
-                 note: "Fills the selection. With no selection, it fills the connected area of similar coverage. Shift-click empties it instead." },
+                 info: "Fills the selection, or with nothing selected, the connected area of similar coverage. Shift-click empties instead." },
   marquee:     { title: "Marquee",      sub: "SEL·04",   fields: ["mode","featherM"],
-                 note: "Drag a rectangle. Shift adds, Ctrl subtracts, Esc clears. Painting stays inside it." },
+                 info: "Shift adds, Ctrl subtracts, Esc clears. Painting stays inside the selection." },
   lasso:       { title: "Lasso",        sub: "SEL·05",   fields: ["mode","featherM"],
-                 note: "Draw a freehand selection. Shift adds, Ctrl subtracts, Esc clears." },
+                 info: "Shift adds, Ctrl subtracts, Esc clears." },
 };
 
 const TOOL_OPTS = {
@@ -256,19 +253,21 @@ const TOOL_OPTS = {
   ridge:   { title: "Ridge",   sub: "GEOM·05", fields: ["size","strength","sharpness","brush"] },
   erode:   { title: "Erode",   sub: "GEOM·06", fields: ["size","strength","iter","sediment"] },
   noise:   { title: "Noise",   sub: "GEOM·07", fields: ["size","strength","frequency","octaves","seed"] },
-  stamp:   { title: "Clone",   sub: "GEOM·08", fields: ["size","strength"], info: "Shift-click the terrain to set the clone source (blue crosshair), then drag to copy from it. Switching tools clears the source." },
+  stamp:   { title: "Clone",   sub: "GEOM·08", fields: ["size","strength"], info: "Shift-click to set the source (blue crosshair), then drag to copy from it. Switching tools clears the source." },
 
   brush:   { title: "Brush",   sub: "PAINT·01", fields: ["size","strength","flow","brush"] },
-  bucket:  { title: "Paint Bucket", sub: "PAINT·02", fields: [], note: "Click to fill the active layer everywhere (its mask still applies if set)." },
+  bucket:  { title: "Paint Bucket", sub: "PAINT·02",
+             fields: ["fillType","strength","gradient","pattern","fillRegion","fillHint"],
+             info: "Click to fill the active layer (inside the selection, if any). Gradient: drag from start to end. Shift empties instead. For height or slope limits, use the layer's mask." },
   eraser:  { title: "Eraser",  sub: "PAINT·03", fields: ["size","strength","flow","brush"] },
   smudge:  { title: "Blur",    sub: "PAINT·04", fields: ["size","strength","brush"] },
 
   place:    { title: "Place Object", sub: "OBJ·01", fields: ["asset","objScale","scaleVar","tilt","alignNorm"] },
-  scatter:  { title: "Scatter",      sub: "OBJ·02", fields: ["palette","size","brush","fillMode","density","spacingCm","avoid","scaleVar","rotVar","groupScale"], note: "Drag to scatter inside the brush shape — or hold still and let Fill thicken the patch until it's packed. Density sets the spacing from the asset's own footprint; Spacing overrides it in metres. Avoid: Existing means repainting fills the gaps instead of stacking a second layer. Build a palette of assets (weighted) to mix species; empty palette uses the picked asset." },
-  line:     { title: "Line",         sub: "OBJ·03", fields: ["palette","objScale","scaleVar","spacing","jitter","tilt","rotVar","alignPath"], note: "Click-drag a straight run; objects lay along it at the spacing (metres). One palette member = single species; add more to mix. Scale is a master multiplier over the palette." },
-  path:     { title: "Path",         sub: "OBJ·04", fields: ["palette","objScale","scaleVar","spacing","jitter","tilt","rotVar","alignPath"], note: "Click to drop points; double-click or Enter to finish, Esc to cancel. Smooth curve through the points; spacing in metres. One palette member = single species; add more to mix." },
-  scaleref: { title: "Scale Marker", sub: "OBJ·05", fields: ["refShape","height","width","depth","showLabel","clearRefs"], note: "Click to leave a reference marker; they stack so you can compare. Markers are phantom (never placed objects) and persist across layers — use Clear markers to remove them." },
-  erase:    { title: "Erase Objects",sub: "OBJ·06", fields: ["size","brush"], note: "Binary brush — anything under the shape is deleted. Drag to sweep." },
+  scatter:  { title: "Scatter",      sub: "OBJ·02", fields: ["palette","size","brush","fillMode","density","spacingCm","avoid","scaleVar","rotVar","groupScale"], info: "Drag to scatter inside the brush, or hold still and Fill packs the patch. Spacing overrides Density, in metres. Avoid: Existing fills gaps instead of stacking. An empty palette uses the picked asset." },
+  line:     { title: "Line",         sub: "OBJ·03", fields: ["palette","objScale","scaleVar","spacing","jitter","tilt","rotVar","alignPath"], info: "Drag a straight run; objects are laid along it at Spacing. Add palette members to mix species. Scale multiplies the whole palette." },
+  path:     { title: "Path",         sub: "OBJ·04", fields: ["palette","objScale","scaleVar","spacing","jitter","tilt","rotVar","alignPath"], info: "Click to drop points; double-click or Enter finishes, Esc cancels. Add palette members to mix species." },
+  scaleref: { title: "Scale Marker", sub: "OBJ·05", fields: ["refShape","height","width","depth","showLabel","clearRefs"], info: "Click to leave a size reference. Markers aren't placed objects; they stay across layers until you Clear markers." },
+  erase:    { title: "Erase Objects",sub: "OBJ·06", fields: ["size","brush"], info: "Drag to delete every object under the brush." },
 
   move:    { title: "Move Selection",    sub: "SEL·01", fields: ["snap","axis"] },
   rotate:  { title: "Rotate Selection",  sub: "SEL·02", fields: ["angleSnap","angle","angleStart","pivot"],
@@ -278,7 +277,7 @@ const TOOL_OPTS = {
   select:  { title: "Pick",     sub: "SEL·00", fields: ["mode"] },
   marquee: { title: "Marquee",  sub: "SEL·04", fields: ["mode","feather","snap"] },
   lasso:   { title: "Lasso",    sub: "SEL·05", fields: ["mode","feather","smooth"] },
-  duplicate:{ title: "Duplicate", sub: "SEL·07", fields: ["snap","axis"], note: "Drag the selection to stamp offset copies — the originals stay put. Works on whatever the mode selects (objects or sound emitters)." },
+  duplicate:{ title: "Duplicate", sub: "SEL·07", fields: ["snap","axis"], info: "Drag the selection to stamp copies; the originals stay put." },
 
   // ── Navmesh — a painted walkability field (normally-invisible overlay) ──
   walkPaint:  { title: "Walkable Paint",sub: "NAV·01", fields: ["size","strength","brush"] },
@@ -287,18 +286,18 @@ const TOOL_OPTS = {
   spawn:      { title: "Spawn",         sub: "NAV·04", fields: ["mlabel"] },
 
   // ── Link (Objects → Selection) — compound objects, no options ─────────
-  link:       { title: "Link / Unlink", sub: "SEL·06", fields: [], note: "Trigger — no options. Several objects (incl. lights/sounds) selected → Link them into one compound object. A single linked object selected → Unlink it back into its base objects." },
+  link:       { title: "Link / Unlink", sub: "SEL·06", fields: [], info: "With several objects selected (lights and sounds too), links them into one compound object. With one linked object selected, unlinks it." },
 
   // ── Attach (Light → Selection) — anchor lights to an object ───────────
-  attach:     { title: "Attach to Object", sub: "SEL·08", fields: [], note: "Select the light(s), then click an object in the viewport — the light rides that object (a lantern on a post). Click empty ground to cancel. Detach from the Light inspector." },
+  attach:     { title: "Attach to Object", sub: "SEL·08", fields: [], info: "Select the light(s), then click an object: the light rides it, like a lantern on a post. Click empty ground to cancel. Detach from the Light inspector." },
 
   // ── Sound — emitters (echo-engine). Click places; click an existing marker to select +
   // drag it. Loudness/range are the CLIP's config (Sound Library ▸ Configure); Volume is a
   // per-emitter trim on top. The ground ring previews how far the sound carries.
   point:     { title: "Point Emitter",   sub: "SND·01", fields: ["clip","volume","trigger","condition"],
-               note: "Click to place. Click a placed marker to select it; drag to move. The ring shows its audible range." },
+               info: "Click to place. Click a placed marker to select it; drag to move. The ring shows its audible range." },
   lineEmit:  { title: "Line / Spline",    sub: "SND·02", fields: ["clip","lineKind","volume","trigger","condition"],
-               note: "Click to drop points along a sounding line (shore, river, wind edge); double-click or Enter to finish, Esc to cancel. Curve lays a smooth spline through the points — echo-engine plays it from the nearest point. Drag a node to reshape." },
+               info: "Click to drop points along a sounding line (shore, river, wind edge); double-click or Enter finishes, Esc cancels. Drag a node to reshape." },
   // (Global / Listener retired — see the Sound MODES entry. Kept out of TOOL_OPTS too so it
   // can't be reached by a stale saved tool id; the inspector still edits existing ones.)
   // ── Ambience — paint where a bed / playlist can be heard ──────────────
@@ -308,37 +307,37 @@ const TOOL_OPTS = {
   // for a bed means it is quieter there. No Flow: coverage is MAX-blended, so repeated passes
   // reinforce rather than accumulate, and a flow slider would promise a build-up that can't happen.
   bedPaint:  { title: "Paint",            sub: "AMB·01", fields: ["size","strength","brush"],
-               note: "Paint where this layer's sounds are audible. Alt-drag erases. Each bed layer has its own colour; the active one is drawn brightest. Sounds fade in with how deep inside the painted area you are — beds play near-field, surrounding you rather than coming from a point." },
+               info: "Paint where this layer's sounds are audible; Shift-drag erases. The active layer is drawn brightest. Sounds grow louder the deeper inside the painted area you are." },
   bedFill:   { title: "Fill",             sub: "AMB·02", fields: ["strength"],
-               note: "Click to make this layer audible EVERYWHERE — the \"plays wherever you are\" case, like a title theme. Alt-click clears it instead. You can still erase holes in it afterwards. Costs almost nothing to ship: fully-covered ground is stored as a flag, not as pixels." },
+               info: "Click to make this layer audible everywhere, like a title theme. Shift-click clears it. You can still erase holes afterwards." },
   bedErase:  { title: "Erase",            sub: "AMB·03", fields: ["size","strength","brush"],
-               note: "Cut this layer's region back. An erase always wins over paint, so you can carve a clearing out of a forest bed." },
+               info: "Cuts this layer's region back. Erase always wins over paint, so you can carve a clearing out of a forest bed." },
 
   // ── Water — author parameters for a-water ─────────────────────────────
   seaLevel:  { title: "Sea Level",        sub: "WTR·01", fields: ["seaLevelV"],
-               note: "Global ocean height (world metres). Touching the slider enables the ocean — Solve Water floods every coast the border can reach. Sticky across sessions." },
+               info: "Ocean height in metres. Moving the slider turns the ocean on; Solve Water floods every coast open to the world's edge." },
   lake:      { title: "Lake",             sub: "WTR·02", fields: ["lakeLevel","lakeSettings"],
-               note: "Click to drop a lake bit: \"water surface at this height here\" — and the surface WINS: ask for more than the basin holds and the water still stands at your height, pouring off every lower edge as rivers (pressure sets each mouth's volume; the cone marks the lowest lip). Blue patch = fully contained, amber = pouring somewhere. Drag the slider to raise/lower live, click the marker to commit, Alt-click to delete." },
+               info: "Click to set a water level here. The level always wins: if the basin can't hold it, the overflow pours off the lower edges as rivers. Blue = contained, amber = overflowing. Drag the slider to adjust live, click the marker to commit, Shift-click it to delete." },
   river:     { title: "River / Channel",  sub: "WTR·03", fields: ["mWidth","carve"],
-               note: "Spline hints that override the solve's routing — a later pass. For now rivers come from Sources, overflowing Lakes and gravity." },
+               info: "Not built yet. Rivers come from Sources, overflowing Lakes and gravity for now." },
   waterSource:{ title: "Water Source",    sub: "WTR·04", fields: ["flowVolume","direction","mWidth","mHeight","mDepth","ttl","spray"],
-               note: "Click to place a spring: emits indefinitely at Flow Volume (cubic curve: 20% ≈ a brook, 50% ≈ a creek, 100% = a 100 m³/s river); the solve routes it downhill, pools it in depressions, and marks falls and whitewater." },
+               info: "Click to place a spring that flows forever at Flow Volume (20% ≈ brook, 50% ≈ creek, 100% = a 100 m³/s river). The solve routes it downhill, pools it, and marks falls and whitewater." },
   waterSink: { title: "Drain / Absorb",   sub: "WTR·05", fields: ["absorbRate"],
-               note: "Click to place a drain: rivers passing through lose Absorb Rate of their flow (where DOES it go?)." },
+               info: "Click to place a drain: rivers passing through lose Absorb Rate of their flow." },
   lakePaint: { title: "Lake Paint",       sub: "WTR·09", fields: ["size","lakeMode"],
-               note: "Paint the lake's REGION by hand — the paint is the authority, so the water can never escape it (round 12's lesson). Each water layer holds ONE painted lake: paint here, drop a Lake bit inside it for the level, keep the base layer for the ocean. Where the paint's edge dips below the level, the solve pours weir rivers out — hand-drawn shorelines, simulated outflows. Alt-drag erases." },
+               info: "Paint a lake's shape by hand; its water can't leave it. One painted lake per water layer: paint it, then drop a Lake marker inside for the level. Where the edge dips below the level, rivers pour out. Shift-drag erases." },
   dryZone:   { title: "Dry Zone",         sub: "WTR·08", fields: ["size","dryMode"],
-               note: "Paint \"no STANDING water here\" — works on the ocean AND lakes: masked ground refuses still water even below the surface, and the mask blocks the claim's spread (a strip across a bay mouth drains the bay; a strip through a lake lobe is a painted shoreline). Flowing water still crosses — cut a lake and its pours run through as rivers. Mode: Hide water / Restore (Alt-drag = quick Restore). Solve makes it real; the sea sheet cuts its hole live." },
+               info: "Paint where still water can't stand, for the ocean and lakes alike (a strip across a bay mouth drains the bay). Flowing water still crosses. Shift-drag restores. Solve Water applies it; the sea updates live." },
   waterType: { title: "Water Type",       sub: "WTR·06", fields: ["jerlov","turbidity","scattering","absorbColor","scatterColor","size","brush"] },
   flowPaint: { title: "Flow Paint",       sub: "WTR·07", fields: ["direction","flowSpeed","size","brush"] },
 
   // ── Paths — each route type shapes terrain itself; grade/blend are per-route settings ──
   road:      { title: "Road / Trail",       sub: "PTH·01", fields: ["pathWidth","surfaceMode","pathMaterial","texRot","kit","pathGrade","cutBias","surfaceOffset","pathShoulder","endFade","pathSink","autoStairs","stepRise","autoBridge","maxDeck","pathBlend"],
-               note: "Click to drop route points; double-click or Enter to finish, Esc to cancel. The route levels the terrain under itself (Max Grade), sets it above or below grade (Surface Height), paints its material along the ribbon, and lays the kit's pieces end-to-end. With Stairs on, too-steep spans terrace into steps (Step Rise). Bridges are OFF by default — on rolling ground every dale reads as a gap; turn them on for a route with Bridge bits in its kit and drops chord as decks (no carve, no paint below). Drag a control point to reshape; Alt-click a point to delete the route." },
+               info: "Click to drop route points; double-click or Enter finishes, Esc cancels. The route levels the ground under it, paints its material and lays its kit. With Stairs on, too-steep spans become steps. Bridges are off by default; turn them on for a kit with Bridge pieces. Drag a point to reshape; Shift-click one to delete the route." },
   stairs:    { title: "Stairs / Switchback", sub: "PTH·02", fields: ["mWidth","mesh","stepRise","grade"],
-               note: "Stairs are LIVE as an auto-detected state: draw with Road / Trail (Stairs: Auto) and steep spans terrace into steps (one stretched Stairs bit per tread). This dedicated tool (forcing a stairs span by hand) is a later pass." },
+               info: "Not built yet. For stairs now, draw a Road / Trail with Stairs: Auto and steep spans become steps." },
   autoBridge:{ title: "Bridge",              sub: "PTH·03", fields: ["mWidth","deck","pierSpacing","spanTrigger"],
-               note: "Bridges are an auto-detected state on Road / Trail, OFF by default. Set Bridges: Auto there and give the route a Mesh kit with Bridge bits — drops then chord as decks (stretched Bridge bits, abutment caps, no carve and no ribbon paint below). Piers + forcing a span by hand are a later pass." },
+               info: "Not built yet. For bridges now, set Bridges: Auto on a Road / Trail whose kit has Bridge pieces; drops become decks." },
 
   // ── Lighting — real-time lights + (deferred) baked GI ─────────────────
   // Physical units throughout: candela (what THREE point/spot intensity IS at decay 2),
@@ -348,10 +347,10 @@ const TOOL_OPTS = {
                fields: ["lightType","lightPreset","intensityCd","temperature","tint","range",
                         "spotAngle","penumbra","cookie","areaShape","areaW","areaH",
                         "castShadow","shadowQ","staticLight","condition"],
-               note: "Click to place. Click a placed marker to select it; drag to move; drag a spot's tip handle to aim it. Static lights also feed the (future) GI bake." },
+               info: "Click to place. Click a marker to select and drag it; drag a spotlight's tip to aim it. Static lights also feed the light bake." },
   giSource:  { title: "GI Source",       sub: "LGT·02",
                fields: ["shape","giAsset","lcolor","giIntensity","bounce","condition"],
-               note: "Recorded for the GI bake — marker only for now (nothing lights until the bake lands). Custom mesh TAGS the picked asset: every placed copy becomes an emissive surface." },
+               info: "Lights the scene through the light bake only. Custom mesh makes every placed copy of the picked asset glow." },
 };
 
 // `onChange` fires continuously (during a drag + each click). Pass the optional `onCommit`
@@ -814,7 +813,7 @@ function hasDeckBits(surfaceMode, kitId) {
 // end-to-end along the route (authored length along +Z). This compact editor covers v1:
 // pick a kit (or None), create one, add pieces from the object library strip (click = add
 // as a repeating piece), click a piece's badge to cycle its role (repeat → start → end),
-// Alt-click a piece to remove it.
+// Shift-click a piece to remove it (Alt-click is an alias; Linux window managers eat it).
 function PathKitField({ v, set }) {
   const B = window.ALandEditor;
   const [, force] = React.useReducer((x) => x + 1, 0);
@@ -882,8 +881,8 @@ function PathKitField({ v, set }) {
               {statePieces.map(({ p, i }) => {
                 const a = assetOf(p.assetId);
                 return (
-                  <div key={i} style={tile(false)} title={`${a ? a.name : "missing"} — click badge to cycle role, Alt-click to remove`}
-                       onClick={(e) => { if (e.altKey) removePiece(i); else cycleRole(i); }}>
+                  <div key={i} style={tile(false)} title={`${a ? a.name : "missing"}: click to cycle role, Shift-click to remove`}
+                       onClick={(e) => { if (e.shiftKey || e.altKey) removePiece(i); else cycleRole(i); }}>
                     {a && a.thumbnail
                       ? <img src={a.thumbnail} alt="" style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }} />
                       : <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-faint)", fontSize: 9 }}>✕</div>}
@@ -1321,7 +1320,7 @@ function TipThumb({ desc, hardness, squareness, size }) {
   return <canvas ref={ref} style={{ width: "100%", height: "100%", display: "block", borderRadius: 4, background: "#0e1014" }} />;
 }
 
-function BrushPicker({ v, set, kind = "terrain" }) {
+function BrushPicker({ v, set, kind = "terrain", tileMode = false }) {
   const active = v.brushIdx ?? 0;
   // Re-render when the bridge's tip registry changes (async decode / upload).
   const [, force] = React.useReducer((x) => x + 1, 0);
@@ -1372,13 +1371,13 @@ function BrushPicker({ v, set, kind = "terrain" }) {
       {procedural && (
         <Slider label="Hardness" value={liveHardness} unit="%" onChange={(x) => set("hardness", x)} />
       )}
-      {procedural && (
+      {procedural && !tileMode && (
         <Slider label="Squareness" value={liveSquare} unit="%" onChange={(x) => set("square", x)} />
       )}
       {!procedural && (
         <Slider label="Rotation" value={v.rotate ?? 0} min={0} max={360} onChange={(x) => set("rotate", x)} unit="°" />
       )}
-      {!procedural && (
+      {!procedural && !tileMode && (
         <Slider label="Rotation Jitter" value={v.jitter ?? 0} unit="%" onChange={(x) => set("jitter", x)} />
       )}
       <div className="brush-strip">
@@ -1425,14 +1424,17 @@ const INST_SEL_MODES = { objects: 1, sound: 1, lighting: 1 };
 const INST_SEL_OPTS = {
   select:    { title: "Pick",    fields: ["mode"] },
   marquee:   { title: "Marquee", fields: ["mode"] },
-  move:      { title: "Move",    fields: ["axis", "space", "snap", "gridSize", "gridOffset"] },
-  rotate:    { title: "Rotate",  fields: ["rotAxis", "angleSnap", "angle", "angleStart"] },
-  scale:     { title: "Scale",   fields: ["scaleMode"] },
+  move:      { title: "Move",    fields: ["axis", "space", "snap", "gridSize", "gridOffset"],
+               info: "Hold Ctrl while dragging to ignore the grid for that drag." },
+  rotate:    { title: "Rotate",  fields: ["rotAxis", "angleSnap", "angle", "angleStart", "pivot"],
+               info: "Shift-click empty ground (or drag the amber knob) to place the pivot cursor and turn about it. Pivot switches back to Center any time." },
+  scale:     { title: "Scale",   fields: ["scaleMode", "pivot"],
+               info: "In place grows each object about its own centre. Group spreads them about the pivot: Shift-click empty ground (or drag the amber knob) to place the pivot cursor." },
 };
 // Lighting's Scale has no In-place/Group choice — it resizes each light's own natural size
 // (cone angle / panel / GI radius / point range), it doesn't spread positions about a pivot.
 const LGT_SEL_OPTS = Object.assign({}, INST_SEL_OPTS, {
-  scale: { title: "Scale", fields: [], note: "Drag out from the light to resize it: spot → cone angle, area & GI panel → width/height, GI sphere → radius, point → range." },
+  scale: { title: "Scale", fields: [], info: "Drag out from the light to resize it: spot → cone angle, area & GI panel → width/height, GI sphere → radius, point → range." },
 });
 
 // Selection combine mode (New/Add/Sub/Intersect). The button reflects a held modifier LIVE —
@@ -1441,6 +1443,31 @@ const LGT_SEL_OPTS = Object.assign({}, INST_SEL_OPTS, {
 // Rotate/Scale pivot. "Cursor" is the amber marker Shift-click drops (B._pivotCursor); before
 // one is placed it falls back to the centre. The old "3D Cursor" value reads as Cursor, the
 // never-wired "Origin" as Center.
+// Paint Bucket Region / Sample, with what each one means on hover.
+const FILL_REGIONS = [
+  { value: "All",        title: "The whole selection, or the whole world with nothing selected" },
+  { value: "Contiguous", title: "The connected area around the click that's within Tolerance of it" },
+  { value: "Similar",    title: "Everywhere within Tolerance of the click, connected or not" },
+];
+const FILL_SAMPLES = [
+  { value: "Layer", title: "Compare this layer's own coverage" },
+  { value: "All",   title: "Compare what you see: the mix of every visible texture layer" },
+];
+
+// A tool's passing message from the bridge (B.hint), shown for a few seconds.
+function ToolHint() {
+  const [h, setH] = React.useState(null);
+  React.useEffect(() => {
+    const B = window.ALandEditor; if (!B) return;
+    let timer = 0;
+    const show = (x) => { setH(x); clearTimeout(timer); timer = setTimeout(() => setH(null), 3200); };
+    B.onHint = show;
+    return () => { clearTimeout(timer); if (B.onHint === show) B.onHint = null; };
+  }, []);
+  if (!h) return null;
+  return <div style={{ marginTop: 8, padding: "6px 8px", fontSize: 11, lineHeight: 1.4, color: "var(--text)", background: "var(--bg-2, rgba(255,255,255,.04))", border: "1px solid var(--border)", borderRadius: 6 }}>{h.msg}</div>;
+}
+
 const PIVOT_OPTS = [
   { value: "Center", title: "The selection's centre" },
   { value: "Cursor", title: "The pivot cursor — Shift-click the ground to place it" },
@@ -1544,7 +1571,7 @@ function ToolOptions({ toolId, state, setState }) {
               {fmtBrushMetres(v.strength ?? 60, v.flow, v.size)} per dab
             </div>
           </div>
-        : <Slider key={f} label="Strength"   value={v.strength  ?? 60}  onChange={(x) => set("strength", x)} unit="%" />;
+        : <Slider key={f} label="Strength"   value={v.strength  ?? (toolId === "bucket" ? 100 : 60)}  onChange={(x) => set("strength", x)} unit="%" />;
       case "flow":      return <Slider key={f} label="Flow"       value={v.flow      ?? 80}  onChange={(x) => set("flow", x)} unit="%" />;
       case "brush":     return <BrushPicker key={`${f}-${brushKind}`} v={v} set={set} kind={brushKind} />;
       case "material":  return <MaterialPicker key={f} active={v.matIdx ?? 0} onChange={(x) => set("matIdx", x)} />;
@@ -1664,14 +1691,48 @@ function ToolOptions({ toolId, state, setState }) {
       case "axis":      return state.mode === "objects"
                           ? <ObjectAxisField key={f} value={v.axis ?? "Free"} onChange={(x) => set("axis", x)} />
                           : <Seg key={f} label="Axis" options={["Free", "X", "Y", "Z"]} value={v.axis ?? "Free"} onChange={(x) => set("axis", x)} />;
-      // Instance modes own their pivot via the selection hotspot (Move hotspot / Transform
-      // inspector), so the Center/3D-Cursor/Origin preset Seg only applies to geom/paint
-      // selection (where it's a stub).
-      case "pivot":     return instMode ? null : <Seg key={f} label="Pivot" options={PIVOT_OPTS} value={(v.pivot === "Cursor" || v.pivot === "3D Cursor") ? "Cursor" : "Center"} onChange={(x) => set("pivot", x)} />;
+      // ONE pivot cursor for every selection world (B._setPivotCursor). Instance Scale only
+      // has a pivot in Group mode — In place grows each object about its own centre.
+      case "pivot":     if (instMode && toolId === "scale" && (v.scaleMode ?? "In place") !== "Group") return null;
+                        return <Seg key={f} label="Pivot" options={PIVOT_OPTS} value={(v.pivot === "Cursor" || v.pivot === "3D Cursor") ? "Cursor" : "Center"} onChange={(x) => set("pivot", x)} />;
       case "feather":   return <Slider key={f} label="Feather" value={v.feather ?? 12} min={0} max={128} onChange={(x) => set("feather", x)} unit="px" />;
       // World workspace (metres on the flat map).
       case "featherM":  return <Slider key={f} label="Feather" value={v.featherM ?? 8} min={0} max={256} onChange={(x) => set("featherM", x)} unit="m" />;
       case "tolMetres": return <Slider key={f} label="Tolerance" value={v.tolMetres ?? 2} min={0} max={200} onChange={(x) => set("tolMetres", x)} unit="m" />;
+      // ── Paint Bucket ──
+      case "fillType":  return <Seg key={f} label="Fill" options={["Solid", "Gradient", "Pattern"]} value={v.fillType ?? "Solid"} onChange={(x) => set("fillType", x)} />;
+      case "gradient":  if ((v.fillType ?? "Solid") !== "Gradient") return null;
+                        return (
+                          <div key={f}>
+                            <Seg label="Shape" options={["Linear", "Radial"]} value={v.gradShape ?? "Linear"} onChange={(x) => set("gradShape", x)} />
+                            <Slider label="Start" value={v.gradFrom ?? 100} unit="%" onChange={(x) => set("gradFrom", x)} />
+                            <Slider label="End"   value={v.gradTo ?? 0}     unit="%" onChange={(x) => set("gradTo", x)} />
+                          </div>
+                        );
+      case "pattern":   if ((v.fillType ?? "Solid") !== "Pattern") return null;
+                        return (
+                          <div key={f}>
+                            <Seg label="Pattern" options={["Noise", "Image"]} value={v.patKind ?? "Noise"} onChange={(x) => set("patKind", x)} />
+                            <Slider label="Scale" value={v.patScale ?? 8} min={0.5} max={Math.max(64, brushSizeMax() / 4)} log step={0.5} unit="m" onChange={(x) => set("patScale", x)} />
+                            {(v.patKind ?? "Noise") === "Noise" ? (<>
+                              <Slider label="Cover" value={v.patCover ?? 50} unit="%" onChange={(x) => set("patCover", x)} />
+                              <Slider label="Softness" value={v.patSoft ?? 20} min={1} unit="%" onChange={(x) => set("patSoft", x)} />
+                              <Slider label="Seed" value={v.patSeed ?? 1} min={0} max={9999} onChange={(x) => set("patSeed", x)} />
+                            </>) : (
+                              <BrushPicker v={v} set={set} kind="texture" tileMode />
+                            )}
+                          </div>
+                        );
+      case "fillRegion": return (
+                          <div key={f}>
+                            <Seg label="Region" options={FILL_REGIONS} value={v.fillRegion ?? "All"} onChange={(x) => set("fillRegion", x)} />
+                            {(v.fillRegion ?? "All") !== "All" && (<>
+                              <Slider label="Tolerance" value={v.tolPct ?? 5} min={0} max={100} onChange={(x) => set("tolPct", x)} unit="%" />
+                              <Seg label="Sample" options={FILL_SAMPLES} value={v.sample ?? "All"} onChange={(x) => set("sample", x)} />
+                            </>)}
+                          </div>
+                        );
+      case "fillHint":  return <ToolHint key={f} />;
       case "tolPct":    return <Slider key={f} label="Tolerance" value={v.tolPct ?? 5} min={0} max={100} onChange={(x) => set("tolPct", x)} unit="%" />;
       case "smooth":    return <Slider key={f} label="Smoothing" value={v.smooth ?? 30} onChange={(x) => set("smooth", x)} unit="%" />;
       case "offsetX":   return <Slider key={f} label="Offset X" value={v.offsetX ?? 64} min={-512} max={512} onChange={(x) => set("offsetX", x)} unit="px" />;
@@ -1830,7 +1891,6 @@ function ToolOptions({ toolId, state, setState }) {
           {def.info && <InfoTip>{def.info}</InfoTip>}
         </span>
       </div>
-      {def.note && <div className="opt-note">{def.note}</div>}
       {def.fields.map(renderField)}
     </div>
   );
@@ -1880,7 +1940,8 @@ function TransformInspector({ tool }) {
     { ids: ids, dx: 0, dz: 0, dy: 0, dAngle: 0, dScale: 1, pivotX: piv.x, pivotZ: piv.z, pivotY: pivY }, patch);
   const preview = (patch) => { if (B._previewObjectTransform) B._previewObjectTransform(ids, full(patch)); };
   const file = (patch) => { if (B._fileObjectTransform) B._fileObjectTransform(full(patch)); };
-  const setPivot = (px, py, pz) => { B.objSelection.pivot = { x: px, y: py, z: pz }; if (B._updateObjGizmo) B._updateObjGizmo(); force(); };
+  // Sets the shared pivot CURSOR (Pivot → Cursor), so the hotspot survives the next commit.
+  const setPivot = (px, py, pz) => { if (B._setPivotCursor) B._setPivotCursor(px, pz, py); else B.objSelection.pivot = { x: px, y: py, z: pz }; force(); };
   const armed = !!B._objPivotArmed;
 
   // The reusable field blocks, picked per active tool below.

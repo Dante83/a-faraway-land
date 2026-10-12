@@ -83,6 +83,10 @@ ALand.runtime.layers = ALand.runtime.layers || {};
                : (op.toolId === 'objshape') ? 'Object shaping'
                : (op.toolId === 'route') ? 'Route carve'
                : (op.toolId === 'import') ? 'Terrain import' : 'Erosion bake';
+      if(op.toolId === 'offset'){
+        var mo = (op.params && op.params.metres) || 0;
+        return (mo < 0 ? 'Lower · ' : 'Raise · ') + Math.abs(+mo.toFixed(2)) + ' m';
+      }
       return what + (n ? ' · ' + n + '²' : '');
     }
     if(op.kind === 'noise'){

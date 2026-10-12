@@ -702,16 +702,24 @@
   //synchronously first when it does. Returns { layerId, field } or { error } when the
   //transform can't be layer-scoped right now (fold in flight, hidden/non-terrain layer).
   B._transformLayerField = function(){
+    var r = _freshLayerEntry(_targetLayerId());
+    if(r.error) return r;
+    var Field = ALand.runtime.tools.LayerHeightField;
+    return { layerId: r.layerId, field: new Field(B.director, r.entry ? r.entry.tiles : {}) };
+  };
+
+  //A terrain layer's compositor cache entry, folded first if it lags the op log (see
+  //_transformLayerField). { layerId, item, entry } — entry null for an empty layer — or { error }.
+  function _freshLayerEntry(layerId){
     var d = B.director;
     if(!d || !d._ready) return { error: 'not ready' };
-    var layerId = _targetLayerId(), layer = layerId != null ? B.layers._stack.find(layerId) : null;
+    var layer = layerId != null ? B.layers._stack.find(layerId) : null;
     if(!layer || layer.kind !== 'terrain') return { error: 'the active layer is not a terrain layer' };
     if(_foldRunning || _pending) return { error: 'terrain is still recomputing — try again in a moment' };
     var plan = _buildFoldPlan(), item = null;
     for(var i = 0; i < plan.length; i++) if(plan[i].layerId === layerId){ item = plan[i]; break; }
     if(!item) return { error: 'the active layer is hidden' };
-    var Field = ALand.runtime.tools.LayerHeightField;
-    if(!item.ops.length) return { layerId: layerId, field: new Field(d, {}) };   //empty layer: nothing to move
+    if(!item.ops.length) return { layerId: layerId, item: item, entry: null };   //empty layer
     var TC = ALand.runtime.layers.TerrainCompositor;
     var sig = ''; for(var k = 0; k < item.ops.length; k++){ var o = item.ops[k].op; sig += (o && o.action != null ? o.action : '?') + '.'; }
     var lc = d._layerCache || {}, entry = lc[layerId], stale = !entry || entry.sig !== sig;
@@ -725,8 +733,8 @@
       _stampFoldedTilesCurrent();
       entry = (d._layerCache || {})[layerId];
     }
-    return { layerId: layerId, field: new Field(d, entry ? entry.tiles : {}) };
-  };
+    return { layerId: layerId, item: item, entry: entry || null };
+  }
 
   //Residency-staleness recompute (a tile streamed in that a cached layer result did not
   //replay over — see the stream-in hook), COALESCED on stream-settle: a camera move lands
@@ -2219,6 +2227,261 @@
         if(onProgress) onProgress(1, 'done');
         return layerId;
       });
+  };
+
+  //--- raise / lower a layer (the layer ⋯ menu's "Raise / Lower…" popover) ------------
+  //Shift ONE terrain layer up or down by a number of metres — but only where that layer has
+  //drawn something. "Too high" imported heightmap: sink just that import, nothing around it.
+  //
+  //Filed as an ordinary frozen grid op (kind 'bake', toolId 'offset'): delta = metres × weight,
+  //where weight is "this layer drew here" (0..1). So replay, stream-in coherence, the replay
+  //worker, save and compile all handle it with no new code — a new op KIND would have to be
+  //taught to every one of those, and the ones it was not taught to would silently drop it on
+  //far tiles.
+  //
+  //"Drew here" must be RESIDENCY-INDEPENDENT (an import far from the camera is still drawing),
+  //so it is not read off the layer's cached tiles. It is built from the same two sources
+  //stream-in composes a tile from: the layer's stroke journal snapshot (LOD-0 deltas over its
+  //full footprint) and its grid ops' delta assets (after its last 'clear'). What is kept per
+  //cell is HOW FAR the layer moved the ground there (|net delta|, metres), so the popover's
+  //Tolerance can say what counts as nothing — a soft brush's falloff tail moves the ground by
+  //fractions of a millimetre over metres of extra footprint. An import's whole region counts
+  //regardless (`whole`): imported − pristine is not a measure of drawing, and under 'replace'
+  //any texel left out would be a pinhole at the old height.
+  //
+  //Feather ramps the weight INWARD from the edge of what is left (chamfer distance). Never
+  //outward: a texel outside the drawing that received a delta would gain coverage, and under
+  //'replace' that band would wipe the layers below. The world's border is not an edge.
+  //
+  //The grid is TEXEL-ALIGNED: one cell per LOD-0 texel, cell centres on the global texel
+  //lattice (k·wpp, see LayerReplay.appliedDeltaAt), so at LOD 0 every texel reads exactly its
+  //cell — no bilinear ramp at the edge spilling past the drawing. Footprints wider than
+  //OFFSET_MAX_CELLS texels fall back to coarser cells (each the MEAN of its texels); those
+  //layers are whole-world add-style ops where a 1-cell ramp is moot.
+  //
+  //One popover session = ONE op: dragging re-files the same op with a fresh asset and a fresh
+  //action number (the noise gesture's trick — a new layer signature makes the compositor
+  //re-replay), so the history gets one "Raise / Lower" entry and one Ctrl+Z removes it.
+  var OFFSET_MAX_CELLS = 4096;
+  var _offsetSess = null;
+
+  //What a layer drew, per cell. → { amp:Float32Array (|net delta| m), whole:Uint8Array, nx, ny,
+  //s, k0, j0, wpp, edge:{l,r,t,b} (true = that side is a real edge, not the world border) } |
+  //{ error } | { empty:true }.
+  function _layerDrawnField(layerId){
+    var r = _freshLayerEntry(layerId);
+    if(r.error) return r;
+    var d = B.director, T = d.heightSource ? d.heightSource.tileSize : 256, T1 = T - 1;
+    var wpp = T / T1, size = B.getWorldSize() || [T, T];
+    var enc = ALand.core.heightEncoding(d.mapJson), span = (enc[1] - enc[0]) || 1;
+    //Grid ops that still contribute: those after the layer's last 'clear' (journal already
+    //starts over at a clear — LayerReplay wipes it there).
+    var ops = r.item ? r.item.ops : [], from = 0, i;
+    for(i = 0; i < ops.length; i++) if(ops[i].op && ops[i].op.kind === 'clear') from = i + 1;
+    var grids = [];
+    for(i = from; i < ops.length; i++){
+      var op = ops[i].op, p = op && op.payload, a = null;
+      if(!op || !p) continue;
+      if(op.kind === 'noise') a = B._resolveNoiseField ? B._resolveNoiseField(op) : null;
+      else if(op.kind === 'bake' || op.kind === 'smooth') a = B._bakeAssets ? B._bakeAssets[p.bakeId] : null;
+      else if(op.kind === 'transform' && p.deltaId && (!p.field || p.field === 'height')) a = B._bakeAssets ? B._bakeAssets[p.deltaId] : null;
+      else continue;   //strokes + legacy parametric transforms: the journal has them
+      if(!(a && a.delta)) return { error: 'this layer\'s data is still loading — try again in a moment' };
+      var rox = a.originX || 0, roz = a.originZ || 0;
+      var rsx = a.spanX || a.worldX || size[0], rsz = a.spanZ || a.worldZ || size[1];
+      grids.push({ a: a, whole: !!(op.kind === 'bake' && p.region), rox: rox, roz: roz, rsx: rsx, rsz: rsz,
+                   k0: Math.max(0, Math.ceil(rox / wpp)), k1: Math.floor((rox + rsx) / wpp),
+                   j0: Math.max(0, Math.ceil(roz / wpp)), j1: Math.floor((roz + rsz) / wpp) });
+    }
+    var J = r.entry && r.entry.journal;
+    //Footprint bounds in global texel indices.
+    var K0 = Infinity, K1 = -Infinity, J0 = Infinity, J1 = -Infinity;
+    if(J) J.forEach(function(e){
+      if(!e || !e.nz) return;
+      var kx = e.x * T1, jy = e.y * T1;
+      if(kx < K0) K0 = kx; if(kx + e.w - 1 > K1) K1 = kx + e.w - 1;
+      if(jy < J0) J0 = jy; if(jy + e.h - 1 > J1) J1 = jy + e.h - 1;
+    });
+    grids.forEach(function(g){
+      if(g.k0 < K0) K0 = g.k0; if(g.k1 > K1) K1 = g.k1;
+      if(g.j0 < J0) J0 = g.j0; if(g.j1 > J1) J1 = g.j1;
+    });
+    if(K1 < K0 || J1 < J0) return { empty: true };
+    var s = Math.max(1, Math.ceil(Math.max(K1 - K0 + 1, J1 - J0 + 1) / OFFSET_MAX_CELLS));
+    var nx = Math.floor((K1 - K0) / s) + 1, ny = Math.floor((J1 - J0) / s) + 1;
+    var net = new Float32Array(nx * ny), whole = new Uint8Array(nx * ny);
+    var inv = span / (s * s);   //normalized → metres, averaged over the cell's texels
+    //Strokes: the journal's net LOD-0 delta per texel. ⚠ Neighbouring tiles SHARE their edge
+    //row/column (tile x's px = T−1 is tile x+1's px = 0 — the same global texel k), and the
+    //journal keeps a copy in each. Count a shared texel ONCE: an entry's last column/row is
+    //skipped whenever the neighbour holding the other copy is journalled too. Summing both
+    //doubled every stroke along the 256 m tile seams — harmless alone, but a layer whose moves
+    //(transform grids, counted once) cancel its strokes then read as "drawn" exactly along the
+    //seams, and a 65 m offset stood them up as walls.
+    var TM = ALand.core.tileMath;
+    if(J) J.forEach(function(e){
+      if(!e || !e.nz) return;
+      var dd = e.data, w = e.w, h = e.h, kx = e.x * T1 - K0, jy = e.y * T1 - J0;
+      var skipR = J.has(TM.tileId(0, e.x + 1, e.y)), skipB = J.has(TM.tileId(0, e.x, e.y + 1));
+      var skipC = skipR || skipB || J.has(TM.tileId(0, e.x + 1, e.y + 1));
+      for(var t = 0; t < dd.length; t++){
+        if(dd[t] === 0) continue;
+        var px = t % w, py = (t / w) | 0;
+        if(px === w - 1 && py === h - 1){ if(skipC) continue; }
+        else if((px === w - 1 && skipR) || (py === h - 1 && skipB)) continue;
+        net[(((jy + py) / s) | 0) * nx + (((kx + px) / s) | 0)] += dd[t] * inv;
+      }
+    });
+    //Grids: sampled at each texel's world point — bilinear at the cell centres, exactly what
+    //applyBakeAssetToTile writes at LOD 0. Region ops (imports) also flag their whole region.
+    grids.forEach(function(g){
+      var a = g.a, dg = a.delta, gw = a.w, gh = a.h;
+      for(var j = g.j0; j <= g.j1; j++){
+        var row = (((j - J0) / s) | 0) * nx;
+        var fy = (j * wpp - g.roz) / g.rsz * gh - 0.5;
+        if(fy < 0) fy = 0; else if(fy > gh - 1) fy = gh - 1;
+        var y0 = fy | 0, y1 = y0 < gh - 1 ? y0 + 1 : y0, ty = fy - y0;
+        for(var k = g.k0; k <= g.k1; k++){
+          var c = row + (((k - K0) / s) | 0);
+          if(g.whole) whole[c] = 1;
+          var fx = (k * wpp - g.rox) / g.rsx * gw - 0.5;
+          if(fx < 0) fx = 0; else if(fx > gw - 1) fx = gw - 1;
+          var x0 = fx | 0, x1 = x0 < gw - 1 ? x0 + 1 : x0, tx = fx - x0;
+          net[c] += ((dg[y0 * gw + x0] * (1 - tx) + dg[y0 * gw + x1] * tx) * (1 - ty) +
+                     (dg[y1 * gw + x0] * (1 - tx) + dg[y1 * gw + x1] * tx) * ty) * inv;
+        }
+      }
+    });
+    var any = false;
+    for(i = 0; i < net.length; i++){ net[i] = Math.abs(net[i]); if(whole[i] || net[i] > 1e-6) any = true; }
+    if(!any) return { empty: true };
+    var kMax = Math.round(size[0] / wpp), jMax = Math.round(size[1] / wpp);
+    return { amp: net, whole: whole, nx: nx, ny: ny, s: s, k0: K0, j0: J0, wpp: wpp,
+             edge: { l: K0 > 0, r: K0 + (nx - 1) * s < kMax, t: J0 > 0, b: J0 + (ny - 1) * s < jMax } };
+  }
+
+  //Weights 0..1 from a drawn field: in = whole or |delta| > tolM; then an inward smoothstep ramp
+  //over featherM metres of chamfer distance from the nearest outside cell. → { w, cells }.
+  function _offsetWeights(F, tolM, featherM){
+    var nx = F.nx, ny = F.ny, n = nx * ny, w = new Float32Array(n), cells = 0, i;
+    var tol = Math.max(1e-6, +tolM || 0);
+    for(i = 0; i < n; i++) if(F.whole[i] || F.amp[i] > tol){ w[i] = 1; cells++; }
+    var cellM = F.s * F.wpp, fc = (+featherM || 0) / cellM;   //feather in cells
+    if(fc < 0.5 || !cells) return { w: w, cells: cells };
+    //Two-pass chamfer (1, √2) distance, in cells, to the nearest OUTSIDE cell. Off-grid counts as
+    //outside on a real edge and as inside on the world border. Capped at the feather: nothing
+    //farther in is ramped, so the passes never have to carry larger values.
+    var D2 = Math.SQRT2, big = fc + 2, dist = new Float32Array(n);
+    for(i = 0; i < n; i++) dist[i] = w[i] ? big : 0;
+    var E = F.edge;
+    function at(x, y){
+      if(x < 0) return E.l ? 0 : big; if(x >= nx) return E.r ? 0 : big;
+      if(y < 0) return E.t ? 0 : big; if(y >= ny) return E.b ? 0 : big;
+      return dist[y * nx + x];
+    }
+    var x, y, c, v;
+    for(y = 0; y < ny; y++) for(x = 0; x < nx; x++){
+      c = y * nx + x; if(!dist[c]) continue;
+      v = dist[c];
+      v = Math.min(v, at(x - 1, y) + 1, at(x, y - 1) + 1, at(x - 1, y - 1) + D2, at(x + 1, y - 1) + D2);
+      dist[c] = v;
+    }
+    for(y = ny - 1; y >= 0; y--) for(x = nx - 1; x >= 0; x--){
+      c = y * nx + x; if(!dist[c]) continue;
+      v = dist[c];
+      v = Math.min(v, at(x + 1, y) + 1, at(x, y + 1) + 1, at(x + 1, y + 1) + D2, at(x - 1, y + 1) + D2);
+      dist[c] = v;
+    }
+    //Distance is to the outside cell's CENTRE, so the first inside cell sits at 1: shift by ½ so
+    //the ramp starts at the drawing's edge, not half a cell in.
+    for(i = 0; i < n; i++){
+      if(!w[i]) continue;
+      var t = (dist[i] - 0.5) / fc; if(t >= 1) continue;
+      if(t < 0) t = 0;
+      w[i] = t * t * (3 - 2 * t);
+    }
+    return { w: w, cells: cells };
+  }
+
+  //Re-file the session's op from its current metres + weights (drag = live coalesced re-fold;
+  //commit = also re-drop objects/sounds/lights onto the moved ground). 0 m with no op files nothing.
+  function _fileOffset(S, phase){
+    var l = B.layers._stack.find(S.layerId);
+    if(!l){ _offsetSess = null; return; }
+    var gi = S.action != null ? l.opLog.indexOfAction(S.action) : -1;
+    var op = gi >= 0 ? l.opLog.ops[gi] : null;
+    if(!op && !S.metres) return;
+    var F = S.F, W = S.W.w, n = W.length, dv = S.metres / S.span, delta = new Float32Array(n);
+    for(var i = 0; i < n; i++) if(W[i]) delta[i] = dv * W[i];
+    var size = B.getWorldSize();
+    var asset = { delta: delta, w: F.nx, h: F.ny, worldX: size[0], worldZ: size[1],
+                  originX: (F.k0 - 0.5) * F.wpp, originZ: (F.j0 - 0.5) * F.wpp,
+                  spanX: F.nx * F.s * F.wpp, spanZ: F.ny * F.s * F.wpp };
+    var bakeId = B._storeGridAsset(asset, 'offset');
+    asset._uid = bakeId;   //_bakeSig tells successive drag frames apart (same w×h otherwise)
+    if(S.bakeId && B._bakeAssets) delete B._bakeAssets[S.bakeId];   //nothing else names it
+    S.bakeId = bakeId;
+    var params = { metres: S.metres, toleranceM: S.tol, featherM: S.feather };
+    var payload = { bakeId: bakeId, resolution: Math.max(F.nx, F.ny), worldX: size[0], worldZ: size[1] };
+    if(!op){
+      op = L.Operation({ layerId: S.layerId, kind: 'bake', toolId: 'offset', params: params, payload: payload });
+      B.layers.recordStroke(S.layerId, op);
+    } else {
+      op.params = params;
+      op.payload = payload;
+      op.action = L.nextActionNumber();      //fresh layer signature → the compositor re-replays
+    }
+    S.action = op.action;
+    if(phase === 'drag') _scheduleRecompute();
+    else _afterDeltaCommit();
+    B.layers._bump();
+  }
+
+  function _offsetArea(S){ var c = S.F.s * S.F.wpp; return S.W.cells * c * c; }
+
+  //Open a session on a layer: read what it drew once (every drag re-uses it).
+  //opts { toleranceM, featherM }. → { ok, areaM2, spanM } | { error } | { empty:true }.
+  B.beginLayerOffset = function(layerId, opts){
+    if(_offsetSess) B.endLayerOffset(true);
+    var target = layerId != null ? B.layers._stack.find(layerId) : null;
+    if(!target || target.kind !== 'terrain' || target.root) return { error: 'select a terrain layer' };
+    var F = _layerDrawnField(layerId);
+    if(F.error || F.empty) return F;
+    opts = opts || {};
+    var enc = ALand.core.heightEncoding(B.director.mapJson);
+    var S = _offsetSess = { layerId: layerId, F: F, span: (enc[1] - enc[0]) || 1, action: null, bakeId: null, metres: 0,
+                            tol: opts.toleranceM != null ? +opts.toleranceM : 0.01, feather: +opts.featherM || 0 };
+    S.W = _offsetWeights(F, S.tol, S.feather);
+    return { ok: true, areaM2: _offsetArea(S), spanM: S.span };
+  };
+
+  //Set the offset in metres. phase 'drag' | 'commit'.
+  B.setLayerOffset = function(metres, phase){
+    var S = _offsetSess; if(!S) return;
+    S.metres = +metres || 0;
+    _fileOffset(S, phase);
+  };
+
+  //Change what counts as drawn: { toleranceM, featherM } (either). Re-files the op if one is
+  //live. → the new drawn area in m² (0 = the tolerance excludes everything).
+  B.setLayerOffsetShape = function(shape, phase){
+    var S = _offsetSess; if(!S) return 0;
+    shape = shape || {};
+    if(shape.toleranceM != null) S.tol = Math.max(0, +shape.toleranceM);
+    if(shape.featherM != null) S.feather = Math.max(0, +shape.featherM);
+    S.W = _offsetWeights(S.F, S.tol, S.feather);
+    if(S.action != null || S.metres) _fileOffset(S, phase);
+    return _offsetArea(S);
+  };
+
+  //Close the session. keep=false (Escape) or a final 0 m removes the op it filed.
+  B.endLayerOffset = function(keep){
+    var S = _offsetSess; _offsetSess = null;
+    if(!S || S.action == null) return;
+    if(keep && S.metres) return;
+    B.layers.deleteOp(S.action);
+    if(S.bakeId && B._bakeAssets) delete B._bakeAssets[S.bakeId];
+    _afterDeltaCommit();
   };
 
   //--- shore bake: sculpt beaches + offshore shelf from the ACTUAL waterline ---

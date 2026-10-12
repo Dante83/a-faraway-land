@@ -1473,12 +1473,115 @@ function ListenStaleChip() {
   return <span className="prop-chip warn" title="Terrain/objects/materials changed since the last acoustic bake">bake stale</span>;
 }
 
+// Raise / Lower popover (from the ⋯ menu): shifts the active terrain layer by N metres, but only
+// where that layer has drawn something (B.beginLayerOffset reads that once). "Cutoff"
+// (the bridge's toleranceM) says how little movement counts as nothing; Feather ramps the shift in from the drawing's edge. Live while dragging; one
+// op per session. Click away keeps it, Escape / Cancel takes it back.
+function LayerOffsetPopover({ anchor, onClose }) {
+  const B = window.ALandEditor;
+  const TOL0 = 0.01, FEATHER0 = 0;
+  const [info] = useState(() => {
+    const a = B && B.layers && B.layers.getActiveLayer ? B.layers.getActiveLayer() : null;
+    if (!a || !B.beginLayerOffset) return { error: "select a terrain layer" };
+    return B.beginLayerOffset(a.id, { toleranceM: TOL0, featherM: FEATHER0 });
+  });
+  const [m, setM] = useState(0);
+  const [tol, setTol] = useState(TOL0);
+  const [feather, setFeather] = useState(FEATHER0);
+  const [areaM2, setArea] = useState(info.areaM2 || 0);
+  const done = useRef(false);
+  // Drag frames coalesce to one per animation frame: each rebuilds a grid the size of the layer.
+  // One pending slot for all three sliders — the latest call wins, which is the latest drag.
+  const raf = useRef({ id: 0, fn: null });
+  const flushRaf = () => { if (raf.current.id) { cancelAnimationFrame(raf.current.id); raf.current.id = 0; } };
+  const later = (fn) => {
+    raf.current.fn = fn;
+    if (!raf.current.id) raf.current.id = requestAnimationFrame(() => {
+      raf.current.id = 0;
+      if (!done.current && raf.current.fn) raf.current.fn();
+    });
+  };
+  const shape = (patch, phase) => { const a = B.setLayerOffsetShape(patch, phase); setArea(a); };
+  const ctl = {
+    offset:  { drag: (v) => { setM(v); later(() => B.setLayerOffset(v, "drag")); },
+               commit: (v) => { flushRaf(); setM(v); B.setLayerOffset(v, "commit"); } },
+    tol:     { drag: (v) => { setTol(v); later(() => shape({ toleranceM: v }, "drag")); },
+               commit: (v) => { flushRaf(); setTol(v); shape({ toleranceM: v }, "commit"); } },
+    feather: { drag: (v) => { setFeather(v); later(() => shape({ featherM: v }, "drag")); },
+               commit: (v) => { flushRaf(); setFeather(v); shape({ featherM: v }, "commit"); } },
+  };
+  const finish = (keep) => {
+    if (done.current) return;
+    done.current = true;
+    if (raf.current.id) {   // a drag frame still pending: land it before closing
+      flushRaf();
+      if (keep && info.ok && raf.current.fn) raf.current.fn();
+    }
+    if (info.ok) B.endLayerOffset(keep);
+    onClose();
+  };
+  const cbs = useRef(finish); cbs.current = finish;
+  const ref = useRef(null);
+  useEffect(() => {
+    // Outside the ⋯ wrapper, not just the popover: the ⋯ button closes it through its own click.
+    const off = (e) => { const a = anchor.current || ref.current; if (a && !a.contains(e.target)) cbs.current(true); };
+    const esc = (e) => { if (e.key === "Escape") { e.stopPropagation(); cbs.current(false); } };
+    window.addEventListener("mousedown", off);
+    window.addEventListener("keydown", esc, true);
+    return () => {
+      window.removeEventListener("mousedown", off); window.removeEventListener("keydown", esc, true);
+      cbs.current(true);   // unmounted some other way (chunk switch): keep what was set
+    };
+  }, []);
+  const lim = info.ok ? Math.max(10, Math.min(500, Math.round(info.spanM / 2))) : 100;
+  return (
+    <div className="dropdown" ref={ref} style={{ right: 0, left: "auto", minWidth: 230, padding: 8 }}
+         onMouseDown={(e) => e.stopPropagation()}>
+      <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 6 }}>
+        <span style={{ fontSize: 11, fontWeight: 600 }}>Raise / Lower</span>
+        <span style={{ flex: 1 }} />
+        <InfoTip>
+          Moves this layer up or down, only where it has something drawn — e.g. sink an imported
+          heightmap that came in too high. Cutoff: places this layer moved the ground by less
+          than this don't count (raise it to trim soft brush edges). Feather: blends the shift in from
+          the edge over this distance. Imports always count whole. Click away to keep, Esc to
+          cancel. One undo step; layer opacity still scales it.
+        </InfoTip>
+      </div>
+      {info.ok ? <>
+        <Slider label="Offset" value={m} min={-lim} max={lim} step={0.1} unit=" m"
+                onChange={ctl.offset.drag} onCommit={ctl.offset.commit} />
+        <Slider label="Cutoff" value={tol} min={0.001} max={10} step={0.001} unit=" m" log
+                onChange={ctl.tol.drag} onCommit={ctl.tol.commit} />
+        <Slider label="Feather" value={feather} min={0} max={200} step={0.5} unit=" m"
+                onChange={ctl.feather.drag} onCommit={ctl.feather.commit} />
+        {!areaM2 && (
+          <div style={{ fontSize: 10, color: "var(--warn, #c98a3a)", margin: "2px 1px 0" }}>
+            Nothing on this layer moved more than the cutoff.
+          </div>
+        )}
+        <div style={{ height: 8 }} />
+        <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
+          <button className="btn" onClick={() => finish(false)}>Cancel</button>
+          <button className="btn primary" onClick={() => finish(true)}>Done</button>
+        </div>
+      </> : (
+        <div style={{ fontSize: 11, color: "var(--text-dim)" }}>
+          {info.empty ? "Nothing is drawn on this layer yet." : "Can't raise/lower: " + info.error + "."}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // The layer panel's "⋯" operations menu. Groups the per-layer terrain ops under one
-// dropdown: Smooth/Clear MODIFY the active layer (disabled unless a content layer is
-// selected); Erosion bake (below the divider) GENERATES a new layer. Terrain chunk only.
-// Reuses the menubar's .dropdown/.row/.sep styling. Click-outside closes it.
+// dropdown: Smooth/Raise-Lower/Clear MODIFY the active layer (disabled unless a content layer
+// is selected); Erosion bake (below the divider) GENERATES a new layer. Terrain chunk only.
+// Reuses the menubar's .dropdown/.row/.sep styling. Click-outside closes it. Raise / Lower
+// opens its popover in the menu's place, anchored to the same ⋯ button.
 function LayerOpsMenu({ isContent, onAction }) {
   const [open, setOpen] = useState(false);
+  const [offset, setOffset] = useState(false);
   const ref = useRef(null);
   useEffect(() => {
     if (!open) return;
@@ -1486,7 +1589,11 @@ function LayerOpsMenu({ isContent, onAction }) {
     window.addEventListener("mousedown", off);
     return () => window.removeEventListener("mousedown", off);
   }, [open]);
-  const pick = (id) => { setOpen(false); onAction && onAction(id); };
+  const pick = (id) => {
+    setOpen(false);
+    if (id === "openOffset") setOffset(true);
+    else onAction && onAction(id);
+  };
   const Row = ({ id, label, enabled = true, soon }) => (
     <div className={`row ${enabled ? "" : "disabled"}`}
          onClick={enabled ? () => pick(id) : undefined}>
@@ -1496,12 +1603,14 @@ function LayerOpsMenu({ isContent, onAction }) {
   );
   return (
     <div className="layer-ops" ref={ref} style={{ position: "relative" }}>
-      <button className={`iconbtn ${open ? "active" : ""}`} title="Layer operations…"
-              onClick={() => setOpen(o => !o)}><I.More /></button>
+      <button className={`iconbtn ${open || offset ? "active" : ""}`} title="Layer operations…"
+              onClick={() => { if (offset) setOffset(false); else setOpen(o => !o); }}><I.More /></button>
+      {offset && <LayerOffsetPopover anchor={ref} onClose={() => setOffset(false)} />}
       {open && (
         <div className="dropdown" style={{ right: 0, left: "auto", minWidth: 180 }}
              onMouseDown={(e) => e.stopPropagation()}>
           <Row id="openSmooth" label="Smooth…" enabled={isContent} />
+          <Row id="openOffset" label="Raise / Lower…" enabled={isContent} />
           <Row id="clearLayer" label="Clear" enabled={isContent} />
           <div className="sep" />
           <Row id="openErosion" label="Erosion bake…" />

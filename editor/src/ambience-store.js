@@ -255,7 +255,7 @@ window.ALandEditor = window.ALandEditor || {};
           if(buf){
             var desc = null;
             try { desc = TA.analyse(kind, buf); }
-            catch(e){ console.warn('[a-land] texture analysis failed:', assetId, kind, e); }
+            catch(e){ console.warn('[a-faraway-land] texture analysis failed:', assetId, kind, e); }
             self._cache[key] = desc ? { desc: desc } : { failed: true };
             self._emit();
             resolve(desc);

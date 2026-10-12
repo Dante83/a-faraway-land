@@ -112,7 +112,7 @@ window.ALandEditor = window.ALandEditor || {};
     if(!B.isManifest(doc)) return null;
     var v = doc.formatVersion;
     if(typeof v !== 'number' || !isFinite(v) || v < 1){
-      console.warn('[a-land editor] .aland has no usable formatVersion; treating it as ' + CURRENT_VERSION);
+      console.warn('[a-faraway-land editor] .aland has no usable formatVersion; treating it as ' + CURRENT_VERSION);
       doc.formatVersion = CURRENT_VERSION;
       return { doc: doc, changed: true };
     }
@@ -152,7 +152,7 @@ window.ALandEditor = window.ALandEditor || {};
       try { parsed = JSON.parse(raw); } catch(e){ return; }
       if(parsed && typeof parsed === 'object'){
         doc.settings[section] = parsed;
-        console.info('[a-land editor] seeded ' + section + ' settings into ' + B.manifestName() +
+        console.info('[a-faraway-land editor] seeded ' + section + ' settings into ' + B.manifestName() +
                      ' from the old global key ' + SETTING_SEEDS[section] +
                      ' (they used to leak between projects)');
       }
@@ -184,21 +184,21 @@ window.ALandEditor = window.ALandEditor || {};
           B._manifest = B.synthesizeManifest(mapJson);
           B._manifestLoaded = true;
           B._manifestLegacy = true;
-          console.info('[a-land editor] no ' + B.manifestName() + ' — synthesized one (written on first save)');
+          console.info('[a-faraway-land editor] no ' + B.manifestName() + ' — synthesized one (written on first save)');
           return B._manifest;
         }
         var doc;
         try { doc = JSON.parse(text); }
         catch(e){ throw new Error(B.manifestName() + ' is not valid JSON: ' + e.message); }
         if(!B.isManifest(doc)){
-          throw new Error(B.manifestName() + ' is missing the ' + MAGIC + ' tag — not an a-land project file');
+          throw new Error(B.manifestName() + ' is missing the ' + MAGIC + ' tag — not an a-faraway-land project file');
         }
         var up = B.upgradeManifest(doc);
         B._manifest = up.doc;
         B._manifestLoaded = true;
         B._manifestLegacy = false;
         if(up.changed){
-          console.info('[a-land editor] upgraded ' + B.manifestName() + ' to format ' + CURRENT_VERSION);
+          console.info('[a-faraway-land editor] upgraded ' + B.manifestName() + ' to format ' + CURRENT_VERSION);
           B.saveManifest();
         }
         return B._manifest;
@@ -223,7 +223,7 @@ window.ALandEditor = window.ALandEditor || {};
       .then(function(){ inFlight = null; B._manifestLegacy = false; return true; })
       ['catch'](function(err){
         inFlight = null;
-        console.error('[a-land editor] failed to write ' + B.manifestName() + ':', err);
+        console.error('[a-faraway-land editor] failed to write ' + B.manifestName() + ':', err);
         return false;
       });
     return inFlight;

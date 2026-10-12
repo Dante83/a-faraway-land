@@ -202,6 +202,11 @@ input, select { font: inherit; color: inherit; }
   margin-left: auto;
 }
 
+/* Submenu: opens to the right of its parent row on hover. */
+.dropdown .row.has-flyout { position: relative; }
+.dropdown .row.has-flyout > .dropdown.flyout { display: none; top: -5px; left: 100%; margin-left: 2px; min-width: 160px; }
+.dropdown .row.has-flyout:hover > .dropdown.flyout { display: block; }
+
 /* ---------- workspace ---------- */
 .workspace { display: flex; min-height: 0; }
 
@@ -1400,3 +1405,46 @@ canvas.thumb { display: block; }   /* live layer-preview thumbnails (no inline b
    the World painter's height picks). The hotspot is the dropper's tip, bottom-left. The brush
    ring is hidden at the same time, so the cursor says "this click samples, it won't paint". */
 .cursor-pick, .cursor-pick canvas { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke-linecap='round' stroke-linejoin='round'%3E%3Cg stroke='%23000' stroke-width='4'%3E%3Cpath d='M2 22l1-1h3l9-9'/%3E%3Cpath d='M3 21v-3l9-9'/%3E%3Cpath d='M15 6l3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4z'/%3E%3C/g%3E%3Cg stroke='%23fff' stroke-width='1.6'%3E%3Cpath d='M2 22l1-1h3l9-9'/%3E%3Cpath d='M3 21v-3l9-9'/%3E%3Cpath d='M15 6l3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4z'/%3E%3C/g%3E%3C/svg%3E") 2 22, crosshair !important; }
+
+/* ---------- Preferences / Documentation / About ---------- */
+.pref-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.pref-head { padding: 14px 16px 10px; border-bottom: 1px solid var(--border-soft); }
+.pref-title { font-size: 13px; font-weight: 500; color: var(--text); }
+.pref-sub { color: var(--text-dim); margin-top: 2px; }
+.pref-content { padding: 14px 16px; }
+.pref-empty { flex: 1; display: grid; place-items: center; color: var(--text-faint); }
+.hk-head {
+  display: grid; grid-template-columns: minmax(0, 1fr) 160px; padding: 0 8px 4px;
+  font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-faint);
+  border-bottom: 1px solid var(--border-soft);
+}
+.modal .nav .nitem { display: flex; align-items: center; text-align: left; width: 100%; }
+
+.doc-body { grid-template-columns: 220px 1fr !important; }
+.doc-nav { display: flex; flex-direction: column; min-height: 0; padding: 0 !important; }
+.doc-search {
+  height: 26px; margin: 8px 8px 4px; padding: 0 8px; box-sizing: border-box;
+  background: var(--bg-panel-2); border: 1px solid var(--border); border-radius: var(--r);
+  color: var(--text); user-select: text;
+}
+.doc-search::placeholder { color: var(--text-faint); }
+.doc-chapters { flex: 1; overflow-y: auto; padding: 4px 6px 8px; display: flex; flex-direction: column; gap: 1px; }
+.doc-none { color: var(--text-faint); padding: 12px 8px; }
+.doc-pane { overflow-y: auto; min-width: 0; }
+.doc-article { max-width: 560px; margin: 0 auto; padding: 28px 24px 40px; user-select: text; }
+.doc-kicker { font-family: var(--font-mono); font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-faint); }
+.doc-article h1 { font-size: 20px; font-weight: 500; margin: 4px 0 12px; }
+.doc-article h2 { font-size: 14px; font-weight: 500; margin: 22px 0 8px; }
+.doc-article p, .doc-article ul, .doc-article ol, .doc-article table { font-size: 12px; line-height: 1.6; color: #c9cbd0; margin: 0 0 12px; }
+.doc-article ul, .doc-article ol { padding-left: 18px; }
+.doc-article img { max-width: 100%; border-radius: var(--r); }
+.doc-article code, .doc-article kbd { font-family: var(--font-mono); font-size: 11px; background: var(--bg-panel-2); border: 1px solid var(--border); border-radius: 2px; padding: 0 4px; }
+.doc-article kbd { background: var(--bg-elev); border-bottom-width: 2px; }
+.doc-article .tip { padding: 8px 12px; background: var(--bg-panel-2); border: 1px solid var(--border); border-radius: var(--r); font-size: 11.5px; line-height: 1.5; color: var(--accent-text); margin: 0 0 12px; }
+.doc-article .todo { color: var(--text-faint); }
+
+.about-body { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 28px 24px; text-align: center; }
+.about-name { font-size: 14px; font-weight: 500; color: var(--text); }
+.about-version { font-family: var(--font-mono); color: var(--text-dim); }
+.about-link { margin-top: 8px; color: var(--accent-text); user-select: text; }
+.about-link:hover { color: var(--text); }

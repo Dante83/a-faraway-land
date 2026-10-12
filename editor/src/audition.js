@@ -532,7 +532,7 @@
         return true;
       })['catch'](function(err){
         A.state = 'error'; A.error = String(err && err.message || err);
-        console.error('[a-land audition] start failed:', err);
+        console.error('[a-faraway-land audition] start failed:', err);
         return false;
       });
   };
@@ -684,7 +684,7 @@
         if(A.active) _policy();
       }, function(err){
         A._buffers[assetId] = { failed: true };
-        console.warn('[a-land audition] preview decode failed:', assetId, err);
+        console.warn('[a-faraway-land audition] preview decode failed:', assetId, err);
       });
     return null;
   }
@@ -721,7 +721,7 @@
     A._previewStreamId = entry.id;
     var p = el.play();
     if(p && p['catch']) p['catch'](function(err){
-      console.warn('[a-land] stream preview failed:', entry.url, err);
+      console.warn('[a-faraway-land] stream preview failed:', entry.url, err);
       A._previewStreamId = null;
     });
   };

@@ -204,7 +204,7 @@ function StartPageModal({ onOpen, onNewProject }) {
       <div ref={panelRef} className="modal" style={{ width: 820, height: 600, position: "relative" }}>
         <div className="mtitle">
           <div style={{ width: 9, height: 9, background: "var(--accent)", borderRadius: 2, transform: "rotate(45deg)" }} />
-          <span className="t">A-Land — Start Page</span>
+          <span className="t">A Faraway Land — Start Page</span>
           <button className="x" title={sorted[0] ? `Open ${sorted[0].name}` : "No recent projects"}
                   disabled={!sorted[0]} onClick={() => openEntry(sorted[0])}><I.Close /></button>
         </div>
@@ -859,16 +859,55 @@ function ProjectPropertiesModal({ onClose }) {
 /* ---------------------------------------------------------------------------- */
 
 function PreferencesModal({ onClose }) {
+  const [section, setSection] = React.useState("language");
+  // Only English ships for now; the dropdown is here so the setting has a home.
+  const [language, setLanguage] = React.useState("English");
+  const SECTIONS = [{ id: "language", label: "Language" }, { id: "hotkeys", label: "Hotkeys" }];
   return (
     <div className="scrim" onClick={onClose}>
-      <div className="modal" style={{ width: 420, height: "auto" }} onClick={(e) => e.stopPropagation()}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
         <div className="mtitle">
           <I.Cog />
           <span className="t">Preferences</span>
           <button className="x" onClick={onClose}><I.Close /></button>
         </div>
-        <div className="mbody" style={{ padding: "24px 20px", display: "flex", alignItems: "center", justifyContent: "center", minHeight: 100 }}>
-          <span style={{ fontSize: 12, color: "var(--text-faint)" }}>Nothing here yet — settings are coming in a future pass.</span>
+        <div className="mbody" style={{ gridTemplateColumns: "180px 1fr" }}>
+          <div className="nav">
+            {SECTIONS.map((s) => (
+              <button key={s.id} className={`nitem ${section === s.id ? "active" : ""}`} onClick={() => setSection(s.id)}>
+                <span>{s.label}</span>
+              </button>
+            ))}
+          </div>
+          <div className="pref-pane">
+            {section === "language" && (
+              <>
+                <div className="pref-head">
+                  <div className="pref-title">Language</div>
+                  <div className="pref-sub">Choose the language used by the editor interface.</div>
+                </div>
+                <div className="pref-content" style={{ maxWidth: 260 }}>
+                  <SelectOpts label="Language" options={["English"]} value={language} onChange={setLanguage} />
+                </div>
+              </>
+            )}
+            {section === "hotkeys" && (
+              <>
+                <div className="pref-head" style={{ display: "flex", alignItems: "flex-end", gap: 12 }}>
+                  <div style={{ flex: 1 }}>
+                    <div className="pref-title">Hotkeys</div>
+                    <div className="pref-sub">Click a shortcut to rebind it.</div>
+                  </div>
+                  <button className="btn" disabled>Reset all</button>
+                </div>
+                <div className="pref-content" style={{ display: "flex", flexDirection: "column", minHeight: 0, flex: 1 }}>
+                  <input className="doc-search" placeholder="Search actions" disabled style={{ margin: "0 0 10px" }} />
+                  <div className="hk-head"><span>Action</span><span>Shortcut</span></div>
+                  <div className="pref-empty">Actions and their shortcuts will be listed here</div>
+                </div>
+              </>
+            )}
+          </div>
         </div>
         <div className="mfoot">
           <div className="grow" />

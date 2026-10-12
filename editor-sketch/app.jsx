@@ -330,7 +330,7 @@ function App() {
     // edits into tiles happens in Compile Land.
     else if (id === "save") {
       const B = window.ALandEditor;
-      if (B && B.doSave) B.doSave().catch((err) => console.error("[a-land editor] save failed:", err));
+      if (B && B.doSave) B.doSave().catch((err) => console.error("[a-faraway-land editor] save failed:", err));
     }
     // Terrain ▸ Generate (layers-panel button) and the Terrain menu's "Hydraulic Erosion…"
     // both open the erosion bake modal.
@@ -347,6 +347,8 @@ function App() {
     else if (id === "openHistory") setModal("history");
     else if (id === "openProjectProperties") setModal("properties");
     else if (id === "openPreferences") setModal("preferences");
+    else if (id === "openDocs") setModal("docs");
+    else if (id === "openAbout") setModal("about");
     // File ▸ New Project… / Open… re-enter the boot gate from inside a live session.
     else if (id === "openNewProject") setBootPhase("wizard");
     else if (id === "openStartPage") setBootPhase("start");
@@ -433,6 +435,8 @@ function App() {
       {modal === "undoLimit" && <UndoLimitModal onClose={() => setModal(null)} />}
       {modal === "properties" && <ProjectPropertiesModal onClose={() => setModal(null)} />}
       {modal === "preferences" && <PreferencesModal onClose={() => setModal(null)} />}
+      {modal === "docs"      && <DocumentationModal onClose={() => setModal(null)} />}
+      {modal === "about"     && <AboutModal onClose={() => setModal(null)} />}
       <FoldProgressOverlay />
 
       {bootPhase !== "ready" && (

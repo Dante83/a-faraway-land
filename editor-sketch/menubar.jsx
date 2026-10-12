@@ -10,9 +10,11 @@ const MENU_TREE = [
     { type: "item", id: "save",   label: "Save",                   kbd: "⌘S" },
     { type: "item", id: "props",  label: "Project Properties…",              action: "openProjectProperties" },
     { type: "sep" },
-    { type: "item", id: "imp",    label: "Import Textures…",       kbd: "⌘⇧I", action: "openImport" },
-    { type: "item", id: "imph",   label: "Import Heightmap…",      action: "openHeightmap" },
-    { type: "item", id: "impo",   label: "Import Object…",         action: "openObjects" },
+    { type: "item", id: "import", label: "Import", children: [
+      { type: "item", id: "imp",    label: "Textures…",   kbd: "⌘⇧I", action: "openImport" },
+      { type: "item", id: "imph",   label: "Heightmap…",  action: "openHeightmap" },
+      { type: "item", id: "impo",   label: "Object…",     action: "openObjects" },
+    ]},
     { type: "item", id: "exp",    label: "Export Heightmap…",      action: "openExportHeightmap" },
     { type: "sep" },
     // The ONE path from authoring to a build: Compile bakes first (compile.js _bakePrelude).
@@ -34,16 +36,15 @@ const MENU_TREE = [
   // insolation mask's Settings/Bake row, which have a clear target. Action ids still live in
   // app.jsx so those panel surfaces keep working.)
   { id: "help", label: "Help", items: [
-    { type: "item", id: "docs",     label: "Documentation" },
-    { type: "item", id: "shortcut", label: "Keyboard Shortcuts", kbd: "?" },
+    { type: "item", id: "docs",     label: "Documentation", action: "openDocs" },
     { type: "sep" },
-    { type: "item", id: "about",    label: "About a-land" },
+    { type: "item", id: "about",    label: "About", action: "openAbout" },
   ]},
 ];
 
-function Dropdown({ menu, state, onToggle, onAction, onClose }) {
+function Dropdown({ menu, state, onToggle, onAction, onClose, flyout }) {
   return (
-    <div className="dropdown" onMouseDown={(e) => e.stopPropagation()}>
+    <div className={`dropdown ${flyout ? "flyout" : ""}`} onMouseDown={(e) => e.stopPropagation()}>
       {menu.items.map((it, idx) => {
         if (it.type === "sep") return <div key={idx} className="sep" />;
         if (it.type === "heading") return <div key={idx} className="heading">{it.label}</div>;
@@ -59,10 +60,21 @@ function Dropdown({ menu, state, onToggle, onAction, onClose }) {
             </div>
           );
         }
+        // An item with `children` opens a flyout to its right on hover; clicking the parent does nothing.
+        if (it.children) {
+          return (
+            <div key={idx} className="row sub has-flyout">
+              <span className="check" />
+              <span className="label">{it.label}</span>
+              <Dropdown menu={{ items: it.children }} state={state} onToggle={onToggle}
+                        onAction={onAction} onClose={onClose} flyout />
+            </div>
+          );
+        }
         return (
           <div key={idx}
                className={`row ${it.sub ? "sub" : ""} ${it.disabled ? "disabled" : ""}`}
-               onClick={it.disabled ? undefined : () => { onAction(it.action || it.id); if (!it.sub) onClose(); }}>
+               onClick={it.disabled ? undefined : (e) => { e.stopPropagation(); onAction(it.action || it.id); if (!it.sub) onClose(); }}>
             <span className="check" />
             <span className="label">{it.label}{it.soon && <span style={{ opacity: 0.55, marginLeft: 6 }}>soon</span>}</span>
             {it.kbd && <span className="kbd">{it.kbd}</span>}

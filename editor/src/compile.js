@@ -679,7 +679,7 @@
         return {status: rep.failed ? 'partial' : 'ok', tiles: tiles | 0,
                 ms: Date.now() - t, steps: rep.steps || [], failed: rep.failed | 0};
       }, function(err){
-        console.error('[a-land compile] the bake prelude FAILED — this build ships whatever ' +
+        console.error('[a-faraway-land compile] the bake prelude FAILED — this build ships whatever ' +
                       'was already on disk, which may be stale or empty.', err);
         return {status: 'failed', ms: Date.now() - t,
                 error: String((err && err.message) || err),
@@ -723,7 +723,7 @@
         //The ground never finished composing (noise fields / delta assets still missing): the
         //numbers are about half-loaded ground, so claim nothing either way.
         if(rows.some(function(r){ return r.provisional; })){
-          console.warn('[a-land compile] roads could not be verified — the terrain had not ' +
+          console.warn('[a-faraway-land compile] roads could not be verified — the terrain had not ' +
                        'finished loading its noise fields / delta assets.');
           return 'unchecked';
         }
@@ -744,7 +744,7 @@
         if(rows === 'unchecked') return rows;
         stale.sort(function(a, b){ return Math.abs(b.worstM || 0) - Math.abs(a.worstM || 0); });
         if(stale.length){
-          console.warn('[a-land compile] ' + stale.length + ' road(s)/carve(s) are STALE — the ' +
+          console.warn('[a-faraway-land compile] ' + stale.length + ' road(s)/carve(s) are STALE — the ' +
             'roads in this build are drawn from the current solve but the ground under them was ' +
             'cut to an older one, so they will sink into it and crumple at junctions:\n  ' +
             stale.map(function(c){
@@ -759,7 +759,7 @@
         return stale;
       })
       .then(null, function(err){
-        console.warn('[a-land compile] stale-road check could not run — roads unverified.', err);
+        console.warn('[a-faraway-land compile] stale-road check could not run — roads unverified.', err);
         return 'unchecked';
       });
   }
@@ -818,7 +818,7 @@
       if(disk) mapJson = disk;
       else if(bakeReport.status !== 'skipped'){
         //Nothing to fall back to but the pre-bake map, so say what the build will be missing.
-        console.warn('[a-land compile] could not re-read map.json after the bake — planning ' +
+        console.warn('[a-faraway-land compile] could not re-read map.json after the bake — planning ' +
                      'from the in-memory map, which does not carry the lighting/water/physics ' +
                      'blocks the exporters just wrote. This build may ship without them.');
       }
@@ -828,7 +828,7 @@
       //pointing at an asset id the build had never heard of, and the runtime dropped them as
       //missing. Same rule as map.json above: the build ships the session, not the last save.
       var flush = B.saveObjects ? B.saveObjects()['catch'](function(err){
-        console.warn('[a-land compile] could not save the object library before compiling — ' +
+        console.warn('[a-faraway-land compile] could not save the object library before compiling — ' +
                      'objects imported since the last save may be missing from this build', err);
       }) : Promise.resolve();
       return flush;
@@ -923,7 +923,7 @@
               ledger.missing.push({phase: ph.name, file: f.job, error: f.error});
             });
             if(res.failed.length && ph.dense){
-              console.warn('[a-land compile] ' + ph.name + ': ' + res.failed.length +
+              console.warn('[a-faraway-land compile] ' + ph.name + ': ' + res.failed.length +
                            ' of ' + ph.files.length + ' files could not be copied — see dist.json.missing');
             }
           });
@@ -935,11 +935,11 @@
       ledger.ms = Date.now() - t0;
       return B._postFile(distPath('dist.json'), B._jsonToBase64(ledger)).then(function(){
         var bad = ledger.missing.length;
-        console.log('[a-land compile] ' + name + ' → dist/ · ' + ledger.total + ' files · ' +
+        console.log('[a-faraway-land compile] ' + name + ' → dist/ · ' + ledger.total + ' files · ' +
                     (ledger.ms / 1000).toFixed(1) + 's · build ' + buildId +
                     (bad ? ' · ' + bad + ' MISSING (see dist.json)' : ''));
         if(ledger.bake && ledger.bake.status !== 'skipped'){
-          console.log('[a-land compile] bake prelude: ' + ledger.bake.status + ' · ' +
+          console.log('[a-faraway-land compile] bake prelude: ' + ledger.bake.status + ' · ' +
                       (ledger.bake.tiles | 0) + ' tiles · ' +
                       ((ledger.bake.ms || 0) / 1000).toFixed(1) + 's — ' +
                       (ledger.bake.steps || []).map(function(s){
@@ -947,7 +947,7 @@
                       }).join(' '));
         }
         if(ledger.routesStale && ledger.routesStale.length && ledger.routesStale !== 'unchecked'){
-          console.warn('[a-land compile] ⚠ ' + ledger.routesStale.length + ' STALE road(s)/carve(s) ' +
+          console.warn('[a-faraway-land compile] ⚠ ' + ledger.routesStale.length + ' STALE road(s)/carve(s) ' +
                        'shipped — roads will sit wrong against the ground. See dist.json routesStale; ' +
                        'fix with "Re-carve roads", then Save + compile.');
         }
@@ -955,7 +955,7 @@
           //The bake now runs as a prelude, so "you forgot to bake" is no longer the likely
           //cause — say what actually is. The parked light bake lives in memory and dies with
           //the tab, so a reload between baking the lighting and compiling loses it.
-          console.log('[a-land compile] no lighting block in map.json — this build ships ' +
+          console.log('[a-faraway-land compile] no lighting block in map.json — this build ships ' +
                       'unlit terrain. The bake exports lighting only when a light bake is ' +
                       'parked in THIS tab: open Lighting ▸ Bake, then compile without reloading.');
         }

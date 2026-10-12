@@ -124,7 +124,7 @@ window.ALandEditor = window.ALandEditor || {};
         return r.json();
       })
       ['catch'](function(err){
-        console.error('[a-land editor] could not read ' + label + ' (' + url + ') — ' +
+        console.error('[a-faraway-land editor] could not read ' + label + ' (' + url + ') — ' +
                       'anything it holds will NOT be restored: ' + (err && err.message || err));
         return null;
       });
@@ -418,7 +418,7 @@ window.ALandEditor = window.ALandEditor || {};
     return chain
       .then(function(){
         if(exportFailed.length){
-          console.error('[a-land editor] ' + exportFailed.length + ' mesh(es) could not be ' +
+          console.error('[a-faraway-land editor] ' + exportFailed.length + ' mesh(es) could not be ' +
             'exported to GLB and will be MISSING when you reopen: ' + exportFailed.join(', '));
         }
       })
@@ -559,7 +559,7 @@ window.ALandEditor = window.ALandEditor || {};
             var parent = null;
             for(var i = 0; i < all.length; i++){ if(all[i].id === spec.parentId){ parent = all[i]; break; } }
             if(!parent){
-              console.warn('[a-land editor] cannot restore ' + entries.length + ' split part(s): parent ' +
+              console.warn('[a-faraway-land editor] cannot restore ' + entries.length + ' split part(s): parent ' +
                            spec.parentId + ' is missing from the library');
               return;
             }
@@ -567,14 +567,14 @@ window.ALandEditor = window.ALandEditor || {};
             var made = lib.splitAsset(spec.parentId, { mode: spec.mode, rows: spec.rows, cols: spec.cols });
             var produced = lib.assets.slice(before);
             if(!made || !produced.length){
-              console.warn('[a-land editor] re-splitting "' + parent.name + '" produced nothing; ' +
+              console.warn('[a-faraway-land editor] re-splitting "' + parent.name + '" produced nothing; ' +
                            entries.length + ' split part(s) not restored');
               return;
             }
             entries.forEach(function(e){
               var child = produced[e.split.index];
               if(!child){
-                console.warn('[a-land editor] split part "' + e.name + '" (piece ' + e.split.index +
+                console.warn('[a-faraway-land editor] split part "' + e.name + '" (piece ' + e.split.index +
                              ' of ' + parent.name + ') no longer exists — the parent produced ' +
                              produced.length + ' piece(s) this time; not restored');
                 return;
@@ -763,12 +763,12 @@ window.ALandEditor = window.ALandEditor || {};
           resolve(buf instanceof ArrayBuffer ? buf : null);
         }, function(err){
           restore();
-          console.warn('[a-land editor] GLB export failed:', err);
+          console.warn('[a-faraway-land editor] GLB export failed:', err);
           resolve(null);
         }, { binary: true, onlyVisible: false });
       } catch(err){
         restore();
-        console.warn('[a-land editor] GLB export threw:', err);
+        console.warn('[a-faraway-land editor] GLB export threw:', err);
         resolve(null);
       }
     });
@@ -780,7 +780,7 @@ window.ALandEditor = window.ALandEditor || {};
   //Name them.
   function _warnSkipped(kind, skipped, total){
     if(!skipped.length) return;
-    console.warn('[a-land editor] ' + skipped.length + ' of ' + total + ' ' + kind +
+    console.warn('[a-faraway-land editor] ' + skipped.length + ' of ' + total + ' ' + kind +
       ' could NOT be saved (no source file to copy into the project) and will be missing when ' +
       'you reopen: ' + skipped.join(', '));
   }
@@ -1705,7 +1705,7 @@ window.ALandEditor = window.ALandEditor || {};
     //and the parked bake is IN-MEMORY ONLY, so the overwhelmingly common cause is a tab
     //reload between baking the lighting and pressing ⌘B.
     if(!bake || !bake.surface || !X || !director || !director.heightSource){
-      console.warn('[a-land editor] exportLightTiles: nothing to write — ' +
+      console.warn('[a-faraway-land editor] exportLightTiles: nothing to write — ' +
         (!bake ? 'no parked light bake (it lives in memory and dies with the tab: re-bake, then ⌘B in the SAME session)'
          : !bake.surface ? 'the parked bake has no surface field'
          : !X ? 'LightTileExport is not loaded'
@@ -1755,10 +1755,10 @@ window.ALandEditor = window.ALandEditor || {};
       var bytes = enc.bytes.byteLength;
       //Say the size out loud. A big world's probe grid can run to tens of MB, and "the dist
       //build is enormous" is a much harder thing to diagnose after the fact than a line here.
-      console.log('[a-land lighting export] probes ' + bake.dims.nx + '×' + bake.dims.ny + '×' + bake.dims.nz +
+      console.log('[a-faraway-land lighting export] probes ' + bake.dims.nx + '×' + bake.dims.ny + '×' + bake.dims.nz +
                   ' · ' + enc.manifest.layout + ' layout · SH-L1 f16 · ' + (bytes / 1048576).toFixed(1) + ' MB');
       if(bytes > 64 * 1048576){
-        console.warn('[a-land lighting export] lighting-probes.bin is ' + (bytes / 1048576).toFixed(0) +
+        console.warn('[a-faraway-land lighting export] lighting-probes.bin is ' + (bytes / 1048576).toFixed(0) +
                      ' MB — too big to ship comfortably. Use a coarser bake quality (probe spacing).');
       }
       return blobToBase64(new Blob([enc.bytes])).then(function(b64){ return postTile(LIGHT_PROBES_PATH, b64); });
@@ -1883,13 +1883,13 @@ window.ALandEditor = window.ALandEditor || {};
         rep.steps.push({name: name, status: n > 0 ? 'exported' : 'empty', files: n, reused: reused, descriptor: descriptor});
         //"Ran, and wrote nothing" is the case that used to hide. Say it out loud: it means
         //the refresh claimed there was something to export and the exporter disagreed.
-        if(!n) console.warn('[a-land editor] bake: ' + name + ' ran but exported 0 files — ' +
+        if(!n) console.warn('[a-faraway-land editor] bake: ' + name + ' ran but exported 0 files — ' +
                             'its source was empty or its guard declined. This world will ship without ' + name + '.');
         return count;
       }, function(e){
         rep.failed++;
         rep.steps.push({name: name, status: 'failed', files: 0, error: String((e && e.message) || e)});
-        console.error('[a-land editor] bake: ' + name + ' FAILED — this world will ship without ' +
+        console.error('[a-faraway-land editor] bake: ' + name + ' FAILED — this world will ship without ' +
                       name + '. The tiles themselves are unaffected.', e);
         return count;
       });
@@ -1906,7 +1906,7 @@ window.ALandEditor = window.ALandEditor || {};
           rep.failed++;
           rep.steps.push({name: name, status: 'failed', files: 0,
                           error: 'refresh: ' + String((e && e.message) || e)});
-          console.error('[a-land editor] bake: ' + name + ' refresh FAILED — shipping without ' +
+          console.error('[a-faraway-land editor] bake: ' + name + ' refresh FAILED — shipping without ' +
                         name + '.', e);
           return count;
         });
@@ -1970,7 +1970,7 @@ window.ALandEditor = window.ALandEditor || {};
       .then(function(){
         var B = window.ALandEditor;
         return B.saveMaterials ? B.saveMaterials(director)['catch'](function(err){
-          console.warn('[a-land editor] bake: saveMaterials failed', err);
+          console.warn('[a-faraway-land editor] bake: saveMaterials failed', err);
           return 0;
         }) : 0;
       })
@@ -2081,7 +2081,7 @@ window.ALandEditor = window.ALandEditor || {};
           return s.name + '=' + s.status + (s.status === 'exported' ? '(' + s.files + ')' : '') +
                  (s.reused ? '[reused bake]' : '') + (s.descriptor ? '[descriptor only]' : '');
         });
-        var line = '[a-land editor] bake: ' + count + ' tiles, ' + rep.ms + 'ms — ' +
+        var line = '[a-faraway-land editor] bake: ' + count + ' tiles, ' + rep.ms + 'ms — ' +
                    (parts.length ? parts.join(' ') : 'no derived subsystems');
         if(rep.failed) console.error(line + '  ← ' + rep.failed + ' FAILED');
         else console.info(line);
@@ -2149,7 +2149,7 @@ window.ALandEditor = window.ALandEditor || {};
         if(c[0] !== 0) return;                    //coarser levels are derived, not composed
         jobs[tileMath.tileId(0, c[1], c[2])] = { lod: 0, x: c[1], y: c[2] };
       });
-      console.info('[a-land editor] terrain stack carries whole-world ops (noise/erosion/smooth) — ' +
+      console.info('[a-faraway-land editor] terrain stack carries whole-world ops (noise/erosion/smooth) — ' +
                    'folding all ' + Object.keys(jobs).length + ' lod-0 tiles, not just the ' +
                    heightIds.length + ' the camera visited');
     } else {
@@ -2249,7 +2249,7 @@ window.ALandEditor = window.ALandEditor || {};
       if(B.hasPristineHeight(c[0], c[1], c[2]) === null) need.push({lod: c[0], x: c[1], y: c[2]});
     });
     if(!need.length) return Promise.resolve(0);
-    console.info('[a-land editor] ' + need.length + ' coarse height tiles have no pristine copy — ' +
+    console.info('[a-faraway-land editor] ' + need.length + ' coarse height tiles have no pristine copy — ' +
                  'rebuilding it from the pristine lod 0 so the editor streams them un-doubled');
 
     //Read pristine tiles; a missing one (recorded 0 / never on disk) is legitimately absent.
@@ -2348,7 +2348,7 @@ window.ALandEditor = window.ALandEditor || {};
         if(c[0] < 1) return;
         perLevel[c[0]][c[1] + '_' + c[2]] = {x: c[1], y: c[2]};
       });
-      console.info('[a-land editor] height pyramid has never been DERIVED for this project ' +
+      console.info('[a-faraway-land editor] height pyramid has never been DERIVED for this project ' +
                    '(coarse tiles came from the render cache) — rebuilding every one, this bake only');
     } else {
       (heightIds || []).forEach(function(id){
@@ -2412,7 +2412,7 @@ window.ALandEditor = window.ALandEditor || {};
                       //LOUD. A silently skipped child leaves a whole quadrant of the parent
                       //holding the previous bake's heights, which is a cliff on a tile edge.
                       failedKids++;
-                      console.warn('[a-land editor] height pyramid: child lod' + (lod - 1) +
+                      console.warn('[a-faraway-land editor] height pyramid: child lod' + (lod - 1) +
                                    ' ' + kx + '_' + ky + ' could not be read; quadrant of lod' +
                                    lod + ' ' + j.x + '_' + j.y + ' keeps its previous heights');
                       return;
@@ -2446,7 +2446,7 @@ window.ALandEditor = window.ALandEditor || {};
       })(lod);
     }
     return chain.then(function(){
-      if(n) console.info('[a-land editor] height pyramid: derived ' + n + ' coarse tiles from lod 0' +
+      if(n) console.info('[a-faraway-land editor] height pyramid: derived ' + n + ' coarse tiles from lod 0' +
                          (full ? ' (one-time full repair)' : '') +
                          (failedKids ? '  ⚠ ' + failedKids + ' child tiles unreadable' : ''));
       if(full && n){
@@ -2593,7 +2593,7 @@ window.ALandEditor = window.ALandEditor || {};
         if(c[0] < 1) return;                     //lod 0 is the source, never derived
         perLevel[c[0]][c[1] + '_' + c[2]] = {x: c[1], y: c[2]};
       });
-      console.info('[a-land editor] splat pyramid has never been built for this project — ' +
+      console.info('[a-faraway-land editor] splat pyramid has never been built for this project — ' +
                    'rebuilding every coarse tile once (this bake only)');
     } else {
       var seen = {};
@@ -2664,7 +2664,7 @@ window.ALandEditor = window.ALandEditor || {};
       })(lod);
     }
     return chain.then(function(){
-      if(n) console.info('[a-land editor] splat pyramid: rebuilt ' + n + ' coarse tiles from lod 0' +
+      if(n) console.info('[a-faraway-land editor] splat pyramid: rebuilt ' + n + ' coarse tiles from lod 0' +
                          (full ? ' (one-time full repair)' : ''));
       //Stamp only after the writes actually landed, so an interrupted repair runs again
       //rather than recording a rebuild that never finished.
@@ -2707,7 +2707,7 @@ window.ALandEditor = window.ALandEditor || {};
       all.push(tileMath.tileId(0, c[1], c[2]));
     });
     if(!all.length) return Promise.resolve(0);
-    console.info('[a-land editor] texture stack carries whole-world ops (procedural mask / fill / ' +
+    console.info('[a-faraway-land editor] texture stack carries whole-world ops (procedural mask / fill / ' +
                  'routes) — folding all ' + all.length + ' lod-0 tiles through the compositor');
 
     var chain = Promise.resolve(), wrote = 0, batches = 0;
@@ -2737,7 +2737,7 @@ window.ALandEditor = window.ALandEditor || {};
       })(all.slice(i, i + TEXFOLD_BATCH));
     }
     return chain.then(function(){
-      console.info('[a-land editor] whole-world texture fold: ' + wrote + ' half-tiles written across ' +
+      console.info('[a-faraway-land editor] whole-world texture fold: ' + wrote + ' half-tiles written across ' +
                    batches + ' batches');
       return wrote;
     });
@@ -2761,7 +2761,7 @@ window.ALandEditor = window.ALandEditor || {};
         B._heightBakeInFlight = false;
         return (B._repristineHeightTiles ? B._repristineHeightTiles() : Promise.resolve(0))
           ['catch'](function(err){
-            console.warn('[a-land editor] post-bake re-source failed — tiles that streamed in ' +
+            console.warn('[a-faraway-land editor] post-bake re-source failed — tiles that streamed in ' +
                          'during the bake may render at double height until reload:', err);
             return 0;
           })
@@ -2849,7 +2849,7 @@ window.ALandEditor = window.ALandEditor || {};
     if(!missing.length) return Promise.resolve(0);
 
     var coords = _densePyramidCoords(mapJson, s);
-    console.info('[a-land] upgrading splat format: writing ' + (missing.length * coords.length) +
+    console.info('[a-faraway-land] upgrading splat format: writing ' + (missing.length * coords.length) +
                  ' baseline tiles for ' + missing.map(function(m){ return m.name; }).join(', '));
     var chain = Promise.resolve(), n = 0;
     missing.forEach(function(m){

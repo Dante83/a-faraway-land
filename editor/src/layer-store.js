@@ -26,7 +26,7 @@ window.ALandEditor = window.ALandEditor || {};
 
     //--- lifecycle ----------------------------------------------------------
     init: function(){
-      if(!NS){ console.warn('[a-land editor] layer namespace missing; store idle'); return; }
+      if(!NS){ console.warn('[a-faraway-land editor] layer namespace missing; store idle'); return; }
       this._stack = NS.defaultStack();
       var first = this._firstContent();
       this._activeId = first ? first.id : null;

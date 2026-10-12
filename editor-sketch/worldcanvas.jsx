@@ -43,7 +43,7 @@ function WorldCanvas({ state, setState }) {
     let alive = true;
     WP.enter((f) => { if (alive) setLoad(l => ({ ...l, frac: f })); })
       .then(() => { if (alive) setLoad({ ready: true, frac: 1, err: null }); })
-      .catch((err) => { console.error("[a-land] World workspace: could not load the map", err); if (alive) setLoad({ ready: false, frac: 0, err: String(err && err.message || err) }); });
+      .catch((err) => { console.error("[a-faraway-land] World workspace: could not load the map", err); if (alive) setLoad({ ready: false, frac: 0, err: String(err && err.message || err) }); });
     return () => { alive = false; WP.leave(); };
   }, []);
 

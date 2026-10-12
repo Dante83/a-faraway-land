@@ -209,7 +209,7 @@ window.ALandEditor = window.ALandEditor || {};
     var img = new Image();
     img.onload = function(){
       try { _decodeInto(desc, img); }
-      catch(err){ desc._failed = true; console.warn('[a-land editor] tip decode failed', desc.url, err); }
+      catch(err){ desc._failed = true; console.warn('[a-faraway-land editor] tip decode failed', desc.url, err); }
       desc._loading = false; _tipsChanged();
     };
     img.onerror = function(){ desc._loading = false; desc._failed = true; };
@@ -646,7 +646,7 @@ window.ALandEditor = window.ALandEditor || {};
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ path: name, base64: base64 })
     }).then(function(r){ if(!r.ok) throw new Error('write failed'); return r.json(); })
-      .then(function(j){ console.info('[a-land editor] snapshot →', j.path); return j.path; });
+      .then(function(j){ console.info('[a-faraway-land editor] snapshot →', j.path); return j.path; });
   };
 
   //--- scene mount + director hookup ------------------------------------------
@@ -1180,7 +1180,7 @@ window.ALandEditor = window.ALandEditor || {};
     var o = B.cameraEl.object3D;
     o.position.set(pos[0], pos[1], pos[2]);
     o.rotation.set(rot[0], rot[1], rot[2]);
-    console.info('[a-land editor] start camera (' + (used ? 'saved' : 'world centre') + '): ' +
+    console.info('[a-faraway-land editor] start camera (' + (used ? 'saved' : 'world centre') + '): ' +
                  pos.map(function(v){ return Math.round(v); }).join(', ') +
                  ' in a ' + size[0] + '×' + size[1] + ' world');
     return used;
@@ -1218,7 +1218,7 @@ window.ALandEditor = window.ALandEditor || {};
   B.importMaterial = function(spec){
     spec = spec || {}; var files = spec.files || {};
     var d = B.director, lib = d && d.materialLibrary;
-    if(!lib){ console.warn('[a-land editor] importMaterial: no material library yet'); return Promise.resolve(null); }
+    if(!lib){ console.warn('[a-faraway-land editor] importMaterial: no material library yet'); return Promise.resolve(null); }
     return Promise.all([
       _decodeImageFile(files.albedo), _decodeImageFile(files.normal),
       _decodeImageFile(files.orm),    _decodeImageFile(files.height || files.displacement),
@@ -1231,7 +1231,7 @@ window.ALandEditor = window.ALandEditor || {};
       //non-canonical channel order is handled by addMaterial's ormRouting instead.
       if(!orm && (ao || rough || metal)) orm = ALand.runtime.MaterialLibrary.packORM(ao, rough, metal);
       if(!albedo && !normal && !orm && !height && !emissive){
-        console.warn('[a-land editor] importMaterial: no usable maps'); return null;
+        console.warn('[a-faraway-land editor] importMaterial: no usable maps'); return null;
       }
       var index = lib.addMaterial(
         { name: spec.name, tiling: spec.tiling, heightBlend: spec.heightBlend,
@@ -1333,8 +1333,8 @@ window.ALandEditor = window.ALandEditor || {};
   B.updateMaterial = function(spec){
     spec = spec || {}; var files = spec.files || {};
     var d = B.director, lib = d && d.materialLibrary;
-    if(!lib || !lib.updateMaterial){ console.warn('[a-land editor] updateMaterial: no library'); return Promise.resolve(null); }
-    if(spec.index == null || !lib.materials[spec.index]){ console.warn('[a-land editor] updateMaterial: bad index'); return Promise.resolve(null); }
+    if(!lib || !lib.updateMaterial){ console.warn('[a-faraway-land editor] updateMaterial: no library'); return Promise.resolve(null); }
+    if(spec.index == null || !lib.materials[spec.index]){ console.warn('[a-faraway-land editor] updateMaterial: bad index'); return Promise.resolve(null); }
     return Promise.all([
       _decodeImageFile(files.albedo), _decodeImageFile(files.normal),
       _decodeImageFile(files.orm),    _decodeImageFile(files.height || files.displacement),
@@ -1376,15 +1376,15 @@ window.ALandEditor = window.ALandEditor || {};
   //Returns { name, index, tiles } or null.
   B.removeMaterial = function(index, onProgress){
     var d = B.director, lib = d && d.materialLibrary;
-    if(!lib || !lib.removeMaterial){ console.warn('[a-land editor] removeMaterial: no library'); return Promise.resolve(null); }
+    if(!lib || !lib.removeMaterial){ console.warn('[a-faraway-land editor] removeMaterial: no library'); return Promise.resolve(null); }
     var mat = lib.materials[index];
-    if(!mat){ console.warn('[a-land editor] removeMaterial: bad index ' + index); return Promise.resolve(null); }
+    if(!mat){ console.warn('[a-faraway-land editor] removeMaterial: bad index ' + index); return Promise.resolve(null); }
     var mapJson = d.mapJson, src = mapJson && mapJson.sources && mapJson.sources.splatIdx;
     if(!src){
       //No index tiles on disk yet: the world is still on the legacy whole-world mapping, so
       //there is nothing to renumber — but there is also nothing safe to delete, because the
       //next save will write ids derived from the CURRENT library. Save first.
-      console.warn('[a-land editor] removeMaterial: save the project once before deleting a material ' +
+      console.warn('[a-faraway-land editor] removeMaterial: save the project once before deleting a material ' +
                    '(the world has no per-texel material ids yet)');
       return Promise.resolve(null);
     }
@@ -1430,7 +1430,7 @@ window.ALandEditor = window.ALandEditor || {};
       if(_TC && _TC.dropCoverageCaches) _TC.dropCoverageCaches(d);
       d.refreshMaterials();
       if(B.onChange) B.onChange();
-      console.info('[a-land editor] removed material "' + name + '"; remapped ' + n + ' index tiles');
+      console.info('[a-faraway-land editor] removed material "' + name + '"; remapped ' + n + ' index tiles');
       return { name: name, index: index, tiles: n };
     });
   };
@@ -1584,7 +1584,7 @@ window.ALandEditor = window.ALandEditor || {};
       var megabytes = bytes / (1024 * 1024);
       var preview = null;
       try { preview = ALand.runtime.MaterialLibrary.renderPreview(images, { normalFlipY: !!opts.normalFlipY }); }
-      catch(err){ console.warn('[a-land editor] material preview failed:', err); }
+      catch(err){ console.warn('[a-faraway-land editor] material preview failed:', err); }
       return { preview: preview, maps: maps, megabytes: megabytes, width: maxRes, height: maxRes, channels: channels };
     });
   };
@@ -1598,7 +1598,7 @@ window.ALandEditor = window.ALandEditor || {};
     _get: function(){
       if(!this._inst && ALand.runtime && ALand.runtime.MaterialPreview){
         try { this._inst = new ALand.runtime.MaterialPreview(); }
-        catch(e){ console.warn('[a-land editor] MaterialPreview init failed:', e); }
+        catch(e){ console.warn('[a-faraway-land editor] MaterialPreview init failed:', e); }
       }
       return this._inst;
     },
@@ -2045,7 +2045,7 @@ window.ALandEditor = window.ALandEditor || {};
     _get: function(){
       if(!this._inst && ALand.runtime && ALand.runtime.ObjectPreview){
         try { this._inst = new ALand.runtime.ObjectPreview(); }
-        catch(e){ console.warn('[a-land editor] ObjectPreview init failed:', e); }
+        catch(e){ console.warn('[a-faraway-land editor] ObjectPreview init failed:', e); }
       }
       return this._inst;
     },
@@ -2113,7 +2113,7 @@ window.ALandEditor = window.ALandEditor || {};
     if(!B._viewModeTimer){
       B._viewModeTimer = setInterval(function(){ if(B._viewMode !== 'preview') B.applyViewMode(); }, 400);
     }
-    console.info('[a-land editor] director + camera ready');
+    console.info('[a-faraway-land editor] director + camera ready');
     if(B.onDirectorReady) B.onDirectorReady();   //layer-bridge loads layers.json here
     if(B.onChange) B.onChange();
   }
@@ -3986,7 +3986,7 @@ window.ALandEditor = window.ALandEditor || {};
   //scale var, tilt, align-to-normal). Files it through layer-bridge (B._placeObject).
   function _placeObjectAt(hit){
     var tv = B.ui.toolValues || {}, assetId = _activeAssetId();
-    if(!assetId){ if(B._debug) console.warn('[a-land editor] Place: import an object first (Object Library).'); return; }
+    if(!assetId){ if(B._debug) console.warn('[a-faraway-land editor] Place: import an object first (Object Library).'); return; }
     var ti = _sampleTilt(tv);
     if(B._placeObject) B._placeObject(_newInstance(assetId, hit.worldX, hit.worldZ, _sampleScale(tv), Math.random() * Math.PI * 2, tv.alignNorm === 'Normal', ti[0], ti[1]));
   }
@@ -4031,7 +4031,7 @@ window.ALandEditor = window.ALandEditor || {};
   }
   function _placeEmitterAt(hit, kind){
     var assetId = _activeSoundId();
-    if(!assetId){ if(B._debug) console.warn('[a-land editor] Sound: import a clip first (Sound Library).'); return; }
+    if(!assetId){ if(B._debug) console.warn('[a-faraway-land editor] Sound: import a clip first (Sound Library).'); return; }
     if(B._placeEmitter) B._placeEmitter(_newEmitter(assetId, kind, hit.worldX, hit.worldZ));
   }
 
@@ -4050,7 +4050,7 @@ window.ALandEditor = window.ALandEditor || {};
   function _startBedPaint(hit, e){
     var bed = _activeBedLayer();
     if(!bed){
-      if(B._debug) console.warn('[a-land editor] Ambience: select a bed layer first.');
+      if(B._debug) console.warn('[a-faraway-land editor] Ambience: select a bed layer first.');
       return;
     }
     var tv = B.ui.toolValues || {};
@@ -4945,7 +4945,7 @@ window.ALandEditor = window.ALandEditor || {};
     //A loop has no free ends to join to anything, so it records no joins.
     def.joins = def.closed ? null : _computeRouteJoins(def.points, null);
     var e = B._ensureRouteSolve(def);
-    if(!e){ console.warn('[a-land editor] route: solve failed (terrain not ready / degenerate line?)'); return; }
+    if(!e){ console.warn('[a-faraway-land editor] route: solve failed (terrain not ready / degenerate line?)'); return; }
     def.spans = e.solve.spans;
     def.instances = [];   //surfaces render via RouteMeshBuilder (bent), never as rigid instances
     B._commitRouteAll(def, e, B.ui.toolId || 'road');
@@ -5391,7 +5391,7 @@ window.ALandEditor = window.ALandEditor || {};
     //layer can't be read right now (hidden, a fold in flight, not a terrain layer).
     function _cloneBegin(hit){
       var lf = B._transformLayerField ? B._transformLayerField() : { error: 'no layer bridge' };
-      if(lf.error){ console.info('[a-land] clone: ' + lf.error); return null; }
+      if(lf.error){ console.info('[a-faraway-land] clone: ' + lf.error); return null; }
       var d = B.director, field = lf.field, lt = field.layerTiles || {};
       var st = { offset: { x: B._cloneSource.x - hit.worldX, z: B._cloneSource.z - hit.worldZ }, pre: {}, field: field };
       //Layer row: the cached isolated tile; else (layer never touched it) the pre-layer base;
@@ -5429,7 +5429,7 @@ window.ALandEditor = window.ALandEditor || {};
       var hit = B.director.raycastTerrain(n.x, n.y);
       if(B._debug && !session._logged){
         session._logged = true;
-        console.info('[a-land editor] stroke: tool=' + B.ui.toolId +
+        console.info('[a-faraway-land editor] stroke: tool=' + B.ui.toolId +
           ' brush=' + _isBrushTool() + ' hit=' + (hit ? (hit.worldX.toFixed(0)+','+hit.worldZ.toFixed(0)) : 'MISS') +
           ' patches=' + (B.director.patches ? B.director.patches.length : 0));
       }
@@ -5475,7 +5475,7 @@ window.ALandEditor = window.ALandEditor || {};
             layerId: lid && lid.id, plan: B._texFoldPlan ? B._texFoldPlan() : [], ctx: B._texReplayCtxPublic ? B._texReplayCtxPublic() : null,
             seedX: hit.worldX, seedZ: hit.worldZ, selection: opts.selection || null,
             region: f._mask.region, tol: f._mask.tol, sample: f._mask.sample });
-          if(B._debug) console.info('[a-land fill] mask ' + (res ? res.asset.w + '×' + res.asset.h + ', ' + res.filled + ' cells' : 'none') +
+          if(B._debug) console.info('[a-faraway-land fill] mask ' + (res ? res.asset.w + '×' + res.asset.h + ', ' + res.filled + ' cells' : 'none') +
                                     ' in ' + (performance.now() - t0).toFixed(0) + ' ms');
           if(res && res.filled === 0){
             B.hint('Nothing to fill there. Try a looser Tolerance.');
@@ -5532,7 +5532,7 @@ window.ALandEditor = window.ALandEditor || {};
       if(B.ui.toolId === 'stamp'){
         if(!B._cloneSource){
           if(B._debug && !session._warnedNoSrc){ session._warnedNoSrc = true;
-            console.warn('[a-land editor] Clone: Shift-click terrain to set a source first.'); }
+            console.warn('[a-faraway-land editor] Clone: Shift-click terrain to set a source first.'); }
           return;
         }
         if(!session.clone){
@@ -5654,7 +5654,7 @@ window.ALandEditor = window.ALandEditor || {};
       //raycast (clicking past the horizon should still fill).
       if(B.ui.toolId === 'bedFill'){
         var bed = _activeBedLayer();
-        if(!bed){ if(B._debug) console.warn('[a-land editor] Ambience: select a bed layer first.'); return; }
+        if(!bed){ if(B._debug) console.warn('[a-faraway-land editor] Ambience: select a bed layer first.'); return; }
         var tv = B.ui.toolValues || {};
         if(B._fileSoundFill) B._fileSoundFill(bed.id, !!(e && (e.shiftKey || e.altKey)), B.paramMap.strength(tv));
         return;
@@ -6126,7 +6126,7 @@ window.ALandEditor = window.ALandEditor || {};
       var field = null;
       if(!isPaint){
         var lf = B._transformLayerField ? B._transformLayerField() : { error: 'no layer bridge' };
-        if(lf.error){ console.info('[a-land] transform: ' + lf.error); return; }
+        if(lf.error){ console.info('[a-faraway-land] transform: ' + lf.error); return; }
         field = lf.field;
       }
       var source = (!isPaint && engine._buildRegionSource) ? engine._buildRegionSource(field, b.minX, b.minZ, b.maxX, b.maxZ) : null;
@@ -7004,10 +7004,10 @@ window.ALandEditor = window.ALandEditor || {};
       e.preventDefault();
       B.doSave().then(function(n){
         //Say WHERE, and only claim success for a save that actually wrote something.
-        if(n) console.info('[a-land editor] saved project → ' + B.projectPath() + '/ (layers, assets, objects, sounds, cookies, .aland)');
-        else console.warn('[a-land editor] save wrote NOTHING — the project on disk is unchanged');
+        if(n) console.info('[a-faraway-land editor] saved project → ' + B.projectPath() + '/ (layers, assets, objects, sounds, cookies, .aland)');
+        else console.warn('[a-faraway-land editor] save wrote NOTHING — the project on disk is unchanged');
       })['catch'](function(err){
-        console.error('[a-land editor] SAVE FAILED — nothing was written:', err);
+        console.error('[a-faraway-land editor] SAVE FAILED — nothing was written:', err);
         if(B.onSaveError) B.onSaveError(err);
       });
     } else if((e.ctrlKey || e.metaKey) && (e.key === 'c' || e.key === 'C')){

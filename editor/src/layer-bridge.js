@@ -10,9 +10,9 @@
 
 (function(){
   var B = window.ALandEditor;
-  if(!B || !B.layers){ console.warn('[a-land editor] layer-bridge: store missing'); return; }
+  if(!B || !B.layers){ console.warn('[a-faraway-land editor] layer-bridge: store missing'); return; }
   var L = window.ALand && ALand.runtime && ALand.runtime.layers;
-  if(!L){ console.warn('[a-land editor] layer-bridge: layer namespace missing'); return; }
+  if(!L){ console.warn('[a-faraway-land editor] layer-bridge: layer namespace missing'); return; }
 
   //The layer a stroke should be filed under: the active content layer, else the
   //first content child of the active group, else the first content layer overall.
@@ -431,7 +431,7 @@
         }
         if(!missing) return resolve(true);
         if(Date.now() > deadline){
-          console.warn('[a-land editor] whole-world texture fold: ' + missing + ' of ' + ids.length +
+          console.warn('[a-faraway-land editor] whole-world texture fold: ' + missing + ' of ' + ids.length +
                        ' tiles never became resident; those keep their previous coverage');
           return resolve(false);
         }
@@ -564,12 +564,12 @@
         B.foldJob = { active: true, done: done, total: total };
       }
     }).then(function(usedWorker){
-      if(_t0) console.info('[a-land terrain] recompute ' + (performance.now() - _t0).toFixed(1) + 'ms' + (usedWorker ? ' (worker replay)' : ''));
+      if(_t0) console.info('[a-faraway-land terrain] recompute ' + (performance.now() - _t0).toFixed(1) + 'ms' + (usedWorker ? ' (worker replay)' : ''));
     }, function(err){
       //Worker path failed (spawn/serialize/engine error) → sync fallback: correct, just slow.
-      console.warn('[a-land terrain] worker replay failed — sync fallback:', err);
+      console.warn('[a-faraway-land terrain] worker replay failed — sync fallback:', err);
       try { TC.recompute(B.director, _buildFoldPlan(), _replayCtx()); }
-      catch(e2){ console.error('[a-land terrain] sync recompute failed:', e2); }
+      catch(e2){ console.error('[a-faraway-land terrain] sync recompute failed:', e2); }
     }).then(function(){
       _foldRunning = false;
       B.foldJob = null;
@@ -598,7 +598,7 @@
       if(_pendingJunctionSync && !_foldDirty){
         var pjs = _pendingJunctionSync; _pendingJunctionSync = null;
         try { _fileJunctionCarves(pjs.group); }
-        catch(eJ){ console.error('[a-land] junction carve after fold failed:', eJ); }
+        catch(eJ){ console.error('[a-faraway-land] junction carve after fold failed:', eJ); }
       }
       if(B.onChange) B.onChange();
       if(_foldDirty){ _foldDirty = false; _scheduleRecompute(); }
@@ -657,7 +657,7 @@
     //snow bits are missing", which is the same defect wearing a different hat. Re-author
     //them now that the surface underneath is real.
     if(n && _textureDependsOnHeight()) _scheduleTextureTiles(fixed);
-    if(n && B._debug) console.info('[a-land terrain] recomposed ' + n + ' tile(s) on a stale bake set');
+    if(n && B._debug) console.info('[a-faraway-land terrain] recomposed ' + n + ' tile(s) on a stale bake set');
     return n;
   }
   B._recomposeStaleBakeTiles = _recomposeStaleBakeTiles;
@@ -798,7 +798,7 @@
     var wpp0 = tileSize / (tileSize - 1);
     var n = Math.round(size[0] / wpp0);
     n = Math.max(256, Math.min(16384, n));
-    if(n > 8192) console.warn('[a-land editor] noise grid ' + n + '² is ' + Math.round(n * n * 4 / 1048576) + ' MB per field — expect slow regenerates');
+    if(n > 8192) console.warn('[a-faraway-land editor] noise grid ' + n + '² is ' + Math.round(n * n * 4 / 1048576) + ' MB per field — expect slow regenerates');
     return n;
   };
 
@@ -818,7 +818,7 @@
     var size = B.getWorldSize(); if(!size) return Promise.resolve(null);
     var A = ALand.runtime.terrain && ALand.runtime.terrain.BakeInputAssembler;
     if(!A){
-      console.warn('[a-land editor] BakeInputAssembler not loaded — falling back to LRU-sampled grid');
+      console.warn('[a-faraway-land editor] BakeInputAssembler not loaded — falling back to LRU-sampled grid');
       return Promise.resolve(B.sampleHeightGrid(n));
     }
     n = n | 0; if(n < 8) n = 128;
@@ -1268,12 +1268,12 @@
           ALand.runtime.streaming.tileTouched(t);
           if(t && d.worldAuthority) d.worldAuthority.invalidateTile(t.lod, t.x, t.y, 'bake');
         });
-        console.info('[a-land editor] re-sourced ' + fixed.length + ' height tile(s) from ' +
+        console.info('[a-faraway-land editor] re-sourced ' + fixed.length + ' height tile(s) from ' +
                      'tiles/height-src — they had streamed from the baked pyramid before the ' +
                      'project file loaded');
       }
       if(absent){
-        console.warn('[a-land editor] ' + absent + ' height tile(s) have no pristine copy to ' +
+        console.warn('[a-faraway-land editor] ' + absent + ' height tile(s) have no pristine copy to ' +
                      'restore; they will render their BAKED height with edits re-applied on ' +
                      'top. Re-bake to bring tiles/height-src back in step.');
       }
@@ -1612,9 +1612,9 @@
         });
         if(ids.length) B.layers._activeId = ids[ids.length - 1];
         if(B.layers._bump) B.layers._bump();
-        if(clipped) console.warn('[a-land] terrain import: ' + clipped + ' sample(s) fell outside the world\'s height encoding [' +
+        if(clipped) console.warn('[a-faraway-land] terrain import: ' + clipped + ' sample(s) fell outside the world\'s height encoding [' +
                                  enc[0] + ', ' + enc[1] + '] m and were clamped');
-        if(missing) console.warn('[a-land] terrain import: ' + missing + ' lod-0 tile(s) had no pristine height; treated as 0');
+        if(missing) console.warn('[a-faraway-land] terrain import: ' + missing + ' lod-0 tile(s) had no pristine height; treated as 0');
         _afterDeltaCommit();
         return ids;
       });
@@ -1724,7 +1724,7 @@
     //racing the modal's busy state) would commit two identical layers. Unlike insolation's
     //terminate-and-restart (idempotent field), just hand back the in-flight promise.
     if(B._erosionBakePromise){
-      console.warn('[a-land editor] erosion bake already running — ignoring re-entry');
+      console.warn('[a-faraway-land editor] erosion bake already running — ignoring re-entry');
       return B._erosionBakePromise;
     }
     var d = B.director;
@@ -1741,7 +1741,7 @@
     var simProgress = onProgress ? function(frac, phase){ onProgress(0.15 + 0.85 * frac, phase); } : null;
     var p = B.sampleHeightGridUniform(n, onProgress ? function(frac){ onProgress(frac * 0.15, 'sampling'); } : null)
       .then(function(grid){
-        if(!grid){ console.warn('[a-land editor] erosion bake: no height sampled (terrain not streamed?)'); return null; }
+        if(!grid){ console.warn('[a-faraway-land editor] erosion bake: no height sampled (terrain not streamed?)'); return null; }
         return _runSim(grid);
       });
     //Release the guard on every terminal path (done, error, worker failure, inline).
@@ -1757,17 +1757,17 @@
       return new Promise(function(resolve){
         var worker;
         try { worker = new Worker('/editor/src/erosion-worker.js'); }
-        catch(err){ console.warn('[a-land editor] erosion worker spawn failed, running inline:', err); resolve(_runInline(grid)); return; }
+        catch(err){ console.warn('[a-faraway-land editor] erosion worker spawn failed, running inline:', err); resolve(_runInline(grid)); return; }
         worker.onmessage = function(ev){
           var m = ev.data || {};
           if(m.type === 'progress'){ if(simProgress) simProgress(m.frac, m.phase); return; }
-          if(m.type === 'error'){ console.error('[a-land editor] erosion bake failed:', m.message); worker.terminate(); resolve(null); return; }
+          if(m.type === 'error'){ console.error('[a-faraway-land editor] erosion bake failed:', m.message); worker.terminate(); resolve(null); return; }
           if(m.type === 'done'){
             worker.terminate();
             resolve(_commitBake(m.delta, m.maps, m.w, size, vScale, params));
           }
         };
-        worker.onerror = function(err){ console.error('[a-land editor] erosion worker error:', err.message); worker.terminate(); resolve(null); };
+        worker.onerror = function(err){ console.error('[a-faraway-land editor] erosion worker error:', err.message); worker.terminate(); resolve(null); };
         worker.postMessage({ cmd: 'bake', grid: grid, w: n, h: n, geom: geom, params: params, applyMask: applyMask || null },
                            applyMask ? [grid.buffer, applyMask.buffer] : [grid.buffer]);
       });
@@ -1776,7 +1776,7 @@
     //Synchronous fallback (no Worker support): blocks the main thread for the bake.
     function _runInline(grid){
       var Bake = ALand.runtime.terrain && ALand.runtime.terrain.ErosionBake;
-      if(!Bake){ console.warn('[a-land editor] ErosionBake not loaded'); return null; }
+      if(!Bake){ console.warn('[a-faraway-land editor] ErosionBake not loaded'); return null; }
       var res = Bake.run({ grid: grid, w: n, h: n, geom: geom, params: params, applyMask: applyMask || null, onProgress: simProgress });
       var delta = new Float32Array(n * n);
       for(var i = 0; i < n * n; i++) delta[i] = res.grid[i] - grid[i];
@@ -1802,23 +1802,23 @@
     var startISO = params.startISO || (params.year + '-01-01T00:00:00Z');
     var endISO   = params.endISO   || (params.year + '-12-31T23:59:59Z');
     if(typeof Worker === 'undefined'){
-      console.warn('[a-land editor] insolation: Web Workers unavailable'); return Promise.resolve(null);
+      console.warn('[a-faraway-land editor] insolation: Web Workers unavailable'); return Promise.resolve(null);
     }
     return new Promise(function(resolve){
       var worker;
       try { worker = new Worker('/editor/src/insolation-worker.js'); }
-      catch(err){ console.warn('[a-land editor] insolation worker spawn failed:', err); resolve(null); return; }
+      catch(err){ console.warn('[a-faraway-land editor] insolation worker spawn failed:', err); resolve(null); return; }
       worker.onmessage = function(ev){
         var m = ev.data || {};
         if(m.type === 'progress'){ if(onProgress) onProgress(m.frac, m.phase); return; }
-        if(m.type === 'error'){ console.error('[a-land editor] insolation worker:', m.message); worker.terminate(); resolve(null); return; }
+        if(m.type === 'error'){ console.error('[a-faraway-land editor] insolation worker:', m.message); worker.terminate(); resolve(null); return; }
         if(m.type === 'done'){
-          console.log('[a-land editor] sun track:', m.count, 'samples; first sun alt=' + m.firstAltDeg + '° az=' + m.firstAzDeg + '°');
+          console.log('[a-faraway-land editor] sun track:', m.count, 'samples; first sun alt=' + m.firstAltDeg + '° az=' + m.firstAzDeg + '°');
           worker.terminate();
           resolve({ track: m.track, count: m.count });
         }
       };
-      worker.onerror = function(err){ console.error('[a-land editor] insolation worker error:', err.message); worker.terminate(); resolve(null); };
+      worker.onerror = function(err){ console.error('[a-faraway-land editor] insolation worker error:', err.message); worker.terminate(); resolve(null); };
       worker.postMessage({ cmd: 'sun-track', lat: params.lat, lon: params.lon,
                            startISO: startISO, endISO: endISO, stepMinutes: params.stepMinutes, progressEvery: 256 });
     });
@@ -1856,7 +1856,7 @@
     //Priority: explicit params > Saved defaults (localStorage) > last-used (_insolationParams).
     params = Object.assign({}, B._insolationParams, _savedInsolationDefaults() || {}, params || {});
     B._insolationParams = { lat: params.lat, lon: params.lon, year: params.year, stepMinutes: params.stepMinutes };
-    if(typeof Worker === 'undefined'){ console.warn('[a-land editor] insolation: Web Workers unavailable'); return Promise.resolve(null); }
+    if(typeof Worker === 'undefined'){ console.warn('[a-faraway-land editor] insolation: Web Workers unavailable'); return Promise.resolve(null); }
 
     //Insolation/horizon fields are spatially smooth, so a reduced resolution is plenty and
     //keeps the horizon ray-march affordable (capped well under the native erosion res).
@@ -1886,7 +1886,7 @@
     //plateaus. Sampling owns the first 10% of progress; the worker's 0..1 fills the rest.
     return B.sampleHeightGridUniform(n, onProgress ? function(frac){ onProgress(frac * 0.1, 'sampling'); } : null)
       .then(function(grid){
-        if(!grid){ console.warn('[a-land editor] insolation: no height sampled (terrain not streamed?)'); return null; }
+        if(!grid){ console.warn('[a-faraway-land editor] insolation: no height sampled (terrain not streamed?)'); return null; }
         return _runBake(grid);
       });
 
@@ -1898,12 +1898,12 @@
       if(B._insolationWorker){ try { B._insolationWorker.terminate(); } catch(e){} B._insolationWorker = null; }
       var worker;
       try { worker = new Worker('/editor/src/insolation-worker.js'); }
-      catch(err){ console.warn('[a-land editor] insolation worker spawn failed:', err); resolve(null); return; }
+      catch(err){ console.warn('[a-faraway-land editor] insolation worker spawn failed:', err); resolve(null); return; }
       B._insolationWorker = worker;
       worker.onmessage = function(ev){
         var m = ev.data || {};
         if(m.type === 'progress'){ if(onProgress) onProgress(0.1 + 0.9 * m.frac, m.phase); return; }
-        if(m.type === 'error'){ console.error('[a-land editor] insolation bake:', m.message); worker.terminate(); B._insolationWorker = null; resolve(null); return; }
+        if(m.type === 'error'){ console.error('[a-faraway-land editor] insolation bake:', m.message); worker.terminate(); B._insolationWorker = null; resolve(null); return; }
         if(m.type === 'done' && m.cmd === 'bake'){
           worker.terminate(); B._insolationWorker = null;
           //Park the raw field (CPU consumers) and build an R8 GPU texture (the splat fold
@@ -1925,7 +1925,7 @@
           if(B.setBakeSetting) B.setBakeSetting('insolation', B._lastInsolationParams);
           //refMinutes = window's expected daylight length, so field·refMinutes = real minutes.
           var maxMin = (m.refMinutes || 0) * m.max, meanMin = (m.refMinutes || 0) * m.mean;
-          console.log('[a-land editor] insolation ' + m.w + '×' + m.h + ' · ' + m.days + ' days · ' + m.sunSamples +
+          console.log('[a-faraway-land editor] insolation ' + m.w + '×' + m.h + ' · ' + m.days + ' days · ' + m.sunSamples +
                       ' samples · refMinutes=' + Math.round(m.refMinutes || 0) +
                       ' → sun minutes/day max=' + Math.round(maxMin) + ' mean=' + Math.round(meanMin));
           //Re-fold the splat so any `insolation` mask now samples the baked field (GPU path).
@@ -1934,7 +1934,7 @@
           resolve({ w: m.w, h: m.h, min: m.min, max: m.max, mean: m.mean, refMinutes: m.refMinutes || 0 });
         }
       };
-      worker.onerror = function(err){ console.error('[a-land editor] insolation worker error:', err.message); worker.terminate(); B._insolationWorker = null; resolve(null); };
+      worker.onerror = function(err){ console.error('[a-faraway-land editor] insolation worker error:', err.message); worker.terminate(); B._insolationWorker = null; resolve(null); };
       worker.postMessage({ cmd: 'bake', grid: grid, w: n, h: n, geom: geom,
                            lat: params.lat, lon: params.lon, centerISO: centerISO, spreadDays: spreadDays,
                            stepMinutes: stepMinutes, maxDays: maxDays, seed: seed,
@@ -1964,7 +1964,7 @@
     var d = B.director;
     if(!d || !B._heightReady || !B._heightReady()) return Promise.resolve(null);
     var size = B.getWorldSize(); if(!size) return Promise.resolve(null);
-    if(typeof Worker === 'undefined'){ console.warn('[a-land editor] sun shadow: Web Workers unavailable'); return Promise.resolve(null); }
+    if(typeof Worker === 'undefined'){ console.warn('[a-faraway-land editor] sun shadow: Web Workers unavailable'); return Promise.resolve(null); }
     params = Object.assign({}, B._horizonParams, params || {});
 
     //A skyline angle is a smooth field, so the bake resolution is about how sharp a
@@ -1981,17 +1981,17 @@
     //march horizons over stair-stepped plateaus wherever the camera happened to be.
     return B.sampleHeightGridUniform(n, onProgress ? function(f){ onProgress(f * 0.1, 'sampling'); } : null)
       .then(function(grid){
-        if(!grid){ console.warn('[a-land editor] sun shadow: no height sampled (terrain not streamed?)'); return null; }
+        if(!grid){ console.warn('[a-faraway-land editor] sun shadow: no height sampled (terrain not streamed?)'); return null; }
         return new Promise(function(resolve){
           if(B._horizonWorker){ try { B._horizonWorker.terminate(); } catch(e){} B._horizonWorker = null; }
           var worker;
           try { worker = new Worker('/editor/src/insolation-worker.js'); }
-          catch(err){ console.warn('[a-land editor] sun shadow worker spawn failed:', err); resolve(null); return; }
+          catch(err){ console.warn('[a-faraway-land editor] sun shadow worker spawn failed:', err); resolve(null); return; }
           B._horizonWorker = worker;
           worker.onmessage = function(ev){
             var m = ev.data || {};
             if(m.type === 'progress'){ if(onProgress) onProgress(0.1 + 0.9 * m.frac, m.phase); return; }
-            if(m.type === 'error'){ console.error('[a-land editor] sun shadow:', m.message); worker.terminate(); B._horizonWorker = null; resolve(null); return; }
+            if(m.type === 'error'){ console.error('[a-faraway-land editor] sun shadow:', m.message); worker.terminate(); B._horizonWorker = null; resolve(null); return; }
             if(m.type === 'done' && m.cmd === 'horizon'){
               worker.terminate(); B._horizonWorker = null;
               var ms = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;
@@ -2008,13 +2008,13 @@
               B.ui.horizonSource = 'bake';       //a fresh bake is what you want to look at
               if(d.setHorizonShadow) d.setHorizonShadow(atlas, { soft: params.soft });
               if(d.setHorizonShadowPreview) d.setHorizonShadowPreview(B.ui.horizonPreview);
-              console.log('[a-land editor] sun shadow ' + m.w + '×' + m.h + ' × ' + m.K + ' azimuths → ' +
+              console.log('[a-faraway-land editor] sun shadow ' + m.w + '×' + m.h + ' × ' + m.K + ' azimuths → ' +
                           m.texW + '×' + m.texH + ' atlas in ' + (ms / 1000).toFixed(1) + 's');
               if(B.onChange) B.onChange();
               resolve({ texW: m.texW, texH: m.texH, K: m.K, ms: ms });
             }
           };
-          worker.onerror = function(err){ console.error('[a-land editor] sun shadow worker error:', err.message); worker.terminate(); B._horizonWorker = null; resolve(null); };
+          worker.onerror = function(err){ console.error('[a-faraway-land editor] sun shadow worker error:', err.message); worker.terminate(); B._horizonWorker = null; resolve(null); };
           worker.postMessage({ cmd: 'horizon', grid: grid, w: n, h: n, geom: geom,
                                horizonParams: { azimuths: params.azimuths } }, [grid.buffer]);
         });
@@ -2263,7 +2263,7 @@
     if(!layerId){ var al = B.layers.getActiveLayer(); layerId = al && al.id; }
     var target = layerId && B.layers._stack ? B.layers._stack.find(layerId) : null;
     if(!target || target.kind !== 'terrain' || target.root){
-      console.warn('[a-land editor] smooth: needs an active terrain layer'); return Promise.resolve(null);
+      console.warn('[a-faraway-land editor] smooth: needs an active terrain layer'); return Promise.resolve(null);
     }
     var size = B.getWorldSize(); if(!size) return Promise.resolve(null);
     params = params || {};
@@ -2274,7 +2274,7 @@
 
     return B.sampleHeightGridUniform(n, onProgress ? function(frac){ onProgress(frac * 0.05, 'sample'); } : null)
       .then(function(grid){
-        if(!grid){ console.warn('[a-land editor] smooth: no height sampled (terrain not streamed?)'); return null; }
+        if(!grid){ console.warn('[a-faraway-land editor] smooth: no height sampled (terrain not streamed?)'); return null; }
         if(onProgress) onProgress(0.05, 'sample');
         //Keep an untouched reference for the delta — the ping-pong below overwrites the
         //`grid` buffer in-place on even pass counts (one copy beats re-assembling the grid).
@@ -2591,25 +2591,25 @@
     if(!d || !B._heightReady || !B._heightReady()) return Promise.resolve(null);
     var size = B.getWorldSize(); if(!size) return Promise.resolve(null);
     var SB = ALand.runtime.terrain && ALand.runtime.terrain.ShoreBake;
-    if(!SB){ console.warn('[a-land editor] ShoreBake not loaded'); return Promise.resolve(null); }
+    if(!SB){ console.warn('[a-faraway-land editor] ShoreBake not loaded'); return Promise.resolve(null); }
     params = params || {};
     var wl = params.waterline || { kind: 'ocean' };
     var seaM, layerName;
     if(wl.kind === 'lake'){
-      if(wl.levelM == null){ console.warn('[a-land editor] shore bake: lake has no level'); return Promise.resolve(null); }
+      if(wl.levelM == null){ console.warn('[a-faraway-land editor] shore bake: lake has no level'); return Promise.resolve(null); }
       seaM = +wl.levelM;
       layerName = 'Lake shore';
     } else {
       seaM = (params.seaLevelM != null) ? +params.seaLevelM : B._seaLevelM();
       layerName = 'Shore';
     }
-    if(seaM == null){ console.warn('[a-land editor] shore bake: no sea level set'); return Promise.resolve(null); }
+    if(seaM == null){ console.warn('[a-faraway-land editor] shore bake: no sea level set'); return Promise.resolve(null); }
     var vr = ALand.core.heightEncoding(d.mapJson);
     var vScale = (vr[1] - vr[0]) || 1;
     var n = (params.resolution | 0) || Math.min(2048, B.nativeBakeResolution());
     return B.sampleHeightGridUniform(n, onProgress ? function(f){ onProgress(f * 0.4, 'sampling'); } : null)
       .then(function(grid){
-        if(!grid){ console.warn('[a-land editor] shore bake: no height sampled'); return null; }
+        if(!grid){ console.warn('[a-faraway-land editor] shore bake: no height sampled'); return null; }
         var seed = (wl.kind === 'lake')
           ? { x: Math.floor(wl.x / size[0] * n), y: Math.floor(wl.z / size[1] * n) }
           : null;
@@ -2619,7 +2619,7 @@
           onProgress: onProgress ? function(f){ onProgress(0.4 + f * 0.55, 'shoring'); } : null
         });
         if(!res || !res.shoreline){
-          console.warn('[a-land editor] shore bake: no shoreline at ' + seaM + 'm' +
+          console.warn('[a-faraway-land editor] shore bake: no shoreline at ' + seaM + 'm' +
             (seed ? ' (is the lake marker under its level?)' : ' (all land or all water)'));
           return null;
         }
@@ -2707,7 +2707,7 @@
     var NG = ALand.runtime.terrain && ALand.runtime.terrain.NoiseGenGPU;
     if(!renderer || !NG) return null;
     try { B._noiseGPU = new NG(renderer); }
-    catch(err){ B._noiseGPUFailed = true; console.warn('[a-land editor] NoiseGenGPU unavailable — CPU generation:', err); return null; }
+    catch(err){ B._noiseGPUFailed = true; console.warn('[a-faraway-land editor] NoiseGenGPU unavailable — CPU generation:', err); return null; }
     return B._noiseGPU;
   }
 
@@ -2742,9 +2742,9 @@
     var how = delta ? 'gpu' : 'cpu';
     if(!delta){
       try { delta = NF.generate(spec); }
-      catch(err){ console.warn('[a-land editor] noise generate failed:', err); return null; }
+      catch(err){ console.warn('[a-faraway-land editor] noise generate failed:', err); return null; }
     }
-    if(t0) console.info('[a-land editor] noise field ' + p.type + ' ' + n + '² (' + how + ') ' + (performance.now() - t0).toFixed(0) + 'ms');
+    if(t0) console.info('[a-faraway-land editor] noise field ' + p.type + ' ' + n + '² (' + how + ') ' + (performance.now() - t0).toFixed(0) + 'ms');
     var asset = { delta: delta, w: n, h: n, worldX: spec.worldX, worldZ: spec.worldZ, _uid: p.noiseUid || null };
     B._noiseFieldCache[fid] = asset;
     _noiseCacheOrder.push(fid);
@@ -3129,7 +3129,7 @@
     if(!ran){ _texFull = full; _texDirty = dirty; (window.setTimeout)(_runTextureRecompute, 120); return; }
     _texPending = false; _texFull = false; _texDirty = null;
     if(_t0){
-      console.info('[a-land tex] recompute ' + (full ? 'FULL' : ('scoped ' + (opts.tileIds ? opts.tileIds.length : 0) + ' tiles')) +
+      console.info('[a-faraway-land tex] recompute ' + (full ? 'FULL' : ('scoped ' + (opts.tileIds ? opts.tileIds.length : 0) + ' tiles')) +
         ' in ' + (performance.now() - _t0).toFixed(1) + 'ms');
     }
     if(B.onChange) B.onChange();
@@ -3250,7 +3250,7 @@
       var _cs = (B._debug && window.performance) ? performance.now() : 0;   //seed clone can be the start-of-stroke hitch
       var seeded = entry ? TC.cloneLayerCoverage(d, entry, _texReplayCtx()) : { tiles: {} };
       if(_cs){ try{ performance.measure('tex:seedClone', { start: _cs, end: performance.now() }); }catch(e){}
-        console.info('[a-land tex] preview seed clone ' + (performance.now() - _cs).toFixed(1) + 'ms'); }
+        console.info('[a-faraway-land tex] preview seed clone ' + (performance.now() - _cs).toFixed(1) + 'ms'); }
       pv = B._texPreview = {
         session: session, layerId: layerId,
         store: seeded,
@@ -4373,7 +4373,7 @@
     var FV = ALand.runtime.terrain && ALand.runtime.terrain.WaterFVBake;
     var d = B.director, renderer = d && d.sceneEl && d.sceneEl.renderer;
     var ready = !!(FV && FV.available(renderer));
-    console.log('[a-land] shallow-water pass ' + (on ? 'ON' : 'off') + ' for this project' +
+    console.log('[a-faraway-land] shallow-water pass ' + (on ? 'ON' : 'off') + ' for this project' +
                 (on ? (ready ? ' — Solve Water to use it' : ' — BUT this context has no WebGL2 float render targets, so it will decline') : ''));
     return params.lbm || false;
   };
@@ -4435,7 +4435,7 @@
   //the preview. Returns Promise<stats|null>.
   B.generateWaterSolve = function(params, onProgress){
     if(B._waterSolvePromise){
-      console.warn('[a-land editor] water solve already running — ignoring re-entry');
+      console.warn('[a-faraway-land editor] water solve already running — ignoring re-entry');
       return B._waterSolvePromise;
     }
     var d = B.director;
@@ -4473,7 +4473,7 @@
     var channelLayers = _channelLayers();
     var vrOk = !!(d.mapJson && d.mapJson.bounds &&
                   (d.mapJson.bounds.heightEncoding || d.mapJson.bounds.verticalRange));
-    if(!vrOk) console.warn('[a-land editor] water solve: map.json has no bounds.heightEncoding — ' +
+    if(!vrOk) console.warn('[a-faraway-land editor] water solve: map.json has no bounds.heightEncoding — ' +
                            'levels, depths and river physics will be WRONG (vertical scale defaults to 1 m).');
     var vr = ALand.core.heightEncoding(d.mapJson);
     var vScale = (vr[1] - vr[0]) || 1;
@@ -4485,7 +4485,7 @@
     var simProgress = onProgress ? function(frac, phase){ onProgress(0.15 + 0.85 * frac, phase); } : null;
     var p = B.sampleHeightGridUniform(n, onProgress ? function(frac){ onProgress(frac * 0.15, 'sampling'); } : null)
       .then(function(grid){
-        if(!grid){ console.warn('[a-land editor] water solve: no height sampled (terrain not streamed?)'); return null; }
+        if(!grid){ console.warn('[a-faraway-land editor] water solve: no height sampled (terrain not streamed?)'); return null; }
         if(carve) _subtractChannels(grid, n, channelLayers);
         if(carve && engineParams.lbm && ALand.runtime.terrain && ALand.runtime.terrain.WaterCarveLoop) return _runCarveLoop(grid);
         return _runSolve(grid);
@@ -4506,9 +4506,9 @@
       var FV = ALand.runtime.terrain && ALand.runtime.terrain.WaterFVBake;
       var d2 = B.director, renderer = d2 && d2.sceneEl && d2.sceneEl.renderer;
       if(!engineParams.lbm) return Promise.resolve(m);        //off by default; stays quiet
-      if(!FV){ console.warn('[a-land] settings.water.params.lbm is set but WaterFVBake is not loaded'); return Promise.resolve(m); }
-      if(!bedGrid){ console.warn('[a-land] shallow-water pass skipped: the solve returned no bed grid'); return Promise.resolve(m); }
-      console.log('[a-land] shallow water: solving (' + n + '\u00b2 grid)\u2026');
+      if(!FV){ console.warn('[a-faraway-land] settings.water.params.lbm is set but WaterFVBake is not loaded'); return Promise.resolve(m); }
+      if(!bedGrid){ console.warn('[a-faraway-land] shallow-water pass skipped: the solve returned no bed grid'); return Promise.resolve(m); }
+      console.log('[a-faraway-land] shallow water: solving (' + n + '\u00b2 grid)\u2026');
       var solve = { level: m.level, depth: m.depth, velX: m.velX, velZ: m.velZ,
                     energy: m.energy, type: m.waterType || m.type };
       var fvParams = engineParams;
@@ -4524,14 +4524,14 @@
         if(st){
           m.fvStats = st;
           if(m.stats){ m.stats.fv = st; m.stats.wetCells = st.wetAfter + (m.stats.wetCells - st.wetBefore); }
-          console.log('[a-land] shallow water: ' + st.boxes.length + ' domain(s)' +
+          console.log('[a-faraway-land] shallow water: ' + st.boxes.length + ' domain(s)' +
                       (st.grown ? ' (' + st.grown + ' grown to hold the spill)' : '') + ', ' +
                       st.wetBefore + ' -> ' + st.wetAfter + ' wet cells (spill ' + st.spillRatio + 'x), ' +
                       (st.ms / 1000).toFixed(1) + ' s, converged ' + st.converged);
         }
         return m;
       }, function(err){
-        console.error('[a-land] shallow-water pass failed — keeping the D8 solve:', err);
+        console.error('[a-faraway-land] shallow-water pass failed — keeping the D8 solve:', err);
         return m;
       });
     }
@@ -4545,7 +4545,7 @@
       var sites = carve ? (m.fallSites || []) : _savedFallSites();
       if(Ssv && Ssv.attachFallSites){
         var hit = Ssv.attachFallSites(m.waterfalls, sites, geom.spacingWorld);
-        if(sites.length) console.log('[a-land] fall sites: ' + sites.length + ' carved, ' + hit + ' of ' +
+        if(sites.length) console.log('[a-faraway-land] fall sites: ' + sites.length + ' carved, ' + hit + ' of ' +
                                      (m.waterfalls || []).length + ' waterfalls drop over one');
       }
       B._waterSolve = {
@@ -4580,14 +4580,14 @@
       return new Promise(function(resolve){
         var worker;
         try { worker = new Worker('/editor/src/water-solve-worker.js'); }
-        catch(err){ console.warn('[a-land editor] water worker spawn failed, running inline:', err); resolve('inline'); return; }
+        catch(err){ console.warn('[a-faraway-land editor] water worker spawn failed, running inline:', err); resolve('inline'); return; }
         worker.onmessage = function(ev){
           var m = ev.data || {};
           if(m.type === 'progress'){ if(progress) progress(m.frac, m.phase); return; }
-          if(m.type === 'error'){ console.error('[a-land editor] water solve failed:', m.message); worker.terminate(); resolve(null); return; }
+          if(m.type === 'error'){ console.error('[a-faraway-land editor] water solve failed:', m.message); worker.terminate(); resolve(null); return; }
           if(m.type === 'done'){ worker.terminate(); resolve(m); }
         };
-        worker.onerror = function(err){ console.error('[a-land editor] water worker error:', err.message); worker.terminate(); resolve(null); };
+        worker.onerror = function(err){ console.error('[a-faraway-land editor] water worker error:', err.message); worker.terminate(); resolve(null); };
         //The loop solves several times, so the dry mask goes as a copy: transferring it would
         //leave the next round without one.
         var sendIntents = intents;
@@ -4625,17 +4625,17 @@
         var m = out.solve;
         m.carveDelta = out.carveDelta; m.carveStats = out.carveStats; m.fallSites = out.fallSites;
         if(isFinite(out.carveStats.loopSpill) && out.carveStats.loopSpill > 2.5)
-          console.warn('[a-land] carve loop: the best round still wets ' + out.carveStats.loopSpill.toFixed(2) +
+          console.warn('[a-faraway-land] carve loop: the best round still wets ' + out.carveStats.loopSpill.toFixed(2) +
                        'x the ground D8 predicted. Lower the sources, or raise carveIterations.');
         return _park(m);
       }, function(err){
-        console.error('[a-land] carve loop failed, falling back to a plain carve:', err);
+        console.error('[a-faraway-land] carve loop failed, falling back to a plain carve:', err);
         return _runSolve(grid);
       });
     }
     function _runInline(grid){
       var Solve = ALand.runtime.terrain && ALand.runtime.terrain.WaterSolve;
-      if(!Solve){ console.warn('[a-land editor] WaterSolve not loaded'); return null; }
+      if(!Solve){ console.warn('[a-faraway-land editor] WaterSolve not loaded'); return null; }
       var res = Solve.run({ grid: grid, w: n, h: n, geom: geom, intents: intents, params: engineParams, onProgress: simProgress,
                             fallSites: carve ? null : _savedFallSites() });
       if(!carve) return _refineFV(res, grid).then(_park);
@@ -4710,7 +4710,7 @@
           payload: { bakeId: bakeId, resolution: n, worldX: size[0], worldZ: size[1], fallSites: fallSites || [] }
         });
       });
-      if(stats) console.log('[a-land editor] channels carved: ' + stats.carvedCells + ' cut / ' + stats.raisedCells +
+      if(stats) console.log('[a-faraway-land editor] channels carved: ' + stats.carvedCells + ' cut / ' + stats.raisedCells +
         ' raised cells, deepest cut ' + stats.maxCutM.toFixed(2) + ' m, highest fill ' + stats.maxFillM.toFixed(2) + ' m');
       _afterDeltaCommit();
     }
@@ -5974,7 +5974,7 @@
   //panel full of field names nobody can act on.
   function _bakeFail(why, detail){
     B._acousticBakeError = why;
-    console.warn('[a-land editor] acoustic bake skipped: ' + (detail || why));
+    console.warn('[a-faraway-land editor] acoustic bake skipped: ' + (detail || why));
     return Promise.resolve(null);
   }
 
@@ -6106,7 +6106,7 @@
       return new Promise(function(resolve){
         var worker;
         try { worker = new Worker('/editor/src/sound-probe-worker.js'); }
-        catch(err){ console.warn('[a-land editor] sound-probe worker spawn failed, running inline:', err); resolve(_runInline(grid, acGrid, objects)); return; }
+        catch(err){ console.warn('[a-faraway-land editor] sound-probe worker spawn failed, running inline:', err); resolve(_runInline(grid, acGrid, objects)); return; }
         worker.onmessage = function(ev){
           var m = ev.data || {};
           if(m.type === 'progress'){ if(simProgress) simProgress(m.frac, m.phase); return; }
@@ -6148,11 +6148,11 @@
     //probe ray on each compile cost minutes for a byte-identical result.
     var AB = B._acousticBake;
     if(AB && AB.result && !B._acousticBakeStale() && AB.quality === B.acousticQuality){
-      console.info('[a-land editor] bake: acoustics REUSED — the ' + AB.quality + ' probe bake still matches this world');
+      console.info('[a-faraway-land editor] bake: acoustics REUSED — the ' + AB.quality + ' probe bake still matches this world');
       return Promise.resolve('reused');
     }
     return B.generateAcousticBake().then(null, function(e){
-      console.error('[a-land editor] acoustic bake at export failed:', e);
+      console.error('[a-faraway-land editor] acoustic bake at export failed:', e);
       return null;
     });
   };
@@ -6223,7 +6223,7 @@
         res.unknownSurfaceCells = unknown;
         res.instances = cands.length;
         B._windEnv = { result: res, bakedAt: Date.now(), fingerprint: _windEnvFingerprint() };
-        console.info('[a-land editor] wind environment baked: ' + nx + '×' + nz + ' cells of ' + cellM +
+        console.info('[a-faraway-land editor] wind environment baked: ' + nx + '×' + nz + ' cells of ' + cellM +
                      ' m, ' + cands.length + ' swaying instances, ' + unknown + ' cells of unknown surface');
         return res;
       });
@@ -6253,7 +6253,7 @@
   B.refreshWindEnvForBake = function(){
     var W = B._windEnv;
     if(W && W.result && W.fingerprint === _windEnvFingerprint() && !(W.result.unknownSurfaceCells > 0)){
-      console.info('[a-land editor] bake: wind environment REUSED — nothing it reads has changed');
+      console.info('[a-faraway-land editor] bake: wind environment REUSED — nothing it reads has changed');
       return Promise.resolve('reused');
     }
     return B.bakeWindEnv();
@@ -6279,7 +6279,7 @@
     B._waterEnv = { result: res, bakedAt: Date.now() };
     var classes = { trickle: 0, creek: 0, river: 0, rapids: 0 }, WV = ALand.core.WaterVoices, F = WE.F, c = res.cells;
     if(WV) for(var i = 0; i < res.header.count; i++) classes[WV.classify(c[i * F + 6], c[i * F + 4], c[i * F + 5], c[i * F + 7])]++;
-    console.info('[a-land editor] water sound environment baked: ' + res.header.count + ' moving-water cells of ' +
+    console.info('[a-faraway-land editor] water sound environment baked: ' + res.header.count + ' moving-water cells of ' +
                  res.header.cellM + ' m (' + classes.trickle + ' trickle, ' + classes.creek + ' creek, ' +
                  classes.river + ' river, ' + classes.rapids + ' rapids), ' + res.header.falls.length + ' falls');
     return Promise.resolve(res.header.count || res.header.falls.length ? res : null);
@@ -6322,7 +6322,7 @@
     //(stats.quality is unset on bakes from before quality was recorded — accept those.)
     var LBs = B._lightingBake && B._lightingBake.stats;
     if(B._lightingBake && !B._lightingBakeStale() && (!LBs || !LBs.quality || LBs.quality === lq)){
-      console.info('[a-land editor] bake: lighting REUSED — the ' + ((LBs && LBs.quality) || lq) + ' bake still matches this world');
+      console.info('[a-faraway-land editor] bake: lighting REUSED — the ' + ((LBs && LBs.quality) || lq) + ' bake still matches this world');
       return Promise.resolve('reused');
     }
     return B.generateLightingBake({quality: lq})
@@ -6331,7 +6331,7 @@
         //failure and the bake census prints it — returning false here made a crashed bake
         //look exactly like a world that simply had no lighting to bake, which is how a
         //project shipped its flat scaffold with ⌘B reporting success.
-        console.error('[a-land editor] lighting bake at export failed:', e);
+        console.error('[a-faraway-land editor] lighting bake at export failed:', e);
         throw e;
       });
   };
@@ -6416,7 +6416,7 @@
       var shape = (e.type === 'quad' || e.type === 'disc') ? e.area.toFixed(1) + ' m² panel'
                 : e.type === 'sphere' ? 'r=' + e.radius.toFixed(2) + ' m sphere'
                 : e.type;
-      console.log('[a-land lighting bake]   ✓ "' + e.id + '" ' + e.type + '/' + e.mode +
+      console.log('[a-faraway-land lighting bake]   ✓ "' + e.id + '" ' + e.type + '/' + e.mode +
                   ' · ' + shape + ' · radiance ' + L.toFixed(1) +
                   ' · at (' + e.x.toFixed(0) + ', ' + e.y.toFixed(0) + ', ' + e.z.toFixed(0) + ')' +
                   ' · cull ' + (e.cull || 0).toFixed(0) + ' m' +
@@ -6433,7 +6433,7 @@
       var why = (role.role === 'baked' || role.role === 'both')
               ? 'not baked (no emitter built — check its shape/intensity)'
               : role.reason;
-      console.warn('[a-land lighting bake]   ✗ "' + l.id + '" ' + (l.lightKind === 'gi' ? 'GI/' + ((l.gi && l.gi.shape) || '?') : l.kind) +
+      console.warn('[a-faraway-land lighting bake]   ✗ "' + l.id + '" ' + (l.lightKind === 'gi' ? 'GI/' + ((l.gi && l.gi.shape) || '?') : l.kind) +
                    ' → ' + why);
     }
   }
@@ -6531,7 +6531,7 @@
     if(!d || !B._heightReady || !B._heightReady()) return Promise.resolve(null);
     var size = B.getWorldSize(); if(!size) return Promise.resolve(null);
     var Bake = ALand.runtime.terrain && ALand.runtime.terrain.LightBake;
-    if(!Bake){ console.warn('[a-land editor] LightBake not loaded'); return Promise.resolve(null); }
+    if(!Bake){ console.warn('[a-faraway-land editor] LightBake not loaded'); return Promise.resolve(null); }
     var bakeFp = _lightingFingerprint();
     //One dial (draft/medium/high/ultra) expands into the whole param set; anything the caller
     //pins explicitly still wins. See LightBake.QUALITY.
@@ -6547,7 +6547,7 @@
     var bakeLights = null;                 //kept for the census below (what the bake was HANDED)
     var p = B.sampleHeightGridUniform(n, onProgress ? function(frac){ onProgress(frac * 0.15, 'sampling'); } : null)
       .then(function(grid){
-        if(!grid){ console.warn('[a-land editor] lighting bake: no height sampled (terrain not streamed?)'); return null; }
+        if(!grid){ console.warn('[a-faraway-land editor] lighting bake: no height sampled (terrain not streamed?)'); return null; }
         var albedoGrid = Bake.sampleAlbedoGrid(_surfaceAlbedoAt, 256, size[0], size[1]);
         var g = _gatherLightBoxes();
         var lights = bakeLights = _gatherBakeLights();
@@ -6569,13 +6569,13 @@
             if(S.irrG[i] > irrMax) irrMax = S.irrG[i];
             if(S.irrB[i] > irrMax) irrMax = S.irrB[i];
           }
-          console.log('[a-land lighting bake] surface ' + S.n + '² — ao mean ' + (aoSum / N).toFixed(3) +
+          console.log('[a-faraway-land lighting bake] surface ' + S.n + '² — ao mean ' + (aoSum / N).toFixed(3) +
                       ' (min ' + aoMin.toFixed(3) + ') · skyVis mean ' + (svSum / N).toFixed(3) +
                       ' (min ' + svMin.toFixed(3) + ') · peak irradiance ' + irrMax.toFixed(2) + ' lx');
           //Quality + wall time, so the dial can be turned on evidence instead of vibes.
           res.stats.quality = params.quality || 'medium';
           res.stats.ms = Date.now() - bakeT0;
-          console.log('[a-land lighting bake] emitters:', res.stats.statics, 'bounce-only,', res.stats.gi,
+          console.log('[a-faraway-land lighting bake] emitters:', res.stats.statics, 'bounce-only,', res.stats.gi,
                       'fully-baked · terrain ' + res.stats.heightGrid + ' (' + res.stats.terrainCellM.toFixed(2) + 'm/cell)' +
                       (res.stats.objectCount ? ' · ' + res.stats.objectCount + ' objects (exact boxes)' : '') +
                       ' · probes ' + res.stats.probes +
@@ -6605,14 +6605,14 @@
       return new Promise(function(resolve){
         var worker;
         try { worker = new Worker('/editor/src/light-bake-worker.js'); }
-        catch(err){ console.warn('[a-land editor] light-bake worker spawn failed, running inline:', err); resolve(_inline(grid, albedoGrid, boxes, byAsset, lights)); return; }
+        catch(err){ console.warn('[a-faraway-land editor] light-bake worker spawn failed, running inline:', err); resolve(_inline(grid, albedoGrid, boxes, byAsset, lights)); return; }
         worker.onmessage = function(ev){
           var m = ev.data || {};
           if(m.type === 'progress'){ if(simProgress) simProgress(m.frac, m.phase); return; }
-          if(m.type === 'error'){ console.error('[a-land editor] lighting bake failed:', m.message); worker.terminate(); resolve(null); return; }
+          if(m.type === 'error'){ console.error('[a-faraway-land editor] lighting bake failed:', m.message); worker.terminate(); resolve(null); return; }
           if(m.type === 'done'){ worker.terminate(); resolve(m.result || null); }
         };
-        worker.onerror = function(err){ console.error('[a-land editor] light-bake worker error:', err.message); worker.terminate(); resolve(null); };
+        worker.onerror = function(err){ console.error('[a-faraway-land editor] light-bake worker error:', err.message); worker.terminate(); resolve(null); };
         worker.postMessage(
           {cmd: 'bake', grid: grid, w: n, h: n, worldX: size[0], worldZ: size[1],
            verticalRange: vr, objects: boxes, meshBoxes: byAsset, lights: lights,
@@ -7359,7 +7359,7 @@
       if(moved.m <= ANCHOR_SETTLE_M) return r;
       prev = now;
     }
-    console.warn('[a-land] junction heights did not settle in ' + SETTLE_ROUNDS + ' rounds — the ' +
+    console.warn('[a-faraway-land] junction heights did not settle in ' + SETTLE_ROUNDS + ' rounds — the ' +
       'crossings are carved to a moving agreement. Worst anchor still moving ' +
       (moved && moved.m === Infinity ? 'a WHOLE ANCHOR (' + moved.where + ')'
                                      : (moved ? moved.m.toFixed(4) + ' m on ' + moved.where : '?')) +
@@ -7533,7 +7533,7 @@
     var PS = ALand.runtime.terrain && ALand.runtime.terrain.PathSolve;
     var d = B.director;
     if(!PJ || !RMB || !PS || !d || !B._routeJunctions){
-      console.warn('[a-land] junctionReport: routes/junctions not loaded'); return null;
+      console.warn('[a-faraway-land] junctionReport: routes/junctions not loaded'); return null;
     }
     var list = B._routeJunctions() || [];
     var solves = (B._junctionCache && B._junctionCache.solves) || {};
@@ -7775,7 +7775,7 @@
 
     if(console.table) console.table(rows); else console.log(rows);
     void 0;
-    console.log('[a-land] ' + list.length + ' junction(s). `under` is the LIVE TERRAIN minus the ' +
+    console.log('[a-faraway-land] ' + list.length + ' junction(s). `under` is the LIVE TERRAIN minus the ' +
       'junction\'s own solved surface, at every cap vertex: ~0 means the carve landed, positive ' +
       'means the crossing is still buried in the hill it was supposed to cut through (and since ' +
       'cap and ribbons both ride the live ground, the whole crossing rides up over that hill ' +
@@ -7840,11 +7840,11 @@
   function _carveAuditNow(opts){
     opts = opts || {};
     var d = B.director;
-    if(!d || !B.layers){ console.warn('[a-land] carveAudit: no director'); return null; }
+    if(!d || !B.layers){ console.warn('[a-faraway-land] carveAudit: no director'); return null; }
     var PS = ALand.runtime.terrain && ALand.runtime.terrain.PathSolve;
     var PJ = ALand.runtime.terrain && ALand.runtime.terrain.PathJunction;
     var assets = _allRouteCarveAssets();
-    if(!assets.length){ console.log('[a-land] carveAudit: no route carves filed.'); return []; }
+    if(!assets.length){ console.log('[a-faraway-land] carveAudit: no route carves filed.'); return []; }
     var vr = ALand.core.heightEncoding(d.mapJson);
     var vScale = (vr[1] - vr[0]) || 1;
     //A carve grid is ~1 m, so 2 m of stride is plenty and keeps a long road to a few thousand
@@ -7988,7 +7988,7 @@
 
     if(opts.quiet) return rows;
     if(console.table) console.table(rows); else console.log(rows);
-    console.log('[a-land] carveAudit: ' + assets.length + ' filed carve(s), ' + probes + ' probes. ' +
+    console.log('[a-faraway-land] carveAudit: ' + assets.length + ' filed carve(s), ' + probes + ' probes. ' +
       '`drift` is the filed carve re-solved against the ground as it stands MINUS the carve that ' +
       'is filed: 0 means the next bake is a no-op, and anything else is the metres it will move ' +
       'the ground. `ground` is what the SOLVE read — it should say lod 0: 100%; anything else is ' +
@@ -8100,7 +8100,7 @@
                   at: r.at ? r.at[0].toFixed(0) + ', ' + r.at[1].toFixed(0) : '-',
                   fellBack: r.fellBack, provisional: r.provisional};
         }));
-        console.log('[a-land] roadFitAudit: ground − (solve.y + surfaceOffset) under every road ' +
+        console.log('[a-faraway-land] roadFitAudit: ground − (solve.y + surfaceOffset) under every road ' +
                     'station, off LOD-0 authoring ground. ~0 = a compiled build draws each road ' +
                     'on its ground. `fellBack` > 0 means some stations read a coarser tile.');
       }
@@ -8175,7 +8175,7 @@
   };
   function _carvePointNow(x, z){
     var d = B.director;
-    if(!d || !B.layers){ console.warn('[a-land] carvePoint: no director'); return null; }
+    if(!d || !B.layers){ console.warn('[a-faraway-land] carvePoint: no director'); return null; }
     var PJ = ALand.runtime.terrain && ALand.runtime.terrain.PathJunction;
     var LRep = ALand.runtime.layers.LayerReplay;
     var vr = ALand.core.heightEncoding(d.mapJson), vScale = (vr[1] - vr[0]) || 1;
@@ -8251,7 +8251,7 @@
     }
     if(jrows.length){ if(console.table) console.table(jrows); else console.log(jrows); }
 
-    console.log('[a-land] carvePoint ' + x.toFixed(1) + ', ' + z.toFixed(1) +
+    console.log('[a-faraway-land] carvePoint ' + x.toFixed(1) + ', ' + z.toFixed(1) +
       ': live ground ' + macro.toFixed(3) + ' m (read off lod ' + lod + '), SOLVE ground ' +
       (ground0 === ground0 ? ground0.toFixed(3) + ' m' : 'NO TILE') +
       (g0Fell ? ' ⚠ (lod-0 tile not warm — this fell back to the resident read, which is the bug)'
@@ -8292,15 +8292,15 @@
   ALand.debug.tileAudit = function(x, z, opts){
     opts = opts || {};
     var d = B.director;
-    if(!d || !d._ready){ console.warn('[a-land] tileAudit: no director'); return null; }
+    if(!d || !d._ready){ console.warn('[a-faraway-land] tileAudit: no director'); return null; }
     var tileMath = ALand.core.tileMath, src = d.heightSource;
     var lod = opts.lod != null ? opts.lod : (d.residentLodAt ? d.residentLodAt(x, z) : 0);
-    if(lod == null){ console.warn('[a-land] tileAudit: nothing resident at ' + x + ', ' + z); return null; }
+    if(lod == null){ console.warn('[a-faraway-land] tileAudit: nothing resident at ' + x + ', ' + z); return null; }
     var tp = { x: 0, y: 0 };
     tileMath.worldToTileInto(x, z, lod, src.tileSize, tp);
     var id = tileMath.tileId(lod, tp.x, tp.y);
     var live = d.heightCache.get(id);
-    if(!live || !live.data){ console.warn('[a-land] tileAudit: tile ' + id + ' is not loaded'); return null; }
+    if(!live || !live.data){ console.warn('[a-faraway-land] tileAudit: tile ' + id + ' is not loaded'); return null; }
     var vr = ALand.core.heightEncoding(d.mapJson), vScale = (vr[1] - vr[0]) || 1;
     var ts = src.tileSize;
 
@@ -8341,7 +8341,7 @@
                               ' (' + Math.round(n / live.data.length * 100) + '%)'
       };
       console.table ? console.table([out]) : console.log(out);
-      console.log('[a-land] tileAudit: the loaded tile minus the same tile rebuilt from pristine ' +
+      console.log('[a-faraway-land] tileAudit: the loaded tile minus the same tile rebuilt from pristine ' +
         'bytes + journal + every visible grid — which is what the BAKE exports. Zero means the ' +
         'screen and the op log agree. A band of negative metres along a road means the carve is ' +
         'in there TWICE: the tile streamed from tiles/height (which holds the last bake\'s output) ' +
@@ -8349,7 +8349,7 @@
         ((_pending || _foldRunning) ? '  ⚠ A FOLD IS IN FLIGHT — re-run once it settles.' : ''));
       return out;
     }, function(err){
-      console.warn('[a-land] tileAudit: could not read the pristine tile:', err);
+      console.warn('[a-faraway-land] tileAudit: could not read the pristine tile:', err);
       return null;
     });
   };
@@ -8373,10 +8373,10 @@
   //anything is cut. `await ALand.debug.recarveRoutes()`.
   ALand.debug.recarveRoutes = function(){
     var d = B.director;
-    if(!d || !B.layers || !B._routeDefs){ console.warn('[a-land] recarveRoutes: no director'); return Promise.resolve(0); }
+    if(!d || !B.layers || !B._routeDefs){ console.warn('[a-faraway-land] recarveRoutes: no director'); return Promise.resolve(0); }
     var defs = B._routeDefs(), ids = [], id;
     for(id in defs) if(defs.hasOwnProperty(id)) ids.push(id);
-    if(!ids.length){ console.log('[a-land] recarveRoutes: no routes.'); return Promise.resolve(0); }
+    if(!ids.length){ console.log('[a-faraway-land] recarveRoutes: no routes.'); return Promise.resolve(0); }
     //Agree on the heights FIRST, so every carve is cut to a settled bed rather than to one that
     //the junction pass is about to move. (The settle solves against the ground too, so it runs
     //again below once the corridors are warm — the second pass is cheap and it is the one that
@@ -8427,7 +8427,7 @@
     //And the discs, which wait for the fold (see _syncJunctionCarves).
     _syncJunctionCarves(group);
     var st = B._ground0Stats;
-    console.log('[a-land] recarveRoutes: re-cut ' + n + ' route(s) to the current rules ' +
+    console.log('[a-faraway-land] recarveRoutes: re-cut ' + n + ' route(s) to the current rules ' +
       '(fetched ' + warmed + ' NEW lod-0 tile(s) — 0 is normal, carveAudit warms the same ' +
       'corridors; junction heights settled in ' + rounds + ' round(s)); ' +
       'the crossings follow once the fold lands. Anchor tail ' +
@@ -8532,7 +8532,7 @@
       //road down to sea level through terrain nobody has loaded. Refuse; the route keeps
       //whatever carve it had and the arm below re-files it once the ground is in.
       if(st.nan > nan0){
-        console.warn('[a-land] route ' + def.pathId + ': ' + (st.nan - nan0) + ' ground sample(s) ' +
+        console.warn('[a-faraway-land] route ' + def.pathId + ': ' + (st.nan - nan0) + ' ground sample(s) ' +
                      'found NO tile at any lod — carve NOT filed. Re-run once the world is loaded ' +
                      '(`await ALand.debug.recarveRoutes()`).');
         _armGroundRecarve(def.pathId, group, solveEntry.solve);
@@ -8584,7 +8584,7 @@
         var st = B._ground0Stats, fell = st.fallback;
         _commitRouteCarve(def, e, group);
         if(st.fallback > fell){
-          console.warn('[a-land] route ' + pathId + ' still read non-LOD-0 ground after warming ' +
+          console.warn('[a-faraway-land] route ' + pathId + ' still read non-LOD-0 ground after warming ' +
                        n + ' tile(s) — its carve is provisional. `await ALand.debug.carveAudit()` `ground` ' +
                        'says how much of it, and recarveRoutes() re-cuts once the tiles are readable.');
         }
@@ -8919,7 +8919,7 @@
       //Same refusal as the route carve: a mound solved against getHeightAt's default of 0 m is
       //a crater, not a mound. See _commitRouteCarve.
       if(st.nan > nan0){
-        console.warn('[a-land] object shaping on layer ' + objectsLayerId + ': ' + (st.nan - nan0) +
+        console.warn('[a-faraway-land] object shaping on layer ' + objectsLayerId + ': ' + (st.nan - nan0) +
                      ' ground sample(s) found NO tile at any lod — NOT filed.');
         _warmObjectShapeGround(objectsLayerId, items, group, true);
         return;
@@ -9521,12 +9521,12 @@
     var n = (params.resolution | 0) || Math.min(1024, B.nativeBakeResolution());
     var vr = ALand.core.heightEncoding(d.mapJson);
     var Bake = ALand.runtime.terrain && ALand.runtime.terrain.NavmeshBake;
-    if(!Bake){ console.warn('[a-land editor] NavmeshBake not loaded'); return Promise.resolve(null); }
+    if(!Bake){ console.warn('[a-faraway-land editor] NavmeshBake not loaded'); return Promise.resolve(null); }
 
     var simProgress = onProgress ? function(frac, phase){ onProgress(0.2 + 0.8 * frac, phase); } : null;
     var p = B.sampleHeightGridUniform(n, onProgress ? function(frac){ onProgress(frac * 0.15, 'sampling'); } : null)
       .then(function(grid){
-        if(!grid){ console.warn('[a-land editor] navmesh bake: no height sampled (terrain not streamed?)'); return null; }
+        if(!grid){ console.warn('[a-faraway-land editor] navmesh bake: no height sampled (terrain not streamed?)'); return null; }
         if(onProgress) onProgress(0.16, 'gathering');
         //Thread-bound inputs, sampled main-side.
         var mvGrid = Bake.sampleMovementGrid(function(wx, wz){ return d.getMovementAt(wx, wz); }, 256, size[0], size[1]);
@@ -9567,14 +9567,14 @@
       return new Promise(function(resolve){
         var worker;
         try { worker = new Worker('/editor/src/navmesh-worker.js'); }
-        catch(err){ console.warn('[a-land editor] navmesh worker spawn failed, running inline:', err); resolve(_runInline(msg)); return; }
+        catch(err){ console.warn('[a-faraway-land editor] navmesh worker spawn failed, running inline:', err); resolve(_runInline(msg)); return; }
         worker.onmessage = function(ev){
           var m = ev.data || {};
           if(m.type === 'progress'){ if(simProgress) simProgress(m.frac, m.phase); return; }
-          if(m.type === 'error'){ console.error('[a-land editor] navmesh bake failed:', m.message); worker.terminate(); resolve(null); return; }
+          if(m.type === 'error'){ console.error('[a-faraway-land editor] navmesh bake failed:', m.message); worker.terminate(); resolve(null); return; }
           if(m.type === 'done'){ worker.terminate(); resolve(m.result || null); }
         };
-        worker.onerror = function(err){ console.error('[a-land editor] navmesh worker error:', err.message); worker.terminate(); resolve(null); };
+        worker.onerror = function(err){ console.error('[a-faraway-land editor] navmesh worker error:', err.message); worker.terminate(); resolve(null); };
         var transfers = [msg.grid.buffer,
           mvGrid.muS.buffer, mvGrid.muK.buffer, mvGrid.sink.buffer, mvGrid.maxSink.buffer,
           mvGrid.drag.buffer, mvGrid.suction.buffer, mvGrid.rest.buffer, mvGrid.squish.buffer,
@@ -9589,7 +9589,7 @@
     function _runInline(msg){
       msg.onProgress = simProgress;
       try { return Promise.resolve(Bake.run(msg)); }
-      catch(e){ console.error('[a-land editor] navmesh bake failed:', e); return Promise.resolve(null); }
+      catch(e){ console.error('[a-faraway-land editor] navmesh bake failed:', e); return Promise.resolve(null); }
     }
   };
 
@@ -9611,11 +9611,11 @@
     if(!wants) return Promise.resolve(false);
     //A bake whose fingerprint still matches the world is reused — nothing it reads has moved.
     if(B._navmeshBake && B._navmeshBake.result && !B._navmeshBakeStale()){
-      console.info('[a-land editor] bake: navmesh REUSED — the last bake still matches this world');
+      console.info('[a-faraway-land editor] bake: navmesh REUSED — the last bake still matches this world');
       return Promise.resolve('reused');
     }
     return B.generateNavmeshBake().then(function(r){ return !!r; }, function(e){
-      console.error('[a-land editor] navmesh bake at export failed:', e);
+      console.error('[a-faraway-land editor] navmesh bake at export failed:', e);
       return false;
     });
   };
@@ -10119,18 +10119,18 @@
     var b = d.mapJson.bounds;
     if(Array.isArray(b.heightEncoding) && b.heightEncoding.length === 2) return Promise.resolve(false);
     if(!Array.isArray(b.verticalRange) || b.verticalRange.length !== 2){
-      console.warn('[a-land editor] map.bounds has neither heightEncoding nor verticalRange; heights decode as [0,1]');
+      console.warn('[a-faraway-land editor] map.bounds has neither heightEncoding nor verticalRange; heights decode as [0,1]');
       return Promise.resolve(false);
     }
     b.heightEncoding = b.verticalRange.slice();
-    console.info('[a-land editor] migrated map.bounds.heightEncoding =', b.heightEncoding, '(seeded from verticalRange; no height data changed)');
+    console.info('[a-faraway-land editor] migrated map.bounds.heightEncoding =', b.heightEncoding, '(seeded from verticalRange; no height data changed)');
     //Persist once so the migration is not re-derived every boot. Headless/test loads
     //have no mapUrl and simply keep the in-memory default.
     if(!B._postFile || !B._jsonToBase64 || !d.mapUrl) return Promise.resolve(true);
     return B.writeMapJson(d)
       .then(function(){ return true; })
       ['catch'](function(err){
-        console.error('[a-land editor] failed to persist heightEncoding migration:', err);
+        console.error('[a-faraway-land editor] failed to persist heightEncoding migration:', err);
         return false;
       });
   }
@@ -10309,7 +10309,7 @@
       .then(function(){ _bootStep('manifest', 'done'); })
       ['catch'](function(err){
         _bootStep('manifest', 'error', String(err && err.message || err));
-        console.error('[a-land editor] could not read ' + (B.manifestName ? B.manifestName() : '.aland') + ':', err);
+        console.error('[a-faraway-land editor] could not read ' + (B.manifestName ? B.manifestName() : '.aland') + ':', err);
       })
       //The pristine index has only just become readable, and height tiles have been streaming
       //since map.json parsed — any that landed in that window came from the BAKED pyramid and
@@ -10317,7 +10317,7 @@
       //compose against them. No-op on a project that has never been baked.
       .then(function(){ return _repristineHeightTiles(); })
       ['catch'](function(err){
-        console.error('[a-land editor] could not re-source height tiles from tiles/height-src ' +
+        console.error('[a-faraway-land editor] could not re-source height tiles from tiles/height-src ' +
                       '— edited regions may render at double height until reload:', err);
       })
       //Grid assets NEXT: bake/transform ops resolve their frozen delta grids by id at
@@ -10347,7 +10347,7 @@
       .then(function(doc){ if(doc) B.layers.load(doc); })
       ['catch'](function(err){
         _bootStep('layers', 'error', String(err && err.message || err));
-        console.error('[a-land editor] could not load layers.json — the layer stack is NOT what is on disk:', err);
+        console.error('[a-faraway-land editor] could not load layers.json — the layer stack is NOT what is on disk:', err);
       })
       .then(function(){
         _bootStep('layers', 'done');
@@ -10405,13 +10405,13 @@
     d.mapJson.bounds.verticalRange = [min, max];
     var enc = ALand.core.heightEncoding(d.mapJson);
     if(min < enc[0] || max > enc[1]){
-      console.warn('[a-land editor] authoring range [' + min + ',' + max + '] exceeds the height ' +
+      console.warn('[a-faraway-land editor] authoring range [' + min + ',' + max + '] exceeds the height ' +
                    'encoding envelope [' + enc[0] + ',' + enc[1] + '] — brushes clamp at the envelope.');
     }
     if(!B._postFile || !B._jsonToBase64 || !d.mapUrl) return Promise.resolve(true);
     return B.writeMapJson(d)
       .then(function(){ return true; })
-      ['catch'](function(err){ console.error('[a-land editor] failed to persist map.json bounds:', err); return false; });
+      ['catch'](function(err){ console.error('[a-faraway-land editor] failed to persist map.json bounds:', err); return false; });
   };
   //Kept for callers that predate the rename (editor-sketch app.jsx).
   B.setVerticalRange = function(min, max){ return B.setAuthoringRange(min, max); };
@@ -10587,7 +10587,7 @@
             lostAbove: Math.max(0, extent.hi - newHi),
             lostBelow: Math.max(0, newLo - extent.lo)
           };
-          console.warn('[a-land editor] elevation range narrowed WITH CLIPPING: ' +
+          console.warn('[a-faraway-land editor] elevation range narrowed WITH CLIPPING: ' +
                        clipped.overPct.toFixed(2) + '% of ground flattened to ' + newHi + ' m, ' +
                        clipped.underPct.toFixed(2) + '% raised to ' + newLo + ' m.');
         }

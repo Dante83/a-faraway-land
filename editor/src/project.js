@@ -78,7 +78,7 @@ window.ALandEditor = window.ALandEditor || {};
     if(id === '.' || id === '..' || !ID_RE.test(id)){
       //Loudly. A silent fallback opens a DIFFERENT world than the one requested, which
       //reads as "my project is empty" rather than "that name was rejected".
-      console.warn('[a-land editor] rejected project id ' + JSON.stringify(id) +
+      console.warn('[a-faraway-land editor] rejected project id ' + JSON.stringify(id) +
                    '; falling back to ' + DEFAULT_ID);
       return DEFAULT_ID;
     }
@@ -123,7 +123,7 @@ window.ALandEditor = window.ALandEditor || {};
     var u = String(url);
     var q = u.indexOf('?'); if(q >= 0) u = u.slice(0, q);
     if(u.indexOf(URL_PREFIX) !== 0){
-      console.warn('[a-land editor] writePathFromUrl: ' + JSON.stringify(url) +
+      console.warn('[a-faraway-land editor] writePathFromUrl: ' + JSON.stringify(url) +
                    ' is not under ' + URL_PREFIX + '; refusing to derive a write path');
       return null;
     }

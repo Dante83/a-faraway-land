@@ -201,7 +201,7 @@ function InsolationBakeRow() {
     setBusy(true); setProg(0);
     B.generateInsolationField(B._lastInsolationParams || {}, (f) => setProg(f || 0))
       .then(() => setBusy(false))
-      .catch((e) => { setBusy(false); console.error("[a-land editor] insolation rebake:", e); });
+      .catch((e) => { setBusy(false); console.error("[a-faraway-land editor] insolation rebake:", e); });
   };
   const openSettings = () => window.dispatchEvent(new CustomEvent("aland:open-insolation"));
   const hemi = (v) => (v >= 0 ? `${v}°N` : `${-v}°S`);
@@ -256,7 +256,7 @@ function WaterSolveRow() {
     setBusy(true); setProg(0);
     B.generateWaterSolve({ resolution: cfg.resolution || 2048 }, (f) => setProg(f || 0))
       .then(() => { setBusy(false); bump(x => x + 1); })
-      .catch((e) => { setBusy(false); console.error("[a-land editor] water solve:", e); });
+      .catch((e) => { setBusy(false); console.error("[a-faraway-land editor] water solve:", e); });
   };
   const togglePreview = () => {
     if (!B || !B.setWaterPreview) return;
@@ -369,7 +369,7 @@ function LightingBakeRow() {
     setBusy(true); setProg(0);
     B.generateLightingBake({ quality }, (f) => setProg(f || 0))
       .then(() => { setBusy(false); bump((x) => x + 1); })
-      .catch((e) => { setBusy(false); console.error("[a-land editor] lighting bake:", e); });
+      .catch((e) => { setBusy(false); console.error("[a-faraway-land editor] lighting bake:", e); });
   };
   const togglePreview = () => {
     if (!B || !B.setLightingBakePreview) return;
@@ -436,7 +436,7 @@ function RoadFitRow({ onAction }) {
     setChecking(true);
     B.roadFitAudit({ quiet: true })
       .then((r) => { setRows(r || []); setChecking(false); })
-      .catch((e) => { setChecking(false); console.error("[a-land editor] road fit check:", e); });
+      .catch((e) => { setChecking(false); console.error("[a-faraway-land editor] road fit check:", e); });
   };
   useEffect(check, []);
   if (!B || !B.roadFitAudit) return null;
@@ -494,7 +494,7 @@ function NavmeshBakeRow() {
     setBusy(true); setProg(0);
     B.generateNavmeshBake({}, (f) => setProg(f || 0))
       .then(() => { setBusy(false); rerender(); })
-      .catch((e) => { setBusy(false); console.error("[a-land editor] navmesh bake:", e); });
+      .catch((e) => { setBusy(false); console.error("[a-faraway-land editor] navmesh bake:", e); });
   };
   const toggle = (which, cur) => { if (B && B.setNavOverlay) B.setNavOverlay(which, !cur); rerender(); };
   let info;
@@ -681,7 +681,7 @@ function SunShadowRow() {
     setBusy(true); setProg(0);
     B.generateHorizonShadow({}, (f) => setProg(f || 0))
       .then(() => { setBusy(false); bump((x) => x + 1); })
-      .catch((e) => { setBusy(false); console.error("[a-land editor] sun shadow:", e); });
+      .catch((e) => { setBusy(false); console.error("[a-faraway-land editor] sun shadow:", e); });
   };
   // Re-run the client-side rebuild — the same one a compiled build performs at load. The
   // director already ran it once when the map loaded; this is for after a save or a
@@ -691,7 +691,7 @@ function SunShadowRow() {
     setBusy(true); setProg(0);
     B.rebuildHorizonLikeRuntime()
       .then(() => { setBusy(false); bump((x) => x + 1); })
-      .catch((e) => { setBusy(false); console.error("[a-land editor] sun shadow rebuild:", e); });
+      .catch((e) => { setBusy(false); console.error("[a-faraway-land editor] sun shadow rebuild:", e); });
   };
   const pickSource = (which) => {
     if (!B || !B.setHorizonSource) return;

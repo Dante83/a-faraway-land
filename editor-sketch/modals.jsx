@@ -225,7 +225,7 @@ function ImportModal({ onClose, layerId }) {
   const [delBusy, setDelBusy] = useState(null);
   const removeSelected = (m) => {
     if (!m || delBusy) return;
-    if (!B || !B.removeMaterial) { console.warn("[a-land editor] removeMaterial unavailable"); return; }
+    if (!B || !B.removeMaterial) { console.warn("[a-faraway-land editor] removeMaterial unavailable"); return; }
     const msg = `Delete "${m.name}"?\n\n` +
       "This rewrites every splat tile in the world to renumber the remaining materials. " +
       "Anywhere this material was painted falls back to whatever is underneath.\n\n" +
@@ -239,7 +239,7 @@ function ImportModal({ onClose, layerId }) {
         if (active === m.name) setActive(null);
         bumpVersion();
       })
-      .catch((err) => { console.error("[a-land editor] material delete failed:", err); setDelBusy(null); });
+      .catch((err) => { console.error("[a-faraway-land editor] material delete failed:", err); setDelBusy(null); });
   };
 
   const resetForm = () => {
@@ -324,7 +324,7 @@ function ImportModal({ onClose, layerId }) {
       if (res) setActive(res.name);
       setStep("browse"); resetForm();   // back to the library; assign from there if you want
     };
-    const fail = (err) => { console.error("[a-land editor] material save failed:", err); done(null); };
+    const fail = (err) => { console.error("[a-faraway-land editor] material save failed:", err); done(null); };
     // Acoustics: per-property overrides win; else the surface-type preset row; null clears
     // everything back to the preset (update path). Auto scattering derives from the
     // displacement map at save time (the table can't know THIS material's roughness).
@@ -1367,15 +1367,15 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                       const a = lib.addStream({ url });
                       if (!a) return;
                       if (wasPlaylist && !/\.m3u8$/i.test(url)) {
-                        console.info("[a-land] stripped a playlist extension — using the stream directly:", url);
+                        console.info("[a-faraway-land] stripped a playlist extension — using the stream directly:", url);
                       }
                       // Report shippability up front. The editor relays through the dev
                       // server so authoring works regardless; a compiled build cannot.
                       const A = window.ALandEditor && window.ALandEditor.audition;
                       if (A && A.checkStream) A.checkStream(url).then((r) => {
-                        if (!r.ok) console.warn("[a-land] stream unreachable:", url, r);
+                        if (!r.ok) console.warn("[a-faraway-land] stream unreachable:", url, r);
                         else if (!r.corsOk) console.warn(
-                          "[a-land] '" + a.name + "' plays in the editor (relayed) but sends no CORS " +
+                          "[a-faraway-land] '" + a.name + "' plays in the editor (relayed) but sends no CORS " +
                           "header, so it will be SILENT in a compiled build unless you proxy it yourself:", url);
                       });
                     }}><I.Plus /> Stream URL</button>
@@ -2492,7 +2492,7 @@ function RoadFixButton({ onCompile, onDone, compact, compileLabel }) {
     setSt({ phase: "busy" });
     B.fixRoads()
       .then((r) => { if (onDone) onDone(r); if (alive.current) setSt({ phase: "done", r }); })
-      .catch((e) => { if (alive.current) setSt({ phase: "error", msg: String(e && e.message || e) }); console.error("[a-land editor] re-carve roads:", e); });
+      .catch((e) => { if (alive.current) setSt({ phase: "error", msg: String(e && e.message || e) }); console.error("[a-faraway-land editor] re-carve roads:", e); });
   };
   const saveAndCompile = () => {
     setSt((s) => ({ ...s, saving: true }));
@@ -2573,7 +2573,7 @@ function CompilePopover({ onClose }) {
       },
     })
       .then((ledger) => { if (alive) { setResult(ledger); setState((s) => ({ ...s, done: ledger.total, total: ledger.total })); } })
-      .catch((err) => { if (alive) setError(String(err && err.message || err)); console.error("[a-land editor] compile failed:", err); });
+      .catch((err) => { if (alive) setError(String(err && err.message || err)); console.error("[a-faraway-land editor] compile failed:", err); });
     return () => { alive = false; if (raf) cancelAnimationFrame(raf); };
   }, [run]);
 
@@ -2804,8 +2804,8 @@ function ErosionModal({ onClose }) {
       runningRef.current = false;
       setBusy(false);
       if (id) onClose();
-      else console.warn("[a-land editor] erosion bake produced nothing");
-    }).catch((err) => { runningRef.current = false; setBusy(false); console.error("[a-land editor] erosion bake error:", err); });
+      else console.warn("[a-faraway-land editor] erosion bake produced nothing");
+    }).catch((err) => { runningRef.current = false; setBusy(false); console.error("[a-faraway-land editor] erosion bake error:", err); });
   };
 
   const pct = Math.round(prog * 100);
@@ -3244,8 +3244,8 @@ function SmoothModal({ onClose }) {
     ).then((id) => {
       setBusy(false);
       if (id) onClose();
-      else console.warn("[a-land editor] smooth produced nothing");
-    }).catch((err) => { setBusy(false); console.error("[a-land editor] smooth error:", err); });
+      else console.warn("[a-faraway-land editor] smooth produced nothing");
+    }).catch((err) => { setBusy(false); console.error("[a-faraway-land editor] smooth error:", err); });
   };
 
   const pct = Math.round(prog * 100);
@@ -3372,8 +3372,8 @@ function ShoreModal({ onClose }) {
     ).then((id) => {
       setBusy(false);
       if (id) onClose();
-      else console.warn("[a-land editor] shore bake produced nothing (no shoreline at this waterline?)");
-    }).catch((err) => { setBusy(false); console.error("[a-land editor] shore bake error:", err); });
+      else console.warn("[a-faraway-land editor] shore bake produced nothing (no shoreline at this waterline?)");
+    }).catch((err) => { setBusy(false); console.error("[a-faraway-land editor] shore bake error:", err); });
   };
 
   const pct = Math.round(prog * 100);

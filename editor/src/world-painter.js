@@ -217,7 +217,7 @@
           });
         }
       } catch(err){
-        console.warn('[a-land] layer preview: op #' + op.action + ' (' + op.kind + '/' + op.toolId + ') skipped', err);
+        console.warn('[a-faraway-land] layer preview: op #' + op.action + ' (' + op.kind + '/' + op.toolId + ') skipped', err);
       }
     }
     return { base: base, own: G, missing: bs.missing };
@@ -344,7 +344,7 @@
     if(S.H) return Promise.resolve(S.H);
     if(!B._heightReady || !B._heightReady()) return Promise.reject(new Error('terrain height is not loaded yet'));
     var r = _sampleCoarse(S.n, S.size);
-    if(r.missing) console.warn('[a-land] World workspace: ' + r.missing + ' cell(s) had no resident height tile and read as the encoding floor');
+    if(r.missing) console.warn('[a-faraway-land] World workspace: ' + r.missing + ' cell(s) had no resident height tile and read as the encoding floor');
     S.H = r.H; S.H0 = r.H.slice(); S.reliefDirty = true; S.version++;
     if(onProgress) onProgress(1);
     return Promise.resolve(S.H);
@@ -947,10 +947,10 @@
       if(S.xform) endTransform(true);
       var filed = [];
       try { filed = push(); }
-      catch(err){ console.error('[a-land] World workspace: push failed — nothing was filed', err); }
+      catch(err){ console.error('[a-faraway-land] World workspace: push failed — nothing was filed', err); }
       S = null;
       B.ui.workspace = 'terrain';
-      if(filed.length) console.info('[a-land] World workspace: pushed ' + filed.length + ' layer(s)');
+      if(filed.length) console.info('[a-faraway-land] World workspace: pushed ' + filed.length + ' layer(s)');
       return Promise.resolve(filed);
     },
     ready: function(){ return !!(S && S.H); },

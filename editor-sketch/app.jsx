@@ -361,6 +361,10 @@ function App() {
     else if (id === "paste") { if (B && B._pasteClipboard) B._pasteClipboard(); }
   };
 
+  const _B = window.ALandEditor;
+  const projectTitle = (_B && ((_B._manifest && _B._manifest.name) || _B.projectId)) || "untitled terrain";
+  useEffect(() => { document.title = projectTitle; }, [projectTitle]);
+
   return (
     <div className="app" style={{ gridTemplateRows: rows }}>
       <div className="titlebar">
@@ -369,8 +373,7 @@ function App() {
           <span>a-faraway-land editor</span>
         </div>
         <div className="meta">
-          <span className="file">untitled terrain</span>
-          <button className="iconbtn" title="Preferences" onClick={() => setModal("preferences")}><I.Cog /></button>
+          <span className="file">{projectTitle}</span>
         </div>
       </div>
 

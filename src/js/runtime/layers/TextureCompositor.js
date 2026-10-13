@@ -166,8 +166,13 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       //So pull resident ancestors into a scoped set, then author bottom-up by LOD.
       if(opts && opts.tileIds) ids = _withResidentAncestors(splatCache, ids);
       ids.sort(function(a, b){ return _lodOf(splatCache, a) - _lodOf(splatCache, b); });
+      //Isolated folders: the fold PROGRAM over the RENDERABLE layers (built after the material
+      //filter, so a folder whose layers all dropped out simply never opens).
+      var groups = plan.groups || null;
+      var prog = (groups && L.foldProgram) ? L.foldProgram(effPlan) : null;
+      if(prog && !L.hasGroups(prog)) prog = null;
       for(var t = 0; t < ids.length; t++){
-        _authorTile(director, ids[t], effPlan, effMat, layerCov, nLayers, tileSize, vScale);
+        _authorTile(director, ids[t], effPlan, effMat, layerCov, nLayers, tileSize, vScale, ctx, prog, groups);
       }
       var _tAuthor = PROF ? PROF.now() : 0;
 
@@ -235,10 +240,34 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       var touched = new Int32Array(nLayers);
       var slotM = new Int32Array(SLOTS), slotW = new Float32Array(SLOTS);
 
+      //Isolated folders: entries with `group` ('begin' = the folder's bottom, 'end' = its top;
+      //L.foldProgram order). Walking top-down an END comes first: save (remaining, mul, s) and
+      //let the folder's layers composite as if alone (remaining 1, their adds scaled by mul =
+      //mul·remaining·s); at its BEGIN the folder's coverage 1 − remaining comes off what was
+      //left, scaled by s = opacity × mask × linked mask. Exact Photoshop "over" for the folder,
+      //with no per-folder material accumulator (contributions are linear). At depth 0 this is
+      //bit-identical to the flat fold (mul = 1).
+      var stR = [], stM = [], stS = [];
       for(var i = 0; i < n; i++){
-        var nT = 0, remaining = 1;
+        var nT = 0, remaining = 1, mul = 1, depth = 0;
         for(var k = nLayers - 1; k >= 0; k--){    //top → bottom (painter's over)
           var lay = layers[k];
+          if(lay.group === 'begin'){
+            if(depth > 0){
+              depth--;
+              var ag = 1 - remaining, rO = stR[depth];
+              remaining = rO - rO * stS[depth] * ag;
+              mul = stM[depth];
+            }
+            continue;
+          }
+          if(lay.group === 'end'){
+            var s = (lay.opacity != null ? lay.opacity : 1) * (lay.mask ? lay.mask[i] : 1) * (lay.coverage ? (lay.coverage[i] || 0) : 1);
+            s = s < 0 ? 0 : (s > 1 ? 1 : s);
+            stR[depth] = remaining; stM[depth] = mul; stS[depth] = s; depth++;
+            mul = mul * remaining * s; remaining = 1;
+            continue;
+          }
           var mi = lay.materialIdx;
           if(mi == null || mi < 0 || mi >= EMPTY_ID) continue;
           var op = (lay.opacity != null ? lay.opacity : 1);
@@ -251,13 +280,13 @@ ALand.runtime.layers = ALand.runtime.layers || {};
           }
           if(a <= 0) continue;
           if(a > 1) a = 1;
-          var add = remaining * a;
+          var add = mul * remaining * a;
           if(add > 0){
             if(acc[mi] === 0) touched[nT++] = mi;
             acc[mi] += add;
-            remaining -= add;
           }
-          if(remaining <= 0.0001) break;
+          remaining -= remaining * a;
+          if(depth === 0 && remaining <= 0.0001) break;
         }
 
         //Keep the SLOTS strongest materials, strongest first. Repeated max-pick: nT is the
@@ -1228,7 +1257,42 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   }
 
   //Author one splat tile (all four halves) from the folded layer coverage.
-  function _authorTile(director, id, plan, planMat, layerCov, nLayers, tileSize, vScale){
+  //A linked library mask (plan entry .maskRef) gates a layer's coverage: it is folded INTO the
+  //coverage buffer here, so both folds (GPU and CPU) see it with no shader change. A fill
+  //layer becomes "paint the mask" (fill = coverage 1, so cov × mask = mask); the base layer
+  //is the floor and is never gated (same as its procedural mask). Returns the buffer to fold,
+  //or undefined when the layer has no linked mask (use the plain path).
+  function _rasterCoverage(entry, cov, splat, ctx, heightTile){
+    if(entry.isBase || !entry.maskRef || !ctx || !ctx.maskTile) return undefined;
+    //Live terrain steps in the mask read the height tile of the same id (shared lattice).
+    var rm = ctx.maskTile(entry.maskRef, splat, heightTile && heightTile.data);
+    var n = splat.width * splat.height;
+    if(!rm || rm.length !== n) return undefined;
+    var out = new Float32Array(n);
+    if(entry.fill){ out.set(rm); return out; }
+    if(!cov) return null;
+    for(var i = 0; i < n; i++) out[i] = (cov[i] || 0) * rm[i];
+    return out;
+  }
+
+  //A folder's per-tile fold entry (its END marker): opacity, procedural mask and linked mask.
+  //`gpu` → mask SPEC (computed in the shader); else the CPU mask buffer over the height tile.
+  function _groupEntry(g, splat, heightTile, w, h, spacing, vScale, director, ctx, gpu){
+    var mspec = L.normalizeMask(g.mask), active = L.maskActive(mspec);
+    var rm = (g.maskRef && ctx && ctx.maskTile) ? ctx.maskTile(g.maskRef, splat, heightTile && heightTile.data) : null;
+    if(rm && rm.length !== w * h) rm = null;
+    if(gpu) return { mode: 'gend', group: 'end', coverage: rm, opacity: (g.opacity != null ? g.opacity : 1),
+                     maskSpec: active ? mspec : null, materialIdx: -1 };
+    var mask = (active && heightTile && heightTile.data)
+      ? L.LayerMask.compute(mspec, heightTile.data, { width: w, height: h, spacingWorld: spacing, vScale: vScale, seaLevelN: director._seaLevelN })
+      : null;
+    return { group: 'end', coverage: rm, opacity: (g.opacity != null ? g.opacity : 1), mask: mask, materialIdx: -1 };
+  }
+
+  function _authorTile(director, id, plan, planMat, layerCov, nLayers, tileSize, vScale, ctx, prog, groups){
+    //The order layers (and folder markers) fold in. No isolating folder → the layers as-is.
+    var seq = prog;
+    if(!seq){ seq = []; for(var q = 0; q < nLayers; q++) seq.push({ op: 'layer', k: q }); }
     var splat = director.splatCache.get(id);
     if(!splat) return;
 
@@ -1249,9 +1313,12 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     //project load", concentrated on the masked fill layers (rock-on-slope,
     //snow-on-altitude) which are exactly the ones this bail exists for.
     if(!heightTile || !heightTile.data){
+      //A linked mask with live terrain steps (ctx.maskIsLive) reads the height tile too.
+      var liveRef = function(r){ return !!(r && ctx && ctx.maskIsLive && ctx.maskIsLive(r)); };
       for(var g = 0; g < nLayers; g++){
-        if(!plan[g].isBase && L.maskActive(L.normalizeMask(plan[g].mask))) return;
+        if(!plan[g].isBase && (L.maskActive(L.normalizeMask(plan[g].mask)) || liveRef(plan[g].maskRef))) return;
       }
+      if(groups) for(var gk in groups){ if(groups.hasOwnProperty(gk) && (L.maskActive(L.normalizeMask(groups[gk].mask)) || liveRef(groups[gk].maskRef))) return; }
     }
 
     var halves = _tileHalves(director, id, splat);
@@ -1268,12 +1335,18 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     if(director._splatGPU){
       var _pm = _prof ? performance.now() : 0;
       var gpuLayers = [];
-      for(var k = 0; k < nLayers; k++){
+      for(var si = 0; si < seq.length; si++){
+        var ins = seq[si];
+        if(ins.op === 'begin'){ gpuLayers.push({ mode: 'gbegin', group: 'begin', coverage: null, opacity: 1, maskSpec: null, materialIdx: -1 }); continue; }
+        if(ins.op === 'end'){ gpuLayers.push(_groupEntry(groups[ins.gid] || {}, splat, heightTile, w, h, spacing, vScale, director, ctx, true)); continue; }
+        var k = ins.k;
         var cov = layerCov[k];
         var mspec = L.normalizeMask(plan[k].mask);
+        var cdata = cov === null ? null : (cov[id] ? cov[id].data : null);
+        var rc = _rasterCoverage(plan[k], cdata, splat, ctx, heightTile);
         gpuLayers.push({
-          mode: plan[k].isBase ? 'base' : (plan[k].fill ? 'fill' : 'paint'),
-          coverage: cov === null ? null : (cov[id] ? cov[id].data : null),
+          mode: plan[k].isBase ? 'base' : ((plan[k].fill && rc === undefined) ? 'fill' : 'paint'),
+          coverage: rc !== undefined ? rc : cdata,
           opacity: (plan[k].opacity != null ? plan[k].opacity : 1),
           maskSpec: L.maskActive(mspec) ? mspec : null,
           materialIdx: planMat[k]
@@ -1314,17 +1387,23 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     //CPU fallback (headless / no renderer): compute masks on the CPU, then fold.
     var _pm2 = _prof ? performance.now() : 0;
     var layers = [];
-    for(var k2 = 0; k2 < nLayers; k2++){
+    for(var si2 = 0; si2 < seq.length; si2++){
+      var ins2 = seq[si2];
+      if(ins2.op === 'begin'){ layers.push({ group: 'begin', materialIdx: -1 }); continue; }
+      if(ins2.op === 'end'){ layers.push(_groupEntry(groups[ins2.gid] || {}, splat, heightTile, w, h, spacing, vScale, director, ctx, false)); continue; }
+      var k2 = ins2.k;
       var cov2 = layerCov[k2];
       var mask = null;
       var mspec2 = L.normalizeMask(plan[k2].mask);
       if(L.maskActive(mspec2) && heightTile && heightTile.data){
         mask = L.LayerMask.compute(mspec2, heightTile.data, { width: w, height: h, spacingWorld: spacing, vScale: vScale, seaLevelN: director._seaLevelN });
       }
+      var cdata2 = cov2 === null ? null : (cov2[id] ? cov2[id].data : null);
+      var rc2 = _rasterCoverage(plan[k2], cdata2, splat, ctx, heightTile);
       layers.push({
         isBase: !!plan[k2].isBase,
-        fill: !!plan[k2].fill,
-        coverage: cov2 === null ? null : (cov2[id] ? cov2[id].data : null),
+        fill: !!plan[k2].fill && rc2 === undefined,
+        coverage: rc2 !== undefined ? rc2 : cdata2,
         opacity: (plan[k2].opacity != null ? plan[k2].opacity : 1),
         mask: mask,
         materialIdx: planMat[k2]

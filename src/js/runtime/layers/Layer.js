@@ -53,8 +53,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       materialId: t.materialId || null,
       tiling:     (typeof t.tiling === 'number' && t.tiling > 0) ? t.tiling : 8,
       fill:       !!t.fill,
-      fromRoutes: !!t.fromRoutes,
-      mask:       L.normalizeMask(t.mask)
+      fromRoutes: !!t.fromRoutes
     };
   };
 
@@ -84,7 +83,6 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     return {
       instances: o.instances || [],   //committed placements (folded from the op log)
       palette:   o.palette || [],     //authoring set (emitter clips / light presets), weight + range
-      mask:      L.normalizeMask(o.mask),
       paths:     o.paths || {},        //re-editable vector runs (Line/Spline/River/Road), keyed by pathId
       //chunk-level settings (sea level, water type, GI defaults, …). Beds are the one kind
       //with a TYPED params block, because for them params IS the content.
@@ -201,6 +199,54 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     return s <= 0 ? ('#' + hx(l) + hx(l) + hx(l)) : ('#' + hx(ch(h + 1 / 3)) + hx(ch(h)) + hx(ch(h - 1 / 3)));
   };
 
+  //A layer's (or folder's) link to a saved library mask (MaskLibrary). Multiplies with the
+  //inline procedural mask. null = none.
+  //  id      — MaskLibrary entry id.
+  //  invert  — use 1 − mask.
+  //  amount  — 0..1: how strongly the mask gates (0 = ignored, 1 = full).
+  //  enabled — off keeps the link but stops it gating (like a layer eye).
+  L.normalizeMaskRef = function(r){
+    if(!r || r.id == null) return null;
+    var a = (typeof r.amount === 'number' && r.amount === r.amount) ? Math.max(0, Math.min(1, r.amount)) : 1;
+    return { id: String(r.id), invert: !!r.invert, amount: a, enabled: r.enabled !== false };
+  };
+  L.maskRefActive = function(r){ return !!(r && r.id != null && r.enabled !== false && r.amount > 0); };
+
+  //Folder compositing: 'pass' = today's behaviour (a folder only multiplies its opacity and
+  //visibility into its children); 'isolate' = its children composite on their own first, and
+  //the RESULT blends into what is below through the folder's mask + opacity (Photoshop). A
+  //folder linking a mask is always isolated (see L.groupIsolates).
+  L.COMPOSE_OPS = ['pass', 'isolate'];
+  L.normalizeCompose = function(c){ return c === 'isolate' ? 'isolate' : 'pass'; };
+  L.groupIsolates = function(g){
+    if(!g || g.kind !== 'group' || g.root) return false;
+    return g.compose === 'isolate' || L.maskRefActive(g.maskRef);
+  };
+
+  //The fold PROGRAM for a bottom-to-top plan whose entries carry `gpath` (their isolating
+  //folders, outermost first): [{op:'begin', gid} | {op:'layer', k} | {op:'end', gid}], with
+  //'begin' at a folder's bottom and 'end' at its top. Both compositors run it — terrain
+  //bottom-up (begin = start a fresh accumulator over the ground below, end = blend the folder
+  //result back through its mask), texture top-down (end first). A plan with no isolating
+  //folders is just its layers in order. Folders whose layers all dropped out never appear.
+  L.foldProgram = function(entries){
+    var prog = [], cur = [], j;
+    for(var k = 0; k < entries.length; k++){
+      var gp = entries[k].gpath || [], c = 0;
+      while(c < cur.length && c < gp.length && cur[c] === gp[c]) c++;
+      for(j = cur.length - 1; j >= c; j--) prog.push({ op: 'end', gid: cur[j] });
+      for(j = c; j < gp.length; j++) prog.push({ op: 'begin', gid: gp[j] });
+      prog.push({ op: 'layer', k: k });
+      cur = gp;
+    }
+    for(j = cur.length - 1; j >= 0; j--) prog.push({ op: 'end', gid: cur[j] });
+    return prog;
+  };
+  L.hasGroups = function(prog){
+    for(var i = 0; i < prog.length; i++) if(prog[i].op !== 'layer') return true;
+    return false;
+  };
+
   var _seq = 0;
   function _genId(kind){ return (kind || 'layer') + '-' + (++_seq) + '-' + ((Math.random() * 1e6) | 0); }
 
@@ -227,15 +273,20 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       //subgroups + content inherit it from their root ancestor.
       root:     !!spec.root,
       chunk:    spec.chunk || null,
-      _dirtyRegions: []
+      _dirtyRegions: [],
+      //Where the layer applies: a linked mask from the project's mask library (MaskLibrary),
+      //for every kind that can be gated — terrain, texture, objects layers and folders.
+      maskRef:  L.normalizeMaskRef(spec.maskRef)
     };
 
     //Per-kind payload — kept on the layer so serialization is one flat object.
-    if(kind === 'terrain'){
+    if(kind === 'group'){
+      //How a folder composites (its gate is its maskRef, like a layer's).
+      layer.compose = L.normalizeCompose(spec.compose);
+    } else if(kind === 'terrain'){
       layer.isBase = !!spec.isBase;            //the immovable floor (identity delta)
-      layer.mask = L.normalizeMask(spec.mask); //procedural gate (none|height|slope)
     } else if(kind === 'texture'){
-      //RIGHT model: one PBR material per layer with its own tiling + procedural mask.
+      //RIGHT model: one PBR material per layer with its own tiling.
       //Coverage (where the material shows) is painted into the op log and folded by
       //TextureCompositor into the splat tiles. `isBase` = the bottom layer that covers
       //the world fully (no painting needed); every other layer paints on top of it.
@@ -246,11 +297,9 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       //set: assets this layer scatters/places, each with a weight + per-instance scale range
       //(empty → tools fall back to the single active asset). Persisted whole via serializeLayer.
       var o = spec.objects || {};
-      //mask = procedural gate (none|height|slope|aspect|curvature) limiting WHERE Scatter/Line/
-      //Path may drop instances (evaluated per-point at placement; baked into the committed ops).
       //paths = re-editable vector runs (Line/Path), keyed by pathId; derived by ObjectCompositor.fold
       //from the layer's `path` ops (the ops are the truth — this is just the live cache).
-      layer.objects = { scatter: o.scatter || null, instances: o.instances || [], palette: o.palette || [], mask: L.normalizeMask(o.mask), paths: o.paths || {} };
+      layer.objects = { scatter: o.scatter || null, instances: o.instances || [], palette: o.palette || [], paths: o.paths || {} };
     } else if(L.PLACEMENT_KINDS.indexOf(kind) >= 0){
       //Sound/Bed/Water/Paths/Lighting: one placement payload (named after the kind so
       //serialization stays a flat single object, like `objects`).
@@ -291,7 +340,9 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       collapsed: layer.collapsed, visible: layer.visible, opacity: layer.opacity,
       blend: layer.blend, root: layer.root, chunk: layer.chunk, opLog: layer.opLog.toJSON()
     };
-    if(layer.kind === 'terrain'){ out.isBase = layer.isBase; out.mask = layer.mask; }
+    if(layer.maskRef) out.maskRef = layer.maskRef;
+    if(layer.kind === 'group') out.compose = layer.compose;
+    if(layer.kind === 'terrain') out.isBase = layer.isBase;
     if(layer.kind === 'texture'){ out.isBase = layer.isBase; out.texture = layer.texture; }
     if(layer.kind === 'objects') out.objects = layer.objects;
     if(L.PLACEMENT_KINDS.indexOf(layer.kind) >= 0) out[layer.kind] = layer[layer.kind];

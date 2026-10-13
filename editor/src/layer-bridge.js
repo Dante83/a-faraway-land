@@ -137,6 +137,7 @@
   //meta + dab list bridge.js captured, tag it with the active layer, and record both
   //the op (authoring truth) and the command (render cache) into that layer's history.
   B._fileStroke = function(command, meta, dabs){
+    B._sculptLive = false;                   //the release refold reads the ground fresh
     var layerId = _targetLayerId();
     var op = L.Operation({
       layerId: layerId,
@@ -260,7 +261,11 @@
       //Resolve a live noise op's whole-world delta grid: generated on demand (GPU fast
       //path, CPU reference fallback) and cached by content hash, so replay/undo/reload
       //all reproduce the exact same grid from the params alone.
-      resolveNoise: function(op){ return B._resolveNoiseField ? B._resolveNoiseField(op) : null; }
+      resolveNoise: function(op){ return B._resolveNoiseField ? B._resolveNoiseField(op) : null; },
+      //A linked library mask's per-tile gate weights (layer.maskRef → B.masks), or null.
+      maskTile: function(ref, tile, surf){ return B.masks ? B.masks.refTileFor(ref, tile, surf) : null; },
+      //Does a linked mask hold live terrain steps (so it needs the tile's height surface)?
+      maskIsLive: function(ref){ return !!(ref && B.masks && B.masks.isLive && B.masks.isLive(ref.id)); }
     };
   }
 
@@ -270,12 +275,56 @@
     while(p && guard++ < 64){ var g = stack.find(p); if(!g || !g.visible) return false; p = g.parentId; }
     return true;
   }
-  //Effective opacity = product of the node's + all ancestor groups' opacities.
-  function _effectiveOpacity(stack, l){
-    var o = (l.opacity != null ? l.opacity : 1), p = l.parentId, guard = 0;
-    while(p && guard++ < 64){ var g = stack.find(p); if(!g) break; o *= (g.opacity != null ? g.opacity : 1); p = g.parentId; }
-    return o;
+  //Folder compositing context of a node (layer OR folder): the opacity it folds with — its own
+  //× every PASS-THROUGH folder above it, up to the nearest ISOLATING one (whose opacity is
+  //applied once, to the folder's composited result) — and its isolating folders, outermost
+  //first (`gpath`, what L.foldProgram nests by). With no isolating folder anywhere this is
+  //exactly _effectiveOpacity and an empty gpath, i.e. the old flat fold.
+  function _foldCtx(stack, l){
+    var o = (l.opacity != null ? l.opacity : 1), gpath = [], cut = false, p = l.parentId, guard = 0;
+    while(p && guard++ < 64){
+      var g = stack.find(p); if(!g) break;
+      if(L.groupIsolates(g)){ gpath.unshift(g.id); cut = true; }
+      else if(!cut) o *= (g.opacity != null ? g.opacity : 1);
+      p = g.parentId;
+    }
+    return { opacity: o, gpath: gpath };
   }
+  //A layer/folder's linked mask, resolved for a fold plan entry → { mask, maskRef }
+  //(B.masks.resolveRef): a mask that is just one live terrain step comes back as the plan's
+  //procedural `mask` spec (the compositors' fast path, GPU included); anything else stays a
+  //maskRef (the per-tile path).
+  function _gateOf(ref){
+    var r = (B.masks && B.masks.resolveRef) ? B.masks.resolveRef(ref) : { spec: null, ref: L.maskRefActive(ref) ? ref : null };
+    return { mask: r.spec || L.normalizeMask(null), maskRef: r.ref };
+  }
+  B._gateOf = _gateOf;
+  //The live terrain specs a linked mask reads, so callers can ask "does it read the ground /
+  //the waterline / the insolation field?".
+  function _gateSpecs(ref){
+    return (L.maskRefActive(ref) && B.masks && B.masks.liveSpecs) ? B.masks.liveSpecs(ref.id) : [];
+  }
+  B._gateSpecs = _gateSpecs;
+
+  //The isolating folders a plan's entries name → { gid: {opacity, mask, maskRef} }, the
+  //per-folder half of the fold program. Attached to the plan array as plan.groups.
+  function _planGroups(stack, plan){
+    var groups = {}, any = false;
+    for(var i = 0; i < plan.length; i++){
+      var gp = plan[i].gpath;
+      for(var j = 0; gp && j < gp.length; j++){
+        var gid = gp[j];
+        if(groups[gid]) continue;
+        var g = stack.find(gid); if(!g) continue;
+        var gg = _gateOf(g.maskRef);
+        groups[gid] = { opacity: _foldCtx(stack, g).opacity, mask: gg.mask, maskRef: gg.maskRef };
+        any = true;
+      }
+    }
+    plan.groups = any ? groups : null;
+    return plan;
+  }
+  B._foldCtx = _foldCtx;
 
   //Bottom-to-top fold plan: each visible terrain layer with its (non-baked) ops, its
   //blend mode, and its effective opacity. The compositor folds these over the base.
@@ -293,10 +342,12 @@
       if(l.kind !== 'terrain' || !l.visible || !_ancestorsVisible(stack, l)) continue;
       var eff = L.effectiveOps(l.opLog.ops), ops = [];
       for(var j = 0; j < eff.length; j++) ops.push({ op: eff[j] });
-      plan.push({ layerId: l.id, blend: L.normalizeBlend(l.blend), opacity: _effectiveOpacity(stack, l), mask: L.normalizeMask(l.mask), ops: ops });
+      var fc = _foldCtx(stack, l), gt = _gateOf(l.maskRef);
+      plan.push({ layerId: l.id, blend: L.normalizeBlend(l.blend), opacity: fc.opacity, mask: gt.mask,
+                  maskRef: gt.maskRef, gpath: fc.gpath, ops: ops });
     }
     plan.reverse();                          //display is top-to-bottom; fold bottom-to-top
-    return plan;
+    return _planGroups(stack, plan);
   }
 
   //Every visible grid-asset op (bake/smooth deltas AND committed transform deltas) in
@@ -394,6 +445,7 @@
         if(p.isBase) continue;
         if(p.fill || p.routes) return true;
         if(L.maskActive(L.normalizeMask(p.mask))) return true;
+        if(p.maskRef && B.masks && B.masks.isLive && B.masks.isLive(p.maskRef.id)) return true;
       }
     } catch(e){}
     return false;
@@ -455,6 +507,14 @@
       if(plan[i].blend !== 'add') nonAdditive = true;
       if(plan[i].opacity < 0.999) nonAdditive = true;
       if(L.maskActive(plan[i].mask)) nonAdditive = true;
+      if(plan[i].maskRef) nonAdditive = true;
+    }
+    //An isolating folder that actually changes anything (a mask, or opacity < 1) makes the
+    //live add-only fast path wrong: its result is gated as a whole.
+    var gs = plan.groups;
+    if(gs) for(var gid in gs){
+      var g = gs[gid];
+      if(g.opacity < 0.999 || L.maskActive(g.mask) || g.maskRef) nonAdditive = true;
     }
     return nonAdditive;
   }
@@ -2218,8 +2278,9 @@
     if(!B.director) return false;
     var plan = _buildTextureFoldPlan();
     for(var i = 0; i < plan.length; i++){
-      var ms = L.normalizeMask(plan[i].mask);
-      if(L.maskActive(ms) && ms.type === 'insolation') return true;
+      var ms = L.normalizeMask(plan[i].mask), sp = _gateSpecs(plan[i].maskRef);
+      if(L.maskActive(ms)) sp.push(ms);
+      for(var k = 0; k < sp.length; k++) if(sp[k].type === 'insolation') return true;
     }
     return false;
   };
@@ -2710,6 +2771,7 @@
     catch(err){ B._noiseGPUFailed = true; console.warn('[a-faraway-land editor] NoiseGenGPU unavailable — CPU generation:', err); return null; }
     return B._noiseGPU;
   }
+  B._ensureNoiseGPU = _ensureNoiseGPU;     //mask-store's noise generator shares the one GPU path
 
   //fieldId → { delta, w, h, worldX, worldZ }, generating on miss. The cached grid is
   //the SINGLE producer for every consumer of this spec (sync fold, worker shipment,
@@ -2926,7 +2988,11 @@
       resolveTip: function(tipId){ return B._resolveTip ? B._resolveTip(tipId) : null; },
       //Frozen coverage snapshots for clipboard paste ops (payload.srcId) live in the same
       //grid-asset store as the height deltas.
-      resolveBake: function(id){ return (B._bakeAssets && id) ? B._bakeAssets[id] : null; }
+      resolveBake: function(id){ return (B._bakeAssets && id) ? B._bakeAssets[id] : null; },
+      //A linked library mask's per-tile gate weights (layer.maskRef → B.masks), or null.
+      maskTile: function(ref, tile, surf){ return B.masks ? B.masks.refTileFor(ref, tile, surf) : null; },
+      //Does a linked mask hold live terrain steps (so it needs the tile's height surface)?
+      maskIsLive: function(ref){ return !!(ref && B.masks && B.masks.isLive && B.masks.isLive(ref.id)); }
     };
   }
 
@@ -2939,11 +3005,12 @@
       if(l.kind !== 'texture' || !l.visible || !_ancestorsVisible(stack, l)) continue;
       var ops = [];
       for(var j = 0; j < l.opLog.ops.length; j++){ if(!l.opLog.ops[j].baked) ops.push({ op: l.opLog.ops[j] }); }
-      var tx = l.texture || {};
+      var tx = l.texture || {}, tfc = _foldCtx(stack, l), tg = _gateOf(l.maskRef);
       var entry = {
         layerId: l.id, materialId: tx.materialId || null, tiling: tx.tiling || 8,
         isBase: !!l.isBase, fill: !!tx.fill, blend: L.normalizeTexBlend(l.blend),
-        opacity: _effectiveOpacity(stack, l), mask: L.normalizeMask(tx.mask), ops: ops
+        opacity: tfc.opacity, mask: tg.mask,
+        maskRef: tg.maskRef, gpath: tfc.gpath, ops: ops
       };
       //fromRoutes layer: generated coverage — attach the ribbon samplers of every visible
       //route painting with this material, plus a geometry fingerprint (the compositor's
@@ -2991,7 +3058,7 @@
       plan.push(entry);
     }
     plan.reverse();
-    return plan;
+    return _planGroups(stack, plan);
   }
 
   //True when some visible texture layer's coverage depends on the terrain surface —
@@ -3004,7 +3071,14 @@
       var l = ls[i];
       if(l.kind !== 'texture' || !l.visible || !_ancestorsVisible(B.layers._stack, l)) continue;
       var tx = l.texture || {};
-      if(tx.fill || L.maskActive(L.normalizeMask(tx.mask))) return true;
+      if(tx.fill || _gateSpecs(l.maskRef).length) return true;
+      //…or sits in an isolating folder whose mask reads the ground.
+      var p = l.parentId, guard = 0;
+      while(p && guard++ < 64){
+        var g = B.layers._stack.find(p); if(!g) break;
+        if(g.kind === 'group' && !g.root && _gateSpecs(g.maskRef).length) return true;
+        p = g.parentId;
+      }
     }
     return false;
   }
@@ -3149,6 +3223,7 @@
     _arm();
   }
   B._scheduleTextureRecompute = _scheduleTextureRecompute;
+  B._scheduleTextureTiles = _scheduleTextureTiles;   //mask-edit re-folds a live mask stroke's footprint
 
   //Live auto-texture WHILE sculpting: each height dab changes the height-dependent texture
   //masks (rock-on-slopes, dirt-in-valleys), so re-fold the dab's footprint tiles. The GPU
@@ -3158,6 +3233,9 @@
   //Coalesced per-frame via _scheduleTextureTiles; the release recompute is the authoritative
   //fold. Needs the GPU compositor (mask on CPU would make this a per-frame stall).
   B._onSculptDab = function(hit, opts){
+    //Marks a sculpt drag in flight: CPU-folded live masks hold their last tile result until
+    //the stroke files (mask-store _runTile). Cleared in _fileStroke.
+    B._sculptLive = true; B._sculptDabAt = performance.now();
     var d = B.director;
     if(!d || !d._splatGPU || !_textureDependsOnHeight()) return;
     var ids = _texTilesForDab(hit.worldX, hit.worldZ, opts.radius);
@@ -4164,12 +4242,14 @@
     _syncSeaLevelN();
     B._updateSeaPreview();
     //Only refold what actually reads the waterline.
-    var seaMask = function(m){ m = L.normalizeMask(m); return L.maskActive(m) && (m.type === 'water' || m.type === 'shoreline'); };
+    var seaMask = function(ref){
+      return _gateSpecs(ref).some(function(m){ return m.type === 'water' || m.type === 'shoreline'; });
+    };
     var ls = (B.layers && B.layers._stack && B.layers._stack.layers) || [];
     var terr = false, tex = false;
     for(var i = 0; i < ls.length; i++){
-      if(ls[i].kind === 'texture'){ if(seaMask((ls[i].texture || {}).mask)) tex = true; }
-      else if(seaMask(ls[i].mask)) terr = true;
+      if(ls[i].kind === 'texture'){ if(seaMask(ls[i].maskRef)) tex = true; }
+      else if(seaMask(ls[i].maskRef)) terr = true;
     }
     if(terr) _scheduleRecompute();
     if(tex || terr) _scheduleTextureRecompute();
@@ -5704,6 +5784,14 @@
   B._updateBedPaintOverlay = function(){
     var d = B.director;
     if(!d || !d.parentObject3D || typeof THREE === 'undefined') return;
+    //The overlay channel is shared with the saved masks (mask-edit.js): a selected mask, a
+    //layer previewing its linked mask, or the Masks view mode own it. Hand it over rather
+    //than clearing it, or every mode switch would wipe the red off the ground.
+    if(B.maskEdit && B.maskEdit.wantsOverlay && B.maskEdit.wantsOverlay()){
+      if(_bedPaintMesh) _bedPaintMesh.visible = false;
+      B.maskEdit.refresh();
+      return;
+    }
     //Shown while a bed tool is up, and pinned on by the Ambience view mode so you can see
     //every region without holding a brush.
     var show = !!(B.ui && (B.ui.mode === 'ambience' || B.ui.viewMode === 'ambience'));
@@ -9010,8 +9098,31 @@
   //line/path gate each candidate point by it, so placement respects height/slope/aspect/curvature/insolation/wind.
   B._activeObjectMask = function(){
     var id = _targetObjectLayerId(), l = id ? B.layers._stack.find(id) : null;
-    var m = l && l.objects && l.objects.mask;
+    if(!l) return null;
+    var m = _gateOf(l.maskRef).mask;
     return (m && L.maskActive && L.maskActive(m)) ? m : null;
+  };
+  //Every OTHER gate on the active objects layer's placement: its linked library mask, plus
+  //each ancestor folder's procedural mask and linked mask (objects have no compositing — a
+  //folder's masks simply gate everything placed under it). → { refs:[maskRef], procs:[spec] }.
+  B._activeObjectGates = function(){
+    var id = _targetObjectLayerId(), stack = B.layers._stack, l = id ? stack.find(id) : null;
+    var out = { refs: [], procs: [] };
+    if(!l) return out;
+    //The layer's own link: a one-step live mask already came back as _activeObjectMask's spec.
+    var lg = _gateOf(l.maskRef);
+    if(lg.maskRef) out.refs.push(lg.maskRef);
+    var p = l.parentId, guard = 0;
+    while(p && guard++ < 64){
+      var g = stack.find(p); if(!g) break;
+      if(!g.root){
+        var gg = _gateOf(g.maskRef);
+        if(gg.maskRef) out.refs.push(gg.maskRef);
+        if(L.maskActive(gg.mask)) out.procs.push(gg.mask);
+      }
+      p = g.parentId;
+    }
+    return out;
   };
 
   //Ghost-preview a list of (uncommitted) instances on the live surface, and clear it.
@@ -10326,6 +10437,9 @@
         _bootStep('grid', 'active');
         return B.loadGridAssets ? B.loadGridAssets() : Promise.resolve(0);
       })
+      //Saved masks right after their grid assets and before the stack: a layer's maskRef
+      //must resolve on the very first fold.
+      .then(function(){ return B.loadMasks ? B.loadMasks() : 0; })
       .then(function(){
         _bootStep('grid', 'done');
         //Tiles have been streaming throughout the fetch above and were composed against an
@@ -10344,7 +10458,12 @@
         if(!r.ok) throw new Error('HTTP ' + r.status + ' reading layers.json');
         return r.json();
       })
-      .then(function(doc){ if(doc) B.layers.load(doc); })
+      .then(function(doc){
+        if(doc) B.layers.load(doc);
+        //A never-saved project runs the default stack: give its Rock / Dirt their starter
+        //masks (steep slopes / low ground) before the first fold reads the stack.
+        else if(B.masks && B.masks.seedDefaults) B.masks.seedDefaults();
+      })
       ['catch'](function(err){
         _bootStep('layers', 'error', String(err && err.message || err));
         console.error('[a-faraway-land editor] could not load layers.json — the layer stack is NOT what is on disk:', err);

@@ -94,6 +94,15 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       return 'Noise' + (nt ? ' · ' + nt : '');
     }
     if(op.kind === 'covgrid') return 'Shore material';
+    //A saved mask's generator step ("Generate · Slope (Subtract)"); editing one files a new op.
+    if(op.kind === 'mgen'){
+      var mp = op.payload || {}, gt = (mp.gen && mp.gen.type) || 'fill';
+      var GN = { fill: 'Fill', noise: 'Noise' }, CN = { add: 'Add', sub: 'Subtract', mul: 'Multiply', max: 'Max', min: 'Min', set: 'Replace' };
+      var gname = GN[gt] || (gt.charAt(0).toUpperCase() + gt.slice(1));
+      if(gt === 'noise' && mp.gen.params && mp.gen.params.type) gname += ' ' + mp.gen.params.type;
+      if(mp.removed) return 'Remove · ' + gname;
+      return 'Generate · ' + gname + ' (' + (CN[mp.combine] || 'Add') + ')';
+    }
     if(op.kind === 'smooth'){
       var ps = (op.payload && op.payload.passes) || 0;
       return 'Smooth' + (ps ? ' · ' + ps + 'p' : '');

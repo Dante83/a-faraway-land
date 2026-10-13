@@ -28,10 +28,19 @@ function WorldCanvas({ state, setState }) {
   const [, setTick] = useState(0);
   const bump = () => setTick(t => t + 1);
 
-  const activeId = snap && snap.activeId;
-  const activeLayer = snap && (snap.layers || []).find(l => l.id === activeId);
+  // The paint target: a saved mask when one is picked under "Paint into → Masks" (masks aren't
+  // layers, so they can't be the active layer), else the active layer.
+  const [, setTargetTick] = useState(0);
+  useEffect(() => {
+    const on = () => setTargetTick(t => t + 1);
+    window.addEventListener("aland:world-target", on);
+    return () => window.removeEventListener("aland:world-target", on);
+  }, []);
+  // The Masks ROOT row selected (no mask picked): nothing to paint — never the layer behind it.
+  const masksRoot = !!(window.masksRootSelected && window.masksRootSelected());
+  const activeId = masksRoot ? null : ((WP && WP.target && WP.target()) || (snap && snap.activeId));
   const kind = WP && activeId ? WP.kindOf(activeId) : null;
-  const paintable = !!(WP && activeLayer && B.layers._stack && WP.isPaintable(B.layers._stack.find(activeId)));
+  const paintable = !!(WP && activeId && B.layers._stack && WP.isPaintableId(activeId));
   const range = worldRangeOf(state);
   const heightM = worldHeightOf(state);
   const tv = state.toolValues[state.tool] || {};
@@ -98,11 +107,18 @@ function WorldCanvas({ state, setState }) {
       }
     } else {
       const rel = WP.relief(), fade = (state.worldRelief ?? 35) / 100 * 0.6 * 255;
+      // A saved mask reads RED where painted, over the relief — the same key as the 3D overlay,
+      // so a mask looks like a mask wherever you meet it. Layer coverage stays white.
+      const red = kind === "mask";
       for (let y = r[1]; y <= r[3]; y++) for (let x = r[0]; x <= r[2]; x++) {
         const i = y * n + x, m = g[i] < 0 ? 0 : (g[i] > 1 ? 1 : g[i]);
-        const base = rel ? rel[i] * fade : 0;
-        const v = base * (1 - m) + 255 * m, j = i * 4;
-        px[j] = px[j + 1] = px[j + 2] = v; px[j + 3] = 255;
+        const base = rel ? rel[i] * fade : 0, j = i * 4;
+        if (red) {
+          px[j] = base * (1 - m) + 230 * m; px[j + 1] = base * (1 - m) + 40 * m; px[j + 2] = base * (1 - m) + 50 * m;
+        } else {
+          px[j] = px[j + 1] = px[j + 2] = base * (1 - m) + 255 * m;
+        }
+        px[j + 3] = 255;
       }
     }
     off.ctx.putImageData(off.img, 0, 0, r[0], r[1], r[2] - r[0] + 1, r[3] - r[1] + 1);

@@ -131,6 +131,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     //  row 0: maskType, maskMin, maskMax, maskFeather
     //  row 1: maskFeatherHi, maskInvert, maskAzimuth, maskAltitude
     //  row 2: opacity, materialIdx, covSlot, covConst
+    //  row 3: kind (0 layer, 1 folder BEGIN = its bottom, 2 folder END = its top), -, -, -
     'uniform sampler2D u_spec;',
     'uniform sampler2D u_height;',    //RedFormat height tile (same grid as the splat)
     'uniform vec2  u_texel;',         //1/width, 1/height — neighbour step
@@ -144,6 +145,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     'uniform int   u_hasSea;',        //0 → no sea level set: shoreline/water masks read 0
     'const float DEG = 57.29577951308232;',
     'const float CURV_GAIN = 3.0;',
+    '#define MAX_GDEPTH 6',
     SLOTS_GLSL,
     //smoothstep across [e0,e1] (matches LayerMask._ramp, incl. the e1<=e0 step case).
     'float ramp(float x, float e0, float e1){',
@@ -190,7 +192,26 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     '  ivec2 px = ivec2(gl_FragCoord.xy);',            //the fold renders 1:1, so this is the texel
     '  slotsInit();',
     '  float remaining = 1.0;',
+    //Isolated folders (TextureCompositor.foldTile's stack machine, exactly): walking top-down
+    //a folder's END comes first — save (remaining, mul, s) and let its layers composite as if
+    //alone (remaining 1, everything they add scaled by mul); at its BEGIN, the folder's own
+    //coverage 1 − remaining comes off what is left below, scaled by s. Deeper than
+    //MAX_GDEPTH folds as pass-through (`over` counts the levels skipped).
+    '  float mul = 1.0;',
+    '  int depth = 0, over = 0;',
+    '  float stR[MAX_GDEPTH]; float stM[MAX_GDEPTH]; float stS[MAX_GDEPTH];',
     '  for(int k = nLayers - 1; k >= 0; k--){',        //top → bottom (painter's over)
+    '    int kind = int(texelFetch(u_spec, ivec2(k, 3), 0).x + 0.5);',
+    '    if(kind == 1){',
+    '      if(over > 0){ over--; continue; }',
+    '      if(depth > 0){',
+    '        depth--;',
+    '        float ag = 1.0 - remaining, rO = stR[depth];',
+    '        remaining = rO - rO * stS[depth] * ag;',
+    '        mul = stM[depth];',
+    '      }',
+    '      continue;',
+    '    }',
     '    vec4 s0 = texelFetch(u_spec, ivec2(k, 0), 0);',
     '    vec4 s1 = texelFetch(u_spec, ivec2(k, 1), 0);',
     '    vec4 s2 = texelFetch(u_spec, ivec2(k, 2), 0);',
@@ -248,10 +269,16 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     '      msk = clamp(msk, 0.0, 1.0);',
     '    }',
     '    float a = clamp(cov * s2.x * msk, 0.0, 1.0);',
-    '    float add = remaining * a;',
+    '    if(kind == 2){',
+    '      if(depth >= MAX_GDEPTH){ over++; continue; }',
+    '      stR[depth] = remaining; stM[depth] = mul; stS[depth] = a; depth++;',
+    '      mul = mul * remaining * a; remaining = 1.0;',
+    '      continue;',
+    '    }',
+    '    float add = mul * remaining * a;',
     '    slotsAccum(int(s2.y + 0.5), add);',
-    '    remaining -= add;',
-    '    if(remaining <= 0.0001) break;',               //fully occluded — nothing below can show
+    '    remaining -= remaining * a;',
+    '    if(depth == 0 && over == 0 && remaining <= 0.0001) break;',   //fully occluded — nothing below can show
     '  }',
     '  slotsEmit(outW, outW2, outIdx, outIdx2);',
     '}'
@@ -328,7 +355,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   }
 
   //Rows in the per-layer spec texture (see FRAG).
-  var SPEC_ROWS = 3;
+  var SPEC_ROWS = 4;
 
   //Build the fullscreen-triangle scene/material once (lazy — needs THREE present).
   SplatGPU.prototype._ensureQuad = function(){
@@ -522,7 +549,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     var nCov = 0;
     for(var i = 0; i < nLayers; i++){
       var lay = layers[i];
-      slots[i] = (lay.mode === 'paint' && lay.coverage) ? nCov++ : -1;
+      slots[i] = ((lay.mode === 'paint' || lay.mode === 'gend') && lay.coverage) ? nCov++ : -1;
     }
     return nCov;
   };
@@ -554,8 +581,11 @@ ALand.runtime.layers = ALand.runtime.layers || {};
         for(var p = 0; p < n; p++) cov[base + p * 4 + ch] = _u8(cbuf[p]);
       }
       //Mask spec → spec rows (base layers ignore masks; null spec → type 0 → mask 1.0).
-      var ms = (lay.mode !== 'base') ? lay.maskSpec : null;
-      var r0 = k * 4, r1 = (specW + k) * 4, r2 = (2 * specW + k) * 4;
+      var ms = (lay.mode !== 'base' && lay.mode !== 'gbegin') ? lay.maskSpec : null;
+      var r0 = k * 4, r1 = (specW + k) * 4, r2 = (2 * specW + k) * 4, r3 = (3 * specW + k) * 4;
+      //Folder markers (TextureCompositor's fold program): END carries the folder's opacity,
+      //procedural mask (rows 0-1) and linked mask (its coverage channel, else constant 1).
+      spec[r3] = lay.mode === 'gbegin' ? 1 : (lay.mode === 'gend' ? 2 : 0);
       if(ms){
         spec[r0]     = _MASK_T[ms.type] || 0;
         spec[r0 + 1] = +ms.min || 0;
@@ -574,6 +604,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       //< 0 → constant, given by row2.w (1 for base/fill, 0 for an unpainted paint layer).
       spec[r2 + 2] = slot;
       spec[r2 + 3] = (slot >= 0) ? 0 : (lay.mode === 'paint' ? 0 : 1);
+      if(lay.mode === 'gbegin' || lay.mode === 'gend') spec[r2 + 1] = 255;
     }
     this._cov.needsUpdate = true;
     this._spec.needsUpdate = true;

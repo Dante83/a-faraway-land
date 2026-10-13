@@ -183,10 +183,13 @@ function App() {
     return null;
   }, [snap]);
   const lastChunk = React.useRef(null);
+  const activeChunkRef = React.useRef(null);
+  activeChunkRef.current = activeChunk;
+  const CHUNK_MODE = { terrain: "geom", texture: "paint", objects: "objects", sound: "sound", bed: "ambience", water: "water", paths: "paths", lighting: "lighting", navmesh: "navmesh" };
   useEffect(() => {
     if (!activeChunk || activeChunk === lastChunk.current) return;
     lastChunk.current = activeChunk;
-    const mode = { terrain: "geom", texture: "paint", objects: "objects", sound: "sound", bed: "ambience", water: "water", paths: "paths", lighting: "lighting", navmesh: "navmesh" }[activeChunk];
+    const mode = CHUNK_MODE[activeChunk];
     if (!mode) return;
     setState(s => {
       if (s.mode === mode) return s;
@@ -196,6 +199,33 @@ function App() {
     });
   }, [activeChunk]);
 
+  // Masks are their own chunk: selecting a mask in the Layers panel switches to the Masks
+  // tools; leaving it (picking a layer) goes back to that layer's chunk mode, like any chunk
+  // change. The masks chunk has no layers, so it can't ride activeChunk above.
+  useEffect(() => {
+    const on = (e) => {
+      const d = e.detail || {};
+      if (d.on) setState(s => {
+        if (s.mode === "mask") return s;
+        // Keep a brush you were already holding (Paint's tools are the Masks tools too).
+        const keep = { brush: 1, eraser: 1, bucket: 1, marquee: 1, lasso: 1 }[s.tool];
+        return { ...s, mode: "mask", tool: keep ? s.tool : "brush" };
+      });
+      else {
+        const mode = CHUNK_MODE[activeChunkRef.current] || "geom";
+        lastChunk.current = activeChunkRef.current;
+        setState(s => {
+          if (s.mode !== "mask") return s;
+          const md = (window.MODES || []).find(m => m.id === mode);
+          const ids = md ? md.sections.flatMap(sec => sec.tools.map(t => t.id)) : [];
+          return { ...s, mode, tool: ids.includes(s.tool) ? s.tool : (ids[0] || s.tool) };
+        });
+      }
+    };
+    window.addEventListener("aland:mask-edit", on);
+    return () => window.removeEventListener("aland:mask-edit", on);
+  }, []);
+
   // World workspace: only paintable layers (hand-sculpted terrain, painted texture, ambience
   // beds) are offered, so entering it with anything else active picks the top paintable layer;
   // and a tool that has no World version (Ridge, Move…) falls back to the mode's first one.
@@ -204,6 +234,7 @@ function App() {
     if (state.workspace !== "world") return;
     const B = window.ALandEditor, WP = B && B.worldPainter;
     if (!WP || !B.layers || !B.layers._stack) return;
+    if (B.maskEdit && B.maskEdit.current()) return;   // a selected mask is World's target
     const active = B.layers.getActiveLayer && B.layers.getActiveLayer();
     if (!active || !WP.isPaintable(active)) {
       const first = B.layers._stack.layers.find(l => WP.isPaintable(l));
@@ -229,7 +260,9 @@ function App() {
   // Push UI intent down to the runtime bridge. Kept as SEPARATE effects so each only fires on its
   // own change — calling setMode on a mere tool switch would wrongly clear mode-scoped state (e.g.
   // the Scale Marker reference gizmos, which should survive tool switches and only clear on mode exit).
-  useEffect(() => { const B = window.ALandEditor; if (B) B.setMode(state.mode); }, [state.mode]);
+  // The Masks tab is the Paint tools aimed at a mask (mask-edit.js routes the strokes), so the
+  // bridge sees 'paint': selection, the bucket's fill record and brush tips all key off it.
+  useEffect(() => { const B = window.ALandEditor; if (B) B.setMode(state.mode === "mask" ? "paint" : state.mode); }, [state.mode]);
   useEffect(() => { const B = window.ALandEditor; if (B) B.setTool(state.tool); }, [state.tool]);
   useEffect(() => { const B = window.ALandEditor; if (B) B.setToolValues(state.toolValues[state.tool] || {}); }, [state.tool, state.toolValues]);
   // The one bridge → panel write: a tool can set its OWN values from the viewport (Flatten's

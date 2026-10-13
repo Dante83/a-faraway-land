@@ -432,6 +432,7 @@ const VIEW_MODES = [
   { id: "texture",  label: "Texture",   hint: "Materials, flat lit" },
   { id: "preview",  label: "Preview",   hint: "Full lighting + sky" },
   { id: "ambience", label: "Ambience",  hint: "Painted sound beds" },
+  { id: "masks",    label: "Masks",     hint: "Selected mask in red over clay" },
 ];
 const SNAP_PRESETS = [0, 0.5, 1, 5, 10];   // 0 = Free
 
@@ -447,6 +448,12 @@ function ViewportToolStrip({ state, setState }) {
     const B = window.ALandEditor, on = !displayWater;
     setDisplayWater(on);
     if (B && B.setDisplayWater) B.setDisplayWater(on);
+  };
+  const [displayMasks, setDisplayMasks] = useState(() => !!window.ALandEditor?.ui?.displayMasks);
+  const toggleMasks = () => {
+    const B = window.ALandEditor, on = !displayMasks;
+    setDisplayMasks(on);
+    if (B && B.setDisplayMasks) B.setDisplayMasks(on);
   };
 
   const viewLabel = (VIEW_MODES.find(v => v.id === state.viewMode) || VIEW_MODES[3]).label;
@@ -487,6 +494,13 @@ function ViewportToolStrip({ state, setState }) {
                  onClick={toggleWater}>
               <span className="ck">{displayWater ? <I.Check /> : null}</span>
               <span className="l">Display water</span><span className="h">Sea level + solved water</span>
+            </div>
+            {/* Masks always show while you work on one (and in the Masks view); this adds a faint
+                one for the selected layer's linked mask while working on anything else. */}
+            <div className="vt-row" title="Show the selected layer's mask in faint red outside the Masks tools"
+                 onClick={toggleMasks}>
+              <span className="ck">{displayMasks ? <I.Check /> : null}</span>
+              <span className="l">Display masks</span><span className="h">Selected layer's mask</span>
             </div>
           </VPopover>
         )}

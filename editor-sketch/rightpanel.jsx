@@ -83,25 +83,28 @@ function LayerThumb({ layer }) {
   return <canvas ref={ref} className="thumb" />;
 }
 
+// " · ◐ <mask name>" when a layer links a mask.
+function maskTag(layer) {
+  const B = window.ALandEditor;
+  const r = layer.maskRef;
+  if (!r || r.enabled === false) return "";
+  const m = B && B.masks && B.masks.get(r.id);
+  return m ? ` · ◐ ${m.name}` : "";
+}
+
 function layerSubtitle(layer) {
   const op = Math.round((layer.opacity != null ? layer.opacity : 1) * 100);
   if (layer.kind === "terrain") {
-    const mt = layer.mask && layer.mask.type;
-    const MK = { height: "⛰ mask", slope: "◣ mask", aspect: "🧭 mask", curvature: "◡ mask", insolation: "☀ mask", wind: "💨 mask" };
-    const mk = MK[mt] ? ` · ${MK[mt]}` : "";
-    return `Terrain · ${BLEND_LABEL[layer.blend] || "Add"} · ${op}%${mk}`;
+    return `Terrain · ${BLEND_LABEL[layer.blend] || "Add"} · ${op}%${maskTag(layer)}`;
   }
   if (layer.kind === "texture") {
     const mat = (layer.texture && layer.texture.materialId) || "no material";
     const src = layer.isBase ? " · base" : (layer.texture && layer.texture.fill ? " · auto" : "");
-    const mt = layer.texture && layer.texture.mask && layer.texture.mask.type;
-    const MK = { height: "⛰ mask", slope: "◣ mask", aspect: "🧭 mask", curvature: "◡ mask", insolation: "☀ mask", wind: "💨 mask" };
-    const mk = MK[mt] ? ` · ${MK[mt]}` : "";
-    return `${mat} · ${op}%${src}${mk}`;
+    return `${mat} · ${op}%${src}${maskTag(layer)}`;
   }
   if (layer.kind === "objects") {
     const n = (layer.objects && layer.objects.instances && layer.objects.instances.length) || 0;
-    return n ? `Scatter · ${n}` : "Scatter";
+    return (n ? `Scatter · ${n}` : "Scatter") + maskTag(layer);
   }
   // A bed layer plays a PLAYLIST, so the subtitle names it and answers "what will I hear
   // here?" — how many tracks and whether they play together or in turn. An unassigned bed
@@ -817,15 +820,11 @@ function SunShadowRow() {
   );
 }
 
-// Procedural mask editor for a terrain layer: limit where the layer applies by the
-// surface below — height, slope, the direction a slope faces (aspect), or concave/convex
-// shape (curvature). Switching type away from "None" picks sensible defaults (store-side),
-// so the mask does something visible the moment it's turned on.
-function MaskEditor({ layer, onChange }) {
-  // Terrain layers keep their mask at layer.mask; texture layers nest it under
-  // layer.texture.mask; objects layers under layer.objects.mask. Controls are identical.
-  const src = layer.mask || (layer.texture && layer.texture.mask) || (layer.objects && layer.objects.mask);
-  const m = (src && src.type) ? src : { type: "none", min: 0, max: 1, feather: 0, invert: false };
+// The controls of a live terrain step inside a mask (masks.jsx MaskGenEditor): height, slope,
+// the direction a slope faces (aspect), concave/convex shape (curvature), sun, wind, shore.
+// `spec` is a LayerMask spec; onChange gets a patch (a type change → that type's defaults).
+function MaskEditor({ spec, onChange }) {
+  const m = (spec && spec.type) ? spec : { type: "none", min: 0, max: 1, feather: 0, invert: false };
   const active = m.type && m.type !== "none";
   const isAspect = m.type === "aspect";
   const isExposure = m.type === "insolation" || m.type === "wind";
@@ -878,9 +877,8 @@ function MaskEditor({ layer, onChange }) {
   return (
     <div className={`mask-editor ${active ? "on" : ""}`}>
       <div className="mask-head">
-        <span className="mask-label" title="Limit where this layer applies, by the surface below">Mask</span>
+        <span className="mask-label" title="What this step reads from the ground below">Reads</span>
         <select className="mask-type" value={m.type || "none"} onChange={(e) => onChange({ type: e.target.value })}>
-          <option value="none">None</option>
           <option value="height">Height</option>
           <option value="slope">Slope</option>
           <option value="aspect">Aspect</option>
@@ -980,10 +978,16 @@ function StackNode({ node, depth, active, isGroup, chunk, onSelect, onToggleVis,
          } : undefined}
          onDragOver={(e) => { e.preventDefault(); }}
          onDrop={(e) => { e.preventDefault(); onDrop(node.id); }}>
-      {isGroup ? (
+      {isGroup ? (<>
         <span className="chev" onClick={(e) => { e.stopPropagation(); onToggleCollapse(node.id); }}
               style={{ transform: node.collapsed ? "rotate(-90deg)" : "rotate(0)" }}><I.Chev /></span>
-      ) : (
+        {!node.root && (
+          <button className={`vis ${node.visible ? "" : "off"}`} title={node.visible ? "Hide folder" : "Show folder"}
+                  onClick={(e) => { e.stopPropagation(); onToggleVis(node.id); }}>
+            {node.visible ? <I.Eye /> : <I.EyeOff />}
+          </button>
+        )}
+      </>) : (
         <button className={`vis ${node.visible ? "" : "off"}`}
                 onClick={(e) => { e.stopPropagation(); onToggleVis(node.id); }}>
           {node.visible ? <I.Eye /> : <I.EyeOff />}
@@ -1665,6 +1669,7 @@ function PropSection({ id, label, aside, folded, onToggle, children }) {
 
 function RightPanel({ state, setState, onAction }) {
   const snap = useStore();
+  const M = window.useMaskLib();               // re-render on mask edits + mask selection
   const dragId = useRef(null);
   const [tab, setTab] = useState("layers"); // "layers" | "assets"
   const panelRef = useRef(null);
@@ -1736,20 +1741,31 @@ function RightPanel({ state, setState, onAction }) {
   const hiddenByCollapse = (l) => { let p = l.parentId, g = 0; while (p && g++ < 64) { const par = byId[p]; if (!par) break; if (par.collapsed) return true; p = par.parentId; } return false; };
   const chunkOf = (l) => { let n = l, g = 0; while (n && g++ < 64) { if (n.chunk) return n.chunk; n = n.parentId ? byId[n.parentId] : null; } return null; };
 
-  const activeChunk = active ? chunkOf(active) : null;
-  const isContent = !!active && active.kind !== "group";
+  // A selected MASK (the Masks chunk) takes over the selection: no layer row is active, the
+  // properties pane shows the mask, and the toolbar acts on masks.
+  const maskSel = window.selectedMaskId();
+  const maskMode = !!maskSel || window.masksRootSelected();     // a mask, or the Masks root row
+  const activeChunk = maskMode ? "mask" : (active ? chunkOf(active) : null);
+  const isContent = !maskMode && !!active && active.kind !== "group";
   const showBlend = !!active && !active.root && activeChunk === "terrain" && isContent;
   // Masks gate where a layer applies, by the surface below — terrain layers, texture layers
   // (rock-on-slopes, snow-up-high), AND objects layers (scatter only on slopes / in valleys /
   // above the waterline). All route through MaskEditor.
   const showMask = showBlend || (!!active && !active.root && isContent && (activeChunk === "texture" || activeChunk === "objects"));
-  const showOpacity = !!active && !active.root;
+  // Picking a layer row always leaves the selected mask (even re-picking the active layer).
+  const selectLayer = (id) => { if (maskMode && B.maskEdit) B.maskEdit.exit(); if (A.select) A.select(id); };
+  // Folders in the masked chunks carry masks too: terrain/texture folders composite their
+  // children and blend the result through the mask; an objects folder gates placement under it.
+  const isMaskFolder = !maskMode && !!active && !active.root && active.kind === "group"
+                       && (activeChunk === "terrain" || activeChunk === "texture" || activeChunk === "objects");
+  const showOpacity = !maskMode && !!active && !active.root;
 
   // World workspace: the panel shrinks to a "Paint into" picker — only paintable terrain,
   // texture and ambience layers (plus the groups that hold them), no blend / opacity / add /
   // move, and no minimap (the whole map is already the canvas).
   if (state.workspace === "world") {
     const WP = B && B.worldPainter;
+    const worldMask = WP && WP.target ? WP.target() : null;
     const stackFind = (id) => (B && B.layers && B.layers._stack) ? B.layers._stack.find(id) : null;
     const canPaint = (l) => !!(WP && WP.isPaintable(stackFind(l.id)));
     const holds = {};   // group id → true when a paintable layer sits somewhere under it
@@ -1766,31 +1782,25 @@ function RightPanel({ state, setState, onAction }) {
             if (hiddenByCollapse(l)) return null;
             const isGroup = l.kind === "group";
             if (isGroup ? !holds[l.id] : !canPaint(l)) return null;
-            return <StackNode key={l.id} node={l} depth={depthOf(l)} active={l.id === activeId}
+            return <StackNode key={l.id} node={l} depth={depthOf(l)} active={!worldMask && l.id === activeId}
                               isGroup={isGroup} chunk={chunkOf(l)}
                               pickerOnly
-                              onSelect={(id) => isGroup ? (A.toggleCollapsed && A.toggleCollapsed(id)) : (A.select && A.select(id))}
+                              onSelect={(id) => isGroup ? (A.toggleCollapsed && A.toggleCollapsed(id)) : selectLayer(id)}
                               onToggleVis={(id) => A.toggleVisible && A.toggleVisible(id)}
                               onToggleCollapse={(id) => A.toggleCollapsed && A.toggleCollapsed(id)}
                               onRename={(id, n) => A.rename && A.rename(id, n)}
                               onDelete={() => {}} onDragStart={() => {}} onDrop={() => {}} onOpenMaterial={() => {}} />;
           })}
+          <MaskStackRows pickerOnly />
         </div>
-        <div className="world-paint-into-note">Pick the layer to paint. Only paintable layers are listed.</div>
+        <div className="world-paint-into-note">Pick the layer or mask to paint. Only paintable layers are listed.</div>
       </div>
     );
   }
 
   // The layer-properties pane, in order: [id, label, body, head chip]. Ids key the folds, so
   // they are per-section and shared across layers (fold Mask once, it stays folded).
-  const setMaskPatch = (patch) => {
-    // Call as a METHOD on A so `this` stays the store (a detached `fn(...)` loses it →
-    // "this._stack is undefined"). setMask/setTextureMask both read this._stack.
-    if (activeChunk === "texture") { if (A.setTextureMask) A.setTextureMask(activeId, patch); }
-    else if (activeChunk === "objects") { if (A.setObjectMask) A.setObjectMask(activeId, patch); }
-    else { if (A.setMask) A.setMask(activeId, patch); }
-  };
-  const props = [];
+  const props = maskSel ? window.maskPropSections(maskSel) : [];
   if (activeChunk === "water") props.push(["water", "Water solve", <WaterSolveRow />]);
   if (activeChunk === "lighting") {
     props.push(["lightBake", "Lighting bake", <LightingBakeRow />]);
@@ -1805,7 +1815,29 @@ function RightPanel({ state, setState, onAction }) {
     props.push(["noise", "Noise", <NoiseEditor layerId={activeId} />]);
   // Masks gate where a layer applies by the surface below: terrain, texture (rock-on-slopes,
   // snow-up-high) and objects (scatter only on slopes / in valleys / above the waterline).
-  if (showMask) props.push(["mask", "Mask", <MaskEditor layer={active} onChange={setMaskPatch} />]);
+  if (isMaskFolder && activeChunk !== "objects") {
+    const iso = window.ALand.runtime.layers.groupIsolates(active);
+    props.push(["folder", "Folder", (
+      <div className="mask-editor">
+        <div className="mask-head">
+          <select className="mask-type" value={active.compose || "pass"}
+                  onChange={(e) => A.setCompose && A.setCompose(activeId, e.target.value)}>
+            <option value="pass">Pass through</option>
+            <option value="isolate">Isolate</option>
+          </select>
+          <InfoTip>Pass through: the folder's layers blend straight onto what is below, one by one (the folder only
+            scales their opacity). Isolate: they combine with each other first, and the result blends in through the
+            folder's opacity and masks. A folder with a mask always isolates.</InfoTip>
+        </div>
+        {iso && (active.compose || "pass") === "pass" && (
+          <div style={{ fontSize: 9.5, color: "var(--text-faint)", padding: "0 8px" }}>Isolating — it has a mask.</div>
+        )}
+      </div>
+    )]);
+  }
+  // ONE mask concept: a layer or folder links a mask from the Masks section. (The old per-layer
+  // height/slope rule is now a live step inside a mask — mask-store migrateLayerRules.)
+  if (showMask || isMaskFolder) props.push(["maskRef", "Mask", <MaskSlot layer={active} />]);
   // A bed's playlist is a property of the LAYER (the region), not of the brush painting it.
   if (active && active.kind === "bed") props.push(["bed", "Plays", <BedInspector />]);
   // Listen + the acoustic bake belong to BOTH sound chunks: ambience beds ride the same engine
@@ -1829,6 +1861,14 @@ function RightPanel({ state, setState, onAction }) {
             </select>
           ) : <div className="blend-spacer" />}
           <div className="grow" />
+          {maskMode ? <>
+            {/* The Masks chunk: the same buttons, acting on the mask library. */}
+            <button className="iconbtn" title="New mask folder" onClick={() => M && M.createFolder("Folder")}><I.Folder /></button>
+            {maskSel && <button className="iconbtn" title="Duplicate mask"
+                    onClick={() => { const d = M && M.duplicate(maskSel); if (d) B.maskEdit.enter(d.id); }}><I.Copy /></button>}
+            <button className="iconbtn" title="New mask"
+                    onClick={() => { const cur = M && M.get(maskSel); const m = M && M.create({ folder: cur ? cur.folder : null }); if (m) B.maskEdit.enter(m.id); }}><I.Plus /></button>
+          </> : <>
           <button className="iconbtn" title="Move up" onClick={() => A.move && A.move(activeId, -1)}><I.Chev dir="up" /></button>
           <button className="iconbtn" title="Move down" onClick={() => A.move && A.move(activeId, 1)}><I.Chev dir="down" /></button>
           <button className="iconbtn" title="New subgroup (under this chunk)" onClick={() => A.addGroup && A.addGroup()}><I.Folder /></button>
@@ -1837,6 +1877,7 @@ function RightPanel({ state, setState, onAction }) {
             <LayerOpsMenu isContent={isContent} onAction={onAction} />
           )}
           <button className="iconbtn" title="New layer" onClick={() => A.addLayer && A.addLayer()}><I.Plus /></button>
+          </>}
         </div>
         {showOpacity && (
           <Slider label="Opacity"
@@ -1850,9 +1891,9 @@ function RightPanel({ state, setState, onAction }) {
         {layers.map(l => {
           if (hiddenByCollapse(l)) return null;
           const isGroup = l.kind === "group";
-          return <StackNode key={l.id} node={l} depth={depthOf(l)} active={l.id === activeId}
+          return <StackNode key={l.id} node={l} depth={depthOf(l)} active={!maskMode && l.id === activeId}
                             isGroup={isGroup} chunk={chunkOf(l)}
-                            onSelect={(id) => A.select && A.select(id)}
+                            onSelect={selectLayer}
                             onToggleVis={(id) => A.toggleVisible && A.toggleVisible(id)}
                             onToggleCollapse={(id) => A.toggleCollapsed && A.toggleCollapsed(id)}
                             onRename={(id, n) => A.rename && A.rename(id, n)}
@@ -1861,6 +1902,7 @@ function RightPanel({ state, setState, onAction }) {
                             onDrop={(id) => { if (dragId.current && dragId.current !== id) A.moveBefore && A.moveBefore(dragId.current, id); dragId.current = null; }}
                             onOpenMaterial={(id) => onAction && onAction("openMaterial", id)} />;
         })}
+        <MaskStackRows />
       </div>
 
       {props.length > 0 && <>

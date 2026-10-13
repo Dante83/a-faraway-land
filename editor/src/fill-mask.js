@@ -137,6 +137,7 @@
     var vr = ALand.core.heightEncoding(B.director.mapJson);
     var mOpts = { vr0: vr[0], vRange: (vr[1] - vr[0]) || 1, epsilon: Math.max(2, G.cx),
                   seaLevelM: B._seaLevelM ? B._seaLevelM() : null };
+    var pt = { getHeight: getH, opts: mOpts };     //a linked mask's live steps read the ground here
     var N = G.nx * G.nz, matIx = {}, mats = [], w = [];
     var remaining = new Float32Array(N); remaining.fill(1);
     for(var k = plan.length - 1; k >= 0; k--){              //plan is bottom → top
@@ -150,6 +151,7 @@
         if(remaining[i] <= 0.0001) return;
         var a = e.isBase ? op : cov[i] * op;
         if(masked && a > 0) a *= LM.weightAtPoint(e.mask, getH, x, z, mOpts);
+        if(e.maskRef && !e.isBase && a > 0 && B.masks) a *= B.masks.refWeightAt(e.maskRef, x, z, pt);
         if(a <= 0) return;
         if(a > 1) a = 1;
         var add = remaining[i] * a;

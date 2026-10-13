@@ -102,6 +102,22 @@ const MODES = [
       ]},
     ],
   },
+  // ── Masks ── the saved, reusable masks (their own chunk in the Layers panel). The Paint
+  // brushes aimed at the SELECTED mask: white lets a layer through, black hides it. No Move /
+  // Rotate / Scale — selection transforms are layer-scoped and a mask is not a layer.
+  { id: "mask", label: "Masks", icon: "Mask2",
+    sections: [
+      { id: "draw", label: "Brushes", tools: [
+        { id: "brush",   icon: "Brush",   label: "Brush" },
+        { id: "bucket",  icon: "Bucket",  label: "Fill" },
+        { id: "eraser",  icon: "Eraser",  label: "Eraser" },
+      ]},
+      { id: "xf", label: "Selection", tools: [
+        { id: "marquee", icon: "Marquee", label: "Marquee Select" },
+        { id: "lasso",   icon: "Lasso",   label: "Lasso Select" },
+      ]},
+    ],
+  },
   // ── Water ── authors a-water's parameters + (future) depth bake. Underwater is a-ocean's;
   // we only query above/below. Audition section dropped.
   { id: "water", label: "Water", icon: "Water",
@@ -210,6 +226,20 @@ const WORLD_TOOLS = {
     { id: "paintbeds", label: "Brushes", tools: [_mt("ambience", "bedPaint"), _mt("ambience", "bedFill"), _mt("ambience", "bedErase")] },
     WORLD_SELECT,
   ],
+  mask: [
+    { id: "draw", label: "Brushes", tools: [_mt("mask", "brush"), _mt("mask", "bucket"), _mt("mask", "eraser")] },
+    WORLD_SELECT,
+  ],
+};
+// Masks-mode overrides: the mask brush has no region fill (contiguous / similar) — it fills the
+// selection or the whole mask — so the bucket drops those fields.
+const MASK_TOOL_OPTS = {
+  brush:  { title: "Mask Brush", sub: "MASK·01", fields: ["size","strength","flow","brush"],
+            info: "Paints white: the layers using this mask come through here. Shift paints black." },
+  bucket: { title: "Mask Fill",  sub: "MASK·02", fields: ["fillType","strength","gradient","pattern"],
+            info: "Click to fill the mask white (inside the selection, if any). Gradient: drag from start to end. Shift fills black." },
+  eraser: { title: "Mask Eraser", sub: "MASK·03", fields: ["size","strength","flow","brush"],
+            info: "Paints black: the layers using this mask are hidden here. Shift paints white." },
 };
 // World-only tools, and the shared ones whose behaviour differs on the flat map (a bucket fills
 // the selection or a similar-valued area instead of the whole layer; feather is in metres).
@@ -1535,11 +1565,12 @@ function brushSizeMax() {
 function ToolOptions({ toolId, state, setState }) {
   const instMode = !!INST_SEL_MODES[state.mode];
   const selOpts = state.mode === "lighting" ? LGT_SEL_OPTS : INST_SEL_OPTS;
-  const def = (state.workspace === "world" && WORLD_TOOL_OPTS[toolId]) || (instMode && selOpts[toolId]) || TOOL_OPTS[toolId];
+  const def = (state.workspace === "world" && WORLD_TOOL_OPTS[toolId]) || (instMode && selOpts[toolId])
+              || (state.mode === "mask" && MASK_TOOL_OPTS[toolId]) || TOOL_OPTS[toolId];
   if (!def) return <div className="tool-opts"><div className="title"><span>—</span></div></div>;
   const v = state.toolValues[toolId] || {};
   // Brush tips are scoped per type: Paint mode paints textures, everything else terrain.
-  const brushKind = state.mode === "paint" ? "texture" : "terrain";
+  const brushKind = (state.mode === "paint" || state.mode === "mask") ? "texture" : "terrain";
   const set = (k, val) => setState(s => ({
     ...s,
     toolValues: { ...s.toolValues, [toolId]: { ...(s.toolValues[toolId] || {}), [k]: val } }
@@ -2562,7 +2593,7 @@ function LeftRail({ state, setState }) {
           const noun = { geom: "Terrain", paint: "Texture", objects: "Objects", sound: "Sound", water: "Water", paths: "Paths", lighting: "Lighting", navmesh: "Navmesh" }[m.id] || m.label;
           return (
             <div key={m.id} className={`mode-tab ${on ? "active" : "disabled"}`}
-                 title={on ? m.label : `Select or add a ${noun} layer to work in ${m.label}`}>
+                 title={on ? m.label : (m.id === "mask" ? "Select a mask in the Layers panel to paint it" : `Select or add a ${noun} layer to work in ${m.label}`)}>
               {m.label}
             </div>
           );

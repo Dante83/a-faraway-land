@@ -35,13 +35,33 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     return out;
   };
 
-  //Index just past the last child of `groupId` (where a new child is appended).
+  //Every node under a group at ANY depth, in display order. The DFS invariant keeps a
+  //group's whole subtree contiguous right after its header, so this walks forward until the
+  //first node whose parent is outside the subtree.
+  P.descendants = function(groupId){
+    var gi = this.indexOf(groupId), out = [];
+    if(gi < 0) return out;
+    var inside = {}; inside[groupId] = true;
+    for(var i = gi + 1; i < this.layers.length; i++){
+      var l = this.layers[i];
+      if(!l.parentId || !inside[l.parentId]) break;
+      inside[l.id] = true;
+      out.push(l);
+    }
+    return out;
+  };
+  //A node plus its whole subtree — the unit every structural edit moves/copies/removes.
+  //(These used to take a group's DIRECT children only, so a sub-folder's own children were
+  //orphaned by delete, left behind by a move, and dropped by duplicate.)
+  P.block = function(layer){
+    return L.isGroup(layer) ? [layer].concat(this.descendants(layer.id)) : [layer];
+  };
+
+  //Index just past the last node of `groupId`'s subtree (where a new child is appended).
   P._endOfGroup = function(groupId){
     var gi = this.indexOf(groupId);
     if(gi < 0) return this.layers.length;
-    var i = gi + 1;
-    while(i < this.layers.length && this.layers[i].parentId === groupId) i++;
-    return i;
+    return gi + 1 + this.descendants(groupId).length;
   };
 
   //Insert a content layer at the TOP of its parent group (just under the header),
@@ -62,11 +82,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   P.remove = function(id){
     var layer = this.find(id);
     if(!layer) return [];
-    var removed = [];
-    if(L.isGroup(layer)){
-      var kids = this.children(id);
-      for(var k = 0; k < kids.length; k++) removed.push(kids[k].id);
-    }
+    var removed = this.descendants(id).map(function(l){ return l.id; });
     removed.push(id);
     this.layers = this.layers.filter(function(l){ return removed.indexOf(l.id) < 0; });
     return removed;
@@ -78,7 +94,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
     var layer = this.find(id);
     if(!layer) return null;
     var idx = this.indexOf(id);
-    var block = L.isGroup(layer) ? [layer].concat(this.children(id)) : [layer];
+    var block = this.block(layer);
 
     //Map old id → new id so child parentId links survive the copy.
     var idMap = {};
@@ -109,9 +125,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   P.move = function(id, dir){
     var layer = this.find(id);
     if(!layer) return false;
-    var siblings = L.isGroup(layer)
-      ? this.layers.filter(function(l){ return l.parentId === layer.parentId && (l.kind === 'group' || !l.parentId); })
-      : this.children(layer.parentId);
+    var siblings = this.children(layer.parentId);
     var pos = siblings.indexOf(layer);
     var swapWith = siblings[pos + (dir < 0 ? -1 : 1)];
     if(!swapWith) return false;
@@ -121,10 +135,7 @@ ALand.runtime.layers = ALand.runtime.layers || {};
 
   //Swap two sibling blocks in the flat array, preserving DFS order.
   P._swapBlocks = function(a, b){
-    var blockOf = (function(self){ return function(l){
-      return L.isGroup(l) ? [l].concat(self.children(l.id)) : [l];
-    }; })(this);
-    var aB = blockOf(a), bB = blockOf(b);
+    var aB = this.block(a), bB = this.block(b);
     var ai = this.indexOf(a.id), bi = this.indexOf(b.id);
     var first = ai < bi ? aB : bB, second = ai < bi ? bB : aB;
     var firstIdx = this.indexOf(first[0].id);
@@ -140,42 +151,12 @@ ALand.runtime.layers = ALand.runtime.layers || {};
   P.moveBefore = function(id, targetId){
     var a = this.find(id), b = this.find(targetId);
     if(!a || !b || a.id === b.id || a.parentId !== b.parentId) return false;
-    var block = L.isGroup(a) ? [a].concat(this.children(a.id)) : [a];
+    var block = this.block(a);
     var ids = block.map(function(l){ return l.id; });
     this.layers = this.layers.filter(function(l){ return ids.indexOf(l.id) < 0; });
     var ti = this.indexOf(targetId);
     Array.prototype.splice.apply(this.layers, [ti, 0].concat(block));
     return true;
-  };
-
-  //Visible terrain layers in FOLD order (bottom of panel first = base). Group
-  //visibility gates its children. Returns [{ layer, groupOpacity }].
-  P.terrainFoldOrder = function(){
-    var self = this;
-    var content = [];
-    for(var i = 0; i < this.layers.length; i++){
-      var l = this.layers[i];
-      if(l.kind !== 'terrain' || !l.visible) continue;
-      var g = l.parentId ? self.find(l.parentId) : null;
-      if(g && !g.visible) continue;
-      content.push({ layer: l, groupOpacity: g ? g.opacity : 1 });
-    }
-    return content.reverse();   //bottom-to-top
-  };
-
-  //Visible texture layers in FOLD order (bottom of panel first = base). Mirrors
-  //terrainFoldOrder; the compositor assigns each to a splat channel by this order.
-  P.textureFoldOrder = function(){
-    var self = this;
-    var content = [];
-    for(var i = 0; i < this.layers.length; i++){
-      var l = this.layers[i];
-      if(l.kind !== 'texture' || !l.visible) continue;
-      var g = l.parentId ? self.find(l.parentId) : null;
-      if(g && !g.visible) continue;
-      content.push({ layer: l, groupOpacity: g ? g.opacity : 1 });
-    }
-    return content.reverse();   //bottom-to-top
   };
 
   P.toJSON = function(){
@@ -228,10 +209,12 @@ ALand.runtime.layers = ALand.runtime.layers || {};
         t('Sculpt',         { parent: gTerrain.id }),
         t('Base Heightmap', { parent: gTerrain.id, isBase: true }),
       gTexture,
-        //Default stack auto-textures (procedural fill gated by a mask): rock on the steep
-        //slopes, dirt on the low ground, grass everywhere else (the base floor).
-        tx('Rock',   { parent: gTexture.id, texture: { materialId: 'rock', tiling: 8, fill: true, mask: { type: 'slope',  min: 30,  max: 90,  feather: 10 } } }),
-        tx('Dirt',   { parent: gTexture.id, texture: { materialId: 'dirt', tiling: 8, fill: true, mask: { type: 'height', min: 0.0, max: 0.35, feather: 0.08 } } }),
+        //Default stack auto-textures (fill layers gated by a mask): rock on the steep slopes,
+        //dirt on the low ground, grass everywhere else (the base floor). The masks live in the
+        //project's mask library, so the EDITOR seeds and links them (mask-store seedDefaults,
+        //before the first texture fold). An unlinked fill layer covers the whole world.
+        tx('Rock',   { parent: gTexture.id, texture: { materialId: 'rock', tiling: 8, fill: true } }),
+        tx('Dirt',   { parent: gTexture.id, texture: { materialId: 'dirt', tiling: 8, fill: true } }),
         tx('Grass',  { parent: gTexture.id, isBase: true, texture: { materialId: 'grass', tiling: 8 } }),
       gObjects,
         ob('Scatter', { parent: gObjects.id }),

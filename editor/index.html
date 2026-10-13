@@ -118,6 +118,7 @@
     <script src="/src/js/runtime/layers/TextureCompositor.js"></script>
     <script src="/src/js/runtime/layers/SplatGPU.js"></script>
     <script src="/src/js/runtime/layers/TextureProgram.js"></script>
+    <script src="/src/js/runtime/layers/MaskRaster.js"></script>
     <script src="/src/js/runtime/layers/ObjectScatter.js"></script>
     <script src="/src/js/runtime/layers/ObjectCompositor.js"></script>
     <script src="/src/js/runtime/terrain/ErosionBake.js"></script>
@@ -251,6 +252,12 @@
     <!-- Navmesh debug capsule: a body driven ONLY through the public avatar contract
          (B.api ground queries + contacts bus) — the walking proof of the contract. -->
     <script src="/editor/src/nav-debug.js"></script>
+    <!-- Saved masks (B.masks): library + evaluation + generators. After layer-bridge (grid-asset
+         store, layer store); before world-painter, which paints into masks as a target. -->
+    <script src="/src/js/runtime/layers/MaskLibrary.js"></script>
+    <script src="/editor/src/mask-store.js"></script>
+    <!-- 3D mask brush (B.maskEdit). Wraps B.undo/B.redo; world-painter must load after it. -->
+    <script src="/editor/src/mask-edit.js"></script>
     <!-- World workspace model (B.worldPainter): paint the whole map in 2D, push on leave.
          After layer-bridge — it wraps B.undo/B.redo and reads the grid-asset store. -->
     <script src="/editor/src/world-painter.js"></script>
@@ -272,6 +279,7 @@
     <script type="text/babel" src="/editor-sketch/viewport.jsx"></script>
     <script type="text/babel" src="/editor-sketch/worldcanvas.jsx"></script>
     <script type="text/babel" src="/editor-sketch/rightpanel.jsx"></script>
+    <script type="text/babel" src="/editor-sketch/masks.jsx"></script>
     <script type="text/babel" src="/editor-sketch/modals.jsx"></script>
     <!-- Ambience playlist library. After leftrail.jsx (reuses Slider/CheckSet/RangeCond and
          the COND_* option lists) and icons.jsx; before app.jsx, which hosts it. -->

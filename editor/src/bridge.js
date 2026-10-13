@@ -339,6 +339,8 @@ window.ALandEditor = window.ALandEditor || {};
   //nothing (no accidental height edit, no coverage). For terrain/objects it's the
   //usual registered-kernel test.
   function _strokeActive(){
+    //Painting a saved mask (B.maskEdit): the Paint tools paint the mask, whatever layer owns it.
+    if(B._isMaskStroke && B._isMaskStroke()) return !!COVERAGE_TOOLS[B.ui.toolId] && B.ui.toolId !== 'smudge' && B.ui.toolId !== 'blur';
     if(B._isTextureStroke && B._isTextureStroke())
       return B.ui.mode === 'paint' && !!COVERAGE_TOOLS[B.ui.toolId];
     return _isBrushTool();
@@ -413,7 +415,9 @@ window.ALandEditor = window.ALandEditor || {};
   //'ambience' is a DATA view rather than a shading one: it borrows Texture's flat-lit albedo
   //and pins the painted bed overlay on (see setViewMode), so you can see every soundscape
   //region while doing something else entirely.
-  var VIEW_DEBUG = { preview: 0, texture: 10, solid: 9, wire: 0, ambience: 10 };
+  //'masks' is the same kind of data view for the saved masks: the selected (or previewed)
+  //mask in red over a clay map (mask-edit.js draws it through the same overlay channel).
+  var VIEW_DEBUG = { preview: 0, texture: 10, solid: 9, wire: 0, ambience: 10, masks: 10 };
   //Apply the current view mode to ONE terrain patch's material. Pulled out so a patch can
   //inherit the mode the instant it streams in (see the _acquirePatch hook) instead of
   //flashing the default look until the slow re-apply catches it.
@@ -1016,7 +1020,22 @@ window.ALandEditor = window.ALandEditor || {};
         else for(var r = 0; r < cov.length; r++) if(rep[r] > cov[r]) cov[r] = rep[r];
       }
     }
-    var mask = null, mspec = L.normalizeMask(tex.mask);
+    //The layer's gate: a one-step live mask comes back as a spec (evaluated below over the
+    //world height grid); any other linked mask multiplies in from its whole-world grid.
+    var gate = B._gateOf ? B._gateOf(l.maskRef) : { mask: null, maskRef: null };
+    var mask = null, mspec = L.normalizeMask(gate.mask);
+    var refG = null;
+    if(gate.maskRef && B.masks){
+      var ev = B.masks.evaluate(gate.maskRef.id), sz = B.getWorldSize();
+      if(ev && sz){
+        refG = new Float32Array(n * n);
+        for(var rj = 0; rj < n; rj++) for(var ri = 0; ri < n; ri++){
+          var rv = ALand.runtime.layers.MaskRaster.gridAt(ev.grid, ev.n, ev.worldSize, (ri + 0.5) / n * sz[0], (rj + 0.5) / n * sz[1]);
+          if(gate.maskRef.invert) rv = 1 - rv;
+          refG[rj * n + ri] = 1 - gate.maskRef.amount * (1 - rv);
+        }
+      }
+    }
     if(L.maskActive(mspec)){
       var heights = B.sampleHeightGrid(n), size = B.getWorldSize();
       if(heights && size){
@@ -1028,7 +1047,7 @@ window.ALandEditor = window.ALandEditor || {};
     var out = new Float32Array(n * n);
     for(var k = 0; k < out.length; k++){
       var a = full ? 1 : (cov ? (cov[k] || 0) : 0);
-      out[k] = a * (mask ? mask[k] : 1);
+      out[k] = a * (mask ? mask[k] : 1) * (refG ? refG[k] : 1);
     }
     return out;
   };
@@ -5079,15 +5098,24 @@ window.ALandEditor = window.ALandEditor || {};
   //Build a per-point mask gate for the active objects layer, or null when no mask is set. The
   //returned fn(x,z) → 0..1 reads the surface under (x,z) (height/slope/aspect/curvature/insolation/wind); callers
   //gate placement by `random() < weight`, so a feathered mask thins density at its edges.
+  //Linked library masks (layer + folder maskRefs) and folders' procedural masks multiply in.
   function _objectMaskSampler(){
     var spec = B._activeObjectMask ? B._activeObjectMask() : null;
+    var gates = B._activeObjectGates ? B._activeObjectGates() : { refs: [], procs: [] };
     var LM = ALand.runtime.layers && ALand.runtime.layers.LayerMask;
-    if(!spec || !LM || !LM.weightAtPoint || !B.director) return null;
+    var procs = (spec ? [spec] : []).concat(gates.procs), refs = gates.refs;
+    if((!procs.length && !refs.length) || !LM || !LM.weightAtPoint || !B.director) return null;
     var d = B.director, vr = ALand.core.heightEncoding(d.mapJson);
     var opts = { vr0: vr[0], vRange: (vr[1] - vr[0]) || 1, epsilon: 2.0,
                  seaLevelM: (B._seaLevelM ? B._seaLevelM() : null) };   //shoreline/water masks
     var gh = function(px, pz){ return d.getHeightAt(px, pz); };
-    return function(x, z){ return LM.weightAtPoint(spec, gh, x, z, opts); };
+    var pt = { getHeight: gh, opts: opts };   //live mask steps read the ground at the point
+    return function(x, z){
+      var w = 1, i;
+      for(i = 0; i < refs.length && w > 0; i++) w *= B.masks ? B.masks.refWeightAt(refs[i], x, z, pt) : 1;
+      for(i = 0; i < procs.length && w > 0; i++) w *= LM.weightAtPoint(procs[i], gh, x, z, opts);
+      return w;
+    };
   }
 
   //Binary brush-shape test (imported tip or round↔square metric) relative to a dab centre — so
@@ -5522,6 +5550,20 @@ window.ALandEditor = window.ALandEditor || {};
 
     //One spaced dab at `hit` (worldX/worldZ). Everything a dab does lives here.
     function _dabAt(hit, e){
+      //Mask edit: the dab paints the saved mask's grid (B._maskDab), never a layer. The bucket
+      //paints nothing live — it fills on release (a drag sets a gradient's two ends).
+      if(B._isMaskStroke && B._isMaskStroke()){
+        var mo = _strokeOpts(hit, e);
+        if(mo.fill) delete mo.fill._mask;          //region fills (contiguous/similar) are layer-only
+        if(B.ui.toolId !== 'bucket') B._maskDab(hit, mo, session);
+        if(!session.meta){
+          session.meta = { toolId: B.ui.toolId, mode: 'mask', radius: mo.radius, strength: mo.strength, flow: mo.opacity,
+                           invert: !!mo.invert, hardness: mo.hardness, squareness: mo.squareness,
+                           tipId: _activeTipDesc().id, selection: mo.selection || null, fill: mo.fill || undefined };
+        }
+        session.dabs.push({ worldX: hit.worldX, worldZ: hit.worldZ, rotation: mo.tipRotation || 0 });
+        return;
+      }
       if(B.ui.mode === 'paint' && B.ui.toolId === 'bucket' && B._isTextureStroke && B._isTextureStroke()){
         _bucketDab(hit, e); return;
       }
@@ -6555,7 +6597,25 @@ window.ALandEditor = window.ALandEditor || {};
         _updateCloneMarker();   //keep the source ring hugging terrain as tiles load
         _updatePivotMarker();   //…and the pivot cursor
       }
-      if(session && _strokeActive()) dab(e);
+      if(session && _strokeActive()){
+        //EVERY pointer sample, not one per frame. The browser coalesces pointermove to one
+        //event per frame, so a quick curve reached dab() as a few far-apart points that the
+        //spacing interpolation then joined with STRAIGHT lines — the stroke looked like the
+        //mouse skipped, worse whenever a frame ran long. getCoalescedEvents() hands back the
+        //samples the OS actually reported in between (Chrome + Firefox); dab spacing still
+        //decides how many dabs land, so this changes the path, not the cost. Samples under
+        //3 px apart are skipped (a raycast each buys nothing there); the last always runs.
+        var evs = e.getCoalescedEvents ? e.getCoalescedEvents() : null;
+        if(evs && evs.length > 1){
+          var lx = null, ly = null;
+          for(var ci = 0; ci < evs.length; ci++){
+            var ce = evs[ci];
+            if(ci < evs.length - 1 && lx !== null && Math.abs(ce.clientX - lx) + Math.abs(ce.clientY - ly) < 3) continue;
+            lx = ce.clientX; ly = ce.clientY;
+            dab(ce);
+          }
+        } else dab(e);
+      }
     }, {capture: true});
 
     stageEl.addEventListener('pointerleave', function(){
@@ -6758,6 +6818,18 @@ window.ALandEditor = window.ALandEditor || {};
       //A Line/Spline emitter draw is click-to-drop: pointerup does nothing (points land on
       //down; double-click / Enter commits, Escape cancels — see finishSoundLine).
       if(!session) return;
+      //Mask edit: file into the mask's own log (B._fileMaskStroke), not a layer.
+      if(session.meta && session.meta.mode === 'mask'){
+        var mm = session.meta, md = session.dabs; session = null;
+        if(mm.toolId === 'bucket' && mm.fill){
+          var g0 = md[0], g1 = md[md.length - 1];
+          if(mm.fill.gradient && g0 && g1) Object.assign(mm.fill.gradient, { x0: g0.worldX, z0: g0.worldZ, x1: g1.worldX, z1: g1.worldZ });
+          md = md.slice(0, 1);
+        }
+        if(B._fileMaskStroke) B._fileMaskStroke(mm, md);
+        if(B.onChange) B.onChange();
+        return;
+      }
       //Paint Bucket: settle the gradient preview at the final end point, drop a cancelled
       //fill (nothing matched / a gradient that never got a length), and park its region mask.
       if(session.meta && session.meta.toolId === 'bucket'){

@@ -67,18 +67,30 @@ window.ALandEditor = window.ALandEditor || {};
     toggleVisible: function(id){ var l = this._stack.find(id); if(l) this.setVisible(id, !l.visible); },
     setOpacity: function(id, o){ var l = this._stack.find(id); if(l){ l.opacity = Math.max(0, Math.min(1, o)); this._bump(); this._recompose(l); } },
     setBlend: function(id, op){ var l = this._stack.find(id); if(l){ l.blend = op; this._bump(); this._recompose(l); } },
-    //Update a terrain layer's procedural mask. Switching type resets to that type's
-    //sensible defaults; otherwise the patch merges into the current mask.
-    setMask: function(id, patch){
-      var l = this._stack.find(id); if(!l) return;
-      var cur = NS.normalizeMask(l.mask);
-      if(patch.type && patch.type !== cur.type){ l.mask = NS.maskDefaults(patch.type); }
+    //Link (or patch, or with null unlink) a saved library mask on a layer or folder. A
+    //presentation property like opacity — not op-logged. `patch` = {id?, invert?, amount?,
+    //enabled?}; passing an id with no current link creates one.
+    setMaskRef: function(id, patch){
+      var l = this._stack.find(id); if(!l || l.root) return;
+      if(patch === null){ l.maskRef = null; }
       else {
-        var next = {}; for(var ck in cur){ if(cur.hasOwnProperty(ck)) next[ck] = cur[ck]; }
-        for(var key in patch){ if(patch.hasOwnProperty(key)) next[key] = patch[key]; }
-        l.mask = NS.normalizeMask(next);
+        var next = {}, cur = l.maskRef || {}, k;
+        for(k in cur) if(cur.hasOwnProperty(k)) next[k] = cur[k];
+        for(k in patch) if(patch.hasOwnProperty(k)) next[k] = patch[k];
+        l.maskRef = NS.normalizeMaskRef(next);
       }
       this._bump(); this._recompose(l);
+    },
+    //Folder compositing: 'pass' | 'isolate' (see Layer.js L.COMPOSE_OPS).
+    setCompose: function(id, mode){
+      var l = this._stack.find(id); if(!l || l.kind !== 'group' || l.root) return;
+      l.compose = NS.normalizeCompose(mode);
+      this._bump(); this._recompose(l);
+    },
+    //Every layer/folder linking a mask (the "linked ×N" badge, and who to refold).
+    maskUsers: function(maskId){
+      if(!this._stack) return [];
+      return this._stack.layers.filter(function(l){ return l.maskRef && l.maskRef.id === maskId; });
     },
     //--- texture-layer actions ---------------------------------------------
     //The material a texture layer paints (name of a map.json material).
@@ -100,18 +112,6 @@ window.ALandEditor = window.ALandEditor || {};
     setTextureFill: function(id, on){
       var l = this._stack.find(id);
       if(l && l.kind === 'texture'){ l.texture.fill = !!on; this._bump(); this._recompose(l); }
-    },
-    //Texture-layer procedural mask (same controls as terrain, stored on texture.mask).
-    setTextureMask: function(id, patch){
-      var l = this._stack.find(id); if(!l || l.kind !== 'texture') return;
-      var cur = NS.normalizeMask(l.texture.mask);
-      if(patch.type && patch.type !== cur.type){ l.texture.mask = NS.maskDefaults(patch.type); }
-      else {
-        var next = {}; for(var ck in cur){ if(cur.hasOwnProperty(ck)) next[ck] = cur[ck]; }
-        for(var key in patch){ if(patch.hasOwnProperty(key)) next[key] = patch[key]; }
-        l.texture.mask = NS.normalizeMask(next);
-      }
-      this._bump(); this._recompose(l);
     },
 
     //--- objects-layer palette (scatter set) -------------------------------
@@ -144,21 +144,6 @@ window.ALandEditor = window.ALandEditor || {};
       var pal = this._palette(id); if(!pal) return;
       var e = pal.find(function(x){ return x.assetId === key || x.groupId === key; });
       if(e){ if(lo != null) e.scaleMin = Math.max(0.01, +lo); if(hi != null) e.scaleMax = Math.max(e.scaleMin, +hi); this._bump(); }
-    },
-
-    //Objects-layer procedural mask (same controls as terrain) — gates WHERE Scatter/Line/Path
-    //may drop. Doesn't alter already-placed instances; just re-folds (cheap) + marks dirty.
-    setObjectMask: function(id, patch){
-      var l = this._stack.find(id); if(!l || l.kind !== 'objects') return;
-      if(!l.objects.mask) l.objects.mask = NS.normalizeMask(null);
-      var cur = NS.normalizeMask(l.objects.mask);
-      if(patch.type && patch.type !== cur.type){ l.objects.mask = NS.maskDefaults(patch.type); }
-      else {
-        var next = {}; for(var ck in cur){ if(cur.hasOwnProperty(ck)) next[ck] = cur[ck]; }
-        for(var key in patch){ if(patch.hasOwnProperty(key)) next[key] = patch[key]; }
-        l.objects.mask = NS.normalizeMask(next);
-      }
-      this._bump(); this._recompose(l);
     },
 
     rename: function(id, name){ var l = this._stack.find(id); if(l && !l.root){ l.name = name; this._bump(); } },
@@ -375,7 +360,12 @@ window.ALandEditor = window.ALandEditor || {};
       for(var i = 0; i < layers.length; i++){
         if(layers[i].opLog && layers[i].opLog.indexOfAction(action) >= 0){ target = layers[i]; break; }
       }
-      if(!target) return;
+      if(!target){
+        //Not a layer op — maybe a saved mask's (they share the action counter). B.masks
+        //tells its users to re-fold.
+        if(B.masks && B.masks.deleteOp && B.masks.deleteOp(action)) this._bump();
+        return;
+      }
       var _idx = target.opLog.indexOfAction(action);
       var op = _idx >= 0 ? target.opLog.ops[_idx] : null;
       target.opLog.deleteByAction(action);
@@ -396,6 +386,7 @@ window.ALandEditor = window.ALandEditor || {};
           rows.push({ action: op.action, layerId: l.id, layerName: l.name, kind: l.kind, label: NS.opLabel(op) });
         }
       }
+      if(B.masks && B.masks.timeline) rows = rows.concat(B.masks.timeline());
       rows.sort(function(a, b){ return b.action - a.action; });
       return rows;
     },

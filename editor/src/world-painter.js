@@ -33,6 +33,12 @@
   if(!B) return;
   var L = window.ALand && ALand.runtime && ALand.runtime.layers;
   var T = window.ALand && ALand.runtime && ALand.runtime.tools;
+  var MR = L && L.MaskRaster;
+  //How the shared rasterizer resolves grid assets + imported brush tips in the editor.
+  var _assetCtx = {
+    resolveAsset: function(id){ return B._bakeAssets ? B._bakeAssets[id] : null; },
+    resolveTip: function(id){ return B._resolveTip ? B._resolveTip(id) : null; }
+  };
 
   var CELL_M = 4, MAX_N = 2048, MIN_N = 64;
   var BLOCK = 64;                 //undo copy-on-write block edge, in cells
@@ -68,6 +74,13 @@
     if(c === 'bed') return l.kind === 'bed';
     return false;
   }
+  //A saved library mask is a paint target too ('mask:<id>' — see MaskLibrary.layerIdOf): a
+  //plain 0..1 grid, painted with the Paint tools exactly like a texture layer's coverage.
+  function _maskOf(id){
+    var mid = (L && L.MaskLibrary) ? L.MaskLibrary.maskIdOf(id) : null;
+    return (mid && B.masks) ? B.masks.get(mid) : null;
+  }
+  function _target(id){ return _layer(id) || _maskOf(id); }
   function kindOf(l){
     var c = _chunk(l);
     return c === 'terrain' ? 'terrain' : (c === 'texture' ? 'texture' : (c === 'bed' ? 'bed' : null));
@@ -75,59 +88,9 @@
 
   //--- residency-independent mask replays ---------------------------------------------------
   //Texture coverage of ONE layer over the whole world at n×n (see the header: approximate).
+  //The math lives in MaskRaster (shared with library masks, so both read identically).
   function _replayCoverage(l, n, size){
-    var g = new Float32Array(n * n);
-    var ops = (l.opLog && l.opLog.ops) || [];
-    var SM = T.SelectionMask;
-    var cx = size[0] / n, cz = size[1] / n;
-    for(var k = 0; k < ops.length; k++){
-      var op = ops[k], p = op.payload || {};
-      if(op.kind === 'covgrid'){
-        var va = p.srcId ? B._bakeAssets[p.srcId] : null;
-        var wa = (p.mode === 'set' && p.weightId) ? B._bakeAssets[p.weightId] : null;
-        if(!va || (p.mode === 'set' && !wa)) continue;
-        for(var j = 0; j < n; j++) for(var i = 0; i < n; i++){
-          var wx = (i + 0.5) * cx, wz = (j + 0.5) * cz, v = _assetAt(va, wx, wz), idx = j * n + i;
-          if(wa){ var m = _assetAt(wa, wx, wz); if(m > 0){ if(m > 1) m = 1; g[idx] = g[idx] * (1 - m) + v * m; } }
-          else if(v > g[idx]) g[idx] = v;
-        }
-        continue;
-      }
-      if(op.kind !== 'stroke') continue;
-      var sel = (p.selection && SM && SM.isActive(p.selection)) ? p.selection : null;
-      if(op.toolId === 'bucket'){
-        //Mirrors TextureCompositor._bucketFill: amount + erase only on ops carrying `fill`.
-        //Shape (gradient / pattern / frozen region mask) comes from the compositor's own
-        //TextureCompositor.fillShape, so the flat map and the 3D replay agree to the bit.
-        var bf = p.fill || null;
-        var bAmt = bf ? Math.max(0, Math.min(1, bf.amount != null ? bf.amount : 1)) : 1;
-        var bTgt = (bf && bf.erase) ? 0 : 1;
-        var TCm = ALand.runtime.layers && ALand.runtime.layers.TextureCompositor;
-        var bShape = (bf && TCm && TCm.fillShape) ? TCm.fillShape(bf, {
-          resolveBake: function(id){ return B._bakeAssets ? B._bakeAssets[id] : null; },
-          resolveTip: function(id){ return B._resolveTip ? B._resolveTip(id) : null; } }) : null;
-        if(bShape === false) continue;
-        for(var b = 0; b < g.length; b++){
-          var bx = ((b % n) + 0.5) * cx, bz = (Math.floor(b / n) + 0.5) * cz;
-          var bw = bAmt * (sel ? SM.weightAt(sel, bx, bz) : 1) * (bShape ? bShape.at(bx, bz) : 1);
-          g[b] = g[b] + (bTgt - g[b]) * bw;
-        }
-        continue;
-      }
-      if(op.toolId === 'blur' || op.toolId === 'smudge') continue;
-      var erase = (op.toolId === 'eraser') ? !p.invert : !!p.invert;
-      var st = (p.strength != null ? p.strength : 1);
-      var shape = { radius: p.radius || 10, hardness: p.hardness || 0, squareness: p.squareness || 0,
-                    tip: (p.tipId && B._resolveTip) ? B._resolveTip(p.tipId) : null };
-      var dabs = p.dabs || [];
-      for(var d = 0; d < dabs.length; d++){
-        _forDab(n, size, dabs[d].worldX, dabs[d].worldZ, shape, sel, function(idx, f){
-          var w = st * f;
-          g[idx] = erase ? g[idx] * (1 - w) : g[idx] + (1 - g[idx]) * w;
-        });
-      }
-    }
-    return g;
+    return MR.replayCoverage((l.opLog && l.opLog.ops) || [], n, size, _assetCtx);
   }
 
   function _replayBed(l, n, size){
@@ -223,48 +186,10 @@
     return { base: base, own: G, missing: bs.missing };
   }
 
-  function _assetAt(a, wx, wz){
-    var w = a.w, h = a.h, ox = a.originX || 0, oz = a.originZ || 0;
-    var sx = a.spanX || a.worldX || 1, sz = a.spanZ || a.worldZ || 1;
-    if(wx < ox || wz < oz || wx > ox + sx || wz > oz + sz) return 0;
-    var fx = (wx - ox) / sx * w - 0.5, fz = (wz - oz) / sz * h - 0.5;
-    if(fx < 0) fx = 0; else if(fx > w - 1) fx = w - 1;
-    if(fz < 0) fz = 0; else if(fz > h - 1) fz = h - 1;
-    var x0 = Math.floor(fx), z0 = Math.floor(fz);
-    var x1 = x0 < w - 1 ? x0 + 1 : x0, z1 = z0 < h - 1 ? z0 + 1 : z0;
-    var tx = fx - x0, tz = fz - z0, d = a.delta;
-    return (d[z0 * w + x0] * (1 - tx) + d[z0 * w + x1] * tx) * (1 - tz) +
-           (d[z1 * w + x0] * (1 - tx) + d[z1 * w + x1] * tx) * tz;
-  }
-
-  //Visit every cell a dab's footprint touches with its brush weight (tools.tipWeight / the
-  //procedural curve: THE brush shape, same as the 3D cursor ring) × the selection weight.
-  //Returns the touched cell rect [x0, y0, x1, y1] or null.
-  function _dabRect(n, size, wx, wz, radius){
-    var cx = size[0] / n, cz = size[1] / n;
-    var x0 = Math.max(0, Math.floor((wx - radius) / cx - 0.5)), x1 = Math.min(n - 1, Math.ceil((wx + radius) / cx - 0.5));
-    var y0 = Math.max(0, Math.floor((wz - radius) / cz - 0.5)), y1 = Math.min(n - 1, Math.ceil((wz + radius) / cz - 0.5));
-    return (x0 > x1 || y0 > y1) ? null : [x0, y0, x1, y1];
-  }
-  function _forDab(n, size, wx, wz, shape, sel, fn){
-    var r = _dabRect(n, size, wx, wz, shape.radius);
-    if(!r) return null;
-    var cx = size[0] / n, cz = size[1] / n, rad = shape.radius;
-    var stroke = { radius: rad, hardness: shape.hardness, squareness: shape.squareness, tip: shape.tip,
-                   _tipCos: 1, _tipSin: 0 };
-    var SM = T.SelectionMask;
-    for(var y = r[1]; y <= r[3]; y++){
-      var pz = (y + 0.5) * cz, dz = pz - wz;
-      for(var x = r[0]; x <= r[2]; x++){
-        var px = (x + 0.5) * cx, dx = px - wx;
-        var f = T.tipWeight(stroke, dx, dz, dx * dx + dz * dz, rad * rad);
-        if(!(f > 0)) continue;
-        if(sel){ f *= SM.weightAt(sel, px, pz); if(!(f > 0)) continue; }
-        fn(y * n + x, f, px, pz);
-      }
-    }
-    return r;
-  }
+  //Grid helpers: MaskRaster owns them (one rasterizer for World, masks and the 3D mask brush).
+  function _assetAt(a, wx, wz){ return MR.assetAt(a, wx, wz); }
+  function _dabRect(n, size, wx, wz, radius){ return MR.dabRect(n, size, wx, wz, radius); }
+  function _forDab(n, size, wx, wz, shape, sel, fn){ return MR.forDab(n, size, wx, wz, shape, sel, fn); }
 
   //--- session ------------------------------------------------------------------------------
   function _gridN(size){
@@ -356,9 +281,25 @@
   function _entry(layerId){
     var e = S.layers[layerId];
     if(e) return e;
+    var n = S.n, m = _maskOf(layerId);
+    if(m){
+      //Seed from the mask's evaluated grid, resampled onto the session lattice when the two
+      //resolutions differ (a mask made on another world size, or a hi-res one).
+      var ev = B.masks.evaluate(m.id);
+      if(!ev) return null;
+      e = { kind: 'mask', maskId: m.id, changed: new Float32Array(n * n), cur: null, delta: null };
+      if(ev.n === n) e.cur = ev.grid.slice();
+      else {
+        e.cur = new Float32Array(n * n);
+        for(var j = 0; j < n; j++) for(var i = 0; i < n; i++)
+          e.cur[j * n + i] = MR.gridAt(ev.grid, ev.n, ev.worldSize, (i + 0.5) / n * S.size[0], (j + 0.5) / n * S.size[1]);
+      }
+      S.layers[layerId] = e;
+      return e;
+    }
     var l = _layer(layerId);
     if(!isPaintable(l)) return null;
-    var k = kindOf(l), n = S.n;
+    var k = kindOf(l);
     e = { kind: k, changed: new Float32Array(n * n), cur: null, delta: null };
     if(k === 'terrain') e.delta = new Float32Array(n * n);
     else if(k === 'texture') e.cur = _replayCoverage(l, n, S.size);
@@ -863,13 +804,26 @@
   function push(){
     if(!S) return [];
     var size = S.size, n = S.n, enc = _enc(), span = (enc[1] - enc[0]) || 1;
-    var jobs = [];
+    var jobs = [], filedMasks = [];
     for(var id in S.layers){
       var e = S.layers[id];
-      if(!_layer(id) || !_anyChanged(e)) continue;
+      if(!_anyChanged(e)) continue;
+      //Masks file into their OWN log (own undo, own History rows), not the layer group.
+      if(e.kind === 'mask'){
+        if(!_maskOf(id)) continue;
+        var msrc = B._storeGridAsset({ delta: e.cur.slice(), w: n, h: n, worldX: size[0], worldZ: size[1],
+                                       originX: 0, originZ: 0, spanX: size[0], spanZ: size[1] }, 'world');
+        var mw = B._storeGridAsset({ delta: e.changed.slice(), w: n, h: n, worldX: size[0], worldZ: size[1],
+                                     originX: 0, originZ: 0, spanX: size[0], spanZ: size[1] }, 'world');
+        B.masks.appendOp(e.maskId, { kind: 'covgrid', toolId: 'world',
+          payload: { srcId: msrc, weightId: mw, mode: 'set', resolution: n, worldX: size[0], worldZ: size[1], world: true } });
+        filedMasks.push(id);
+        continue;
+      }
+      if(!_layer(id)) continue;
       jobs.push({ id: id, e: e });
     }
-    if(!jobs.length) return [];
+    if(!jobs.length){ if(filedMasks.length && B.onChange) B.onChange(); return filedMasks; }
     var activeId = B.layers.activeId ? B.layers.activeId() : B.layers._activeId;
     jobs.sort(function(a, b){ return (a.id === activeId) - (b.id === activeId); });   //primary last
     var primaryAction = L.nextActionNumber();
@@ -913,14 +867,33 @@
       if(B._scheduleSoundRecompute) B._scheduleSoundRecompute();
     }
     if(B.onChange) B.onChange();
-    return filed;
+    return filed.concat(filedMasks);
   }
 
   //--- the public face ----------------------------------------------------------------------
+  //The mask selection changed: World repaints its view (a new target to show).
+  window.addEventListener('aland:mask-edit', function(e){
+    if(S) S.version++;
+    window.dispatchEvent(new CustomEvent('aland:world-target', { detail: { id: WP.target() } }));
+  });
+
   var WP = B.worldPainter = {
     CELL_M: CELL_M,
     isPaintable: isPaintable,
-    kindOf: function(id){ var l = _layer(id); return l ? kindOf(l) : null; },
+    kindOf: function(id){ if(_maskOf(id)) return 'mask'; var l = _layer(id); return l ? kindOf(l) : null; },
+    //By id: a layer that isPaintable, or a saved mask ('mask:<id>').
+    isPaintableId: function(id){ return !!_maskOf(id) || isPaintable(_layer(id)); },
+    //The World session's paint target when it is a MASK: the mask selected in the Layers
+    //panel's Masks chunk (B.maskEdit — one selection for 3D and World). null = paint into the
+    //active layer.
+    target: function(){
+      var c = B.maskEdit && B.maskEdit.current();
+      return c && B.masks && B.masks.get(c.maskId) ? 'mask:' + c.maskId : null;
+    },
+    setTarget: function(id){
+      var mid = (id && L && L.MaskLibrary) ? L.MaskLibrary.maskIdOf(id) : null;
+      if(B.maskEdit){ if(mid) B.maskEdit.enter(mid); else B.maskEdit.exit(); }
+    },
     get active(){ return !!S; },
     get n(){ return S ? S.n : 0; },
     get size(){ return S ? S.size : _size(); },
@@ -964,6 +937,9 @@
       return e.kind === 'terrain' ? S.H : e.cur;
     },
     relief: relief,
+    //The composite (or, with `pristine`, the pre-edit) height over the whole world at n×n,
+    //METRES, off the pinned coarse pyramid — { H, missing }. Mask snapshots read this.
+    heightGridMetres: function(n, pristine){ var size = _size(); return size ? _sampleCoarse(n, size, !!pristine) : null; },
     takeDirtyRect: function(){ var r = S ? S.dirtyRect : null; if(S) S.dirtyRect = null; return r; },
 
     sample: sample,

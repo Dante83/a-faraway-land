@@ -145,12 +145,35 @@ ALand.runtime.layers = ALand.runtime.layers || {};
         base[tid] = bsrc; acc[tid] = bsrc.slice();
       }
 
-      //3. Fold each layer over the touched tiles only.
-      for(var k2 = 0; k2 < plan.length; k2++){
+      //3. Fold each layer over the touched tiles only, running the fold PROGRAM so isolated
+      //   folders composite their layers on their own first (L.foldProgram): 'begin' saves the
+      //   accumulator and lets the folder's layers build on a copy of the ground below it;
+      //   'end' blends that result back by the folder's opacity × procedural mask (read from
+      //   the ground below the folder) × linked mask. No isolating folders → plain layers.
+      var groups = plan.groups || null;
+      var prog = (groups && L.foldProgram) ? L.foldProgram(plan) : null;
+      if(!prog){ prog = []; for(var pk = 0; pk < plan.length; pk++) prog.push({ op: 'layer', k: pk }); }
+      var gstack = {};
+      for(var pi = 0; pi < prog.length; pi++){
+        var ins = prog[pi];
+        if(ins.op === 'begin'){
+          for(var tb in acc){ if(!acc.hasOwnProperty(tb)) continue;
+            (gstack[tb] || (gstack[tb] = [])).push(acc[tb]); acc[tb] = acc[tb].slice(); }
+          continue;
+        }
+        if(ins.op === 'end'){
+          _foldGroupEnd(groups[ins.gid] || {}, acc, gstack, cache, ctx, tileSize, vScale, director);
+          continue;
+        }
+        var k2 = ins.k;
         var res2 = results[k2]; if(!res2) continue;
         var layer2 = plan[k2];
         var blend = L.normalizeBlend(layer2.blend), op = (layer2.opacity != null ? layer2.opacity : 1);
         var mspec = L.normalizeMask(layer2.mask), masked = L.maskActive(mspec);
+        //A linked library mask (layer.maskRef): per-tile weights from the editor (ctx.maskTile,
+        //invert/amount already folded in), multiplied with the procedural gate. Its live terrain
+        //steps read `a` (the surface below), so it is passed along.
+        var rref = (layer2.maskRef && L.maskRefActive && L.maskRefActive(layer2.maskRef) && ctx && ctx.maskTile) ? layer2.maskRef : null;
         var lvTiles = res2.tiles, covTiles = res2.cov;
         for(var tid2 in acc){
           if(!acc.hasOwnProperty(tid2)) continue;
@@ -167,16 +190,21 @@ ALand.runtime.layers = ALand.runtime.layers || {};
           var cb = covTiles[tid2];
           //Procedural mask gates this layer per texel, read from the underlying surface
           //(`a`, the accumulation below) BEFORE this layer writes into it.
-          var msk = null;
-          if(masked){
+          var msk = null, rmk = null;
+          if(masked || rref){
             var em2 = cache.map.get(Number(tid2)), t = em2 && em2.tile;
-            if(t){
+            if(t && masked){
               var spacing = tileSize * Math.pow(2, t.lod) / (t.width > 1 ? (t.width - 1) : 1);
               msk = L.LayerMask.compute(mspec, a, { width: t.width, height: t.height, spacingWorld: spacing, vScale: vScale, seaLevelN: director._seaLevelN });
+            }
+            if(t && rref){
+              rmk = ctx.maskTile(rref, t, a);          //a live mask reads the ground below, as the rule does
+              if(rmk && rmk.length !== a.length) rmk = null;
             }
           }
           for(var i = 0; i < a.length; i++){
             var mw = msk ? msk[i] : 1;
+            if(rmk) mw *= rmk[i];
             if(mw <= 0) continue;
             if(blend === 'add'){
               //Add: offset relief. The brush already feathered the delta, so no extra
@@ -374,6 +402,37 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       });
     }
   };
+
+  //Close an isolated folder on every touched tile: the folder's composited result G (acc)
+  //blends onto the ground below it (popped) by opacity × procedural mask × linked mask. The
+  //procedural mask reads the ground BELOW the folder, as a layer's mask reads the ground below
+  //the layer.
+  function _foldGroupEnd(g, acc, gstack, cache, ctx, tileSize, vScale, director){
+    var op = (g.opacity != null ? g.opacity : 1);
+    var mspec = L.normalizeMask(g.mask), masked = L.maskActive(mspec);
+    var rref = (g.maskRef && L.maskRefActive && L.maskRefActive(g.maskRef) && ctx && ctx.maskTile) ? g.maskRef : null;
+    for(var tid in acc){
+      if(!acc.hasOwnProperty(tid)) continue;
+      var G = acc[tid], st = gstack[tid], below = st && st.length ? st.pop() : null;
+      if(!below){ continue; }
+      var msk = null, rmk = null;
+      if(masked || rref){
+        var em = cache.map.get(Number(tid)), t = em && em.tile;
+        if(t && masked){
+          var spacing = tileSize * Math.pow(2, t.lod) / (t.width > 1 ? (t.width - 1) : 1);
+          msk = L.LayerMask.compute(mspec, below, { width: t.width, height: t.height, spacingWorld: spacing, vScale: vScale, seaLevelN: director._seaLevelN });
+        }
+        if(t && rref){ rmk = ctx.maskTile(rref, t, below); if(rmk && rmk.length !== below.length) rmk = null; }
+      }
+      for(var i = 0; i < below.length; i++){
+        var w = op * (msk ? msk[i] : 1) * (rmk ? rmk[i] : 1);
+        if(w <= 0) continue;
+        var v = below[i] + (G[i] - below[i]) * (w > 1 ? 1 : w);
+        below[i] = v < 0 ? 0 : (v > 1 ? 1 : v);
+      }
+      acc[tid] = below;
+    }
+  }
 
   //Install a worker replay result as this layer's cache entry + ckpt ring entries.
   //`res` = { final, boundary|null, loaded? } from LayerReplayJob.run (journal flattened).

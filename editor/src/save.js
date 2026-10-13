@@ -42,6 +42,11 @@ window.ALandEditor = window.ALandEditor || {};
   //playlist outlives every layer that ever used it.
   var AMBIENCE_PATH = P('ambience.json');
   var AMBIENCE_URL  = U('ambience.json');
+  //Saved masks (MaskLibrary): names, folders and each mask's op log. A sidecar for the same
+  //reason as ambience.json — a mask is a LIBRARY entry that several layers/folders link, and
+  //it outlives any one of them. Snapshot grids live in the grid-asset store (srcId).
+  var MASKS_PATH = P('masks.json');
+  var MASKS_URL  = U('masks.json');
   //Endless-audio descriptors. Its own file because a grain table is two orders of magnitude
   //bigger than everything else in ambience.json, and it is derived data — losing it costs a
   //re-analysis, not authored work.
@@ -159,6 +164,8 @@ window.ALandEditor = window.ALandEditor || {};
       //Immediately after layers.json: a bed layer carries only a playlistId, so a save that
       //wrote the stack and then died would leave every ambience layer pointing at nothing.
       .then(function(){ return B.saveAmbience ? B.saveAmbience() : 0; })
+      //Masks right after the stack too: layers carry only a maskRef id.
+      .then(function(){ return B.saveMasks ? B.saveMasks() : 0; })
       .then(function(){ return B.saveTextures ? B.saveTextures() : 0; })
       .then(function(){ return B.saveObjects ? B.saveObjects() : 0; })
       .then(function(){ return B.saveSounds ? B.saveSounds() : 0; })
@@ -218,6 +225,13 @@ window.ALandEditor = window.ALandEditor || {};
     var redo = (B.layers && B.layers._redo) || {};
     for(var id in redo){
       if(redo.hasOwnProperty(id)) _collectAssetIds(redo[id], ids);
+    }
+    //Saved masks reference grids too (generator snapshots via srcId, World pushes via
+    //srcId/weightId, bucket region masks) — logs AND redo stacks, for the reason above.
+    //Miss this and a save GCs the bytes: every snapshot step silently replays as nothing.
+    if(B.masks && B.masks.assetOps){
+      var mops = B.masks.assetOps();
+      for(var mi = 0; mi < mops.length; mi++) _collectAssetIds(mops[mi], ids);
     }
     return ids;
   }
@@ -882,6 +896,23 @@ window.ALandEditor = window.ALandEditor || {};
         migrate();
         return doc ? ((doc.playlists || []).length + (doc.streams || []).length) : 0;
       })['catch'](function(){ migrate(); return 0; });
+  };
+
+  //--- saved masks persistence -----------------------------------------------------
+  window.ALandEditor.saveMasks = function(){
+    var B = window.ALandEditor;
+    if(!B.masks || !B.masks.serialize) return Promise.resolve(0);
+    var doc = B.masks.serialize();
+    return postTile(MASKS_PATH, jsonToBase64(doc)).then(function(){ return (doc.masks || []).length; });
+  };
+  //Before layers.json loads (layer-bridge boot chain), so the first fold already resolves
+  //every maskRef. A project with no masks.json just keeps an empty library.
+  window.ALandEditor.loadMasks = function(){
+    var B = window.ALandEditor;
+    if(!B.masks || !B.masks.load) return Promise.resolve(0);
+    return loadManifestJson(MASKS_URL, 'masks.json')
+      .then(function(doc){ if(doc) B.masks.load(doc); return doc ? (doc.masks || []).length : 0; })
+      ['catch'](function(){ return 0; });
   };
 
   //Endless-audio descriptors (grain tables / texture statistics). Derived from the clips, so

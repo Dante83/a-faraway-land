@@ -282,7 +282,7 @@ const TOOL_OPTS = {
 
   brush:   { title: "Brush",   sub: "PAINT·01", fields: ["size","strength","flow","brush"] },
   bucket:  { title: "Paint Bucket", sub: "PAINT·02",
-             fields: ["fillType","strength","gradient","pattern","fillRegion","fillHint"],
+             fields: ["fillType","strength","gradient","pattern","fillRegion"],
              info: "Click to fill the active layer (inside the selection, if any). Gradient: drag from start to end. Shift empties instead. For height or slope limits, use the layer's mask." },
   eraser:  { title: "Eraser",  sub: "PAINT·03", fields: ["size","strength","flow","brush"] },
   smudge:  { title: "Blur",    sub: "PAINT·04", fields: ["size","strength","brush"] },
@@ -533,37 +533,17 @@ function CheckSet({ label, options, values, onChange }) {
   );
 }
 
-const MATERIALS = [
-  { id: "grass",  name: "Grass",         kind: "PBR · 4ch", grad: "linear-gradient(135deg,#3a5a3a,#6b8a4a)" },
-  { id: "rock",   name: "Granite",       kind: "PBR · 4ch", grad: "linear-gradient(135deg,#5a5650,#7a7570)" },
-  { id: "sand",   name: "Beach Sand",    kind: "PBR · 3ch", grad: "linear-gradient(135deg,#c4b894,#9a8a6f)" },
-  { id: "mud",    name: "Wet Mud",       kind: "PBR · 4ch", grad: "linear-gradient(135deg,#3a2f25,#5a4a3a)" },
-  { id: "snow",   name: "Mountain Snow", kind: "PBR · 3ch", grad: "linear-gradient(135deg,#dde4ea,#a8b4c0)" },
-  { id: "moss",   name: "Mossy Stone",   kind: "PBR · 4ch", grad: "linear-gradient(135deg,#4a5a3a,#6a7a5a)" },
-  { id: "dry",    name: "Dry Grass",     kind: "PBR · 3ch", grad: "linear-gradient(135deg,#8a7a3a,#a89a5a)" },
-  { id: "lava",   name: "Volcanic Rock", kind: "PBR · 3ch", grad: "linear-gradient(135deg,#2a2520,#4a4540)" },
-  { id: "forest", name: "Forest Floor",  kind: "PBR · 4ch", grad: "linear-gradient(135deg,#3a4a2a,#5a6f3a)" },
-  { id: "path",   name: "Worn Dirt",     kind: "PBR · 3ch", grad: "linear-gradient(135deg,#5a4530,#7a6045)" },
-  { id: "gravel", name: "Gravel",        kind: "PBR · 3ch", grad: "linear-gradient(135deg,#6a6560,#8a8580)" },
-];
-
-// Fallback brush-tip list for when the runtime bridge isn't present (the sketch
-// rendered standalone). At runtime BrushPicker reads the canonical list from
-// bridge.js (window.ALandEditor.getBrushTips) instead — uploaded tips append
-// there. Indices are the brushIdx: 0/1 procedural (Soft/Hard → hardness), 2+ are
-// imported PNGs under editor/tips/. Scatter was culled (it duplicated Noise).
-const BRUSHES = [
-  { id: "round",    name: "Round",      kind: "Procedural", hardness: 0 },
-  { id: "splatter", name: "Splatter",   kind: "Imported",   url: "/editor/tips/splatter.png" },
-  { id: "cliff",    name: "Cliff",      kind: "Imported",   url: "/editor/tips/cliff.png" },
-  { id: "crack",    name: "Crack",      kind: "Imported",   url: "/editor/tips/crack.png" },
-];
-
-// Cosmetic gradient per material name (until real thumbnails exist) — mirrors modals.
-const MAT_PICK_GRAD = {
+// Cosmetic swatch per material name until real thumbnails exist. Shared with modals.jsx
+// (one global scope): a name CONTAINING a key gets that key's gradient.
+const MAT_GRAD = {
   grass: "linear-gradient(135deg,#3a5a3a,#6b8a4a)", dirt: "linear-gradient(135deg,#8a7a5a,#c4b894)",
   rock: "linear-gradient(135deg,#4a4a48,#8a8580)", sand: "linear-gradient(135deg,#5a4a3a,#c9b78f)",
 };
+function matGrad(name) {
+  const k = (name || "").toLowerCase();
+  for (const key in MAT_GRAD) if (k.indexOf(key) >= 0) return MAT_GRAD[key];
+  return "linear-gradient(135deg,#3a5a3a,#6b8a4a)";
+}
 // Real dropdown for the new chunks (biome, optical type, cross-section profile, deck,
 // parent, …). Click opens a VPopover (defined in viewport.jsx, which loads AFTER this script —
 // fine, it's only read at render time via the shared global scope) listing every option; click a row to select.
@@ -724,22 +704,17 @@ function ConditionEditor({ value, onChange }) {
   );
 }
 
-function matPickGrad(name) {
-  const k = (name || "").toLowerCase();
-  for (const key in MAT_PICK_GRAD) if (k.indexOf(key) >= 0) return MAT_PICK_GRAD[key];
-  return "linear-gradient(135deg,#3a5a3a,#6b8a4a)";
-}
 function openImporter() { window.dispatchEvent(new CustomEvent("aland:open-import")); }
 
 function MaterialPicker({ active = 0, onChange }) {
-  // Prefer the real project materials; fall back to the static mock when the bridge
-  // isn't ready. The "Browse" tile opens the material importer/browser.
+  // The project's materials (empty until the bridge has loaded them). The "Browse" tile
+  // opens the material importer/browser.
   const B = window.ALandEditor;
   const real = (B && B.getMaterials) ? B.getMaterials() : [];
   const list = real.length
-    ? real.map(m => ({ id: m.name, name: m.name, kind: `PBR${m.hasHeight ? " · height" : ""}`, grad: matPickGrad(m.name) }))
-    : MATERIALS;
-  const cur = list[active] || list[0] || { name: "—", kind: "", grad: matPickGrad(null) };
+    ? real.map(m => ({ id: m.name, name: m.name, kind: `PBR${m.hasHeight ? " · height" : ""}`, grad: matGrad(m.name) }))
+    : [];
+  const cur = list[active] || list[0] || { name: "—", kind: "", grad: matGrad(null) };
   const visible = list.slice(0, 11);
   return (
     <div className="field">
@@ -784,7 +759,7 @@ function PathMaterialField({ value, onChange }) {
   const cur = value || null;
   const sw = (m) => thumbs[m.name]
     ? { backgroundImage: `url(${thumbs[m.name]})`, backgroundSize: "cover", backgroundPosition: "center" }
-    : { background: matPickGrad(m.name) };
+    : { background: matGrad(m.name) };
   return (
     <div className="field">
       <div className="lbl"><span>Surface Material</span>
@@ -1339,7 +1314,8 @@ function BrushPicker({ v, set, kind = "terrain", tileMode = false }) {
   // Tips are scoped per kind ('terrain' sculpt vs 'texture' paint) so each tool family
   // has its own palette + import button. Reset brushIdx if it overruns this set.
   const B = window.ALandEditor;
-  const tips = (B && B.getBrushTips && B.getBrushTips(kind)) || BRUSHES;
+  // bridge.js owns the canonical tip list (B._tips); Round is the only safe stand-in.
+  const tips = (B && B.getBrushTips && B.getBrushTips(kind)) || [{ id: "round", name: "Round", kind: "Procedural", hardness: 0 }];
   const cur = tips[active] || tips[0];
   const procedural = cur.kind !== "Imported";
   const liveHardness = procedural ? (v.hardness ?? Math.round((cur.hardness || 0) * 100)) : 0;
@@ -1738,7 +1714,6 @@ function ToolOptions({ toolId, state, setState }) {
                             </>)}
                           </div>
                         );
-      case "fillHint":  return <ToolHint key={f} />;
       case "tolPct":    return <Slider key={f} label="Tolerance" value={v.tolPct ?? 5} min={0} max={100} onChange={(x) => set("tolPct", x)} unit="%" />;
       case "smooth":    return <Slider key={f} label="Smoothing" value={v.smooth ?? 30} onChange={(x) => set("smooth", x)} unit="%" />;
       case "offsetX":   return <Slider key={f} label="Offset X" value={v.offsetX ?? 64} min={-512} max={512} onChange={(x) => set("offsetX", x)} unit="px" />;
@@ -1888,6 +1863,7 @@ function ToolOptions({ toolId, state, setState }) {
         </span>
       </div>
       {def.fields.map(renderField)}
+      <ToolHint />
     </div>
   );
 }

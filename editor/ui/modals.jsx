@@ -1,13 +1,6 @@
 /* Modals — Import Textures, Bake Popover, Resize Canvas */
 
-// Cosmetic swatch per material name until real thumbnails exist (mirrors rightpanel).
-const MAT_GRAD = {
-  grass: "linear-gradient(135deg,#3a5a3a,#6b8a4a)",
-  dirt:  "linear-gradient(135deg,#8a7a5a,#c4b894)",
-  rock:  "linear-gradient(135deg,#4a4a48,#8a8580)",
-  sand:  "linear-gradient(135deg,#5a4a3a,#c9b78f)",
-};
-function matGrad(name) { return MAT_GRAD[name] || "linear-gradient(135deg,#3a5a3a,#6b8a4a)"; }
+// matGrad (material swatch fallback) is shared from leftrail.jsx.
 
 /* Material picker + importer. Opened from a texture layer's thumbnail (double-click)
    with that layer as `layerId`; "Browse" lists the project's real materials and

@@ -137,7 +137,12 @@ window.ALandEditor = window.ALandEditor || {};
     toolValues: {}         //per-tool option map (leftrail state.toolValues)
   };
 
-  B._debug = true;         //one console line per stroke (hit/miss + patch count)
+  //Verbose console tracing (one line per stroke, fold timings). Off by default; opt in
+  //with ?debug in the URL or localStorage['aland.debug'] = '1'.
+  B._debug = (function(){
+    try { if(/[?&]debug\b/.test(location.search)) return true; } catch(e){}
+    try { return localStorage.getItem('aland.debug') === '1'; } catch(e){ return false; }
+  })();
   B.director = null;
   B.cameraEl = null;
   B.history = null;        //ALand.core.History
@@ -4005,7 +4010,7 @@ window.ALandEditor = window.ALandEditor || {};
   //scale var, tilt, align-to-normal). Files it through layer-bridge (B._placeObject).
   function _placeObjectAt(hit){
     var tv = B.ui.toolValues || {}, assetId = _activeAssetId();
-    if(!assetId){ if(B._debug) console.warn('[a-faraway-land editor] Place: import an object first (Object Library).'); return; }
+    if(!assetId){ B.hint('Import an object first (Object Library).'); return; }
     var ti = _sampleTilt(tv);
     if(B._placeObject) B._placeObject(_newInstance(assetId, hit.worldX, hit.worldZ, _sampleScale(tv), Math.random() * Math.PI * 2, tv.alignNorm === 'Normal', ti[0], ti[1]));
   }
@@ -4050,7 +4055,7 @@ window.ALandEditor = window.ALandEditor || {};
   }
   function _placeEmitterAt(hit, kind){
     var assetId = _activeSoundId();
-    if(!assetId){ if(B._debug) console.warn('[a-faraway-land editor] Sound: import a clip first (Sound Library).'); return; }
+    if(!assetId){ B.hint('Import a sound clip first (Sound Library).'); return; }
     if(B._placeEmitter) B._placeEmitter(_newEmitter(assetId, kind, hit.worldX, hit.worldZ));
   }
 
@@ -4069,7 +4074,7 @@ window.ALandEditor = window.ALandEditor || {};
   function _startBedPaint(hit, e){
     var bed = _activeBedLayer();
     if(!bed){
-      if(B._debug) console.warn('[a-faraway-land editor] Ambience: select a bed layer first.');
+      B.hint('Select a bed layer first.');
       return;
     }
     var tv = B.ui.toolValues || {};
@@ -5696,7 +5701,7 @@ window.ALandEditor = window.ALandEditor || {};
       //raycast (clicking past the horizon should still fill).
       if(B.ui.toolId === 'bedFill'){
         var bed = _activeBedLayer();
-        if(!bed){ if(B._debug) console.warn('[a-faraway-land editor] Ambience: select a bed layer first.'); return; }
+        if(!bed){ B.hint('Select a bed layer first.'); return; }
         var tv = B.ui.toolValues || {};
         if(B._fileSoundFill) B._fileSoundFill(bed.id, !!(e && (e.shiftKey || e.altKey)), B.paramMap.strength(tv));
         return;

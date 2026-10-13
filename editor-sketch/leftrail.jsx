@@ -27,7 +27,7 @@ const MODES = [
         { id: "brush",   icon: "Brush",   label: "Brush" },
         { id: "bucket",  icon: "Bucket",  label: "Bucket" },
         { id: "eraser",  icon: "Eraser",  label: "Eraser" },
-        { id: "smudge",  icon: "Smudge",  label: "Blur" },
+        { id: "smudge",  icon: "Blur",    label: "Blur" },
       ]},
       { id: "xf", label: "Selection", tools: [
         { id: "marquee", icon: "Marquee", label: "Marquee Select" },
@@ -46,7 +46,7 @@ const MODES = [
         { id: "line",     icon: "Line",     label: "Line" },
         { id: "path",     icon: "Path",     label: "Path" },
         { id: "scaleref", icon: "Ruler",    label: "Scale Marker" },
-        { id: "erase",    icon: "Erase",    label: "Erase" },
+        { id: "erase",    icon: "Eraser",   label: "Erase" },
       ]},
       // Link lives in Selection: with several objects (incl. lights/sounds) selected it bundles
       // them into one compound object (SL-style linked mesh); with a single linked object
@@ -105,7 +105,7 @@ const MODES = [
   // ── Masks ── the saved, reusable masks (their own chunk in the Layers panel). The Paint
   // brushes aimed at the SELECTED mask: white lets a layer through, black hides it. No Move /
   // Rotate / Scale — selection transforms are layer-scoped and a mask is not a layer.
-  { id: "mask", label: "Masks", icon: "Mask2",
+  { id: "mask", label: "Masks", icon: "Mask",
     sections: [
       { id: "draw", label: "Brushes", tools: [
         { id: "brush",   icon: "Brush",   label: "Brush" },
@@ -128,8 +128,8 @@ const MODES = [
       //return later as solve overrides.
       { id: "body", label: "Bodies", tools: [
         { id: "lake",        icon: "Lake",      label: "Lake" },
-        { id: "lakePaint",   icon: "Mask",      label: "Lake Paint" },
-        { id: "waterSource", icon: "Waterfall", label: "Water Source" },
+        { id: "lakePaint",   icon: "Brush",     label: "Lake Paint" },
+        { id: "waterSource", icon: "Spring",    label: "Water Source" },
         { id: "dryZone",     icon: "Eraser",    label: "Dry Zone" },
       ]},
     ],
@@ -185,7 +185,7 @@ const MODES = [
       { id: "paint", label: "Navmesh", tools: [
         { id: "walkPaint",  icon: "Walk",    label: "Walkable Paint" },
         { id: "blockPaint", icon: "Block",   label: "Block Paint" },
-        { id: "sinkPaint",  icon: "Droplet", label: "Sink Paint" },
+        { id: "sinkPaint",  icon: "Footprint", label: "Sink Paint" },
         { id: "spawn",      icon: "Pin",     label: "Spawn" },
       ]},
     ],

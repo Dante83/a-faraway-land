@@ -7,7 +7,7 @@
 const BLEND_LABEL = {
   add: "Add", replace: "Replace", raise: "Raise only", lower: "Lower only",
 };
-const CHUNK_ICON = { terrain: "Mountain", texture: "Paint", objects: "Tree", sound: "Sound", bed: "AreaEmit", water: "Water", paths: "Paths", lighting: "Lighting", navmesh: "Navmesh" };
+const CHUNK_ICON = { terrain: "Geometry", texture: "Paint", objects: "Objects", sound: "Sound", bed: "AreaEmit", water: "Water", paths: "Paths", lighting: "Lighting", navmesh: "Navmesh" };
 
 // Live per-layer thumbnail: renders what the layer actually holds, the same way the PREVIEW
 // pane does — terrain relief, texture coverage, or object-density dots. Reuses the bridge
@@ -1001,7 +1001,7 @@ function AssetBrowser() {
         <span style={{ fontSize: 10.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".08em" }}>Objects</span>
         <span style={{ marginLeft: 6, fontFamily: "var(--font-mono)", fontSize: 10, color: "var(--text-faint)" }}>{assets.length}</span>
         <div style={{ flex: 1 }} />
-        <button className="btn sm" onClick={() => fileRef.current && fileRef.current.click()}><I.Plus /> Import</button>
+        <button className="btn sm" onClick={() => fileRef.current && fileRef.current.click()}><I.Import /> Import</button>
         <input ref={fileRef} type="file" accept=".glb,.gltf,model/gltf-binary,model/gltf+json" multiple
                style={{ display: "none" }} onChange={onFiles} />
       </div>
@@ -1811,14 +1811,14 @@ function RightPanel({ state, setState, onAction }) {
             {/* The Masks chunk: the same buttons, acting on the mask library. */}
             <button className="iconbtn" title="New mask folder" onClick={() => M && M.createFolder("Folder")}><I.Folder /></button>
             {maskSel && <button className="iconbtn" title="Duplicate mask"
-                    onClick={() => { const d = M && M.duplicate(maskSel); if (d) B.maskEdit.enter(d.id); }}><I.Copy /></button>}
+                    onClick={() => { const d = M && M.duplicate(maskSel); if (d) B.maskEdit.enter(d.id); }}><I.Duplicate /></button>}
             <button className="iconbtn" title="New mask"
                     onClick={() => { const cur = M && M.get(maskSel); const m = M && M.create({ folder: cur ? cur.folder : null }); if (m) B.maskEdit.enter(m.id); }}><I.Plus /></button>
           </> : <>
-          <button className="iconbtn" title="Move up" onClick={() => A.move && A.move(activeId, -1)}><I.Chev dir="up" /></button>
-          <button className="iconbtn" title="Move down" onClick={() => A.move && A.move(activeId, 1)}><I.Chev dir="down" /></button>
+          <button className="iconbtn" title="Move up" onClick={() => A.move && A.move(activeId, -1)}><I.ArrowUp /></button>
+          <button className="iconbtn" title="Move down" onClick={() => A.move && A.move(activeId, 1)}><I.ArrowDown /></button>
           <button className="iconbtn" title="New subgroup (under this chunk)" onClick={() => A.addGroup && A.addGroup()}><I.Folder /></button>
-          <button className="iconbtn" title="Duplicate" onClick={() => A.duplicate && A.duplicate(activeId)}><I.Copy /></button>
+          <button className="iconbtn" title="Duplicate" onClick={() => A.duplicate && A.duplicate(activeId)}><I.Duplicate /></button>
           {activeChunk === "terrain" && (
             <LayerOpsMenu isContent={isContent} onAction={onAction} />
           )}
@@ -1859,11 +1859,11 @@ function RightPanel({ state, setState, onAction }) {
           <span className="grow" />
           <button className="iconbtn" title={propsMode === "max" ? "Back to split (show the layer list)" : "Fill the panel with properties"}
                   onClick={() => setPropsMode(propsMode === "max" ? "split" : "max")}>
-            {propsMode === "max" ? <I.FullscreenExit /> : <I.Fullscreen />}
+            {propsMode === "max" ? <I.PaneSplit /> : <I.PaneMax />}
           </button>
           <button className="iconbtn" title={propsMode === "hidden" ? "Show properties" : "Hide properties"}
                   onClick={() => setPropsMode(propsMode === "hidden" ? "split" : "hidden")}>
-            <I.Chev dir={propsMode === "hidden" ? "up" : "down"} />
+            {propsMode === "hidden" ? <I.PaneShow /> : <I.PaneHide />}
           </button>
         </div>
         {propsMode !== "hidden" && (

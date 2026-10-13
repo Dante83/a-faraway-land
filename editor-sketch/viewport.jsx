@@ -395,7 +395,7 @@ function MiniMap({ inline }) {
       {inline ? (
         <div className="label fold" style={{ marginBottom: folded ? 0 : 4 }} onClick={() => setFolded(!folded)} title={folded ? "Show preview" : "Hide preview"}>
           <span>PREVIEW</span>
-          <span style={{ display: "inline-grid" }}><I.Chev dir={folded ? "up" : "down"} /></span>
+          <span style={{ display: "inline-grid", transition: "transform .15s", transform: folded ? "rotate(-90deg)" : "rotate(0)" }}><I.Chev /></span>
         </div>
       ) : <div className="label"><span>PREVIEW</span></div>}
       {!isFolded && (

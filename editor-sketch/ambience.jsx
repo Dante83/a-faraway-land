@@ -486,7 +486,7 @@ function AmbienceLibraryModal({ onClose, layerId }) {
                       display: "grid", placeItems: "center", overflow: "hidden" }}>
           {clip && clip.thumbnail
             ? <img src={clip.thumbnail} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-            : <span style={{ color: "var(--text-faint)", display: "flex" }}>{isStream ? <I.Repeat /> : <I.Sound />}</span>}
+            : <span style={{ color: "var(--text-faint)", display: "flex" }}>{isStream ? <I.Radio /> : <I.Sound />}</span>}
         </div>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: 11.5, color: clip ? "var(--text)" : "var(--danger)",
@@ -825,7 +825,7 @@ function AmbienceLibraryModal({ onClose, layerId }) {
                multiple style={{ display: "none" }} onChange={onImportSounds} />
         <button className="btn sm" style={{ margin: 8 }}
                 onClick={() => soundFileRef.current && soundFileRef.current.click()}>
-          <I.Upload /> Import…
+          <I.Import /> Import…
         </button>
       </div>
 

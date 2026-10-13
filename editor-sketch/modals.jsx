@@ -1303,7 +1303,7 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
         ) : (
           <>
             <div className="group">Project</div>
-            <div className="nitem"><I.Upload /><span>Imported</span><span className="count">{importedCount}</span></div>
+            <div className="nitem"><I.Import /><span>Imported</span><span className="count">{importedCount}</span></div>
           </>
         )}
         {groupsApi && groups.length > 0 && (
@@ -1378,7 +1378,7 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                       });
                     }}><I.Plus /> Stream URL</button>
           )}
-          <button className="btn sm" style={{ whiteSpace: "nowrap", flexShrink: 0 }} onClick={() => fileRef.current && fileRef.current.click()}><I.Plus /> Import</button>
+          <button className="btn sm" style={{ whiteSpace: "nowrap", flexShrink: 0 }} onClick={() => fileRef.current && fileRef.current.click()}><I.Import /> Import</button>
         </div>
         {selectMode && (
           <div style={{ padding: "5px 12px", fontSize: 11, color: "var(--text-dim)", background: "rgba(107,138,255,.10)", borderBottom: "1px solid var(--border)" }}>
@@ -2444,7 +2444,7 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
         <div className="mfoot">
           {inspecting ? (
             <>
-              <button className="btn" onClick={() => removeAsset(sel)}><I.Close /> Delete</button>
+              <button className="btn" onClick={() => removeAsset(sel)}><I.Trash /> Delete</button>
               <div className="grow" />
               <button className="btn" onClick={cancelInspect}><I.Chev dir="left" /> Back</button>
               <button className="btn primary" onClick={saveInspect}><I.Check /> Save</button>

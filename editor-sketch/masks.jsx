@@ -339,7 +339,7 @@ function MaskStackRows({ pickerOnly }) {
            onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); fileInto(null); }}>
         <span className="chev" onClick={(e) => { e.stopPropagation(); toggle("root"); }}
               style={{ transform: fold.root ? "rotate(-90deg)" : "rotate(0)" }}><I.Chev /></span>
-        <span className="handle"><I.Mask2 /></span>
+        <span className="handle"><I.Mask /></span>
         <div className="meta"><div className="name"><span className="name-text locked">Masks</span></div></div>
       </div>
       {!fold.root && <>

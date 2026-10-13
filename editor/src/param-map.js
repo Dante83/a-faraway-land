@@ -1,4 +1,4 @@
-//param-map — translate the sketch's UI tool values into BrushEngine stroke opts.
+//param-map — translate the UI's tool values into BrushEngine stroke opts.
 //
 //The React tool options (leftrail.jsx TOOL_OPTS) speak UI units: size in world metres,
 //strength/flow in %, level in 0..255, material as a palette index. (Falloff shape
@@ -7,7 +7,7 @@
 //place that conversion lives, so the bridge and tools never sprinkle magic numbers.
 //
 //Pure functions on a namespace; no DOM, no state. Classic script (no build step)
-//so it loads beside the runtime <script>s and the babel-transpiled sketch.
+//so it loads beside the runtime <script>s, ahead of the UI module.
 
 window.ALandEditor = window.ALandEditor || {};
 

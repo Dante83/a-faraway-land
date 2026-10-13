@@ -1,11 +1,14 @@
 /* Help ▸ Documentation and Help ▸ About A Faraway Land.
    The book's text lives in docs-content.js (window.ALAND_DOCS), not here. */
 
+import React from "react";
+import { I } from "./icons.jsx";
+
 const ALAND_GITHUB_URL = "https://github.com/Dante83/a-faraway-land";
 
 function DocumentationModal({ onClose }) {
   const { useState, useMemo } = React;
-  const chapters = window.ALAND_DOCS || [];
+  const chapters = ALAND_DOCS || [];
   const [cur, setCur] = useState(chapters.length ? chapters[0].id : null);
   const [query, setQuery] = useState("");
 
@@ -101,3 +104,5 @@ function AboutModal({ onClose }) {
     </div>
   );
 }
+
+export { AboutModal, DocumentationModal };

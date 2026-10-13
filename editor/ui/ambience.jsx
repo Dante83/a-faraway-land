@@ -22,6 +22,10 @@
 
 // The curated palette lives on the runtime library so the migration (which converts a legacy
 // hue into a colour) and the panel cannot disagree about what "Forest" is.
+import React, { useEffect, useRef, useState } from "react";
+import { I } from "./icons.jsx";
+import { COND_TIME_OPTS, COND_WATER_OPTS, COND_WEATHER_OPTS, CheckSet, RangeCond, Slider } from "./leftrail.jsx";
+
 const AMB_PALETTE = (window.ALand && ALand.runtime && ALand.runtime.AmbienceLibrary)
   ? ALand.runtime.AmbienceLibrary.PALETTE
   : [["Forest", "#4f7a52"]];
@@ -1041,5 +1045,4 @@ function AmbienceLibraryModal({ onClose, layerId }) {
                      body={body} foot={foot} />;
 }
 
-window.AmbienceLibraryModal = AmbienceLibraryModal;
-window.AMB_PALETTE = AMB_PALETTE;
+export { AmbienceLibraryModal };

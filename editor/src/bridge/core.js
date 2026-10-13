@@ -8,7 +8,7 @@
 //only talks to window.ALandEditor.
 //
 //Classic ES5 scripts (no build step), loaded after the runtime <script>s and before
-//the babel-transpiled UI, which calls in on mount. The bridge is split across
+//the UI module (editor/ui), which calls in on mount. The bridge is split across
 //editor/src/bridge/*.js, loaded in this order (editor/index.html):
 //
 //  core          scene mount, React → bridge setters, brush tips, viewport, sun, minimap, camera

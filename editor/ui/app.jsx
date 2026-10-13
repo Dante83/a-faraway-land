@@ -1,5 +1,17 @@
 /* a-land — main shell */
 
+import React, { useEffect, useRef, useState } from "react";
+import { AmbienceLibraryModal } from "./ambience.jsx";
+import { AboutModal, DocumentationModal } from "./helpdocs.jsx";
+import { HistoryPanel } from "./historypanel.jsx";
+import { I } from "./icons.jsx";
+import { LeftRail, MODES, TOOL_OPTS, WORLD_TOOLS } from "./leftrail.jsx";
+import { MenuBar } from "./menubar.jsx";
+import { AssetBrowseModal, CompilePopover, ErosionModal, ImportModal, InsolationModal, ShoreModal, SmoothModal, TerrainExportModal, TerrainImportModal, UndoLimitModal } from "./modals.jsx";
+import { RightPanel } from "./rightpanel.jsx";
+import { LoadingScreen, NewProjectModal, PreferencesModal, ProjectPropertiesModal, StartPageModal } from "./startpage.jsx";
+import { Viewport } from "./viewport.jsx";
+
 const DEFAULT_STATE = /*EDITMODE-BEGIN*/{
   "theme": "dark",
   "workspace": "terrain",
@@ -192,7 +204,7 @@ function App() {
     if (!mode) return;
     setState(s => {
       if (s.mode === mode) return s;
-      const md = (window.MODES || []).find(m => m.id === mode);
+      const md = (MODES || []).find(m => m.id === mode);
       const tool = md ? md.sections[0].tools[0].id : s.tool;
       return { ...s, mode, tool };
     });
@@ -215,7 +227,7 @@ function App() {
         lastChunk.current = activeChunkRef.current;
         setState(s => {
           if (s.mode !== "mask") return s;
-          const md = (window.MODES || []).find(m => m.id === mode);
+          const md = (MODES || []).find(m => m.id === mode);
           const ids = md ? md.sections.flatMap(sec => sec.tools.map(t => t.id)) : [];
           return { ...s, mode, tool: ids.includes(s.tool) ? s.tool : (ids[0] || s.tool) };
         });
@@ -245,12 +257,12 @@ function App() {
   useEffect(() => {
     if (state.workspace === "world") return;
     if (!{ heightBrush: 1, heightFill: 1, worldPick: 1 }[state.tool]) return;
-    const md = (window.MODES || []).find(m => m.id === state.mode);
+    const md = (MODES || []).find(m => m.id === state.mode);
     if (md) setState(s => ({ ...s, tool: md.sections[0].tools[0].id }));
   }, [state.workspace, state.tool]);
   useEffect(() => {
     if (state.workspace !== "world") return;
-    const W = window.WORLD_TOOLS && window.WORLD_TOOLS[state.mode];
+    const W = WORLD_TOOLS && WORLD_TOOLS[state.mode];
     if (!W) return;
     const ids = W.flatMap(sec => sec.tools.map(t => t.id));
     if (!ids.includes(state.tool)) setState(s => ({ ...s, tool: ids[0] }));
@@ -566,4 +578,5 @@ function Snackbar() {
   );
 }
 
-ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+
+export { App, useStore };

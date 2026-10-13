@@ -3,6 +3,11 @@
    grids and turns pointer input into its calls. Mounting enters the workspace (samples the
    map in); unmounting leaves it (pushes the paint into the layers as grid ops). */
 
+import { useEffect, useRef, useState } from "react";
+import { useStore } from "./app.jsx";
+import { Slider, snapToGrey, useHeldMods, worldHeightOf, worldRangeOf, worldUsesHeight } from "./leftrail.jsx";
+import { masksRootSelected } from "./masks.jsx";
+
 const WORLD_BRUSH_TOOLS = { raise: 1, lower: 1, smooth: 1, flatten: 1, ridge: 1, erode: 1, noise: 1, stamp: 1,
                             heightBrush: 1, brush: 1, eraser: 1, smudge: 1, bedPaint: 1, bedErase: 1 };
 const WORLD_FILL_TOOLS = { heightFill: 1, bucket: 1, bedFill: 1 };
@@ -37,7 +42,7 @@ function WorldCanvas({ state, setState }) {
     return () => window.removeEventListener("aland:world-target", on);
   }, []);
   // The Masks ROOT row selected (no mask picked): nothing to paint — never the layer behind it.
-  const masksRoot = !!(window.masksRootSelected && window.masksRootSelected());
+  const masksRoot = !!(masksRootSelected && masksRootSelected());
   const activeId = masksRoot ? null : ((WP && WP.target && WP.target()) || (snap && snap.activeId));
   const kind = WP && activeId ? WP.kindOf(activeId) : null;
   const paintable = !!(WP && activeId && B.layers.ready() && WP.isPaintableId(activeId));
@@ -417,4 +422,4 @@ function WorldCanvas({ state, setState }) {
   );
 }
 
-window.WorldCanvas = WorldCanvas;
+export { WorldCanvas };

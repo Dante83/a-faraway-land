@@ -20,6 +20,10 @@
 // which of two identical-looking slots to drop the same file into. Which channels a given map
 // supplies is a property OF the map (auto-detected on assign, overridable), and anything it does
 // not supply falls back to a flat slider.
+import React, { useEffect, useRef, useState } from "react";
+import { I } from "./icons.jsx";
+import { Slider, matGrad } from "./leftrail.jsx";
+
 const OBJ_MAT_SLOTS = [
   { key: "albedo",   label: "Albedo",   hint: "base colour — alpha carries the cutout shape", cs: "sRGB"   },
   { key: "normal",   label: "Normal",   hint: "tangent-space",                                cs: "Linear", flip: true },
@@ -2529,7 +2533,6 @@ function RoadFixButton({ onCompile, onDone, compact, compileLabel }) {
     </div>
   );
 }
-window.RoadFixButton = RoadFixButton;
 
 // Compile Land → dist/. Every number here is real:
 // the compiler reports (done, total, phase) per file, so the bar reflects actual bytes moved
@@ -3531,13 +3534,4 @@ function InsolationModal({ onClose }) {
   );
 }
 
-window.ImportModal = ImportModal;
-window.AssetBrowseModal = AssetBrowseModal;
-window.CompilePopover = CompilePopover;
-window.UndoLimitModal = UndoLimitModal;
-window.ErosionModal = ErosionModal;
-window.SmoothModal = SmoothModal;
-window.ShoreModal = ShoreModal;
-window.InsolationModal = InsolationModal;
-window.TerrainImportModal = TerrainImportModal;
-window.TerrainExportModal = TerrainExportModal;
+export { AssetBrowseModal, CompilePopover, ErosionModal, ImportModal, InsolationModal, RoadFixButton, ShoreModal, SmoothModal, TerrainExportModal, TerrainImportModal, UndoLimitModal };

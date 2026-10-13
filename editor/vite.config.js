@@ -736,6 +736,12 @@ export default defineConfig({
   root: projectRoot,
   publicDir: false,
   appType: 'mpa',
+  //The editor UI (editor/ui/*.jsx) is ES modules; JSX compiles to React's automatic runtime
+  //(react/jsx-runtime), so a file needs no `import React` just to use JSX.
+  esbuild: { jsx: 'automatic' },
+  //Scan the editor's entry up front so React is pre-bundled before the first page load
+  //(otherwise Vite discovers it mid-load and forces a full reload on a fresh cache).
+  optimizeDeps: { entries: ['editor/index.html'] },
   plugins: [editorApiPlugin(), echoEnginePlugin(), streamProxyPlugin()],
   server: {
     port: 5173,

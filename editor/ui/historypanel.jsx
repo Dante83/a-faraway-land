@@ -3,6 +3,10 @@
    an op rewrites the past: the store drops it from the layer's op log and (Phase 4) the
    bridge replays that layer from there. Reads the live store via useStore. */
 
+import { useState } from "react";
+import { useStore } from "./app.jsx";
+import { I } from "./icons.jsx";
+
 const CHUNK_COLOR = { terrain: "#5a8fd0", texture: "#6fae74", objects: "#d0a85a", group: "#888" };
 
 function HistoryPanel({ onClose }) {
@@ -63,4 +67,4 @@ function HistoryPanel({ onClose }) {
   );
 }
 
-window.HistoryPanel = HistoryPanel;
+export { HistoryPanel };

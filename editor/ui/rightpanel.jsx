@@ -4,6 +4,14 @@
    Root chunk groups (Terrain/Texture/Objects) are structural: fixed icon, locked name,
    not deletable. Subgroups nest under a chunk. Blend modes apply to terrain only. */
 
+import React, { useEffect, useRef, useState } from "react";
+import { useStore } from "./app.jsx";
+import { I } from "./icons.jsx";
+import { InfoTip, Seg, Slider } from "./leftrail.jsx";
+import { MaskSlot, MaskStackRows, maskPropSections, masksRootSelected, selectedMaskId, useMaskLib } from "./masks.jsx";
+import { RoadFixButton } from "./modals.jsx";
+import { MM_PLACE, MiniMap, bedRegionImage, mmDots, mmTextureCoverage, reliefImage } from "./viewport.jsx";
+
 const BLEND_LABEL = {
   add: "Add", replace: "Replace", raise: "Raise only", lower: "Lower only",
 };
@@ -458,8 +466,8 @@ function RoadFitRow({ onAction }) {
           {checking ? "…" : "Check"}
         </button>
       </div>
-      {window.RoadFixButton && (
-        <window.RoadFixButton compact compileLabel="Save & compile"
+      {RoadFixButton && (
+        <RoadFixButton compact compileLabel="Save & compile"
                              onDone={(r) => setRows(r.rows)}
                              onCompile={() => onAction && onAction("openCompile")} />
       )}
@@ -1614,7 +1622,7 @@ function PropSection({ id, label, aside, folded, onToggle, children }) {
 
 function RightPanel({ state, setState, onAction }) {
   const snap = useStore();
-  const M = window.useMaskLib();               // re-render on mask edits + mask selection
+  const M = useMaskLib();               // re-render on mask edits + mask selection
   const dragId = useRef(null);
   const [tab, setTab] = useState("layers"); // "layers" | "assets"
   const panelRef = useRef(null);
@@ -1688,8 +1696,8 @@ function RightPanel({ state, setState, onAction }) {
 
   // A selected MASK (the Masks chunk) takes over the selection: no layer row is active, the
   // properties pane shows the mask, and the toolbar acts on masks.
-  const maskSel = window.selectedMaskId();
-  const maskMode = !!maskSel || window.masksRootSelected();     // a mask, or the Masks root row
+  const maskSel = selectedMaskId();
+  const maskMode = !!maskSel || masksRootSelected();     // a mask, or the Masks root row
   const activeChunk = maskMode ? "mask" : (active ? chunkOf(active) : null);
   const isContent = !maskMode && !!active && active.kind !== "group";
   const showBlend = !!active && !active.root && activeChunk === "terrain" && isContent;
@@ -1745,7 +1753,7 @@ function RightPanel({ state, setState, onAction }) {
 
   // The layer-properties pane, in order: [id, label, body, head chip]. Ids key the folds, so
   // they are per-section and shared across layers (fold Mask once, it stays folded).
-  const props = maskSel ? window.maskPropSections(maskSel) : [];
+  const props = maskSel ? maskPropSections(maskSel) : [];
   if (activeChunk === "water") props.push(["water", "Water solve", <WaterSolveRow />]);
   if (activeChunk === "lighting") {
     props.push(["lightBake", "Lighting bake", <LightingBakeRow />]);
@@ -1880,4 +1888,4 @@ function RightPanel({ state, setState, onAction }) {
   );
 }
 
-window.RightPanel = RightPanel;
+export { EditableName, MaskEditor, RightPanel };

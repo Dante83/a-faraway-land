@@ -1,4 +1,8 @@
 /* Left rail — mode tabs + tool grid + tool options */
+import React, { useRef, useState } from "react";
+import { I } from "./icons.jsx";
+import { VPopover } from "./viewport.jsx";
+
 const MODES = [
   { id: "geom",    label: "Geometry", icon: "Geometry",
     sections: [
@@ -2596,11 +2600,4 @@ function LeftRail({ state, setState }) {
   );
 }
 
-window.LeftRail = LeftRail;
-window.MODES = MODES;
-window.TOOL_OPTS = TOOL_OPTS;
-window.WORLD_TOOLS = WORLD_TOOLS;
-window.worldRangeOf = worldRangeOf;
-window.worldHeightOf = worldHeightOf;
-window.worldUsesHeight = worldUsesHeight;
-window.snapToGrey = snapToGrey;
+export { COND_TIME_OPTS, COND_WATER_OPTS, COND_WEATHER_OPTS, CheckSet, InfoTip, LeftRail, MODES, RangeCond, Seg, SelectOpts, Slider, TOOL_OPTS, WORLD_TOOLS, matGrad, snapToGrey, useHeldMods, worldHeightOf, worldRangeOf, worldUsesHeight };

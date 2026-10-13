@@ -1,5 +1,7 @@
 /* Menu bar + dropdowns */
-const { useState, useEffect, useRef, useCallback, useMemo } = React;
+
+import { useEffect, useRef, useState } from "react";
+import { I } from "./icons.jsx";
 
 const MENU_TREE = [
   { id: "file", label: "File", items: [
@@ -185,6 +187,4 @@ function WorkspaceSwitcher({ state, setState }) {
   );
 }
 
-window.MenuBar = MenuBar;
-window.MENU_TREE = MENU_TREE;
-window.WORKSPACES = WORKSPACES;
+export { MenuBar };

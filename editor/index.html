@@ -224,8 +224,8 @@
     <script src="/echo-engine/src/js/runtime/streaming/SoundscapeStreamer.js"></script>
     <script src="/echo-engine/src/js/runtime/ThreadedEngine.js"></script>
 
-    <!-- Editor bridge (classic scripts → window.ALandEditor). Load before the
-         babel-transpiled sketch, which calls in on mount. -->
+    <!-- Editor bridge (classic scripts → window.ALandEditor). Before the UI module, which
+         calls in on mount. -->
     <!-- project.js FIRST: save.js resolves its paths at load time from projectRoot. -->
     <script src="/editor/src/project.js"></script>
     <script src="/editor/src/project-file.js"></script>
@@ -280,44 +280,22 @@
          store, layer store); before world-painter, which paints into masks as a target. -->
     <script src="/src/js/runtime/layers/MaskLibrary.js"></script>
     <script src="/editor/src/mask-store.js"></script>
-    <!-- 3D mask brush (B.maskEdit). Wraps B.undo/B.redo; world-painter must load after it. -->
+    <!-- 3D mask brush (B.maskEdit). Registers its undo route (bridge/shortcuts.js). -->
     <script src="/editor/src/mask-edit.js"></script>
     <!-- World workspace model (B.worldPainter): paint the whole map in 2D, push on leave.
-         After layer-bridge — it wraps B.undo/B.redo and reads the grid-asset store. -->
+         After layer-bridge — it reads the grid-asset store; registers its undo route. -->
     <script src="/editor/src/world-painter.js"></script>
     <!-- Paint Bucket's click-time region/range mask (B.fillMask). After layer-bridge: it
          replays fold-plan entries through TextureCompositor into a private tile set. -->
     <script src="/editor/src/fill-mask.js"></script>
 
-    <!-- React + in-browser Babel for the sketch (zero build). -->
-    <script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
-    <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
-    <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
   </head>
   <body>
     <div id="root"></div>
 
-    <!-- Editor UI (editor/ui/). These are classic text/babel scripts, NOT modules: they
-         share ONE global scope, so a top-level name in one file is visible (and can be
-         silently shadowed) in every other. Most cross-file references resolve at render
-         time, so order matters only for load-time reads — menubar.jsx declares the
-         shared React hooks, ambience.jsx reads ALand.runtime at load, and app.jsx must
-         be LAST (it mounts the app). -->
-    <script type="text/babel" src="/editor/ui/icons.jsx"></script>
-    <script type="text/babel" src="/editor/ui/menubar.jsx"></script>
-    <script type="text/babel" src="/editor/ui/leftrail.jsx"></script>
-    <script type="text/babel" src="/editor/ui/viewport.jsx"></script>
-    <script type="text/babel" src="/editor/ui/worldcanvas.jsx"></script>
-    <script type="text/babel" src="/editor/ui/rightpanel.jsx"></script>
-    <script type="text/babel" src="/editor/ui/masks.jsx"></script>
-    <script type="text/babel" src="/editor/ui/modals.jsx"></script>
-    <!-- Ambience playlist library. After leftrail.jsx (reuses Slider/CheckSet/RangeCond and
-         the COND_* option lists) and icons.jsx; before app.jsx, which hosts it. -->
-    <script type="text/babel" src="/editor/ui/ambience.jsx"></script>
-    <script type="text/babel" src="/editor/ui/historypanel.jsx"></script>
-    <script src="/editor/ui/docs-content.js"></script>
-    <script type="text/babel" src="/editor/ui/helpdocs.jsx"></script>
-    <script type="text/babel" src="/editor/ui/startpage.jsx"></script>
-    <script type="text/babel" src="/editor/ui/app.jsx"></script>
+    <!-- Editor UI (editor/ui/): ES modules compiled by Vite, React from npm. A module script
+         is deferred, so it runs after every classic <script> above — the engine and the
+         bridge are ready when the app mounts. -->
+    <script type="module" src="/editor/ui/main.jsx"></script>
   </body>
 </html>

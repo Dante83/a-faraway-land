@@ -11,6 +11,11 @@
 // Loaded after rightpanel.jsx (reuses MaskEditor / Slider / InfoTip / EditableName as globals).
 
 // Re-render whenever the mask library changes (contents, names, links).
+import React, { useEffect, useRef, useState } from "react";
+import { I } from "./icons.jsx";
+import { InfoTip, Seg, Slider } from "./leftrail.jsx";
+import { EditableName, MaskEditor } from "./rightpanel.jsx";
+
 function useMaskLib() {
   const B = window.ALandEditor;
   const [, force] = React.useReducer((x) => x + 1, 0);
@@ -427,10 +432,4 @@ function MaskStepsBody({ maskId }) {
   );
 }
 
-window.MaskSlot = MaskSlot;
-window.MaskThumb = MaskThumb;
-window.MaskStackRows = MaskStackRows;
-window.maskPropSections = maskPropSections;
-window.selectedMaskId = selectedMaskId;
-window.masksRootSelected = masksRootSelected;
-window.useMaskLib = useMaskLib;
+export { MaskSlot, MaskStackRows, maskPropSections, masksRootSelected, selectedMaskId, useMaskLib };

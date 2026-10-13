@@ -176,4 +176,4 @@ const I = {
   Together: () => <Icon><path d="M9.5 5 A3.5 3.5 0 1 1 9.5 11" /><path d="M6.5 11 A3.5 3.5 0 1 0 6.5 5" opacity=".7"/></Icon>,
 };
 
-window.I = I;
+export { I };

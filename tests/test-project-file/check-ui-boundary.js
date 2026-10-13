@@ -1,6 +1,6 @@
 //check-ui-boundary — the two dependency boundaries around the editor bridge.
 //
-//1. The React UI (editor/ui/*.jsx) talks to the bridge through its PUBLIC surface only: no
+//1. The React UI (editor/ui/*.jsx, ES modules) talks to the bridge through its PUBLIC surface only: no
 //   ALandEditor._private members, and no reaching through it into the director's or the layer
 //   store's private fields (B.director._x, B.layers._x). It used to do this ~110 times, which
 //   meant any rename inside the bridge could break a panel with no error until someone opened
@@ -55,6 +55,20 @@ for (const f of uiFiles) {
     assert(false, `${rel}:${lineAt(src, m.index)} reaches a private bridge member (${m[0].replace(/^window\./, '')}) — add a public accessor`);
   }
   if (!found) pass++;
+}
+
+//--- 1b. the UI stays ES modules -----------------------------------------------------------
+//It used to be text/babel scripts sharing one global scope (window.X = X between files), which
+//let a later file silently replace an earlier file's function. Share through import/export.
+{
+  const html = fs.readFileSync(path.join(ROOT, 'editor/index.html'), 'utf8');
+  assert(!/type="text\/babel"/.test(html) && !/@babel\/standalone/.test(html), 'editor/index.html loads no text/babel scripts / Babel standalone');
+  assert(/<script type="module" src="\/editor\/ui\/main\.jsx"><\/script>/.test(html), 'editor/index.html enters the UI through the editor/ui/main.jsx module');
+  for (const f of uiFiles) {
+    const src = code(fs.readFileSync(f, 'utf8'));
+    const m = /^window\.([A-Za-z_$][\w$]*)\s*=\s*\1\s*;/m.exec(src);
+    assert(!m, `${path.relative(ROOT, f)}:${m ? lineAt(src, m.index) : 0} shares ${m && m[1]} through window — export it instead`);
+  }
 }
 
 //--- 2. the runtime ----------------------------------------------------------------------

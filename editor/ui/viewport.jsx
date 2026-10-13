@@ -1,8 +1,14 @@
 /* Viewport — real a-land terrain with overlays + resize handles */
 
 // HUD chip formatters. stats = { tris, patches, worldSize:[w,h] } | null.
-//⚠ Named apart from startpage.jsx's fmtWorld([w,h]): the sketch's files share ONE global scope,
-//so the later definition silently replaced this one and the HUD read "undefined × undefined m".
+//(Named apart from startpage.jsx's fmtWorld([w,h]) back when the UI files shared one global
+//scope and the later definition silently replaced this one. They are modules now.)
+import { useEffect, useRef, useState } from "react";
+import { useStore } from "./app.jsx";
+import { I } from "./icons.jsx";
+import { TOOL_OPTS } from "./leftrail.jsx";
+import { WorldCanvas } from "./worldcanvas.jsx";
+
 function fmtStatsWorld(stats) {
   if (!stats || !stats.worldSize) return "—";
   return stats.worldSize[0] + "×" + stats.worldSize[1] + "m";
@@ -636,5 +642,4 @@ function Viewport({ state, setState, onAction }) {
   );
 }
 
-window.Viewport = Viewport;
-window.MiniMap = MiniMap;
+export { MM_PLACE, MiniMap, VPopover, Viewport, bedRegionImage, mmDots, mmTextureCoverage, reliefImage };

@@ -653,7 +653,7 @@ window.ALandEditor = window.ALandEditor || {};
     var name = 'snapshots/snapshot-' + new Date().toISOString().replace(/[:.]/g, '-') + '.png';
     return fetch('/editor-api/write-file', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ path: name, base64: base64 })
+      body: JSON.stringify({ path: name, base64: base64, root: 'repo' })   //repo root accepts snapshots/ only
     }).then(function(r){ if(!r.ok) throw new Error('write failed'); return r.json(); })
       .then(function(j){ console.info('[a-faraway-land editor] snapshot →', j.path); return j.path; });
   };

@@ -2,6 +2,8 @@ import { defineConfig } from 'vite';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import os from 'node:os';
+import dns from 'node:dns/promises';
+import net from 'node:net';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -19,8 +21,12 @@ const projectsRoot = process.env.ALAND_PROJECTS_ROOT
   : path.resolve(os.homedir(), 'Documents/webland/a-faraway-project');
 
 //The two write roots the editor may target, by name. The client sends a root NAME, never
-//a filesystem path, so no request can widen where a write may land.
+//a filesystem path, so no request can widen where a write may land. The repo root is
+//further fenced to REPO_WRITABLE: the only thing the editor writes into the checkout is
+//a viewport snapshot, and an unfenced repo root would let a write land on source the dev
+//server then executes (vite.config.js itself).
 const WRITE_ROOTS = { repo: projectRoot, projects: projectsRoot };
+const REPO_WRITABLE = ['snapshots'];
 
 //What a world is made of: JSON manifests, PNG tile pyramids and textures, raw Float32
 //grids, imported meshes and audio. Anything else falls back to octet-stream.
@@ -79,6 +85,61 @@ async function resolveProjectFile(rel) {
 }
 const PROJECT_ID_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
 
+//Resolve a write request (root NAME + relative path) to a file on disk, or say why not.
+//One function for write-file and write-raw so the two can never disagree about where a
+//write may land. Returns {target, rel} or {status, error}.
+async function resolveWrite(rootName, rel) {
+  if (!Object.prototype.hasOwnProperty.call(WRITE_ROOTS, rootName)) {
+    return {status: 400, error: 'unknown or missing root ' + JSON.stringify(rootName) +
+      '; expected one of ' + Object.keys(WRITE_ROOTS).join(', ')};
+  }
+  if (typeof rel !== 'string' || !rel) return {status: 400, error: 'expected a relative path'};
+  if (path.isAbsolute(rel)) return {status: 403, error: 'absolute paths are not accepted; send a path relative to the chosen root'};
+  if (rootName === 'projects') {
+    const target = await resolveProjectFile(rel);
+    return target ? {target, rel} : {status: 403, error: 'path traversal blocked'};
+  }
+  const target = resolveWithin(WRITE_ROOTS.repo, rel);
+  if (!target) return {status: 403, error: 'path traversal blocked'};
+  const inside = path.relative(WRITE_ROOTS.repo, target);
+  if (!REPO_WRITABLE.some((dir) => inside.startsWith(dir + path.sep))) {
+    return {status: 403, error: 'the repo root only accepts writes under ' + REPO_WRITABLE.join(', ') + '/'};
+  }
+  return {target, rel: inside};
+}
+
+//The dev server is the editor's backend, and it listens on a port any web page in the
+//same browser can reach. Vite's Host check (allowedHosts) already stops DNS rebinding;
+//this stops CROSS-ORIGIN requests: a page elsewhere POSTing text/plain to write-file
+//(a CORS "simple request" — no preflight, so CORS alone never blocks it). Browsers send
+//Origin on every POST and Sec-Fetch-Site on every request, so a request carrying
+//neither is not from a browser page (node tests, curl) and passes.
+function isCrossOrigin(req) {
+  const site = req.headers['sec-fetch-site'];
+  if (site && site !== 'same-origin' && site !== 'none') return true;
+  const origin = req.headers.origin;
+  if (!origin) return false;
+  try { return new URL(origin).host !== req.headers.host; } catch (e) { return true; }
+}
+function sameOriginGuard(req, res, next) {
+  if (!isCrossOrigin(req)) return next();
+  res.statusCode = 403;
+  res.end('cross-origin request refused');
+}
+
+//Is this an address the stream proxy must never fetch? Loopback, private, link-local,
+//unique-local and unspecified — the dev server's own network, not "a radio station".
+function isPrivateAddress(ip) {
+  if (net.isIPv4(ip)) {
+    const [a, b] = ip.split('.').map(Number);
+    return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
+  }
+  const v6 = ip.toLowerCase();
+  if (v6.startsWith('::ffff:')) return isPrivateAddress(v6.slice(7));
+  return v6 === '::' || v6 === '::1' || v6.startsWith('fc') || v6.startsWith('fd') || v6.startsWith('fe80');
+}
+
 //Serve the entire repo root so editor/index.html can <script>-include
 ///dist/a-land.v0.1.0.js and the runtime sources by absolute path. Worlds themselves
 //are NOT here — they live under the projects root and are served read-only at
@@ -93,14 +154,22 @@ const PROJECT_ID_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
 //replacement for the File System Access API (which Firefox doesn't ship).
 //Same shape we'll port to Electron IPC in Phase F.
 //
-//Security: every write resolves under one of two NAMED roots (see WRITE_ROOTS) and is
-//traversal-guarded by resolveWithin; the client never supplies a filesystem path. Bound
-//to the dev server only — there's no exposure when the editor is later bundled into an
-//Electron app (Vite isn't running there).
+//Security:
+//  · Every request to /editor-api/* and /stream-proxy must be same-origin (sameOriginGuard,
+//    registered first so it runs ahead of every handler, including the stream proxy's).
+//  · Every write names one of two roots (WRITE_ROOTS) explicitly — there is no default —
+//    and is traversal-guarded by resolveWrite; the repo root is fenced to REPO_WRITABLE.
+//    The client never supplies a filesystem path.
+//  · The stream proxy refuses private/loopback targets.
+//Bound to the dev server only — there's no exposure when the editor is later bundled into
+//an Electron app (Vite isn't running there).
 function editorApiPlugin() {
   return {
     name: 'a-land-editor-api',
     configureServer(server) {
+      server.middlewares.use('/editor-api', sameOriginGuard);
+      server.middlewares.use('/stream-proxy', sameOriginGuard);
+
       server.middlewares.use('/editor-api/write-file', async (req, res, next) => {
         if (req.method !== 'POST') return next();
         try {
@@ -112,30 +181,16 @@ function editorApiPlugin() {
             res.end('expected { path, base64 }');
             return;
           }
-          //Which root this write is relative to. Defaults to the repo so every existing
-          //caller keeps working unchanged. The client names a root; it never supplies a
-          //filesystem path, and an unknown name is refused rather than defaulted — a
-          //typo silently writing into the repo instead of the project would be the sort
-          //of bug you find weeks later via git status.
-          const rootName = body.root === undefined ? 'repo' : body.root;
-          const base = WRITE_ROOTS[rootName];
-          if (!base) {
-            res.statusCode = 400;
-            res.end('unknown root ' + JSON.stringify(rootName) + '; expected one of ' + Object.keys(WRITE_ROOTS).join(', '));
+          //Which root this write is relative to. Required: an unknown or missing name is
+          //refused rather than defaulted — a write silently landing in the repo instead of
+          //the project is the sort of bug you find weeks later via git status.
+          const w = await resolveWrite(body.root, body.path);
+          if (!w.target) {
+            res.statusCode = w.status;
+            res.end(w.error);
             return;
           }
-          if (path.isAbsolute(body.path)) {
-            res.statusCode = 403;
-            res.end('absolute paths are not accepted; send a path relative to the chosen root');
-            return;
-          }
-          const target = rootName === 'projects' ? await resolveProjectFile(body.path) : resolveWithin(base, body.path);
-          if (!target) {
-            res.statusCode = 403;
-            res.end('path traversal blocked');
-            return;
-          }
-          const rel = rootName === 'projects' ? body.path : path.relative(base, target);
+          const {target, rel} = w;
           await fs.mkdir(path.dirname(target), {recursive: true});
           await fs.writeFile(target, Buffer.from(body.base64, 'base64'));
           res.statusCode = 200;
@@ -156,20 +211,13 @@ function editorApiPlugin() {
         if (req.method !== 'POST') return next();
         try {
           const q = new URL(req.url, 'http://x').searchParams;
-          const rel = q.get('path');
-          const base = WRITE_ROOTS[q.get('root') || 'repo'];
-          if (!rel || !base) {
-            res.statusCode = 400;
-            res.end('expected ?path=…&root=' + Object.keys(WRITE_ROOTS).join('|'));
+          const w = await resolveWrite(q.get('root'), q.get('path'));
+          if (!w.target) {
+            res.statusCode = w.status;
+            res.end(w.error);
             return;
           }
-          const target = path.isAbsolute(rel) ? null
-            : (q.get('root') === 'projects' ? await resolveProjectFile(rel) : resolveWithin(base, rel));
-          if (!target) {
-            res.statusCode = 403;
-            res.end('path refused');
-            return;
-          }
+          const {target, rel} = w;
           await fs.mkdir(path.dirname(target), {recursive: true});
           //Write to a temp name and rename, so an interrupted upload never leaves a
           //truncated GLB under the real name for the next load to choke on.
@@ -180,7 +228,7 @@ function editorApiPlugin() {
           await fs.rename(tmp, target);
           res.statusCode = 200;
           res.setHeader('Content-Type', 'application/json');
-          res.end(JSON.stringify({ok: true, path: q.get('root') === 'projects' ? rel : path.relative(base, target)}));
+          res.end(JSON.stringify({ok: true, path: rel}));
         } catch (err) {
           res.statusCode = 500;
           res.end(String(err && err.message || err));
@@ -341,10 +389,12 @@ function editorApiPlugin() {
           let start = q.get('start') || '';
           if (!path.isAbsolute(start) || !(await fs.stat(start).then((st) => st.isDirectory(), () => false))) start = os.homedir();
           const {spawn} = await import('node:child_process');
+          //`start` reaches the dialog scripts as an argument / environment variable, never
+          //spliced into script text — a folder name with a quote in it must stay a name.
           const run = (cmd, args) => new Promise((resolve) => {
             let out = '';
             let child;
-            try { child = spawn(cmd, args); } catch (e) { resolve({missing: true}); return; }
+            try { child = spawn(cmd, args, {env: {...process.env, ALAND_PICK_START: start}}); } catch (e) { resolve({missing: true}); return; }
             child.on('error', (e) => resolve({missing: e.code === 'ENOENT'}));
             child.stdout.on('data', (d) => { out += d; });
             child.on('close', (code) => resolve({code, out: out.trim()}));
@@ -353,13 +403,13 @@ function editorApiPlugin() {
           const attempts = [];
           if (process.platform === 'darwin') {
             const script = folder
-              ? `POSIX path of (choose folder with prompt "${title}" default location POSIX file "${start}")`
-              : `POSIX path of (choose file with prompt "${title}" of type {"aland"} default location POSIX file "${start}")`;
-            attempts.push(['osascript', ['-e', script]]);
+              ? `POSIX path of (choose folder with prompt "${title}" default location POSIX file (item 1 of argv))`
+              : `POSIX path of (choose file with prompt "${title}" of type {"aland"} default location POSIX file (item 1 of argv))`;
+            attempts.push(['osascript', ['-e', 'on run argv', '-e', script, '-e', 'end run', start]]);
           } else if (process.platform === 'win32') {
             const ps = folder
-              ? `Add-Type -AssemblyName System.Windows.Forms; $d=New-Object System.Windows.Forms.FolderBrowserDialog; $d.SelectedPath='${start}'; if($d.ShowDialog() -eq 'OK'){$d.SelectedPath}`
-              : `Add-Type -AssemblyName System.Windows.Forms; $d=New-Object System.Windows.Forms.OpenFileDialog; $d.InitialDirectory='${start}'; $d.Filter='A-Land project (*.aland)|*.aland'; if($d.ShowDialog() -eq 'OK'){$d.FileName}`;
+              ? `Add-Type -AssemblyName System.Windows.Forms; $d=New-Object System.Windows.Forms.FolderBrowserDialog; $d.SelectedPath=$env:ALAND_PICK_START; if($d.ShowDialog() -eq 'OK'){$d.SelectedPath}`
+              : `Add-Type -AssemblyName System.Windows.Forms; $d=New-Object System.Windows.Forms.OpenFileDialog; $d.InitialDirectory=$env:ALAND_PICK_START; $d.Filter='A-Land project (*.aland)|*.aland'; if($d.ShowDialog() -eq 'OK'){$d.FileName}`;
             attempts.push(['powershell', ['-NoProfile', '-Command', ps]]);
           } else {
             const dir = start.replace(/\/?$/, '/');
@@ -619,6 +669,24 @@ function echoEnginePlugin() {
 //  · It is not general-purpose. http/https only, and it never follows the request anywhere
 //    but the URL you asked for — this is a local dev server, but an unrestricted relay is
 //    still not something to leave lying around.
+//A radio station is on the public internet. Refuse anything that resolves into the dev
+//machine's own network, so the relay can't reach local services. Redirects are followed
+//by hand (stations bounce between hosts a lot) so every hop gets the same check.
+//Returns the upstream Response, or null when a hop was refused.
+async function fetchPublic(url) {
+  for (let hop = 0; hop < 5; hop++) {
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+    const host = url.hostname.replace(/^\[|\]$/g, '');
+    const addrs = net.isIP(host) ? [{address: host}] : await dns.lookup(host, {all: true});
+    if (!addrs.length || addrs.some((a) => isPrivateAddress(a.address))) return null;
+    const r = await fetch(url.href, { headers: { 'Origin': 'http://localhost' }, redirect: 'manual' });
+    const loc = r.status >= 300 && r.status < 400 && r.headers.get('location');
+    if (!loc) return r;
+    url = new URL(loc, url);
+  }
+  throw new Error('too many redirects');
+}
+
 function streamProxyPlugin() {
   return {
     name: 'a-land-stream-proxy',
@@ -635,9 +703,9 @@ function streamProxyPlugin() {
         //UPSTREAM's CORS state rather than our own, since ours is the thing being faked.
         const probeOnly = req.method === 'HEAD';
         try {
-          const upstream = await fetch(target.href, { headers: { 'Origin': 'http://localhost' } });
+          const upstream = await fetchPublic(target);
+          if (!upstream) { res.statusCode = 403; return res.end('private or loopback address refused'); }
           const corsOk = !!upstream.headers.get('access-control-allow-origin');
-          res.setHeader('Access-Control-Allow-Origin', '*');
           res.setHeader('X-Upstream-Cors', corsOk ? '1' : '0');
           res.setHeader('Content-Type', upstream.headers.get('content-type') || 'audio/mpeg');
           if (probeOnly) { res.statusCode = upstream.ok ? 200 : upstream.status; return res.end(); }

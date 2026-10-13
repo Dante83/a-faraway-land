@@ -70,7 +70,7 @@ window.ALandEditor = window.ALandEditor || {};
   //vite.config.js for the Firefox "allocation size overflow" this exists to avoid.
   function postBlob(path, blob){
     var q = 'path=' + encodeURIComponent(path) +
-            '&root=' + encodeURIComponent(window.ALandEditor.projectWriteRoot || 'repo');
+            '&root=' + encodeURIComponent(window.ALandEditor.projectWriteRoot || 'projects');
     return fetch('/editor-api/write-raw?' + q, {
       method: 'POST', headers: {'Content-Type': 'application/octet-stream'}, body: blob
     }).then(function(r){

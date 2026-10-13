@@ -257,7 +257,7 @@ window.ALandEditor = window.ALandEditor || {};
     var l = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
     return [nx / l, ny / l, nz / l];
   }
-  B._terrainNormal = _terrainNormal;
+  B.terrainNormal = _terrainNormal;
   //Yaw + clamped pitch that aim a light ALONG a world direction (e.g. a surface normal).
   function _aimFromDir(nrm){
     var ny = Math.max(-1, Math.min(1, nrm[1]));
@@ -265,7 +265,7 @@ window.ALandEditor = window.ALandEditor || {};
     return { rotationY: Math.atan2(nrm[0], nrm[2]),
              aimPitch: Math.max(-maxP, Math.min(maxP, Math.asin(ny))) };
   }
-  B._aimFromDir = _aimFromDir;
+  B.aimFromDir = _aimFromDir;
 
   function _newLight(x, z){
     var tv = B.ui.toolValues || {}, L = ALand.core.lights;
@@ -341,7 +341,7 @@ window.ALandEditor = window.ALandEditor || {};
     if(!it.length){ B.soundSelection.pivot = null; return; }
     var groups = _soundItemsByLayer(it), sx = 0, sz = 0, sy = 0, n = 0;
     for(var g = 0; g < groups.length; g++){
-      var insts = B._soundInstancesByIds ? B._soundInstancesByIds(groups[g].layerId, groups[g].ids) : [];
+      var insts = B.soundInstancesByIds ? B.soundInstancesByIds(groups[g].layerId, groups[g].ids) : [];
       for(var i = 0; i < insts.length; i++){
         sx += insts[i].x; sz += insts[i].z;
         sy += B.director.getHeightAt(insts[i].x, insts[i].z) + (insts[i].yOffset || 0);
@@ -382,12 +382,12 @@ window.ALandEditor = window.ALandEditor || {};
     if(B.onChange) B.onChange();
   }
   B._setSoundSelection = _setSoundSelection;
-  B._clearSoundSelection = function(){ if(B.soundSelection) _setSoundSelection([], null); };
+  B.clearSoundSelection = function(){ if(B.soundSelection) _setSoundSelection([], null); };
   //File one 'xform' op per layer touched by the selection (same delta, ids scoped to the
-  //layer — B._fileSoundTransformItems). A cross-layer gesture therefore costs one undo press
+  //layer — B.fileSoundTransformItems). A cross-layer gesture therefore costs one undo press
   //per layer — accepted; worlds rarely have more than one sound layer.
   function _commitSoundTransform(payload){
-    if(B._fileSoundTransformItems) B._fileSoundTransformItems(_soundItems(), payload);
+    if(B.fileSoundTransformItems) B.fileSoundTransformItems(_soundItems(), payload);
   }
 
   //--- light selection (a SET of lights, possibly spanning lighting layers) ----
@@ -411,7 +411,7 @@ window.ALandEditor = window.ALandEditor || {};
     if(!it.length){ B.lightSelection.pivot = null; return; }
     var groups = _lightItemsByLayer(it), sx = 0, sz = 0, sy = 0, n = 0;
     for(var g = 0; g < groups.length; g++){
-      var insts = B._lightInstancesByIds ? B._lightInstancesByIds(groups[g].layerId, groups[g].ids) : [];
+      var insts = B.lightInstancesByIds ? B.lightInstancesByIds(groups[g].layerId, groups[g].ids) : [];
       for(var i = 0; i < insts.length; i++){
         sx += insts[i].x; sz += insts[i].z;
         sy += (insts[i].yMode === 'absolute') ? (insts[i].yAbs || 0)
@@ -455,9 +455,9 @@ window.ALandEditor = window.ALandEditor || {};
   //Arm a one-shot attach pick (LightInspector button): the NEXT viewport click in Light mode
   //anchors the selected lights to the object under the cursor (see selDown).
   B._armLightAttach = function(){ B._lightAttachArmed = true; if(B.onChange) B.onChange(); };
-  //One 'xform' op per layer touched (B._fileLightTransformItems) — same trade as sound.
+  //One 'xform' op per layer touched (B.fileLightTransformItems) — same trade as sound.
   function _commitLightTransform(payload){
-    if(B._fileLightTransformItems) B._fileLightTransformItems(_lightItems(), payload);
+    if(B.fileLightTransformItems) B.fileLightTransformItems(_lightItems(), payload);
   }
 
   //--- routes: selection state (the Paths chunk's SEL provider backing) -----------
@@ -468,7 +468,7 @@ window.ALandEditor = window.ALandEditor || {};
   function _routeSelIds(){ return (B.routeSelection && B.routeSelection.list) || []; }
   function _recenterRoutePivot(){
     if(!B.routeSelection) return;
-    var defs = B._routeDefs ? B._routeDefs() : {}, list = B.routeSelection.list;
+    var defs = B.routeDefs ? B.routeDefs() : {}, list = B.routeSelection.list;
     var sx = 0, sz = 0, n = 0;
     for(var i = 0; i < list.length; i++){
       var def = defs[list[i]]; if(!def) continue;
@@ -515,7 +515,7 @@ window.ALandEditor = window.ALandEditor || {};
   //on another route lands exactly on its solved roadbed and records {toPath, atS}. That's
   //a BRANCH: roads diverge, and the joins are what the junction/rut passes will read.
   function _snapRouteNode(x, z, excludePathId){
-    var defs = B._routeDefs ? B._routeDefs() : {}, best = null, k;
+    var defs = B.routeDefs ? B.routeDefs() : {}, best = null, k;
     for(k in defs){
       if(!defs.hasOwnProperty(k) || k === excludePathId) continue;
       var pts = defs[k].points || [];
@@ -606,7 +606,7 @@ window.ALandEditor = window.ALandEditor || {};
       }
     }
     if(!hit) return null;
-    var defs = B._routeDefs ? B._routeDefs() : {}, best = null;
+    var defs = B.routeDefs ? B.routeDefs() : {}, best = null;
     for(var k in defs){
       if(!defs.hasOwnProperty(k)) continue;
       var def = defs[k];
@@ -625,8 +625,8 @@ window.ALandEditor = window.ALandEditor || {};
   //Edit ONE control point of a committed route (the inspector's Node section). patch =
   //{y} today (authored height offset, metres); x/z pass through for future nudges.
   //Reuses the node-drag commit spine: new points → joins → _editRoute re-solve+re-carve.
-  B._patchRouteNode = function(pathId, nodeIndex, patch){
-    var defs = B._routeDefs ? B._routeDefs() : {};
+  B.patchRouteNode = function(pathId, nodeIndex, patch){
+    var defs = B.routeDefs ? B.routeDefs() : {};
     var def = defs[pathId];
     if(!def || !def.points || nodeIndex == null || !def.points[nodeIndex] || !B._editRoute) return;
     var pts = def.points.map(function(p){ return { x: p.x, y: p.y || 0, z: p.z }; });
@@ -639,7 +639,7 @@ window.ALandEditor = window.ALandEditor || {};
   //Live transform ghost: transformed control polylines per selected route (the overlay
   //draws these as connectors; the real re-solve + re-carve land on commit).
   function _previewRouteTransform(ids, xp){
-    var defs = B._routeDefs ? B._routeDefs() : {}, out = {};
+    var defs = B.routeDefs ? B.routeDefs() : {}, out = {};
     var ca = Math.cos(xp.dAngle || 0), sa = Math.sin(xp.dAngle || 0);
     var sc = (xp.dScale != null ? xp.dScale : 1), pvx = xp.pivotX || 0, pvz = xp.pivotZ || 0;
     for(var i = 0; i < (ids || []).length; i++){

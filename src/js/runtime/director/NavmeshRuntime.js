@@ -331,26 +331,23 @@ ALand.runtime.director = ALand.runtime.director || {};
   //WHERE THE ROUTES LIVE DEPENDS ON WHICH APP THIS IS, and reading only one of the two is why
   //these readouts once said "no routes in this world" in an editor with four junctions on
   //screen. A compiled build hands its routes to the navmesh runtime (RouteScene.setRoutes) and
-  //that is the only copy; the EDITOR keeps the live solve cache on the bridge and only hands
-  //the navmesh a flattened form once it exists. Ask the navmesh first, fall back to the bridge.
+  //that is the only copy; the EDITOR keeps the live solve cache itself and only hands the
+  //navmesh a flattened form once it exists. Ask the navmesh first, then the debug HOST.
   //⚠ ONE definition, because two readouts that disagree about which roads exist cannot be
   //compared with each other — and comparing them is the entire point of having both.
+  //
+  //The host is whatever app embeds the runtime and wants richer readouts — the editor
+  //registers one (editor/src/layer-bridge/routes.js). The runtime never reaches for the
+  //editor itself: it only knows this slot.
+  //  host.routes()           → [{ pathId, solve, params }]  (the live route solves)
+  //  host.ground0At(x, z, fb) → the LOD-0 authoring ground height, or fb where not warmed
+  var _debugHost = null;
+  NavmeshRuntime.setDebugHost = function(host){ _debugHost = host || null; };
   function _debugRoutes(director){
     var nr = director && director.getNavmesh && director.getNavmesh();
     var routes = (nr && nr._routes) || [];
     if(routes.length) return routes;
-    var B = (typeof window !== 'undefined') && window.ALandEditor;
-    if(!B || !B._routeSolves) return [];
-    var defs = B._routeDefs ? B._routeDefs() : {};
-    routes = [];
-    for(var rk in B._routeSolves){
-      if(!B._routeSolves.hasOwnProperty(rk)) continue;
-      var ent = B._routeSolves[rk];
-      if(!ent || !ent.solve) continue;
-      routes.push({ pathId: rk, solve: ent.solve,
-                    params: (defs[rk] && defs[rk].params) || {} });
-    }
-    return routes;
+    return (_debugHost && _debugHost.routes) ? (_debugHost.routes() || []) : [];
   }
 
   //Which route is under this point, and how far off its centreline. Nearest by LATERAL
@@ -489,9 +486,8 @@ ALand.runtime.director = ALand.runtime.director || {};
       out.bedMinusTerrain = +(fr.y + offR - out.terrain).toFixed(3);
     }
     if(director.residentLodAt) out.residentLod = director.residentLodAt(x, z);
-    var B0 = (typeof window !== 'undefined') && window.ALandEditor;
-    if(B0 && B0.ground0At){
-      var h0 = B0.ground0At(x, z, NaN);
+    if(_debugHost && _debugHost.ground0At){
+      var h0 = _debugHost.ground0At(x, z, NaN);
       out.ground0 = (h0 === h0) ? +h0.toFixed(3) : 'not warmed here';
       if(h0 === h0) out.ground0MinusTerrain = +(h0 - out.terrain).toFixed(3);
     }

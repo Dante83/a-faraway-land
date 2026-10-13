@@ -834,7 +834,7 @@
       return B._waterSolvePromise;
     }
     var d = B.director;
-    if(!d || !B._heightReady || !B._heightReady()) return Promise.resolve(null);
+    if(!d || !B.heightReady || !B.heightReady()) return Promise.resolve(null);
     var size = B.getWorldSize(); if(!size) return Promise.resolve(null);
     //Round 11 ("the solve doesn't respect my slider"): the Lake slider previews LIVE
     //on the last-touched lake, but only a marker CLICK committed it — so drag-then-
@@ -1359,4 +1359,8 @@
     if(B.onChange) B.onChange();
     return true;
   };
+
+  //--- public read-out for the UI --------------------------------------------------
+  //The UI reads this part's state through these, never through B._fields directly.
+  B.getWaterSolve = function(){ return B._waterSolve || null; };   //the last Solve Water result
 })();

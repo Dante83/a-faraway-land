@@ -392,7 +392,7 @@ window.ALandEditor = window.ALandEditor || {};
     //nodeIndex} (the sound provider's shape).
     function _startSoundDrag(pick, hit, e){
       var it = pick.items[0];
-      var inst = B._soundInstancesByIds ? B._soundInstancesByIds(it.layerId, [it.id])[0] : null;
+      var inst = B.soundInstancesByIds ? B.soundInstancesByIds(it.layerId, [it.id])[0] : null;
       if(!inst) return;
       soundDragSession = {
         layerId: it.layerId, id: it.id,
@@ -483,7 +483,7 @@ window.ALandEditor = window.ALandEditor || {};
     //Select tool path (via SEL.lighting) and the placement tools' grab-beats-place path.
     function _startLightDrag(pick, hit, e){
       var it = pick.items[0];
-      var inst = B._lightInstancesByIds ? B._lightInstancesByIds(it.layerId, [it.id])[0] : null;
+      var inst = B.lightInstancesByIds ? B.lightInstancesByIds(it.layerId, [it.id])[0] : null;
       if(!inst) return;
       var mode = (pick.handle === 'aim') ? 'aim' : 'move';
       var ly = (inst.yMode === 'absolute') ? (inst.yAbs || 0)
@@ -649,7 +649,7 @@ window.ALandEditor = window.ALandEditor || {};
         //switches Pivot to Cursor so the next drag uses it.
         var tid = B.ui.toolId;
         if((tid === 'rotate' || tid === 'scale') && (e.shiftKey || e.altKey)){
-          B._setPivotCursor(hit.worldX, hit.worldZ);
+          B.setPivotCursor(hit.worldX, hit.worldZ);
           return;
         }
         transformDown(e);
@@ -671,11 +671,11 @@ window.ALandEditor = window.ALandEditor || {};
       //host object to attach. Clicking empty ground clears. Detach lives in the Light inspector.
       if(prov.kind === 'lighting' && (B._lightAttachArmed || B.ui.toolId === 'attach')){
         var att = (hit && B._objectItemAt) ? B._objectItemAt(hit.worldX, hit.worldZ, 4) : null;
-        if(P._lightItems().length && att && B._patchLightInstances){
+        if(P._lightItems().length && att && B.patchLightInstances){
           B._lightAttachArmed = false;
           var lgroups = P._lightItemsByLayer(P._lightItems());
           for(var lg = 0; lg < lgroups.length; lg++){
-            (function(a){ B._patchLightInstances(lgroups[lg].layerId, lgroups[lg].ids,
+            (function(a){ B.patchLightInstances(lgroups[lg].layerId, lgroups[lg].ids,
               function(c){ c.attach = { layerId: a.layerId, instanceId: a.id }; }); })(att);
           }
           if(B.onChange) B.onChange();
@@ -692,7 +692,7 @@ window.ALandEditor = window.ALandEditor || {};
       //"Move hotspot" armed: this click only relocates the pivot (keeps the selection + tool).
       if(B._objPivotArmed){
         B._objPivotArmed = false;
-        if(hit) B._setPivotCursor(hit.worldX, hit.worldZ);
+        if(hit) B.setPivotCursor(hit.worldX, hit.worldZ);
         if(B.onChange) B.onChange();
         return;
       }
@@ -719,7 +719,7 @@ window.ALandEditor = window.ALandEditor || {};
         //click just selects the route.
         if(picked && prov.kind === 'paths' && !combine && picked.nodeIndex != null){
           P._setRouteSelection(picked.items, null, picked.nodeIndex);
-          var rdefs = B._routeDefs ? B._routeDefs() : {};
+          var rdefs = B.routeDefs ? B.routeDefs() : {};
           var rpid = (typeof picked.items[0] === 'object') ? picked.items[0].id : picked.items[0];
           var rdef = rdefs[rpid];
           if(rdef){
@@ -755,7 +755,7 @@ window.ALandEditor = window.ALandEditor || {};
         //Shift-click EMPTY ground with Rotate/Scale drops the pivot cursor, as it does on terrain.
         //(Shift-click on an object still adds it to the selection.)
         if(!pk && hit && e.shiftKey && (tool === 'rotate' || tool === 'scale')){
-          B._setPivotCursor(hit.worldX, hit.worldZ);
+          B.setPivotCursor(hit.worldX, hit.worldZ);
           return;
         }
         if(pk && combine){
@@ -1151,7 +1151,7 @@ window.ALandEditor = window.ALandEditor || {};
           sds.dx = sdh.worldX - sds.startX; sds.dz = sdh.worldZ - sds.startZ;
           if(sds.dx || sds.dz) sds.moved = true;
           P._updateCursor(sdh.worldX, sdh.worldZ);
-          if(B._previewSoundTransform) B._previewSoundTransform([{ layerId: sds.layerId, id: sds.id }], { patch: function(c){ _applySoundDrag(c, sds); } });
+          if(B.previewSoundTransform) B.previewSoundTransform([{ layerId: sds.layerId, id: sds.id }], { patch: function(c){ _applySoundDrag(c, sds); } });
         }
         return;
       }
@@ -1179,7 +1179,7 @@ window.ALandEditor = window.ALandEditor || {};
             if(lds.dx || lds.dz) lds.moved = true;
           }
           P._updateCursor(ldh.worldX, ldh.worldZ);
-          if(lds.moved && B._previewLightTransform) B._previewLightTransform([{ layerId: lds.layerId, id: lds.id }], { patch: function(c){ _applyLightDrag(c, lds); } });
+          if(lds.moved && B.previewLightTransform) B.previewLightTransform([{ layerId: lds.layerId, id: lds.id }], { patch: function(c){ _applyLightDrag(c, lds); } });
         }
         return;
       }
@@ -1475,7 +1475,7 @@ window.ALandEditor = window.ALandEditor || {};
         var sds2 = soundDragSession; soundDragSession = null;
         if(sds2.moved){
           if(sds2.origPoints){
-            if(B._patchSoundInstances) B._patchSoundInstances(sds2.layerId, [sds2.id], function(c){ _applySoundDrag(c, sds2); });
+            if(B.patchSoundInstances) B.patchSoundInstances(sds2.layerId, [sds2.id], function(c){ _applySoundDrag(c, sds2); });
           } else {
             if(B._fileSoundTransform) B._fileSoundTransform(sds2.layerId, { ids: [sds2.id], dx: sds2.dx, dz: sds2.dz });
           }
@@ -1492,7 +1492,7 @@ window.ALandEditor = window.ALandEditor || {};
         var lds2 = lightDragSession; lightDragSession = null;
         if(lds2.moved){
           if(lds2.mode === 'aim'){
-            if(B._patchLightInstances) B._patchLightInstances(lds2.layerId, [lds2.id], function(c){ _applyLightDrag(c, lds2); });
+            if(B.patchLightInstances) B.patchLightInstances(lds2.layerId, [lds2.id], function(c){ _applyLightDrag(c, lds2); });
           } else {
             if(B._fileLightTransform) B._fileLightTransform(lds2.layerId, { ids: [lds2.id], dx: lds2.dx, dz: lds2.dz });
           }
@@ -1590,7 +1590,7 @@ window.ALandEditor = window.ALandEditor || {};
       }
       //…and a sound emitter selection.
       if(e.key === 'Escape' && B.soundSelection){
-        e.preventDefault(); B._clearSoundSelection(); return;
+        e.preventDefault(); B.clearSoundSelection(); return;
       }
       //Delete / Backspace removes the selected Objects from the world — one undoable 'erase'
       //op (undo/redo/save/reload via the op log, same as the brush eraser). Typing in a field
@@ -1604,8 +1604,8 @@ window.ALandEditor = window.ALandEditor || {};
       //Same for the selected sound emitters (one undoable 'erase' op per layer touched).
       if((e.key === 'Delete' || e.key === 'Backspace') && B.soundSelection){
         e.preventDefault();
-        if(B._deleteSoundItems) B._deleteSoundItems(B.soundSelection.items);
-        B._clearSoundSelection();
+        if(B.deleteSoundItems) B.deleteSoundItems(B.soundSelection.items);
+        B.clearSoundSelection();
         return;
       }
       //…and the selected lights (Escape clears; Delete files one 'erase' op per layer).

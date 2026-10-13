@@ -316,7 +316,7 @@
     }
     return parts.join(';');
   }
-  B._navmeshBakeStale = function(){
+  B.navmeshBakeStale = function(){
     return !!(B._navmeshBake && B._navmeshBake.fingerprint !== _navmeshFingerprint());
   };
 
@@ -330,9 +330,9 @@
     if(_navRebakeTimer) clearTimeout(_navRebakeTimer);
     _navRebakeTimer = setTimeout(function(){
       _navRebakeTimer = null;
-      if(!B._navmeshBakeStale || !B._navmeshBakeStale()) return;
+      if(!B.navmeshBakeStale || !B.navmeshBakeStale()) return;
       B.generateNavmeshBake({}).then(function(){
-        if(B._navmeshBakeStale && B._navmeshBakeStale()) _scheduleNavAutoRebake();
+        if(B.navmeshBakeStale && B.navmeshBakeStale()) _scheduleNavAutoRebake();
       });
     }, 1200);
   }
@@ -344,7 +344,7 @@
   B.generateNavmeshBake = function(params, onProgress){
     if(B._navmeshBakePromise) return B._navmeshBakePromise;
     var d = B.director;
-    if(!d || !B._heightReady || !B._heightReady()) return Promise.resolve(null);
+    if(!d || !B.heightReady || !B.heightReady()) return Promise.resolve(null);
     var size = B.getWorldSize(); if(!size) return Promise.resolve(null);
     var bakeFp = _navmeshFingerprint();
     params = params || {};
@@ -440,7 +440,7 @@
     }
     if(!wants) return Promise.resolve(false);
     //A bake whose fingerprint still matches the world is reused — nothing it reads has moved.
-    if(B._navmeshBake && B._navmeshBake.result && !B._navmeshBakeStale()){
+    if(B._navmeshBake && B._navmeshBake.result && !B.navmeshBakeStale()){
       console.info('[a-faraway-land editor] bake: navmesh REUSED — the last bake still matches this world');
       return Promise.resolve('reused');
     }
@@ -816,4 +816,8 @@
       d.parentObject3D.add(_navPaintPins);
     }
   };
+
+  //--- public read-out for the UI --------------------------------------------------
+  //The UI reads this part's state through these, never through B._fields directly.
+  B.getNavmeshBake = function(){ return B._navmeshBake || null; };
 })();

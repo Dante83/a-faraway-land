@@ -343,14 +343,14 @@ window.ALandEditor = window.ALandEditor || {};
   //here: Shift-click, dragging the gizmo's amber knob, the inspector's Pivot sliders and its
   //"Move hotspot" button. It used to be per-selection state that every commit re-centred, so a
   //hotspot lasted exactly one drag.
-  B._setPivotCursor = function(x, z, y){
+  B.setPivotCursor = function(x, z, y){
     B._pivotCursor = { x: x, z: z, y: (y != null && isFinite(y)) ? y : null };
     var tid = B.ui.toolId, tools = (tid === 'rotate' || tid === 'scale') ? [tid] : ['rotate', 'scale'];
     tools.forEach(function(t){ if(B.patchToolValues) B.patchToolValues(t, { pivot: 'Cursor' }); });
     //React's patch lands a frame later; the current tool's values must flip NOW for the gizmo.
     if(tools.indexOf(tid) >= 0) B.ui.toolValues = Object.assign({}, B.ui.toolValues, { pivot: 'Cursor' });
     _updatePivotMarker();
-    if(B._updateObjGizmo) B._updateObjGizmo();
+    if(B.updateSelectionGizmo) B.updateSelectionGizmo();
   };
   //Does the current instance-selection tool turn/grow about the cursor? Rotate does; Scale
   //only in Group mode (In place grows each object about its own centre — no pivot at all).
@@ -535,7 +535,7 @@ window.ALandEditor = window.ALandEditor || {};
     if(B._routeNodeGroup) B._routeNodeGroup.visible = show;
     if(B._routeSelLine) B._routeSelLine.visible = false;
     if(!show){ B._routeSigCache = null; return; }
-    var defs = B._routeDefs ? B._routeDefs() : {};
+    var defs = B.routeDefs ? B.routeDefs() : {};
     var sig = _routeOverlaySig(defs);
     if(sig === B._routeSigCache){ if(B._routeSelLine) B._routeSelLine.visible = B._routeSelHasSegs || false; return; }
     B._routeSigCache = sig;

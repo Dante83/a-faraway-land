@@ -291,7 +291,7 @@ window.ALandEditor = window.ALandEditor || {};
     B._objGizmo.position.set(pivot.x, gy, pivot.z);
     _tickGizmoScale(); _gzOrientHandles(); _gzOrientRings();
   }
-  B._updateObjGizmo = _updateSelGizmo;   //legacy name (leftrail inspector, setMode/setTool hooks)
+  B.updateSelectionGizmo = _updateSelGizmo;   //public: the inspectors refresh the gizmo after editing a selection
 
   //Constant apparent size. Port of three-pivot-controls' computeScreenSpaceScale. Without this
   //the handles are built at a fixed 6 metres: a speck when you pull back to look at a valley,
@@ -734,7 +734,7 @@ window.ALandEditor = window.ALandEditor || {};
       session.payload = { ids: session.ids, dx: 0, dz: 0, dy: y - session.startY, dAngle: 0, dScale: 1, pivotX: session.pivot.x, pivotZ: session.pivot.z };
     } else if(session.kind === 'pivot'){
       var ph = n.inside ? B.director.raycastTerrain(n.x, n.y) : null;
-      if(ph){ session.pivot = { x: ph.worldX, z: ph.worldZ, y: B.director.getHeightAt(ph.worldX, ph.worldZ) }; B._setPivotCursor(ph.worldX, ph.worldZ); }
+      if(ph){ session.pivot = { x: ph.worldX, z: ph.worldZ, y: B.director.getHeightAt(ph.worldX, ph.worldZ) }; B.setPivotCursor(ph.worldX, ph.worldZ); }
       return;   //moving the pivot doesn't transform instances → no preview
     } else {
       //Ground drag on the pivot plane (see _selPlaneAt) — NOT a terrain raycast.

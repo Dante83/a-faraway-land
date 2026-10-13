@@ -203,7 +203,7 @@
   B.generateLightingBake = function(params, onProgress){
     if(B._lightingBakePromise) return B._lightingBakePromise;
     var d = B.director;
-    if(!d || !B._heightReady || !B._heightReady()) return Promise.resolve(null);
+    if(!d || !B.heightReady || !B.heightReady()) return Promise.resolve(null);
     var size = B.getWorldSize(); if(!size) return Promise.resolve(null);
     var Bake = ALand.runtime.terrain && ALand.runtime.terrain.LightBake;
     if(!Bake){ console.warn('[a-faraway-land editor] LightBake not loaded'); return Promise.resolve(null); }
@@ -333,4 +333,8 @@
     LBP._scheduleLightingRecompute();
     if(B.onChange) B.onChange();
   };
+
+  //--- public read-out for the UI --------------------------------------------------
+  //The UI reads this part's state through these, never through B._fields directly.
+  B.getLightingBake = function(){ return B._lightingBake || null; };
 })();

@@ -348,7 +348,7 @@
       return B._erosionBakePromise;
     }
     var d = B.director;
-    if(!d || !B._heightReady || !B._heightReady()) return Promise.resolve(null);
+    if(!d || !B.heightReady || !B.heightReady()) return Promise.resolve(null);
     var size = B.getWorldSize(); if(!size) return Promise.resolve(null);
     params = params || {};
     var n = (params.resolution | 0) || B.nativeBakeResolution();

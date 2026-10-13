@@ -658,7 +658,7 @@
   //leaks zero state into the live session. Returns Promise<Float32Array n×n | null>.
   B.sampleHeightGridUniform = function(n, onProgress){
     var d = B.director;
-    if(!d || !B._heightReady || !B._heightReady()) return Promise.resolve(null);
+    if(!d || !B.heightReady || !B.heightReady()) return Promise.resolve(null);
     var size = B.getWorldSize(); if(!size) return Promise.resolve(null);
     var A = ALand.runtime.terrain && ALand.runtime.terrain.BakeInputAssembler;
     if(!A){

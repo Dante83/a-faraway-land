@@ -38,7 +38,7 @@
     }
     var list = B._routeJunctions() || [];
     var solves = (B._junctionCache && B._junctionCache.solves) || {};
-    var defs = B._routeDefs ? B._routeDefs() : {};
+    var defs = B.routeDefs ? B.routeDefs() : {};
 
     //Which junction carves the fold is currently applying (newest bake op per routeId wins,
     //null-bake = retired), so "the disc was never dug" is visible instead of inferred.
@@ -390,8 +390,8 @@
         return PJ.rasterizeCarve(jn, { sampleHeight: LBP._routeGroundSampler(routeId), gridSpacing: 1,
                                        surfaceOffsetM: LBP._junctionSurfaceOffset(jn) });
       }
-      if(!PS || !B._routeDefs) return null;
-      var def = B._routeDefs()[routeId] || null;
+      if(!PS || !B.routeDefs) return null;
+      var def = B.routeDefs()[routeId] || null;
       if(!def) return { gone: true };
       var e = B._ensureRouteSolve(def);
       if(!e || !e.solve) return { gone: true };
@@ -538,9 +538,9 @@
   ALand.debug.roadFitAudit = function(opts){
     opts = opts || {};
     var PS = ALand.runtime.terrain && ALand.runtime.terrain.PathSolve;
-    if(!B.director || !PS || !B._routeDefs || !B._ensureRouteSolve) return Promise.resolve(null);
+    if(!B.director || !PS || !B.routeDefs || !B._ensureRouteSolve) return Promise.resolve(null);
     function collect(){
-      var defs = B._routeDefs(), out = [], id;
+      var defs = B.routeDefs(), out = [], id;
       for(id in defs) if(defs.hasOwnProperty(id)){
         var e = B._ensureRouteSolve(defs[id]);
         if(e && e.solve && e.solve.x && e.solve.x.length) out.push({id: id, sv: e.solve});
@@ -874,8 +874,8 @@
   //anything is cut. `await ALand.debug.recarveRoutes()`.
   ALand.debug.recarveRoutes = function(){
     var d = B.director;
-    if(!d || !B.layers || !B._routeDefs){ console.warn('[a-faraway-land] recarveRoutes: no director'); return Promise.resolve(0); }
-    var defs = B._routeDefs(), ids = [], id;
+    if(!d || !B.layers || !B.routeDefs){ console.warn('[a-faraway-land] recarveRoutes: no director'); return Promise.resolve(0); }
+    var defs = B.routeDefs(), ids = [], id;
     for(id in defs) if(defs.hasOwnProperty(id)) ids.push(id);
     if(!ids.length){ console.log('[a-faraway-land] recarveRoutes: no routes.'); return Promise.resolve(0); }
     //Agree on the heights FIRST, so every carve is cut to a settled bed rather than to one that
@@ -890,7 +890,7 @@
 
   //Warm the LOD-0 ground under every named route's corridor.
   function _warmRouteCorridors(ids){
-    var defs = B._routeDefs(), chain = Promise.resolve(0), total = 0;
+    var defs = B.routeDefs(), chain = Promise.resolve(0), total = 0;
     ids.forEach(function(id){
       chain = chain.then(function(){
         var def = defs[id];
@@ -907,7 +907,7 @@
   }
 
   function _recarveRoutesNow(ids, warmed){
-    var defs = B._routeDefs();
+    var defs = B.routeDefs();
     //Re-settle on the ground we now have: the first settle ran against whatever was resident.
     var rounds = LBP._settleJunctions();
     B.resetGround0Stats();
@@ -957,8 +957,8 @@
   //angle is long and elliptical — the "weird ellipse" Dante was smoothing out by hand.
   function _carvePeersFor(pathId){
     var PS = ALand.runtime.terrain && ALand.runtime.terrain.PathSolve;
-    if(!PS || !PS.carveWeight || !B._routeDefs) return null;
-    var defs = B._routeDefs(), out = [];
+    if(!PS || !PS.carveWeight || !B.routeDefs) return null;
+    var defs = B.routeDefs(), out = [];
     for(var id in defs){
       if(!defs.hasOwnProperty(id) || id === pathId) continue;
       var e = B._ensureRouteSolve(defs[id]);
@@ -976,9 +976,9 @@
   LBP._carveCascading = false;
   function _dirtyOverlappingRoutes(pathId, solve){
     var PS = ALand.runtime.terrain && ALand.runtime.terrain.PathSolve;
-    if(LBP._carveCascading || !PS || !PS.carveWeight || !solve || !B._routeDefs) return;
+    if(LBP._carveCascading || !PS || !PS.carveWeight || !solve || !B.routeDefs) return;
     var mine = PS.carveWeight(solve, { gridSpacing: 1 }).aabb;
-    var defs = B._routeDefs();
+    var defs = B.routeDefs();
     for(var id in defs){
       if(!defs.hasOwnProperty(id) || id === pathId) continue;
       var e = B._routeSolves[id];
@@ -1076,7 +1076,7 @@
     _groundRecarving[pathId] = true;
     B.ensureGround0Along(solve.x, solve.z, reach).then(function(n){
       try {
-        var def = B._routeDefs()[pathId];
+        var def = B.routeDefs()[pathId];
         if(!def) return;
         var e = B._routeSolves[pathId];
         if(e) e.stale = true;                     //the ground moved under it; re-solve on the new one

@@ -163,8 +163,7 @@ function AmbienceLibraryModal({ onClose, layerId }) {
   const clips     = (B && B.sounds && B.sounds.getAssets && B.sounds.getAssets()) || [];
   const clipById  = {}; clips.forEach(c => { clipById[c.id] = c; });
 
-  const layer = (layerId && B && B.layers && B.layers._stack)
-    ? B.layers._stack.layers.find(l => l.id === layerId) : null;
+  const layer = (layerId && B && B.layers) ? B.layers.find(layerId) : null;
   const layerName = layer ? layer.name : null;
 
   const [view, setView]         = useState("browse");   // browse | edit | editStream | addSound | color

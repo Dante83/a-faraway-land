@@ -267,7 +267,7 @@
 
   function _ensureTerrain(onProgress){
     if(S.H) return Promise.resolve(S.H);
-    if(!B._heightReady || !B._heightReady()) return Promise.reject(new Error('terrain height is not loaded yet'));
+    if(!B.heightReady || !B.heightReady()) return Promise.reject(new Error('terrain height is not loaded yet'));
     var r = _sampleCoarse(S.n, S.size);
     if(r.missing) console.warn('[a-faraway-land] World workspace: ' + r.missing + ' cell(s) had no resident height tile and read as the encoding floor');
     S.H = r.H; S.H0 = r.H.slice(); S.reliefDirty = true; S.version++;
@@ -1008,7 +1008,7 @@
     //Cached per layer until its op log changes. Needs the coarse height pyramid resident.
     layerHeightGrid: function(id, n){
       var l = _layer(id), size = _size();
-      if(!l || !size || l.kind !== 'terrain' || !B._heightReady || !B._heightReady()) return null;
+      if(!l || !size || l.kind !== 'terrain' || !B.heightReady || !B.heightReady()) return null;
       var ops = (l.opLog && l.opLog.ops) || [], sig = ops.length + ':';
       for(var i = 0; i < ops.length; i++) sig += ops[i].action + (ops[i].baked ? 'b' : '') + '.';
       var key = id + '@' + n, c = WP._heightCache[key];

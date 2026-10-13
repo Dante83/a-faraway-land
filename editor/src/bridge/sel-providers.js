@@ -25,7 +25,7 @@ window.ALandEditor = window.ALandEditor || {};
       tools: P.OBJ_SELECT_TOOLS,
       hasScale: true,
       active: function(){ var s = B.objSelection; return !!(s && s.ids && s.ids.length); },
-      selIds: function(){ return B._objSelectionIds(); },
+      selIds: function(){ return B.objSelectionIds(); },
       setSel: function(items, op){ P._setObjSelection(items || [], op); },   //items = plain ids
       clear: function(){ B._clearObjSelection(); },
       pivot: function(){ return B.objSelection && B.objSelection.pivot; },
@@ -36,9 +36,9 @@ window.ALandEditor = window.ALandEditor || {};
       //handle-frames note above). A MULTI-selection has no single frame, so it stays world —
       //drawing one object's axes over a group would be a lie about what the drag does.
       frameQuat: function(withoutTilt){
-        var ids = B._objSelectionIds();
+        var ids = B.objSelectionIds();
         if(ids.length !== 1 || !B.director) return null;
-        var insts = B._objectInstancesByIds ? B._objectInstancesByIds(ids) : [];
+        var insts = B.objectInstancesByIds ? B.objectInstancesByIds(ids) : [];
         var OI = ALand.runtime.ObjectInstancer;
         if(!insts.length || !OI || !OI.instanceQuat) return null;
         return OI.instanceQuat(insts[0], B.director, withoutTilt);
@@ -46,17 +46,17 @@ window.ALandEditor = window.ALandEditor || {};
       //Which space this selection's tiltX/tiltZ compose in — drives the X/Z rotate arcs. Mixed
       //selections fall back to world rather than picking a winner.
       tiltSpace: function(){
-        var ids = B._objSelectionIds();
-        var insts = (ids.length && B._objectInstancesByIds) ? B._objectInstancesByIds(ids) : [];
+        var ids = B.objSelectionIds();
+        var insts = (ids.length && B.objectInstancesByIds) ? B.objectInstancesByIds(ids) : [];
         if(!insts.length) return 'world';
         for(var i = 0; i < insts.length; i++) if((insts[i].tiltSpace || 'object') !== 'object') return 'world';
         return 'object';
       },
       pick: function(n, hit){ var id = P._pickObjectId(n, hit); return id ? { items: [id] } : null; },
       marquee: function(desc){ return B._objectIdsInSelection(desc); },
-      preview: function(session){ B._previewObjectTransform(session.ids, session.payload); P._updateObjSelOverlay(); },
+      preview: function(session){ B.previewObjectTransform(session.ids, session.payload); P._updateObjSelOverlay(); },
       endPreview: function(){ if(B._endObjectTransformPreview) B._endObjectTransformPreview(); },
-      commit: function(session){ B._fileObjectTransform(session.payload); },
+      commit: function(session){ B.fileObjectTransform(session.payload); },
       duplicate: function(session){
         var nid = B._duplicateObjects(session.ids, session.payload.dx, session.payload.dz);
         if(nid && nid.length) P._setObjSelection(nid, null);
@@ -70,7 +70,7 @@ window.ALandEditor = window.ALandEditor || {};
       active: function(){ return P._soundItems().length > 0; },
       selIds: P._soundSelectionIds,
       setSel: function(items, op){ P._setSoundSelection(items, op); },       //items = {layerId,id}
-      clear: function(){ B._clearSoundSelection(); },
+      clear: function(){ B.clearSoundSelection(); },
       pivot: function(){ return B.soundSelection && B.soundSelection.pivot; },
       setPivot: function(p){ if(B.soundSelection) B.soundSelection.pivot = p; },
       recenter: P._recenterSoundPivot,
@@ -86,7 +86,7 @@ window.ALandEditor = window.ALandEditor || {};
                      nodeIndex: (p.nodeIndex != null ? p.nodeIndex : null) } : null;
       },
       marquee: function(desc){ return B._soundItemsInSelection ? B._soundItemsInSelection(desc) : []; },
-      preview: function(session){ if(B._previewSoundTransform) B._previewSoundTransform(P._soundItems(), { xform: session.payload }); },
+      preview: function(session){ if(B.previewSoundTransform) B.previewSoundTransform(P._soundItems(), { xform: session.payload }); },
       endPreview: function(){ if(B._endSoundTransformPreview) B._endSoundTransformPreview(); },
       commit: function(session){ P._commitSoundTransform(session.payload); },
       duplicate: function(session){
@@ -129,7 +129,7 @@ window.ALandEditor = window.ALandEditor || {};
           if(B._previewLightScale) B._previewLightScale(P._lightItems(), (session.payload && session.payload.dScale) || 1);
           return;
         }
-        if(B._previewLightTransform) B._previewLightTransform(P._lightItems(), { xform: session.payload });
+        if(B.previewLightTransform) B.previewLightTransform(P._lightItems(), { xform: session.payload });
       },
       endPreview: function(){ if(B._endLightTransformPreview) B._endLightTransformPreview(); },
       commit: function(session){
@@ -408,7 +408,7 @@ window.ALandEditor = window.ALandEditor || {};
   //the texture strip riding the chord — a painted ribbon hanging in the air with its
   //skirt showing, which is what greenfield's road looked like. The UI reads it too, to
   //explain why Bridges: Auto isn't doing anything.
-  B._kitHasState = function(kitId, state){
+  B.kitHasState = function(kitId, state){
     var kit = _kitForBake(kitId);
     if(!kit) return false;
     var slot = kit[state || 'surface'];
@@ -454,7 +454,7 @@ window.ALandEditor = window.ALandEditor || {};
   }
   //Nearest route control point within grab range of a world hit (the node-drag pick).
   function _pickRouteNode(wx, wz){
-    var defs = B._routeDefs ? B._routeDefs() : {}, best = null;
+    var defs = B.routeDefs ? B.routeDefs() : {}, best = null;
     for(var k in defs){
       if(!defs.hasOwnProperty(k)) continue;
       var def = defs[k], pts = def.points || [];

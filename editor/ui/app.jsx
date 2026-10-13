@@ -232,11 +232,11 @@ function App() {
   useEffect(() => {
     if (state.workspace !== "world") return;
     const B = window.ALandEditor, WP = B && B.worldPainter;
-    if (!WP || !B.layers || !B.layers._stack) return;
+    if (!WP || !B.layers || !B.layers.ready()) return;
     if (B.maskEdit && B.maskEdit.current()) return;   // a selected mask is World's target
     const active = B.layers.getActiveLayer && B.layers.getActiveLayer();
     if (!active || !WP.isPaintable(active)) {
-      const first = B.layers._stack.layers.find(l => WP.isPaintable(l));
+      const first = B.layers.list().find(l => WP.isPaintable(l));
       if (first) B.layers.select(first.id);
     }
   }, [state.workspace]);
@@ -388,13 +388,13 @@ function App() {
     else if (id === "redo") { if (B) B.redo(); }
     // Copy / Cut / Paste — dispatch by mode inside the bridge (objects vs pixel selection).
     // Same handlers as Ctrl-C/X/V; paste lands at the last cursor point.
-    else if (id === "copy")  { if (B && B._copySelection) B._copySelection(); }
-    else if (id === "cut")   { if (B && B._cutSelection) B._cutSelection(); }
-    else if (id === "paste") { if (B && B._pasteClipboard) B._pasteClipboard(); }
+    else if (id === "copy")  { if (B && B.copySelection) B.copySelection(); }
+    else if (id === "cut")   { if (B && B.cutSelection) B.cutSelection(); }
+    else if (id === "paste") { if (B && B.pasteClipboard) B.pasteClipboard(); }
   };
 
   const _B = window.ALandEditor;
-  const projectTitle = (_B && ((_B._manifest && _B._manifest.name) || _B.projectId)) || "untitled terrain";
+  const projectTitle = (_B && ((_B.manifest && _B.manifest() && _B.manifest().name) || _B.projectId)) || "untitled terrain";
   useEffect(() => { document.title = projectTitle; }, [projectTitle]);
 
   return (

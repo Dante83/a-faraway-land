@@ -573,7 +573,7 @@
   }
   //True when the world has drifted from what the last probe bake saw (drives the leftrail
   //"Bake stale" chip). No bake at all → false ("no bake yet" is a different message).
-  B._acousticBakeStale = function(){
+  B.acousticBakeStale = function(){
     return !!(B._acousticBake && B._acousticBake.fingerprint !== _acousticFingerprint());
   };
 
@@ -669,7 +669,7 @@
     var d = B.director;
     B._acousticBakeError = null;
     if(!d) return _bakeFail('the world isn\'t open yet', 'no terrain director');
-    if(!B._heightReady || !B._heightReady()) return _bakeFail('the terrain hasn\'t loaded yet — move around the world, then bake', 'height not ready');
+    if(!B.heightReady || !B.heightReady()) return _bakeFail('the terrain hasn\'t loaded yet — move around the world, then bake', 'height not ready');
     var size = B.getWorldSize();
     if(!size) return _bakeFail('this world has no valid size set', 'map.json bounds.size missing or malformed (expected [width, depth])');
     //Fingerprint the inputs NOW (bake start) — edits landing mid-bake must read as stale.
@@ -763,7 +763,7 @@
     //Reuse a bake that still describes this world AT THE PANEL'S QUALITY — re-casting every
     //probe ray on each compile cost minutes for a byte-identical result.
     var AB = B._acousticBake;
-    if(AB && AB.result && !B._acousticBakeStale() && AB.quality === B.acousticQuality){
+    if(AB && AB.result && !B.acousticBakeStale() && AB.quality === B.acousticQuality){
       console.info('[a-faraway-land editor] bake: acoustics REUSED — the ' + AB.quality + ' probe bake still matches this world');
       return Promise.resolve('reused');
     }
@@ -951,4 +951,9 @@
         throw e;
       });
   };
+
+  //--- public read-out for the UI --------------------------------------------------
+  //The UI reads this part's state through these, never through B._fields directly.
+  B.getAcousticBake = function(){ return B._acousticBake || null; };
+  B.getAcousticBakeError = function(){ return B._acousticBakeError || null; };
 })();

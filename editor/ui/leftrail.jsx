@@ -786,7 +786,7 @@ function PathMaterialField({ value, onChange }) {
 function hasDeckBits(surfaceMode, kitId) {
   const B = window.ALandEditor;
   if ((surfaceMode ?? "Texture") === "Texture") return false;
-  return !!(B && B._kitHasState && B._kitHasState(kitId, "bridge"));
+  return !!(B && B.kitHasState && B.kitHasState(kitId, "bridge"));
 }
 
 // Path KIT picker + inline editor. A kit is the Paths chunk's mesh set — pieces that CHAIN
@@ -1314,7 +1314,7 @@ function BrushPicker({ v, set, kind = "terrain", tileMode = false }) {
   // Tips are scoped per kind ('terrain' sculpt vs 'texture' paint) so each tool family
   // has its own palette + import button. Reset brushIdx if it overruns this set.
   const B = window.ALandEditor;
-  // bridge.js owns the canonical tip list (B._tips); Round is the only safe stand-in.
+  // The bridge owns the canonical tip list (B.getBrushTips); Round is the only safe stand-in.
   const tips = (B && B.getBrushTips && B.getBrushTips(kind)) || [{ id: "round", name: "Round", kind: "Procedural", hardness: 0 }];
   const cur = tips[active] || tips[0];
   const procedural = cur.kind !== "Imported";
@@ -1389,8 +1389,8 @@ function ObjectAxisField({ value, onChange }) {
   const B = window.ALandEditor;
   const [, force] = React.useReducer((x) => x + 1, 0);
   React.useEffect(() => { const id = setInterval(force, 300); return () => clearInterval(id); }, []);
-  const ids = (B && B._objSelectionIds && B._objSelectionIds()) || [];
-  const insts = (ids.length && B._objectInstancesByIds) ? B._objectInstancesByIds(ids) : [];
+  const ids = (B && B.objSelectionIds && B.objSelectionIds()) || [];
+  const insts = (ids.length && B.objectInstancesByIds) ? B.objectInstancesByIds(ids) : [];
   const anyAbs = insts.some((i) => i.yMode === "absolute");
   const opts = anyAbs ? ["Free", "X", "Y", "Z"] : ["Free", "X", "Z"];
   const val = (!anyAbs && value === "Y") ? "Free" : value;   // Y not offered → show Free
@@ -1421,7 +1421,7 @@ const LGT_SEL_OPTS = Object.assign({}, INST_SEL_OPTS, {
 // Selection combine mode (New/Add/Sub/Intersect). The button reflects a held modifier LIVE —
 // Shift shows Add, Ctrl shows Sub — matching what the next action will do; clicking sets the
 // default for when no modifier is held.
-// Rotate/Scale pivot. "Cursor" is the amber marker Shift-click drops (B._pivotCursor); before
+// Rotate/Scale pivot. "Cursor" is the amber marker Shift-click drops (B.setPivotCursor); before
 // one is placed it falls back to the centre. The old "3D Cursor" value reads as Cursor, the
 // never-wired "Origin" as Center.
 // Paint Bucket Region / Sample, with what each one means on hover.
@@ -1605,7 +1605,7 @@ function ToolOptions({ toolId, state, setState }) {
       case "clearRefs": return (
         <button key={f} type="button" className="btn sm" style={{ marginTop: 6, width: "100%", justifyContent: "center" }}
                 title="Remove all reference markers from the scene"
-                onClick={() => { const B = window.ALandEditor; if (B && B._clearScaleRef) B._clearScaleRef(); }}>
+                onClick={() => { const B = window.ALandEditor; if (B && B.clearScaleRef) B.clearScaleRef(); }}>
           Clear markers
         </button>
       );
@@ -1673,7 +1673,7 @@ function ToolOptions({ toolId, state, setState }) {
       case "axis":      return state.mode === "objects"
                           ? <ObjectAxisField key={f} value={v.axis ?? "Free"} onChange={(x) => set("axis", x)} />
                           : <Seg key={f} label="Axis" options={["Free", "X", "Y", "Z"]} value={v.axis ?? "Free"} onChange={(x) => set("axis", x)} />;
-      // ONE pivot cursor for every selection world (B._setPivotCursor). Instance Scale only
+      // ONE pivot cursor for every selection world (B.setPivotCursor). Instance Scale only
       // has a pivot in Group mode — In place grows each object about its own centre.
       case "pivot":     if (instMode && toolId === "scale" && (v.scaleMode ?? "In place") !== "Group") return null;
                         return <Seg key={f} label="Pivot" options={PIVOT_OPTS} value={(v.pivot === "Cursor" || v.pivot === "3D Cursor") ? "Cursor" : "Center"} onChange={(x) => set("pivot", x)} />;
@@ -1880,7 +1880,7 @@ function TransformInspector({ tool }) {
   React.useEffect(() => { const id = setInterval(force, 250); return () => clearInterval(id); }, []);
   if (!B || !B.objSelection || !B.objSelection.ids || !B.objSelection.ids.length) return null;
   const ids = B.objSelection.ids;
-  const insts = (B._objectInstancesByIds && B._objectInstancesByIds(ids)) || [];
+  const insts = (B.objectInstancesByIds && B.objectInstancesByIds(ids)) || [];
   if (!insts.length) return null;
 
   let sx = 0, sz = 0, sy = 0, sr = 0, stx = 0, stz = 0, ss = 0, nAbs = 0;
@@ -1910,11 +1910,11 @@ function TransformInspector({ tool }) {
   const pivY = (piv.y != null) ? piv.y : my;
   const full = (patch) => Object.assign(
     { ids: ids, dx: 0, dz: 0, dy: 0, dAngle: 0, dScale: 1, pivotX: piv.x, pivotZ: piv.z, pivotY: pivY }, patch);
-  const preview = (patch) => { if (B._previewObjectTransform) B._previewObjectTransform(ids, full(patch)); };
-  const file = (patch) => { if (B._fileObjectTransform) B._fileObjectTransform(full(patch)); };
+  const preview = (patch) => { if (B.previewObjectTransform) B.previewObjectTransform(ids, full(patch)); };
+  const file = (patch) => { if (B.fileObjectTransform) B.fileObjectTransform(full(patch)); };
   // Sets the shared pivot CURSOR (Pivot → Cursor), so the hotspot survives the next commit.
-  const setPivot = (px, py, pz) => { if (B._setPivotCursor) B._setPivotCursor(px, pz, py); else B.objSelection.pivot = { x: px, y: py, z: pz }; force(); };
-  const armed = !!B._objPivotArmed;
+  const setPivot = (px, py, pz) => { B.setPivotCursor(px, pz, py); force(); };
+  const armed = B.isPivotArmed();
 
   // The reusable field blocks, picked per active tool below.
   const fPos = (
@@ -1928,7 +1928,7 @@ function TransformInspector({ tool }) {
   const fHeight = (
     <React.Fragment>
       <Seg label="Y Mode" options={["Relative", "Absolute"]} value={yMode}
-           onChange={(m) => { if (B._setObjectsYMode) B._setObjectsYMode(ids, m === "Absolute" ? "absolute" : "relative"); if (B._updateObjGizmo) B._updateObjGizmo(); force(); }} />
+           onChange={(m) => { if (B.setObjectsYMode) B.setObjectsYMode(ids, m === "Absolute" ? "absolute" : "relative"); if (B.updateSelectionGizmo) B.updateSelectionGizmo(); force(); }} />
       {/* Relative = glued to the ground (no manual height); only Absolute exposes a Y value.
           The Drop-to-ground button re-seats a relative object flush (yOffset→0) — a rescue if a
           stray lift sent it flying. */}
@@ -1938,7 +1938,7 @@ function TransformInspector({ tool }) {
       ) : (
         <button type="button" className="btn sm" style={{ marginTop: 6, width: "100%", justifyContent: "center" }}
                 title="Re-seat the selection flush on the ground (clear any vertical offset)"
-                onClick={() => { if (B._setObjectsYMode) B._setObjectsYMode(ids, "relative"); force(); }}>
+                onClick={() => { if (B.setObjectsYMode) B.setObjectsYMode(ids, "relative"); force(); }}>
           Drop to ground
         </button>
       )}
@@ -1954,7 +1954,7 @@ function TransformInspector({ tool }) {
       <Slider label="Rotation Z" value={Math.round(deg(mtz))} min={0} max={360} unit="°"
               onChange={(x) => preview({ dTiltZ: degDelta(x, mtz) })} onCommit={(x) => file({ dTiltZ: degDelta(x, mtz) })} />
       <Seg label="Space" options={["Object", "World"]} value={tiltSpace}
-           onChange={(sp) => { if (B._setObjectsTiltSpace) B._setObjectsTiltSpace(ids, sp === "World" ? "world" : "object"); force(); }} />
+           onChange={(sp) => { if (B.setObjectsTiltSpace) B.setObjectsTiltSpace(ids, sp === "World" ? "world" : "object"); force(); }} />
     </React.Fragment>
   );
   // In place (default) scales each object about its own centre; Group spreads about the pivot.
@@ -1986,7 +1986,7 @@ function TransformInspector({ tool }) {
       <Slider label="Pivot Z" value={Math.round(piv.z)} min={0} max={Math.round(size[1])} unit="m" onChange={(z) => setPivot(piv.x, pivY, z)} />
       <button type="button" className={`btn sm ${armed ? "active" : ""}`} style={{ marginTop: 6, width: "100%", justifyContent: "center" }}
               title="Click here, then click in the viewport to drop the rotation/scale hotspot — selection is kept"
-              onClick={() => { if (B._armObjPivotMove) B._armObjPivotMove(); force(); }}>
+              onClick={() => { if (B.armObjPivotMove) B.armObjPivotMove(); force(); }}>
         {armed ? "Click in viewport…" : "Move hotspot"}
       </button>
     </React.Fragment>
@@ -2043,7 +2043,7 @@ function SoundInspector({ tool }) {
   }
   const insts = [];
   for (const g of groups) {
-    const got = (B._soundInstancesByIds && B._soundInstancesByIds(g.layerId, g.ids)) || [];
+    const got = (B.soundInstancesByIds && B.soundInstancesByIds(g.layerId, g.ids)) || [];
     for (const it of got) insts.push(it);
   }
   if (!insts.length) return null;
@@ -2065,11 +2065,11 @@ function SoundInspector({ tool }) {
 
   const full = (patch) => Object.assign(
     { ids: items.map((i) => i.id), dx: 0, dz: 0, dy: 0, dAngle: 0, dScale: 1, pivotX: piv.x, pivotZ: piv.z, pivotY: pivY }, patch);
-  const preview = (patch) => { if (B._previewSoundTransform) B._previewSoundTransform(items, { xform: full(patch) }); };
-  const file = (patch) => { if (B._fileSoundTransformItems) B._fileSoundTransformItems(items, full(patch)); };
-  const patchAll = (fn) => { for (const g of groups) if (B._patchSoundInstances) B._patchSoundInstances(g.layerId, g.ids, fn); };
-  const setPivot = (px, py, pz) => { sel.pivot = { x: px, y: py, z: pz }; if (B._updateObjGizmo) B._updateObjGizmo(); force(); };
-  const armed = !!B._objPivotArmed;
+  const preview = (patch) => { if (B.previewSoundTransform) B.previewSoundTransform(items, { xform: full(patch) }); };
+  const file = (patch) => { if (B.fileSoundTransformItems) B.fileSoundTransformItems(items, full(patch)); };
+  const patchAll = (fn) => { for (const g of groups) if (B.patchSoundInstances) B.patchSoundInstances(g.layerId, g.ids, fn); };
+  const setPivot = (px, py, pz) => { B.setSelectionPivot("sound", px, py, pz); force(); };
+  const armed = B.isPivotArmed();
 
   const fPos = (
     <React.Fragment>
@@ -2092,7 +2092,7 @@ function SoundInspector({ tool }) {
       <Slider label="Pivot Z" value={Math.round(piv.z)} min={0} max={Math.round(size[1])} unit="m" onChange={(z) => setPivot(piv.x, pivY, z)} />
       <button type="button" className={`btn sm ${armed ? "active" : ""}`} style={{ marginTop: 6, width: "100%", justifyContent: "center" }}
               title="Click here, then click in the viewport to drop the rotation hotspot — selection is kept"
-              onClick={() => { if (B._armObjPivotMove) B._armObjPivotMove(); force(); }}>
+              onClick={() => { if (B.armObjPivotMove) B.armObjPivotMove(); force(); }}>
         {armed ? "Click in viewport…" : "Move hotspot"}
       </button>
     </React.Fragment>
@@ -2126,7 +2126,7 @@ function SoundInspector({ tool }) {
       <ConditionEditor value={insts[0].condition} onChange={(cond) => patchAll((c) => { c.condition = cond; })} />
       <button type="button" className="btn sm" style={{ marginTop: 8, width: "100%", justifyContent: "center" }}
               title="Delete the selected emitters (one undoable erase per layer) — same as Delete/Backspace"
-              onClick={() => { if (B._deleteSoundItems) B._deleteSoundItems(items); if (B._clearSoundSelection) B._clearSoundSelection(); }}>
+              onClick={() => { if (B.deleteSoundItems) B.deleteSoundItems(items); if (B.clearSoundSelection) B.clearSoundSelection(); }}>
         Delete {n > 1 ? `${n} emitters` : "emitter"}
       </button>
     </React.Fragment>
@@ -2159,14 +2159,14 @@ function RouteInspector() {
   React.useEffect(() => { const id = setInterval(force, 250); return () => clearInterval(id); }, []);
   const sel = B && B.routeSelection;
   if (!B || !sel || !sel.list || !sel.list.length) return null;
-  const defs = (B._routeDefs && B._routeDefs()) || {};
+  const defs = (B.routeDefs && B.routeDefs()) || {};
   const routes = sel.list.map((id) => defs[id]).filter(Boolean);
   if (!routes.length) return null;
   const ids = routes.map((r) => r.pathId);
   const n = routes.length, multi = n > 1;
   const p0 = routes[0].params || {};
   const common = (key) => p0[key];   // mixed multi-select shows (and re-seeds from) the first route's value
-  const patch = (pt) => { if (B._patchRouteParams) B._patchRouteParams(ids, pt); force(); };
+  const patch = (pt) => { if (B.patchRouteParams) B.patchRouteParams(ids, pt); force(); };
   const kits = (B.pathKits && B.pathKits.getKits && B.pathKits.getKits()) || [];
   const curKit = kits.find((k) => k.id === common("kitId")) || null;
   // Surface mode: stored explicitly (params.surface) on newer routes, derived from what's
@@ -2198,7 +2198,7 @@ function RouteInspector() {
               Node {idx + 1} of {pts.length} — at {Math.round(pt.x)}, {Math.round(pt.z)}
             </div>
             <Slider label="Node Height" value={Math.round((pt.y || 0) * 100)} min={-1000} max={1000} unit="cm"
-                    onCommit={(x) => { if (B._patchRouteNode) B._patchRouteNode(routes[0].pathId, idx, { y: x / 100 }); force(); }} />
+                    onCommit={(x) => { if (B.patchRouteNode) B.patchRouteNode(routes[0].pathId, idx, { y: x / 100 }); force(); }} />
           </>
         );
       })()}
@@ -2209,7 +2209,7 @@ function RouteInspector() {
       {routes.length === 1 && (routes[0].points || []).length >= 3 && (
         <Seg label="Shape" options={["Line", "Loop"]}
              value={routes[0].closed ? "Loop" : "Line"}
-             onChange={(x) => { if (B._setRouteClosed) B._setRouteClosed([routes[0].pathId], x === "Loop"); force(); }} />
+             onChange={(x) => { if (B.setRouteClosed) B.setRouteClosed([routes[0].pathId], x === "Loop"); force(); }} />
       )}
       <Slider label="Width" value={common("widthM") ?? 3} min={1} max={30} unit="m" onCommit={(x) => patch({ widthM: x })} />
       <Slider label="Max Grade" value={common("maxGradePct") ?? 8} min={0} max={40} unit="%" onCommit={(x) => patch({ maxGradePct: x })} />
@@ -2288,7 +2288,7 @@ function LightInspector({ tool }) {
   }
   const insts = [];
   for (const g of groups) {
-    const got = (B._lightInstancesByIds && B._lightInstancesByIds(g.layerId, g.ids)) || [];
+    const got = (B.lightInstancesByIds && B.lightInstancesByIds(g.layerId, g.ids)) || [];
     for (const it of got) insts.push(it);
   }
   if (!insts.length) return null;
@@ -2319,11 +2319,11 @@ function LightInspector({ tool }) {
 
   const full = (patch) => Object.assign(
     { ids: items.map((i) => i.id), dx: 0, dz: 0, dy: 0, dAngle: 0, dScale: 1, pivotX: piv.x, pivotZ: piv.z, pivotY: pivY }, patch);
-  const preview = (patch) => { if (B._previewLightTransform) B._previewLightTransform(items, { xform: full(patch) }); };
-  const file = (patch) => { if (B._fileLightTransformItems) B._fileLightTransformItems(items, full(patch)); };
-  const patchAll = (fn) => { for (const g of groups) if (B._patchLightInstances) B._patchLightInstances(g.layerId, g.ids, fn); };
-  const setPivot = (px, py, pz) => { sel.pivot = { x: px, y: py, z: pz }; if (B._updateObjGizmo) B._updateObjGizmo(); force(); };
-  const armed = !!B._objPivotArmed;
+  const preview = (patch) => { if (B.previewLightTransform) B.previewLightTransform(items, { xform: full(patch) }); };
+  const file = (patch) => { if (B.fileLightTransformItems) B.fileLightTransformItems(items, full(patch)); };
+  const patchAll = (fn) => { for (const g of groups) if (B.patchLightInstances) B.patchLightInstances(g.layerId, g.ids, fn); };
+  const setPivot = (px, py, pz) => { B.setSelectionPivot("light", px, py, pz); force(); };
+  const armed = B.isPivotArmed();
 
   const fPos = (
     <React.Fragment>
@@ -2346,7 +2346,7 @@ function LightInspector({ tool }) {
       <Slider label="Pivot Z" value={Math.round(piv.z)} min={0} max={Math.round(size[1])} unit="m" onChange={(z) => setPivot(piv.x, pivY, z)} />
       <button type="button" className={`btn sm ${armed ? "active" : ""}`} style={{ marginTop: 6, width: "100%", justifyContent: "center" }}
               title="Click here, then click in the viewport to drop the rotation hotspot — selection is kept"
-              onClick={() => { if (B._armObjPivotMove) B._armObjPivotMove(); force(); }}>
+              onClick={() => { if (B.armObjPivotMove) B.armObjPivotMove(); force(); }}>
         {armed ? "Click in viewport…" : "Move hotspot"}
       </button>
     </React.Fragment>
@@ -2440,10 +2440,10 @@ function LightInspector({ tool }) {
   const fCommon = (
     <React.Fragment>
       <ConditionEditor value={first.condition} onChange={(cond) => patchAll((c) => { c.condition = cond; })} />
-      {orientable && B._terrainNormal && B._aimFromDir && (
+      {orientable && B.terrainNormal && B.aimFromDir && (
         <button type="button" className="btn sm" style={{ marginTop: 6, width: "100%", justifyContent: "center" }}
                 title="Point each selected light along the terrain surface normal under it (emit away from the ground)"
-                onClick={() => patchAll((c) => { const aim = B._aimFromDir(B._terrainNormal(c.x, c.z)); c.rotationY = aim.rotationY; c.aimPitch = aim.aimPitch; })}>
+                onClick={() => patchAll((c) => { const aim = B.aimFromDir(B.terrainNormal(c.x, c.z)); c.rotationY = aim.rotationY; c.aimPitch = aim.aimPitch; })}>
           Align aim to surface
         </button>
       )}

@@ -274,7 +274,7 @@ window.ALandEditor = window.ALandEditor || {};
     if(B._scaleRefs){ for(var i = 0; i < B._scaleRefs.length; i++){ var g = B._scaleRefs[i]; if(g.parent) g.parent.remove(g); } }
     B._scaleRefs = [];
   }
-  B._clearScaleRef = _clearScaleRef;
+  B.clearScaleRef = _clearScaleRef;
   function _labelSprite(text){
     var cv = document.createElement('canvas'); cv.width = 256; cv.height = 64;
     var g = cv.getContext('2d');

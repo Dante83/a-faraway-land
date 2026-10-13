@@ -244,7 +244,7 @@
                 //authored intent AND a mesh kit that can actually build one. Old routes
                 //(no autoBridge key) land on the solver default, which is off.
                 autoBridge: p.autoBridge === true && p.surface !== 'texture' &&
-                            !!(B._kitHasState && B._kitHasState(p.kitId, 'bridge')),
+                            !!(B.kitHasState && B.kitHasState(p.kitId, 'bridge')),
                 autoStairs: p.autoStairs !== false }
     });
     if(!solve) return null;
@@ -419,7 +419,7 @@
     for(var a = 0; a < (jn.arms || []).length; a++){
       if(!widest || jn.arms[a].halfW > widest.halfW) widest = jn.arms[a];
     }
-    var wDef = widest ? (B._routeDefs()[widest.pathId] || null) : null;
+    var wDef = widest ? (B.routeDefs()[widest.pathId] || null) : null;
     var off = (wDef && wDef.params && wDef.params.surfaceOffsetM);
     if(off == null && wDef && wDef.params && wDef.params.carveDepthM != null) off = -wDef.params.carveDepthM;
     if(off == null) off = -0.08;
@@ -476,7 +476,7 @@
     var prev = B._routeAnchors || {}, moved = null;
     for(var r = 0; r < SETTLE_ROUNDS; r++){
       B._routeJunctions();                       //builds, publishes anchors, stales the solves
-      var defs = B._routeDefs();
+      var defs = B.routeDefs();
       for(var id in defs){                       //…and re-solve NOW, so the next build sees the bend
         if(defs.hasOwnProperty(id)) B._ensureRouteSolve(defs[id]);
       }
@@ -513,7 +513,7 @@
     var dirty = B._anchorDirty || null;
     if(dirty){
       B._anchorDirty = null;
-      var rdefs = B._routeDefs();
+      var rdefs = B.routeDefs();
       LBP._carveCascading = true;
       for(var dk in dirty){
         if(!dirty.hasOwnProperty(dk) || !rdefs[dk]) continue;
@@ -639,4 +639,24 @@
     LBP._afterDeltaCommit();
   }
   B._syncJunctionCarves = _syncJunctionCarves;
+
+  //--- debug host for the runtime's road readouts ------------------------------------------
+  //ALand.debug.roadFooting / roadClearance (NavmeshRuntime) need the routes and the LOD-0
+  //ground. In a build the navmesh holds the routes; in the editor they are this cache. The
+  //runtime does not reach for the editor — the editor hands it this host.
+  var NR = ALand.runtime.director && ALand.runtime.director.NavmeshRuntime;
+  if(NR && NR.setDebugHost) NR.setDebugHost({
+    routes: function(){
+      var solves = B._routeSolves, defs = B.routeDefs ? B.routeDefs() : {}, out = [];
+      if(!solves) return out;
+      for(var rk in solves){
+        if(!solves.hasOwnProperty(rk)) continue;
+        var ent = solves[rk];
+        if(!ent || !ent.solve) continue;
+        out.push({ pathId: rk, solve: ent.solve, params: (defs[rk] && defs[rk].params) || {} });
+      }
+      return out;
+    },
+    ground0At: function(x, z, fb){ return B.ground0At ? B.ground0At(x, z, fb) : fb; }
+  });
 })();

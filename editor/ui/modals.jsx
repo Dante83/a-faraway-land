@@ -2670,13 +2670,10 @@ function CompilePopover({ onClose }) {
 
 function UndoLimitModal({ onClose }) {
   const B = window.ALandEditor;
-  const cur = (B && B.history && B.history.maxCommands) || 200;
+  const cur = (B && B.getUndoLimit()) || 200;
   const [val, setVal] = useState(cur);
   const apply = () => {
-    if (B && B.history) {
-      B.history.maxCommands = val;
-      while (B.history.undoStack.length > val) B.history.undoStack.shift();
-    }
+    if (B) B.setUndoLimit(val);
     onClose();
   };
   return (
@@ -2714,7 +2711,7 @@ function UndoLimitModal({ onClose }) {
  * tick behind a "Baking…" state to let the busy UI paint first. */
 function ErosionModal({ onClose }) {
   const B = window.ALandEditor;
-  const ready = !!(B && B._heightReady && B._heightReady());
+  const ready = !!(B && B.heightReady && B.heightReady());
   const native = (B && B.nativeBakeResolution) ? B.nativeBakeResolution() : 4096;
   const [res, setRes] = useState(Math.min(2048, native)); // channels narrower than a sim cell can't survive write-back
   const [rain, setRain] = useState(50);     // % → droplet density
@@ -3162,7 +3159,7 @@ function TerrainExportModal({ onClose }) {
 // strongly the surface eases toward smooth. Reuses the bake delta path (LOD-consistent).
 function SmoothModal({ onClose }) {
   const B = window.ALandEditor;
-  const ready = !!(B && B._heightReady && B._heightReady());
+  const ready = !!(B && B.heightReady && B.heightReady());
   const active = (B && B.layers && B.layers.getActiveLayer) ? B.layers.getActiveLayer() : null;
   const okLayer = !!active && active.kind === "terrain" && !active.root;
   const native = (B && B.nativeBakeResolution) ? B.nativeBakeResolution() : 4096;
@@ -3263,7 +3260,7 @@ const SHORE_PRESETS = {
 
 function ShoreModal({ onClose }) {
   const B = window.ALandEditor;
-  const ready = !!(B && B._heightReady && B._heightReady());
+  const ready = !!(B && B.heightReady && B.heightReady());
   const native = (B && B.nativeBakeResolution) ? B.nativeBakeResolution() : 4096;
   const seaM = (B && B.getSeaLevel) ? B.getSeaLevel() : null;
   const lakes = (B && B.listLakeIntents) ? B.listLakeIntents() : [];
@@ -3422,7 +3419,7 @@ function writeSavedInsolation(s) {
 }
 
 /* Insolation bake — accumulate real, shadow-cast solar exposure over the live composited
- * terrain for a chosen place + day, parked as a single-state field (director._insolationField)
+ * terrain for a chosen place + day, parked as a single-state field (B.getInsolationField())
  * that the `insolation` texture mask samples. Drives ALandEditor.generateInsolationField; the
  * heavy sun-track + horizon march + accumulation run in a Web Worker, so progress is real and
  * the editor stays responsive. See the insolation roadmap: authoring-time DRIVER, ships nothing
@@ -3436,9 +3433,9 @@ function InsolationModal({ onClose }) {
   // Settings persistence, two tiers: the session DRAFT (auto-saved on every change, survives
   // close/reopen) and an explicit SAVE to localStorage (survives an editor RELOAD as the default).
   // Seed priority: session draft → saved default → last baked params → built-in default.
-  const seed = (B && B._insolationParams) || { lat: 45, lon: 0, year: new Date().getUTCFullYear() };
+  const seed = (B && B.getInsolationParams()) || { lat: 45, lon: 0, year: new Date().getUTCFullYear() };
   const saved = readSavedInsolation();
-  const d0 = Object.assign({}, saved || {}, (B && B._insolationDraft) || {});
+  const d0 = Object.assign({}, saved || {}, (B && B.getInsolationDraft()) || {});
   const pick = (k, fb) => (d0[k] != null ? d0[k] : fb);
   const [lat, setLat] = useState(pick("lat", seed.lat != null ? seed.lat : 45));
   const [lon, setLon] = useState(pick("lon", seed.lon != null ? seed.lon : 0));
@@ -3451,7 +3448,7 @@ function InsolationModal({ onClose }) {
 
   // Mirror every setting back to the persisted draft as it changes, so it survives unmount.
   useEffect(() => {
-    if (B) B._insolationDraft = { lat, lon, doy, spread, maxDays, res, azimuths, step };
+    if (B) B.setInsolationDraft({ lat, lon, doy, spread, maxDays, res, azimuths, step });
   }, [lat, lon, doy, spread, maxDays, res, azimuths, step]);
 
   const year = seed.year || new Date().getUTCFullYear();
@@ -3467,9 +3464,9 @@ function InsolationModal({ onClose }) {
     const s = { lat, lon, doy, spread, maxDays, res, azimuths, step };
     writeSavedInsolation(s);
     if (B) {
-      B._insolationDraft = s;
-      B._lastInsolationParams = { lat, lon, year, date: ymd, spreadDays: spread, maxDays,
-        resolution: res, azimuths, stepMinutes: step, metric: "minutes" };
+      B.setInsolationDraft(s);
+      B.setInsolationRecipe({ lat, lon, year, date: ymd, spreadDays: spread, maxDays,
+        resolution: res, azimuths, stepMinutes: step, metric: "minutes" });
     }
     onClose();
   };

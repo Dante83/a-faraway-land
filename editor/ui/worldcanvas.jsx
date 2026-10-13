@@ -40,7 +40,7 @@ function WorldCanvas({ state, setState }) {
   const masksRoot = !!(window.masksRootSelected && window.masksRootSelected());
   const activeId = masksRoot ? null : ((WP && WP.target && WP.target()) || (snap && snap.activeId));
   const kind = WP && activeId ? WP.kindOf(activeId) : null;
-  const paintable = !!(WP && activeId && B.layers._stack && WP.isPaintableId(activeId));
+  const paintable = !!(WP && activeId && B.layers.ready() && WP.isPaintableId(activeId));
   const range = worldRangeOf(state);
   const heightM = worldHeightOf(state);
   const tv = state.toolValues[state.tool] || {};

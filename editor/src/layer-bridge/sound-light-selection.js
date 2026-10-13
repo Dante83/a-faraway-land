@@ -42,7 +42,7 @@
   };
 
   //Folded instance records for a set of ids on ONE sound layer (id order preserved).
-  B._soundInstancesByIds = function(layerId, ids){
+  B.soundInstancesByIds = function(layerId, ids){
     var layer = layerId != null ? B.layers._stack.find(layerId) : null;
     if(!layer || !ids || !ids.length) return [];
     var insts = LBP._foldSoundLayer(layer), set = {}, out = [];
@@ -52,7 +52,7 @@
   };
 
   //File a non-destructive transform (dx/dz about a pivot — ObjectCompositor.applyXform) of
-  //the given emitters as ONE 'xform' op on their layer. Mirrors B._fileObjectTransform.
+  //the given emitters as ONE 'xform' op on their layer. Mirrors B.fileObjectTransform.
   B._fileSoundTransform = function(layerId, payload){
     if(layerId == null || !payload || !payload.ids || !payload.ids.length) return false;
     var op = L.Operation({ layerId: layerId, kind: 'xform', toolId: 'transform', payload: payload });
@@ -66,8 +66,8 @@
 
   //Re-place patched clones (SAME ids → fold replaces them) — for per-instance edits that
   //aren't an affine delta, i.e. dragging one line NODE. Mirrors B._patchObjects.
-  B._patchSoundInstances = function(layerId, ids, patch){
-    var src = B._soundInstancesByIds(layerId, ids);
+  B.patchSoundInstances = function(layerId, ids, patch){
+    var src = B.soundInstancesByIds(layerId, ids);
     if(!src.length) return false;
     var out = [];
     for(var i = 0; i < src.length; i++){
@@ -99,7 +99,7 @@
   //File a cross-layer transform: one 'xform' op per layer touched, same delta with ids scoped
   //to that layer (items = [{layerId,id}]). The gesture engine and the Sound inspector both
   //commit through here.
-  B._fileSoundTransformItems = function(items, payload){
+  B.fileSoundTransformItems = function(items, payload){
     var byLayer = {}, order = [], i;
     for(i = 0; i < (items || []).length; i++){
       var k = String(items[i].layerId);
@@ -115,7 +115,7 @@
   };
 
   //Delete a cross-layer selection: one 'erase' op per layer touched (items = [{layerId,id}]).
-  B._deleteSoundItems = function(items){
+  B.deleteSoundItems = function(items){
     var byLayer = {}, order = [], i, n = 0;
     for(i = 0; i < (items || []).length; i++){
       var k = String(items[i].layerId);
@@ -138,7 +138,7 @@
     }
     for(i = 0; i < order.length; i++){
       var layerId = order[i].layerId;
-      var src = B._soundInstancesByIds(layerId, order[i].ids);
+      var src = B.soundInstancesByIds(layerId, order[i].ids);
       if(!src.length) continue;
       var clones = [];
       for(j = 0; j < src.length; j++){
@@ -186,7 +186,7 @@
   //transformed (nothing recorded). items = [{layerId,id}] (may span layers); patchOrXform =
   //{ xform: payload } for a whole-selection affine, or { patch: fn(clone) } for a node drag.
   //End = re-run the committed recompute.
-  B._previewSoundTransform = function(items, patchOrXform){
+  B.previewSoundTransform = function(items, patchOrXform){
     if(!B.director || !B.director._ready) return;
     var plan = LBP._buildSoundPlan(), byLayer = {};
     for(var i = 0; i < (items || []).length; i++){
@@ -254,7 +254,7 @@
     return best;
   };
 
-  B._lightInstancesByIds = function(layerId, ids){
+  B.lightInstancesByIds = function(layerId, ids){
     var layer = layerId != null ? B.layers._stack.find(layerId) : null;
     if(!layer || !ids || !ids.length) return [];
     var insts = LBP._foldLightingLayer(layer), set = {}, out = [];
@@ -276,8 +276,8 @@
 
   //Re-place patched clones (SAME ids → fold replaces them) — the inspector's per-field
   //edits (intensity, temperature, aim pitch…) and the aim-handle drag commit here.
-  B._patchLightInstances = function(layerId, ids, patch){
-    var src = B._lightInstancesByIds(layerId, ids);
+  B.patchLightInstances = function(layerId, ids, patch){
+    var src = B.lightInstancesByIds(layerId, ids);
     if(!src.length) return false;
     var out = [];
     for(var i = 0; i < src.length; i++){
@@ -305,7 +305,7 @@
     return ids.length;
   };
 
-  B._fileLightTransformItems = function(items, payload){
+  B.fileLightTransformItems = function(items, payload){
     var byLayer = {}, order = [], i;
     for(i = 0; i < (items || []).length; i++){
       var k = String(items[i].layerId);
@@ -340,7 +340,7 @@
     }
     for(i = 0; i < order.length; i++){
       var layerId = order[i].layerId;
-      var src = B._lightInstancesByIds(layerId, order[i].ids);
+      var src = B.lightInstancesByIds(layerId, order[i].ids);
       if(!src.length) continue;
       var clones = [];
       for(j = 0; j < src.length; j++){
@@ -374,7 +374,7 @@
 
   //Live drag preview (nothing recorded): gizmos AND the live lights track the drag, so
   //the terrain's pool of light slides with the marker. End = committed recompute.
-  B._previewLightTransform = function(items, patchOrXform){
+  B.previewLightTransform = function(items, patchOrXform){
     if(!B.director || !B.director._ready) return;
     var plan = LBP._buildLightingPlan(), byLayer = {};
     for(var i = 0; i < (items || []).length; i++){
@@ -433,7 +433,7 @@
   }
   B._applyLightSize = _applyLightSize;
   B._previewLightScale = function(items, f){
-    B._previewLightTransform(items, { patch: function(c){ _applyLightSize(c, f); } });
+    B.previewLightTransform(items, { patch: function(c){ _applyLightSize(c, f); } });
   };
   B._commitLightScale = function(items, f){
     if(!(f > 0) || Math.abs(f - 1) < 1e-3){ B._endLightTransformPreview(); return 0; }
@@ -444,7 +444,7 @@
       byLayer[k].ids.push(items[i].id);
     }
     for(i = 0; i < order.length; i++){
-      B._patchLightInstances(order[i].layerId, order[i].ids, function(c){ _applyLightSize(c, f); });
+      B.patchLightInstances(order[i].layerId, order[i].ids, function(c){ _applyLightSize(c, f); });
     }
     return order.length;
   };

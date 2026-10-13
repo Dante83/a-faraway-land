@@ -184,19 +184,19 @@ window.ALandEditor = window.ALandEditor || {};
   //instances want precise handles — a green VERTICAL axis to float/sink (yOffset) and a
   //MOVABLE amber pivot to choose what rotation/scale orbits. move/rotate/scale still drag on
   //the ground (reusing the pixel affine maths); the gizmo adds only the two handles a ground
-  //drag can't express. Every transform files a non-destructive 'xform' op (B._fileObjectTransform).
+  //drag can't express. Every transform files a non-destructive 'xform' op (B.fileObjectTransform).
   var OBJ_SELECT_TOOLS = { select: 1, marquee: 1, move: 1, rotate: 1, scale: 1, duplicate: 1 }; P.OBJ_SELECT_TOOLS = OBJ_SELECT_TOOLS;
   function _isObjSelectTool(){ return B.ui.mode === 'objects' && !!OBJ_SELECT_TOOLS[B.ui.toolId]; }
 
   // { ids:[...], pivot:{x,z} } or null — editor-session state (not saved to layers.json).
   B.objSelection = B.objSelection || null;
-  B._objSelectionIds = function(){ return (B.objSelection && B.objSelection.ids) || []; };
+  B.objSelectionIds = function(){ return (B.objSelection && B.objSelection.ids) || []; };
   B._clearObjSelection = function(){ B.objSelection = null; _updateObjSelOverlay(); P._updateSelGizmo(); if(B.onChange) B.onChange(); };
 
   //Pivot defaults to the centroid of the current selection (the gizmo's pivot handle moves it).
   function _recenterObjPivot(){
     if(!B.objSelection || !B.objSelection.ids.length){ if(B.objSelection) B.objSelection.pivot = null; return; }
-    var insts = B._objectInstancesByIds(B.objSelection.ids), sx = 0, sz = 0, sy = 0, n = 0;
+    var insts = B.objectInstancesByIds(B.objSelection.ids), sx = 0, sz = 0, sy = 0, n = 0;
     for(var i = 0; i < insts.length; i++){
       sx += insts[i].x; sz += insts[i].z;
       //Mean WORLD height (absolute = yAbs; relative = ground + lift) so the 3D pivot/orbit + the
@@ -234,8 +234,8 @@ window.ALandEditor = window.ALandEditor || {};
   //True when any selected instance is in Absolute Y mode — vertical movement (the gizmo arrow,
   //or the Move tool's Y axis) only applies to absolute objects; relative ones are ground-glued.
   function _objSelectionAbsolute(){
-    var ids = B._objSelectionIds(); if(!ids.length) return false;
-    var insts = B._objectInstancesByIds ? B._objectInstancesByIds(ids) : [];
+    var ids = B.objSelectionIds(); if(!ids.length) return false;
+    var insts = B.objectInstancesByIds ? B.objectInstancesByIds(ids) : [];
     for(var i = 0; i < insts.length; i++) if(insts[i].yMode === 'absolute') return true;
     return false;
   }
@@ -258,7 +258,7 @@ window.ALandEditor = window.ALandEditor || {};
   //"Move hotspot" mode: arm from the inspector button, then the next viewport click drops the
   //rotation/scale pivot there WITHOUT changing the selection or active tool. Auto-disarms.
   B._objPivotArmed = false;
-  B._armObjPivotMove = function(){ B._objPivotArmed = !B._objPivotArmed; if(B.onChange) B.onChange(); };
+  B.armObjPivotMove = function(){ B._objPivotArmed = !B._objPivotArmed; if(B.onChange) B.onChange(); };
 
   //--- copy / cut / paste (objects + pixel selection) -------------------------
   //One editor-session clipboard for both worlds. Objects clip carries cloned instance records
@@ -294,11 +294,11 @@ window.ALandEditor = window.ALandEditor || {};
     return false;
   }
 
-  B._copySelection = function(){
+  B.copySelection = function(){
     if(_clipboardBlocked()) return false;
     //Objects.
     if(B.ui.mode === 'objects' && B.objSelection && B.objSelection.ids && B.objSelection.ids.length){
-      var insts = B._objectInstancesByIds(B.objSelection.ids);
+      var insts = B.objectInstancesByIds(B.objSelection.ids);
       if(!insts.length) return false;
       var cx = 0, cz = 0, i, copies = [];
       for(i = 0; i < insts.length; i++){ cx += insts[i].x; cz += insts[i].z; }
@@ -336,8 +336,8 @@ window.ALandEditor = window.ALandEditor || {};
     return false;
   };
 
-  B._cutSelection = function(){
-    if(!B._copySelection()) return false;   //blocked → copy refuses, so cut does too
+  B.cutSelection = function(){
+    if(!B.copySelection()) return false;   //blocked → copy refuses, so cut does too
     var clip = B._clipboard;
     if(clip.kind === 'objects'){
       if(B._deleteObjectsByIds && B.objSelection) B._deleteObjectsByIds(B.objSelection.ids);
@@ -375,7 +375,7 @@ window.ALandEditor = window.ALandEditor || {};
     return true;
   };
 
-  B._pasteClipboard = function(tx, tz){
+  B.pasteClipboard = function(tx, tz){
     if(_clipboardBlocked()) return false;
     var clip = B._clipboard; if(!clip) return false;
     if((tx == null || tz == null) && B._hoverWorld){ tx = B._hoverWorld.x; tz = B._hoverWorld.z; }
@@ -447,7 +447,7 @@ window.ALandEditor = window.ALandEditor || {};
     _ensureObjSelOverlay(); if(!B._objSelOverlay) return;
     var ids = (B.objSelection && B.objSelection.ids) || [];
     if(!ids.length || B.ui.mode !== 'objects'){ B._objSelOverlay.visible = false; return; }
-    var insts = B._objectInstancesByIds(ids), seg = [], d = B.director, R = 1.3, SEG = 22, LIFT = 0.35, i, s;
+    var insts = B.objectInstancesByIds(ids), seg = [], d = B.director, R = 1.3, SEG = 22, LIFT = 0.35, i, s;
     for(i = 0; i < insts.length; i++){
       var cx = insts[i].x, cz = insts[i].z, yo = insts[i].yOffset || 0, px, py, pz, first = true;
       for(s = 0; s <= SEG; s++){
@@ -461,4 +461,16 @@ window.ALandEditor = window.ALandEditor || {};
     B._objSelOverlay.geometry = g; B._objSelOverlay.visible = true;
   }
   B._updateObjSelOverlay = _updateObjSelOverlay;
+
+  //--- public selection helpers for the UI inspectors ----------------------------------
+  //Is the next ground click going to place the pivot (the inspector's "Pick" button)?
+  B.isPivotArmed = function(){ return !!B._objPivotArmed; };
+  //Set a sound / light selection's rotate-scale pivot from the inspector's fields. (Objects use
+  //B.setPivotCursor, which also flips the tools to Pivot: Cursor.)
+  B.setSelectionPivot = function(kind, x, y, z){
+    var sel = kind === 'sound' ? B.soundSelection : kind === 'light' ? B.lightSelection : null;
+    if(!sel) return;
+    sel.pivot = { x: x, y: y, z: z };
+    B.updateSelectionGizmo();
+  };
 })();

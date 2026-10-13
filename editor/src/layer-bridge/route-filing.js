@@ -80,7 +80,7 @@
   //Re-edit a stored route's control points (node drag / draw-through edit). `joins` —
   //optional endpoint-snap records ([{node, toPath, toNode}]) computed by the gesture.
   B._editRoute = function(pathId, newPoints, joins){
-    var defs = B._routeDefs(), def = defs[pathId];
+    var defs = B.routeDefs(), def = defs[pathId];
     if(!def || !newPoints || newPoints.length < 2) return false;
     var pts2 = newPoints.map(function(p){ return { x: p.x, y: p.y || 0, z: p.z }; });
     //Dragging a node until the two ends meet closes the ring, and dragging one away reopens
@@ -95,8 +95,8 @@
   //Retarget selected routes: merge a params PATCH ({materialId} / {kitId} / {widthM…})
   //into each route's stored params and re-file — "make this path this texture / mesh set
   //instead". One undoable group per route.
-  B._patchRouteParams = function(pathIds, patch){
-    var defs = B._routeDefs(), n = 0;
+  B.patchRouteParams = function(pathIds, patch){
+    var defs = B.routeDefs(), n = 0;
     for(var i = 0; i < (pathIds || []).length; i++){
       var def = defs[pathIds[i]];
       if(!def) continue;
@@ -114,8 +114,8 @@
   //patch — `closed` is a property of the route's SHAPE, and the solver reads it off the def
   //to decide whether to wrap its grade envelopes and skip endpoint anchoring. Closing needs
   //three points; below that there is no shape to close.
-  B._setRouteClosed = function(pathIds, closed){
-    var defs = B._routeDefs(), n = 0;
+  B.setRouteClosed = function(pathIds, closed){
+    var defs = B.routeDefs(), n = 0;
     for(var i = 0; i < (pathIds || []).length; i++){
       var def = defs[pathIds[i]];
       if(!def) continue;
@@ -135,7 +135,7 @@
   //pivot) applied to every CONTROL POINT, then a full re-file per route (the roadbed and
   //carve are functions of the points, so a moved route re-solves against its new ground).
   B._transformRoutes = function(pathIds, xp){
-    var defs = B._routeDefs(), n = 0;
+    var defs = B.routeDefs(), n = 0;
     var ca = Math.cos(xp.dAngle || 0), sa = Math.sin(xp.dAngle || 0);
     var sc = (xp.dScale != null ? xp.dScale : 1), pvx = xp.pivotX || 0, pvz = xp.pivotZ || 0;
     for(var i = 0; i < (pathIds || []).length; i++){
@@ -160,7 +160,7 @@
   //Duplicate selected routes offset by (dx,dz): fresh pathId, same seed (identical look),
   //fresh solve/carve/ribbon. Returns the new ids for reselection.
   B._duplicateRoutes = function(pathIds, dx, dz){
-    var defs = B._routeDefs(), out = [];
+    var defs = B.routeDefs(), out = [];
     for(var i = 0; i < (pathIds || []).length; i++){
       var def = defs[pathIds[i]];
       if(!def) continue;
@@ -176,7 +176,7 @@
   };
   //Route ids whose ANY control point falls inside a marquee/lasso selection descriptor.
   B._routeIdsInSelection = function(desc){
-    var SM = ALand.runtime.tools.SelectionMask, defs = B._routeDefs(), out = [];
+    var SM = ALand.runtime.tools.SelectionMask, defs = B.routeDefs(), out = [];
     if(!SM) return out;
     for(var k in defs){
       if(!defs.hasOwnProperty(k)) continue;
@@ -191,7 +191,7 @@
   //null-carve supersede (terrain returns). One undo restores both.
   B._deleteRoute = function(pathId){
     var layerId = LBP._targetPathsLayerId();
-    var defs = B._routeDefs(), def = defs[pathId];
+    var defs = B.routeDefs(), def = defs[pathId];
     if(layerId == null || !def) return false;
     var op = L.Operation({ layerId: layerId, kind: 'path', toolId: 'route-delete',
                            payload: { pathId: pathId, removed: true } });

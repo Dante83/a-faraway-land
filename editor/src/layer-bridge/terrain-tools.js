@@ -281,7 +281,7 @@
   //    steeper/narrower params than the ocean — the modal presets differ per kind.
   B.generateShoreBake = function(params, onProgress){
     var d = B.director;
-    if(!d || !B._heightReady || !B._heightReady()) return Promise.resolve(null);
+    if(!d || !B.heightReady || !B.heightReady()) return Promise.resolve(null);
     var size = B.getWorldSize(); if(!size) return Promise.resolve(null);
     var SB = ALand.runtime.terrain && ALand.runtime.terrain.ShoreBake;
     if(!SB){ console.warn('[a-faraway-land editor] ShoreBake not loaded'); return Promise.resolve(null); }

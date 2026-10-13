@@ -58,6 +58,10 @@ window.ALandEditor = window.ALandEditor || {};
     },
 
     //--- queries ------------------------------------------------------------
+    //The UI asks these rather than reaching into _stack.
+    ready: function(){ return !!this._stack; },
+    find: function(id){ return this._stack ? this._stack.find(id) : null; },
+    list: function(){ return this._stack ? this._stack.layers : []; },
     getActiveLayer: function(){ return this._stack ? this._stack.find(this._activeId) : null; },
     activeId: function(){ return this._activeId; },
 

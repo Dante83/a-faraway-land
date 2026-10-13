@@ -334,7 +334,7 @@ window.ALandEditor = window.ALandEditor || {};
   //Scale-marker reference gizmos persist across mode/layer changes (they're a global size
   //reference) — only the explicit "Clear markers" button removes them. The in-progress Path and
   //hover preview ARE mode-transient, so those still clear here.
-  B.setMode = function(mode){ B.ui.mode = mode; if(B._cancelObjectPath) B._cancelObjectPath(); if(B._cancelSoundLine) B._cancelSoundLine(); if(B._cancelRoute) B._cancelRoute(); if(B._clearObjectPreview) B._clearObjectPreview(); if(B._updateSelectionOverlay) B._updateSelectionOverlay(); if(B._updateObjSelOverlay) B._updateObjSelOverlay(); if(B._updateObjGizmo) B._updateObjGizmo(); if(mode !== 'sound' && B._clearSoundSelection) B._clearSoundSelection(); if(mode !== 'lighting' && B._clearLightSelection) B._clearLightSelection(); if(mode !== 'paths' && B._clearRouteSelection) B._clearRouteSelection(); if(mode !== 'sound' && mode !== 'ambience' && B.audition && B.audition.active) B.audition.stop(); if(B._updateNavPaintOverlay) B._updateNavPaintOverlay(); if(B._updateBedPaintOverlay) B._updateBedPaintOverlay(); _syncCameraControls(); _runAfter('mode', mode); };
+  B.setMode = function(mode){ B.ui.mode = mode; if(B._cancelObjectPath) B._cancelObjectPath(); if(B._cancelSoundLine) B._cancelSoundLine(); if(B._cancelRoute) B._cancelRoute(); if(B._clearObjectPreview) B._clearObjectPreview(); if(B._updateSelectionOverlay) B._updateSelectionOverlay(); if(B._updateObjSelOverlay) B._updateObjSelOverlay(); if(B.updateSelectionGizmo) B.updateSelectionGizmo(); if(mode !== 'sound' && B.clearSoundSelection) B.clearSoundSelection(); if(mode !== 'lighting' && B._clearLightSelection) B._clearLightSelection(); if(mode !== 'paths' && B._clearRouteSelection) B._clearRouteSelection(); if(mode !== 'sound' && mode !== 'ambience' && B.audition && B.audition.active) B.audition.stop(); if(B._updateNavPaintOverlay) B._updateNavPaintOverlay(); if(B._updateBedPaintOverlay) B._updateBedPaintOverlay(); _syncCameraControls(); _runAfter('mode', mode); };
   B.setTool = function(toolId){
     B.ui.toolId = toolId;
     //Switching tools clears the clone source (the next Clone session starts fresh), any
@@ -351,14 +351,14 @@ window.ALandEditor = window.ALandEditor || {};
     if(B._updateBedPaintOverlay) B._updateBedPaintOverlay();
     if(B._updateSelectionOverlay) B._updateSelectionOverlay();
     if(B._updateObjSelOverlay) B._updateObjSelOverlay();
-    if(B._updateObjGizmo) B._updateObjGizmo();
+    if(B.updateSelectionGizmo) B.updateSelectionGizmo();
     _syncCameraControls(); P._updateCloneMarker(); P._updatePivotMarker();
     _runAfter('tool', toolId);
   };
   B.setToolValues = function(toolValues){
     B.ui.toolValues = toolValues || {};
     _selectedTip();   //warm the tip decode so it's ready by the time a stroke lands
-    if(B._updateObjGizmo) B._updateObjGizmo();   //Move Axis change toggles the Free-mode Y arrow
+    if(B.updateSelectionGizmo) B.updateSelectionGizmo();   //Move Axis change toggles the Free-mode Y arrow
     if(B._updatePivotMarker) B._updatePivotMarker();   //Pivot Center ↔ Cursor
     _runAfter('toolValues', B.ui.toolValues);
   };
@@ -970,7 +970,7 @@ window.ALandEditor = window.ALandEditor || {};
   //camera, so that whole-world coarse tile usually never lands), so a strict gate would wait
   //forever. Instead draw as soon as ANY tile is cached and let the callers' steady redraw
   //(thumbnail interval + minimap poll) converge the picture as more tiles stream in.
-  B._heightReady = function(){
+  B.heightReady = function(){
     var d = B.director;
     return !!(d && d._ready && d.heightCache && d.heightCache.size() > 0);
   };
@@ -982,7 +982,7 @@ window.ALandEditor = window.ALandEditor || {};
   //edits show immediately. Null until at least one tile is cached.
   B.sampleHeightGrid = function(n){
     var d = B.director;
-    if(!B._heightReady()) return null;
+    if(!B.heightReady()) return null;
     var size = B.getWorldSize(); if(!size) return null;
     n = n | 0; if(n < 8) n = 128;
     var vr = ALand.core.heightEncoding(d.mapJson);
@@ -1153,7 +1153,7 @@ window.ALandEditor = window.ALandEditor || {};
   //kept for signature stability (and future per-layer isolation) but unused here.
   B.sampleTerrainIsolation = function(layerIds, n, mode){
     var d = B.director;
-    if(!B._heightReady()) return null;
+    if(!B.heightReady()) return null;
     //PER-LAYER when the world painter's replay can answer: each layer's own op log replayed
     //over the pristine base (B.worldPainter.layerHeightGrid). The global read below can't
     //tell layers apart — a sculpt layer showed EVERY layer's edits (= All) and the base

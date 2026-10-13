@@ -105,11 +105,19 @@ window.ALandEditor = window.ALandEditor || {};
         if(B.onSaveError) B.onSaveError(err);
       });
     } else if((e.ctrlKey || e.metaKey) && (e.key === 'c' || e.key === 'C')){
-      if(B._copySelection && B._copySelection()) e.preventDefault();
+      if(B.copySelection && B.copySelection()) e.preventDefault();
     } else if((e.ctrlKey || e.metaKey) && (e.key === 'x' || e.key === 'X')){
-      if(B._cutSelection && B._cutSelection()) e.preventDefault();
+      if(B.cutSelection && B.cutSelection()) e.preventDefault();
     } else if((e.ctrlKey || e.metaKey) && (e.key === 'v' || e.key === 'V')){
-      if(B._pasteClipboard && B._pasteClipboard()) e.preventDefault();
+      if(B.pasteClipboard && B.pasteClipboard()) e.preventDefault();
     }
   });
+
+  //The global history's cap (Edit ▸ Undo Limit…). Lowering it drops the oldest commands now.
+  B.getUndoLimit = function(){ return (B.history && B.history.maxCommands) || 200; };
+  B.setUndoLimit = function(n){
+    if(!B.history) return;
+    B.history.maxCommands = n;
+    while(B.history.undoStack.length > n) B.history.undoStack.shift();
+  };
 })();

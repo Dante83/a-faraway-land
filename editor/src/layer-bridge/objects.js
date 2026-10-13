@@ -60,7 +60,7 @@
   };
 
   //Folded instance objects for a set of ids (from the target objects layer), in id order.
-  B._objectInstancesByIds = function(ids){
+  B.objectInstancesByIds = function(ids){
     var id = LBP._targetObjectLayerId(), layer = id ? B.layers._stack.find(id) : null;
     if(!layer || !ids || !ids.length) return [];
     var insts = L.ObjectCompositor.fold(layer), set = {}, out = [];
@@ -71,7 +71,7 @@
 
   //File a non-destructive transform of the selected instances as ONE 'xform' op (delta about
   //pivot). Undo/redo/save/reload come for free via the op log + ObjectCompositor fold.
-  B._fileObjectTransform = function(payload){
+  B.fileObjectTransform = function(payload){
     var layerId = LBP._targetObjectLayerId();
     if(layerId == null || !payload || !payload.ids || !payload.ids.length) return false;
     LBP._flushObjectShaping();       //the previous action's mound, filed under the previous action
@@ -89,7 +89,7 @@
   //replace the target layer's selected instances with their provisional transform, then sync
   //the instancer immediately. `_endObjectTransformPreview` just re-runs the committed recompute
   //(re-folds from the op log), so it doubles as the "revert preview" on cancel.
-  B._previewObjectTransform = function(ids, payload){
+  B.previewObjectTransform = function(ids, payload){
     if(!B.director || !B.director._ready) return;
     var targetId = LBP._targetObjectLayerId();
     var plan = LBP._buildObjectPlan(), set = {};
@@ -109,7 +109,7 @@
   //Duplicate: file a 'place' op of CLONES (fresh ids) of the given instances, offset by
   //(dx,dz). The originals stay put; returns the new ids so the caller can select the copies.
   B._duplicateObjects = function(ids, dx, dz){
-    var src = B._objectInstancesByIds(ids);
+    var src = B.objectInstancesByIds(ids);
     if(!src.length) return [];
     var clones = [], newIds = [];
     for(var i = 0; i < src.length; i++){
@@ -129,7 +129,7 @@
   //so the edit is one undo step and survives reload. `patch(clone, gy)` mutates the clone; gy =
   //the ground height under it (for freezing an absolute world Y).
   B._patchObjects = function(ids, patch){
-    var src = B._objectInstancesByIds(ids);
+    var src = B.objectInstancesByIds(ids);
     if(!src.length || !B.director) return false;
     var out = [];
     for(var i = 0; i < src.length; i++){
@@ -142,7 +142,7 @@
 
   //#3 Y mode. RELATIVE = ground-relative lift (yOffset); ABSOLUTE = frozen world Y (yAbs) that
   //ignores the terrain. Switching freezes/restores the current world height so nothing jumps.
-  B._setObjectsYMode = function(ids, mode){
+  B.setObjectsYMode = function(ids, mode){
     return B._patchObjects(ids, function(c, gy){
       if(mode === 'absolute'){
         if(c.yMode !== 'absolute') c.yAbs = gy + (c.yOffset || 0);   //freeze current world Y
@@ -157,7 +157,7 @@
 
   //#6 tilt space for the X/Z rotation axes: OBJECT = tilt in the object's local frame (post-yaw),
   //WORLD = tilt in world axes (pre-yaw). Carried per-instance so it renders consistently.
-  B._setObjectsTiltSpace = function(ids, space){
+  B.setObjectsTiltSpace = function(ids, space){
     return B._patchObjects(ids, function(c){ c.tiltSpace = (space === 'world') ? 'world' : 'object'; });
   };
 
@@ -244,7 +244,7 @@
     return out;
   };
   //The active paths layer's route defs ({pathId: def}), for the overlay + node editing.
-  B._routeDefs = function(){
+  B.routeDefs = function(){
     var id = _targetPathsLayerId(), l = id ? B.layers._stack.find(id) : null;
     if(!l) return {};
     ALand.runtime.layers.ObjectCompositor.fold(l);

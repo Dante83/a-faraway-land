@@ -49,5 +49,9 @@ echo "=== check-no-overrides ==="
 node check-no-overrides.js
 
 echo
+echo "=== check-ui-boundary ==="
+node check-ui-boundary.js
+
+echo
 echo "=== check-compile ==="
 node check-compile.js

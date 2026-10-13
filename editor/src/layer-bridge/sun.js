@@ -78,7 +78,7 @@
 
   B.generateInsolationField = function(params, onProgress){
     var d = B.director;
-    if(!d || !B._heightReady || !B._heightReady()) return Promise.resolve(null);
+    if(!d || !B.heightReady || !B.heightReady()) return Promise.resolve(null);
     var size = B.getWorldSize(); if(!size) return Promise.resolve(null);
     //Priority: explicit params > Saved defaults (localStorage) > last-used (_insolationParams).
     params = Object.assign({}, B._insolationParams, _savedInsolationDefaults() || {}, params || {});
@@ -189,7 +189,7 @@
 
   B.generateHorizonShadow = function(params, onProgress){
     var d = B.director;
-    if(!d || !B._heightReady || !B._heightReady()) return Promise.resolve(null);
+    if(!d || !B.heightReady || !B.heightReady()) return Promise.resolve(null);
     var size = B.getWorldSize(); if(!size) return Promise.resolve(null);
     if(typeof Worker === 'undefined'){ console.warn('[a-faraway-land editor] sun shadow: Web Workers unavailable'); return Promise.resolve(null); }
     params = Object.assign({}, B._horizonParams, params || {});
@@ -487,7 +487,7 @@
   //  Returns Promise<layerId|null>. Blur is cheap → runs inline (no worker).
   B.generateSmooth = function(layerId, params, onProgress){
     var d = B.director;
-    if(!d || !B._heightReady || !B._heightReady()) return Promise.resolve(null);
+    if(!d || !B.heightReady || !B.heightReady()) return Promise.resolve(null);
     if(!layerId){ var al = B.layers.getActiveLayer(); layerId = al && al.id; }
     var target = layerId && B.layers._stack ? B.layers._stack.find(layerId) : null;
     if(!target || target.kind !== 'terrain' || target.root){
@@ -545,4 +545,19 @@
         return layerId;
       });
   };
+
+  //--- public read-out for the UI --------------------------------------------------
+  //The UI reads (and, for the Insolation modal's draft + recipe, writes) this part's state
+  //through these, never through B._fields directly.
+  B.getHorizonShadow = function(){ return B._horizonShadow || null; };
+  B.getHorizonParams = function(){ return B._horizonParams || null; };
+  //The baked insolation field ({ data, w, h, worldX, worldZ, … }) the mask + read-outs sample.
+  B.getInsolationField = function(){ return (B.director && B.director._insolationField) || null; };
+  B.getInsolationParams = function(){ return B._insolationParams || null; };   //the last BAKED field's params
+  //The recipe Bake / Rebake runs (generateInsolationField's input shape).
+  B.getInsolationRecipe = function(){ return B._lastInsolationParams || null; };
+  B.setInsolationRecipe = function(p){ B._lastInsolationParams = p; };
+  //The Insolation modal's unsaved settings, kept for the session so close/reopen keeps them.
+  B.getInsolationDraft = function(){ return B._insolationDraft || null; };
+  B.setInsolationDraft = function(d){ B._insolationDraft = d; };
 })();

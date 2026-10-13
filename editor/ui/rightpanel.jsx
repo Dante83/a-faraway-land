@@ -197,12 +197,12 @@ function InsolationBakeRow() {
   const B = window.ALandEditor;
   const [busy, setBusy] = useState(false);
   const [prog, setProg] = useState(0);
-  const fld = (B && B.director && B.director._insolationField) || null;
+  const fld = (B && B.getInsolationField()) || null;
   const baked = !!fld;
   const rebake = () => {
     if (!B || !B.generateInsolationField || busy) return;
     setBusy(true); setProg(0);
-    B.generateInsolationField(B._lastInsolationParams || {}, (f) => setProg(f || 0))
+    B.generateInsolationField(B.getInsolationRecipe() || {}, (f) => setProg(f || 0))
       .then(() => setBusy(false))
       .catch((e) => { setBusy(false); console.error("[a-faraway-land editor] insolation rebake:", e); });
   };
@@ -234,7 +234,7 @@ function InsolationBakeRow() {
 // a WORLD bit, not a per-layer recompute: intents (sea level, lake bits, sources, sinks)
 // live on the water layers; this row derives the actual water from them + the current
 // terrain. Shown whenever the active chunk is Water. Sea level is the project's
-// (Project Properties; none = no ocean); results park on B._waterSolve for the viewport
+// (Project Properties; none = no ocean); results park on the bridge (B.getWaterSolve) for the viewport
 // preview and the Bake & Export tile stack.
 function WaterSolveRow() {
   const B = window.ALandEditor;
@@ -242,7 +242,7 @@ function WaterSolveRow() {
   const [prog, setProg] = useState(0);
   const [showSettings, setShowSettings] = useState(false);
   const [, bump] = useState(0);
-  const S = (B && B._waterSolve) || null;
+  const S = (B && B.getWaterSolve()) || null;
   const intents = (B && B.waterIntentCount) ? B.waterIntentCount() : 0;
   // Sticky solve settings (localStorage via the bridge). Interactive solves default to
   // 2048 for iteration speed; Compile Land re-solves at the SAME resolution (refreshWaterForBake),
@@ -356,14 +356,13 @@ function LightingBakeRow() {
   const [prog, setProg] = useState(0);
   const [, bump] = useState(0);
   const ready = !!(B && B.generateLightingBake);           // round-2 solver present?
-  const baked = (B && B._lightingBake) || null;
+  const baked = (B && B.getLightingBake()) || null;
   const counts = (B && B.lightingBakeCounts) ? B.lightingBakeCounts() : null;   // {statics, gi, probes}
   const quality = (B && B.ui && B.ui.lightingBakeQuality) || "medium";
   const setQuality = (q) => {
     if (!B) return;
     // Through the bridge, which also persists it to the .aland — Compile Land reads this.
-    if (B.setLightingBakeQuality) B.setLightingBakeQuality(q);
-    else { B.ui = B.ui || {}; B.ui.lightingBakeQuality = q; }
+    B.setLightingBakeQuality(q);
     bump((x) => x + 1);
   };
   const bake = () => {
@@ -481,8 +480,8 @@ function NavmeshBakeRow() {
   const [prog, setProg] = useState(0);
   const [, bump] = useState(0);
   const rerender = () => bump((x) => x + 1);
-  const baked = (B && B._navmeshBake) || null;
-  const stale = !!(B && B._navmeshBakeStale && B._navmeshBakeStale());
+  const baked = (B && B.getNavmeshBake()) || null;
+  const stale = !!(B && B.navmeshBakeStale && B.navmeshBakeStale());
   const nd = B && B.navDebug;
   const bake = () => {
     if (!B || !B.generateNavmeshBake || busy) return;
@@ -630,13 +629,14 @@ function SunShadowRow() {
   const [prog, setProg] = useState(0);
   const [, bump] = useState(0);
   const ready = !!(B && B.generateHorizonShadow);
-  const baked = (B && B._horizonShadow) || null;
+  const baked = (B && B.getHorizonShadow()) || null;
   const shipped = (B && B.horizonShipped && B.horizonShipped()) || null;
   // Not B.ui.horizonSource directly: on a cold open there is no editor bake yet, and the row
   // has to describe the rebuild the viewport IS showing rather than a preference for one
   // that does not exist.
   const source = (B && B.horizonSourceActive) ? B.horizonSourceActive() : "bake";
-  const soft = ((B && B._horizonParams && B._horizonParams.soft) != null) ? B._horizonParams.soft : 0.03;
+  const hp = B && B.getHorizonParams();
+  const soft = (hp && hp.soft != null) ? hp.soft : 0.03;
   // Asked for on every render because it depends on the SUN, which the slider above moves
   // continuously and which is the whole point of the number. Cheap to ask: the bridge
   // memoises the expensive half (a mean over 26 million floats) on atlas identity and
@@ -791,8 +791,7 @@ function MaskEditor({ spec, onChange }) {
   // Once an insolation field is baked, its band reads in real MINUTES of sun per day
   // (0..refMinutes, the window's expected daylight) instead of an abstract %. The stored
   // mask value stays normalized 0..1 — only the slider scale/labels change.
-  const insF = (m.type === "insolation" && window.ALandEditor && window.ALandEditor.director)
-    ? window.ALandEditor.director._insolationField : null;
+  const insF = (m.type === "insolation" && window.ALandEditor) ? window.ALandEditor.getInsolationField() : null;
   const refMin = (insF && insF.refMinutes) ? Math.round(insF.refMinutes) : 0;
   // The height mask reads in absolute METRES rather than % of the range — a percent is
   // near-impossible to aim on real terrain. The stored mask value stays normalized 0..1
@@ -1320,7 +1319,7 @@ function BakeQuality({ onChange }) {
   const q = B.acousticQuality || "normal";
   const plan = B.planAcousticBake ? B.planAcousticBake(q) : null;
   // Persisted to the .aland by the bridge, so Compile Land bakes at this quality after a reload.
-  const set = (k) => { if (B.setAcousticQuality) B.setAcousticQuality(k); else B.acousticQuality = k; if (onChange) onChange(); };
+  const set = (k) => { B.setAcousticQuality(k); if (onChange) onChange(); };
   return (
     <div style={{ marginTop: 10 }}>
       <div className="opt-note" style={{ opacity: .7, textTransform: "uppercase", letterSpacing: ".08em", fontSize: 10,
@@ -1382,8 +1381,9 @@ function ListenBody() {
   const A = B && B.audition;
   if (!A) return null;
   const d = A.describe();
-  const hasBake = !!(B._acousticBake && B._acousticBake.result);
-  const stale = !!(B._acousticBakeStale && B._acousticBakeStale());
+  const ab = B.getAcousticBake();
+  const hasBake = !!(ab && ab.result);
+  const stale = !!(B.acousticBakeStale && B.acousticBakeStale());
   const toggle = () => { (A.active ? Promise.resolve(A.stop()) : A.start()).then(force); };
   const bake = () => {
     if (bakeProg) return;
@@ -1392,7 +1392,7 @@ function ListenBody() {
       .then(() => setBakeProg(0), () => setBakeProg(0));
   };
   // A failed bake used to look identical to a bake never attempted. Show the reason.
-  const bakeErr = B._acousticBakeError || null;
+  const bakeErr = B.getAcousticBakeError();
   const status = A.state === "error" ? (A.error || "audio unavailable")
     : A.active ? `${d.voices} playing · ${d.baked ? "baked acoustics" : "distance only"}`
     : hasBake ? "ready · bake loaded"
@@ -1431,7 +1431,7 @@ function ListenStaleChip() {
   const B = window.ALandEditor;
   const [, force] = React.useReducer((x) => x + 1, 0);
   React.useEffect(() => { const id = setInterval(force, 500); return () => clearInterval(id); }, []);
-  if (!(B && B._acousticBakeStale && B._acousticBakeStale())) return null;
+  if (!(B && B.acousticBakeStale && B.acousticBakeStale())) return null;
   return <span className="prop-chip warn" title="Terrain/objects/materials changed since the last acoustic bake">bake stale</span>;
 }
 
@@ -1711,7 +1711,7 @@ function RightPanel({ state, setState, onAction }) {
   if (state.workspace === "world") {
     const WP = B && B.worldPainter;
     const worldMask = WP && WP.target ? WP.target() : null;
-    const stackFind = (id) => (B && B.layers && B.layers._stack) ? B.layers._stack.find(id) : null;
+    const stackFind = (id) => (B && B.layers) ? B.layers.find(id) : null;
     const canPaint = (l) => !!(WP && WP.isPaintable(stackFind(l.id)));
     const holds = {};   // group id → true when a paintable layer sits somewhere under it
     layers.forEach(l => {

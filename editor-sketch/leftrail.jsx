@@ -388,7 +388,7 @@ const TOOL_OPTS = {
 //`log`: the thumb's travel is logarithmic in the value (min must be > 0) — for ranges that span
 //orders of magnitude, like a brush that goes from a 1 m pebble to the whole world. The VALUE is
 //still the real number (metres), so nothing downstream changes; only where the thumb sits does.
-function Slider({ label, value, onChange, onCommit, min = 0, max = 100, unit = "", step = 1, log = false }) {
+function Slider({ label, value, onChange, onCommit, min = 0, max = 100, unit = "", step = 1, log = false, fmt }) {
   const ref = useRef(null);
   const [editing, setEditing] = useState(false);
   const live = onChange || (() => {});
@@ -430,7 +430,7 @@ function Slider({ label, value, onChange, onCommit, min = 0, max = 100, unit = "
                  onBlur={commit}
                  onKeyDown={(e) => { if (e.key === "Enter") e.target.blur(); if (e.key === "Escape") setEditing(false); }} />
         ) : (
-          <span className="v" title="Click to edit" onClick={() => setEditing(true)}>{shown}{unit}</span>
+          <span className="v" title="Click to edit" onClick={() => setEditing(true)}>{fmt ? fmt(value) : <>{shown}{unit}</>}</span>
         )}
       </div>
       <div className="slider" ref={ref} onMouseDown={onDown}>
@@ -990,7 +990,7 @@ function AssetStrip({ assets, children, maxHeight = 240 }) {
     <React.Fragment>
       {(folders.length > 0 || groups.length > 0 || assets.length > 12) && (
         <div className="asset-strip-head">
-          <select value={sel} onChange={(e) => setPick(e.target.value)} title="Filter by folder or group">
+          <select className="dd sm" value={sel} onChange={(e) => setPick(e.target.value)} title="Filter by folder or group">
             <option value="all">All ({assets.length})</option>
             {folders.length > 0 && (
               <optgroup label="Folders">
@@ -1117,7 +1117,7 @@ function SoundClipPicker({ v, set }) {
             <button type="button" title={playingId === a.id ? "Stop" : "Play"}
                     onClick={(e) => audition(e, a)}
                     style={{ flex: "0 0 auto", width: 22, height: 22, borderRadius: 11, cursor: "pointer",
-                             border: "1px solid var(--border)", background: "var(--bg2)", color: "var(--text)",
+                             border: "1px solid var(--border)", background: "var(--bg-panel-2)", color: "var(--text)",
                              display: "flex", alignItems: "center", justifyContent: "center", fontSize: 9, padding: 0 }}>
               {playingId === a.id ? "■" : "▶"}
             </button>
@@ -1486,7 +1486,7 @@ function ToolHint() {
     return () => { clearTimeout(timer); if (B.onHint === show) B.onHint = null; };
   }, []);
   if (!h) return null;
-  return <div style={{ marginTop: 8, padding: "6px 8px", fontSize: 11, lineHeight: 1.4, color: "var(--text)", background: "var(--bg-2, rgba(255,255,255,.04))", border: "1px solid var(--border)", borderRadius: 6 }}>{h.msg}</div>;
+  return <div style={{ marginTop: 8, padding: "6px 8px", fontSize: 11, lineHeight: 1.4, color: "var(--text)", background: "var(--bg-panel-2, rgba(255,255,255,.04))", border: "1px solid var(--border)", borderRadius: 6 }}>{h.msg}</div>;
 }
 
 const PIVOT_OPTS = [
@@ -2584,20 +2584,9 @@ function LeftRail({ state, setState }) {
   });
   return (
     <div className="leftrail">
-      <div className="mode-tabs">
-        {MODES.filter(m => !world || WORLD_TOOLS[m.id]).map(m => {
-          const on = state.mode === m.id;
-          // Mode follows the active layer's chunk — you don't pick a mode directly, you select/add
-          // a layer of that type. So the inactive tabs are shown disabled with a hint, rather than
-          // looking clickable.
-          const noun = { geom: "Terrain", paint: "Texture", objects: "Objects", sound: "Sound", water: "Water", paths: "Paths", lighting: "Lighting", navmesh: "Navmesh" }[m.id] || m.label;
-          return (
-            <div key={m.id} className={`mode-tab ${on ? "active" : "disabled"}`}
-                 title={on ? m.label : (m.id === "mask" ? "Select a mask in the Layers panel to paint it" : `Select or add a ${noun} layer to work in ${m.label}`)}>
-              {m.label}
-            </div>
-          );
-        })}
+      <div className="mode-title">
+        {mode.icon && I[mode.icon] && React.createElement(I[mode.icon])}
+        <span>{mode.label}</span>
       </div>
 
       {sections.map(sec => {

@@ -297,7 +297,7 @@ function WaterSolveRow() {
         <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "6px 2px 2px" }}>
           <label style={{ fontSize: 11, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
             Solve resolution
-            <select value={cfg.resolution || 2048} style={{ fontSize: 11 }}
+            <select className="dd sm" value={cfg.resolution || 2048}
                     onChange={(e) => saveCfg({ resolution: +e.target.value })}>
               <option value={1024}>Fast · 1024</option>
               <option value={2048}>Balanced · 2048</option>
@@ -395,13 +395,12 @@ function LightingBakeRow() {
       <div style={{ fontSize: 11, color: "var(--text-faint)", lineHeight: 1.4 }}>{info}</div>
       <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
         <span style={{ fontSize: 11, color: "var(--text-faint)" }}>Quality</span>
-        <select className="input" style={{ fontSize: 11, flex: 1 }} value={quality} disabled={busy || !ready}
-                onChange={(e) => setQuality(e.target.value)}
-                title={(LIGHT_QUALITY.find((q) => q[0] === quality) || [])[2]}>
-          {LIGHT_QUALITY.map(([id, label, hint]) => (
-            <option key={id} value={id} title={hint}>{label}</option>
-          ))}
-        </select>
+        <InfoTip>{LIGHT_QUALITY.map(([id, label, hint]) => <div key={id}><b>{label}</b> — {hint}</div>)}</InfoTip>
+      </div>
+      <div className="seg" style={{ opacity: (busy || !ready) ? 0.5 : 1, pointerEvents: (busy || !ready) ? "none" : "auto" }}>
+        {LIGHT_QUALITY.map(([id, label, hint]) => (
+          <div key={id} title={hint} className={`opt ${quality === id ? "active" : ""}`} onClick={() => setQuality(id)}>{label}</div>
+        ))}
       </div>
       <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
         <button className="btn" style={{ fontSize: 12, flex: 1 }} onClick={bake} disabled={busy || !ready}
@@ -414,12 +413,6 @@ function LightingBakeRow() {
           Preview
         </label>
       </div>
-      {!ready && (
-        <div style={{ fontSize: 10, color: "var(--text-faint)" }}>
-          Round-2: the path-traced probe + AO bake isn't wired yet. Authoring (place lights / GI
-          sources, mark them Static) is ready now; baking fills the probes once the solver lands.
-        </div>
-      )}
     </div>
   );
 }
@@ -520,30 +513,18 @@ function NavmeshBakeRow() {
           {busy ? `Baking… ${Math.round(prog * 100)}%` : (baked ? "Re-bake Navmesh" : "Bake Navmesh")}
         </button>
       </div>
-      <div style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 11 }}>
-        <label style={{ display: "flex", alignItems: "center", gap: 4, cursor: "pointer" }}
-               title="Drape the traction field over the terrain (green walk → red slide, blue water, black blocked, violet bog)">
-          <input type="checkbox" checked={!!(B && B.ui && B.ui.navHeatmap)} disabled={!baked}
-                 onChange={() => toggle("heatmap", B.ui.navHeatmap)} />
-          Heatmap
-        </label>
-        <label style={{ display: "flex", alignItems: "center", gap: 4, cursor: "pointer" }}
-               title="Arrows where a body slides, pointing downhill, longer = faster">
-          <input type="checkbox" checked={!!(B && B.ui && B.ui.navArrows)} disabled={!baked}
-                 onChange={() => toggle("arrows", B.ui.navArrows)} />
-          Slide arrows
-        </label>
-        <label style={{ display: "flex", alignItems: "center", gap: 4, cursor: "pointer" }}
-               title="Walkable object surfaces (roofs, decks) + their edges: green lip = climbable drop, red = a real fall">
-          <input type="checkbox" checked={!!(B && B.ui && B.ui.navSurfaces)} disabled={!baked}
-                 onChange={() => toggle("surfaces", B.ui.navSurfaces)} />
-          Surfaces
-        </label>
+      <div style={{ display: "flex", gap: 4 }}>
+        <button type="button" className={`btn sm ${!!(B && B.ui && B.ui.navHeatmap) ? "on" : ""}`} style={{ flex: 1, justifyContent: "center" }}
+                title="Drape the traction field over the terrain (green walk → red slide, blue water, black blocked, violet bog)" disabled={!baked} onClick={() => toggle("heatmap", B.ui.navHeatmap)}>Heatmap</button>
+        <button type="button" className={`btn sm ${!!(B && B.ui && B.ui.navArrows) ? "on" : ""}`} style={{ flex: 1, justifyContent: "center" }}
+                title="Arrows where a body slides, pointing downhill, longer = faster" disabled={!baked} onClick={() => toggle("arrows", B.ui.navArrows)}>Slide arrows</button>
+        <button type="button" className={`btn sm ${!!(B && B.ui && B.ui.navSurfaces) ? "on" : ""}`} style={{ flex: 1, justifyContent: "center" }}
+                title="Walkable object surfaces (roofs, decks) + their edges: green lip = climbable drop, red = a real fall" disabled={!baked} onClick={() => toggle("surfaces", B.ui.navSurfaces)}>Surfaces</button>
       </div>
       <div style={{ borderTop: "1px solid var(--border)", paddingTop: 6, display: "flex", flexDirection: "column", gap: 4 }}>
         <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
           <span style={{ fontSize: 11, color: "var(--text-faint)" }}>Body</span>
-          <select className="input" style={{ fontSize: 11, flex: 1 }}
+          <select className="dd sm" style={{ flex: 1 }}
                   value={nd ? nd.profileName : "reference"}
                   onChange={(e) => { if (nd) nd.setProfile(e.target.value); rerender(); }}>
             {nd && Object.keys(nd.profiles).map((k) => (
@@ -551,20 +532,12 @@ function NavmeshBakeRow() {
             ))}
           </select>
         </div>
-        <div style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 11 }}>
-          <span style={{ color: "var(--text-faint)" }}>Mass</span>
-          <input className="input" type="number" min={5} max={400} step={1}
-                 style={{ width: 54, fontSize: 11 }}
-                 value={nd ? Math.round(nd.profiles[nd.profileName].massKg) : 75}
-                 onChange={(e) => { if (nd) { nd.setBody(+e.target.value, nd.profiles[nd.profileName].heightM); rerender(); } }} />
-          <span style={{ color: "var(--text-faint)" }}>kg</span>
-          <span style={{ color: "var(--text-faint)", marginLeft: 6 }}>Height</span>
-          <input className="input" type="number" min={0.6} max={2.6} step={0.05}
-                 style={{ width: 54, fontSize: 11 }}
-                 value={nd ? +nd.profiles[nd.profileName].heightM.toFixed(2) : 1.75}
-                 onChange={(e) => { if (nd) { nd.setBody(nd.profiles[nd.profileName].massKg, +e.target.value); rerender(); } }} />
-          <span style={{ color: "var(--text-faint)" }}>m</span>
-        </div>
+        <Slider label="Mass" unit=" kg" min={5} max={400} step={1}
+                value={nd ? Math.round(nd.profiles[nd.profileName].massKg) : 75}
+                onChange={(v) => { if (nd) { nd.setBody(v, nd.profiles[nd.profileName].heightM); rerender(); } }} />
+        <Slider label="Height" unit=" m" min={0.6} max={2.6} step={0.05}
+                value={nd ? +nd.profiles[nd.profileName].heightM.toFixed(2) : 1.75}
+                onChange={(v) => { if (nd) { nd.setBody(nd.profiles[nd.profileName].massKg, v); rerender(); } }} />
         <button className="btn" style={{ fontSize: 12 }}
                 onClick={() => { if (nd) { nd.running ? nd.stop() : nd.start(); rerender(); } }}
                 title="Drop a test body at the spawn and drive it: WASD move (camera-relative), Shift run, T sit (sit on a hill to sled)">
@@ -573,12 +546,9 @@ function NavmeshBakeRow() {
         {nd && nd.running && nd.state && (
           <div style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 10, color: "var(--text-faint)" }}>
             <span>{nd.state.mode} · WASD · Shift run · T sit</span>
-            <label style={{ display: "flex", alignItems: "center", gap: 3, cursor: "pointer", marginLeft: "auto" }}
-                   title="Trail the body over-the-shoulder; picking any tool drops back to free camera">
-              <input type="checkbox" checked={!!nd.followCam}
-                     onChange={() => { nd.followCam = !nd.followCam; rerender(); }} />
-              Follow cam
-            </label>
+            <button type="button" className={`btn sm ${nd.followCam ? "on" : ""}`} style={{ marginLeft: "auto" }}
+                    title="Trail the body over-the-shoulder; picking any tool drops back to free camera"
+                    onClick={() => { nd.followCam = !nd.followCam; rerender(); }}>Follow cam</button>
           </div>
         )}
       </div>
@@ -609,13 +579,8 @@ function NavmeshBakeRow() {
 // mouse capture halfway through a drag. The sun slider is dragged, so this matters.
 function SunSlider({ label, min, max, step, value, fmt, title, onChange }) {
   return (
-    <div style={{ display: "flex", gap: 6, alignItems: "center" }} title={title}>
-      <span style={{ fontSize: 11, color: "var(--text-faint)", width: 52 }}>{label}</span>
-      <input type="range" style={{ flex: 1 }} min={min} max={max} step={step} value={value}
-             onChange={(e) => onChange(parseFloat(e.target.value))} />
-      <span style={{ fontSize: 11, color: "var(--text-faint)", width: 40, textAlign: "right" }}>
-        {fmt(value)}
-      </span>
+    <div title={title}>
+      <Slider label={label} min={min} max={max} step={step} value={value} fmt={fmt} onChange={onChange} />
     </div>
   );
 }
@@ -795,14 +760,9 @@ function SunShadowRow() {
       )}
 
       {shown && (
-        <div style={{ display: "flex", gap: 6, alignItems: "center" }}
-             title="Penumbra width. Live — softness is a shader constant, not baked data, so this needs no re-bake.">
-          <span style={{ fontSize: 11, color: "var(--text-faint)" }}>Softness</span>
-          <input type="range" style={{ flex: 1 }} min={0} max={0.12} step={0.005}
-                 value={soft} onChange={(e) => setSoft(parseFloat(e.target.value))} />
-          <span style={{ fontSize: 11, color: "var(--text-faint)", width: 34, textAlign: "right" }}>
-            {(soft * 57.2958).toFixed(1)}°
-          </span>
+        <div title="Penumbra width. Live — softness is a shader constant, not baked data, so this needs no re-bake.">
+          <Slider label="Softness" unit="°" min={0} max={6.9} step={0.25}
+                  value={+(soft * 57.2958).toFixed(2)} onChange={(v) => setSoft(v / 57.2958)} />
         </div>
       )}
 
@@ -1315,22 +1275,21 @@ const PREVIEW_CATS = [
 
 function PreviewContext({ A, onChange }) {
   const ctx = A.previewCtx || {};
-  const set = (k, v) => { A.setPreviewContext({ [k]: v || null }); if (onChange) onChange(); };
+  // One pill at a time per category; clicking the lit one again goes back to "any".
+  const set = (k, v) => { A.setPreviewContext({ [k]: (ctx[k] === v ? null : v) || null }); if (onChange) onChange(); };
   return (
     <div style={{ marginTop: 10 }}>
-      <div className="opt-note" style={{ opacity: .7, textTransform: "uppercase", letterSpacing: ".08em", fontSize: 10 }}>
+      <div className="opt-note" style={{ opacity: .7, textTransform: "uppercase", letterSpacing: ".08em", fontSize: 10,
+                                          display: "flex", alignItems: "center", gap: 6 }}>
         Preview as
+        <InfoTip>Hear emitters as if it were this time, weather or water zone. Click a lit pill again to
+          go back to Any, which leaves that category unconstrained.</InfoTip>
       </div>
-      <div style={{ display: "flex", gap: 6, marginTop: 4 }}>
-        {PREVIEW_CATS.map((c) => (
-          <select key={c.key} className="inp sm" title={`Audition emitters as if it were ${c.label.toLowerCase()}: …`}
-                  style={{ flex: 1, minWidth: 0 }}
-                  value={ctx[c.key] || ""} onChange={(e) => set(c.key, e.target.value)}>
-            <option value="">{c.label}: any</option>
-            {c.opts.map(([v, lbl]) => <option key={v} value={v}>{lbl}</option>)}
-          </select>
-        ))}
-      </div>
+      {PREVIEW_CATS.map((c) => (
+        <Seg key={c.key} label={c.label} value={ctx[c.key] || ""}
+             options={c.opts.map(([v, lbl]) => ({ value: v, label: lbl }))}
+             onChange={(v) => set(c.key, v)} />
+      ))}
     </div>
   );
 }
@@ -1365,37 +1324,24 @@ function BakeQuality({ onChange }) {
   const set = (k) => { if (B.setAcousticQuality) B.setAcousticQuality(k); else B.acousticQuality = k; if (onChange) onChange(); };
   return (
     <div style={{ marginTop: 10 }}>
-      <div className="opt-note" style={{ opacity: .7, textTransform: "uppercase", letterSpacing: ".08em", fontSize: 10 }}>
+      <div className="opt-note" style={{ opacity: .7, textTransform: "uppercase", letterSpacing: ".08em", fontSize: 10,
+                                          display: "flex", alignItems: "center", gap: 6 }}>
         Bake quality
+        <InfoTip>
+          Rays cost bake seconds only; probe density costs shipped megabytes.
+          {plan && <>
+            <br />{plan.rayCount} rays · {plan.maxBounces} bounces
+            <br />{plan.nx}×{plan.ny}×{plan.nz} probes · {fmtBytes(plan.bytes)} shipped
+            <br />{plan.spacingX.toFixed(1)} m apart, {plan.spacingY.toFixed(1)} m vertically
+            {plan.estimateMs != null && <><br />≈ {fmtDur(plan.estimateMs)} on this machine</>}
+          </>}
+        </InfoTip>
       </div>
-      <div style={{ display: "flex", gap: 4, marginTop: 4 }}>
+      <div className="seg" style={{ marginTop: 4 }}>
         {QUALITY_ORDER.map(([k, label, tip]) => (
-          <button key={k} type="button" className={`btn sm ${q === k ? "active" : ""}`} title={tip}
-                  style={{ flex: 1, minWidth: 0, justifyContent: "center", padding: "4px 2px", fontSize: 10 }}
-                  onClick={() => set(k)}>{label}</button>
+          <div key={k} title={tip} className={`opt ${q === k ? "active" : ""}`} onClick={() => set(k)}>{label}</div>
         ))}
       </div>
-      {plan && (
-        <div style={{ marginTop: 6, fontSize: 10, color: "var(--text-faint)", fontFamily: "var(--font-mono)", lineHeight: 1.5 }}>
-          <div>{plan.rayCount} rays · {plan.maxBounces} bounces — bake time only</div>
-          <div>{plan.nx}×{plan.ny}×{plan.nz} probes · {fmtBytes(plan.bytes)} shipped</div>
-          <div>{plan.spacingX.toFixed(1)}m apart, {plan.spacingY.toFixed(1)}m vertically</div>
-          {plan.estimateMs != null && <div>≈ {fmtDur(plan.estimateMs)} on this machine</div>}
-        </div>
-      )}
-      {plan && plan.clampedXZ && (
-        // Say the CONSEQUENCE first, in something the author can picture, then the reason.
-        // The trap being surfaced is that probeSpacing is advisory — on a big world, asking
-        // for finer spacing changes nothing, which otherwise reads as a broken setting.
-        // Only the HORIZONTAL cap is worth a warning: vertical layers are coarse by design
-        // (acoustics change far less with height than across ground), and mentioning both
-        // produced a scary number that described nothing the author would ever paint.
-        <div style={{ marginTop: 5, fontSize: 10, color: "#e8b04a", lineHeight: 1.45 }}>
-          Caves or dips narrower than {Math.round(plan.spacingX)}m won’t be heard — this world
-          is too wide to sample any finer without a huge download, so finer settings won’t
-          change it.
-        </div>
-      )}
     </div>
   );
 }
@@ -1455,7 +1401,7 @@ function ListenBody() {
     : "no acoustic bake — distance preview only";
   return (
     <div style={{ padding: "4px 8px 8px" }}>
-      <button type="button" className={`btn sm ${A.active ? "active" : ""}`}
+      <button type="button" className={`btn sm ${A.active ? "on" : ""}`}
               title="Hear the world from the editor camera — echo-engine's real spatializer (HRTF + baked reverb/occlusion)"
               style={{ width: "100%", justifyContent: "center" }}
               onClick={toggle}>

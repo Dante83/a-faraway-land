@@ -278,6 +278,11 @@ function MiniMap({ inline }) {
   const canvasRef = useRef(null);
   const [mode, setMode] = useState("all");   // "layer" | "all"
   const [cam, setCam] = useState(null);      // camera marker {x,y} in % | null
+  // The inline pane can be folded away (it is a big square); remembered across sessions. A folded
+  // pane draws nothing — the canvas is unmounted, so the effect below bails and stops its timer.
+  const [folded, setFoldedRaw] = useState(() => { try { return localStorage.getItem("aland.minimapFolded") === "1"; } catch (e) { return false; } });
+  const setFolded = (f) => { setFoldedRaw(f); try { localStorage.setItem("aland.minimapFolded", f ? "1" : "0"); } catch (e) {} };
+  const isFolded = !!inline && folded;
 
   // Active node + the chunk it lives in (terrain|texture|objects), from the live store.
   const snap = useStore();
@@ -373,7 +378,7 @@ function MiniMap({ inline }) {
     const loop = () => { if (!alive) return; draw(); timer = setTimeout(loop, 450); };
     loop();
     return () => { alive = false; clearTimeout(timer); };
-  }, [mode, activeId, activeChunk, rev]);
+  }, [mode, activeId, activeChunk, rev, isFolded]);
 
   // Click → fly the camera to that world X/Z (keeps its altitude + look angle).
   const onClick = (e) => {
@@ -387,12 +392,19 @@ function MiniMap({ inline }) {
 
   return (
     <div className={`minimap ${inline ? "inline" : "overlay panel-mini"}`}>
-      <div className="label"><span>PREVIEW</span></div>
+      {inline ? (
+        <div className="label fold" style={{ marginBottom: folded ? 0 : 4 }} onClick={() => setFolded(!folded)} title={folded ? "Show preview" : "Hide preview"}>
+          <span>PREVIEW</span>
+          <span style={{ display: "inline-grid" }}><I.Chev dir={folded ? "up" : "down"} /></span>
+        </div>
+      ) : <div className="label"><span>PREVIEW</span></div>}
+      {!isFolded && (
       <div className="mm-canvas">
         <canvas ref={canvasRef} className="mm-relief" onClick={onClick} title="Click to fly here" />
         {cam && <div className="cam-mark" style={{ left: cam.x + "%", top: cam.y + "%" }} />}
       </div>
-      {inline && (
+      )}
+      {inline && !isFolded && (
         <div className="mm-foot">
           <button className={`mm-btn ${mode === "layer" ? "active" : ""}`} title="Active layer"
                   onClick={() => setMode("layer")}>Layer</button>

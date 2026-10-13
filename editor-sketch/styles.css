@@ -5,6 +5,8 @@
 
 :root {
   /* dark theme (default) */
+  color-scheme: dark;
+  accent-color: var(--accent);
   --bg-app: #14151a;
   --bg-panel: #1d1f24;
   --bg-panel-2: #25282e;
@@ -36,6 +38,7 @@
 }
 
 [data-theme="light"] {
+  color-scheme: light;
   --bg-app: #e8e7e2;
   --bg-panel: #f1f0ec;
   --bg-panel-2: #f8f7f4;
@@ -233,6 +236,13 @@ input, select { font: inherit; color: inherit; }
   min-height: 0;
   flex: 0 0 auto;
 }
+.mode-title {
+  display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px;
+  background: var(--bg-app); border-bottom: 1px solid var(--border);
+  font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.1em;
+  color: var(--text);
+}
+.mode-title svg { color: var(--accent-text); }
 .mode-tabs {
   display: grid;
   grid-template-columns: 1fr 1fr 1fr;
@@ -601,6 +611,8 @@ input, select { font: inherit; color: inherit; }
   background: var(--bg-panel);
   flex: 0 0 auto;
 }
+.minimap .label.fold { cursor: pointer; user-select: none; }
+.minimap .label.fold:hover { color: var(--text); }
 .minimap.inline .mm-canvas {
   height: auto;
   aspect-ratio: 1 / 1;               /* square world → square pane (no stretch) */
@@ -1185,6 +1197,21 @@ canvas.thumb { display: block; }   /* live layer-preview thumbnails (no inline b
 .inp:focus { border-color: var(--accent); }
 .inp.sm { height: 20px; font-size: 10.5px; }
 .inp::placeholder { color: var(--text-faint); }
+
+/* The ONE dropdown. Native <select> skinned with theme tokens + a chevron (no browser chrome).
+   .dd = dialog size, .dd.sm = panel size (matches .inp.sm), .dd.block = full width. */
+.dd {
+  height: 28px; padding: 0 24px 0 8px; font: inherit; font-size: 12px;
+  background-color: var(--bg-panel-2); color: var(--text);
+  border: 1px solid var(--border); border-radius: 3px; outline: none; cursor: pointer;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8' viewBox='0 0 8 8'><path d='M1 2.5L4 5.5L7 2.5' fill='none' stroke='%238a93a0' stroke-width='1.2'/></svg>");
+  background-repeat: no-repeat; background-position: right 8px center;
+  -webkit-appearance: none; appearance: none; text-overflow: ellipsis;
+}
+.dd:focus { border-color: var(--accent); }
+.dd:disabled { color: var(--text-faint); cursor: default; }
+.dd.sm { height: 22px; font-size: 11px; padding: 0 22px 0 6px; background-color: var(--bg-app); }
+.dd.block { width: 100%; }
 
 /* ---------- bake popover ---------- */
 .bake-pop {

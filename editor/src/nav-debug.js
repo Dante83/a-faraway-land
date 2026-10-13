@@ -126,9 +126,8 @@
     //picked (the "I'm editing again" signal); the panel checkbox re-arms it.
     D.followCam = true;
     D._headX = null; D._headZ = null;
-    if(!D._setToolHooked && B.setTool){
-      var origSetTool = B.setTool;
-      B.setTool = function(){ D.followCam = false; return origSetTool.apply(this, arguments); };
+    if(!D._setToolHooked && B.afterSetTool){
+      B.afterSetTool(function(){ D.followCam = false; });
       D._setToolHooked = true;
     }
     _ensureMesh();

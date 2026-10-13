@@ -168,10 +168,11 @@
     });
   }
 
-  //Override the stroke-filing hook: build the replayable Operation from the brush
-  //meta + dab list bridge.js captured, tag it with the active layer, and record both
-  //the op (authoring truth) and the command (render cache) into that layer's history.
-  B._fileStroke = function(command, meta, dabs){
+  //The layer system's stroke filer (replaces the bridge's global-history default): build
+  //the replayable Operation from the brush meta + dab list the bridge captured, tag it with
+  //the active layer, and record both the op (authoring truth) and the command (render
+  //cache) into that layer's history.
+  B.setStrokeFiler(function(command, meta, dabs){
     B._sculptLive = false;                   //the release refold reads the ground fresh
     var layerId = _targetLayerId();
     var op = L.Operation({
@@ -248,7 +249,7 @@
         if(tfids && tfids.length) LBP._scheduleTextureTiles(tfids); else LBP._scheduleTextureRecompute();
       }
     }
-  };
+  });
 
   //True when the active node lives in the Texture chunk — bridge.js reads this to route
   //a stroke to coverage (no live paint) instead of the heightfield.
@@ -262,18 +263,22 @@
   //Settle any debounced ground shaping FIRST. A Ctrl+Z inside that 250 ms window would
   //otherwise pop the placement op and then let the timer file the mound it owed under a group
   //id that no longer names anything — the tree gone, its mound left standing.
-  B.undo = function(){ if(B._flushObjectShaping) B._flushObjectShaping();
+  B.addUndoRoute({
+    name: 'layers', priority: 10,
+    active: function(){ return true; },
+    undo: function(){ if(B._flushObjectShaping) B._flushObjectShaping();
     if(B.layers.undoActive() && B.onChange) B.onChange();
     if(B.ui && B.ui.mode === 'navmesh'){
       if(B._updateNavPaintOverlay) B._updateNavPaintOverlay();
       if(B._scheduleNavAutoRebake) B._scheduleNavAutoRebake();
-    } };
-  B.redo = function(){ if(B._flushObjectShaping) B._flushObjectShaping();
+    } },
+    redo: function(){ if(B._flushObjectShaping) B._flushObjectShaping();
     if(B.layers.redoActive() && B.onChange) B.onChange();
     if(B.ui && B.ui.mode === 'navmesh'){
       if(B._updateNavPaintOverlay) B._updateNavPaintOverlay();
       if(B._scheduleNavAutoRebake) B._scheduleNavAutoRebake();
-    } };
+    } }
+  });
 
   //History-panel entry points.
   B.openHistory = function(){ if(B.onOpenHistory) B.onOpenHistory(); };

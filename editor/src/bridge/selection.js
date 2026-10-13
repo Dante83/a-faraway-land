@@ -285,7 +285,17 @@ window.ALandEditor = window.ALandEditor || {};
   function _cloneSelection(sel){ return sel ? JSON.parse(JSON.stringify(sel)) : null; }
   function _cloneInst(src){ var c = {}; for(var k in src) if(src.hasOwnProperty(k)) c[k] = src[k]; delete c.pathId; return c; }
 
+  //Some workspaces hide the 3D selection the clipboard acts on (World) — they register a
+  //predicate here and copy / cut / paste become inert while it holds.
+  var _clipboardBlocks = [];
+  B.blockClipboardWhen = function(fn){ _clipboardBlocks.push(fn); };
+  function _clipboardBlocked(){
+    for(var i = 0; i < _clipboardBlocks.length; i++) if(_clipboardBlocks[i]()) return true;
+    return false;
+  }
+
   B._copySelection = function(){
+    if(_clipboardBlocked()) return false;
     //Objects.
     if(B.ui.mode === 'objects' && B.objSelection && B.objSelection.ids && B.objSelection.ids.length){
       var insts = B._objectInstancesByIds(B.objSelection.ids);
@@ -327,7 +337,7 @@ window.ALandEditor = window.ALandEditor || {};
   };
 
   B._cutSelection = function(){
-    if(!B._copySelection()) return false;
+    if(!B._copySelection()) return false;   //blocked → copy refuses, so cut does too
     var clip = B._clipboard;
     if(clip.kind === 'objects'){
       if(B._deleteObjectsByIds && B.objSelection) B._deleteObjectsByIds(B.objSelection.ids);
@@ -366,6 +376,7 @@ window.ALandEditor = window.ALandEditor || {};
   };
 
   B._pasteClipboard = function(tx, tz){
+    if(_clipboardBlocked()) return false;
     var clip = B._clipboard; if(!clip) return false;
     if((tx == null || tz == null) && B._hoverWorld){ tx = B._hoverWorld.x; tz = B._hoverWorld.z; }
     if(clip.kind === 'objects'){

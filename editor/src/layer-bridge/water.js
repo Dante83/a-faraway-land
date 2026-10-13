@@ -670,26 +670,15 @@
     mat.alphaMap = tex;
     mat.needsUpdate = true;                 //program change when alphaMap toggles on
   }
-  //Mode changes gate the sea plane and the solved surface; wrap setMode the same way
-  //setToolValues is wrapped.
-  if(B.setMode && !B._waterModeWrap){
-    B._waterModeWrap = B.setMode;
-    B.setMode = function(mode){
-      var r = B._waterModeWrap.apply(B, arguments);
-      if(B._syncWaterPreviewVisible) B._syncWaterPreviewVisible();
-      if(B._updateSeaPreview) B._updateSeaPreview();
-      return r;
-    };
-  }
+  //Mode changes gate the sea plane and the solved surface.
+  B.afterSetMode(function(){
+    if(B._syncWaterPreviewVisible) B._syncWaterPreviewVisible();
+    if(B._updateSeaPreview) B._updateSeaPreview();
+  });
   //Tool changes re-gate the lake fill patches (Lake tool only — see _syncWaterMarkers).
-  if(B.setTool && !B._waterToolWrap){
-    B._waterToolWrap = B.setTool;
-    B.setTool = function(toolId){
-      var r = B._waterToolWrap.apply(B, arguments);
-      if(B.ui && B.ui.mode === 'water') _scheduleWaterRecompute();
-      return r;
-    };
-  }
+  B.afterSetTool(function(){
+    if(B.ui && B.ui.mode === 'water') _scheduleWaterRecompute();
+  });
 
   var _wtrPending = false;
   function _runWaterRecompute(){
@@ -707,17 +696,13 @@
 
   //Lake tool's live level. (Sea level used to be captured here from a Sea Level tool
   //slider; it is a project setting now — B.setSeaLevel.)
-  if(B.setToolValues && !B._waterSeaWrap){
-    B._waterSeaWrap = B.setToolValues;
-    B.setToolValues = function(v){
-      //Lake slider: preview the level live on the last-touched lake (rAF-coalesced
-      //marker rebuild — no ops filed; clicking the marker commits via retune).
-      if(v && v.lakeLevel != null && B.ui && B.ui.mode === 'water' && B._lastLakeIntent){
-        if(B._lakeLiveLevel !== v.lakeLevel){ B._lakeLiveLevel = v.lakeLevel; _scheduleWaterRecompute(); }
-      }
-      return B._waterSeaWrap.apply(B, arguments);
-    };
-  }
+  //Lake slider: preview the level live on the last-touched lake (rAF-coalesced marker
+  //rebuild — no ops filed; clicking the marker commits via retune).
+  B.afterSetToolValues(function(v){
+    if(v && v.lakeLevel != null && B.ui && B.ui.mode === 'water' && B._lastLakeIntent){
+      if(B._lakeLiveLevel !== v.lakeLevel){ B._lakeLiveLevel = v.lakeLevel; _scheduleWaterRecompute(); }
+    }
+  });
   //Water settings live in the .aland manifest, NOT localStorage. They used to be a
   //global key, which meant a sea level set in one world was inherited by every other
   //one opened afterwards — a regression that multi-project exposed rather than caused.

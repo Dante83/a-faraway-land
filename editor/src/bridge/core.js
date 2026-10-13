@@ -334,7 +334,7 @@ window.ALandEditor = window.ALandEditor || {};
   //Scale-marker reference gizmos persist across mode/layer changes (they're a global size
   //reference) — only the explicit "Clear markers" button removes them. The in-progress Path and
   //hover preview ARE mode-transient, so those still clear here.
-  B.setMode = function(mode){ B.ui.mode = mode; if(B._cancelObjectPath) B._cancelObjectPath(); if(B._cancelSoundLine) B._cancelSoundLine(); if(B._cancelRoute) B._cancelRoute(); if(B._clearObjectPreview) B._clearObjectPreview(); if(B._updateSelectionOverlay) B._updateSelectionOverlay(); if(B._updateObjSelOverlay) B._updateObjSelOverlay(); if(B._updateObjGizmo) B._updateObjGizmo(); if(mode !== 'sound' && B._clearSoundSelection) B._clearSoundSelection(); if(mode !== 'lighting' && B._clearLightSelection) B._clearLightSelection(); if(mode !== 'paths' && B._clearRouteSelection) B._clearRouteSelection(); if(mode !== 'sound' && mode !== 'ambience' && B.audition && B.audition.active) B.audition.stop(); if(B._updateNavPaintOverlay) B._updateNavPaintOverlay(); if(B._updateBedPaintOverlay) B._updateBedPaintOverlay(); _syncCameraControls(); };
+  B.setMode = function(mode){ B.ui.mode = mode; if(B._cancelObjectPath) B._cancelObjectPath(); if(B._cancelSoundLine) B._cancelSoundLine(); if(B._cancelRoute) B._cancelRoute(); if(B._clearObjectPreview) B._clearObjectPreview(); if(B._updateSelectionOverlay) B._updateSelectionOverlay(); if(B._updateObjSelOverlay) B._updateObjSelOverlay(); if(B._updateObjGizmo) B._updateObjGizmo(); if(mode !== 'sound' && B._clearSoundSelection) B._clearSoundSelection(); if(mode !== 'lighting' && B._clearLightSelection) B._clearLightSelection(); if(mode !== 'paths' && B._clearRouteSelection) B._clearRouteSelection(); if(mode !== 'sound' && mode !== 'ambience' && B.audition && B.audition.active) B.audition.stop(); if(B._updateNavPaintOverlay) B._updateNavPaintOverlay(); if(B._updateBedPaintOverlay) B._updateBedPaintOverlay(); _syncCameraControls(); _runAfter('mode', mode); };
   B.setTool = function(toolId){
     B.ui.toolId = toolId;
     //Switching tools clears the clone source (the next Clone session starts fresh), any
@@ -353,13 +353,30 @@ window.ALandEditor = window.ALandEditor || {};
     if(B._updateObjSelOverlay) B._updateObjSelOverlay();
     if(B._updateObjGizmo) B._updateObjGizmo();
     _syncCameraControls(); P._updateCloneMarker(); P._updatePivotMarker();
+    _runAfter('tool', toolId);
   };
   B.setToolValues = function(toolValues){
     B.ui.toolValues = toolValues || {};
     _selectedTip();   //warm the tip decode so it's ready by the time a stroke lands
     if(B._updateObjGizmo) B._updateObjGizmo();   //Move Axis change toggles the Free-mode Y arrow
     if(B._updatePivotMarker) B._updatePivotMarker();   //Pivot Center ↔ Cursor
+    _runAfter('toolValues', B.ui.toolValues);
   };
+
+  //--- extension points -----------------------------------------------------------
+  //Other editor files EXTEND the setters above by registering a follow-up here — never by
+  //saving B.setMode and assigning a wrapper. Wrapping made the outcome depend on the order of
+  //<script> tags and on whether a file happened to load; a list says plainly who reacts.
+  //Follow-ups run after the bridge's own work, in registration order, with the new value.
+  //(Undo/redo and stroke filing have their own extension points: bridge/shortcuts.js.)
+  var _after = { mode: [], tool: [], toolValues: [] };
+  function _runAfter(kind, arg){
+    var list = _after[kind];
+    for(var i = 0; i < list.length; i++) list[i](arg);
+  }
+  B.afterSetMode = function(fn){ _after.mode.push(fn); };
+  B.afterSetTool = function(fn){ _after.tool.push(fn); };
+  B.afterSetToolValues = function(fn){ _after.toolValues.push(fn); };
 
   //A tool is "paintable" iff a kernel registered under its id. Selection / object
   //tools have no kernel, so the pointer loop leaves the camera alone for them.

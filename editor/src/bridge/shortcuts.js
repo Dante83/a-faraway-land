@@ -10,13 +10,38 @@ window.ALandEditor = window.ALandEditor || {};
   var P = B._bridge = B._bridge || {};
 
   //--- undo / redo / save -----------------------------------------------------
-  //File a completed stroke into history. DEFAULT (no layer system): one global
-  //stack, mode-agnostic. layer-bridge.js overrides this to record the Operation in
-  //the active layer's op log + push the command to that layer's per-layer history.
-  B._fileStroke = function(command /*, meta, dabs */){ if(B.history) B.history.push(command); };
+  //File a completed stroke into history. DEFAULT (no layer system): one global stack,
+  //mode-agnostic. The layer-bridge installs its own filer (B.setStrokeFiler) that records
+  //the Operation in the active layer's op log + that layer's per-layer history instead.
+  var _strokeFiler = null;
+  B.setStrokeFiler = function(fn){ _strokeFiler = fn; };
+  B._fileStroke = function(command, meta, dabs){
+    if(_strokeFiler) return _strokeFiler(command, meta, dabs);
+    if(B.history) B.history.push(command);
+  };
 
-  B.undo = function(){ if(B.history && B.history.undo() && B.onChange) B.onChange(); };
-  B.redo = function(){ if(B.history && B.history.redo() && B.onChange) B.onChange(); };
+  //Undo ROUTES. Ctrl+Z means different things depending on what you are doing: in the World
+  //workspace it undoes the workspace's strokes, while editing a mask it undoes the mask,
+  //otherwise it undoes the active layer — or, with no layer system, the global history. Each
+  //owner registers a route; the highest-priority route that is active() takes the press.
+  //  30 world workspace (world-painter.js) · 20 mask edit (mask-edit.js)
+  //  10 active layer (layer-bridge/core.js) ·  0 global history (here)
+  //This replaces a chain of B.undo wrappers whose order was decided by <script> tag order.
+  var _undoRoutes = [{
+    name: 'history', priority: 0,
+    active: function(){ return true; },
+    undo: function(){ if(B.history && B.history.undo() && B.onChange) B.onChange(); },
+    redo: function(){ if(B.history && B.history.redo() && B.onChange) B.onChange(); }
+  }];
+  B.addUndoRoute = function(route){
+    _undoRoutes.push(route);
+    _undoRoutes.sort(function(a, b){ return b.priority - a.priority; });
+  };
+  function _undoRoute(){
+    for(var i = 0; i < _undoRoutes.length; i++) if(_undoRoutes[i].active()) return _undoRoutes[i];
+  }
+  B.undo = function(){ _undoRoute().undo(); };
+  B.redo = function(){ _undoRoute().redo(); };
   //Save = write the layer project file (non-destructive; no tile bake).
   B.doSave = function(){
     return ALandEditor.save(B.director).then(function(n){ if(B.onChange) B.onChange(); return n; });

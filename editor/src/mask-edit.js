@@ -22,8 +22,7 @@
 //It and the ambience beds share that channel: layer-bridge's _updateBedPaintOverlay asks
 //B.maskEdit.wantsOverlay() first and hands the channel over when a mask has it.
 //
-//Classic ES5. After mask-store.js (B.masks) and layer-bridge.js; before world-painter.js
-//(its B.undo wrap must stay outermost while World is open).
+//Classic ES5. After mask-store.js (B.masks) and the bridge parts (B.addUndoRoute).
 
 window.ALandEditor = window.ALandEditor || {};
 
@@ -277,9 +276,12 @@ window.ALandEditor = window.ALandEditor || {};
   };
 
   //Ctrl+Z / ⇧Ctrl+Z undo the MASK while editing it (the layer's own history is untouched).
-  var _undo = B.undo, _redo = B.redo;
-  B.undo = function(){ if(cur && cur.maskId){ if(B.masks.undo(cur.maskId)) _refreshOverlay(); if(B.onChange) B.onChange(); return; } return _undo.apply(B, arguments); };
-  B.redo = function(){ if(cur && cur.maskId){ if(B.masks.redo(cur.maskId)) _refreshOverlay(); if(B.onChange) B.onChange(); return; } return _redo.apply(B, arguments); };
+  B.addUndoRoute({
+    name: 'mask', priority: 20,   //below the World workspace, above the active layer
+    active: function(){ return !!(cur && cur.maskId); },
+    undo: function(){ if(B.masks.undo(cur.maskId)) _refreshOverlay(); if(B.onChange) B.onChange(); },
+    redo: function(){ if(B.masks.redo(cur.maskId)) _refreshOverlay(); if(B.onChange) B.onChange(); }
+  });
 
   //Leave on Esc (unless Esc is clearing a selection first), on picking another layer, and when
   //the mask is deleted. World keeps the selection: there the same mask is World's paint target.

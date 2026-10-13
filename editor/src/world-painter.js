@@ -1021,14 +1021,15 @@
   };
 
   //Ctrl+Z / ⇧Ctrl+Z inside the workspace undo the workspace's own strokes; the layer op logs
-  //aren't touched until the push. Wrapped here (loaded after layer-bridge) so the keyboard
-  //handler and the Edit menu, which both call B.undo/B.redo, route the same way.
-  var _undo = B.undo, _redo = B.redo;
-  B.undo = function(){ if(S){ if(WP.undo() && B.onChange) B.onChange(); return; } return _undo.apply(B, arguments); };
-  B.redo = function(){ if(S){ if(WP.redo() && B.onChange) B.onChange(); return; } return _redo.apply(B, arguments); };
-  //Copy/cut/paste act on the 3D selection, which the workspace hides: make them inert here.
-  ['_copySelection', '_cutSelection', '_pasteClipboard'].forEach(function(k){
-    var f = B[k];
-    if(typeof f === 'function') B[k] = function(){ return S ? false : f.apply(B, arguments); };
+  //aren't touched until the push. An undo route (bridge/shortcuts.js), so the keyboard handler
+  //and the Edit menu, which both call B.undo/B.redo, route the same way. Highest priority:
+  //while World is open nothing else's history is in reach.
+  B.addUndoRoute({
+    name: 'world', priority: 30,
+    active: function(){ return !!S; },
+    undo: function(){ if(WP.undo() && B.onChange) B.onChange(); },
+    redo: function(){ if(WP.redo() && B.onChange) B.onChange(); }
   });
+  //Copy/cut/paste act on the 3D selection, which the workspace hides: make them inert here.
+  B.blockClipboardWhen(function(){ return !!S; });
 })();

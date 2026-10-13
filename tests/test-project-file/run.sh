@@ -45,5 +45,9 @@ echo "=== check-bridge-parts ==="
 node check-bridge-parts.js
 
 echo
+echo "=== check-no-overrides ==="
+node check-no-overrides.js
+
+echo
 echo "=== check-compile ==="
 node check-compile.js

@@ -2266,27 +2266,55 @@ window.ALandEditor = window.ALandEditor || {};
   //overwritten, that snapshot would capture DERIVED bytes and lock the doubling in permanently.
   //
   //Only fills gaps (hasPristineHeight === null). A tile preserved by an earlier bake keeps the
-  //real pre-bake bytes, which are better evidence than anything we can reconstruct.
+  //real pre-bake bytes, which are better evidence than anything we can reconstruct — EXCEPT
+  //once per project for the repair below.
+  //
+  //⚠ REPAIR (heightSrcDerive 2, 2026-10-13). Until then loadPristine read ONLY tiles/height-src,
+  //but a lod-0 tile no bake ever touched has no sidecar: it is pristine where it already is,
+  //in tiles/height (the same rule layer-bridge/boot.js routes stream-in reads by). Those reads
+  //failed, the child's quarter of the parent stayed a zero-filled Float32Array — which decodes
+  //to the BOTTOM of the height encoding (−200 m on a [−200, 4000] world) — and the result was
+  //saved as the coarse tile's pristine copy and marked present. Every coarse tile that
+  //straddled edited and untouched ground became a pit; the sea filled them; the editor showed
+  //sheer cliffs around every edit after the first Bake / Compile, and kept showing them after
+  //a reload (Dante's my-brush-test). Projects baked before the fix carry those copies with
+  //index 1, which "only fill gaps" would never revisit — so one pass re-derives EVERY coarse
+  //pristine tile from lod 0 and stamps baked.heightSrcDerive. Coarse tiles are pure products of
+  //lod 0 (see _deriveHeightPyramid), so the derived copy is exact, not an approximation.
+  var HEIGHT_SRC_DERIVE_VERSION = 2;
   function _derivePristineHeightPyramid(director){
     var B = window.ALandEditor;
     var mapJson = director && director.mapJson;
     var src = mapJson && mapJson.sources && mapJson.sources.height;
     var maxLod = (src && src.maxLod) || 0;
     if(maxLod < 1 || !B.hasPristineHeight) return Promise.resolve(0);
+    var manifest = B.manifest ? B.manifest() : null;
+    var baked = manifest ? (manifest.baked || (manifest.baked = {})) : null;
+    var repair = !!baked && (baked.heightSrcDerive | 0) < HEIGHT_SRC_DERIVE_VERSION;
 
     var need = [];
     _densePyramidCoords(mapJson, src).forEach(function(c){
       if(c[0] < 1) return;
-      if(B.hasPristineHeight(c[0], c[1], c[2]) === null) need.push({lod: c[0], x: c[1], y: c[2]});
+      var known = B.hasPristineHeight(c[0], c[1], c[2]);
+      //Repair only re-derives tiles a previous derive could have written (index 1); a recorded
+      //false means nothing existed pre-bake, and stays that way.
+      if(known === null || (repair && known === true)) need.push({lod: c[0], x: c[1], y: c[2]});
     });
-    if(!need.length) return Promise.resolve(0);
-    console.info('[a-faraway-land editor] ' + need.length + ' coarse height tiles have no pristine copy — ' +
-                 'rebuilding it from the pristine lod 0 so the editor streams them un-doubled');
+    var stamp = function(n){ if(baked) baked.heightSrcDerive = HEIGHT_SRC_DERIVE_VERSION; return n; };
+    if(!need.length) return Promise.resolve(stamp(0));
+    console.info('[a-faraway-land editor] ' + (repair
+      ? 're-deriving all ' + need.length + ' coarse pristine height tiles (one-time repair of a derive that ' +
+        'zero-filled untouched ground — see save.js _derivePristineHeightPyramid)'
+      : need.length + ' coarse height tiles have no pristine copy — rebuilding it from the pristine lod 0 ' +
+        'so the editor streams them un-doubled'));
 
-    //Read pristine tiles; a missing one (recorded 0 / never on disk) is legitimately absent.
+    //Read a pristine tile from wherever its pristine bytes live — the SAME rule as stream-in:
+    //a sidecar if a bake has recorded the tile, else tiles/height, which no bake has touched.
+    //A recorded false (nothing on disk pre-bake) 404s by design and is legitimately absent.
     function loadPristine(lod, x, y){
+      var dir = B.hasPristineHeight(lod, x, y) === null ? 'tiles/height/' : 'tiles/height-src/';
       return ALand.runtime.streaming.decodeHeightmapPng(
-          _cacheBust(U('tiles/height-src/' + lod + '/' + x + '_' + y + '.png')))
+          _cacheBust(U(dir + lod + '/' + x + '_' + y + '.png')))
         .then(function(res){
           if(res.texture && res.texture.dispose) res.texture.dispose();
           return res;
@@ -2344,7 +2372,7 @@ window.ALandEditor = window.ALandEditor || {};
         chain = chain.then(function(){ prev = here; });
       })(lod);
     }
-    return chain.then(function(){ return n; });
+    return chain.then(function(){ return stamp(n); });
   }
 
   function _deriveHeightPyramid(director, heightIds){

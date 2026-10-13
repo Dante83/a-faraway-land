@@ -5,3 +5,6 @@ set -e
 cd "$(dirname "$0")"
 echo "=== check-idempotence ==="
 node check-idempotence.js
+echo
+echo "=== check-pristine-pyramid ==="
+node check-pristine-pyramid.js

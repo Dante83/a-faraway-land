@@ -2,6 +2,8 @@
 node_modules/
 
 # Build caches (Vite dev server, etc.) — NOT dist/, that ships.
+# The built editor app (pnpm build in editor/) is reproducible output.
+editor/build/
 .vite/
 .vite-temp/
 

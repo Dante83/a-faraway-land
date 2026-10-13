@@ -732,6 +732,39 @@ function streamProxyPlugin() {
   };
 }
 
+//--- production build (`pnpm build`, then `pnpm preview`) --------------------------------------
+//Vite bundles the ES-module UI (editor/ui → hashed assets) but leaves classic <script>s alone: no
+//type="module" means it neither bundles nor copies them. Those are the engine — the a-land
+//runtime, the editor bridge, echo-engine — plus everything they fetch by URL at run time
+//(worker scripts and their importScripts, brush tips, the shutter sound, the runtime files
+//Compile Land copies into a world's dist/). So copy those trees verbatim, at the SAME URLs, and
+//the built editor loads exactly what the dev one does.
+const BUILD_DIR = path.resolve(here, 'build');
+const BUILD_COPY = [
+  [path.join(projectRoot, 'src/js'), 'src/js'],
+  [path.join(projectRoot, 'editor/src'), 'editor/src'],
+  [path.join(projectRoot, 'editor/tips'), 'editor/tips'],
+  [path.join(projectRoot, 'editor/ui/sounds'), 'editor/ui/sounds'],
+  [path.join(echoRoot, 'src/js'), 'echo-engine/src/js']
+];
+function copyEnginePlugin() {
+  return {
+    name: 'a-land-copy-engine',
+    apply: 'build',
+    async closeBundle() {
+      for (const [from, to] of BUILD_COPY) await fs.cp(from, path.join(BUILD_DIR, to), {recursive: true});
+    }
+  };
+}
+
+//The editor API (writes, project listing, /projects/*), the echo-engine mount and the stream
+//relay are middleware; a preview server has the same `middlewares`, so `vite preview` gets the
+//same backend as `vite dev`. (Still a LOCAL server — see the security notes above.)
+function alsoInPreview(plugin) {
+  plugin.configurePreviewServer = plugin.configureServer;
+  return plugin;
+}
+
 export default defineConfig({
   root: projectRoot,
   publicDir: false,
@@ -742,7 +775,13 @@ export default defineConfig({
   //Scan the editor's entry up front so React is pre-bundled before the first page load
   //(otherwise Vite discovers it mid-load and forces a full reload on a fresh cache).
   optimizeDeps: { entries: ['editor/index.html'] },
-  plugins: [editorApiPlugin(), echoEnginePlugin(), streamProxyPlugin()],
+  plugins: [alsoInPreview(editorApiPlugin()), alsoInPreview(echoEnginePlugin()), alsoInPreview(streamProxyPlugin()), copyEnginePlugin()],
+  build: {
+    outDir: BUILD_DIR,
+    emptyOutDir: true,
+    rollupOptions: { input: path.resolve(projectRoot, 'editor/index.html') }
+  },
+  preview: { port: 4173, open: '/editor/' },
   server: {
     port: 5173,
     open: '/editor/',

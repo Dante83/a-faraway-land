@@ -2,6 +2,7 @@
    The book's text lives in docs-content.js (window.ALAND_DOCS), not here. */
 
 import React from "react";
+import { version as EDITOR_VERSION } from "../package.json";
 import { I } from "./icons.jsx";
 
 const ALAND_GITHUB_URL = "https://github.com/Dante83/a-faraway-land";
@@ -70,17 +71,9 @@ function DocumentationModal({ onClose }) {
 }
 
 function AboutModal({ onClose }) {
-  const { useState, useEffect } = React;
-  // One source of truth: the version in the repo's package.json, which Vite serves from the
-  // project root. Blank rather than wrong if it can't be fetched.
-  const [version, setVersion] = useState(null);
-  useEffect(() => {
-    let live = true;
-    fetch("/package.json").then((r) => r.json())
-      .then((j) => { if (live && j && j.version) setVersion(j.version); })
-      .catch(() => {});
-    return () => { live = false; };
-  }, []);
+  // One source of truth: the editor's package.json, compiled in. (It used to be fetched from
+  // /package.json at the repo root — where there is no package.json, so it never showed.)
+  const version = EDITOR_VERSION;
 
   return (
     <div className="scrim" onClick={onClose}>

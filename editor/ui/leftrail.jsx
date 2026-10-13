@@ -533,22 +533,6 @@ function CheckSet({ label, options, values, onChange }) {
   );
 }
 
-function ColorSwatches({ label, colors, active, onChange }) {
-  return (
-    <div className="field">
-      <div className="lbl"><span>{label}</span></div>
-      <div className="swatch-row">
-        {colors.map((c, i) => (
-          <div key={i}
-               className={`swatch ${i === active ? "active" : ""}`}
-               style={{ background: c }}
-               onClick={() => onChange && onChange(i)} />
-        ))}
-      </div>
-    </div>
-  );
-}
-
 const MATERIALS = [
   { id: "grass",  name: "Grass",         kind: "PBR · 4ch", grad: "linear-gradient(135deg,#3a5a3a,#6b8a4a)" },
   { id: "rock",   name: "Granite",       kind: "PBR · 4ch", grad: "linear-gradient(135deg,#5a5650,#7a7570)" },
@@ -574,8 +558,6 @@ const BRUSHES = [
   { id: "cliff",    name: "Cliff",      kind: "Imported",   url: "/editor/tips/cliff.png" },
   { id: "crack",    name: "Crack",      kind: "Imported",   url: "/editor/tips/crack.png" },
 ];
-
-const PAINT_PALETTE = ["#6b8a4a", "#8a6f4a", "#9a8a6f", "#c4b894", "#5a4a3a", "#3a4a5a", "#789a8a", "#404040"];
 
 // Cosmetic gradient per material name (until real thumbnails exist) — mirrors modals.
 const MAT_PICK_GRAD = {

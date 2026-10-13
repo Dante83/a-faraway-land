@@ -306,7 +306,6 @@ function App() {
     const openObj = () => setModal("object");
     const openSnd = () => setModal("sound");
     const openCke = () => setModal("cookie");
-    const openHm = () => setModal("heightmap");
     const openInsol = () => setModal("insolation");
     // The ambience library carries WHICH LAYER opened it, because "Use for Deep Woods" has to
     // name the layer it will assign to. Double-clicking a bed layer in the stack is the main
@@ -317,7 +316,6 @@ function App() {
     window.addEventListener("aland:open-objects", openObj);
     window.addEventListener("aland:open-sounds", openSnd);
     window.addEventListener("aland:open-cookies", openCke);
-    window.addEventListener("aland:open-heightmap", openHm);
     window.addEventListener("aland:open-insolation", openInsol);
     return () => {
       window.removeEventListener("aland:open-ambience", openAmb);
@@ -325,7 +323,6 @@ function App() {
       window.removeEventListener("aland:open-objects", openObj);
       window.removeEventListener("aland:open-sounds", openSnd);
       window.removeEventListener("aland:open-cookies", openCke);
-      window.removeEventListener("aland:open-heightmap", openHm);
       window.removeEventListener("aland:open-insolation", openInsol);
     };
   }, []);

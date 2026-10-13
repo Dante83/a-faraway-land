@@ -337,9 +337,8 @@ function WaterSolveRow() {
 // Bake Lighting — the (round-2) GI/probe bake, the lighting analogue of Solve Water. Static
 // lights + GI sources feed a path-traced probe grid (SH-L2) and per-tile terrain AO/sky-vis
 // tiles (contract reserved in core/schema.js map.json.lighting). Shown whenever the active
-// chunk is Lighting. STUB for now: the panel + preview toggle are wired, but the solver
-// (B.generateLightingBake) lands in round 2 — until then the button reports "coming soon"
-// rather than doing nothing silently, and Preview only lights up once a bake exists.
+// chunk is Lighting. The solver is B.generateLightingBake; Preview only lights up once a
+// bake exists.
 // Quality dial. The bake runs in a worker, so these cost WALL time, not jank — and the row
 // reports what the last one actually took, so the choice is made on evidence, not on the
 // blurb. Times below are measured on a 4096 m world with one bright area light; they scale

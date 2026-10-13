@@ -7,10 +7,8 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet" />
-    <!-- The Photoshop-style sketch IS the editor now; its design system + a thin
-         layer that mounts the real terrain into the viewport. -->
+    <!-- Editor UI design system (editor/ui/), including the 3D-stage mount rules. -->
     <link rel="stylesheet" href="/editor/ui/styles.css" />
-    <link rel="stylesheet" href="/editor/src/editor.css" />
 
     <!-- Runtime: dogfood a-land from source (same as hello-world, dev mode). -->
     <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
@@ -84,9 +82,7 @@
     <script src="/src/js/runtime/director/NavmeshRuntime.js"></script>
     <script src="/src/js/runtime/director/TerrainDirector.js"></script>
     <!-- Brush layer: registry + engine + fields, then one file per tool kernel.
-         The swarm-authored kernels (ridge…eraser) may 404 here until their file
-         exists — harmless; each appears the moment its file is dropped in. The
-         shipped dist globs the tools/ dir (see make-combined.py). -->
+         The shipped dist globs the tools/ dir (see make-combined.py). -->
     <script src="/src/js/runtime/tools/registry.js"></script>
     <script src="/src/js/runtime/tools/BrushEngine.js"></script>
     <script src="/src/js/runtime/tools/BrushTip.js"></script>
@@ -273,6 +269,12 @@
   <body>
     <div id="root"></div>
 
+    <!-- Editor UI (editor/ui/). These are classic text/babel scripts, NOT modules: they
+         share ONE global scope, so a top-level name in one file is visible (and can be
+         silently shadowed) in every other. Most cross-file references resolve at render
+         time, so order matters only for load-time reads — menubar.jsx declares the
+         shared React hooks, ambience.jsx reads ALand.runtime at load, and app.jsx must
+         be LAST (it mounts the app). -->
     <script type="text/babel" src="/editor/ui/icons.jsx"></script>
     <script type="text/babel" src="/editor/ui/menubar.jsx"></script>
     <script type="text/babel" src="/editor/ui/leftrail.jsx"></script>

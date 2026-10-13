@@ -2324,7 +2324,7 @@ window.ALandEditor = window.ALandEditor || {};
   //PICK cursor: while Shift/Alt is held on Clone (sets the source) or Flatten (samples the
   //target height) — or Flatten's eyedropper pill is armed — the next click SAMPLES instead of
   //painting. Say so: swap the brush ring for an eyedropper pointer (.cursor-pick in
-  //styles.css). B._pickMods tracks the held modifiers; key changes re-run _updateCursor at the
+  //editor/ui/styles.css). B._pickMods tracks the held modifiers; key changes re-run _updateCursor at the
   //last hovered point so the swap happens without moving the mouse.
   B._pickMods = false;
   B._lastCursorW = null;

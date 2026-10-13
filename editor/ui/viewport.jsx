@@ -15,68 +15,6 @@ function fmtTris(stats) {
   return String(t);
 }
 
-function TerrainPreview() {
-  // Fills the viewport via SVG viewBox; coordinates are world-space.
-  const W = 1200, H = 700;
-  const cx = W / 2, cy = H / 2 + 30;
-  const contours = [];
-  for (let i = 0; i < 7; i++) {
-    const r = 60 + i * 38;
-    const rx = r * 1.4;
-    const ry = r * 0.55;
-    contours.push(
-      <ellipse key={i} cx={cx + (i % 3 - 1) * 14} cy={cy - i * 10}
-               rx={rx} ry={ry}
-               fill="none"
-               stroke="rgba(170, 200, 230, 0.18)"
-               strokeWidth="1" />
-    );
-  }
-  contours.push(
-    <path key="peak"
-          d={`M ${cx - 30} ${cy - 90} L ${cx} ${cy - 130} L ${cx + 30} ${cy - 90}`}
-          fill="none" stroke="rgba(180, 210, 240, 0.5)" strokeWidth="1.2" />
-  );
-  const objs = [];
-  const rng = (s) => { let x = s; return () => (x = (x * 9301 + 49297) % 233280) / 233280; };
-  const r = rng(42);
-  for (let i = 0; i < 32; i++) {
-    const a = r() * Math.PI * 2;
-    const rad = 80 + r() * 300;
-    const x = cx + Math.cos(a) * rad * 1.6;
-    const y = cy + Math.sin(a) * rad * 0.5 - r() * 30;
-    objs.push(<circle key={i} cx={x} cy={y} r={2} fill="rgba(127, 174, 140, 0.7)" />);
-  }
-  const grid = [];
-  for (let i = -10; i <= 10; i++) {
-    grid.push(<line key={"gy" + i}
-                    x1={0} y1={cy + i * 22}
-                    x2={W} y2={cy + i * 22}
-                    stroke="rgba(150,170,200,0.04)" strokeWidth="1" />);
-  }
-  for (let i = -12; i <= 12; i++) {
-    const x = cx + i * 60;
-    grid.push(<line key={"gx" + i}
-                    x1={x} y1={cy - 220}
-                    x2={x - i * 12} y2={cy + 220}
-                    stroke="rgba(150,170,200,0.04)" strokeWidth="1" />);
-  }
-  return (
-    <svg className="terrain" width="100%" height="100%" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMid slice">
-      <defs>
-        <radialGradient id="vignette" cx="50%" cy="50%" r="70%">
-          <stop offset="60%" stopColor="rgba(0,0,0,0)"/>
-          <stop offset="100%" stopColor="rgba(0,0,0,0.45)"/>
-        </radialGradient>
-      </defs>
-      {grid}
-      {contours}
-      {objs}
-      <rect width={W} height={H} fill="url(#vignette)" />
-    </svg>
-  );
-}
-
 // Live orientation gizmo. Polls the camera and projects the world axes into screen
 // space so it spins with the view; each axis dot is a click-to-snap orthographic view
 // (the same ones the numpad triggers). +X right, -X left, +Y top, -Y bottom, +Z front,
@@ -637,8 +575,7 @@ function Viewport({ state, setState, onAction }) {
   };
 
   // Mount the real a-land terrain into the viewport once, and receive live
-  // raycast hover positions for the coordinate HUD. The mock SVG TerrainPreview
-  // is retained in this file only as a design reference; it is no longer rendered.
+  // raycast hover positions for the coordinate HUD.
   useEffect(() => {
     if (!stageRef.current || !window.ALandEditor) return;
     window.ALandEditor.mountScene(stageRef.current);

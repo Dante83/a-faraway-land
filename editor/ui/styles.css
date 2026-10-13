@@ -523,10 +523,6 @@ input, select { font: inherit; color: inherit; }
   background:
     radial-gradient(ellipse at 50% 30%, #d8dde6 0%, #c4cbd6 60%, #a8b0bf 100%);
 }
-.viewport .terrain {
-  position: absolute; inset: 0;
-  pointer-events: none;
-}
 
 /* viewport overlays */
 .overlay { position: absolute; pointer-events: auto; }
@@ -715,9 +711,6 @@ input, select { font: inherit; color: inherit; }
 .vt-actions .btn.ghost { color: var(--text-dim); }
 .vt-actions .btn.ghost:hover { color: var(--text); background: var(--bg-hover); }
 .vt-actions .btn.primary { color: var(--accent-text); background: var(--accent-soft); border: 1px solid var(--accent); }
-
-/* axis gizmo is a passive orientation indicator (not interactive) */
-.axis-gizmo { z-index: 20; }
 
 /* full-screen viewport: the Fullscreen API element gets a solid backdrop so the
    page chrome behind it never bleeds through while A-Frame resizes its canvas. */
@@ -1431,6 +1424,7 @@ canvas.thumb { display: block; }   /* live layer-preview thumbnails (no inline b
 /* EYEDROPPER cursor — shown while a Shift/Alt pick is armed (Clone's source, Flatten's height,
    the World painter's height picks). The hotspot is the dropper's tip, bottom-left. The brush
    ring is hidden at the same time, so the cursor says "this click samples, it won't paint". */
+/* Toggled on the scene canvas by bridge.js (_setPickCursor) while a pick modifier is held. */
 .cursor-pick, .cursor-pick canvas { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke-linecap='round' stroke-linejoin='round'%3E%3Cg stroke='%23000' stroke-width='4'%3E%3Cpath d='M2 22l1-1h3l9-9'/%3E%3Cpath d='M3 21v-3l9-9'/%3E%3Cpath d='M15 6l3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4z'/%3E%3C/g%3E%3Cg stroke='%23fff' stroke-width='1.6'%3E%3Cpath d='M2 22l1-1h3l9-9'/%3E%3Cpath d='M3 21v-3l9-9'/%3E%3Cpath d='M15 6l3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4z'/%3E%3C/g%3E%3C/svg%3E") 2 22, crosshair !important; }
 
 /* ---------- Preferences / Documentation / About ---------- */
@@ -1495,3 +1489,69 @@ canvas.thumb { display: block; }   /* live layer-preview thumbnails (no inline b
 .snackbar .sn-x { flex: none; background: none; border: 0; color: var(--text-dim); cursor: pointer; padding: 2px; }
 .snackbar .sn-x:hover { color: var(--text); }
 @keyframes snackIn { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* ---------- 3D stage ----------
+   The <a-scene> is injected imperatively by bridge.js into .terrain-stage (the
+   .viewport pane above is its containing block); A-Frame's embedded canvas fills it.
+   React overlays (HUD, cursor, gizmos — including the passive axis gizmo) sit above
+   it on z-index. */
+.terrain-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+}
+.terrain-stage a-scene,
+.terrain-stage canvas {
+  width: 100% !important;
+  height: 100% !important;
+  display: block;
+}
+
+/* Keep every overlay above the 3D canvas. */
+.viewport .overlay,
+.viewport .coords-hud,
+.viewport .axis-gizmo,
+.viewport .nav-widget,
+.viewport .viewport-tools,
+.viewport .viewport-status,
+.viewport .minimap,
+.viewport .brush-cursor {
+  z-index: 5;
+}
+
+/* The brush cursor is a pure hover affordance — never eat pointer events meant
+   for painting. */
+.viewport .brush-cursor { pointer-events: none; }
+
+/* Per-tool instructional hint (e.g. Clone's "Alt-click to set source"). */
+.tool-opts .opt-note {
+  margin: 2px 0 8px;
+  padding: 6px 8px;
+  font-size: 11px;
+  line-height: 1.35;
+  color: rgba(180, 200, 225, 0.78);
+  background: rgba(90, 140, 200, 0.10);
+  border-left: 2px solid rgba(80, 150, 230, 0.55);
+  border-radius: 3px;
+}
+
+/* Live value readout that follows the cursor through a gizmo drag ("X: 12.40 m",
+   "45.0°", "1.35×"). Appended to <body>, not the viewport, so it can track the
+   pointer past the canvas edge during a captured drag. */
+.aland-gizmo-note {
+  position: fixed;
+  display: none;
+  pointer-events: none;
+  z-index: 9999;
+  padding: 3px 7px;
+  border-radius: 3px;
+  font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: #eef4ff;
+  background: rgba(16, 20, 28, 0.88);
+  border: 1px solid rgba(120, 160, 220, 0.35);
+  white-space: nowrap;
+  transform: translate(14px, -50%);
+}
+
+.a-enter-vr { display: none !important; }

@@ -2675,57 +2675,6 @@ function CompilePopover({ onClose }) {
   );
 }
 
-function ResizePopover({ onClose, canvasSize, setCanvasSize }) {
-  const [w, setW] = useState(canvasSize.w);
-  const [h, setH] = useState(canvasSize.h);
-  return (
-    <div className="scrim" onClick={onClose}>
-      <div className="bake-pop" style={{ width: 320 }} onClick={(e) => e.stopPropagation()}>
-        <div className="bh">
-          <div className="ic"><I.Frame /></div>
-          <div className="t">Resize Canvas<span className="s">Hero viewport · drag edges to adjust live</span></div>
-        </div>
-        <div className="bb">
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-            <div className="field">
-              <div className="lbl"><span>Width</span><span className="v">{w}px</span></div>
-              <div className="slider" onMouseDown={(e) => {
-                const r = e.currentTarget.getBoundingClientRect();
-                const upd = (ev) => setW(Math.round(((Math.max(0, Math.min(r.width, ev.clientX - r.left))) / r.width) * (1400 - 280) + 280));
-                upd(e);
-                const m = (ev) => upd(ev);
-                const u = () => { window.removeEventListener("mousemove", m); window.removeEventListener("mouseup", u); };
-                window.addEventListener("mousemove", m); window.addEventListener("mouseup", u);
-              }}>
-                <div className="fill" style={{ width: ((w - 280) / (1400 - 280)) * 100 + "%" }} />
-                <div className="thumb" style={{ left: `calc(${((w - 280) / (1400 - 280)) * 100}% - 1px)` }} />
-              </div>
-            </div>
-            <div className="field">
-              <div className="lbl"><span>Height</span><span className="v">{h}px</span></div>
-              <div className="slider" onMouseDown={(e) => {
-                const r = e.currentTarget.getBoundingClientRect();
-                const upd = (ev) => setH(Math.round(((Math.max(0, Math.min(r.width, ev.clientX - r.left))) / r.width) * (900 - 200) + 200));
-                upd(e);
-                const m = (ev) => upd(ev);
-                const u = () => { window.removeEventListener("mousemove", m); window.removeEventListener("mouseup", u); };
-                window.addEventListener("mousemove", m); window.addEventListener("mouseup", u);
-              }}>
-                <div className="fill" style={{ width: ((h - 200) / (900 - 200)) * 100 + "%" }} />
-                <div className="thumb" style={{ left: `calc(${((h - 200) / (900 - 200)) * 100}% - 1px)` }} />
-              </div>
-            </div>
-          </div>
-        </div>
-        <div className="bf">
-          <button className="btn" onClick={onClose}>Cancel</button>
-          <button className="btn primary" onClick={() => { setCanvasSize({ w, h }); onClose(); }}>Apply</button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 function UndoLimitModal({ onClose }) {
   const B = window.ALandEditor;
   const cur = (B && B.history && B.history.maxCommands) || 200;
@@ -3595,7 +3544,6 @@ function InsolationModal({ onClose }) {
 window.ImportModal = ImportModal;
 window.AssetBrowseModal = AssetBrowseModal;
 window.CompilePopover = CompilePopover;
-window.ResizePopover = ResizePopover;
 window.UndoLimitModal = UndoLimitModal;
 window.ErosionModal = ErosionModal;
 window.SmoothModal = SmoothModal;

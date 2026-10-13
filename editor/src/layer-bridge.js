@@ -10504,37 +10504,6 @@
       });
   };
 
-  //--- Project Properties: the authoring range --------------------------------
-  //Sets how high the brushes may build and where the level sliders sit. That is ALL
-  //it does — it is metadata, not geometry.
-  //
-  //It used to be geometry: verticalRange was also the [0,1] decode denominator, so
-  //moving the ceiling re-read every stored texel at a new scale and the terrain
-  //visibly jumped (220 -> 2000 made a 110 m hill a 1000 m mountain). The decode now
-  //lives on the immutable bounds.heightEncoding, so nothing here needs to re-fold:
-  //no _scheduleRecompute, no _scheduleTextureRecompute. If you ever find yourself
-  //adding one back, something has started reading the authoring range as a scale.
-  //
-  //Brush amplitude is in absolute metres and does not consult this range at all, so
-  //strokes painted before and after are unaffected either way.
-  B.setAuthoringRange = function(min, max){
-    var d = B.director;
-    if(!d || !d.mapJson || !d.mapJson.bounds) return Promise.resolve(false);
-    if(!(isFinite(min) && isFinite(max) && max > min)) return Promise.resolve(false);
-    d.mapJson.bounds.verticalRange = [min, max];
-    var enc = ALand.core.heightEncoding(d.mapJson);
-    if(min < enc[0] || max > enc[1]){
-      console.warn('[a-faraway-land editor] authoring range [' + min + ',' + max + '] exceeds the height ' +
-                   'encoding envelope [' + enc[0] + ',' + enc[1] + '] — brushes clamp at the envelope.');
-    }
-    if(!B._postFile || !B._jsonToBase64 || !d.mapUrl) return Promise.resolve(true);
-    return B.writeMapJson(d)
-      .then(function(){ return true; })
-      ['catch'](function(err){ console.error('[a-faraway-land editor] failed to persist map.json bounds:', err); return false; });
-  };
-  //Kept for callers that predate the rename (editor/ui app.jsx).
-  B.setVerticalRange = function(min, max){ return B.setAuthoringRange(min, max); };
-
   //The storage envelope, for UI that needs to show the real ceiling.
   B.getHeightEncoding = function(){
     var d = B.director;

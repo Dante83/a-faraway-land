@@ -131,14 +131,33 @@ function AxisGizmo() {
   );
 }
 
+// Camera-shutter click for the snapshot button. One lazily-created element, rewound each
+// press so rapid clicks retrigger instead of queueing. Playback can be refused (autoplay
+// policy, missing file) — a silent shutter must never block the actual save.
+let _shutterAudio = null;
+function playShutter() {
+  try {
+    if (!_shutterAudio) { _shutterAudio = new Audio("/editor-sketch/sounds/photo.ogg"); _shutterAudio.volume = 0.6; }
+    _shutterAudio.currentTime = 0;
+    const p = _shutterAudio.play();
+    if (p && p.catch) p.catch(() => {});
+  } catch (e) { /* no sound is fine */ }
+}
+
 function NavWidget({ state, setState, onFullscreen, isFullscreen }) {
   const set = (m) => setState(s => ({ ...s, navMode: m }));
   const B = window.ALandEditor;
   const [shot, setShot] = useState(null);   // "ok" | "err" | null — brief snapshot feedback
   const snapshot = () => {
     if (!B || !B.saveSnapshot) return;
-    B.saveSnapshot().then(() => { setShot("ok"); setTimeout(() => setShot(null), 1200); })
-                    .catch(() => { setShot("err"); setTimeout(() => setShot(null), 1600); });
+    playShutter();
+    B.saveSnapshot().then((path) => {
+      setShot("ok"); setTimeout(() => setShot(null), 1200);
+      if (window.ALandNotify) window.ALandNotify({ title: "Snapshot saved", detail: path });
+    }).catch((e) => {
+      setShot("err"); setTimeout(() => setShot(null), 1600);
+      if (window.ALandNotify) window.ALandNotify({ kind: "err", title: "Snapshot failed", detail: (e && e.message) || String(e) });
+    });
   };
   return (
     <div className="overlay nav-widget panel-mini">

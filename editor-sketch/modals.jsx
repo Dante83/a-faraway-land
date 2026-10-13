@@ -2570,7 +2570,7 @@ function CompilePopover({ onClose }) {
         if (!raf) raf = requestAnimationFrame(flush);
       },
     })
-      .then((ledger) => { if (alive) { setResult(ledger); setState((s) => ({ ...s, done: ledger.total, total: ledger.total })); } })
+      .then((ledger) => { if (window.ALandNotify) window.ALandNotify({ title: "Compile complete", detail: `${ledger.total} files · ${(ledger.ms / 1000).toFixed(1)}s` }); if (alive) { setResult(ledger); setState((s) => ({ ...s, done: ledger.total, total: ledger.total })); } })
       .catch((err) => { if (alive) setError(String(err && err.message || err)); console.error("[a-faraway-land editor] compile failed:", err); });
     return () => { alive = false; if (raf) cancelAnimationFrame(raf); };
   }, [run]);
@@ -3157,7 +3157,10 @@ function TerrainExportModal({ onClose }) {
     if (!sample || busy) return;
     setBusy(true); setErr("");
     TX.build(sample, { format, size: sz && sz.id, range })
-      .then((r) => { TX.download(r); onClose(); })
+      .then((r) => {
+        TX.download(r); onClose();
+        if (window.ALandNotify) window.ALandNotify({ title: "Heightmap exported", detail: r.filename });
+      })
       .catch((e) => { setBusy(false); setErr(`Export failed: ${(e && e.message) || e}`); });
   };
 

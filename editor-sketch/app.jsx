@@ -87,7 +87,6 @@ function StatusBar({ state, onOpenUndoLimit }) {
 
   return (
     <div className="statusbar">
-      <div className="sb-item"><span className="live-dot" /><span className="v">Ready</span></div>
       <div className="sb-item">TOOL <span className="v">{TOOL_OPTS[state.tool]?.title ?? state.tool}</span></div>
       <div className="sb-item">MODE <span className="v">{MODES.find(m => m.id === state.mode)?.label}</span></div>
       <div className="sb-item">NAV <span className="v">{state.navMode.toUpperCase()}</span></div>
@@ -464,6 +463,7 @@ function App() {
       {modal === "insolation"&& <InsolationModal onClose={() => setModal(null)} />}
       {modal === "smooth"    && <SmoothModal    onClose={() => setModal(null)} />}
       {modal === "shore"     && <ShoreModal     onClose={() => setModal(null)} />}
+      <Snackbar />
       {modal === "history"   && <HistoryPanel   onClose={() => setModal(null)} />}
       {modal === "undoLimit" && <UndoLimitModal onClose={() => setModal(null)} />}
       {modal === "properties" && <ProjectPropertiesModal onClose={() => setModal(null)} />}
@@ -536,6 +536,35 @@ function FoldProgressOverlay() {
         <div className="fold-bar"><div className="fold-fill" style={{ width: pct + "%" }} /></div>
         <div className="fold-sub">{pct}% — undo/redo will land when this finishes</div>
       </div>
+    </div>
+  );
+}
+
+// Snackbar — bottom-left, auto-dismissing. Anything long-running (or any save-to-disk) calls
+// window.ALandNotify({ title, detail?, kind? }) when it finishes: `title` is the headline,
+// `detail` a smaller line under it (a file name / path), kind "err" tints it as a failure.
+// Newest replaces the current one — a stack of stale confirmations helps nobody.
+function Snackbar() {
+  const [item, setItem] = useState(null);
+  const timer = useRef(null);
+  useEffect(() => {
+    window.ALandNotify = (n) => {
+      if (!n) return;
+      clearTimeout(timer.current);
+      setItem({ ...n, id: Date.now() + Math.random() });
+      timer.current = setTimeout(() => setItem(null), n.kind === "err" ? 7000 : 4500);
+    };
+    return () => { delete window.ALandNotify; clearTimeout(timer.current); };
+  }, []);
+  if (!item) return null;
+  return (
+    <div className={`snackbar ${item.kind === "err" ? "err" : ""}`} key={item.id} role="status">
+      <div className="sn-ic">{item.kind === "err" ? <I.Close /> : <I.Check />}</div>
+      <div className="sn-body">
+        <div className="sn-title">{item.title}</div>
+        {item.detail && <div className="sn-detail" title={item.detail}>{item.detail}</div>}
+      </div>
+      <button className="sn-x" onClick={() => setItem(null)} title="Dismiss"><I.Close /></button>
     </div>
   );
 }

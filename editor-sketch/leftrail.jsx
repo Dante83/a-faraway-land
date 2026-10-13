@@ -727,8 +727,10 @@ function ConditionEditor({ value, onChange }) {
   const patch = (p) => onChange({ ...c, ...p });
   return (
     <>
-      <div className="opt-note" style={{ marginTop: 8, opacity: .7, textTransform: "uppercase", letterSpacing: ".08em", fontSize: 10 }}>
-        Conditions · active when
+      <div style={{ marginTop: 8, paddingBottom: 3, marginBottom: 8, borderBottom: "1px solid var(--border-soft)", color: "var(--text-dim)",
+                    textTransform: "uppercase", letterSpacing: ".08em", fontSize: 9.5, fontWeight: 600 }}
+           title="This applies only when the conditions below match">
+        Conditions
       </div>
       <CheckSet label="Time of day" options={COND_TIME_OPTS}    values={c.timeOfDay} onChange={(v) => patch({ timeOfDay: v })} />
       <CheckSet label="Weather"     options={COND_WEATHER_OPTS} values={c.weather}   onChange={(v) => patch({ weather: v })} />

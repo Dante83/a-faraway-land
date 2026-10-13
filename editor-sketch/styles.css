@@ -1475,3 +1475,23 @@ canvas.thumb { display: block; }   /* live layer-preview thumbnails (no inline b
 .about-version { font-family: var(--font-mono); color: var(--text-dim); }
 .about-link { margin-top: 8px; color: var(--accent-text); user-select: text; }
 .about-link:hover { color: var(--text); }
+
+/* ---------- snackbar (bottom-left completion toast) ---------- */
+.snackbar {
+  position: fixed; left: 16px; bottom: 34px; z-index: 400;
+  display: flex; align-items: center; gap: 10px;
+  max-width: 380px; min-width: 200px; padding: 9px 10px 9px 12px;
+  background: var(--bg-panel); color: var(--text);
+  border: 1px solid var(--border); border-left: 3px solid var(--accent, #6aa7ff);
+  border-radius: 4px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  animation: snackIn 160ms ease-out;
+}
+.snackbar.err { border-left-color: #e5534b; }
+.snackbar .sn-ic { display: grid; place-items: center; flex: none; color: var(--accent, #6aa7ff); }
+.snackbar.err .sn-ic { color: #e5534b; }
+.snackbar .sn-body { flex: 1; min-width: 0; }
+.snackbar .sn-title { font-size: 12px; font-weight: 600; }
+.snackbar .sn-detail { font-family: var(--font-mono); font-size: 10.5px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.snackbar .sn-x { flex: none; background: none; border: 0; color: var(--text-dim); cursor: pointer; padding: 2px; }
+.snackbar .sn-x:hover { color: var(--text); }
+@keyframes snackIn { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }

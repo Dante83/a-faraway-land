@@ -233,7 +233,17 @@
     <script src="/editor/src/save.js"></script>
     <!-- compile.js after save.js: it writes through ALandEditor._postFile. -->
     <script src="/editor/src/compile.js"></script>
-    <script src="/editor/src/bridge.js"></script>
+    <!-- The bridge (UI ↔ runtime), split by concern; see the header of bridge/core.js. -->
+    <script src="/editor/src/bridge/core.js"></script>
+    <script src="/editor/src/bridge/libraries.js"></script>
+    <script src="/editor/src/bridge/cursor.js"></script>
+    <script src="/editor/src/bridge/selection.js"></script>
+    <script src="/editor/src/bridge/gizmo.js"></script>
+    <script src="/editor/src/bridge/placement.js"></script>
+    <script src="/editor/src/bridge/sel-providers.js"></script>
+    <script src="/editor/src/bridge/scatter.js"></script>
+    <script src="/editor/src/bridge/pointer.js"></script>
+    <script src="/editor/src/bridge/shortcuts.js"></script>
     <!-- Playlist/stream library. After bridge.js: a stream entry mints its clip through
          B.sounds, and assignment writes through B.layers.setBedParams. -->
     <script src="/editor/src/ambience-store.js"></script>

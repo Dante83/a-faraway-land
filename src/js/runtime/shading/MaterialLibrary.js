@@ -836,7 +836,7 @@ ALand.runtime.MaterialLibrary.prototype.updateMaterial = function(index, spec, i
 //it is written into every splat texel that paints with it, on disk and at every LOD. So
 //removing index k renumbers every material above it, and every one of those ids in every
 //index tile has to be rewritten to match. This function does the library half and hands
-//back the mapping; the caller (editor/src/bridge.js removeMaterial) does the tile sweep,
+//back the mapping; the caller (editor/src/bridge/core.js removeMaterial) does the tile sweep,
 //which must not be interrupted.
 //
 //Returns { map, removed } where map is a Uint8Array of 256 entries: old id → new id, with

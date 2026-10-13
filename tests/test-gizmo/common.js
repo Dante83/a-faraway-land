@@ -1,12 +1,12 @@
 //common.js — harness for the transform-gizmo checks.
 //
-//The gizmo lives inside editor/src/bridge.js, a browser IIFE that mounts A-Frame — it cannot
+//The gizmo lives inside editor/src/bridge/gizmo.js, a browser IIFE that mounts A-Frame — it cannot
 //be require()d. But the parts worth pinning are pure arithmetic: the drag-plane construction,
 //the plane basis, the signed angle, the snap quantizers, the rotation-axis routing, the
 //screen-space sizing, and which handles a given tool+provider is allowed to show.
 //
 //So rather than re-typing those functions here (which would test a COPY and drift the moment
-//someone edits the real one), this harness EXTRACTS the named functions out of bridge.js by
+//someone edits the real one), this harness EXTRACTS the named functions out of the bridge by
 //brace-matching and evaluates them against a faithful mini-THREE. The checks therefore run the
 //shipping source. If a function is renamed or deleted, extraction throws instead of silently
 //passing.
@@ -15,7 +15,8 @@
 const fs = require('fs');
 const path = require('path');
 
-const BRIDGE = path.resolve(__dirname, '../../editor/src/bridge.js');
+//Every bridge part, concatenated, so a function can move between parts without breaking this.
+const BRIDGE_DIR = path.resolve(__dirname, '../../editor/src/bridge');
 
 //--- faithful mini-THREE ------------------------------------------------------
 //Only the pieces the gizmo maths touches, with three.js's real semantics (in particular:
@@ -99,7 +100,7 @@ const THREE_STUB = { Vector3, Plane, Ray, Matrix4, Quaternion };
 function extractFunction(src, name) {
   const header = new RegExp('\\n\\s*function\\s+' + name + '\\s*\\(');
   const m = header.exec(src);
-  if (!m) throw new Error('gizmo harness: function ' + name + ' not found in bridge.js');
+  if (!m) throw new Error('gizmo harness: function ' + name + ' not found in editor/src/bridge/');
   const start = m.index + m[0].indexOf('function');
   const i = src.indexOf('{', m.index + m[0].length);
   if (i < 0) throw new Error('gizmo harness: no body for ' + name);
@@ -123,7 +124,7 @@ function extractFunction(src, name) {
 function extractVarLine(src, name) {
   const re = new RegExp('\\n\\s*var\\s+' + name + '\\s*=[^\\n]*\\n');
   const m = re.exec(src);
-  if (!m) throw new Error('gizmo harness: var ' + name + ' not found in bridge.js');
+  if (!m) throw new Error('gizmo harness: var ' + name + ' not found in editor/src/bridge/');
   return m[0].trim();
 }
 
@@ -137,9 +138,11 @@ const FUNCS = [
 const VARS = ['GZ_UNIT', '_gzEPS', 'GZ_LEN', 'GZ_SCREEN', 'GZ_AXES', '_gzCamV'];
 
 //Build a sandbox holding the real functions plus the minimum ambient state they read.
-//`B` and `_objRay` are the two seams into the editor; tests drive them directly.
+//`B` and `_objRay` are the two seams into the editor; tests drive them directly. `P` is the
+//bridge parts' shared namespace (bridge/core.js) — here it only carries SEL.
 function loadGizmo() {
-  const src = fs.readFileSync(BRIDGE, 'utf8');
+  const src = fs.readdirSync(BRIDGE_DIR).filter((f) => f.endsWith('.js')).sort()
+    .map((f) => fs.readFileSync(path.join(BRIDGE_DIR, f), 'utf8')).join('\n');
   const parts = VARS.map((v) => extractVarLine(src, v))
     .concat(FUNCS.map((f) => extractFunction(src, f)));
 
@@ -148,14 +151,14 @@ function loadGizmo() {
   //want the "pointer" to cast, which is how a drag is simulated without a canvas.
   const state = { ray: null };
   const factory = new Function(
-    'THREE', 'B', 'state', 'SEL',
+    'THREE', 'B', 'state', 'SEL', 'P',
     parts.join('\n\n') +
     '\nfunction _objRay(){ return state.ray ? { ray: state.ray } : null; }' +
     '\nreturn { ' + FUNCS.map((f) => f + ': ' + f).join(', ') + ' };'
   );
 
   const SEL = {};
-  const api = factory(THREE_STUB, B, state, SEL);
+  const api = factory(THREE_STUB, B, state, SEL, { SEL });
   return Object.assign(api, { B, state, SEL, THREE: THREE_STUB, Vector3, Plane, Ray, Quaternion });
 }
 

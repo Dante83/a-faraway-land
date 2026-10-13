@@ -41,5 +41,9 @@ echo "=== check-editor-scopes ==="
 node check-editor-scopes.js
 
 echo
+echo "=== check-bridge-parts ==="
+node check-bridge-parts.js
+
+echo
 echo "=== check-compile ==="
 node check-compile.js

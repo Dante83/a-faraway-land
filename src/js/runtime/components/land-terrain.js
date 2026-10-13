@@ -499,7 +499,7 @@ AFRAME.registerComponent('land-terrain', {
 
   //--- the sun ----------------------------------------------------------------------------
   //A compiled build has to light itself. The editor authors #aland-sun / #aland-sky by hand
-  //(editor/src/bridge.js) and drives them from core/sun-cycle.js — but that state used to
+  //(editor/src/bridge/core.js) and drives them from core/sun-cycle.js — but that state used to
   //live only in the editor session, so every dist build shipped `defaultLightsEnabled: false`
   //and no light entity at all, and rendered black. map.json carries the sun now; this builds
   //the same pair from it.

@@ -1,0 +1,90 @@
+//bridge/shortcuts.js — Undo / redo / save and the editor keyboard shortcuts.
+//
+//One of the editor/src/bridge/*.js parts (load order: editor/index.html). Names shared between
+//parts go through the private namespace P (= ALandEditor._bridge); see bridge/core.js.
+
+window.ALandEditor = window.ALandEditor || {};
+
+(function(){
+  var B = window.ALandEditor;
+  var P = B._bridge = B._bridge || {};
+
+  //--- undo / redo / save -----------------------------------------------------
+  //File a completed stroke into history. DEFAULT (no layer system): one global
+  //stack, mode-agnostic. layer-bridge.js overrides this to record the Operation in
+  //the active layer's op log + push the command to that layer's per-layer history.
+  B._fileStroke = function(command /*, meta, dabs */){ if(B.history) B.history.push(command); };
+
+  B.undo = function(){ if(B.history && B.history.undo() && B.onChange) B.onChange(); };
+  B.redo = function(){ if(B.history && B.history.redo() && B.onChange) B.onChange(); };
+  //Save = write the layer project file (non-destructive; no tile bake).
+  B.doSave = function(){
+    return ALandEditor.save(B.director).then(function(n){ if(B.onChange) B.onChange(); return n; });
+  };
+  //Bake = flatten the composite to tiles for the runtime (explicit ⌘B step).
+  //`opts` passes straight through, so BakePopover can hand in an onProgress and get the
+  //bake's real (done, total, phase) instead of animating a guess.
+  B.doBake = function(opts){
+    return ALandEditor.bake(B.director, opts).then(function(n){ if(B.onChange) B.onChange(); return n; });
+  };
+
+  //Keep camera nav alive after clicking editor chrome. A-Frame's wasd-controls
+  //only captures keys while document.activeElement === <body> (its
+  //shouldCaptureKeyEvent rule); clicking a tool button or dragging a slider makes
+  //THAT element active, so WASD/QE go dead until focus returns to the body — the
+  //"lose wasd when I change tools" bug. This capture-phase handler runs before
+  //A-Frame's own keydown: the moment a movement key is pressed while a non-text
+  //control holds focus, blur it so activeElement falls back to <body> and A-Frame
+  //picks the key up the same frame. Text fields (rename, numeric inputs) are left
+  //alone so typing still works.
+  var NAV_KEYS = { KeyW:1, KeyA:1, KeyS:1, KeyD:1, KeyQ:1, KeyE:1, Space:1 };
+  window.addEventListener('keydown', function(e){
+    if(!NAV_KEYS[e.code]) return;
+    //Camera projection persists across interaction now (user: "keep whatever camera we
+    //end up choosing") — flying with WASD/QE no longer kicks an orthographic view back
+    //to perspective. The ortho camera mirrors the persp transform each tick, so flying
+    //pans the ortho view just fine. Switch projection explicitly via the Camera popover
+    //or Numpad 5.
+    var a = document.activeElement;
+    if(!a || a === document.body) return;
+    var t = a.tagName, ty = (a.type || '').toLowerCase();
+    var isText = t === 'TEXTAREA' ||
+      (t === 'INPUT' && /^(text|number|search|email|url|password|tel)$/.test(ty)) ||
+      a.isContentEditable;
+    if(!isText && a.blur) a.blur();
+  }, true);
+
+  //(Numpad axis-view shortcuts removed.) The Blender-style numpad top/front/side ortho
+  //jumps weren't useful for a heightfield — horizontal views are edge-on / sky-heavy — so
+  //the keybindings are gone. Ortho is still reachable from the Camera popover and aimed by
+  //hand with the nav tools. setAxisView/frameAll stay on B for the axis gizmo + future use.
+
+  //Global undo/redo keys (ignored while typing in a field).
+  window.addEventListener('keydown', function(e){
+    var t = e.target;
+    if(t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
+    var z = (e.key === 'z' || e.key === 'Z');
+    if((e.ctrlKey || e.metaKey) && z){
+      e.preventDefault();
+      if(e.shiftKey) B.redo(); else B.undo();
+    } else if((e.ctrlKey || e.metaKey) && (e.key === 'y' || e.key === 'Y')){
+      e.preventDefault(); B.redo();
+    } else if((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')){
+      e.preventDefault();
+      B.doSave().then(function(n){
+        //Say WHERE, and only claim success for a save that actually wrote something.
+        if(n) console.info('[a-faraway-land editor] saved project → ' + B.projectPath() + '/ (layers, assets, objects, sounds, cookies, .aland)');
+        else console.warn('[a-faraway-land editor] save wrote NOTHING — the project on disk is unchanged');
+      })['catch'](function(err){
+        console.error('[a-faraway-land editor] SAVE FAILED — nothing was written:', err);
+        if(B.onSaveError) B.onSaveError(err);
+      });
+    } else if((e.ctrlKey || e.metaKey) && (e.key === 'c' || e.key === 'C')){
+      if(B._copySelection && B._copySelection()) e.preventDefault();
+    } else if((e.ctrlKey || e.metaKey) && (e.key === 'x' || e.key === 'X')){
+      if(B._cutSelection && B._cutSelection()) e.preventDefault();
+    } else if((e.ctrlKey || e.metaKey) && (e.key === 'v' || e.key === 'V')){
+      if(B._pasteClipboard && B._pasteClipboard()) e.preventDefault();
+    }
+  });
+})();

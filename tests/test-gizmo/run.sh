@@ -1,7 +1,7 @@
 #!/bin/bash
 # run.sh — Node checks for the object transform gizmo (pure compute, no browser).
 #
-# The gizmo lives in editor/src/bridge.js, which can't be require()d — see common.js for how
+# The gizmo lives in editor/src/bridge/gizmo.js, which can't be require()d — see common.js for how
 # these checks extract the real functions out of it rather than testing a copy.
 set -e
 cd "$(dirname "$0")"

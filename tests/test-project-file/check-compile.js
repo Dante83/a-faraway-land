@@ -950,7 +950,7 @@ function syntheticMap(){
       const lb = fs.readFileSync(path.resolve(ROOT, 'editor/src/layer-bridge.js'), 'utf8');
       assert(/B\.ROAD_FIT = \{ rmsM: 0\.10, worstM: 0\.5 \}/.test(lb),
         'B.ROAD_FIT is still rms 0.10 / worst 0.5 — the fake rows above assume it; change both');
-      const modal = fs.readFileSync(path.resolve(ROOT, 'editor-sketch/modals.jsx'), 'utf8');
+      const modal = fs.readFileSync(path.resolve(ROOT, 'editor/ui/modals.jsx'), 'utf8');
       assert(/routesStale/.test(modal),
         'the Compile modal surfaces stale roads — a console warning alone is how this shipped');
       if(hadRecarve) B.recarveRoutes = hadRecarve; else delete B.recarveRoutes;

@@ -137,7 +137,7 @@ function AxisGizmo() {
 let _shutterAudio = null;
 function playShutter() {
   try {
-    if (!_shutterAudio) { _shutterAudio = new Audio("/editor-sketch/sounds/photo.ogg"); _shutterAudio.volume = 0.6; }
+    if (!_shutterAudio) { _shutterAudio = new Audio("/editor/ui/sounds/photo.ogg"); _shutterAudio.volume = 0.6; }
     _shutterAudio.currentTime = 0;
     const p = _shutterAudio.play();
     if (p && p.catch) p.catch(() => {});

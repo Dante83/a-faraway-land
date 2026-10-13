@@ -10186,7 +10186,7 @@
   };
 
   //--- boot progress -----------------------------------------------------------
-  //Start Page's Loading screen (editor-sketch/startpage.jsx) observes this instead
+  //Start Page's Loading screen (editor/ui/startpage.jsx) observes this instead
   //of driving its own timers — same 5 real steps every boot already runs, just
   //narrated. Subscribers get the current snapshot immediately on subscribe (so a
   //Loading screen mounted after boot already finished still renders correctly),
@@ -10532,7 +10532,7 @@
       .then(function(){ return true; })
       ['catch'](function(err){ console.error('[a-faraway-land editor] failed to persist map.json bounds:', err); return false; });
   };
-  //Kept for callers that predate the rename (editor-sketch app.jsx).
+  //Kept for callers that predate the rename (editor/ui app.jsx).
   B.setVerticalRange = function(min, max){ return B.setAuthoringRange(min, max); };
 
   //The storage envelope, for UI that needs to show the real ceiling.

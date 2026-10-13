@@ -352,7 +352,7 @@ the frequency or damping law is a pure-JS change** — `check-shader-regen.js` p
 This is not obvious from either file and it is the kind of thing that otherwise gets re-derived.
 
 Every downstream consumer derives from the laws, so nothing else was edited: `WindBendField`'s
-band descriptors, the Configure read-out in `editor-sketch/modals.jsx`, and `wind-preview.html`.
+band descriptors, the Configure read-out in `editor/ui/modals.jsx`, and `wind-preview.html`.
 
 **Band extents move, at no memory cost**, because extent is `resolution · (5.5/fn) / 10`:
 
@@ -1066,7 +1066,7 @@ and streamlines as it bends, so measured drag goes as `U^(2+V)` with V about −
 square law still governs the low-speed end — which is the end the "do not fight the drag law"
 note is about. The fix for "too subtle in a light breeze" is `flex`, not linearising the drag.
 
-UI: `editor-sketch/modals.jsx`, the "Foliage · wind" toggle, with a Flexibility slider revealed
+UI: `editor/ui/modals.jsx`, the "Foliage · wind" toggle, with a Flexibility slider revealed
 when on that reads out what this asset's height implies ("1.50 m tall → rings at 1.52 Hz for
 2.39 s, tip travels 7 cm in a 5 m/s breeze"). It derives every number from the module's laws
 rather than restating them, so the refit above reached it with no edit.

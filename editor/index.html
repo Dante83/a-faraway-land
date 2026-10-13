@@ -9,7 +9,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet" />
     <!-- The Photoshop-style sketch IS the editor now; its design system + a thin
          layer that mounts the real terrain into the viewport. -->
-    <link rel="stylesheet" href="/editor-sketch/styles.css" />
+    <link rel="stylesheet" href="/editor/ui/styles.css" />
     <link rel="stylesheet" href="/editor/src/editor.css" />
 
     <!-- Runtime: dogfood a-land from source (same as hello-world, dev mode). -->
@@ -273,21 +273,21 @@
   <body>
     <div id="root"></div>
 
-    <script type="text/babel" src="/editor-sketch/icons.jsx"></script>
-    <script type="text/babel" src="/editor-sketch/menubar.jsx"></script>
-    <script type="text/babel" src="/editor-sketch/leftrail.jsx"></script>
-    <script type="text/babel" src="/editor-sketch/viewport.jsx"></script>
-    <script type="text/babel" src="/editor-sketch/worldcanvas.jsx"></script>
-    <script type="text/babel" src="/editor-sketch/rightpanel.jsx"></script>
-    <script type="text/babel" src="/editor-sketch/masks.jsx"></script>
-    <script type="text/babel" src="/editor-sketch/modals.jsx"></script>
+    <script type="text/babel" src="/editor/ui/icons.jsx"></script>
+    <script type="text/babel" src="/editor/ui/menubar.jsx"></script>
+    <script type="text/babel" src="/editor/ui/leftrail.jsx"></script>
+    <script type="text/babel" src="/editor/ui/viewport.jsx"></script>
+    <script type="text/babel" src="/editor/ui/worldcanvas.jsx"></script>
+    <script type="text/babel" src="/editor/ui/rightpanel.jsx"></script>
+    <script type="text/babel" src="/editor/ui/masks.jsx"></script>
+    <script type="text/babel" src="/editor/ui/modals.jsx"></script>
     <!-- Ambience playlist library. After leftrail.jsx (reuses Slider/CheckSet/RangeCond and
          the COND_* option lists) and icons.jsx; before app.jsx, which hosts it. -->
-    <script type="text/babel" src="/editor-sketch/ambience.jsx"></script>
-    <script type="text/babel" src="/editor-sketch/historypanel.jsx"></script>
-    <script src="/editor-sketch/docs-content.js"></script>
-    <script type="text/babel" src="/editor-sketch/helpdocs.jsx"></script>
-    <script type="text/babel" src="/editor-sketch/startpage.jsx"></script>
-    <script type="text/babel" src="/editor-sketch/app.jsx"></script>
+    <script type="text/babel" src="/editor/ui/ambience.jsx"></script>
+    <script type="text/babel" src="/editor/ui/historypanel.jsx"></script>
+    <script src="/editor/ui/docs-content.js"></script>
+    <script type="text/babel" src="/editor/ui/helpdocs.jsx"></script>
+    <script type="text/babel" src="/editor/ui/startpage.jsx"></script>
+    <script type="text/babel" src="/editor/ui/app.jsx"></script>
   </body>
 </html>

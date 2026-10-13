@@ -583,8 +583,8 @@ const MAT_PICK_GRAD = {
   rock: "linear-gradient(135deg,#4a4a48,#8a8580)", sand: "linear-gradient(135deg,#5a4a3a,#c9b78f)",
 };
 // Real dropdown for the new chunks (biome, optical type, cross-section profile, deck,
-// parent, …). Click opens a VPopover (defined in viewport.jsx — loaded before this script
-// via a-land.html, shared as a plain global) listing every option; click a row to select.
+// parent, …). Click opens a VPopover (defined in viewport.jsx, which loads AFTER this script —
+// fine, it's only read at render time via the shared global scope) listing every option; click a row to select.
 function SelectOpts({ label, options, value, onChange }) {
   const [open, setOpen] = useState(false);
   const cur = options.indexOf(value) >= 0 ? value : options[0];

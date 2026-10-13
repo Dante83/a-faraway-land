@@ -1496,7 +1496,7 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
           {buoyWind && <div className="buoy-tip" style={{ right: 10, top: 8 }}>wind {windSpeed} m/s</div>}
         </div>
 
-        <div style={{ display: "flex", flexDirection: "column", minHeight: 0, overflowY: "auto" }}>
+        <div style={{ display: "flex", flexDirection: "column", minHeight: 0, minWidth: 0, overflowY: "auto", overflowX: "hidden" }}>
           <div style={{ display: "flex", flexDirection: "column", gap: 6, paddingBottom: 12 }}>
             <span style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".06em" }}>Box collider</span>
             <div>
@@ -1561,15 +1561,15 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
       </div>
     );
     if (buoyTab) return (
-      <div className="mbody" style={{ gridTemplateColumns: "1fr", gridTemplateRows: "auto minmax(0, 1fr)" }}>
+      <div className="mbody" style={{ gridTemplateColumns: "minmax(0, 1fr)", gridTemplateRows: "auto minmax(0, 1fr)" }}>
         {tabs}
         {buoyancyBody()}
       </div>
     );
     return (
-      <div className="mbody" style={{ gridTemplateColumns: "1fr", gridTemplateRows: kind === "object" ? "auto minmax(0, 1fr)" : "minmax(0, 1fr)" }}>
+      <div className="mbody" style={{ gridTemplateColumns: "minmax(0, 1fr)", gridTemplateRows: kind === "object" ? "auto minmax(0, 1fr)" : "minmax(0, 1fr)" }}>
         {tabs}
-        <div style={{ padding: 16, display: "grid", gridTemplateColumns: "240px 1fr", gap: 16, overflowY: "auto" }}>
+        <div style={{ padding: 16, display: "grid", gridTemplateColumns: "240px minmax(0, 1fr)", gap: 16, overflowY: "auto", overflowX: "hidden" }}>
           {/* Preview + mesh stats */}
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <div style={{ aspectRatio: "1 / 1", borderRadius: 6, border: "1px solid var(--border)", background: "#0e1014",
@@ -1632,7 +1632,7 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
               </div>
             )}
 
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 6 }}>
               {aStat("Triangles", a.tris != null ? a.tris.toLocaleString() : "—")}
               {aStat("Vertices", a.verts != null ? a.verts.toLocaleString() : "—")}
               {aStat("Materials", a.materials != null ? String(a.materials) : "—")}
@@ -1822,7 +1822,7 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
             })()}
 
             {(kind !== "object" || cfgTab === "setup") && <>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>
               {aField("Collider", (
                 <select className="dd" value={draftCfg.collider || "box"} onChange={(e) => setCfg("collider", e.target.value)}>
                   {["none", "box", "sphere", "capsule", "convex", "mesh"].map(o => <option key={o} value={o}>{o[0].toUpperCase() + o.slice(1)}</option>)}
@@ -2332,8 +2332,8 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
              onChange={(e) => { const n = parseFloat(e.target.value); if (isFinite(n)) setCfg(key, n); }} />
     ));
     return (
-      <div className="mbody" style={{ gridTemplateColumns: "1fr" }}>
-        <div style={{ padding: 16, display: "grid", gridTemplateColumns: "240px 1fr", gap: 16, overflowY: "auto" }}>
+      <div className="mbody" style={{ gridTemplateColumns: "minmax(0, 1fr)" }}>
+        <div style={{ padding: 16, display: "grid", gridTemplateColumns: "240px minmax(0, 1fr)", gap: 16, overflowY: "auto", overflowX: "hidden" }}>
           {/* Waveform + audition + stats */}
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <div style={{ aspectRatio: "2 / 1", borderRadius: 6, border: "1px solid var(--border)", background: "#0e1014",
@@ -2343,7 +2343,7 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                 : <span style={{ color: "var(--text-faint)", fontSize: 11 }}>{a._failed ? "decode failed" : "decoding…"}</span>}
             </div>
             <button className="btn sm" onClick={toggleAudition}>{auditioning ? "■ Stop" : "▶ Play clip"}</button>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 6 }}>
               {aStat("Duration", a.duration != null ? `${a.duration.toFixed(2)} s` : "—")}
               {aStat("Format", (a.format || "audio").toUpperCase())}
               {aStat("Audible range", radius > 0 ? `~${Math.round(radius)} m` : "—")}
@@ -2356,7 +2356,7 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
             <div style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".08em" }}>
               Loudness &amp; range — defaults for every emitter using this clip
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>
               {aField(`Loudness · ${(gain * 100).toFixed(0)}%`, (
                 <input type="range" min={0} max={200} step={1} value={Math.min(200, Math.max(0, gain * 100))}
                        onChange={(e) => setCfg("gain", +e.target.value / 100)} />

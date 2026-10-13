@@ -1049,7 +1049,9 @@ canvas.thumb { display: block; }   /* live layer-preview thumbnails (no inline b
 .modal .mtitle .t { color: var(--text); flex: 1; }
 .modal .mtitle .x { width: 22px; height: 22px; display: grid; place-items: center; color: var(--text-dim); border-radius: 2px; }
 .modal .mtitle .x:hover { background: var(--bg-hover); color: var(--text); }
-.modal .mbody { flex: 1; display: grid; grid-template-columns: 180px 1fr 240px; min-height: 0; }
+/* minmax(0, …): a plain 1fr track won't shrink below its widest content, so one long
+   unbreakable line would widen the column and put a horizontal scrollbar on the modal. */
+.modal .mbody { flex: 1; display: grid; grid-template-columns: 180px minmax(0, 1fr) 240px; min-height: 0; }
 .modal .nav { border-right: 1px solid var(--border-soft); padding: 6px; }
 .modal .nav .group { font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-faint); padding: 8px 8px 2px; }
 .modal .nav .nitem {
@@ -1061,7 +1063,7 @@ canvas.thumb { display: block; }   /* live layer-preview thumbnails (no inline b
 .modal .nav .nitem.active { background: var(--accent-soft); color: var(--accent-text); }
 .modal .nav .nitem .count { margin-left: auto; font-family: var(--font-mono); font-size: 9.5px; color: var(--text-faint); }
 
-.modal .gallery { padding: 10px; overflow-y: auto; }
+.modal .gallery { padding: 10px; overflow-y: auto; overflow-x: hidden; }
 .modal .gallery .ghead {
   display: flex; align-items: center; gap: 8px; margin-bottom: 8px;
 }
@@ -1071,7 +1073,7 @@ canvas.thumb { display: block; }   /* live layer-preview thumbnails (no inline b
   display: flex; align-items: center; gap: 6px; color: var(--text-dim); font-size: 10.5px;
 }
 .modal .gallery .ggrid {
-  display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px;
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px;
 }
 .modal .gallery .gcard {
   border: 1px solid var(--border); border-radius: 3px;

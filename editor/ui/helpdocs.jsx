@@ -1,9 +1,10 @@
 /* Help ▸ Documentation and Help ▸ About A Faraway Land.
-   The book's text lives in docs-content.js (window.ALAND_DOCS), not here. */
+   The book's text lives in docs-content.js (ALAND_DOCS, from docs-content.js), not here. */
 
 import React from "react";
 import { version as EDITOR_VERSION } from "../package.json";
 import { I } from "./icons.jsx";
+import { ALAND_DOCS } from "./docs-content.js";
 
 const ALAND_GITHUB_URL = "https://github.com/Dante83/a-faraway-land";
 

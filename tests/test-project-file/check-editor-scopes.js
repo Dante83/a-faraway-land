@@ -28,7 +28,7 @@ const ROOT = path.resolve(__dirname, '../..');
 const FILES = [
   'editor/src/save.js',
   ...fs.readdirSync(path.resolve(ROOT, 'editor/src/bridge')).filter(f => f.endsWith('.js')).sort().map(f => 'editor/src/bridge/' + f),
-  'editor/src/layer-bridge.js',
+  ...fs.readdirSync(path.resolve(ROOT, 'editor/src/layer-bridge')).filter(f => f.endsWith('.js')).sort().map(f => 'editor/src/layer-bridge/' + f),
   'editor/src/compile.js',
   'editor/src/project.js',
   'editor/src/project-file.js'

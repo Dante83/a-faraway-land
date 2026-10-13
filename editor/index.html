@@ -250,7 +250,25 @@
     <!-- Layer store (UI truth) + layer-aware bridge extensions. After bridge.js so
          they can hook B.layers ↔ the runtime compositor/replay. -->
     <script src="/editor/src/layer-store.js"></script>
-    <script src="/editor/src/layer-bridge.js"></script>
+    <!-- The layer-bridge (strokes → layer ops, compositors, bakes); see layer-bridge/core.js. -->
+    <script src="/editor/src/layer-bridge/core.js"></script>
+    <script src="/editor/src/layer-bridge/terrain.js"></script>
+    <script src="/editor/src/layer-bridge/ground.js"></script>
+    <script src="/editor/src/layer-bridge/heightmap-io.js"></script>
+    <script src="/editor/src/layer-bridge/sun.js"></script>
+    <script src="/editor/src/layer-bridge/terrain-tools.js"></script>
+    <script src="/editor/src/layer-bridge/splat.js"></script>
+    <script src="/editor/src/layer-bridge/instances.js"></script>
+    <script src="/editor/src/layer-bridge/water.js"></script>
+    <script src="/editor/src/layer-bridge/sound-light-selection.js"></script>
+    <script src="/editor/src/layer-bridge/ambience.js"></script>
+    <script src="/editor/src/layer-bridge/lighting-bake.js"></script>
+    <script src="/editor/src/layer-bridge/objects.js"></script>
+    <script src="/editor/src/layer-bridge/routes.js"></script>
+    <script src="/editor/src/layer-bridge/route-audits.js"></script>
+    <script src="/editor/src/layer-bridge/route-filing.js"></script>
+    <script src="/editor/src/layer-bridge/navmesh.js"></script>
+    <script src="/editor/src/layer-bridge/boot.js"></script>
     <!-- Listen-here audition: echo-engine ThreadedEngine (no-worker) fed by the in-memory
          manifest + probe bake, listener bound to the editor camera. After layer-bridge (it
          reads _buildSoundPlan outputs via the same exported seams). -->

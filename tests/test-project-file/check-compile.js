@@ -947,7 +947,8 @@ function syntheticMap(){
     }).then((led) => {
       assert(led.routesStale === 'unchecked',
         'no roadFitAudit loaded (layer-bridge absent) records "unchecked", not a clean bill');
-      const lb = fs.readFileSync(path.resolve(ROOT, 'editor/src/layer-bridge.js'), 'utf8');
+      const LBD = path.resolve(ROOT, 'editor/src/layer-bridge');
+      const lb = fs.readdirSync(LBD).filter(f => f.endsWith('.js')).sort().map(f => fs.readFileSync(path.join(LBD, f), 'utf8')).join('\n');
       assert(/B\.ROAD_FIT = \{ rmsM: 0\.10, worstM: 0\.5 \}/.test(lb),
         'B.ROAD_FIT is still rms 0.10 / worst 0.5 — the fake rows above assume it; change both');
       const modal = fs.readFileSync(path.resolve(ROOT, 'editor/ui/modals.jsx'), 'utf8');

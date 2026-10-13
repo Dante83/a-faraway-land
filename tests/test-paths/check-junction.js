@@ -1634,7 +1634,8 @@ console.log('--- the cap is a well-shaped mesh, not just a correctly-wound one -
   const root = path.resolve(__dirname, '..', '..');
   const files = ['src/js/runtime/objects/RouteMeshBuilder.js',
                  'src/js/runtime/objects/RouteScene.js',
-                 'editor/src/layer-bridge.js'];
+                 ...fs.readdirSync(path.join(root, 'editor/src/layer-bridge')).filter(f => f.endsWith('.js')).sort()
+                   .map(f => 'editor/src/layer-bridge/' + f)];
   let copies = [];
   for(const rel of files){
     const src = fs.readFileSync(path.join(root, rel), 'utf8').split('\n');

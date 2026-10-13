@@ -225,7 +225,8 @@ function gridDiff(a, b){
 {
   const fs = require('fs');
   const path = require('path');
-  const src = fs.readFileSync(path.resolve(__dirname, '../../editor/src/layer-bridge.js'), 'utf8');
+  const LB = path.resolve(__dirname, '../../editor/src/layer-bridge');   //every part, concatenated
+  const src = fs.readdirSync(LB).filter(f => f.endsWith('.js')).sort().map(f => fs.readFileSync(path.join(LB, f), 'utf8')).join('\n');
   function body(name){
     const i = src.indexOf('function ' + name + '(');
     if(i < 0) return null;
@@ -243,13 +244,13 @@ function gridDiff(a, b){
     const calls = src.match(/PS\.rasterizeCarve\(/g) || [];
     const viaOpts = src.match(/PS\.rasterizeCarve\([^,]+,\s*_routeCarveOpts\(/g) || [];
     check(calls.length > 0 && calls.length === viaOpts.length,
-          `every route rasterizeCarve in layer-bridge.js goes through _routeCarveOpts ` +
+          `every route rasterizeCarve in editor/src/layer-bridge/ goes through _routeCarveOpts ` +
           `(${viaOpts.length} of ${calls.length}) — the bake and the audit cannot cut differently`);
   }
 
   for(const name of ['_routeGroundSampler', '_objectShapeGroundSampler']){
     const b = body(name);
-    check(b != null, `${name} still exists in editor/src/layer-bridge.js`);
+    check(b != null, `${name} still exists in editor/src/layer-bridge/`);
     if(!b) continue;
     check(/B\.ground0At\(/.test(b),
           `${name} reads the LOD-0 authoring ground (B.ground0At)`);
@@ -273,7 +274,7 @@ function gridDiff(a, b){
   //was measured at rms 0.59 m — several times the lift the whole footing argument is about.
   {
     const b = body('_runRouteMeshSync');
-    check(b != null, '_runRouteMeshSync still exists in editor/src/layer-bridge.js');
+    check(b != null, '_runRouteMeshSync still exists in editor/src/layer-bridge/');
     if(b){
       check(/ctx\.groundAt\s*=/.test(b),
             '_runRouteMeshSync gives RouteMeshBuilder a ground sampler at all');

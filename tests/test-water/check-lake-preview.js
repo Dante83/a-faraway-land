@@ -9,7 +9,8 @@
 //functions breaks this check loudly — that's intended.
 const fs = require('fs');
 const path = require('path');
-const src = fs.readFileSync(path.resolve(__dirname, '../../editor/src/layer-bridge.js'), 'utf8');
+const LB = path.resolve(__dirname, '../../editor/src/layer-bridge');   //every part, concatenated
+const src = fs.readdirSync(LB).filter(f => f.endsWith('.js')).sort().map(f => fs.readFileSync(path.join(LB, f), 'utf8')).join('\n');
 
 function extract(name){
   const i = src.indexOf(`function ${name}(`);

@@ -1,0 +1,20 @@
+{
+  "id": "navmesh",
+  "group": "world",
+  "order": 40,
+  "title": "Navmesh",
+  "blurb": "Where can a person actually walk? The navmesh knows, and you get to argue with it.",
+  "blocks": [
+    { "t": "p", "text": "The **navmesh** is the map of walkable ground that characters use to move around. It is built from the land, your roads and your objects, then adjusted by hand with three paint tools." },
+    { "t": "table", "head": ["Tool", "What it does"], "rows": [
+      ["{{Walk}}**Walkable Paint**", "Force an area to be walkable."],
+      ["{{Block}}**Block Paint**", "Force an area to be off limits, like a fence line you did not model."],
+      ["{{Footprint}}**Sink Paint**", "Mark ground as sinking, such as mud or snow. Set the **Sink Depth**."],
+      ["{{Pin}}**Spawn**", "Place spawn points. Toggle labels on or off."]
+    ] },
+    { "t": "p", "text": "The paint tools share Size, Strength and Brush. Hold [[Shift]] to do the opposite." },
+    { "t": "h", "text": "Bake it" },
+    { "t": "p", "text": "In the Navmesh layer's Properties, **Navmesh bake** builds the mesh. If you change the land afterwards, the row shows that the bake is stale. Re-bake before you compile. Debug overlays show you what the mesh decided." },
+    { "t": "tip", "text": "Roads and bridges are walkable on their surface, not at the ground underneath them. If someone seems to walk under a road, re-bake after fixing the road." }
+  ]
+}

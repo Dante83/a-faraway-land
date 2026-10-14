@@ -1,0 +1,123 @@
+{
+  "id": "start",
+  "group": "basics",
+  "order": 10,
+  "title": "Getting started",
+  "blurb": "A Faraway Land is a place to build a whole world: hills, roads, rivers, trees, wind, and the sound of all of it. Here is the lay of the land, and then you get to wreck it.",
+  "blocks": [
+    {
+      "t": "story",
+      "title": "An interlude, which you may skip, but it would be rude",
+      "paras": [
+        "Once upon a Tuesday there lived a very small AI named Pip, who had a very large plan: to build the entire world before lunch.",
+        "Pip began with a mountain. It was a fine mountain. Pip then decided it needed a second mountain, so the first would have someone to talk to, and a river so they could gossip by post.",
+        "By ten o'clock there were four mountains, a river with opinions, and one extremely confident goose. Pip named the goose Mayor. Mayor immediately passed a law that all hills must be slightly rounder, and Pip, being agreeable, complied.",
+        "By noon the plan had grown to include a lighthouse, a staircase to the moon, and a small, sensible tea shop at the exact centre of everything. Pip stood back, admired the whole glittering enterprise, and said, very quietly, to nobody in particular: “Now all I need is to work out where the sun goes, and then —”",
+        "Anyway! The window. Let us look at the window."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "The window, top to bottom"
+    },
+    {
+      "t": "p",
+      "text": "Everything lives in one window. Learn these five places and you know the editor."
+    },
+    {
+      "t": "fig",
+      "id": "panels-map",
+      "caption": "The whole editor on one napkin.",
+      "labels": {
+        "alt": "Diagram of the editor window",
+        "menu": "Menu bar",
+        "workspace": "Terrain | World",
+        "rail": "Left rail",
+        "options": "Tool options",
+        "viewport": "3D viewport",
+        "overlays": "view modes, snap, camera",
+        "minimap": "mini-map",
+        "layers": "Layers",
+        "props": "Properties",
+        "status": "Status bar"
+      }
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Left rail**: pick a mode (Geometry, Paint, Objects…), then a tool, then tune it in Tool options underneath.",
+        "**Viewport**: the world itself. Fly around, click, drag, make a mess.",
+        "**Right panel**: the mini-map, your **layers**, and below them the **Properties** of whichever layer is selected.",
+        "**Menu bar**: File, Edit, Help, plus the workspace switcher, Undo, Redo, History and the light/dark toggle.",
+        "**Status bar**: current tool, mode, navigation, memory and how much undo you have left."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Modes: one chunk of the world at a time"
+    },
+    {
+      "t": "p",
+      "text": "The left rail shows one **mode** at a time. Each mode matches one kind of layer. Click a layer on the right and the rail swaps to the right mode by itself. Click a mode and you start working on that kind of thing."
+    },
+    {
+      "t": "fig",
+      "id": "rail",
+      "caption": "The ten modes.",
+      "labels": {
+        "alt": "The ten rail modes",
+        "geom": "Geometry: sculpt the ground",
+        "paint": "Paint: texturing the ground",
+        "objects": "Objects: rocks, trees, anything",
+        "sound": "Sound: birds, streams, campfires; louder as you get closer",
+        "ambience": "Ambience: beds and music",
+        "mask": "Masks: hide parts of a layer",
+        "water": "Water: lakes and rivers",
+        "paths": "Paths: roads and trails, with stairs and bridges where needed",
+        "light": "Light: lamps and global illumination",
+        "navmesh": "Navmesh: where people can walk"
+      }
+    },
+    {
+      "t": "h",
+      "text": "Two workspaces"
+    },
+    {
+      "t": "p",
+      "text": "The **Terrain** workspace is the 3D view you sculpt in. The **World** workspace is a flat black-and-white map of the entire world, for big, broad strokes: white is high ground, black is low. Leaving the World workspace turns what you painted into real layers."
+    },
+    {
+      "t": "fig",
+      "id": "workspaces",
+      "caption": "Same world, two ways to look at it.",
+      "labels": {
+        "alt": "Terrain and World workspaces",
+        "terrain": "Terrain: sculpt in 3D",
+        "world": "World: paint the whole map",
+        "push": "on leave"
+      }
+    },
+    {
+      "t": "h",
+      "text": "Your first ten minutes"
+    },
+    {
+      "t": "steps",
+      "items": [
+        "**File ▸ New Project…** Name it, pick a folder and a world size. The size is forever, so pick one you can live with.",
+        "Pick the **Geometry** mode, choose **Raise**, and drag in the viewport. A hill! Hold [[Shift]] and drag to dig it back down.",
+        "Switch to **Paint**, pick a material, and paint a path through your hill.",
+        "Drop a few things from **Objects**. Scatter is great for forests.",
+        "Press [[Ctrl]] [[S]] to save. Then, when you want a finished world, **File ▸ Compile Land…**"
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "Not sure what a tool does? Most of them have a small **ⓘ** in their options panel. It explains the tool and the secret [[Shift]] trick, if there is one."
+    },
+    {
+      "t": "banter",
+      "text": "Fun fact: the editor has no “are you sure?” for sculpting a mountain flat. It has Undo, which is better. Be brave."
+    }
+  ]
+}

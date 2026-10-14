@@ -1,0 +1,53 @@
+{
+  "id": "nav",
+  "group": "basics",
+  "order": 20,
+  "title": "Moving around",
+  "blurb": "Worlds are big. Here is how to get across one without a very long walk.",
+  "blocks": [
+    { "t": "h", "text": "Flying the camera" },
+    { "t": "keys", "rows": [
+      ["[[W]] [[A]] [[S]] [[D]]", "Fly forward, left, back and right."],
+      ["[[Q]] [[E]]", "Down and up."],
+      ["Right-mouse-drag", "Does whatever the current navigation mode says: look, pan or zoom (see below)."],
+      ["Middle-mouse-drag", "The same thing, for people with a happier middle finger."]
+    ] },
+    { "t": "h", "text": "The viewport controls" },
+    { "t": "p", "text": "Two little toolbars float over the 3D view. The one at the top left controls how you **see** the world. The one at the bottom right controls how you **move** through it." },
+    { "t": "fig", "id": "viewport-tour", "caption": "The two toolbars, as they appear over the viewport.",
+      "labels": { "alt": "The viewport's top-left strip and bottom-right navigation widget", "viewMode": "view mode", "snap": "grid snapping", "camera": "camera type", "fly": "Fly", "pan": "Pan", "zoom": "Zoom", "snapshot": "Snapshot", "fullscreen": "Fullscreen" } },
+    { "t": "h", "text": "The navigation widget (bottom right)" },
+    { "t": "p", "text": "Pick one of the first three. Whichever is lit decides what right-mouse-drag and middle-mouse-drag do. The status bar shows the current one." },
+    { "t": "icons", "items": [
+      { "icon": "Fly", "title": "Fly", "text": "Drag to look around, and use [[W]] [[A]] [[S]] [[D]] and [[Q]] [[E]] to move. The one you will use most." },
+      { "icon": "Pan", "title": "Pan", "text": "Drag to slide the camera sideways and up and down, without turning." },
+      { "icon": "Zoom", "title": "Zoom", "text": "Drag to dolly forwards and backwards along where you are looking." },
+      { "icon": "Camera", "title": "Snapshot", "text": "Saves a picture of the viewport to disk. It makes a shutter noise, because of course it does." },
+      { "icon": "Fullscreen", "title": "Fullscreen", "text": "Fills the screen with the viewport. Press [[Esc]] to come back." }
+    ] },
+    { "t": "h", "text": "The top strip (top left)" },
+    { "t": "icons", "items": [
+      { "icon": "Eye", "title": "View mode", "text": "How the world is drawn: **Wireframe**, **Solid** (clay), **Texture**, **Preview** (full lighting and sky), **Ambience** (painted sound beds) or **Masks** (the selected mask in red). The menu also has two switches, **Display water** and **Display masks**." },
+      { "icon": "Snap", "title": "Snap to grid", "text": "Pick a **Step** (Free, 0.5, 1, 5 or 10 m) and an **Offset**, and placed things will jump to the grid. It starts on **Free**." },
+      { "icon": "Camera", "title": "Camera", "text": "**Perspective** (with a focal length, 50 mm to start) or **Ortho**, flat and without perspective, handy for lining things up." }
+    ] },
+    { "t": "tip", "text": "In Ortho, use Pan and Zoom to position the view. It stays put until you switch back to perspective." },
+    { "t": "h", "text": "The mini-map" },
+    { "t": "p", "text": "At the top of the right panel, labelled **Preview**, sits a bird's-eye map of the whole world with a dot for your camera." },
+    { "t": "fig", "id": "minimap-tour", "caption": "The mini-map, and the three things it can do.",
+      "labels": { "alt": "The mini-map preview", "click": "click to fly there", "fold": "fold away", "toggle": "this layer or all layers" } },
+    { "t": "list", "items": [
+      "**Click anywhere on it** and the camera flies there, keeping its height and the way it is looking.",
+      "**Click the arrow** next to the word Preview to fold the map away, and again to bring it back. The editor remembers your choice.",
+      "**Layer / All** switches between showing just the selected layer and showing everything."
+    ] },
+    { "t": "icons", "items": [
+      { "icon": "Chev", "title": "The fold arrow", "text": "Small, but it saves a lot of room in the right panel when you want more space for layers." }
+    ] },
+    { "t": "h", "text": "Other bits and bobs" },
+    { "t": "list", "items": [
+      "**Axis gizmo and coordinates HUD**: which way is north, and where the cursor is, in metres."
+    ] },
+    { "t": "tip", "text": "Lost? Click the mini-map to find yourself, or just fly up. High above, the whole world fits on screen." }
+  ]
+}

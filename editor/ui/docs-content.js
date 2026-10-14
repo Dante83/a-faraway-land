@@ -1,23 +1,48 @@
-/* The in-editor book (Help ▸ Documentation).
-   One entry per chapter: { id, group, title, html }. `html` is rendered as-is in the reading
-   pane, so write ordinary HTML: <h2>, <p>, <ul>, <img>, <table>, <kbd>, <code>, and
-   <div class="tip"> for a callout. Groups appear in the order they first show up here. */
-function stub(blurb) {
-  return '<p>' + blurb + '</p><p class="todo">[This chapter has not been written yet.]</p>';
+/* The in-editor book (Help ▸ Documentation) — loader.
+   All words live in ui/docs/<locale>/*.json (see ui/docs/README.md). English is the source
+   language; any other locale falls back to English chapter-by-chapter and string-by-string,
+   so a half-translated book still opens. `_ui.json` holds the modal's own labels + group names;
+   every other file is one chapter. */
+
+const FILES = import.meta.glob("./docs/*/*.json", { eager: true, import: "default" });
+
+// byLocale[locale] = { ui: {...}, chapters: { id: {...} } }
+const byLocale = {};
+for (const path in FILES) {
+  const m = /^\.\/docs\/([^/]+)\/([^/]+)\.json$/.exec(path);
+  if (!m) continue;
+  const bucket = byLocale[m[1]] || (byLocale[m[1]] = { ui: {}, chapters: {} });
+  if (m[2] === "_ui") bucket.ui = FILES[path];
+  else bucket.chapters[FILES[path].id || m[2]] = FILES[path];
 }
-export const ALAND_DOCS = [
-  { id: "start",  group: "Basics",  title: "Getting started",            html: stub("What A Faraway Land is, and the shortest path from a new project to a painted world.") },
-  { id: "nav",    group: "Basics",  title: "Moving around",              html: stub("Camera modes, navigation and the viewport controls.") },
-  { id: "proj",   group: "Basics",  title: "Projects and saving",        html: stub("New, open, save, and how a project is stored on disk.") },
-  { id: "layers", group: "Terrain", title: "Layers",                     html: stub("The layer list, blend modes, masks, and per-layer undo.") },
-  { id: "sculpt", group: "Terrain", title: "Sculpting",                  html: stub("Brushes and their options.") },
-  { id: "select", group: "Terrain", title: "Selection and transforms",   html: stub("Marquee, lasso, and moving, scaling or rotating a selection.") },
-  { id: "noise",  group: "Terrain", title: "Noise generator",            html: stub("Noise layers and their archetypes.") },
-  { id: "tex",    group: "Surface", title: "Textures and materials",     html: stub("Material assets and painting textures.") },
-  { id: "paths",  group: "Surface", title: "Roads and paths",            html: stub("Drawing routes, junctions, bridges and stairs.") },
-  { id: "obj",    group: "Surface", title: "Objects",                    html: stub("Importing, placing and configuring objects.") },
-  { id: "water",  group: "World",   title: "Water and buoyancy",         html: stub("Sea level, water and floating objects.") },
-  { id: "light",  group: "World",   title: "Lighting and sky",           html: stub("Lights, the sun and the baked lighting.") },
-  { id: "sound",  group: "World",   title: "Sound and ambience",         html: stub("Sound sources, wind, water and ambience beds.") },
-  { id: "export", group: "Output",  title: "Import, export and Compile Land", html: stub("Heightmap import and export, and building a finished world.") }
-];
+
+export const DOC_LOCALES = Object.keys(byLocale);
+const SOURCE = "en";
+
+/** UI strings for a locale, English filling any gaps. */
+export function docsUi(locale) {
+  const en = (byLocale[SOURCE] || { ui: {} }).ui;
+  const loc = (byLocale[locale] || { ui: {} }).ui;
+  return { ...en, ...loc, groups: { ...en.groups, ...loc.groups } };
+}
+
+/** Chapters for a locale, sorted by group then order. A translated chapter replaces the English
+    one wholesale; its blocks are matched to English by position, so a missing block falls back. */
+export function docsChapters(locale) {
+  const en = (byLocale[SOURCE] || { chapters: {} }).chapters;
+  const loc = (byLocale[locale] || { chapters: {} }).chapters;
+  const groupOrder = (docsUi(SOURCE).groupOrder) || [];
+  const out = Object.keys(en).map((id) => {
+    const base = en[id], tr = loc[id];
+    if (!tr) return base;
+    const blocks = base.blocks.map((b, i) => (tr.blocks && tr.blocks[i]) ? tr.blocks[i] : b);
+    return { ...base, ...tr, id, group: base.group, order: base.order, blocks };
+  });
+  out.sort((a, b) => (groupOrder.indexOf(a.group) - groupOrder.indexOf(b.group)) || (a.order - b.order));
+  return out;
+}
+
+/** The reader's chosen language (Preferences ▸ Language). */
+export function currentDocsLocale() {
+  try { return localStorage.getItem("aland.locale") || SOURCE; } catch (e) { return SOURCE; }
+}

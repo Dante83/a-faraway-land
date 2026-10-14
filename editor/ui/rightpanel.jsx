@@ -1711,7 +1711,12 @@ function RightPanel({ state, setState, onAction }) {
   // children and blend the result through the mask; an objects folder gates placement under it.
   const isMaskFolder = !maskMode && !!active && !active.root && active.kind === "group"
                        && (activeChunk === "terrain" || activeChunk === "texture" || activeChunk === "objects");
+  // Opacity only means something where the engine reads it: terrain and texture layers/folders
+  // (the fold scales them) and ambience beds (it multiplies the bed's painted coverage). Objects,
+  // sound, water, paths, lighting and navmesh never read it, so the slider stays but is disabled
+  // there (hiding it made the toolbar, and the list under it, jump as you changed selection).
   const showOpacity = !maskMode && !!active && !active.root;
+  const opacityLive = activeChunk === "terrain" || activeChunk === "texture" || (activeChunk === "bed" && isContent);
 
   // World workspace: the panel shrinks to a "Paint into" picker — only paintable terrain,
   // texture and ambience layers (plus the groups that hold them), no blend / opacity / add /
@@ -1833,10 +1838,13 @@ function RightPanel({ state, setState, onAction }) {
           </>}
         </div>
         {showOpacity && (
-          <Slider label="Opacity"
-                  value={Math.round((active.opacity != null ? active.opacity : 1) * 100)}
-                  min={0} max={100} unit="%"
-                  onChange={(v) => A.setOpacity && A.setOpacity(activeId, v / 100)} />
+          <div style={opacityLive ? undefined : { opacity: 0.4, pointerEvents: "none" }}
+               title={opacityLive ? undefined : "Opacity does not change anything for this kind of layer"}>
+            <Slider label="Opacity"
+                    value={Math.round((active.opacity != null ? active.opacity : 1) * 100)}
+                    min={0} max={100} unit="%"
+                    onChange={(v) => A.setOpacity && A.setOpacity(activeId, v / 100)} />
+          </div>
         )}
       </div>
 

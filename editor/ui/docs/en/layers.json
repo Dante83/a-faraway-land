@@ -1,0 +1,74 @@
+{
+  "id": "layers",
+  "group": "terrain",
+  "order": 10,
+  "title": "Layers",
+  "blurb": "Nothing in a Faraway Land is painted onto the world directly. It is stacked on top, layer by layer, like very ambitious pancakes.",
+  "blocks": [
+    { "t": "h", "text": "The layer list" },
+    { "t": "p", "text": "The right panel has a **Layers** tab. **Terrain** and **Texture** each have a **root folder**, marked with its own icon. It cannot be renamed, deleted, hidden or moved, and your layers of that kind live inside it. A new project starts with a **Sculpt** layer and a **Base Heightmap** layer in Terrain." },
+    { "t": "fig", "id": "layer-stack", "caption": "Layers combine from the bottom up. Higher layers get the last word.",
+      "labels": { "alt": "A stack of three layers", "top": "Hilltop sculpt", "topMode": "Add", "mid": "River valley", "midMode": "Lower only", "base": "Base Heightmap", "baseMode": "Replace", "order": "applied last", "first": "applied first", "note": "Drag rows to reorder." } },
+    { "t": "icons", "items": [
+      { "icon": "Eye", "title": "Eye", "text": "The layer is showing. Click to hide it." },
+      { "icon": "EyeOff", "title": "Eye, crossed out", "text": "The layer is hidden, as if it were not there. Nothing is lost. Click to bring it back." }
+    ] },
+    { "t": "list", "items": [
+      "**Double-click a name** to rename it. Drag a row to reorder it.",
+      "**Click a layer** and the left rail jumps to the matching mode.",
+      "**Double-click a texture layer** to open its material."
+    ] },
+    { "t": "h", "text": "Toolbar" },
+    { "t": "p", "text": "Above the list. The buttons act on the selected layer." },
+    { "t": "icons", "items": [
+      { "icon": "ArrowUp", "title": "Move up", "text": "Moves the layer up one place, so it gets the last word over more of the stack." },
+      { "icon": "ArrowDown", "title": "Move down", "text": "Moves it down one place." },
+      { "icon": "Folder", "title": "New subgroup", "text": "Adds a folder next to the selected layer, in the same kind of layer. Drag layers into it to tidy up." },
+      { "icon": "Duplicate", "title": "Duplicate", "text": "Makes a copy of the selected layer or folder." },
+      { "icon": "More", "title": "More", "text": "Power tools for the selected terrain layer. Terrain only. See **The ⋯ menu** below." },
+      { "icon": "Plus", "title": "New layer", "text": "Adds a layer of the kind you are working in." }
+    ] },
+    { "t": "p", "text": "At the left of the toolbar is the **blend mode** (terrain layers only, see below). Under it, any layer or folder that is not a root gets an **Opacity** slider." },
+    { "t": "h", "text": "Blend modes" },
+    { "t": "p", "text": "A terrain layer decides how its heights meet whatever is below. Here the ground below is one broad hump. It is met by a layer that holds a **hill**, and by a layer that holds a **pit**. The layer is painted over the middle only, and fades in at the edge of what was painted." },
+    { "t": "fig", "id": "blend-modes", "caption": "Grey: the ground below. Dashed: the layer's own surface. Accent: the result.",
+      "labels": { "alt": "Each blend mode, applied by a hill layer and by a pit layer", "hillTitle": "A layer that holds a hill", "pitTitle": "A layer that holds a pit", "layer": "The layer", "add": "Add", "replace": "Replace", "raise": "Raise only", "lower": "Lower only", "key": "Opacity fades the result back towards the grey ground. Only the painted area is affected." } },
+    { "t": "table", "head": ["Mode", "What it does", "A hill", "A pit"], "rows": [
+      ["**Add**", "Adds this layer's height changes to the ground below. A negative change takes height away.", "Builds", "Digs"],
+      ["**Replace**", "Where this layer has something drawn, the ground becomes this layer's own surface. What was below is replaced, not added to.", "Becomes the hill", "Becomes the pit"],
+      ["**Raise only**", "Only lifts the ground, and only where the layer is higher than what is below. It never cuts.", "Builds where higher", "Ignored"],
+      ["**Lower only**", "Only cuts the ground, and only where the layer is lower than what is below. It never lifts.", "Ignored", "Digs where lower"]
+    ] },
+    { "t": "h", "text": "Opacity" },
+    { "t": "p", "text": "Opacity goes from 0% (the layer does nothing) to 100% (the layer does everything it says). What \"less\" means depends on the kind of layer. Kinds that are not listed here have the slider greyed out, because it would not change anything." },
+    { "t": "icons", "items": [
+      { "icon": "Geometry", "title": "Terrain layers", "text": "Scale how much of the height change lands. At 50%, **Add** builds half the hill. **Replace** only goes halfway from the old ground to the layer's height." },
+      { "icon": "Paint", "title": "Texture layers", "text": "Scale how strongly the material shows over the textures below. At 50% the ground is a mix of this material and whatever was under it." },
+      { "icon": "AreaEmit", "title": "Ambience layers", "text": "Scale how strongly the painted area counts, so it is how you fade a bed's sound down or out. 0% is silence." },
+      { "icon": "Folder", "title": "Folders (Terrain and Texture)", "text": "Scale everything inside them at once. See **Folders** below." }
+    ] },
+    { "t": "h", "text": "Folders" },
+    { "t": "p", "text": "A folder can group layers and have its own opacity and mask. Its **Compose** setting matters:" },
+    { "t": "list", "items": [
+      "**Pass through**: the layers inside blend one by one onto what is below. The folder only scales their opacity.",
+      "**Isolate**: the layers combine with each other first, and the result blends in through the folder's opacity and masks."
+    ] },
+    { "t": "tip", "text": "**Think of it like this.** **Pass through** is a drawer: it keeps your layers tidy, but every layer inside still works on the world by itself. **Isolate** is a photocopier: the folder squashes its layers into one finished picture first, and only then lays that picture over the world." },
+    { "t": "p", "text": "You see the difference with two **Replace** layers in a folder at 50%. Passing through, each layer goes halfway on its own, so the lower one still shows through the upper one. Isolated, the pair is squashed into one picture first (the top layer wins), and then that picture goes halfway, once. Isolate is also what you want to fade or mask a whole group as if it were one layer." },
+    { "t": "tip", "text": "A folder with a mask always isolates. The properties pane says so." },
+    { "t": "h", "text": "The ⋯ menu" },
+    { "t": "p", "text": "The **⋯** button only exists on **Terrain** layers. The first three change the selected layer, so they are greyed out until a content layer (not a folder) is selected. The last three make something new." },
+    { "t": "table", "head": ["Option", "What it does"], "rows": [
+      ["**Smooth…**", "Softens the whole selected layer. Pick how far the smoothing spreads and how much of it you want."],
+      ["**Raise / Lower…**", "Moves the selected layer up or down by a number of metres, but only where it has something drawn."],
+      ["**Clear**", "Empties the selected layer. You can undo it."],
+      ["**Erosion bake…**", "Weathers the terrain with simulated rain and slumping rock, and puts the result in a new layer."],
+      ["**Noise layer**", "Adds a new terrain layer made from generated noise, which you can keep tweaking."],
+      ["**Shore bake…**", "Shapes the beach and the shallows where land meets the sea or a lake, in a new layer."]
+    ] },
+    { "t": "p", "text": "The details are in Terrain's Noise generator and Offset, smooth and bakes chapters." },
+    { "t": "h", "text": "Undo, per layer" },
+    { "t": "p", "text": "Each layer keeps its own edit history. While a layer is selected, [[Ctrl]] [[Z]] undoes that layer's last edit before touching anything else." },
+    { "t": "banter", "text": "Layers are a promise: you can always peel the last thing back off. Make the promise often." }
+  ]
+}

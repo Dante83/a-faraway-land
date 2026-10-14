@@ -1454,17 +1454,58 @@ canvas.thumb { display: block; }   /* live layer-preview thumbnails (no inline b
 .doc-chapters { flex: 1; overflow-y: auto; padding: 4px 6px 8px; display: flex; flex-direction: column; gap: 1px; }
 .doc-none { color: var(--text-faint); padding: 12px 8px; }
 .doc-pane { overflow-y: auto; min-width: 0; }
-.doc-article { max-width: 560px; margin: 0 auto; padding: 28px 24px 40px; user-select: text; }
+.doc-article { max-width: 700px; margin: 0 auto; padding: 28px 24px 40px; user-select: text; }
 .doc-kicker { font-family: var(--font-mono); font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-faint); }
 .doc-article h1 { font-size: 20px; font-weight: 500; margin: 4px 0 12px; }
 .doc-article h2 { font-size: 14px; font-weight: 500; margin: 22px 0 8px; }
-.doc-article p, .doc-article ul, .doc-article ol, .doc-article table { font-size: 12px; line-height: 1.6; color: #c9cbd0; margin: 0 0 12px; }
+.doc-article p, .doc-article ul, .doc-article ol, .doc-article table { font-size: 12px; line-height: 1.6; color: var(--text-dim); margin: 0 0 12px; }
 .doc-article ul, .doc-article ol { padding-left: 18px; }
 .doc-article img { max-width: 100%; border-radius: var(--r); }
 .doc-article code, .doc-article kbd { font-family: var(--font-mono); font-size: 11px; background: var(--bg-panel-2); border: 1px solid var(--border); border-radius: 2px; padding: 0 4px; }
 .doc-article kbd { background: var(--bg-elev); border-bottom-width: 2px; }
 .doc-article .tip { padding: 8px 12px; background: var(--bg-panel-2); border: 1px solid var(--border); border-radius: var(--r); font-size: 11.5px; line-height: 1.5; color: var(--accent-text); margin: 0 0 12px; }
 .doc-article .todo { color: var(--text-faint); }
+.doc-article td, .doc-article th { padding: 4px 10px 4px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border-soft); }
+.doc-article th { font-weight: 500; color: var(--text); font-size: 11px; }
+.doc-article table.keys td:first-child { white-space: nowrap; width: 1%; }
+.doc-article strong { color: var(--text); font-weight: 500; }
+.doc-article .warn { padding: 8px 12px; background: var(--bg-panel-2); border: 1px solid var(--warn); border-left-width: 3px; border-radius: var(--r); font-size: 11.5px; line-height: 1.5; color: var(--text); margin: 0 0 12px; }
+.doc-article .banter { padding: 2px 0 2px 12px; border-left: 2px solid var(--accent); font-style: italic; font-size: 12px; line-height: 1.6; color: var(--text-dim); margin: 0 0 12px; }
+.doc-blurb { font-size: 13px !important; color: var(--text) !important; }
+.doc-toc { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; margin: 0 0 18px; padding: 8px 0; border-top: 1px solid var(--border-soft); border-bottom: 1px solid var(--border-soft); }
+.doc-toc > span { font-family: var(--font-mono); font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-faint); margin-right: 4px; }
+.doc-toc button { background: var(--bg-panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 1px 9px; font-size: 11px; color: var(--text-dim); cursor: pointer; }
+.doc-toc button:hover { color: var(--text); border-color: var(--accent); }
+.doc-fig { margin: 4px 0 18px; padding: 10px; background: var(--bg-panel-2); border: 1px solid var(--border-soft); border-radius: var(--r); }
+.doc-fig figcaption { margin-top: 6px; font-size: 11px; line-height: 1.5; color: var(--text-faint); text-align: center; }
+.fg { display: block; width: 100%; height: auto; }
+.fg-t { font: 11px var(--font-ui); fill: var(--text-dim); }
+.fg-b { fill: var(--text); font-weight: 500; }
+.fg-big { font-size: 22px; fill: var(--text-faint); }
+.fg-faintt { fill: var(--text-faint); }
+.fg-dimt { fill: var(--text-dim); }
+.fg-win { fill: var(--bg-app); stroke: var(--border); }
+.fg-bar { fill: var(--bg-elev); }
+.fg-panel { fill: var(--bg-panel); stroke: var(--border-soft); }
+.fg-view { fill: var(--bg-app); stroke: var(--border-soft); }
+.fg-chip { fill: var(--bg-active); }
+.fg-box { fill: var(--bg-panel); stroke: var(--border); }
+.fg-hot { stroke: var(--accent); fill: var(--accent-soft); }
+.fg-key { fill: var(--bg-elev); stroke: var(--border); stroke-width: 1; }
+.fg-land { fill: var(--text-faint); opacity: 0.55; }
+.fg-sun { fill: var(--warn); }
+.fg-line { fill: none; stroke: var(--text-dim); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.fg-faint { stroke: var(--text-faint); }
+.fg-dash { stroke-dasharray: 4 3; }
+.fg-accent { stroke: var(--accent); stroke-width: 2; }
+.fg-arrow { stroke: var(--accent); marker-end: none; stroke-width: 1.6; }
+.fg-road { fill: var(--text); }
+.fg-water { fill: var(--accent); opacity: 0.55; }
+.fg-river { stroke: var(--accent); stroke-width: 3; }
+.fg-ring { fill: none; stroke: var(--accent); stroke-width: 1.5; }
+.fg-dot { fill: var(--accent); }
+.fg-region { fill: var(--accent); opacity: 0.35; }
+
 
 .about-body { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 28px 24px; text-align: center; }
 .about-name { font-size: 14px; font-weight: 500; color: var(--text); }
@@ -1557,3 +1598,16 @@ canvas.thumb { display: block; }   /* live layer-preview thumbnails (no inline b
 }
 
 .a-enter-vr { display: none !important; }
+.fg-ico { color: var(--text-dim); }
+.fg-ico svg { overflow: visible; }
+
+.doc-ico { display: inline-flex; vertical-align: -3px; margin-right: 4px; color: var(--text); }
+.doc-ico svg { width: 15px; height: 15px; }
+.doc-icons { display: flex; flex-direction: column; gap: 8px; margin: 0 0 14px; }
+.doc-icons .di { display: flex; gap: 10px; align-items: flex-start; font-size: 12px; line-height: 1.5; color: var(--text-dim); }
+.doc-icons .di strong { color: var(--text); font-weight: 500; }
+.doc-icons .di-ico { flex: none; width: 26px; height: 26px; display: grid; place-items: center; background: var(--bg-panel-2); border: 1px solid var(--border); border-radius: var(--r); color: var(--text); }
+
+.doc-article .doc-story { margin: 18px 0 22px; padding: 12px 16px 4px; border: 1px dashed var(--border); border-radius: var(--r); background: var(--bg-panel-2); }
+.doc-story .ds-title { font-family: var(--font-mono); font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent-text); margin-bottom: 8px; }
+.doc-article .doc-story p { font-style: italic; color: var(--text-dim); white-space: pre-line; }

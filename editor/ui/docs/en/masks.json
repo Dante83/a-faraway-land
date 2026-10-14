@@ -1,0 +1,57 @@
+{
+  "id": "masks",
+  "group": "terrain",
+  "order": 60,
+  "title": "Masks",
+  "blurb": "A mask says where something is allowed to happen. Red lets it through; dark says no.",
+  "blocks": [
+    { "t": "h", "text": "What a mask does" },
+    { "t": "fig", "id": "mask-gate", "caption": "A layer, times a mask, gives you only the bit you wanted. Invert the mask and you get everything else.",
+      "labels": { "alt": "A layer multiplied by a mask, and by the same mask inverted", "layer": "Layer", "mask": "Mask", "maskInv": "Mask, inverted", "result": "Result", "resultInv": "Result, inverted", "key": "Red = through. Dark = hidden." } },
+    { "t": "p", "text": "Masks are a reusable **library**, in their own section at the bottom of the layer list. One mask can be linked to many layers and folders. Edit it once and they all follow. Terrain, texture and object layers and folders can all be masked." },
+    { "t": "p", "text": "**A mask is red where it lets things through and dark where it does not.** You see that on the ground while you work on a mask, in the **Masks** view mode, and in the World workspace. In the mask's little thumbnail in the list it is the same map in white and black, white being the red bits." },
+    { "t": "h", "text": "Building a mask" },
+    { "t": "p", "text": "A mask is a list of **steps**. Each step is either something generated from the world or something you painted, and steps combine with **Add, Sub, Mul, Max, Min** or **Set**. Click **+ Generate** for the menu. [[Shift]] + click a generator to subtract it instead." },
+    { "t": "table", "head": ["Generator", "Reads"], "rows": [
+      ["**Noise**", "A seeded pattern."],
+      ["**Height**", "How high the ground is."],
+      ["**Slope**", "How steep it is."],
+      ["**Aspect**", "Which way it faces."],
+      ["**Curvature**", "Ridges versus hollows."],
+      ["**Insolation**", "How much sun it gets. **Needs a bake.**"],
+      ["**Wind exposure**", "How windswept it is."],
+      ["**Shoreline**", "Nearness to the sea's edge. **Needs a sea level.**"],
+      ["**Below water**", "Whether it is under the sea. **Needs a sea level.**"],
+      ["**Solid fill**", "A constant value."]
+    ] },
+    { "t": "warn", "text": "**Insolation needs a bake.** It does not use a made-up sun angle. It works out real minutes of sun from a place and a date, with shadows, and that is computed by a bake. The step has its own **Bake** button (and **Settings…** for the place and date). Until you bake it there is no real sun to read, so do not trust it. If you reshape the land afterwards, **Rebake**." },
+    { "t": "warn", "text": "**Shoreline and Below water need a sea level.** They are not baked. They measure against the sea level you set in **Project Properties**, and with no sea level they mask everything **out**, so the step seems to do nothing. Only the sea counts: lakes made with the Water tools are not read." },
+    { "t": "p", "text": "Steps that read the terrain have a min and max, a feather and an invert switch. Masks also have folders and can be duplicated." },
+    { "t": "tip", "text": "Rock on steep slopes, grass on gentle ones, sand near the water: that is three masks and no hand painting." },
+    { "t": "h", "text": "Painting a mask" },
+    { "t": "p", "text": "Painting a mask takes a few steps to get started. Here they are in order:" },
+    { "t": "steps", "items": [
+      "**Make the mask.** The fast way: pick a layer or folder, open the **Mask** section of its properties, and choose **New mask (black)** or **New mask (white)**. That makes the mask, links it to this layer, and takes you straight to painting. Black starts with nothing coming through, so you paint red where you want the layer. White starts with everything coming through, so you paint dark where you want it hidden. The slower way: click the **Masks** row at the bottom of the layer list and press {{Plus}} **New mask**. That also takes you straight to painting, but it is not linked to any layer yet.",
+      "**Paint it.** Once a mask is selected the left rail switches to **Masks** mode, with the Paint tools aimed at the mask, and the ground turns red where the mask lets things through.",
+      "**Finish.** Press **Done** in the mask's properties, or press [[Esc]], or pick a layer.",
+      "**Link it,** if you made it from the library: pick it in the **Mask** section of the layer that should use it."
+    ] },
+    { "t": "table", "head": ["Tool", "Plain", "With Shift"], "rows": [
+      ["{{Brush}}**Brush**", "Paints red: the layers come through.", "Paints dark."],
+      ["{{Eraser}}**Eraser**", "Paints dark: the layers are hidden.", "Paints red."],
+      ["{{Bucket}}**Fill**", "Fills red. Has a Gradient option.", "Fills dark."]
+    ] },
+    { "t": "p", "text": "Two buttons in the mask's properties are worth knowing. **Duplicate** copies the whole mask, steps and paint, and drops you into painting the copy, which is the quick way to make a variation without wrecking the original. **Done** finishes editing the mask and puts the layer tools back." },
+    { "t": "tip", "text": "Masks you build from steps and then paint on top of are the most useful: let the steps do the broad work (say, rock on steep slopes), then touch up the odd spot by hand." },
+    { "t": "h", "text": "Linking" },
+    { "t": "p", "text": "Pick a layer or folder and use the **Mask** section of its properties to link a mask from the library. Next to the mask you will find:" },
+    { "t": "list", "items": [
+      "**Invert**: use the mask the other way round for this layer only. Red becomes dark and dark becomes red, so the layer appears everywhere except where the mask lets it through. The mask itself is not changed, and other layers that use it are not affected.",
+      "**Amount**: how strongly the mask applies, from 0% (as if there were no mask) to 100%.",
+      "**Make unique**: appears when several layers share a mask. It gives this layer its own copy to change.",
+      "**Edit**: selects the mask so you can paint it or change its steps."
+    ] },
+    { "t": "p", "text": "To see a mask while you work on a layer that uses it, turn on **Display masks** in the viewport's view menu. Selecting the layer then shows a faint red version of the mask as that layer applies it." },
+    { "t": "banter", "text": "A mask is just a very opinionated stencil. It has strong feelings about slopes." }
+  ]
+}

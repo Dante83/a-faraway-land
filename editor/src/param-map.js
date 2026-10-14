@@ -67,7 +67,15 @@ window.ALandEditor.paramMap = {
         //"sediment" 0..100 % → fraction of excess slope moved per dab.
         if(typeof v.sediment === 'number') out.sediment = v.sediment / 100;
         break;
-      //noise/stamp read their own fields when those UI controls are wired; the
+      case 'noise':
+        //Frequency (cells per 256 m), Octaves (1..8) and Seed straight to the kernel. Without this
+        //the sliders were inert on the 3D terrain (only the World painter forwarded them), so every
+        //stroke ran on the kernel defaults.
+        if(typeof v.frequency === 'number') out.frequency = v.frequency;
+        if(typeof v.octaves === 'number') out.octaves = v.octaves;
+        if(typeof v.seed === 'number') out.seed = v.seed;
+        break;
+      //stamp reads its own fields when those UI controls are wired; the
       //kernel defaults cover anything not set here.
       default: break;
     }

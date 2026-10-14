@@ -1,0 +1,135 @@
+{
+  "id": "noise",
+  "group": "terrain",
+  "order": 40,
+  "title": "Noise generator",
+  "blurb": "Whole landscapes from a seed and a few sliders. It is a live layer, so you can keep fiddling until it looks right.",
+  "blocks": [
+    { "t": "h", "text": "Making one" },
+    { "t": "p", "text": "In the Layers toolbar, open the {{More}} menu and pick **Noise layer**. A noise layer stays live: select it and the **Noise** section of the properties pane lets you change its type and sliders, and the terrain updates. While you drag a slider you see a quick, rough preview, and when you let go it redraws at full detail." },
+    { "t": "list", "items": [
+      "**Seed** picks the landscape. The same seed with the same settings gives the same land every time, on any world. **Reroll** gives you a different one with the same settings.",
+      "Every type has a **size** slider (log scale, in metres) and a **height** slider. Find the size first, then the height, then everything else.",
+      "**Flatten to bake** freezes the result into ordinary terrain. See the end of this page."
+    ] },
+    { "t": "h", "text": "Builders, carvers and wobblers" },
+    { "t": "p", "text": "The types fall into three families, and the family tells you what the layer does to the ground it sits on:" },
+    { "t": "list", "items": [
+      "**Builders** mostly **raise** the ground: dunes, mesas, karst, volcanic fields and the stratovolcano.",
+      "**Carvers** mostly **cut** into it: canyons and glacial valleys.",
+      "**Wobblers** go both ways, up and down around the ground: hills, mountains (with basins dipping a little), terraces and badlands."
+    ] },
+    { "t": "tip", "text": "A noise layer is a normal terrain layer, so it has a blend mode, opacity and a mask. Mask it to the places you want mountains and nowhere else. Set the blend to **Raise only** on a Wobbler and you keep only the hills. Set it to **Lower only** and you keep only the valleys." },
+    { "t": "table", "head": ["I want...", "Try"], "rows": [
+      ["Gentle, farmable country", "**Rolling hills**"],
+      ["A mountain range with ridgelines", "**Mountains**"],
+      ["One big hero mountain", "**Stratovolcano**"],
+      ["Desert", "**Sand dunes**, **Mesas**, **Badlands**"],
+      ["Something dramatic and fantasy-looking", "**Karst**"],
+      ["Terrain with a cut-through to explore", "**Canyons**, **Glacial valleys**"],
+      ["Farmland on a hillside, or a stylised look", "**Terraces**"],
+      ["A volcanic island or ash plain", "**Volcanic field**, **Stratovolcano**"]
+    ] },
+    { "t": "h", "text": "Sand dunes" },
+    { "t": "p", "text": "Wind drives sand into long ridges lying across its path. Each one has a **gentle windward ramp** that climbs to a sharp crest, and a **short steep slip face** on the sheltered side, set at the angle sand really piles up at (about 34 degrees, so you cannot make a sand cliff). Between dunes the ground is flat. A field comes in patches, with bare flats between, and no two dunes are quite the same height. A builder." },
+    { "t": "list", "items": [
+      "**Wavelength**: the distance from one crest to the next. Wide means big, lazy dunes, narrow means a rippled field.",
+      "**Dune height**: how tall the crests get. Very tall dunes on a short wavelength get long steep faces instead of cliffs.",
+      "**Direction**: which way the wind blows, in degrees. The crests run at right angles to it.",
+      "**Asymmetry**: how long the gentle windward ramp is compared to the steep face. Turn it up for the classic lopsided dune.",
+      "**Waviness**: how much the crests wander. Zero is straight, ruler-drawn ridges. Higher looks more like real, sinuous dunes."
+    ] },
+    { "t": "h", "text": "Rolling hills" },
+    { "t": "p", "text": "Plain, honest country: lumps of different sizes piled on each other, with no particular shape or story. There is nothing dramatic here, and that is the point. It is the best base to put something more exciting on top of. A wobbler." },
+    { "t": "list", "items": [
+      "**Feature size**: how wide the hills are, from crest to crest.",
+      "**Relief**: how far the land swings up and down from the ground, in metres.",
+      "**Detail octaves**: how many sizes of bump are stacked. One is smooth blobs. Higher adds smaller hills on the hills. Detail too small for the world's resolution is dropped automatically.",
+      "**Roughness**: how much of each smaller layer of bumps survives. Low is smooth and grassy. High is shaggy and broken."
+    ] },
+    { "t": "h", "text": "Mountains" },
+    { "t": "p", "text": "Mountains are made of **ridges**, not lumps: sharp lines of high ground that branch into spurs and fall away into valleys, with the roughest detail up on the ridgelines. This type draws exactly that, then twists it so the ranges bend. Between ranges the ground dips a little below where it started, which gives you basins. A wobbler that leans tall." },
+    { "t": "list", "items": [
+      "**Range size**: the size of a massif, roughly how far apart the main ranges are.",
+      "**Relief**: how high the peaks stand above the basins, in metres.",
+      "**Ridge sharpness**: low gives rounded, worn-down hills like old mountains (the Appalachians). High gives knife-edge ridges like young ones (the Alps).",
+      "**Contortion**: how much the ranges are bent and folded. At zero they run in broad, rather regular sweeps. Higher gives twisting, tangled chains."
+    ] },
+    { "t": "h", "text": "Mesas" },
+    { "t": "p", "text": "A hard cap of rock over softer layers: the soft rock around it gets worn away, and the cap is left standing as a flat-topped table with steep sides (Monument Valley, the American Southwest). A builder." },
+    { "t": "list", "items": [
+      "**Mesa size**: how big the mesas are, and how far apart.",
+      "**Cliff height**: how tall the mesas stand above the plain.",
+      "**Plateau area**: the share of the map that is mesa top. It is a real percentage, so 35 per cent really does cover about a third. Low is a few lone buttes. High is a plateau with a few valleys cut into it.",
+      "**Cliff width**: how steep the sides are. Low gives a sheer cliff. High gives a sloping skirt.",
+      "**Top roughness**: bumpiness on top of the mesas. Zero is billiard-table flat."
+    ] },
+    { "t": "h", "text": "Canyons" },
+    { "t": "p", "text": "A river cuts down into a plateau for millions of years and leaves a gorge (the Grand Canyon). Here the channels are drawn as winding lines that **always connect up**, so they can meander and loop but never stop dead. A second, narrower set of side canyons joins them like tributaries, and the walls step down in ledges. A carver. It only cuts, so give it high ground to cut into." },
+    { "t": "list", "items": [
+      "**Network size**: how large the whole network is. Small makes a maze of tight gullies. Large makes a few big canyons.",
+      "**Depth**: how far down the canyon floors are, in metres.",
+      "**Channel width**: the share of the map taken up by canyon. Keep it low for thin slots. Up around 60 per cent, most of the map is canyon.",
+      "**Wall strata**: the number of ledges on the canyon walls. One is a smooth slope. Many gives the classic stripy steps."
+    ] },
+    { "t": "tip", "text": "To cut a canyon into a plateau, put a Mesas or Rolling hills layer **under** the canyon layer. The canyon digs from whatever is below it." },
+    { "t": "h", "text": "Karst" },
+    { "t": "p", "text": "Rainwater slowly dissolves limestone. The rock is left as fat, steep-sided towers rising from a flat plain, often in clusters, with round sinkholes where the ground has collapsed between them (Guilin in China, Ha Long Bay). It looks otherworldly, so it is a favourite for fantasy. A builder, with a few holes in it." },
+    { "t": "list", "items": [
+      "**Tower spacing**: roughly how far apart the towers are. Each tower's size follows from it.",
+      "**Tower height**: how tall they stand above the plain.",
+      "**Tower density**: how many of the possible spots get a tower. Low leaves a few lonely pillars. High crowds them into a forest of rock.",
+      "**Sinkhole depth**: how deep the collapse pits between the towers are. Zero has none."
+    ] },
+    { "t": "h", "text": "Badlands" },
+    { "t": "p", "text": "Soft layered rock with no plants to hold it, cut up by rain into steep ravines and ridges. The layers of rock show as bands, and rain runs down the walls in fine grooves (the Dakota Badlands, Zabriskie Point). This draws all of that: ridged relief cut into hard bands, with grooves streaking the sides. A wobbler with a steppy feel." },
+    { "t": "list", "items": [
+      "**Feature size**: the size of the ridges and gullies.",
+      "**Relief**: how tall the whole thing is.",
+      "**Strata height**: the thickness of each rock layer, in metres. It sets how big the steps are.",
+      "**Fluting**: the vertical grooves rain leaves on the walls. Zero is smooth. Higher is streaky and ribbed."
+    ] },
+    { "t": "h", "text": "Glacial valleys" },
+    { "t": "p", "text": "A glacier is a slow, heavy sander. It takes a river's V-shaped valley and grinds it into a **U**: flat floor, steep walls, and tall shoulders where side valleys end in mid-air (Yosemite, Norwegian fjords). This starts with highlands and drags a connected network of troughs through them. The trough floors are not level, so basins can fill with water as long ribbon lakes. A carver working on highlands." },
+    { "t": "list", "items": [
+      "**Valley size**: how big the whole valley system is.",
+      "**Valley depth**: how deep the troughs are cut below the highlands.",
+      "**Valley width**: the width of each valley as a share of the system.",
+      "**Floor flatness**: how much of the valley is a flat floor, rather than the curve of a U. High gives a wide flat bottom with steep walls.",
+      "**Macro relief**: how high and rugged the highlands between the valleys are.",
+      "**Floor basins**: lifts and drops the valley floor into rock steps and deep hollows, so it holds ribbon lakes when the water is high enough."
+    ] },
+    { "t": "h", "text": "Volcanic field" },
+    { "t": "p", "text": "Not one volcano but a whole herd of them: dozens of small cones scattered over a region, each with a bowl-shaped caldera at the top, where overlapping cones merge into one rolling shield (the Chaîne des Puys in France is a good picture). A builder." },
+    { "t": "list", "items": [
+      "**Cone spacing**: how far apart the possible cone sites are.",
+      "**Cone height**: how tall they are.",
+      "**Cone density**: how many sites grow a cone. Low gives a few scattered volcanoes. High gives a crowded field.",
+      "**Cone radius**: how wide each cone's footprint is, as a share of the spacing. Past about 100 per cent they touch and merge into one big lumpy mass.",
+      "**Caldera radius**: how large the crater is, as a share of the cone.",
+      "**Caldera depth**: how deep the crater is cut. At 100 per cent it reaches the base of the cone. Higher digs below the plain, for a proper pit."
+    ] },
+    { "t": "h", "text": "Terraces" },
+    { "t": "p", "text": "Stepped hillsides, like rice terraces cut by farmers or the benches left behind by a river that keeps changing its mind. The ground is quantised into flat treads with short risers between them. It is just as useful for stylised, game-friendly landscapes as for farming. A wobbler." },
+    { "t": "list", "items": [
+      "**Feature size**: how big the hills the terraces sit on are.",
+      "**Relief**: the total height of the hillside.",
+      "**Step height**: the height of each terrace, in metres. The relief divided by this is the number of steps.",
+      "**Riser softness**: how sharp the step edges are. Low is a hard vertical riser. High is a gentle ramp, so the terraces blur back into a slope."
+    ] },
+    { "t": "h", "text": "Stratovolcano" },
+    { "t": "p", "text": "The classic volcano: a tall cone with steep slopes near the top that ease into a long gentle apron at the bottom (Mount Fuji, Rainier). Unlike every other type, this one is a **landmark**, not a texture: one layer makes **one mountain**, placed exactly where you say. Gullies run down its sides like spokes, a crater sits at the top, and little cinder cones cluster around the base. A builder. Several layers make a range." },
+    { "t": "list", "items": [
+      "**Base radius**: how wide the mountain is at the bottom. The cone's slope follows from this and the height.",
+      "**Peak height**: how tall it stands, in metres.",
+      "**Center X** and **Center Z**: where it goes, as a percentage across the world. 50 and 50 puts it in the middle.",
+      "**Crater radius**: the size of the crater, as a share of the base radius.",
+      "**Crater depth**: how deep the bowl is.",
+      "**Ravines**: how deep the gullies on the flanks are. Zero gives a smooth cone. High gives a heavily eroded one.",
+      "**Cinder cones**: how many small satellite cones surround it. Zero is a lone peak."
+    ] },
+    { "t": "h", "text": "Flattening it into a real layer" },
+    { "t": "p", "text": "While a noise layer is live, its settings can change. When you are happy and want to draw on top of it, press **Flatten to bake** in the noise settings so the shape is fixed. Flattening is how the noise becomes ordinary editable terrain. Once flattened, the sliders go away, but Undo brings them back." },
+    { "t": "banter", "text": "Every seed is somebody's home planet. Reroll responsibly." }
+  ]
+}

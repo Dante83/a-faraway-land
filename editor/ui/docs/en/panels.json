@@ -1,0 +1,54 @@
+{
+  "id": "panels",
+  "group": "reference",
+  "order": 20,
+  "title": "Panels and menus",
+  "blurb": "A guided tour of every nook, with the nooks in the right order.",
+  "blocks": [
+    { "t": "fig", "id": "panels-map", "caption": "Where everything lives.",
+      "labels": { "alt": "Diagram of the editor window", "menu": "Menu bar", "workspace": "Terrain | World", "rail": "Left rail", "options": "Tool options", "viewport": "3D viewport", "overlays": "view modes, snap, camera", "minimap": "mini-map", "layers": "Layers", "props": "Properties", "status": "Status bar" } },
+    { "t": "h", "text": "Menu bar" },
+    { "t": "list", "items": [
+      "**File**: New Project, Open, Open Recent, Save, Project Properties, Import (Textures, Heightmap, Object), Export Heightmap, Compile Land, Preferences.",
+      "**Edit**: Undo, Redo, Cut, Copy, Paste.",
+      "**Help**: this book, and About.",
+      "On the right: the **workspace switcher** (Terrain or World), {{Undo}}Undo, {{Redo}}Redo, {{History}}**History**, and the light/dark theme toggle."
+    ] },
+    { "t": "h", "text": "Left rail" },
+    { "t": "p", "text": "A mode title, its tool sections (collapsible), then **Tool options** for the tool you picked, then a small inspector for modes that need one (objects, sounds, lights, routes). Drag the edge to resize it." },
+    { "t": "h", "text": "Viewport overlays" },
+    { "t": "list", "items": [
+      "**Top strip**: View Mode, Snap to Grid, Camera.",
+      "**Nav widget**: {{Fly}}Fly, {{Pan}}Pan, {{Zoom}}Zoom, {{Camera}}snapshot, {{Fullscreen}}fullscreen.",
+      "**Chips**: WORLD, HEIGHT and TRIS tell you about the world and the scene.",
+      "**Axis gizmo and coordinates HUD**."
+    ] },
+    { "t": "h", "text": "Right panel" },
+    { "t": "p", "text": "From top to bottom: the **mini-map**, the **Layers** and **Assets** tabs, a toolbar, the layer list, and the **Properties** pane." },
+    { "t": "h", "text": "The layer toolbar" },
+    { "t": "list", "items": [
+      "**Blend** (terrain layers): Add, Replace, Raise only, Lower only.",
+      "{{ArrowUp}}**Move up**, {{ArrowDown}}**Move down**, {{Folder}}**New subgroup**, {{Duplicate}}**Duplicate**, {{Plus}}**New layer**.",
+      "**Opacity** slider for any layer that is not a root.",
+      "{{More}}**Layer operations** (terrain only): Smooth, Raise/Lower, Clear, Erosion bake, Noise layer, Shore bake."
+    ] },
+    { "t": "p", "text": "In the list: click the eye ({{Eye}}) to hide, the arrow to collapse, double-click a name to rename, drag to reorder. Double-click a texture layer to open its material. The **Masks** section sits at the bottom of the list." },
+    { "t": "h", "text": "Properties pane" },
+    { "t": "p", "text": "Foldable sections for the selected layer. Water gets a solve row, Lighting gets the bake and Sun, Navmesh has its own bake, Paths has Road fit, Folders have Compose. Drag the divider to resize it, double-click to reset." },
+    { "t": "h", "text": "Status bar" },
+    { "t": "p", "text": "Tool, mode, navigation, memory and the undo counter. Click the undo counter to change the limit." },
+    { "t": "h", "text": "History" },
+    { "t": "p", "text": "The menu bar's {{History}}History button opens the operation list." },
+    { "t": "h", "text": "Dialogs you will meet" },
+    { "t": "table", "head": ["Dialog", "Use"], "rows": [
+      ["Import", "Bring in material textures (Albedo, Normal, ORM, Emissive)."],
+      ["Asset browsers", "Pick objects, sounds and light cookies; Ambience library for beds and playlists."],
+      ["Terrain Import / Export", "Heightmaps in and out."],
+      ["Erosion, Smooth, Shore, Insolation", "Terrain bake tools."],
+      ["Compile Land", "Build the finished world."],
+      ["Project Properties and Preferences", "World settings and language."],
+      ["Undo Limit", "How many steps to keep."]
+    ] },
+    { "t": "banter", "text": "If a panel is hiding, it is not lost. It is shy. Click the mode that owns it." }
+  ]
+}

@@ -1,0 +1,63 @@
+{
+  "id": "offset",
+  "group": "terrain",
+  "order": 70,
+  "title": "Offset, smooth and bakes",
+  "blurb": "The ⋯ menu in the Layers toolbar. Small power tools for the whole layer at once.",
+  "blocks": [
+    { "t": "p", "text": "Open the {{More}} menu above the layer list (it only exists for Terrain layers). The first three items change the **selected layer**. The three under the line **make a new layer**." },
+    { "t": "h", "text": "Raise / Lower…" },
+    { "t": "p", "text": "Moves the selected layer up or down by a number of metres, but **only where it has something drawn**. It is how you sink an imported heightmap that came in too high." },
+    { "t": "list", "items": [
+      "**Offset**: how many metres to shift.",
+      "**Cutoff**: places where the layer moved the ground by less than this do not count. Raise it to trim soft brush edges.",
+      "**Feather**: blends the shift in from the drawing's edge, over this distance.",
+      "Imports always count whole."
+    ] },
+    { "t": "p", "text": "It updates live while you drag. Click away to keep the change, [[Esc]] to cancel. It is one undo step, and the layer's opacity still scales it." },
+    { "t": "h", "text": "Smooth…" },
+    { "t": "p", "text": "Softens the whole selected layer, and adds the softening as one edit on that layer." },
+    { "t": "list", "items": [
+      "**Resolution**: 512², 1024², 2048² or Native. Higher is slower, and keeps more fine detail.",
+      "**Width (reach)**: how far the smoothing spreads. It counts blur passes, and each pass is one cell of the resolution you picked, so the **same Width reaches farther at a lower resolution**. If it did not smooth enough, raise Width or drop the resolution.",
+      "**Amount**: how much of the smoothed ground you want. At 100% the layer becomes the smoothed version. At 50% it ends up halfway between the two."
+    ] },
+    { "t": "h", "text": "Clear" },
+    { "t": "p", "text": "Empties the selected layer. It can be undone." },
+    { "t": "h", "text": "Erosion bake…" },
+    { "t": "p", "text": "Weathers the whole terrain with simulated rain and slumping rock, and puts the result in a **new layer**. Because it is a layer, you can fade it, mask it to one region, or hide it to compare. It is not the same thing as the Erode brush. See **Two kinds of erosion** in Terrain's Sculpting chapter." },
+    { "t": "table", "head": ["Control", "What it does"], "rows": [
+      ["**Resolution**", "The size of the grid the erosion is simulated on: 512², 1024², 2048², or Native. It changes the **look** as well as the speed. See below."],
+      ["**Rain (intensity)**", "How much water falls. More rain means more droplets, so more gullies."],
+      ["**Strength (carve)**", "How aggressively the water cuts and carries dirt away. Raise it for deeper ravines."],
+      ["**Channel depth**", "How deep the gullies go."],
+      ["**Valley carve**", "Large, branching valleys cut by routing the water downhill, in metres. The deeper it is, the more rivers deepen and widen as they go. Zero means droplets only, with no big valleys."],
+      ["**Talus angle**", "The steepest slope loose rock can hold."],
+      ["**Thermal passes**", "How many times loose rock slumps. More passes round off the gullies."],
+      ["**Seed**", "A different random rain."]
+    ] },
+    { "t": "h", "text": "Resolution is more than speed" },
+    { "t": "p", "text": "Bigger is slower, yes. But resolution also changes **what kind of erosion you get**, because every droplet's cut is spread over the same small number of grid cells. So the size of the cell decides how wide a channel can be:" },
+    { "t": "table", "head": ["Resolution", "What you tend to get"], "rows": [
+      ["**512² and 1024²**", "Wide, bold channels and broad valleys, with big simple drainage. The canyons are chunky and dramatic. Fast, so you can try things."],
+      ["**2048²**", "A good middle: plenty of branching and detail. It is where the dialog starts."],
+      ["**Native**", "The finest cut: narrow, intricate gullies and lots of tributaries. Slow, often minutes for a large world."]
+    ] },
+    { "t": "p", "text": "Channels narrower than one cell cannot exist at all, so a low resolution can never make fine gullies. The same seed and settings can give you quite different looking canyons at different resolutions. That is not a bug. It is a free way to get another style." },
+    { "t": "tip", "text": "Try at **1024²** first and see what you think. Pick the style you like, then go up to 2048² or Native for the final bake if you want finer detail. Expect it to look a little different, not just sharper." },
+    { "t": "h", "text": "Noise layer" },
+    { "t": "p", "text": "**Noise layer** also lives in this menu, but it gets a whole chapter of its own, because it thinks it is special. To be fair, it is. Every other item here is a one-off tool. A noise layer stays **live**, so you can keep changing its type and sliders. See Terrain's Noise generator chapter." },
+    { "t": "h", "text": "Shore bake…" },
+    { "t": "p", "text": "Dresses the water's edge, wherever the terrain crosses the water, and puts the result in a **new layer**. It needs a waterline: pick the **Ocean** (set a sea level in Project Properties first) or one of the lakes you placed. It has the same Resolution control as the others." },
+    { "t": "list", "items": [
+      "**Beach width** and **Beach slope**: the sand, and how steeply it climbs.",
+      "**Shelf width** and **Shelf depth**: the shallows that ramp down offshore before the drop.",
+      "**Seafloor silt** and **Silt smoothing**: how much the sea bed is built up and softened.",
+      "**Softness**: how gently it all blends into the land around it.",
+      "**Beach material**: optionally paints the shore band with a material as its own texture layer."
+    ] },
+    { "t": "p", "text": "Lakes and the ocean start from different presets: a lake gets a narrower, steeper bank than an ocean beach." },
+    { "t": "tip", "text": "Bakes are not live. Run one, look, and use Undo if you do not like it. The seed gives you a fresh roll, and Shore bake needs re-running after you reshape the coast." },
+    { "t": "banter", "text": "Erosion normally takes a few million years. Here it takes about as long as a cup of tea." }
+  ]
+}

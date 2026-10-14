@@ -1,0 +1,24 @@
+{
+  "id": "bake",
+  "group": "output",
+  "order": 10,
+  "title": "The bakes",
+  "blurb": "A bake is the editor doing a long sum so your players do not have to. There are several, and they are not all the same.",
+  "blocks": [
+    { "t": "warn", "text": "There is **no Bake menu item**. Each bake is a button in its own place, and **Compile Land** runs the ones it needs for you." },
+    { "t": "table", "head": ["Bake", "Where", "What it does", "When you need it"], "rows": [
+      ["**Erosion**", "Terrain layer ⋯ menu", "Carves valleys the way water would, using stream power.", "To make mountains look old."],
+      ["**Shore**", "Terrain layer ⋯ menu", "Shapes the ground where land meets water.", "After placing lakes or the sea."],
+      ["**Insolation**", "Mask generator", "Works out how much sun each spot gets over a year.", "For masks like “moss only on shady slopes”."],
+      ["**Solve Water**", "Water layer", "Derives lakes, rivers and falls from your intents.", "After placing or changing water."],
+      ["**Lighting**", "Lighting layer", "Probes and ambient occlusion for bounced light.", "Before you compile a lit world."],
+      ["**Navmesh**", "Navmesh layer", "Builds the walkable map.", "If anything walks or is spawned."],
+      ["**Acoustic**", "Listen & acoustics", "Terrain and object effects on sound.", "For realistic echo and muffling."]
+    ] },
+    { "t": "h", "text": "Stale bakes" },
+    { "t": "p", "text": "Most bakes remember what the world looked like when they ran. Change the land and the row tells you it is **stale**. Compile Land warns about bakes that failed or are only partly done." },
+    { "t": "h", "text": "Heights and the final flatten" },
+    { "t": "p", "text": "When you compile, all your layers are flattened into the final height tiles. The terrain is clamped to your project's elevation range." },
+    { "t": "tip", "text": "Do the cheap bakes while you work (Draft lighting is a few seconds) and save the expensive ones for just before Compile." }
+  ]
+}

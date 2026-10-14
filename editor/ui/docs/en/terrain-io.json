@@ -1,0 +1,62 @@
+{
+  "id": "terrain-io",
+  "group": "terrain",
+  "order": 75,
+  "title": "Import and export terrain",
+  "blurb": "Bring a heightmap in from another tool, or send yours out to one. A heightmap is a mountain range that has been flattened for travel.",
+  "blocks": [
+    { "t": "h", "text": "Importing a heightmap" },
+    { "t": "p", "text": "Choose **File ▸ Import ▸ Heightmap…**. A window opens with a square map of your world, empty and hopeful, with its size across the top. You can bring in several files at once, and each one becomes a **tile** that you place on the map." },
+    { "t": "steps", "items": [
+      "Press **+ Add files…** and pick your heightmaps. Each appears on the map as a small picture, and in the list at the side.",
+      "**Drag each tile into place.** One pixel is one metre, so a 1024 by 1024 image covers a square kilometre.",
+      "If the files are not already in metres, set **Black** and **White**: the height in metres that black pixels and white pixels stand for.",
+      "Press **Import**. It says how many layers it will make."
+    ] },
+    { "t": "p", "text": "These file types are understood: **RAW**, **R16**, **PNG**, **BMP**, **TIFF** and **EXR**, and the Second Life and OpenSim **RAW** files." },
+    { "t": "h", "text": "Placing tiles" },
+    { "t": "list", "items": [
+      "Tiles are shy creatures, and **Fit to grid** (on by default) is the gentle way to herd them into a line. It snaps tiles to cells the size of the first tile you added, which is exactly what you want for tiles that came out of one export. Drop a tile onto another and the two **swap** places.",
+      "Turn **Fit to grid** off to place tiles freely. They can then overlap, and the one you clicked last sits on top.",
+      "The list at the side has a thumbnail for each tile, and a bin to remove it. Click a name to bring that tile to the front."
+    ] },
+    { "t": "fig", "id": "heightmap-tiles", "caption": "Drag a tile into a cell and it snaps in. Drop it on another tile and the two trade places.",
+      "labels": { "alt": "The import window: three tiles placed in a grid, one being dragged to the empty cell, and two tiles swapping", "world": "Your world, in cells", "empty": "empty cell", "drag": "drag it in", "swap": "drop on a tile: swap", "key": "Fit to grid snaps tiles to the cells." } },
+    { "t": "h", "text": "Black and White" },
+    { "t": "p", "text": "Some files store **heights in metres** (the float formats: TIFF, EXR, RAW 32-bit, and Second Life RAW). They need no help. Others only store **shades**, and the shades mean nothing until you say which height is black and which is white. That is what the **Black** and **White** boxes are for. They only show up when you have added a file that needs them." },
+    { "t": "fig", "id": "heightmap-greys", "caption": "A heightmap is only a picture of shades. Black and White say what heights the shades stand for.",
+      "labels": { "alt": "A grey heightmap picture, a white to black ramp labelled with heights, and the hilly profile that results", "picture": "The file", "white": "White: 500 m", "black": "Black: 0 m", "top": "500 m", "zero": "0 m", "profile": "The ground", "key": "Say it wrong and the same picture gives a different mountain." } },
+    { "t": "p", "text": "And now, an interlude for a very important little poem." },
+    { "t": "story", "title": "A short ode to a flattened mountain", "paras": [
+      "A mountain, squashed to fit the post,\narrived as nothing but a grey.\nIt asked, “How tall am I?” Almost\nno one had thought to say.",
+      "So tell it: Black is nought, and White\nis five hundred metres high.\nIt stretches, sighs, and in the light\nstands up against the sky.",
+      "And if you lose the numbers, friend,\nthe file's own name has kept them well,\ntucked in politely at the end\nlike a note inside a shell.",
+      "So here's to every tidy tile\ndragged gently to its place,\none metre to a pixel, while\nthe mountains find their face.",
+      "— Claude"
+    ] },
+    { "t": "tip", "text": "If the terrain comes in too tall or too flat, you almost certainly typed the wrong Black or White. Undo, and try again. Files exported from this editor have the right numbers in their file name, such as `island-heightmap_0_340m.png`." },
+    { "t": "h", "text": "What you get" },
+    { "t": "p", "text": "**Every tile becomes a layer of its own**, so a whole export of sixteen tiles is sixteen layers, filed as one undo step. Do not panic. They are very well-behaved layers, and they file in quietly. Each layer uses the **Replace** blend, so inside its footprint the imported ground becomes the ground, and it sits just above the **Base Heightmap**, so everything you sculpt afterwards stays on top of it." },
+    { "t": "p", "text": "Because they are ordinary terrain layers, you can hide them, fade them with Opacity, or mask them. If an import came in at the wrong height, use **Raise / Lower…** from the {{More}} menu on it. Terrain's Offset, smooth and bakes chapter has the details." },
+    { "t": "fig", "id": "layer-stack", "caption": "Imported tiles sit just above the Base Heightmap, so your sculpting always lands on top.",
+      "labels": { "alt": "A stack: your sculpting, an imported tile, the Base Heightmap", "top": "Your sculpting", "topMode": "Add", "mid": "Imported tile", "midMode": "Replace", "base": "Base Heightmap", "baseMode": "floor", "order": "applied last", "first": "applied first", "note": "A whole export of sixteen tiles is sixteen of the middle layer." } },
+    { "t": "h", "text": "Exporting a heightmap" },
+    { "t": "p", "text": "**File ▸ Export Heightmap…** reads the finished terrain, with every layer added up at full detail, and writes it to a file. The first moment is the slow one, because the editor walks all over your world counting every hill, with a progress bar. After that, changing the options is instant." },
+    { "t": "table", "head": ["Format", "Good for"], "rows": [
+      ["PNG · 16-bit", "General use. Relative heights."],
+      ["RAW · 16-bit", "Unity and Unreal. Relative heights."],
+      ["RAW · 32-bit float", "Exact heights in metres."],
+      ["TIFF · 32-bit float", "GIS tools. Exact metres."],
+      ["EXR · 32-bit float", "Compositing and graphics tools. Exact metres."],
+      ["Second Life / OpenSim RAW", "Those worlds. Heights limited to 0 to 508 m."]
+    ] },
+    { "t": "list", "items": [
+      "**Size**: how many pixels the file has. **Native** is one pixel per metre. Some formats offer other sizes too.",
+      "**Height range** (16-bit formats): **Fit to terrain** uses your lowest and highest points, for the most detail. **World height range** uses the whole range your world allows, which stays the same from one export to the next."
+    ] },
+    { "t": "p", "text": "For the 16-bit formats the window prints the **Black** and **White** heights in metres. They are also tucked into the file's name. You need them to import the file correctly elsewhere, or back here." },
+    { "t": "warn", "text": "In the Second Life / OpenSim format, heights below 0 m or above 508 m will clamp. The window warns you when your terrain does that." },
+    { "t": "tip", "text": "Everything this editor exports can be imported again, so a heightmap is a handy way to move terrain between projects, or to back up a shape before an experiment." },
+    { "t": "banter", "text": "Nobody ever remembers to write down the black and white heights. Nobody. The file name remembers for you." }
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "id": "water",
+  "group": "world",
+  "order": 10,
+  "title": "Water and buoyancy",
+  "blurb": "You say where the water wants to be. Gravity does the paperwork.",
+  "blocks": [
+    { "t": "h", "text": "The idea: intents, then Solve" },
+    { "t": "p", "text": "You do not draw rivers. You place **intents** (a lake here, a spring there) and then press **Solve Water**. The solver works out the extent, the flow and the falls. Sea level is set in **Project Properties**." },
+    { "t": "fig", "id": "lake-level", "caption": "A lake fills to its level. Whatever it cannot hold spills out as a river.",
+      "labels": { "alt": "A lake in a basin with a river leaving it", "level": "lake level", "lake": "Lake", "river": "overflow becomes a river" } },
+    { "t": "h", "text": "The water tools" },
+    { "t": "table", "head": ["Tool", "What it does"], "rows": [
+      ["{{Lake}}**Lake**", "Click to place a lake. Set its **Level**, or pick a preset (Calm tarn, Murky pond, Clear lake). The level always wins, and overflow becomes rivers."],
+      ["{{Brush}}**Lake Paint**", "Paint where a lake should be. One painted lake per water layer."],
+      ["{{Spring}}**Water Source**", "A spring or inflow. Options: Flow Volume, Direction, Width, Height, Depth, Particle Life, Spray."],
+      ["{{Eraser}}**Dry Zone**", "Paint to hide water (or Restore it) in places you do not want any, such as inside a building."]
+    ] },
+    { "t": "warn", "text": "Drain/Absorb, River/Channel, Stairs and Bridge appear in the rail but are **not built yet**. Their info tips say so. Leave them alone for now." },
+    { "t": "h", "text": "Solve Water" },
+    { "t": "p", "text": "In the Properties pane of a water layer, **Solve Water** runs the hydrology. The ⚙ button opens its settings:" },
+    { "t": "list", "items": [
+      "**Solve resolution**: how finely the solver looks. Higher is slower and sharper.",
+      "**River width**: how wide a river gets for a given flow. Width is the factor times the square root of the flow.",
+      "**Meander**: lets channels wander off the straight steepest-downhill path so parallel streams can merge.",
+      "**Ambient runoff (rain)**: rain falls on every square kilometre and feeds rivers even with no sources placed. Set it to 0 for authored-only water.",
+      "**River absorb**: how fast rivers soak into the ground along their length.",
+      "**Auto-lakes in depressions**: let dips in the ground fill by themselves."
+    ] },
+    { "t": "tip", "text": "Compile Land re-solves at the resolution of your last solve, so settle your settings before you compile." },
+    { "t": "h", "text": "Things that float" },
+    { "t": "p", "text": "In an object's configuration there is a **Buoyancy** tab. Mark an object **buoyant**, size its collider box and set its density, and it bobs on the water in the running world. You can preview wind on it there too." },
+    { "t": "warn", "text": "The editor viewport has no live water surface for floating, so nothing bobs while you edit. Judge buoyancy in the Buoyancy tab's preview and in the compiled world." },
+    { "t": "banter", "text": "A lake that overflows is not a mistake. It is a river that has not been introduced to you yet." }
+  ]
+}

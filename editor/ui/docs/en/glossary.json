@@ -1,0 +1,36 @@
+{
+  "id": "glossary",
+  "group": "reference",
+  "order": 40,
+  "title": "Glossary",
+  "blurb": "Words that mean something specific around here.",
+  "blocks": [
+    { "t": "table", "head": ["Term", "Meaning"], "rows": [
+      ["**Layer**", "One unit of editing: a sculpt, a texture, a set of objects, a road. Layers stack, bottom to top."],
+      ["**Chunk**", "A family of layers of the same kind (Terrain, Texture, Objects, Sound, Water, Paths, Lighting, Navmesh, Ambience). Each has one root folder."],
+      ["**Mode**", "What the left rail is showing. Usually follows the layer you select."],
+      ["**Workspace**", "Terrain (3D) or World (flat map)."],
+      ["**Blend mode**", "How a terrain layer combines with the ones below: Add, Replace, Raise only, Lower only."],
+      ["**Mask**", "A picture saying where something applies. It shows red where it lets things through and dark where it hides them."],
+      ["**Folder / group**", "A layer that holds others. It can compose them as one (Isolate) or pass them through."],
+      ["**Feather**", "A soft edge on a selection or mask."],
+      ["**Pivot**", "The point a rotation or scale turns about. Shift-click the ground to place it."],
+      ["**Snap**", "Rounding movement to a grid or angle. Off by default."],
+      ["**Material**", "A set of texture maps (Albedo, Normal, ORM, Emissive) you paint onto the ground."],
+      ["**ORM**", "One texture holding Occlusion, Roughness and Metalness in its channels."],
+      ["**Scatter**", "Spraying many objects with random scale and spin."],
+      ["**Tile**", "A square piece of the world stored on disk, streamed in as needed."],
+      ["**LOD**", "Level of detail. Far-away ground and objects use coarser versions."],
+      ["**Op log**", "The ordered list of every edit you made. It is your project."],
+      ["**Bake**", "Pre-computing something expensive: lighting, water, erosion, navmesh, sound."],
+      ["**Compile**", "Baking everything and packaging it into a finished dist folder."],
+      ["**dist**", "The folder Compile makes: a self-contained build you can host anywhere."],
+      ["**Global illumination (GI)**", "Light bouncing from surface to surface, so a sunlit wall glows softly onto the ground beside it. A Global illumination source (“GI Source” in the rail) is a surface that glows."],
+      ["**Emitter**", "Something that makes sound from a place in the world."],
+      ["**Bed**", "An ambience layer: a sound or music playlist heard across a painted region."],
+      ["**Navmesh**", "The map of where characters can walk."],
+      ["**Insolation**", "How much sun a spot of ground receives. Used by masks."],
+      ["**Sea level**", "Height of the ocean surface."]
+    ] }
+  ]
+}

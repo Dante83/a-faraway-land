@@ -1,0 +1,44 @@
+{
+  "id": "select",
+  "group": "terrain",
+  "order": 30,
+  "title": "Selection and transforms",
+  "blurb": "Draw a boundary, then pick up everything inside it and put it somewhere else. Or just stop your brush from escaping.",
+  "blocks": [
+    { "t": "h", "text": "Selecting" },
+    { "t": "list", "items": [
+      "{{Marquee}}**Marquee**: drag a rectangle.",
+      "{{Lasso}}**Lasso**: draw any shape freehand.",
+      "**Feather** softens the edge of the selection, and **Smooth** rounds a lasso."
+    ] },
+    { "t": "keys", "rows": [
+      ["[[Shift]] + select", "Add to the selection."],
+      ["[[Ctrl]] + select", "Subtract from the selection."],
+      ["[[Esc]]", "Clear the selection."]
+    ] },
+    { "t": "p", "text": "Brushes and fills stay **inside** the selection while one exists, so it also works as a stencil." },
+    { "t": "tip", "text": "With nothing selected, the transform tools act on the whole layer. An empty selection means select all." },
+    { "t": "h", "text": "Transforming" },
+    { "t": "table", "head": ["Tool", "What it does"], "rows": [
+      ["{{Move}}**Move**", "Drag to carry what the selection covers. Use **Snap** and **Axis** to constrain it."],
+      ["{{Rotate}}**Rotate**", "Turn it. **Snap to Angle**, **Angle Step** and **Angle Start** make it exact."],
+      ["{{Scale}}**Scale**", "Grow or shrink it. **Scale Axes** can limit it to one direction, such as height only."]
+    ] },
+    { "t": "h", "text": "The pivot" },
+    { "t": "p", "text": "Rotate and Scale work about the selection's centre unless you move the **pivot**. [[Shift]] + click the ground to drop the amber pivot cursor, then turn or grow around it. Set **Pivot** back to Center any time." },
+    { "t": "h", "text": "Layer-scoped" },
+    { "t": "p", "text": "A transform affects only the **active layer's** edits, not the final composite. Select a different layer and the same selection moves a different pile of changes. The ground a move leaves behind is not left as a hole: it takes the height around its edge." },
+    { "t": "h", "text": "Copy, cut and paste" },
+    { "t": "p", "text": "[[Ctrl]] [[C]], [[Ctrl]] [[X]] and [[Ctrl]] [[V]] work on a selection in Geometry mode. This one is **not** layer-scoped the way Move is, so it is worth a minute:" },
+    { "t": "list", "items": [
+      "**Copy** takes a picture of the ground **as you see it**: every layer and the base heightmap, added up. Not just the active layer.",
+      "**Paste** puts that picture down at the cursor as new edits on the **active layer**.",
+      "**Cut** is a copy, and then the ground is dug out of the selection. The digging is recorded on the **active layer** too."
+    ] },
+    { "t": "p", "text": "Say a hill comes from your Sculpt layer, and your Noise layer is the active one. Copy the hill and you get the whole hill, not only the bumps from Noise. Paste it and the copy lands on the Noise layer." },
+    { "t": "warn", "text": "A cut is an edit on the active layer, not a deletion from the layers that built the hill. Hide or delete that layer and the cut ground comes back. If you only want to carry one layer's own edits, use **Move** instead. It is layer-scoped." },
+    { "t": "tip", "text": "**Want only one layer's changes?** Hide the other layers with their eyes first ({{EyeOff}}), then copy, cut or paste, and bring them back afterwards. Copy and Cut only see what is showing, so the hidden layers stay out of it. Remember that the Base Heightmap is a layer too." },
+    { "t": "tip", "text": "In Paint mode the same keys copy and paste the active layer's painted coverage, and Geometry copies carry the paint along with the height. With objects selected, in Objects mode, they copy the objects." },
+    { "t": "banter", "text": "Rotating a hill is, in the strictest sense, an act of geology. You are a very impatient continent." }
+  ]
+}

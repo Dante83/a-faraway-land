@@ -1,0 +1,37 @@
+{
+  "id": "obj",
+  "group": "surface",
+  "order": 40,
+  "title": "Objects",
+  "blurb": "Trees, rocks, huts, lamp posts. Bring in a model, then place one, or ten thousand.",
+  "blocks": [
+    { "t": "h", "text": "Importing models" },
+    { "t": "p", "text": "**File ▸ Import ▸ Object…** accepts **GLB** and **glTF**, **FBX**, and **OBJ** (with its **MTL**). Textures can come along as PNG, JPG, WebP, BMP or GIF. Non-glTF models are converted and kept as GLB inside your project." },
+    { "t": "warn", "text": "`.tga` textures cannot be decoded, and a missing texture shows up as a black model. If your model looks untextured, check for a sibling textures folder or convert the maps to PNG." },
+    { "t": "p", "text": "Imported models live in the **Assets** tab of the right panel, where you pick what to place. You can also attach lower-detail versions (**LODs**) so far-away copies are cheaper to draw." },
+    { "t": "h", "text": "Placing objects" },
+    { "t": "table", "head": ["Tool", "What it does"], "rows": [
+      ["{{Place}}**Place Object**", "Click to place one. Options: Scale, Scale Var, Tilt Jitter, and Align to the world or the surface normal."],
+      ["{{Scatter}}**Scatter**", "Drag to scatter inside the brush, or hold still and Fill packs the patch. **Spacing** overrides **Density**. **Avoid: Existing** fills gaps instead of stacking."],
+      ["{{Line}}**Line**", "Drag a straight run. Objects are laid along it at **Spacing**."],
+      ["{{Path}}**Path**", "Click points; double-click or [[Enter]] finishes, [[Esc]] cancels."],
+      ["{{Ruler}}**Scale Marker**", "Leaves a size reference (Box, Human or Tree) so you can judge scale. Markers are not placed objects. **Clear markers** removes them."],
+      ["{{Eraser}}**Erase**", "Drag to delete every object under the brush."]
+    ] },
+    { "t": "p", "text": "Scatter, Line and Path use a **palette**: add several assets and they mix. An empty palette uses the asset you picked. Scale multiplies the whole palette." },
+    { "t": "h", "text": "Moving things around" },
+    { "t": "list", "items": [
+      "{{Select}}**Pick** and {{Marquee}}**Marquee** select objects. [[Shift]] adds, [[Ctrl]] subtracts.",
+      "{{Move}}**Move**, {{Rotate}}**Rotate** and {{Scale}}**Scale** give you a gizmo with handles. Scale can go along one axis at a time.",
+      "For Rotate and Scale, [[Shift]]-click the ground to put the pivot cursor (amber) where you want to turn or grow from.",
+      "Snapping is off by default. Set a step in the viewport's top strip, and hold [[Ctrl]] to ignore the grid for one drag.",
+      "{{Link}}**Link / Unlink** joins several selected objects into one compound object. Select one linked object and click again to unlink."
+    ] },
+    { "t": "h", "text": "Sitting on the ground" },
+    { "t": "p", "text": "Objects can **conform** to the terrain, so a rock settles into the slope instead of hovering over it, and **fill-scatter** can bury the base. Both are per-asset settings in its Configure panel." },
+    { "t": "h", "text": "Materials tab" },
+    { "t": "p", "text": "Each material slot on a model can have its own maps assigned by hand, so you can fix or restyle a model without leaving the editor. Open it from the asset's settings." },
+    { "t": "tip", "text": "Grass-like objects with cut-out edges have a Transparency setting in Configure. It applies live, so you can watch the edges change." },
+    { "t": "banter", "text": "Warning: scattering 40,000 daisies is easy. Making them look intentional is the art." }
+  ]
+}

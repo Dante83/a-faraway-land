@@ -1,0 +1,40 @@
+{
+  "id": "paths",
+  "group": "surface",
+  "order": 30,
+  "title": "Roads and paths",
+  "blurb": "Click some points and get a road. The ground gets levelled, the surface gets painted, and the mesh gets laid.",
+  "blocks": [
+    { "t": "h", "text": "Drawing a route" },
+    { "t": "p", "text": "Switch to the **Paths** mode and choose {{Road}}**Road / Trail**." },
+    { "t": "steps", "items": [
+      "Click to drop route points along the way you want to go.",
+      "Double-click or press [[Enter]] to finish. [[Esc]] cancels.",
+      "Drag a point to reshape the route.",
+      "[[Shift]]-click a point to delete the whole route."
+    ] },
+    { "t": "p", "text": "Join a route back onto itself for a loop, or end it on another route for a junction." },
+    { "t": "h", "text": "What a route does to the land" },
+    { "t": "fig", "id": "road-carve", "caption": "A road on a slope cuts into the uphill side and builds up the downhill side.",
+      "labels": { "alt": "Cross-section of a road cut into a hillside", "road": "road surface", "cut": "cut", "fill": "fill", "orig": "original ground" } },
+    { "t": "h", "text": "Options" },
+    { "t": "table", "head": ["Option", "What it does"], "rows": [
+      ["**Width**", "How wide the road is."],
+      ["**Surface**", "**Texture** paints the ground, **Mesh** lays a 3D road, **Both** does both."],
+      ["**Path material** and **Tex Rotate**", "Which texture to paint, and which way its grain runs."],
+      ["**Kit**", "The set of mesh pieces used for the road. A kit is built right in the tool options out of models you have already imported, so there is no separate file to bring in. See Surface's Objects for importing models."],
+      ["**Max Grade**", "The steepest slope the route may have before it is levelled."],
+      ["**Cut ▸ Fill**", "Leans the road toward digging into the hill or building on top of it."],
+      ["**Surface Height**", "Lifts the road surface a little above the levelled ground."],
+      ["**Shoulder**", "How far the ground blends out from the road edge."],
+      ["**End Fade**", "Eases the route's ends into the landscape."],
+      ["**Sink**", "Presses the road down into the ground."],
+      ["**Stairs**", "Auto turns too-steep stretches into steps. **Step Rise** sets the step height."],
+      ["**Bridges**", "Auto lays decks where the ground drops away, if the kit has Bridge pieces. **Max Deck** limits the deck length. Off by default."],
+      ["**Blend**", "How the road combines with the terrain below."]
+    ] },
+    { "t": "warn", "text": "The separate **Stairs / Switchback**, **Bridge** and **River** tools are not built yet. For stairs, draw a Road / Trail with Stairs set to Auto. For bridges, use Bridges: Auto on a Road / Trail whose kit has Bridge pieces." },
+    { "t": "tip", "text": "If a road looks like it is floating or sinking after you changed the terrain nearby, the editor will warn you when you Compile that the route is out of date. Save, then compile again to fix it." },
+    { "t": "banter", "text": "All roads lead somewhere. Yours lead wherever you click." }
+  ]
+}

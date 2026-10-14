@@ -1,0 +1,46 @@
+{
+  "id": "keys",
+  "group": "reference",
+  "order": 10,
+  "title": "Hotkeys and modifier keys",
+  "blurb": "One rule covers most of the editor: Shift does the opposite. Learn that and you know half the shortcuts already.",
+  "blocks": [
+    { "t": "h", "text": "The Shift rule" },
+    { "t": "p", "text": "[[Shift]] is the **alternate action** for whatever you are doing. [[Ctrl]] comes second, and only where Shift is already taken. [[Alt]] works in a few places as a quiet alias for Shift, but some Linux window managers eat Alt-drags, so do not rely on it." },
+    { "t": "fig", "id": "modifier-card", "caption": "Shift: the same gesture, the other meaning.",
+      "labels": { "alt": "What Shift does", "head": "= the other thing", "stroke": "stroke", "strokeA": "Drag a brush", "strokeB": "Inverts it: Raise digs, paint erases, mask red becomes dark", "click": "click", "clickA": "Click with Flatten, Clone, Rotate, Scale", "clickB": "Picks a height, sets a source, places a pivot", "select": "select", "selectA": "Marquee, lasso, pick", "selectB": "Shift adds, Ctrl subtracts", "world": "world", "worldA": "Click a route or water marker", "worldB": "Deletes it" } },
+    { "t": "h", "text": "Keyboard" },
+    { "t": "keys", "rows": [
+      ["[[Ctrl]] [[Z]]", "Undo."],
+      ["[[Ctrl]] [[Shift]] [[Z]] or [[Ctrl]] [[Y]]", "Redo."],
+      ["[[Ctrl]] [[S]]", "Save."],
+      ["[[Ctrl]] [[C]] [[X]] [[V]]", "Copy, cut and paste the current selection or objects."],
+      ["[[W]] [[A]] [[S]] [[D]]", "Fly the camera."],
+      ["[[Q]] [[E]]", "Down and up."],
+      ["[[Esc]]", "Clears the selection, cancels a path, route or line in progress, finishes mask editing, closes popovers."],
+      ["[[Enter]] or double-click", "Finishes a path, route or sound line."],
+      ["[[Delete]] or [[Backspace]]", "Deletes the selected objects, sounds, lights or routes."],
+      ["[[Space]]", "Pan, in the World workspace."]
+    ] },
+    { "t": "p", "text": "On a Mac, [[⌘]] stands in for [[Ctrl]]." },
+    { "t": "h", "text": "Mouse and Shift, by tool" },
+    { "t": "table", "head": ["Where", "Shift does"], "rows": [
+      ["Sculpt and paint brushes", "Inverts the stroke."],
+      ["Flatten", "Click the ground to pick its height as the target."],
+      ["Clone", "Click to set the source, then drag to copy from it."],
+      ["Rotate and Scale", "Click the ground to place the pivot. In the World workspace, drag with Shift to snap rotation to 15°."],
+      ["Marquee, Lasso, Pick", "Adds to the selection. [[Ctrl]] subtracts."],
+      ["Paint Bucket and Ambience Fill", "Empties instead of fills."],
+      ["Paths and water", "Click a route to delete it. Drag to erase lake paint or a dry zone."],
+      ["Masks: + Generate", "Subtracts the generator."],
+      ["Height tools (World)", "Click the map to pick a height."]
+    ] },
+    { "t": "h", "text": "Ctrl, the second key" },
+    { "t": "list", "items": [
+      "Holding [[Ctrl]] while dragging objects turns snapping off for that drag.",
+      "[[Ctrl]] subtracts in the selection tools, because Shift already adds."
+    ] },
+    { "t": "tip", "text": "Some menu items show shortcuts that are display-only. If a shortcut does nothing, use the menu item." },
+    { "t": "p", "text": "Preferences ▸ Hotkeys is a placeholder for now. A list of every action and a way to rebind them is on the way." }
+  ]
+}

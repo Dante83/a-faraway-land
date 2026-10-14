@@ -1,0 +1,35 @@
+{
+  "id": "tex",
+  "group": "surface",
+  "order": 10,
+  "title": "Textures and materials",
+  "blurb": "Grass, rock, mud, snow. A material is a set of image maps; a texture layer decides where on the ground it shows.",
+  "blocks": [
+    { "t": "h", "text": "Importing a material" },
+    { "t": "p", "text": "**File ▸ Import ▸ Textures…** opens the material importer. Give the material a name, then drop image files onto its slots." },
+    { "t": "table", "head": ["Slot", "What it holds"], "rows": [
+      ["**Albedo**", "The base colour. Required. Read as sRGB."],
+      ["**Normal**", "Small bumps and dents. Read as linear."],
+      ["**ORM packed**", "Ambient occlusion, roughness and metalness packed into the red, green and blue channels. Linear."],
+      ["**Emissive**", "Glow. sRGB."]
+    ] },
+    { "t": "p", "text": "Under the ORM slot are channel chips for **AO**, **Rough** and **Metal**. Click a chip to say which channels your file really contains. A lone greyscale roughness map goes in the same slot, with only the roughness chip on." },
+    { "t": "warn", "text": "`.tga` files are accepted by the file picker but cannot be decoded, so they come out black. Convert them to PNG first. Some asset packs ship their maps as a second download (a `Textures` folder next to the model). Check for one." },
+    { "t": "h", "text": "Texture layers" },
+    { "t": "p", "text": "In the right panel, the **Texture** group holds your texture layers. Each one is a material plus a painted coverage map: where you have painted, that material shows. A new project starts with a few layers, such as grass as the base, rock on slopes, and dirt on low ground, using masks to decide where." },
+    { "t": "list", "items": [
+      "**Double-click** a texture layer to open its material.",
+      "**Tiling** sets how many times the image repeats across a stretch of ground. Smaller tiling stretches the image, larger tiling repeats it often.",
+      "Layers fold bottom to top, so a layer higher in the list paints over the ones beneath it.",
+      "Give a layer a **mask** and the material only appears where the mask is red. See Terrain's Masks chapter."
+    ] },
+    { "t": "fig", "id": "layer-stack", "caption": "Higher layers win. The base layer shows wherever nothing above it has been painted.",
+      "labels": { "alt": "Texture layers stacked", "top": "Snow", "topMode": "mask: high ground", "mid": "Rock", "midMode": "mask: steep slopes", "base": "Grass", "baseMode": "base layer", "order": "painted last", "first": "painted first", "note": "Each layer is one material + one coverage map." } },
+    { "t": "h", "text": "Many materials at once" },
+    { "t": "p", "text": "Every spot on the ground can blend several materials. The number of materials per map is not capped at eight, so go ahead and add that fifth shade of green." },
+    { "t": "h", "text": "Fine-tuning a material" },
+    { "t": "p", "text": "The material's own settings let you hand-assign the maps for each material slot, adjust how tall the surface looks (relief), and set the height-mask distance in metres for blending between materials." },
+    { "t": "tip", "text": "Texture tiles stream in as you approach them. If far-away ground looks blurry for a second after a long camera jump, that is just the tiles arriving." },
+    { "t": "banter", "text": "Fifty shades of grass is a perfectly respectable project goal." }
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "id": "paint",
+  "group": "surface",
+  "order": 20,
+  "title": "Painting",
+  "blurb": "Pick a texture layer, pick a brush, and paint the ground. Hold Shift to take paint away.",
+  "blocks": [
+    { "t": "p", "text": "Painting changes the **active layer's** coverage. Select a texture layer in the right panel first, otherwise you may be painting on something you did not mean to." },
+    { "t": "h", "text": "The brushes" },
+    { "t": "table", "head": ["Tool", "What it does"], "rows": [
+      ["{{Brush}}**Brush**", "Paints coverage under the cursor."],
+      ["{{Bucket}}**Paint Bucket**", "Fills the active layer, inside the selection if you have one."],
+      ["{{Eraser}}**Eraser**", "Removes coverage."],
+      ["{{Blur}}**Blur**", "Softens edges between painted and unpainted ground."]
+    ] },
+    { "t": "p", "text": "Brush, Eraser and Blur share the same options: **Size** (in metres), **Strength**, **Flow**, and a **Brush tip**." },
+    { "t": "list", "items": [
+      "**Strength** is how much each stroke lays down.",
+      "**Flow** is how fast paint builds up while you drag.",
+      "**Brush tip** picks a shape, with Hardness and Squareness. Some tips, like cracks and splatters, leave texture of their own."
+    ] },
+    { "t": "fig", "id": "brush-falloff", "caption": "A soft tip fades slowly to nothing. A hard tip stays strong right up to its edge.",
+      "labels": { "alt": "Brush falloff for soft, medium and hard tips", "soft": "Soft", "medium": "Medium", "hard": "Hard" } },
+    { "t": "h", "text": "Your own brush tips" },
+    { "t": "p", "text": "Painting has its own set of brush tips, separate from the sculpting ones. Press the import button ({{Import}}) beside the brush tip in the tool options to add your own pictures: leaves, grit, scratches, a dragon. Use **black and white** images: white paints hardest, black paints nothing. Colour images are mostly read through their red channel, and transparency is ignored. See Terrain's Sculpting chapter for more." },
+    { "t": "h", "text": "Shift does the opposite" },
+    { "t": "p", "text": "Hold [[Shift]] while painting and the brush erases instead. The same goes for the bucket: [[Shift]]-click empties instead of fills." },
+    { "t": "h", "text": "The bucket in detail" },
+    { "t": "p", "text": "Click to fill the active layer, inside the selection if there is one. Its options:" },
+    { "t": "list", "items": [
+      "**Fill**: **Solid** is the same everywhere. **Gradient** fades along a line you drag from start to end. **Pattern** fills with a pattern.",
+      "**Region**: **Contig** fills the connected area around your click. **Global** fills everywhere on the layer that matches.",
+      "**Strength**: how strongly the fill is applied."
+    ] },
+    { "t": "tip", "text": "To paint only on slopes, or only above a certain height, do not hand-paint it. Give the layer a mask that does it for you." },
+    { "t": "h", "text": "Keep it inside the lines" },
+    { "t": "p", "text": "Make a selection with the Marquee or Lasso first and paint stays inside it. [[Shift]] adds to the selection, [[Ctrl]] subtracts, and [[Esc]] clears it." },
+    { "t": "banter", "text": "Bob Ross would tell you there are no mistakes, only happy little Undos." }
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "id": "sound",
+  "group": "world",
+  "order": 30,
+  "title": "Sound and ambience",
+  "blurb": "A world that looks lovely and sounds like nothing is a very fancy photograph.",
+  "blocks": [
+    { "t": "h", "text": "Two ways to make noise" },
+    { "t": "fig", "id": "sound-range", "caption": "Emitters sit at a point and fade with distance. Beds fill a painted region and get louder as you walk in.",
+      "labels": { "alt": "An emitter with range rings, and a painted ambience region with a hole", "emitter": "Emitter: audible within its range", "bed": "Bed: audible inside the painted area", "hole": "erased clearing" } },
+    { "t": "h", "text": "Importing sounds" },
+    { "t": "p", "text": "Sounds live in the **Sound Library**. Open it from the Sound tools and press **Import…** to add files: **OGG**, **MP3**, **WAV**, **M4A**, **AAC**, **FLAC**, **WebM** or **Opus**. You can add several at once. Everything you place, emitters and beds alike, then picks its sounds from the library." },
+    { "t": "h", "text": "Emitters (Sound mode)" },
+    { "t": "list", "items": [
+      "{{PointEmit}}**Point Emitter**: click to place. A ring shows its audible range.",
+      "{{Line}}**Line/Spline Emitter**: sound along a path, such as a stream bank. Choose Straight or Curve.",
+      "Both take a **Clip**, a **Volume** (0 to 200%), a **Trigger** and a **Condition** (time of day, weather, water)."
+    ] },
+    { "t": "tip", "text": "Loudness and range belong to the **clip** in the Sound Library, not the emitter. If a sound is too quiet or carries too far, fix it on the clip." },
+    { "t": "h", "text": "Ambience beds (Ambience mode)" },
+    { "t": "p", "text": "A **bed** is a layer of background sound or music played from a reusable **playlist**. The Ambience tools paint where it is audible:" },
+    { "t": "table", "head": ["Tool", "What it does"], "rows": [
+      ["{{Brush}}**Paint**", "Paint where the bed is audible. Sounds grow louder the deeper inside you go. [[Shift]]-drag erases."],
+      ["{{Bucket}}**Fill**", "Make the bed audible everywhere, like a title theme. [[Shift]]-click clears it."],
+      ["{{Eraser}}**Erase**", "Cut the region back. Erase always wins over paint, so you can carve a clearing out of a forest bed."]
+    ] },
+    { "t": "p", "text": "Wind and the ocean already come with the world, so beds are for everything else: crickets in a meadow, seagulls on the coast, the chatter of a forest. Playlists are named assets you can reuse across beds. Use the Ambience library to manage them, and a bed layer's **Plays** section to choose one." },
+    { "t": "h", "text": "Listening and acoustics" },
+    { "t": "p", "text": "The **Listen & acoustics** section lets you walk the world with ears on. Without a bake it is a distance-only preview. **Bake acoustics** adds the effect of terrain and objects blocking and echoing sound. When you change the land, a **bake stale** chip tells you to re-bake." },
+    { "t": "h", "text": "Wind and water voices" },
+    { "t": "p", "text": "Wind and water get their own sound, made live from the shape of the land and the weather rather than from fixed clips. They come with the world and need no setup. Their quality follows your bake." },
+    { "t": "banter", "text": "Somewhere a bird is singing for no one. Paint a bed over it and give it an audience." }
+  ]
+}

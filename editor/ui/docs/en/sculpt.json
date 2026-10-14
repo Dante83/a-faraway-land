@@ -1,0 +1,121 @@
+{
+  "id": "sculpt",
+  "group": "terrain",
+  "order": 20,
+  "title": "Sculpting",
+  "blurb": "The Geometry mode: pick up the ground, squish it, and put it down somewhere else.",
+  "blocks": [
+    { "t": "h", "text": "The brushes" },
+    { "t": "p", "text": "Every sculpting brush paints into the **active terrain layer**, so pick the layer first. Nothing you do here is permanent: it is all edits on a layer, and layers can be hidden, masked, faded or deleted." },
+    { "t": "table", "head": ["Tool", "What it does"], "rows": [
+      ["{{Raise}}**Raise**", "Builds the ground up. Hills and mounds."],
+      ["{{Lower}}**Lower**", "Digs it down. Ditches, riverbeds, craters."],
+      ["{{Smooth}}**Smooth**", "Relaxes bumps. **Iterations** sets how hard."],
+      ["{{Flatten}}**Flatten**", "Pulls the ground toward a target height. See below."],
+      ["{{Ridge}}**Ridge**", "Pinches a crest. **Sharpness** sets how knife-like."],
+      ["{{Erode}}**Erode**", "Slumps steep ground downhill. Not the Erosion bake, see below."],
+      ["{{Noise}}**Noise**", "Roughens with noise. See below."],
+      ["{{Stamp}}**Clone**", "Copies terrain from one place to another."]
+    ] },
+    { "t": "h", "text": "Brush options" },
+    { "t": "p", "text": "Most brushes share the same controls." },
+    { "t": "list", "items": [
+      "**Size**: the brush radius, in metres.",
+      "**Strength**: for Raise, Lower, Ridge and Noise this is metres per dab, so it is a real height change.",
+      "**Flow**: how quickly a stroke builds up while you drag. Low flow gives you a gentle build. High flow gets there fast.",
+      "**Brush tip**: the shape of the brush. See below."
+    ] },
+    { "t": "h", "text": "Brush tips" },
+    { "t": "p", "text": "The tip decides what shape each dab leaves behind. It is the picture at the bottom of the tool options, and the strip under it holds the tips you can pick." },
+    { "t": "fig", "id": "brush-falloff", "caption": "Softer brushes blend into the ground. Harder ones leave an edge.",
+      "labels": { "alt": "Brush falloff for soft, medium and hard brushes", "soft": "Soft", "medium": "Medium", "hard": "Hard" } },
+    { "t": "table", "head": ["Tip", "What it gives you"], "rows": [
+      ["**Round**", "The plain brush. **Hardness** sets how soft the edge is (the picture above). **Squareness** pushes the circle towards a square, for banks, pads and anything man-made."],
+      ["**Splatter**, **Cliff**, **Crack**", "Tips made from pictures instead of circles, so each dab leaves a ragged, broken, natural-looking shape. Try Crack for fissures and Cliff for rocky faces."]
+    ] },
+    { "t": "p", "text": "Tips made from a picture can be **Rotated** by a fixed angle, and **Rotation Jitter** turns each dab a random amount, so a stroke does not look stamped." },
+    { "t": "h", "text": "Make your own tip" },
+    { "t": "p", "text": "Press the import button ({{Import}}) beside the brush tip to add your own pictures. Use a **black and white** (greyscale) image: **white pushes hardest, black pushes nothing**, and greys are in between. A black and white picture of rocks, scratches, scales or a very small dragon will leave exactly that shape in the ground." },
+    { "t": "warn", "text": "Colour images are not read as brightness. The brush mostly looks at the **red** channel, so a bright blue shape counts as nearly black. Transparency is ignored too. Convert the picture to greyscale, and fill any see-through parts with black, before importing." },
+    { "t": "p", "text": "The built-in Splatter, Cliff and Crack tips look like coloured static if you open the files. That is on purpose. They hide a much smoother grey ramp inside the three colour channels, so their edges fall off without visible steps. Your own greyscale images have 256 levels instead, which is plenty for most shapes." },
+    { "t": "tip", "text": "Painting has its own, separate set of tips, because a good terrain tip and a good texture tip are rarely the same picture." },
+    { "t": "h", "text": "Shift flips it" },
+    { "t": "p", "text": "[[Shift]] is the alternate action. With a brush, it inverts the stroke: Raise becomes Lower, and the other way round. Most picking jobs use it too." },
+    { "t": "keys", "rows": [
+      ["[[Shift]] + drag", "Inverts the stroke."],
+      ["[[Shift]] + click (Flatten)", "Picks the ground height under the cursor as the target."],
+      ["[[Shift]] + click (Clone)", "Sets the source, marked by a blue crosshair."]
+    ] },
+    { "t": "h", "text": "{{Flatten}}Flatten" },
+    { "t": "p", "text": "Flatten pulls the ground toward a target. Two choices decide what it does." },
+    { "t": "table", "head": ["Setting", "Choices"], "rows": [
+      ["**Target**: where to flatten to", "**Average** is the average height under the brush, so it levels the spot out around where it already is. **Height** is a fixed height in metres that you type in, or pick off the ground with the eyedropper ({{Dropper}}) or [[Shift]] + click."],
+      ["**Direction**: what it may do", "**Both** pulls the ground to the target from above and below. **Lower only** only cuts, so it shaves peaks and never fills. **Raise only** only fills, so it fills hollows and never cuts."]
+    ] },
+    { "t": "p", "text": "The combinations are where it gets useful:" },
+    { "t": "table", "head": ["I want to...", "Use"], "rows": [
+      ["Level a building pad on a slope", "**Height** (picked from the spot you want) with **Both**. Cut and fill, in one stroke."],
+      ["Cut a ledge or terrace into a hillside", "**Height** with **Lower only**. It shaves the hill down to the ledge and leaves everything lower alone."],
+      ["Fill a hollow or a pothole", "**Average** with **Raise only**."],
+      ["Take the tops off a bumpy area without making holes", "**Average** with **Lower only**."],
+      ["Make steps", "A few strokes of **Height** with **Both**, picking a new height for each step."]
+    ] },
+    { "t": "h", "text": "{{Stamp}}Clone" },
+    { "t": "steps", "items": [
+      "[[Shift]] + click the ground you want to copy. A blue crosshair marks it.",
+      "Drag where you want the copy to appear.",
+      "Switching tools clears the source."
+    ] },
+    { "t": "h", "text": "{{Noise}}Noise" },
+    { "t": "p", "text": "Noise adds bumpiness: lumps on a hillside, a rough surface on a mountain, the uneven look that flat ground never has. It is the same noise every time, set by the **Seed**, so painting the same spot twice adds up in the same pattern instead of reshuffling. Change the seed for a different pattern. [[Shift]] subtracts the same bumps it would add, which makes a decent anti-noise." },
+    { "t": "p", "text": "**Strength** is how tall the bumps get, in metres. Half a metre gives a gentle unevenness. Twenty metres gives badlands. The terrain is sampled about once per metre, so bumps smaller than a few metres across cannot show up. Gravel, pebbles and cracks are a job for the material's own textures and relief, not for the height." },
+    { "t": "p", "text": "**Frequency** sets how big the bumps are, and **Octaves** sets how many sizes of bump are laid on top of each other. These two are the ones worth understanding." },
+    { "t": "table", "head": ["Frequency", "Size of the bumps", "Looks like"], "rows": [
+      ["1 to 4", "about 60 to 250 m", "Broad swells and long, lazy hills."],
+      ["5 to 12", "about 20 to 50 m", "Rolling country. The default is 12."],
+      ["13 to 32", "about 8 to 20 m", "Lumpy, hummocky ground. Small mounds and hollows."],
+      ["33 to 64", "about 4 to 8 m", "The finest this brush can do: choppy, scuffed-looking ground that is bumpy up close."]
+    ] },
+    { "t": "table", "head": ["Octaves", "What you get"], "rows": [
+      ["1", "Smooth, blobby lumps of one size. Looks like cloud shapes in clay."],
+      ["2 to 3", "Soft, natural-looking undulation. Good for ground that should not draw attention."],
+      ["4 (the default)", "Bumps with smaller bumps on them. This is the look of most real ground."],
+      ["5 to 8", "Craggy and weathered. Each octave is half the size of the last, so past 5 or so you are mostly adding detail too tiny to see at normal distances."]
+    ] },
+    { "t": "tip", "text": "The size of the biggest bump is set by **Frequency**, and the smallest by **Frequency and Octaves together**. Pick the frequency first for the main shape, then add octaves until it stops looking like a blob. For whole landscapes, not just a rough patch, use a **Noise layer** instead. See Terrain's Noise generator chapter." },
+    { "t": "h", "text": "Two kinds of erosion" },
+    { "t": "p", "text": "There are two things in the editor with erosion in their name, and they are about as alike as a gardener and a glacier. Pick the wrong one and you will either wait for a bake that was not what you wanted, or watch your brush do next to nothing. So:" },
+    { "t": "story", "title": "The gardener and the glacier", "paras": [
+      "The **Erode brush** is the gardener. It lives in your hand. You walk up to a steep, over-confident slope, wave it about, and loose rock slumps down the hill and piles up at the bottom, because gravity said so. There is no water in it and no rain. It only knows one trick: that is too steep, so it falls over. It works where you paint, it works right now, and it is just another brush stroke on your layer.",
+      "The **Erosion bake** is the glacier. (Or the river, or the rain. Close enough.) It does not care where you are standing. It reads the **whole world**, drops a great many tiny raindrops on it, lets each one run downhill picking up dirt and putting it down again, then lets the loose rock slump on top. Gullies appear. Valleys deepen. It takes a while, and when it is done, it hands you a **brand new layer** with the result in it, then goes back to being a rock.",
+      "The gardener tidies. The glacier decides what the landscape is **about**. You usually want both, in that order: bake first, tidy after."
+    ] },
+    { "t": "table", "head": ["", "{{Erode}}Erode brush", "{{More}}Erosion bake"], "rows": [
+      ["**Where it lives**", "Sculpting tools, left rail.", "The ⋯ menu above the layer list. Terrain layers only."],
+      ["**What it simulates**", "Slumping only: steep slopes shed rock downhill. No water.", "Rain running downhill, carrying dirt and dropping it, plus slumping. It can carve a whole valley."],
+      ["**Reach**", "Under the brush.", "The whole world at once."],
+      ["**Speed**", "Instant.", "Seconds at low resolution, minutes at Native."],
+      ["**Where the result goes**", "Into the active layer as ordinary strokes.", "Into a **new layer** of its own."],
+      ["**Controls**", "**Size**, **Strength**, **Sediment**.", "A dialog: **Resolution**, **Rain**, **Strength**, **Channel depth**, **Valley carve**, **Talus angle**, **Thermal passes**, **Seed**."],
+      ["**Undoing it**", "[[Ctrl]] [[Z]], or erase the strokes.", "Hide, delete or fade the layer, or mask it to just the area you like."],
+      ["**Best for**", "Softening a crisp, fresh-looking slope. Making a cliff look like it has been standing a while.", "Making terrain that looks like it has a history. Mountains that have seen some rain."]
+    ] },
+    { "t": "h", "text": "The Erode brush" },
+    { "t": "list", "items": [
+      "**Sediment**: how much of the too-steep part slumps with each dab. Low is a nibble, high is a landslide.",
+      "**Strength** and **Flow** decide how much each dab does, and how fast a stroke builds up.",
+      "[[Shift]] only deposits, so material piles up without anything being cut away. It is a good way to build a gentle apron of rubble at the foot of a cliff."
+    ] },
+    { "t": "p", "text": "It only moves things that are steeper than the rest angle, so it leaves gentle ground alone. Gentle terrain barely changes. That is the point." },
+    { "t": "h", "text": "The Erosion bake" },
+    { "t": "p", "text": "Open the {{More}} menu above the layer list and pick **Erosion bake…**. The full list of settings is in Terrain's Offset, smooth and bakes chapter. Four things are worth knowing before you press the button:" },
+    { "t": "list", "items": [
+      "**It amplifies what is there.** Raindrops make existing hills and slopes more dramatic, but they cannot invent a canyon on flat ground. For that, raise **Valley carve**, or start with some relief (a Noise layer works well).",
+      "**More thermal passes smooth the gullies out.** Slumping fills in crevices, so use one or two passes for sharp gullies, and more for a worn, rounded look.",
+      "**Lower resolution cuts bolder.** Native is the finest and the slowest. A lower resolution gives you deeper, more dramatic channels in a fraction of the time, so start low and look.",
+      "**It is a layer, so it obeys layer rules.** Fade it with Opacity, mask it to one part of the world, or hide it to compare."
+    ] },
+    { "t": "tip", "text": "Stuck with a harsh edge? Smooth it. Stuck with a mushy blob? Switch to a harder brush or Ridge. Stuck with terrain that looks like it was made yesterday? Bake some erosion, then tidy the worst of it with the Erode brush." },
+    { "t": "banter", "text": "Rumour says the first mountain ever made with this editor was an accident. Do not let that stop you." }
+  ]
+}

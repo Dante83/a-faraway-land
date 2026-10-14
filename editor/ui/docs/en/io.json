@@ -1,0 +1,86 @@
+{
+  "id": "io",
+  "group": "output",
+  "order": 30,
+  "title": "Import and export",
+  "blurb": "Everything that goes in or out, and which chapter tells you how.",
+  "blocks": [
+    {
+      "t": "p",
+      "text": "Each kind of thing is imported where you use it, and its chapter has the details. This page is the map."
+    },
+    {
+      "t": "table",
+      "head": [
+        "What",
+        "Where you find it",
+        "Files",
+        "Read about it in"
+      ],
+      "rows": [
+        [
+          "{{Geometry}}**Heightmaps**, in",
+          "**File ▸ Import ▸ Heightmap…**",
+          "RAW, R16, PNG, BMP, TIFF, EXR, Second Life RAW",
+          "Terrain's Import and export terrain"
+        ],
+        [
+          "{{Geometry}}**Heightmaps**, out",
+          "**File ▸ Export Heightmap…**",
+          "PNG, R16, RAW float, TIFF, EXR, Second Life RAW",
+          "Terrain's Import and export terrain"
+        ],
+        [
+          "{{Paint}}**Materials**",
+          "**File ▸ Import ▸ Textures…**",
+          "Image files for each map (not TGA)",
+          "Surface's Textures and materials"
+        ],
+        [
+          "{{Objects}}**Models**",
+          "**File ▸ Import ▸ Object…**",
+          "GLB, glTF, FBX, OBJ with MTL",
+          "Surface's Objects"
+        ],
+        [
+          "{{Brush}}**Brush tips**",
+          "The {{Import}} button beside the brush tip, in the tool options",
+          "Greyscale images",
+          "Terrain's Sculpting and Surface's Painting"
+        ],
+        [
+          "{{Sound}}**Sounds**",
+          "**Import…** in the Sound Library",
+          "OGG, MP3, WAV, M4A, AAC, FLAC, WebM, Opus",
+          "World's Sound and ambience"
+        ],
+        [
+          "{{Lighting}}**Light cookies**",
+          "The cookie library",
+          "PNG, JPG, WebP, GIF",
+          "World's Lighting and sky"
+        ],
+        [
+          "{{Road}}**Road kits**",
+          "Built in the tool options from models you have already imported. No separate file.",
+          "None",
+          "Surface's Roads and paths"
+        ],
+        [
+          "{{Bake}}**The finished world**",
+          "**File ▸ Compile Land…**",
+          "A folder ready to ship",
+          "Output's Compile Land"
+        ]
+      ]
+    },
+    {
+      "t": "warn",
+      "text": "The editor cannot read TGA textures: they load as black. Convert them to PNG first. Some asset packs ship textures as a second download in a folder next to the model, so check there if a model looks untextured."
+    },
+    {
+      "t": "tip",
+      "text": "Models, sounds and cookies all land in a **library** first, and you pick from the library when you place them. The one-time import is just stocking the shelves."
+    }
+  ]
+}

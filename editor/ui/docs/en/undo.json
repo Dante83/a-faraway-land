@@ -1,0 +1,20 @@
+{
+  "id": "undo",
+  "group": "basics",
+  "order": 40,
+  "title": "Undo, redo and history",
+  "blurb": "The safety net that makes everything else brave.",
+  "blocks": [
+    { "t": "keys", "rows": [
+      ["[[Ctrl]] [[Z]]", "Undo."],
+      ["[[Ctrl]] [[Shift]] [[Z]] or [[Ctrl]] [[Y]]", "Redo."]
+    ] },
+    { "t": "p", "text": "On a Mac, use [[⌘]] instead of [[Ctrl]]. The {{Undo}}Undo and {{Redo}}Redo buttons in the menu bar do the same thing." },
+    { "t": "h", "text": "Undo knows where you are" },
+    { "t": "p", "text": "Undo goes to the most specific thing you are working on first: the World workspace, then a mask you are editing, then the selected layer, then the project-wide history. So if you are painting a mask, Undo undoes the mask stroke, not something from ten minutes ago." },
+    { "t": "h", "text": "History panel" },
+    { "t": "p", "text": "Open {{History}}**History** from the menu bar to see the list of operations. The status bar shows `UNDO n/limit`: click it to change the limit (200 by default)." },
+    { "t": "tip", "text": "After an undo that touches lots of terrain, a progress overlay may appear while the terrain is rebuilt. Give it a moment." },
+    { "t": "banter", "text": "Undo is not a character flaw. Use it liberally." }
+  ]
+}

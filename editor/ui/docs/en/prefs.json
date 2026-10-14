@@ -1,0 +1,15 @@
+{
+  "id": "prefs",
+  "group": "output",
+  "order": 40,
+  "title": "Preferences",
+  "blurb": "Not many knobs yet. Two to be exact, and one of them is mostly a promise.",
+  "blocks": [
+    { "t": "p", "text": "Open **File ▸ Preferences…**. The left list has two sections." },
+    { "t": "h", "text": "Language" },
+    { "t": "p", "text": "Chooses the language of the editor. Only **English** ships for now. The dropdown is there so the setting has a home when more arrive." },
+    { "t": "h", "text": "Hotkeys" },
+    { "t": "p", "text": "A list of every action and its shortcut will live here, with a search box and **Reset all**. For now it is an empty shell. The current shortcuts are in the Hotkeys and modifiers chapter." },
+    { "t": "tip", "text": "Other settings live where you use them: the sea level and elevation range are in Project Properties, the undo limit is in the status bar, and the light/dark theme is a button in the menu bar." }
+  ]
+}

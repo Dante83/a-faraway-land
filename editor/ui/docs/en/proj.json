@@ -1,0 +1,36 @@
+{
+  "id": "proj",
+  "group": "basics",
+  "order": 30,
+  "title": "Projects and saving",
+  "blurb": "A project is just a folder. Here is what is in it, and the difference between Save and Compile.",
+  "blocks": [
+    { "t": "h", "text": "The Start page" },
+    { "t": "p", "text": "When the editor opens you land on the **Start page**: your recent projects, with details (last saved, world size, height range) on the right. **Browse…** opens a project from anywhere, **New Project** makes one. Right-click a project to remove it from the list or show it in its folder." },
+    { "t": "h", "text": "Making a new project" },
+    { "t": "list", "items": [
+      "**Name and Location**: the project becomes a folder with your name, inside the location you choose.",
+      "**World width and depth**: in metres, in steps of 256 m, up to 65,536 m. **This cannot be changed later.**",
+      "**Highest and lowest possible elevation**, and a **starting elevation** for the flat ground you begin with.",
+      "**Sea level**: where the water sits."
+    ] },
+    { "t": "h", "text": "Project Properties" },
+    { "t": "p", "text": "**File ▸ Project Properties…** lets you read the world size, change sea level, and change the elevation range (between -11,000 m and 9,000 m, at least 10 m apart)." },
+    { "t": "warn", "text": "Changing the elevation range rewrites every height tile. If the new range would cut off part of your terrain, the editor warns you first and offers **Flatten and apply**. Heights outside the range are clamped." },
+    { "t": "h", "text": "Save is not Compile" },
+    { "t": "fig", "id": "bake-flow", "caption": "Save keeps your work. Compile makes the world you can ship.",
+      "labels": { "alt": "Author, save, compile, dist folder", "author": "Author", "authorSub": "sculpt, paint, place", "save": "Save", "saveSub": "Ctrl+S", "compile": "Compile Land", "compileSub": "bakes, then packages", "tiles": "tiles", "lights": "lights", "water": "water", "sound": "sound", "nav": "navmesh", "dist": "dist/  (ready to host)", "note": "Save never bakes." } },
+    { "t": "list", "items": [
+      "**Save** ([[Ctrl]] [[S]]) writes your layers, assets and settings so you can come back. It does not bake anything.",
+      "**Compile Land** bakes the world and copies a finished, self-contained `dist/` folder. See the Output chapters."
+    ] },
+    { "t": "h", "text": "What is in the folder" },
+    { "t": "table", "head": ["File", "What it is"], "rows": [
+      ["`<name>.aland`", "The project's main file: name, settings, format version."],
+      ["`layers.json`", "Every edit you made, in order. This is your actual work."],
+      ["`map.json`", "What the runtime reads to load the world."],
+      ["tiles, models, audio", "The heavy binary stuff."]
+    ] },
+    { "t": "tip", "text": "A project is a plain folder, so backing it up is just copying it. Sync it, zip it, put it on a USB stick." }
+  ]
+}

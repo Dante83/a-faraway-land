@@ -1,70 +1,163 @@
 /* Help ▸ Documentation and Help ▸ About A Faraway Land.
-   The book's text lives in docs-content.js (ALAND_DOCS, from docs-content.js), not here. */
+   The book's text lives in docs-content.js (loaded by docs-content.js from ui/docs/<locale>/), not here. */
 
 import React from "react";
 import { version as EDITOR_VERSION } from "../package.json";
 import { I } from "./icons.jsx";
-import { ALAND_DOCS } from "./docs-content.js";
+import { docsUi, docsChapters, currentDocsLocale } from "./docs-content.js";
+import { FIGURES } from "./docs/figures.jsx";
 
 const ALAND_GITHUB_URL = "https://github.com/Dante83/a-faraway-land";
 
+// Inline markup the chapter JSON may use: **bold**, `code`, [[Key]] for a keycap, {{Icon}} for the
+// editor's own icon (any name in icons.jsx). An unknown icon name shows as visible text, on purpose.
+function inline(text, keyBase) {
+  const out = [];
+  const re = /(\*\*[^*]+\*\*|`[^`]+`|\[\[[^\]]+\]\]|\{\{[^}]+\}\})/g;
+  let last = 0, m, n = 0;
+  const s = String(text == null ? "" : text);
+  while ((m = re.exec(s))) {
+    if (m.index > last) out.push(s.slice(last, m.index));
+    const t = m[0], k = keyBase + "-" + n++;
+    if (t.startsWith("**")) out.push(<strong key={k}>{t.slice(2, -2)}</strong>);
+    else if (t.startsWith("`")) out.push(<code key={k}>{t.slice(1, -1)}</code>);
+    else if (t.startsWith("{{")) {
+      const name = t.slice(2, -2).trim(), C = I[name];
+      out.push(C ? <span key={k} className="doc-ico" title={name}><C /></span> : <span key={k}>{`⟦${name}⟧`}</span>);
+    }
+    else out.push(<kbd key={k}>{t.slice(2, -2)}</kbd>);
+    last = m.index + t.length;
+  }
+  if (last < s.length) out.push(s.slice(last));
+  return out;
+}
+
+function plain(b) {
+  return [b.text, b.caption, ...(b.paras || []), b.title, ...(b.items || []).flatMap((x) => typeof x === "string" ? [x] : [x.title, x.text]), ...((b.rows || []).flat()), ...Object.values(b.labels || {})]
+    .filter((x) => typeof x === "string").join(" ").replace(/\{\{[^}]*\}\}/g, "").replace(/[`*\[\]]/g, "");
+}
+
+function Block({ b, i, ui }) {
+  const k = "b" + i;
+  switch (b.t) {
+    case "h":      return <h2 id={"h-" + i}>{inline(b.text, k)}</h2>;
+    case "p":      return <p>{inline(b.text, k)}</p>;
+    case "list":   return <ul>{b.items.map((x, j) => <li key={j}>{inline(x, k + j)}</li>)}</ul>;
+    case "steps":  return <ol>{b.items.map((x, j) => <li key={j}>{inline(x, k + j)}</li>)}</ol>;
+    case "tip":    return <div className="tip">{inline(b.text, k)}</div>;
+    case "warn":   return <div className="warn">{inline(b.text, k)}</div>;
+    case "banter": return <div className="banter">{inline(b.text, k)}</div>;
+    case "keys":   return (
+      <table className="keys"><tbody>{b.rows.map((r, j) => (
+        <tr key={j}><td>{inline(r[0], k + j + "a")}</td><td>{inline(r[1], k + j + "b")}</td></tr>
+      ))}</tbody></table>
+    );
+    case "table":  return (
+      <table><thead><tr>{b.head.map((x, j) => <th key={j}>{inline(x, k + "h" + j)}</th>)}</tr></thead>
+        <tbody>{b.rows.map((r, j) => <tr key={j}>{r.map((x, c) => <td key={c}>{inline(x, k + j + "-" + c)}</td>)}</tr>)}</tbody></table>
+    );
+    case "story":  return (
+      <aside className="doc-story">
+        <div className="ds-title">{inline(b.title, k)}</div>
+        {b.paras.map((x, j) => <p key={j}>{inline(x, k + j)}</p>)}
+      </aside>
+    );
+    case "icons":  return (
+      <div className="doc-icons">{b.items.map((it, j) => {
+        const C = I[it.icon];
+        return (
+          <div className="di" key={j}>
+            <span className="di-ico">{C ? <C /> : null}</span>
+            <div><strong>{inline(it.title, k + j + "t")}</strong><div>{inline(it.text, k + j + "x")}</div></div>
+          </div>
+        );
+      })}</div>
+    );
+    case "fig": {
+      const F = FIGURES[b.id];
+      return (
+        <figure className="doc-fig">
+          {F ? <F labels={b.labels || {}} /> : <div className="todo">[figure “{b.id}” missing]</div>}
+          {b.caption && <figcaption>{inline(b.caption, k)}</figcaption>}
+        </figure>
+      );
+    }
+    default: return null;
+  }
+}
+
 function DocumentationModal({ onClose }) {
-  const { useState, useMemo } = React;
-  const chapters = ALAND_DOCS || [];
+  const { useState, useMemo, useRef, useEffect } = React;
+  const locale = useMemo(currentDocsLocale, []);
+  const ui = useMemo(() => docsUi(locale), [locale]);
+  const chapters = useMemo(() => docsChapters(locale), [locale]);
   const [cur, setCur] = useState(chapters.length ? chapters[0].id : null);
   const [query, setQuery] = useState("");
+  const paneRef = useRef(null);
+  useEffect(() => { if (paneRef.current) paneRef.current.scrollTop = 0; }, [cur]);
 
   // Plain-text copy of each chapter, so search matches the body as well as the title.
   const haystack = useMemo(() => chapters.map((c) => ({
-    c, text: (c.title + " " + c.html.replace(/<[^>]*>/g, " ")).toLowerCase(),
+    c, text: [c.title, c.blurb, ...c.blocks.map(plain)].join(" ").toLowerCase(),
   })), [chapters]);
   const q = query.trim().toLowerCase();
   const shown = haystack.filter((h) => !q || h.text.indexOf(q) >= 0).map((h) => h.c);
 
   const idx = chapters.findIndex((c) => c.id === cur);
   const chapter = idx >= 0 ? chapters[idx] : null;
+  const heads = chapter ? chapter.blocks.map((b, i) => [b, i]).filter(([b]) => b.t === "h") : [];
 
   const rows = [];
   let lastGroup = null;
   shown.forEach((c) => {
-    if (c.group !== lastGroup) { rows.push(<div key={"g-" + c.group} className="group">{c.group}</div>); lastGroup = c.group; }
+    if (c.group !== lastGroup) { rows.push(<div key={"g-" + c.group} className="group">{ui.groups[c.group] || c.group}</div>); lastGroup = c.group; }
     rows.push(
       <button key={c.id} className={`nitem ${c.id === cur ? "active" : ""}`} onClick={() => setCur(c.id)}>
         <span>{c.title}</span>
       </button>
     );
   });
+  const jump = (i) => {
+    const el = paneRef.current && paneRef.current.querySelector("#h-" + i);
+    if (el) el.scrollIntoView({ block: "start", behavior: "smooth" });
+  };
 
   return (
     <div className="scrim" onClick={onClose}>
-      <div className="modal" style={{ width: 960, height: 620 }} onClick={(e) => e.stopPropagation()}>
+      <div className="modal" style={{ width: 1100, height: 700, maxWidth: "96vw", maxHeight: "94vh" }} onClick={(e) => e.stopPropagation()}>
         <div className="mtitle">
-          <span className="t">Documentation</span>
+          <span className="t">{ui.title}</span>
           <button className="x" onClick={onClose}><I.Close /></button>
         </div>
         <div className="mbody doc-body">
           <div className="nav doc-nav">
-            <input className="doc-search" placeholder="Search the book" value={query}
+            <input className="doc-search" placeholder={ui.search} value={query}
                    onChange={(e) => setQuery(e.target.value)} />
             <div className="doc-chapters">
-              {rows.length ? rows : <div className="doc-none">No chapters match.</div>}
+              {rows.length ? rows : <div className="doc-none">{ui.noMatch}</div>}
             </div>
           </div>
-          <div className="doc-pane">
+          <div className="doc-pane" ref={paneRef}>
             {chapter ? (
               <div className="doc-article">
-                <div className="doc-kicker">{chapter.group}</div>
+                <div className="doc-kicker">{ui.groups[chapter.group] || chapter.group}</div>
                 <h1>{chapter.title}</h1>
-                <div dangerouslySetInnerHTML={{ __html: chapter.html }} />
+                {chapter.blurb && <p className="doc-blurb">{inline(chapter.blurb, "blurb")}</p>}
+                {heads.length >= 3 && (
+                  <div className="doc-toc"><span>{ui.onThisPage}</span>
+                    {heads.map(([b, i]) => <button key={i} onClick={() => jump(i)}>{inline(b.text.replace(/[`*]/g, ""), "toc" + i)}</button>)}
+                  </div>
+                )}
+                {chapter.blocks.map((b, i) => <Block key={i} b={b} i={i} ui={ui} />)}
               </div>
-            ) : <div className="doc-none">Choose a chapter on the left.</div>}
+            ) : <div className="doc-none">{ui.choose}</div>}
           </div>
         </div>
         <div className="mfoot">
-          <button className="btn" disabled={idx <= 0} onClick={() => setCur(chapters[idx - 1].id)}>Previous</button>
-          <button className="btn" disabled={idx < 0 || idx >= chapters.length - 1} onClick={() => setCur(chapters[idx + 1].id)}>Next</button>
+          <button className="btn" disabled={idx <= 0} onClick={() => setCur(chapters[idx - 1].id)}>{ui.prev}</button>
+          <button className="btn" disabled={idx < 0 || idx >= chapters.length - 1} onClick={() => setCur(chapters[idx + 1].id)}>{ui.next}</button>
           <div className="grow" />
-          <button className="btn" onClick={onClose}>Close</button>
+          <button className="btn" onClick={onClose}>{ui.close}</button>
         </div>
       </div>
     </div>

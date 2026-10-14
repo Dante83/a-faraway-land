@@ -1,0 +1,104 @@
+{
+  "id": "world",
+  "group": "terrain",
+  "order": 50,
+  "title": "World workspace",
+  "blurb": "Zoom all the way out and paint continents with a black and white brush. Not just hills: ground, paint, sound and masks too.",
+  "blocks": [
+    { "t": "h", "text": "The idea" },
+    { "t": "p", "text": "Switch to **World** in the menu bar and the 3D view is replaced by a flat map of your whole world. It is built for big, broad strokes that would take forever from a 3D camera." },
+    { "t": "p", "text": "It is not only for height. The World workspace works on four kinds of thing, and each one has its own tools, which are the same tools you know from the 3D view:" },
+    { "t": "table", "head": ["You paint", "How it shows on the map", "Tools"], "rows": [
+      ["**Terrain** layers", "Shades of grey: **white is high ground, black is low**.", "The Sculpt tools, plus three World-only ones."],
+      ["**Texture** layers", "Black and white: white is where the material is painted.", "The Paint tools."],
+      ["**Ambience** beds", "Black and white: white is where the bed can be heard.", "The Ambience tools."],
+      ["**Masks**", "Red over the terrain: red lets the layers through, dark hides them.", "The Mask tools."]
+    ] },
+    { "t": "fig", "id": "workspaces", "caption": "What you paint here becomes real layers when you leave.",
+      "labels": { "alt": "Terrain and World workspaces", "terrain": "Terrain: sculpt in 3D", "world": "World: paint the whole map", "push": "on leave" } },
+    { "t": "h", "text": "Choosing what to paint" },
+    { "t": "p", "text": "The right panel changes here to a **Paint into** list. **The layer you pick decides which tools the left rail shows.** Pick a terrain layer and you get the Sculpt tools. Pick a texture layer and you get the Paint tools. Pick an ambience bed and you get the Ambience tools. Pick a mask (they are in a list of their own at the bottom) and you get the Mask tools. If you arrive with something unpaintable selected, the top layer you can paint is picked for you." },
+    { "t": "p", "text": "The list is **shorter than the Layers tab**. It only shows layers that are really a painted map, and the folders that hold them (click a folder's arrow to open it). You can paint into:" },
+    { "t": "list", "items": [
+      "**Hand-sculpted terrain layers**",
+      "**Painted texture layers**",
+      "**Ambience beds**",
+      "**Library masks**"
+    ] },
+    { "t": "p", "text": "And these are left out:" },
+    { "t": "table", "head": ["Left out", "Why"], "rows": [
+      ["The **Base Heightmap**", "It is the floor you build on, not paint. Add a Sculpt layer above it."],
+      ["The **base texture**", "The same: it is the floor."],
+      ["Terrain layers made by a live **Noise layer**", "The noise would overwrite your painting the next time it regenerates. Press **Flatten to bake** and it becomes an ordinary layer you can paint."],
+      ["Terrain and texture layers made by **roads**", "They are rebuilt from the route every time the route changes."],
+      ["Objects, Sound, Water, Paths, Lighting and Navmesh layers", "They place things, not paint, so there is no map to paint on."]
+    ] },
+    { "t": "tip", "text": "If the layer you want is missing, it is nearly always one of these reasons. Make a fresh layer of that kind, or flatten the generator, and it appears." },
+    { "t": "h", "text": "Tools" },
+    { "t": "p", "text": "All of the brushes and fills below also respect a selection, so you can keep a stroke inside a shape." },
+    { "t": "h", "text": "Terrain" },
+    { "t": "table", "head": ["Tool", "What it does"], "rows": [
+      ["{{Raise}}**Raise**, {{Lower}}**Lower**, {{Smooth}}**Smooth**, {{Flatten}}**Flatten**, {{Ridge}}**Ridge**, {{Erode}}**Erode**, {{Noise}}**Noise**, {{Stamp}}**Clone**", "The same brushes as in 3D, running on the map. See Terrain's Sculpting chapter."],
+      ["{{HeightBrush}}**Height Brush**", "Paints a height. The **Height** slider (with black and white range fields, in metres) sets which one."],
+      ["{{Bucket}}**Height Fill**", "Fills the selection with the Height value. With nothing selected, it fills the connected area within **Tolerance** of where you click."],
+      ["{{Dropper}}**Eyedropper**", "Click the map to pick a height."]
+    ] },
+    { "t": "h", "text": "Texture" },
+    { "t": "table", "head": ["Tool", "What it does"], "rows": [
+      ["{{Brush}}**Brush**", "Paints the material of the active texture layer."],
+      ["{{Bucket}}**Fill**", "Fills the selection. With nothing selected, it fills the connected area of similar coverage. [[Shift]] + click empties instead."],
+      ["{{Eraser}}**Eraser**", "Takes the material away."],
+      ["{{Blur}}**Blur**", "Softens the edges of painted areas."]
+    ] },
+    { "t": "p", "text": "See Surface's Painting chapter for Size, Strength, Flow and brush tips." },
+    { "t": "h", "text": "Ambience" },
+    { "t": "table", "head": ["Tool", "What it does"], "rows": [
+      ["{{Brush}}**Paint**", "Paints where the bed is audible. [[Shift]]-drag erases."],
+      ["{{Bucket}}**Fill**", "Makes the selection (or a connected area) audible. [[Shift]] + click clears it."],
+      ["{{Eraser}}**Erase**", "Cuts the bed back, so you can carve a clearing in a forest of sound."]
+    ] },
+    { "t": "p", "text": "These are the Ambience tools from World's Sound and ambience chapter, on the whole map. **Wind and the ocean already come with the world** when you bake, so you do not need a bed for those. Beds are for the extras: a field of crickets, a flock of seagulls over the coast, the chatter of a whole forest. The map is the quickest way to lay those in." },
+    { "t": "h", "text": "Masks" },
+    { "t": "table", "head": ["Tool", "Plain", "With Shift"], "rows": [
+      ["{{Brush}}**Brush**", "Paints red: the layers using this mask come through.", "Paints dark."],
+      ["{{Bucket}}**Fill**", "Fills red, inside the selection if there is one.", "Fills dark."],
+      ["{{Eraser}}**Eraser**", "Paints dark: the layers are hidden.", "Paints red."]
+    ] },
+    { "t": "p", "text": "See Terrain's Masks chapter for what a mask does to a layer." },
+    { "t": "h", "text": "Selections" },
+    { "t": "p", "text": "Every kind has the selection tools, and painting stays inside the selection." },
+    { "t": "table", "head": ["Tool", "What it does"], "rows": [
+      ["{{Marquee}}**Marquee**, {{Lasso}}**Lasso**", "Make a selection."],
+      ["{{Move}}**Move**, {{Rotate}}**Rotate**, {{Scale}}**Scale**", "Transform what the selection covers. For terrain, the ground a move leaves takes the height around its edge."]
+    ] },
+    { "t": "keys", "rows": [
+      ["[[Shift]] + click", "Pick the height under the cursor (Height Brush, Height Fill, Flatten)."],
+      ["[[Space]] + drag", "Pan the map."],
+      ["[[Shift]] + drag (Rotate)", "Snap to 15° steps."],
+      ["[[Esc]]", "Clear the selection."]
+    ] },
+    { "t": "h", "text": "How fine is the map?" },
+    { "t": "p", "text": "The map you paint on is a grid of **4 metres to a cell**, up to 2048 by 2048 cells, so a really huge world gets bigger cells. Every kind uses the same grid. It is a view of the world, not the world itself. What fills it depends on the kind:" },
+    { "t": "list", "items": [
+      "**Terrain** is read from a coarser copy of the height that stays loaded. On a 4 km world that is also 4 m a cell. The real terrain is finer, and anything you do not paint over keeps its fine detail.",
+      "**Texture, ambience and masks** are rebuilt from your own brush strokes, not read from a picture, so they are not limited by the terrain's detail. Where you paint here, expect soft edges about a cell wide. Painting in the 3D view is finer."
+    ] },
+    { "t": "p", "text": "Think of it as a very large, soft brush for shaping and laying out the whole world. For the small stuff, go back to the 3D view." },
+    { "t": "h", "text": "Leaving the workspace" },
+    { "t": "p", "text": "Nothing in the 3D world changes while you paint here. When you switch back to Terrain, what you painted is filed into the layers, one change per layer you touched, as a single undo step. The History panel calls them **World paint**." },
+    { "t": "list", "items": [
+      "**Terrain** gets only the **difference** you painted, smoothed so the 4 m cells never show as creases. Fine detail you did not paint over is left alone.",
+      "**Texture and ambience** are only written where you actually painted, so a stroke here cannot wipe out paint on a part of the map you were not looking at.",
+      "**Masks** go in their own history, with their own undo, because masks are not part of any one layer."
+    ] },
+    { "t": "tip", "text": "World heights come from a coarse version of the terrain. Great for shaping the whole land, not for fine detail. Switch back to Terrain for that." },
+    { "t": "story", "title": "Pip, from a great height", "paras": [
+      "Pip, who you may remember, had grown tired of making mountains one at a time. “There must be a quicker way,” said Pip, “of doing all of them.” So Pip flew up, and up, and up, until the whole world was a single flat grey rectangle. Pip felt a little dizzy, and very powerful.",
+      "Pip dipped a brush in white, because white, Pip had learned, means up. One stroke later there was a continent. Pip dipped the brush in black, and the continent found itself next to an ocean. It had taken eleven seconds. Down in the real world, nothing moved at all. “It is only a drawing,” said Pip, delighted, “until I leave.”",
+      "Mayor the goose arrived on foot, and stood in a cell. “This square is four metres wide,” observed Mayor, “and I am considerably smaller than four metres.” “Yes,” said Pip. “From up here, you are a rounding error.” Mayor passed a law against rounding errors. It could not be enforced, being itself a rounding error.",
+      "On the Ambience map, Pip painted a meadow white and was informed, by a very small noise, that it now contained crickets. Nobody had invited the crickets. They were thrilled. The wind and the sea had turned up all by themselves, as they do.",
+      "When Pip finally came back down, the world quietly caught up, all in one go, and wrote “World paint” in the history in case anyone asked. There were four mountains, one more than before and one fewer than planned. There was a tea shop, in more or less the right place, which is to say somewhere inside a cell. “I will nudge it later,” said Pip. “First I need to work out where the sun goes, and then —”"
+    ] },
+    { "t": "banter", "text": "From up here, an entire mountain range is one small, confident smudge." }
+  ]
+}

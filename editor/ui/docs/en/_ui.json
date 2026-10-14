@@ -1,0 +1,19 @@
+{
+  "title": "Documentation",
+  "search": "Search the book",
+  "noMatch": "No chapters match.",
+  "choose": "Choose a chapter on the left.",
+  "prev": "Previous",
+  "next": "Next",
+  "close": "Close",
+  "onThisPage": "On this page",
+  "groupOrder": ["basics", "terrain", "surface", "world", "output", "reference"],
+  "groups": {
+    "basics": "Basics",
+    "terrain": "Terrain",
+    "surface": "Surface",
+    "world": "World",
+    "output": "Output",
+    "reference": "Reference"
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "id": "light",
+  "group": "world",
+  "order": 20,
+  "title": "Lighting and sky",
+  "blurb": "The sun is free. Everything else is a lamp you place, and a bake that makes the lamps look like they mean it.",
+  "blocks": [
+    { "t": "h", "text": "Two kinds of light object" },
+    { "t": "table", "head": ["Tool", "What it is"], "rows": [
+      ["{{Lighting}}**Real-time Light**", "A Point, Spot or Area light. Options: Preset (candle, torch, lantern, street lamp…), Intensity in candela, Temperature in K, Tint, Range, Spot angle, Penumbra, Cookie, Area shape and size, Cast shadow, Shadow Quality, global illumination (Static or Dynamic), Condition."],
+      ["{{GiSource}}**Global illumination source**", "(Labelled “GI Source” in the rail.) A glowing surface that lights its neighbours in the bake: Sphere, Rect, Disc or a custom mesh. Options: Colour, Emissive, Bounce (labelled “GI Bounce”), Condition."]
+    ] },
+    { "t": "p", "text": "Pick a light with {{Select}}**Pick**, move and rotate it like an object, and {{Duplicate}}**Duplicate** it for more. {{Link}}**Attach** glues lights to an object: select the light(s), then click the object, and the light rides along like a lantern on a post." },
+    { "t": "p", "text": "A light can wear a **Cookie**: a picture that cuts shapes out of its beam, like light through a window, a leaf canopy or a stencil. Cookies live in their own library. Open it from the Lighting tools and **Import…** your own as **PNG**, **JPG**, **WebP** or **GIF**." },
+    { "t": "h", "text": "The sun" },
+    { "t": "p", "text": "The lighting layer's Properties pane has **Sun** and **Sun shadows** sections. The sun's position follows the sky; here you tune how it looks and how its shadows behave." },
+    { "t": "h", "text": "Lighting bake" },
+    { "t": "p", "text": "**Bake Lighting** fills the world with light probes and ambient-occlusion data, so bounced light and shadowed corners look right. Choose a quality:" },
+    { "t": "table", "head": ["Quality", "Time", "Use it for"], "rows": [
+      ["Draft", "seconds", "Placing and aiming lights. Coarse terrain (8 m), few rays."],
+      ["Medium", "about 40 s", "The default. 4 m terrain, balanced rays."],
+      ["High", "2 to 3 min", "Cleaner bounce, softer penumbrae. 2 m terrain."],
+      ["Ultra", "about 5 min", "Full ray budget: 3 bounces, 96 hemisphere rays, 128 shadow samples."]
+    ] },
+    { "t": "warn", "text": "The light bake lives in memory only. **Bake the lighting and Compile Land in the same session**, without reloading, or the build ships with no baked lighting (Compile will warn you)." },
+    { "t": "tip", "text": "Real-time lights marked for static global illumination are baked into the world and removed from the live scene. Point and spot lights otherwise contribute bounce only." },
+    { "t": "banter", "text": "Ultra takes five minutes. That is plenty of time to make tea and wonder whether anyone will notice the extra bounce. They will not. You will." }
+  ]
+}

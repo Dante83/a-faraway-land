@@ -343,11 +343,12 @@ window.ALandEditor = window.ALandEditor || {};
   //edit reuses these, independent of live tool state). Height sliders are cm → metres.
   function _routeParams(){
     var tv = B.ui.toolValues || {};
+    var tool = B.ui.toolId;
     //Surface mode gates WHICH pickers apply: a Texture route carries no kit, a Mesh route
     //no ribbon material (the fromRoutes texture-layer sync prunes accordingly), Both keeps
     //both — dirt blend under bricks.
-    var mode = tv.surfaceMode || 'Texture';
-    return {
+    var mode = tv.surfaceMode || (tool === 'autoBridge' ? 'Mesh' : 'Texture');
+    var out = {
       widthM:      (typeof tv.pathWidth === 'number') ? tv.pathWidth : 3,
       maxGradePct: (typeof tv.pathGrade === 'number') ? tv.pathGrade : 8,
       //SIGNED, in cm on the slider: negative sinks the finished surface into its bed (a
@@ -376,8 +377,19 @@ window.ALandEditor = window.ALandEditor || {};
       //that gate lives in _ensureRouteSolve, where the kit is resolvable.
       autoBridge:  tv.autoBridge === 'Auto',
       autoStairs:  tv.autoStairs !== 'Off',
-      gapM:        (typeof tv.gap === 'number') ? tv.gap : 0
+      gapM:        (typeof tv.gap === 'number') ? tv.gap : 0,
+      pierSpacingM: (typeof tv.pierSpacing === 'number') ? tv.pierSpacing : 12,
+      //The Stairs and Bridge tools draw the same route as Road / Trail, made into ONE span of
+      //that state end to end (PathSolve forceState). The grade limit is off for both: stairs
+      //take the slope as it is, and a deck chords from bank to bank whatever lies between.
+      forceState:  tool === 'stairs' ? 'stairs' : (tool === 'autoBridge' ? 'bridge' : null)
     };
+    if(out.forceState){
+      out.maxGradePct = 0;
+      out.autoStairs = false;
+      out.autoBridge = false;
+    }
+    return out;
   }
   //Resolve a kit id into PathSolve.layoutKit's per-STATE shape ({surface, stairs, bridge},
   //each {repeat, start?, end?}): concrete piece lengths from each asset's bounds (kit
@@ -397,6 +409,7 @@ window.ALandEditor = window.ALandEditor || {};
       var slot = out[st] || (out[st] = { repeat: [] });
       if(p.role === 'start' && !slot.start) slot.start = entry;
       else if(p.role === 'end' && !slot.end) slot.end = entry;
+      else if(p.role === 'pier'){ if(!slot.pier) slot.pier = entry; }
       else slot.repeat.push(entry);
       any = true;
     }
@@ -428,21 +441,28 @@ window.ALandEditor = window.ALandEditor || {};
     var gap = (def.params && typeof def.params.gapM === 'number') ? def.params.gapM : kit.gapM;
     var places = PS.layoutKit(solveEntry.solve, kit, { gapM: gap, rand: _mulberry32(def.seed || 1) });
     var out = [];
-    for(var i = 0; i < places.length; i++) out.push({ assetId: places[i].key, s: places[i].s, scaleZ: places[i].scaleZ });
+    for(var i = 0; i < places.length; i++){
+      var pl = places[i], rec = { assetId: pl.key, s: pl.s, scaleZ: pl.scaleZ };
+      if(pl.pier){ rec.pier = true; rec.topY = pl.topY; rec.baseY = pl.baseY; }
+      out.push(rec);
+    }
     return out.length ? out : null;
   };
   //Commit a freshly drawn route: def + solve + spans + kit instances, then layer-bridge
   //files the whole thing (path op + grouped carve op + ribbon texture layer).
   function _commitRoute(points, closed){
     if(!points || points.length < 2 || !B._commitRouteAll || !B._ensureRouteSolve) return;
+    var params = _routeParams();
+    //A flight of stairs or a bridge runs from one end to another: it is never a loop.
+    if(params.forceState) closed = false;
     var def = {
       pathId: 'route-' + (B._routeSeq = (B._routeSeq || 0) + 1) + '-' + ((Math.random() * 1e6) | 0),
       points: points.map(function(p){ return { x: p.x, y: p.y || 0, z: p.z }; }),
       curve: 'curve', seed: (Math.random() * 2147483647) | 0,
       //A ring, not a line: closed by clicking back on its own first point — or simply by
       //ending where it started, which is the same thing drawn less precisely.
-      closed: (!!closed || P._shouldClose(points, _routeParams())) && points.length >= 3,
-      params: _routeParams()
+      closed: !params.forceState && (!!closed || P._shouldClose(points, params)) && points.length >= 3,
+      params: params
     };
     //A loop has no free ends to join to anything, so it records no joins.
     def.joins = def.closed ? null : P._computeRouteJoins(def.points, null);

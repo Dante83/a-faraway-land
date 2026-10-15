@@ -13,6 +13,9 @@
 //  · the box: faint faces, solid edges, ▢ corner and ● face handles that stay a constant size
 //    on screen.
 //  · water filling the box up to its waterline, and a sea plane at that line.
+//  · the WATER MASK, when one is set (ObjectWaterMask): the cap itself in pink at its true height
+//    (the keel), and an invisible copy at the waterline that hides this pane's sea inside the hull
+//    — the effect a-water's exclusion atlas has in the world.
 //The box's place on the model is `offset` (box centre minus the model's bounds centre), so the
 //ghost sits at −offset in this frame.
 //
@@ -96,6 +99,12 @@ ALand.runtime = ALand.runtime || {};
     this.ghost = null;
     this._ghostSrc = null;
     this._ghostMats = [];
+    this._mask = null;          //{vis, hider} under the ghost
+    this._maskCache = null;     //ObjectWaterMask's cache slot for the borrowed scene
+    this._maskMats = [
+      new THREE.MeshBasicMaterial({color: 0xff6fb5, transparent: true, opacity: 0.4, depthWrite: false, side: THREE.DoubleSide}),
+      new THREE.MeshBasicMaterial({colorWrite: false, side: THREE.DoubleSide})
+    ];
   };
 
   var P = ALand.runtime.BuoyancyPreview.prototype;
@@ -145,6 +154,7 @@ ALand.runtime = ALand.runtime || {};
     this.waterGeo.dispose();
     [this.faces, this.edges, this.fill, this.water].concat(this.handles)
       .forEach(function(o){ o.material.dispose(); });
+    this._maskMats.forEach(function(m){ m.dispose(); });
   };
 
   //The see-through copy. Rebuilt whenever the preview has borrowed a different scene.
@@ -178,6 +188,32 @@ ALand.runtime = ALand.runtime || {};
     src.visible = false;                    //the real model is hidden, not modified
   };
 
+  //Show the water mask a draft config asks for (or none). The cap is built by the SAME code the
+  //world uses, off the borrowed scene, with the draft config.
+  P._applyMask = function(cfg){
+    var OWM = ALand.runtime.ObjectWaterMask, b = this.p._borrowed;
+    if(this._mask){
+      if(this._mask.vis.parent) this._mask.vis.parent.remove(this._mask.vis);
+      if(this._mask.hider.parent) this._mask.hider.parent.remove(this._mask.hider);
+      this._mask = null;
+    }
+    if(!OWM || !b || !b.scene || !this.ghost || !cfg) return;
+    var proxy = {scene: b.scene, config: cfg, size: b.size, _waterMask: this._maskCache};
+    var cap = OWM.capFor(proxy);
+    this._maskCache = proxy._waterMask;
+    if(!cap) return;
+    var c = cap.centre;
+    var vis = new THREE.Mesh(cap.geometry, this._maskMats[0]);
+    vis.position.set(-c.x, -c.y, -c.z);
+    vis.renderOrder = 6;
+    //Drawn before the sea (3) and writing depth: from above, the sea inside the outline is hidden.
+    var hider = new THREE.Mesh(cap.geometry, this._maskMats[1]);
+    hider.position.set(-c.x, -c.y + (cap.waterY - cap.capY) + 0.02 * (this._maxDim || 1) / (this.state.scale || 1), -c.z);
+    hider.renderOrder = 1;
+    this.ghost.add(vis); this.ghost.add(hider);
+    this._mask = {vis: vis, hider: hider};
+  };
+
   P._dropGhost = function(){
     if(this.ghost && this.ghost.parent) this.ghost.parent.remove(this.ghost);
     this._ghostMats.forEach(function(m){ m.dispose(); });
@@ -198,6 +234,7 @@ ALand.runtime = ALand.runtime || {};
     this.attach();
     this._ensureGhost();
     if(this.ghost) this.ghost.scale.setScalar(this.state.scale);
+    this._applyMask(st.cfg || null);
     var first = !prev;
     //Mid-drag the FRAME stays where it was when the drag began: re-seating the box on its
     //waterline as it grows would slide it out from under the pointer.

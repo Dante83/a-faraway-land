@@ -77,6 +77,10 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     bridgeClearM: 2.5,   //a gap must drop this far below the deck line to warrant a bridge
     maxDeckM: 120,       //longest single bridge leap the gap-finder will propose
     stepRiseM: 0.17,     //stairs: riser height the span's climb quantizes into (treads = flats)
+    pierSpacingM: 12,    //bridge: roughly how far apart piers stand (needs a Pier bit in the kit)
+    //The Stairs / Bridge tools: 'stairs' | 'bridge' makes the WHOLE route that one state (see
+    //solve). null = the road's own auto-detection.
+    forceState: null,
     stepM: 2,            //centerline sample spacing (metres)
     maxSamples: 4096     //centerline sample budget (a 4 km route still samples ≈ every metre)
   };
@@ -499,6 +503,12 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
            merged[merged.length - 1].deck === sp.deck) merged[merged.length - 1].i1 = sp.i1;
         else merged.push({ i0: sp.i0, i1: sp.i1, state: sp.state, deck: sp.deck });
       }
+      //FORCED STATE — the Stairs and Bridge tools. The whole route is ONE span of that state,
+      //whatever the ground says: the two ends you drew are the stair landings, or the
+      //bridge's abutments. Detection above still ran (it is cheap) and is simply overruled.
+      //A loop has no ends to land on, so it is never forced.
+      var force = (!closed && (P.forceState === 'stairs' || P.forceState === 'bridge')) ? P.forceState : null;
+      if(force) merged = [{ i0: 0, i1: n - 1, state: force === 'bridge' ? 2 : 1, deck: force === 'bridge' ? 1 : 0 }];
       var NAMES = ['surface', 'stairs', 'bridge'], outSpans = [];
       for(i = 0; i < merged.length; i++){
         outSpans.push({ s0: s[merged[i].i0], s1: s[merged[i].i1], state: NAMES[merged[i].state] });
@@ -991,11 +1001,13 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //  stairs  — ONE piece per tread, stretched to the tread length (the same step count
     //            the solver terraced the profile with, so pieces land on the flats).
     //  bridge  — pieces STRETCH to fit the span exactly (a deck meets its abutments;
-    //            it doesn't stop short), with optional start/end abutment caps.
+    //            it doesn't stop short), with optional start/end abutment caps, and an
+    //            optional `pier` piece stood under the deck about every pierSpacingM.
     //  A state with no kit of its own falls back to the surface kit — the pieces conform
     //  to the terraced/chorded base anyway, so the route never goes bare.
     //opts = { gapM (default 0), rand (seeded 0..1 fn — pass mulberry32 for re-bake) }.
-    //Returns [{ key, s, scaleZ, x, z, y, yaw, pitch }] ordered by s.
+    //Returns [{ key, s, scaleZ, x, z, y, yaw, pitch }] ordered by s. A pier also carries
+    //{ pier:true, topY, baseY }: the deck height and the ground under it at that s.
     layoutKit: function(sv, kits, opts){
       opts = opts || {};
       var gap = opts.gapM || 0, rand = opts.rand || Math.random;
@@ -1067,6 +1079,22 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
             var factor = slots.length ? deckLen / cur : 1;
             for(var dq = 0; dq < slots.length && out.length < CAP; dq++){
               place(slots[dq].key, a0 + slots[dq].mid * factor, factor);
+            }
+          }
+          //Piers: evenly spaced, none at the abutments themselves (the banks hold those
+          //ends). Ground is sampled from the solve, which is the terrain BEFORE any carve —
+          //exactly the ground under a deck, since bridges carve nothing. A pier shorter
+          //than PIER_MIN would be a stub poking out of the bank, so it is left out.
+          var spacing = sv.params && sv.params.pierSpacingM;
+          if(kit.pier && spacing > 0.5){
+            var nPier = Math.max(0, Math.round(len / spacing) - 1), PIER_MIN = 0.5;
+            for(var pk = 1; pk <= nPier && out.length < CAP; pk++){
+              var atP = sp.s0 + len * pk / (nPier + 1);
+              var fr = PathSolve.frameAt(sv, atP);
+              if(fr.y - fr.ground < PIER_MIN) continue;
+              out.push({ key: kit.pier.key, s: atP, scaleZ: 1, x: fr.x, z: fr.z, y: fr.y,
+                         yaw: Math.atan2(fr.tanX, fr.tanZ), pitch: 0,
+                         pier: true, topY: fr.y, baseY: fr.ground });
             }
           }
         } else {

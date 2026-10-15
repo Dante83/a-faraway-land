@@ -273,6 +273,7 @@ ALand.core.validateMap = function(mapJson){
       if(m.height      !== undefined && typeof m.height      !== 'string') errors.push(label + '.height must be a string path');
       if(m.emissive    !== undefined && typeof m.emissive    !== 'string') errors.push(label + '.emissive must be a string path');
       if(m.tiling      !== undefined && typeof m.tiling      !== 'number') errors.push(label + '.tiling must be a number');
+      if(m.emissiveIntensity !== undefined && (typeof m.emissiveIntensity !== 'number' || m.emissiveIntensity < 0)) errors.push(label + '.emissiveIntensity must be a number ≥ 0 (nits)');
       if(m.heightBlend !== undefined && typeof m.heightBlend !== 'number') errors.push(label + '.heightBlend must be a number');
       if(m.displacementScale !== undefined && typeof m.displacementScale !== 'number') errors.push(label + '.displacementScale must be a number (world metres)');
       //Authoring state that has to survive a reload, because saveMaterials writes the RAW

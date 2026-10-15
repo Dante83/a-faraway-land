@@ -50,6 +50,7 @@ ALand.runtime = ALand.runtime || {};
     this.inst = instancer;
     this._byEntry = {};      //assetId -> {insts, bodies: [{i, el, local}], tried: []}
     this._count = 0;
+    this._masked = 0;        //bodies carrying a water mask (ObjectWaterMask)
     this._warned = false;
   };
 
@@ -113,6 +114,9 @@ ALand.runtime = ALand.runtime || {};
       this._spawn(entry, r, BU);
       if(r.bodies.length) this._pull(entry, r);
     }
+    //a-water re-captures its exclusion atlas only when the camera moves (or every 30 frames);
+    //a bobbing boat's mask would trail it by up to half a second. Ask for a fresh capture.
+    if(this._masked && ALand.runtime.ObjectWaterMask) ALand.runtime.ObjectWaterMask.refresh();
   };
 
   //Make bodies for instances whose static placement is known and which stand in water.
@@ -166,7 +170,10 @@ ALand.runtime = ALand.runtime || {};
       el.setAttribute('data-aland-float', (inst && inst.id) || '');
       scene.appendChild(el);
 
-      r.bodies.push({i: i, el: el, local: local});
+      var rec = {i: i, el: el, local: local};
+      r.bodies.push(rec);
+      //No sea inside a boat: its water-mask cap (Buoyancy tab ▸ Water mask) rides the body.
+      if(ALand.runtime.ObjectWaterMask && ALand.runtime.ObjectWaterMask.attach(entry.assetRef, rec)) this._masked++;
       (entry._held || (entry._held = []))[i] = 1;
       this._count++;
     }
@@ -195,7 +202,8 @@ ALand.runtime = ALand.runtime || {};
     if(!r) return;
     for(var k = 0; k < r.bodies.length; k++){
       var el = r.bodies[k].el;
-      if(el && el.parentNode) el.parentNode.removeChild(el);
+      if(el && el.parentNode) el.parentNode.removeChild(el);   //takes its water mask with it
+      if(r.bodies[k].mask) this._masked--;
       this._count--;
     }
     var e = this.inst._byAsset[id];

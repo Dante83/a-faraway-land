@@ -922,4 +922,4 @@ function PreferencesModal({ onClose }) {
   );
 }
 
-export { LoadingScreen, NewProjectModal, PreferencesModal, ProjectPropertiesModal, StartPageModal };
+export { LoadingScreen, NewProjectModal, PreferencesModal, ProjectPropertiesModal, StartPageModal, readRecents, writeRecents };

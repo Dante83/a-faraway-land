@@ -75,3 +75,12 @@ node check-buoyancy.js
 echo
 echo "=== check-float ==="
 node check-float.js
+echo
+echo "=== check-colliders ==="
+node check-colliders.js
+echo
+echo "=== check-hull-section ==="
+node check-hull-section.js
+echo
+echo "=== check-water-mask (needs three.js; cached) ==="
+node check-water-mask.mjs

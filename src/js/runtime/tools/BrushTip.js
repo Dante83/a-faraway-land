@@ -53,15 +53,23 @@ ALand.runtime.tools.BrushTip = function(spec){
 };
 
 //Decode an RGBA byte buffer (canvas getImageData order) into a Float32 weight grid.
-//The SAME 24-bit unpack serves 8-bit grey tips too (R=G=B → V/16777215 == R/255),
-//so callers never branch on bit depth. Pure: no DOM, so it's unit-testable.
-ALand.runtime.tools.decodeTipRGBA = function(rgba, width, height){
+//Pure: no DOM, so it's unit-testable. Two modes:
+//  'packed' (default) — the seed tips' 24-bit encoding, a smooth ramp hidden in R,G,B.
+//      The same unpack serves 8-bit grey too (R=G=B → V/16777215 == R/255).
+//  'luma' — a picture you imported: brightness × alpha, so a blue shape is as strong as
+//      it looks and see-through parts paint nothing. On grey opaque images the two agree.
+ALand.runtime.tools.decodeTipRGBA = function(rgba, width, height, mode){
   var n = width * height;
   var out = new Float32Array(n);
+  var luma = (mode === 'luma');
   for(var i = 0; i < n; i++){
     var j = i * 4;
-    var V = rgba[j] * 65536 + rgba[j + 1] * 256 + rgba[j + 2];
-    out[i] = V / 16777215;
+    if(luma){
+      out[i] = (0.2126 * rgba[j] + 0.7152 * rgba[j + 1] + 0.0722 * rgba[j + 2]) / 255 * (rgba[j + 3] / 255);
+    } else {
+      var V = rgba[j] * 65536 + rgba[j + 1] * 256 + rgba[j + 2];
+      out[i] = V / 16777215;
+    }
   }
   return out;
 };

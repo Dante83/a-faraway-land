@@ -137,12 +137,14 @@ const mipgen = C.readSrc('src/js/core/mip-generator.js');
     ok(/data\[i\*4 \+ 3\]\s*=\s*this\.hasHeight/.test(b), 'paramsTex.a = hasHeight');
     //Row 1 carries the measured height-map span the shader normalizes by. It is a second
     //ROW rather than more channels precisely so row 0's order above stays pinned.
-    ok(/new Float32Array\(n \* 2 \* 4\)/.test(b), 'paramsTex is N×2 (row 1 = height range)');
+    ok(/new Float32Array\(n \* 3 \* 4\)/.test(b), 'paramsTex is N×3 (row 1 = height range, row 2 = emissive)');
     ok(/data\[\(n \+ i\)\*4\]\s*=\s*lo/.test(b), 'paramsTex row1.r = heightLo');
     ok(/data\[\(n \+ i\)\*4 \+ 1\]\s*=\s*\(span > 1e-4\) \? 1 \/ span : 1/.test(b),
        'paramsTex row1.g = height gain, neutral 1 when there is no span');
-    ok(/DataTexture\(data, n, 2,/.test(build.input.slice(build.index)),
-       'and the texture is allocated with height 2');
+    ok(/data\[\(2\*n \+ i\)\*4 \+ 3\]\s*=\s*ALand\.runtime\.MaterialLibrary\.emissiveNitsOf/.test(b),
+       'paramsTex row2.a = emissive strength (nits)');
+    ok(/DataTexture\(data, n, 3,/.test(build.input.slice(build.index)),
+       'and the texture is allocated with height 3');
   }
   //And the shader reads them back in that order.
   ok(/matParams\(slotId\[i\]\)\.r/.test(frag), 'terrain.frag: tiling comes from paramsTex.r');

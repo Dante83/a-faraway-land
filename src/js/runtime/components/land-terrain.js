@@ -367,6 +367,8 @@ AFRAME.registerComponent('land-terrain', {
         getNavmeshAt: function(x, z, profile){ return self.director.getNavmeshAt(x, z, profile); },
         getGroundAt: function(x, z, opts){ return self.director.getGroundAt(x, z, opts); },
         nearestSafePoint: function(x, z, opts){ return self.director.nearestSafePoint(x, z, opts); },
+        //Placed objects are solid: call after moving, keep the returned (x,z), slide along (nx,nz).
+        resolveBody: function(x, z, opts){ return self.director.resolveBody ? self.director.resolveBody(x, z, opts) : null; },
         getSpawnPoints: function(){ var nr = self.director.getNavmesh(); return nr ? nr.getSpawnPoints() : []; },
         getSpawnPoint: function(id){ var nr = self.director.getNavmesh(); return nr ? nr.getSpawnPoint(id) : null; },
         contacts: contacts,

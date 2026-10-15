@@ -2,18 +2,21 @@
 
 import { useEffect, useRef, useState } from "react";
 import { I } from "./icons.jsx";
+import { readRecents } from "./startpage.jsx";
 
+// Every kbd label must be a key bridge/shortcuts.js really handles. Browsers keep ⌘N (new
+// window) and ⌘⇧I (DevTools) for themselves, so those two live on ⌥⌘ instead.
 const MENU_TREE = [
   { id: "file", label: "File", items: [
-    { type: "item", id: "new",    label: "New Project…",           kbd: "⌘N", action: "openNewProject" },
+    { type: "item", id: "new",    label: "New Project…",           kbd: "⌥⌘N", action: "openNewProject" },
     { type: "item", id: "open",   label: "Open…",                  kbd: "⌘O", action: "openStartPage" },
-    { type: "item", id: "recent", label: "Open Recent",            sub: true },
+    { type: "item", id: "recent", label: "Open Recent",            recents: true },
     { type: "sep" },
     { type: "item", id: "save",   label: "Save",                   kbd: "⌘S" },
     { type: "item", id: "props",  label: "Project Properties…",              action: "openProjectProperties" },
     { type: "sep" },
     { type: "item", id: "import", label: "Import", children: [
-      { type: "item", id: "imp",    label: "Textures…",   kbd: "⌘⇧I", action: "openImport" },
+      { type: "item", id: "imp",    label: "Textures…",   kbd: "⌥⌘I", action: "openImport" },
       { type: "item", id: "imph",   label: "Heightmap…",  action: "openHeightmap" },
       { type: "item", id: "impo",   label: "Object…",     action: "openObjects" },
     ]},
@@ -22,7 +25,7 @@ const MENU_TREE = [
     // The ONE path from authoring to a build: Compile bakes first (compile.js _bakePrelude).
     // "Bake & Export" used to sit beside it as a flatten-only step; two items that looked like
     // alternatives let you ship a stale build, so it is gone.
-    { type: "item", id: "compile",label: "Compile Land…",          action: "openCompile" },
+    { type: "item", id: "compile",label: "Compile Land…",          kbd: "⌘B", action: "openCompile" },
     { type: "sep" },
     { type: "item", id: "prefs",  label: "Preferences…",           action: "openPreferences" },
   ]},
@@ -44,10 +47,24 @@ const MENU_TREE = [
   ]},
 ];
 
+// File ▸ Open Recent's flyout, read fresh from the Start Page's list each time the menu opens.
+// The project you are in is left out: "open" it again and you would only reload it.
+function recentItems() {
+  const B = window.ALandEditor;
+  const here = B && B.projectId;
+  const list = readRecents()
+    .filter((r) => r && r.path && String(r.path).replace(/^\/+|\/+$/g, "") !== here)
+    .sort((a, b) => (b.lastOpened || 0) - (a.lastOpened || 0))
+    .slice(0, 8)
+    .map((r) => ({ type: "item", id: "recent:" + r.id, label: r.name || r.id, action: "openRecent", payload: r }));
+  return list.length ? list : [{ type: "item", id: "recent:none", label: "No other recent projects", disabled: true }];
+}
+
 function Dropdown({ menu, state, onToggle, onAction, onClose, flyout }) {
   return (
     <div className={`dropdown ${flyout ? "flyout" : ""}`} onMouseDown={(e) => e.stopPropagation()}>
-      {menu.items.map((it, idx) => {
+      {menu.items.map((it0, idx) => {
+        const it = it0.recents ? { ...it0, children: recentItems() } : it0;
         if (it.type === "sep") return <div key={idx} className="sep" />;
         if (it.type === "heading") return <div key={idx} className="heading">{it.label}</div>;
         if (it.type === "toggle") {
@@ -76,7 +93,7 @@ function Dropdown({ menu, state, onToggle, onAction, onClose, flyout }) {
         return (
           <div key={idx}
                className={`row ${it.sub ? "sub" : ""} ${it.disabled ? "disabled" : ""}`}
-               onClick={it.disabled ? undefined : (e) => { e.stopPropagation(); onAction(it.action || it.id); if (!it.sub) onClose(); }}>
+               onClick={it.disabled ? undefined : (e) => { e.stopPropagation(); onAction(it.action || it.id, it.payload); if (!it.sub) onClose(); }}>
             <span className="check" />
             <span className="label">{it.label}{it.soon && <span style={{ opacity: 0.55, marginLeft: 6 }}>soon</span>}</span>
             {it.kbd && <span className="kbd">{it.kbd}</span>}

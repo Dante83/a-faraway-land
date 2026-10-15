@@ -16,7 +16,7 @@
       ["{{Spring}}**Water Source**", "A spring or inflow. Options: Flow Volume, Direction, Width, Height, Depth, Particle Life, Spray."],
       ["{{Eraser}}**Dry Zone**", "Paint to hide water (or Restore it) in places you do not want any, such as inside a building."]
     ] },
-    { "t": "warn", "text": "Drain/Absorb, River/Channel, Stairs and Bridge appear in the rail but are **not built yet**. Their info tips say so. Leave them alone for now." },
+    { "t": "tip", "text": "There is no river tool, and you do not need one. Rivers come from **Water Sources** and from **Lakes** that overflow. Solve Water runs them downhill on its own." },
     { "t": "h", "text": "Solve Water" },
     { "t": "p", "text": "In the Properties pane of a water layer, **Solve Water** runs the hydrology. The ⚙ button opens its settings:" },
     { "t": "list", "items": [
@@ -31,6 +31,15 @@
     { "t": "h", "text": "Things that float" },
     { "t": "p", "text": "In an object's configuration there is a **Buoyancy** tab. Mark an object **buoyant**, size its collider box and set its density, and it bobs on the water in the running world. You can preview wind on it there too." },
     { "t": "warn", "text": "The editor viewport has no live water surface for floating, so nothing bobs while you edit. Judge buoyancy in the Buoyancy tab's preview and in the compiled world." },
+    { "t": "h", "text": "No sea inside the boat" },
+    { "t": "p", "text": "A hull is open at the top, so without help the sea runs straight through it and every boat is flooded to the waterline. The Buoyancy tab's **Water mask** fixes that, and the mask bobs and tilts with the boat." },
+    { "t": "list", "items": [
+      "**Auto** cuts the hull where the water meets it and hides the sea inside that outline. **Margin** keeps the mask a little inside the hull, so it never hides open water next to the boat.",
+      "**Mesh** uses a part of your model that you made for it: say, a box filling a cabin or a well deck. Name it in your modelling tool and pick it here. That part is never drawn. The water inside its outline is hidden, from its lowest point up.",
+      "**None** is the default. A closed crate has nothing inside to look at, and a mask costs a little."
+    ] },
+    { "t": "p", "text": "The pink shape in the preview is the mask. It is laid at the bottom of the boat on purpose: the sea is hidden above it, so the troughs of waves stay hidden too." },
+    { "t": "tip", "text": "The mask is a little blurry at the edges, about half a metre. If a sliver of sea shows along the inside of the hull, lower **Margin**. If open water right next to the boat goes missing, raise it." },
     { "t": "banter", "text": "A lake that overflows is not a mistake. It is a river that has not been introduced to you yet." }
   ]
 }

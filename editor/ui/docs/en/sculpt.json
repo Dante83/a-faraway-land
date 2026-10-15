@@ -36,7 +36,7 @@
     { "t": "p", "text": "Tips made from a picture can be **Rotated** by a fixed angle, and **Rotation Jitter** turns each dab a random amount, so a stroke does not look stamped." },
     { "t": "h", "text": "Make your own tip" },
     { "t": "p", "text": "Press the import button ({{Import}}) beside the brush tip to add your own pictures. Use a **black and white** (greyscale) image: **white pushes hardest, black pushes nothing**, and greys are in between. A black and white picture of rocks, scratches, scales or a very small dragon will leave exactly that shape in the ground." },
-    { "t": "warn", "text": "Colour images are not read as brightness. The brush mostly looks at the **red** channel, so a bright blue shape counts as nearly black. Transparency is ignored too. Convert the picture to greyscale, and fill any see-through parts with black, before importing." },
+    { "t": "p", "text": "A tip is read by its **brightness**: white pushes hardest, black not at all, and colours count as the grey they look like. See-through parts of a PNG count as black. Imported tips are saved with the project, and {{Trash}} removes the selected one." },
     { "t": "p", "text": "The built-in Splatter, Cliff and Crack tips look like coloured static if you open the files. That is on purpose. They hide a much smoother grey ramp inside the three colour channels, so their edges fall off without visible steps. Your own greyscale images have 256 levels instead, which is plenty for most shapes." },
     { "t": "tip", "text": "Painting has its own, separate set of tips, because a good terrain tip and a good texture tip are rarely the same picture." },
     { "t": "h", "text": "Shift flips it" },

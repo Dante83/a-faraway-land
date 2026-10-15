@@ -46,7 +46,14 @@ ALand.runtime.terrain.PathSolve = {
   //faithful one — and without them this whole file threw on load, which is a failing test that
   //says nothing about route shadows.
   endFade: function(){ return null; },
-  tilingFor: function(solve, tilingM){ return tilingM; }
+  tilingFor: function(solve, tilingM){ return tilingM; },
+  //The bed sampler asks where the route is airborne (the ONE bridge mask). No decks here, so
+  //every metre is on the earth.
+  bridgeWeight: function(){ return function(){ return 1; }; },
+  //…and, with no live ground (a build), how far the finished surface sits off the bed: flush.
+  surfaceOffsetAt: function(){ return function(){ return 0; }; },
+  //An unfaded route never dives its ends into the ground.
+  endDiveAt: function(){ return function(){ return 0; }; }
 };
 const SOLVE = { length: 40, spans: [] };
 

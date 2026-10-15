@@ -30,6 +30,9 @@ echo
 echo "=== check-states ==="
 node check-states.js
 echo
+echo "=== check-forced-states ==="
+node check-forced-states.js
+echo
 echo "=== check-closed ==="
 node check-closed.js
 echo

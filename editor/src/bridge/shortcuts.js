@@ -110,6 +110,16 @@ window.ALandEditor = window.ALandEditor || {};
       if(B.cutSelection && B.cutSelection()) e.preventDefault();
     } else if((e.ctrlKey || e.metaKey) && (e.key === 'v' || e.key === 'V')){
       if(B.pasteClipboard && B.pasteClipboard()) e.preventDefault();
+    } else if((e.ctrlKey || e.metaKey) && B.onMenuAction){
+      //File-menu keys (menubar.jsx shows these labels). The browser keeps ⌘N and ⌘⇧I for
+      //itself, so those two sit on ⌥⌘. Match e.code there: on a Mac, ⌥ turns e.key into a
+      //dead key or a symbol.
+      var act = null;
+      if(e.altKey && e.code === 'KeyN') act = 'openNewProject';
+      else if(e.altKey && e.code === 'KeyI') act = 'openImport';
+      else if(!e.altKey && !e.shiftKey && (e.key === 'o' || e.key === 'O')) act = 'openStartPage';
+      else if(!e.altKey && !e.shiftKey && (e.key === 'b' || e.key === 'B')) act = 'openCompile';
+      if(act){ e.preventDefault(); B.onMenuAction(act); }
     }
   });
 

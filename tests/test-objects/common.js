@@ -20,6 +20,7 @@ const FILES = [
   'src/js/runtime/objects/ObjectLibrary.js',
   'src/js/runtime/shading/ObjectMaterial.js',
   'src/js/runtime/objects/ObjectInstancer.js',
+  'src/js/runtime/objects/ObjectColliders.js',
   //After the instancer: ObjectScene's load ordering calls ObjectInstancer.coverage.
   'src/js/runtime/objects/ObjectScene.js'
 ];

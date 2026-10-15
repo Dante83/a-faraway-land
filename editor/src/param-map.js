@@ -75,8 +75,8 @@ window.ALandEditor.paramMap = {
         if(typeof v.octaves === 'number') out.octaves = v.octaves;
         if(typeof v.seed === 'number') out.seed = v.seed;
         break;
-      //stamp reads its own fields when those UI controls are wired; the
-      //kernel defaults cover anything not set here.
+      //stamp (Clone) has no kernel params: its Size and Strength ride the generic
+      //radius/strength above, and its source travels on the stroke (stamp.js).
       default: break;
     }
     return out;

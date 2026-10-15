@@ -8,8 +8,8 @@
    ORM / name editor) lands in T3.2 — placeholder for now. */
 // Per-map slots in the New Material editor (the mockup's slot list). Each is optional; the
 // runtime substitutes a neutral default. `cs` is the color space chip; `normal` adds a
-// GL/DX Y-flip toggle; `orm` adds R/G/B channel-routing chips; `emissive` is captured for
-// later (the shader doesn't light it yet).
+// GL/DX Y-flip toggle; `orm` adds R/G/B channel-routing chips; `emissive` adds a Glow (nits)
+// field — the terrain lights it (packed into the height array's spare channels).
 // Per-map slots in the OBJECT inspector's Materials tab — the channels you can hand-assign to
 // an imported mesh's material slot. Deliberately NOT the same list (or the same renderer) as
 // MAT_SLOTS above: terrain materials are library objects with ORM channel routing and a
@@ -22,7 +22,7 @@
 // not supply falls back to a flat slider.
 import React, { useEffect, useRef, useState } from "react";
 import { I } from "./icons.jsx";
-import { Slider, matGrad } from "./leftrail.jsx";
+import { Seg, Slider, matGrad } from "./leftrail.jsx";
 
 const OBJ_MAT_SLOTS = [
   { key: "albedo",   label: "Albedo",   hint: "base colour — alpha carries the cutout shape", cs: "sRGB"   },
@@ -105,6 +105,8 @@ function ImportModal({ onClose, layerId }) {
   // off for one that doesn't, so this normally needs no attention at all. A number pins it
   // (including 0, which forces a plain cross-fade on a material that does have relief).
   const [matHBStr, setMatHBStr] = useState("");
+  // Emissive strength in nits. BLANK = the library default (MaterialLibrary.DEFAULT_EMISSIVE_NITS).
+  const [matEmisStr, setMatEmisStr] = useState("");
   const [matFolder, setMatFolder] = useState(null);
   const [slots, setSlots] = useState({});   // key -> { file, url } (new pick) | { current:true } (existing)
   const [normalFlipY, setNormalFlipY] = useState(false);   // GL(+Y) default; true = DX(-Y) source
@@ -244,7 +246,7 @@ function ImportModal({ onClose, layerId }) {
 
   const resetForm = () => {
     revokeAll();
-    setSlots({}); setMatName(""); setMatTilingStr("4"); setMatDispStr("0.15"); setMatHBStr("");
+    setSlots({}); setMatName(""); setMatTilingStr("4"); setMatDispStr("0.15"); setMatHBStr(""); setMatEmisStr("");
     setNormalFlipY(false);
     setOrmRouting({ ao: "r", rough: "g", metal: "b" }); setMatFolder(null);
     setMatSurface(""); setMatAcousticOn(false); setMatAbs({ low: 30, mid: 30, high: 30 });
@@ -271,6 +273,7 @@ function ImportModal({ onClose, layerId }) {
     setMatTilingStr(String(m.tiling));
     setMatDispStr(String(m.displacementScale != null ? m.displacementScale : 0.15));
     setMatHBStr(m.heightBlendExplicit ? String(m.heightBlend) : "");
+    setMatEmisStr(m.emissiveIntensity != null ? String(m.emissiveIntensity) : "");
     setNormalFlipY(!!m.normalFlipY);
     setOrmRouting(m.ormRouting || { ao: "r", rough: "g", metal: "b" });
     setMatFolder(m.folder || null);
@@ -319,6 +322,11 @@ function ImportModal({ onClose, layerId }) {
     // a material handed a strength by hand could never be given back to the automatic default.
     const hn = parseFloat(matHBStr);
     const heightBlend = (matHBStr.trim() !== "" && isFinite(hn) && hn >= 0) ? Math.min(1, hn) : null;
+    // Same blank-means-default rule for the glow. And a removed Emissive slot on an edit really
+    // removes the map: a missing pick otherwise means "keep what it had".
+    const en = parseFloat(matEmisStr);
+    const emissiveIntensity = (matEmisStr.trim() !== "" && isFinite(en) && en >= 0) ? en : null;
+    const clearEmissive = isEdit && !slots.emissive;
     const done = (res) => {
       setBusy(false); bumpVersion();
       if (res) setActive(res.name);
@@ -354,9 +362,9 @@ function ImportModal({ onClose, layerId }) {
     deriveP.then((derivedS) => {
       const acoustic = buildAcoustic(derivedS);
       if (isEdit && B && B.updateMaterial) {
-        B.updateMaterial({ index: editingIndex, tiling, displacementScale, heightBlend, folder: matFolder, normalFlipY, ormRouting, surfaceType, acoustic, movement, files }).then(done).catch(fail);
+        B.updateMaterial({ index: editingIndex, tiling, displacementScale, heightBlend, emissiveIntensity, clearEmissive, folder: matFolder, normalFlipY, ormRouting, surfaceType, acoustic, movement, files }).then(done).catch(fail);
       } else if (B && B.importMaterial) {
-        B.importMaterial({ name: matName.trim() || "Imported Material", tiling, displacementScale, heightBlend, folder: matFolder, normalFlipY, ormRouting, surfaceType, acoustic, movement, files }).then(done).catch(fail);
+        B.importMaterial({ name: matName.trim() || "Imported Material", tiling, displacementScale, heightBlend, emissiveIntensity, folder: matFolder, normalFlipY, ormRouting, surfaceType, acoustic, movement, files }).then(done).catch(fail);
       } else done(null);
     }).catch(fail);
   };
@@ -628,6 +636,20 @@ function ImportModal({ onClose, layerId }) {
                                          background: normalFlipY === val ? "var(--accent,#6f8aa6)" : "transparent" }}>{lbl}</button>
                       ))}
                     </div>
+                  )}
+                  {/* Emissive strength, in nits (cd/m²) */}
+                  {s.key === "emissive" && slot && (
+                    <label style={{ marginTop: 4, display: "flex", gap: 6, alignItems: "center", fontSize: 10, color: "var(--text-dim)" }}
+                           onClick={(e) => e.stopPropagation()}
+                           title="How bright the glow is, in nits. A phone screen is a few hundred; glowing lava a few thousand. Blank = 100.">
+                      Glow
+                      <input type="number" min="0" step="50" value={matEmisStr} placeholder="100"
+                             onChange={(e) => setMatEmisStr(e.target.value)}
+                             onBlur={() => { const n = parseFloat(matEmisStr); if (matEmisStr.trim() !== "" && (!isFinite(n) || n < 0)) setMatEmisStr(""); }}
+                             style={{ width: 70, background: "var(--bg-panel)", color: "var(--text)", border: "1px solid var(--border)",
+                                      borderRadius: 3, padding: "2px 6px", fontSize: 11 }} />
+                      nits
+                    </label>
                   )}
                   {/* ORM channel routing */}
                   {s.routing && slot && (
@@ -1014,18 +1036,23 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
   // declaration order, so on a (re)mount the model is borrowed before the ghost is cloned from it.
   // Handle drags write straight back into the draft (the box IS the draft); Save commits it.
   const buoyRes = (buoyTab && sel) ? BUm.resolve(draftCfg, sel.size) : null;
-  const buoyKey = buoyRes ? JSON.stringify([buoyRes, draftCfg.scale]) : "";
+  const buoyMask = (draftCfg.buoyancy && draftCfg.buoyancy.mask) || null;
+  const buoyKey = buoyRes ? JSON.stringify([buoyRes, draftCfg.scale, draftCfg.upAxis, buoyMask]) : "";
   useEffect(() => {
     if (!buoyRes || view !== "inspect" || !prev || !prev.setBuoyancy) return;
     prev.setBuoyancy({ size: buoyRes.size, offset: buoyRes.offset, density: buoyRes.density,
-                       scale: draftCfg.scale != null ? +draftCfg.scale : 1 },
-      (box) => setDraftCfg(p => ({ ...p, buoyancy: { ...BUm.resolve(p, sel.size), size: box.size, offset: box.offset } })));
+                       scale: draftCfg.scale != null ? +draftCfg.scale : 1,
+                       // The whole draft, so the preview builds the water mask the world will.
+                       cfg: { ...draftCfg, buoyant: true } },
+      (box) => setDraftCfg(p => ({ ...p, buoyancy: { ...(p.buoyancy || {}), ...BUm.resolve(p, sel.size), size: box.size, offset: box.offset } })));
   }, [buoyKey, view, activeId, buoyTab]);
   useEffect(() => {
     if (!buoyTab) { if (buoyWind) setBuoyWind(false); return; }
     if (prev && prev.setBuoyancyWind) prev.setBuoyancyWind(buoyWind, windSpeed);
   }, [buoyTab, buoyWind, windSpeed, activeId]);
-  const setBuoy = (patch) => setDraftCfg(p => ({ ...p, buoyancy: { ...BUm.resolve(p, sel && sel.size), ...patch } }));
+  // Spread the stored block first: resolve() returns only size/offset/density, so building the
+  // block from it alone would wipe anything else kept there (the water mask) on every slider move.
+  const setBuoy = (patch) => setDraftCfg(p => ({ ...p, buoyancy: { ...(p.buoyancy || {}), ...BUm.resolve(p, sel && sel.size), ...patch } }));
   // Ticking "Is buoyant" seeds the box from the model's bounds the first time; unticking keeps the
   // box, so ticking it again does not throw away a box someone sized by hand.
   const toggleBuoyant = () => setDraftCfg(p => {
@@ -1539,6 +1566,30 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                   Floats ~{Math.round(frac * 100)} % under water</div>}
           </div>
 
+          {/* WATER MASK — no sea inside a hull (ObjectWaterMask → a-water's exclusion atlas). */}
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "12px 0", borderTop: "1px solid var(--border-soft)" }}
+               title="Hides the sea inside the hull, so you can look into a boat. Auto cuts the hull at its waterline. Mesh uses a part of the model you made for it; it is not drawn. The pink shape here is the mask.">
+            <span style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".06em" }}>Water mask</span>
+            <Seg label="" options={["None", "Auto", "Mesh"]}
+                 value={({ auto: "Auto", mesh: "Mesh" })[(buoyMask && buoyMask.mode) || ""] || "None"}
+                 onChange={(x) => setBuoy({ mask: x === "None" ? null : { ...(buoyMask || {}), mode: x.toLowerCase() } })} />
+            {buoyMask && buoyMask.mode === "mesh" && (() => {
+              const names = [];
+              const asset = lib && lib.getAsset ? lib.getAsset(activeId) : null;
+              if (asset && asset.scene) asset.scene.traverse((o) => { if (o !== asset.scene && o.name && names.indexOf(o.name) < 0) names.push(o.name); });
+              return names.length
+                ? <select className="dd" value={buoyMask.node || ""} onChange={(e) => setBuoy({ mask: { ...buoyMask, node: e.target.value || null } })}>
+                    <option value="">Pick the mask part…</option>
+                    {names.map((n) => <option key={n} value={n}>{n}</option>)}
+                  </select>
+                : <div style={{ fontSize: 11, color: "var(--text-faint)" }}>This model has no named parts. Name the mask part in your modelling tool and import again.</div>;
+            })()}
+            {buoyMask && buoyMask.mode === "auto" && (
+              <Slider label="Margin" value={buoyMask.marginM ?? 0.25} min={0} max={1} step={0.05} unit=" m"
+                      onChange={(v) => setBuoy({ mask: { ...buoyMask, marginM: +v } })} />
+            )}
+          </div>
+
           <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "12px 0", borderTop: "1px solid var(--border-soft)" }}>
             <span style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".06em" }}>Preview</span>
             <Slider label="Wind" value={windSpeed} min={0} max={20} step={1} unit=" m/s" onChange={(v) => setWindSpeed(+v)} />
@@ -1836,8 +1887,14 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
             {(kind !== "object" || cfgTab === "setup") && <>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>
               {aField("Collider", (
+                // What you bump into. Box = the bounds, a little shrunk (Auto picks Trunk instead
+                // for anything that sways); Trunk = a measured post, so a canopy does not wall off
+                // the forest; Mesh = a box to walk into, plus an uploaded hull for walkable roofs.
+                // Older values (sphere/capsule/convex) still show, and act as Box/Trunk/Box.
                 <select className="dd" value={draftCfg.collider || "box"} onChange={(e) => setCfg("collider", e.target.value)}>
-                  {["none", "box", "sphere", "capsule", "convex", "mesh"].map(o => <option key={o} value={o}>{o[0].toUpperCase() + o.slice(1)}</option>)}
+                  {[["box", "Auto"], ["trunk", "Trunk"], ["none", "None"], ["mesh", "Mesh"]]
+                    .concat(["sphere", "capsule", "convex"].indexOf(draftCfg.collider) >= 0 ? [[draftCfg.collider, draftCfg.collider[0].toUpperCase() + draftCfg.collider.slice(1)]] : [])
+                    .map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                 </select>
               ))}
               {aField("Pivot", (
@@ -2198,6 +2255,35 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                   <button className="btn sm" onClick={clearLods}>Clear</button>}
               </div>
             )}
+
+            {/* What the walking body will actually bump into, measured off this mesh. */}
+            {(() => {
+              const OC = window.ALand && ALand.runtime && ALand.runtime.ObjectColliders;
+              const asset = (kind === "object" && lib && lib.getAsset) ? lib.getAsset(activeId) : null;
+              const sh = OC && asset ? OC.measureAsset(asset, { ...(asset.config || {}), ...draftCfg }) : null;
+              if (!sh) return null;
+              const k = (draftCfg.scale || (asset.config && asset.config.scale) || 1);
+              const line = sh.kind === "none" ? "Nothing — walk straight through (None, or under 0.5 m tall)."
+                : sh.kind === "trunk" ? `Trunk, ${(sh.r * k).toFixed(2)} m radius.`
+                : `Box, ${((sh.hx * 2) * k).toFixed(1)} × ${((sh.hz * 2) * k).toFixed(1)} m.`;
+              return (
+                <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 11, color: "var(--text-dim)", flexWrap: "wrap" }}>
+                  <span>Bumps into: {line}</span>
+                  {sh.kind === "trunk" && (
+                    <label style={{ display: "flex", alignItems: "center", gap: 6 }}
+                           title="Trunk radius in metres. Blank = measured from the mesh just above its base.">
+                      Radius
+                      <input type="number" min="0.05" step="0.05" placeholder="auto"
+                             value={draftCfg.colliderRadiusM ?? ""}
+                             onChange={(e) => { const n = parseFloat(e.target.value); setCfg("colliderRadiusM", (isFinite(n) && n > 0) ? n : undefined); }}
+                             style={{ width: 64, background: "var(--bg-panel-2)", color: "var(--text)", border: "1px solid var(--border)",
+                                      borderRadius: 3, padding: "2px 6px", fontSize: 11 }} />
+                      m
+                    </label>
+                  )}
+                </div>
+              );
+            })()}
 
             {/* Separate collision mesh (shown as a wireframe overlay in the preview). */}
             {draftCfg.collider === "mesh" && (

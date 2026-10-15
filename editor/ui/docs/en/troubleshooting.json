@@ -30,8 +30,6 @@
       "Some marketplaces ship the textures as a second download in a sibling folder. Check for it.",
       "Models that reference outside files (.bin, textures) the importer cannot find will fail to import."
     ] },
-    { "t": "h", "text": "Tools that are not built yet" },
-    { "t": "p", "text": "Stairs, Bridge and River tools are in the rail but their info text says they are not finished. Treat them as coming soon." },
     { "t": "h", "text": "Nothing floats in the editor" },
     { "t": "p", "text": "Buoyant objects only bob in the running world, not in the editor, which has no live water surface for them." },
     { "t": "tip", "text": "Save often. A crash can only cost you what you did since the last save." }

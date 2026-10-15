@@ -225,6 +225,17 @@
 
     var swim = g.zone === ZONE.SWIM;
     var falling = !swim && (s.y - g.y > 0.25);
+    //Placed objects are solid (rocks, walls, trunks): after every horizontal move, push the
+    //capsule out of them and keep only the velocity ALONG the contact, so you slide round a
+    //boulder instead of sticking to it. resolveBody is null-safe (no objects → no change).
+    function collide(){
+      var rb = a.resolveBody && a.resolveBody(s.x, s.z,
+        { radius: p.capsuleRadiusM || 0.3, fromY: s.y, height: p.heightM, stepUpM: p.stepUpM });
+      if(!rb || !rb.hit) return;
+      s.x = rb.x; s.z = rb.z;
+      var vn = s.vx * rb.nx + s.vz * rb.nz;
+      if(vn < 0){ s.vx -= vn * rb.nx; s.vz -= vn * rb.nz; }
+    }
 
     if(swim){
       //── swim: float at the water surface, slow strokes, no slide ──
@@ -234,6 +245,7 @@
       s.vy = 0;
       s.y += (g.y - s.y) * Math.min(1, dt * 4);     //bob to the surface
       s.x += s.vx * dt; s.z += s.vz * dt;
+      collide();
       if(il > 0){ D._strideAcc += Math.hypot(s.vx, s.vz) * dt;
         if(D._strideAcc > 1.6){ D._strideAcc = 0; _emit('wade'); } }
     } else if(falling){
@@ -241,6 +253,7 @@
       s.mode = 'fall';
       s.vy -= G * dt;
       s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt;
+      collide();
       if(s.y <= g.y){
         var impact = -s.vy;
         s.y = g.y; s.vy = 0;
@@ -308,10 +321,13 @@
         if(il === 0){ s.vx *= Math.max(0, 1 - dt * 6 * effTr); s.vz *= Math.max(0, 1 - dt * 6 * effTr); }
       }
       s.x += s.vx * dt; s.z += s.vz * dt;
+      collide();
       //Re-ground at the new spot (multi-level: step-up from current feet).
       var g2 = a.getGroundAt(s.x, s.z, { profile: p, fromY: s.y });
       if(g2){
-        if(g2.y > s.y + p.stepUpM){
+        //BLOCKED is a wall too: painted no-go areas and baked object blockers. Only the
+        //headless reference controller used to honour it.
+        if(g2.y > s.y + p.stepUpM || g2.zone === ZONE.BLOCKED){
           //A wall (or unreachable ledge): slide along it by cancelling the advance.
           s.x -= s.vx * dt; s.z -= s.vz * dt; s.vx *= 0.2; s.vz *= 0.2;
         } else if(s.y - g2.y > 0.25){

@@ -99,10 +99,12 @@
     //the file rather than copying two functions keeps ONE definition of what foliage is, so
     //the live shadow can never disagree with what the light bake traced.
     'runtime/objects/ObjectLibrary.js', 'runtime/objects/ObjectInstancer.js',
+    'runtime/objects/ObjectColliders.js',
     //Buoyant objects ride a-water's sea. The instancer builds ObjectFloat lazily on its first
     //tick and it idles unless the PAGE has loaded a-water (ARestlessOcean + its `buoyant`
     //component) — a build never bundles a sibling, so these two cost nothing on a page without one.
-    'core/buoyancy.js', 'runtime/objects/ObjectFloat.js',
+    'core/buoyancy.js', 'core/hull-section.js', 'runtime/objects/ObjectWaterMask.js',
+    'runtime/objects/ObjectFloat.js',
     //Must follow both: it constructs the instancer and reads the library's asset shape.
     'runtime/objects/ObjectScene.js',
     //WIND YOU CAN HEAR. land-terrain's _windSources answered an empty list in every build,
@@ -292,10 +294,12 @@
       if(files.length) phases.push({name: 'tiles/' + name, files: files, dense: !!DENSE[name]});
     });
 
-    //Materials: whichever texture slots each material actually declares.
+    //Materials: whichever texture slots each material actually declares. Emissive too: the
+    //shipped map.json names it, so leaving the file behind made a build log a failed load
+    //and lose the glow.
     var mats = [];
     (mapJson.materials || []).forEach(function(m){
-      ['albedo', 'normal', 'orm', 'height'].forEach(function(slot){
+      ['albedo', 'normal', 'orm', 'height', 'emissive'].forEach(function(slot){
         if(typeof m[slot] === 'string' && m[slot] && m[slot].indexOf('data:') !== 0) mats.push(m[slot]);
       });
     });

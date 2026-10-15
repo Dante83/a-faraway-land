@@ -170,6 +170,7 @@ window.ALandEditor = window.ALandEditor || {};
       .then(function(){ return B.saveObjects ? B.saveObjects() : 0; })
       .then(function(){ return B.saveSounds ? B.saveSounds() : 0; })
       .then(function(){ return B.saveCookies ? B.saveCookies() : 0; })
+      .then(function(){ return B.saveBrushTips ? B.saveBrushTips() : 0; })
       .then(function(){ return window.ALandEditor.saveGridAssets ? window.ALandEditor.saveGridAssets() : 0; })
       //Imported textures: bytes into <project>/materials/, paths into map.json. Without
       //this an imported material reloads as a name with no pixels.
@@ -999,6 +1000,61 @@ window.ALandEditor = window.ALandEditor || {};
       })['catch'](function(){ return 0; });
   };
 
+  //--- imported brush tips ------------------------------------------------------
+  //Strokes record a tipId in the op log, so a tip you imported must come back with the
+  //project or every stroke made with it replays as a plain Round. The seed tips ship
+  //with the editor; only user tips (desc.user) are written. Ids are content hashes
+  //(bridge/core.js importBrushFiles), so the file name is just the id.
+  var TIPS_DIR = P('brush-tips');
+  var TIPS_MANIFEST = P('brush-tips.json');
+  var TIPS_DIR_URL = U('brush-tips');
+  var TIPS_MANIFEST_URL = U('brush-tips.json');
+
+  window.ALandEditor.saveBrushTips = function(){
+    var B = window.ALandEditor;
+    if(!B._tips) return Promise.resolve(0);
+    var manifest = [], chain = Promise.resolve();
+    ['terrain', 'texture'].forEach(function(kind){
+      (B._tips[kind] || []).forEach(function(d){
+        if(!d.user) return;
+        var fileName = d._persistFile || (d.id + '.png');
+        manifest.push({ id: d.id, name: d.name, kind: kind, file: fileName, decode: d.decode || 'luma' });
+        d._persistFile = fileName;
+        if(d._persisted || !d.file) return;
+        chain = chain.then(function(){
+          return blobToBase64(d.file)
+            .then(function(b64){ return postTile(TIPS_DIR + '/' + fileName, b64); })
+            .then(function(){ d._persisted = true; });
+        });
+      });
+    });
+    return chain
+      .then(function(){ return postTile(TIPS_MANIFEST, jsonToBase64({ version: '1', tips: manifest })); })
+      .then(function(){ return manifest.length; });
+  };
+
+  //Re-register the project's tips (keeping their ids), then wait until EVERY tip, seeds
+  //included, has decoded. Boot runs this before layers.json replays.
+  window.ALandEditor.loadBrushTips = function(){
+    var B = window.ALandEditor;
+    if(!B._addTip) return Promise.resolve(0);
+    return loadManifestJson(TIPS_MANIFEST_URL, 'brush-tips.json')
+      .then(function(doc){
+        var n = 0;
+        ((doc && doc.tips) || []).forEach(function(e){
+          if(!e || !e.id || !e.file) return;
+          B._addTip(e.kind === 'texture' ? 'texture' : 'terrain', {
+            id: e.id, name: e.name || e.id, kind: 'Imported', decode: e.decode || 'luma', user: true,
+            url: TIPS_DIR_URL + '/' + e.file, _persisted: true, _persistFile: e.file
+          });
+          n++;
+        });
+        return n;
+      })
+      ['catch'](function(err){ console.warn('[a-faraway-land editor] brush tips did not load:', err); return 0; })
+      .then(function(n){ return B._whenTipsDecoded ? B._whenTipsDecoded().then(function(){ return n; }) : n; });
+  };
+
   //Build + write soundscape.json (echo-engine's manifest). The pure builder lives in
   //SoundscapeExport; here we gather the live inputs. Returns Promise<emitterCount>.
   window.ALandEditor.exportSoundscape = function(director){
@@ -1419,6 +1475,8 @@ window.ALandEditor = window.ALandEditor || {};
     set('persistDir', mat._persistDir);
     set('heightBlend', mat._hbExplicit ? mat.heightBlend : undefined);
     set('displacementScale', mat.displacementScale);
+    //Emissive strength in nits; absent = MaterialLibrary.DEFAULT_EMISSIVE_NITS.
+    set('emissiveIntensity', (mat.emissiveIntensity != null) ? mat.emissiveIntensity : undefined);
     set('folder', (mat.folder != null) ? mat.folder : undefined);
     set('normalFlipY', mat._normalFlipY ? true : undefined);
     //Objects can't be compared with !==; serialize to decide.

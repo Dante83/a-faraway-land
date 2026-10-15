@@ -46,7 +46,7 @@
       ["**Normal**", "Small bumps and dents, as a tangent-space map. Linear."],
       ["**ORM packed**", "Ambient occlusion, roughness and metalness packed into the red, green and blue channels of one picture. Linear."],
       ["**Displacement**", "A height map: how high each point of the surface sits. Linear. This is what makes cobbles look like cobbles."],
-      ["**Emissive**", "Glow. sRGB. Stored with the material, but the ground shader does not light it yet, so it will not glow yet. It is waiting patiently for the day the ground learns to shine."]
+      ["**Emissive**", "Glow. sRGB. Black glows not at all, and bright colours glow in their own colour, night or day, in the shade or not. **Glow** sets how bright, in nits: blank is 100, a phone screen is a few hundred, glowing lava a few thousand. In daylight a weak glow is easy to miss, as it would be."]
     ] },
     { "t": "p", "text": "The preview ball and the little **Maps**, **Est. VRAM** and **Resolution** boxes update as you add maps. The dots under them show which maps the material has." },
     { "t": "h", "text": "Normal and ORM settings" },
@@ -97,7 +97,7 @@
       ["2048 × 2048", "85 MB"],
       ["4096 × 4096", "340 MB"]
     ] },
-    { "t": "tip", "text": "Choose one size and use it for everything. 1024 is a comfortable starting point, and 2048 is our test world's choice for ground you will see up close. Because the biggest map sets the size for all of them, a single 4096 import quietly makes every other material pay for it. Skip the maps a material does not need (an emissive map on grass is pure cost), and remember the starter swatches get stretched to match too, so replace them before you add many more." },
+    { "t": "tip", "text": "Choose one size and use it for everything. 1024 is a comfortable starting point, and 2048 is our test world's choice for ground you will see up close. Because the biggest map sets the size for all of them, a single 4096 import quietly makes every other material pay for it. Skip the maps a material does not need (an emissive map on grass is pure cost: the ground does extra work for every material that glows), and remember the starter swatches get stretched to match too, so replace them before you add many more." },
     { "t": "warn", "text": "`.tga` images can be chosen in the file picker but cannot be decoded, so they come out black. Convert them to PNG first. Some asset packs ship their maps as a second download (a `Textures` folder next to the model). Check for one." },
     { "t": "tip", "text": "Texture tiles stream in as you approach them. If far-away ground looks blurry for a second after a long camera jump, that is just the tiles arriving." },
     { "t": "banter", "text": "Fifty shades of grass is a perfectly respectable project goal." }

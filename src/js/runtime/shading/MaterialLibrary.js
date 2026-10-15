@@ -134,13 +134,16 @@ ALand.runtime.MaterialLibrary._resolveWetness = function(mat){
 //    r = heightLo   g = height GAIN (1/(hi−lo))
 //    b = porosity 0..1   a = capillary rise (m)   — the wet band (terrain.frag alandWetState),
 //        see _resolveWetness
+//  ROW 2 (y=2):
+//    rgb = emissive tint (white for now)   a = emissive strength in NITS, 0 = no emissive map.
+//        The emissive colour itself rides in the height array's G/B/A (see _rasterizeLayer).
 //Row 1 is what lets the shader normalize each material's height map to a full 0..1 before
 //comparing materials (see _heightRange). It is a second ROW rather than more channels
 //because row 0's channel order is pinned by the shader and by tests/test-splat-index.
 //Nearest, no mips, no color space: this is data.
 ALand.runtime.MaterialLibrary.prototype._buildParamsTex = function(){
   var n = Math.max(this.materials.length, 1);   //a 0-material library still needs a bound sampler
-  var data = new Float32Array(n * 2 * 4);
+  var data = new Float32Array(n * 3 * 4);
   for(var i = 0; i < this.materials.length; i++){
     var t = this.tiling[i];
     data[i*4]     = (t > 0) ? 1 / t : 1/16;     //fallback matches the old unbound-channel scale
@@ -157,15 +160,20 @@ ALand.runtime.MaterialLibrary.prototype._buildParamsTex = function(){
     var wet = ALand.runtime.MaterialLibrary._resolveWetness(this.materials[i]);
     data[(n + i)*4 + 2] = wet.porosity;
     data[(n + i)*4 + 3] = wet.capillaryRiseM;
+    //Row 2 starts at texel 2n.
+    data[(2*n + i)*4]     = 1;
+    data[(2*n + i)*4 + 1] = 1;
+    data[(2*n + i)*4 + 2] = 1;
+    data[(2*n + i)*4 + 3] = ALand.runtime.MaterialLibrary.emissiveNitsOf(this.materials[i]);
   }
   if(this.paramsTex && this.paramsTex.image && this.paramsTex.image.width === n &&
-     this.paramsTex.image.height === 2){
+     this.paramsTex.image.height === 3){
     this.paramsTex.image.data.set(data);
     this.paramsTex.needsUpdate = true;
     return this.paramsTex;
   }
   if(this.paramsTex) this.paramsTex.dispose();
-  var tex = new THREE.DataTexture(data, n, 2, THREE.RGBAFormat, THREE.FloatType);
+  var tex = new THREE.DataTexture(data, n, 3, THREE.RGBAFormat, THREE.FloatType);
   tex.minFilter = THREE.NearestFilter;
   tex.magFilter = THREE.NearestFilter;
   tex.wrapS = THREE.ClampToEdgeWrapping;
@@ -174,6 +182,16 @@ ALand.runtime.MaterialLibrary.prototype._buildParamsTex = function(){
   tex.needsUpdate = true;
   this.paramsTex = tex;
   return tex;
+};
+
+//How bright a material glows, in nits (cd/m²): its emissiveIntensity, or DEFAULT_EMISSIVE_NITS
+//when it has an emissive map but no strength set. 0 when nothing reached the atlas — the flag
+//_hasEmissive is written from the bytes by every path that rasterizes a layer.
+ALand.runtime.MaterialLibrary.DEFAULT_EMISSIVE_NITS = 100;
+ALand.runtime.MaterialLibrary.emissiveNitsOf = function(mat){
+  if(!mat || !mat._hasEmissive) return 0;
+  var v = (mat.emissiveIntensity != null) ? +mat.emissiveIntensity : ALand.runtime.MaterialLibrary.DEFAULT_EMISSIVE_NITS;
+  return (v > 0 && isFinite(v)) ? v : 0;
 };
 
 //Record the measured height span for material `index` from a _rasterizeLayer result. Every
@@ -302,6 +320,7 @@ ALand.runtime.MaterialLibrary.prototype.load = function(){
       //blend by. Correct the provisional flag the constructor set from map.json alone.
       self.hasHeight[k] = lay.hasHeight ? 1 : 0;
       self._setHeightRange(k, lay);
+      mat._hasEmissive = lay.hasEmissive;
       if(lay.hasHeight) heightsUsed++;
       self.heightBlend[k] = ALand.runtime.MaterialLibrary._resolveHeightBlend(
         mat, self.hasHeight[k]);
@@ -380,13 +399,13 @@ ALand.runtime.MaterialLibrary._makeArrayTex = function(data, w, h, depth){
 //opts (optional): { normalFlipY:bool, ormRouting:{ ao:'r'|'g'|'b', rough, metal } }.
 //normalFlipY converts a DirectX (-Y) normal map to the OpenGL (+Y) convention the shader
 //expects by flipping the green channel. ormRouting swizzles a combined ORM whose channels
-//aren't in canonical R=AO,G=Rough,B=Metal order. An emissive map (images.emissive) is
-//captured on the descriptor for future use but not sampled yet (no emissive array).
+//aren't in canonical R=AO,G=Rough,B=Metal order. An emissive map (images.emissive) is packed
+//into the height layer's G/B/A and glows at spec.emissiveIntensity nits.
 //Returns the new material's layer index.
 //Rasterize a single material's four map layers to RGBA byte buffers at (w,h), applying the
 //neutral fallbacks, the DX→GL normal flip (opts.normalFlipY), and ORM channel routing
 //(opts.ormRouting). Shared by addMaterial (append) and updateMaterial (in-place rewrite) so
-//the two paths can never drift. Returns { aData, nData, oData, hData, hasHeight }.
+//the two paths can never drift. Returns { aData, nData, oData, hData, hasHeight, hasEmissive }.
 //The one way to ask "does this material carry a height map?". A material imported this
 //session has only the in-memory flag (its bytes aren't on disk yet); one loaded from
 //map.json has only the path. Neither alone is the answer.
@@ -394,7 +413,7 @@ ALand.runtime.MaterialLibrary.hasHeightImage = function(mat){
   return !!(mat && (mat._hasHeightImage || typeof mat.height === 'string'));
 };
 
-//Same question for the emissive map, which is captured and persisted but not yet lit.
+//Same question for the emissive map (packed into the height array's G/B/A; see _rasterizeLayer).
 ALand.runtime.MaterialLibrary.hasEmissiveImage = function(mat){
   return !!(mat && (mat._emissiveImage || typeof mat.emissive === 'string'));
 };
@@ -509,6 +528,19 @@ ALand.runtime.MaterialLibrary.prototype._rasterizeLayer = function(images, opts,
   var hRange = hasHeight ? ALand.runtime.MaterialLibrary._heightRange(hData) : null;
   if(hasHeight && !hRange) hasHeight = false;
 
+  //EMISSIVE RIDES IN THE HEIGHT ARRAY'S SPARE CHANNELS. Every reader of the height array takes
+  //.r only (terrain.vert's displacement, triplanarHeight, _heightRange above), so G/B/A carry
+  //the emissive map's sRGB colour and the terrain needs no fifth array and no new sampler (the
+  //frag has none to spare). Zero when there is no emissive map: black emits nothing. Written
+  //AFTER _heightRange, which reads R alone anyway.
+  var hasEmissive = !!images.emissive;
+  var eData = hasEmissive ? rasterize(images.emissive, function(){ return null; }) : null;
+  for(var ei = 0; ei < hData.length; ei += 4){
+    hData[ei + 1] = eData ? eData[ei]     : 0;
+    hData[ei + 2] = eData ? eData[ei + 1] : 0;
+    hData[ei + 3] = eData ? eData[ei + 2] : 0;
+  }
+
   //DX→GL normal: flip green. (No-op on the flat fallback, which is symmetric in G.)
   if(opts.normalFlipY && images.normal){
     for(var ni = 0; ni < nData.length; ni += 4) nData[ni+1] = 255 - nData[ni+1];
@@ -529,6 +561,7 @@ ALand.runtime.MaterialLibrary.prototype._rasterizeLayer = function(images, opts,
     }
   }
   return { aData: aData, nData: nData, oData: oData, hData: hData, hasHeight: hasHeight,
+           hasEmissive: hasEmissive,
            heightLo: hRange ? hRange.lo : 0, heightHi: hRange ? hRange.hi : 1 };
 };
 
@@ -572,6 +605,7 @@ ALand.runtime.MaterialLibrary.prototype._resizeAtlas = function(newW, newH){
     //that actually reached the atlas rather than from a stale earlier pass.
     if(this.hasHeight) this.hasHeight[k] = lay.hasHeight ? 1 : 0;
     this._setHeightRange(k, lay);
+    mat._hasEmissive = lay.hasEmissive;
     if(this.heightBlend){
       this.heightBlend[k] = ALand.runtime.MaterialLibrary._resolveHeightBlend(
         mat, lay.hasHeight ? 1 : 0);
@@ -683,10 +717,12 @@ ALand.runtime.MaterialLibrary.prototype.addMaterial = function(spec, images, opt
               displacementScale: dispScale };
   mat._hasHeightImage = !!hasHeight;
   if(spec.heightBlend != null) mat._hbExplicit = true;
-  //Future-proof metadata: emissive is captured but not yet lit (no emissive array in the
-  //shader). _emissiveImage retains the source so a later shader pass can pack it without a
-  //re-import. displacement is the authoring alias for the height map.
+  //Emissive: the colour is packed into the height array's G/B/A (_rasterizeLayer) and the
+  //strength in nits rides in paramsTex row 2. _emissiveImage retains the source for saving.
+  //displacement is the authoring alias for the height map.
   if(images.emissive) mat._emissiveImage = images.emissive;
+  mat._hasEmissive = !!lay.hasEmissive;
+  if(spec.emissiveIntensity != null) mat.emissiveIntensity = +spec.emissiveIntensity;
   if(hasHeight) mat.displacement = true;
   //Acoustic profile (optional; see core/acoustics.js): surfaceType names a preset absorption
   //row, acoustic {low,mid,high} overrides it outright. Consumed by the sound probe bake +
@@ -753,7 +789,9 @@ ALand.runtime.MaterialLibrary.prototype.updateMaterial = function(index, spec, i
     normal:   images.normal   || src.normal   || null,
     orm:      images.orm      || src.orm      || null,
     height:   images.height   || src.height   || null,
-    emissive: images.emissive || src.emissive || null
+    //spec.clearEmissive drops the map (the only way to take one away again: a missing pick
+    //means "keep what it had", like every other slot).
+    emissive: spec.clearEmissive ? null : (images.emissive || src.emissive || null)
   };
   var flipY    = (opts.normalFlipY   !== undefined) ? !!opts.normalFlipY : !!mat._normalFlipY;
   var routing  = (opts.ormRouting    !== undefined) ? opts.ormRouting    : mat._ormRouting;
@@ -811,8 +849,14 @@ ALand.runtime.MaterialLibrary.prototype.updateMaterial = function(index, spec, i
     this.heightBlend[index] = ALand.runtime.MaterialLibrary._resolveHeightBlend(
       mat, lay.hasHeight ? 1 : 0);
   }
+  mat._hasEmissive = !!lay.hasEmissive;
+  //undefined = leave alone; null = back to the default strength.
+  if(spec.emissiveIntensity !== undefined){
+    if(spec.emissiveIntensity != null) mat.emissiveIntensity = +spec.emissiveIntensity; else delete mat.emissiveIntensity;
+  }
   this._buildParamsTex();
   if(merged.emissive) mat._emissiveImage = merged.emissive;
+  else { delete mat._emissiveImage; delete mat.emissive; }
   mat._sources = merged;
   mat._normalFlipY = flipY;
   mat._ormRouting  = routing;

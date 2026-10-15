@@ -81,7 +81,7 @@ ALand.runtime = ALand.runtime || {};
     if(asset.config && asset.config.upAxis === 'z')
       correction.setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
     var cMat = new THREE.Matrix4().makeRotationFromQuaternion(correction);
-    var protos = [], minY = 0;
+    var protos = [], minY = 0, maxY = 0;
     if(asset.scene){
       asset.scene.updateMatrixWorld(true);
       var box = new THREE.Box3().setFromObject(asset.scene);
@@ -93,8 +93,12 @@ ALand.runtime = ALand.runtime || {};
           new THREE.Vector3(box.max.x, box.max.y, box.min.z), new THREE.Vector3(box.max.x, box.min.y, box.max.z),
           new THREE.Vector3(box.min.x, box.max.y, box.max.z), new THREE.Vector3(box.max.x, box.max.y, box.max.z)
         ];
-        minY = Infinity;
-        for(var c = 0; c < 8; c++){ pts[c].applyQuaternion(correction); if(pts[c].y < minY) minY = pts[c].y; }
+        minY = Infinity; maxY = -Infinity;
+        for(var c = 0; c < 8; c++){
+          pts[c].applyQuaternion(correction);
+          if(pts[c].y < minY) minY = pts[c].y;
+          if(pts[c].y > maxY) maxY = pts[c].y;
+        }
       }
       asset.scene.traverse(function(o){
         if(o.isMesh && o.geometry){
@@ -107,7 +111,8 @@ ALand.runtime = ALand.runtime || {};
         }
       });
     }
-    var entry = { assetRef: asset, protos: protos, minY: (minY === Infinity ? 0 : minY) };
+    var entry = { assetRef: asset, protos: protos, minY: (minY === Infinity ? 0 : minY),
+                  maxY: (maxY === -Infinity ? 0 : maxY) };
     asset._routeProtos = entry;
     return entry;
   }
@@ -236,7 +241,14 @@ ALand.runtime = ALand.runtime || {};
     return { index: out, groups: outGroups, count: o };
   }
 
-  function _bendProto(solve, proto, placements, scale, minY, sink, groundAtS){
+  //PIERS are the one placement that does NOT bend. A pier stands upright under a bridge deck:
+  //its plan footprint is laid rigidly on the frame at its `s` (yawed to the route), and its
+  //height is STRETCHED so the piece's top meets the underside of the deck (`topY − sink`, the
+  //same drop the deck pieces take) and its foot goes PIER_BURY below the ground (`baseY`).
+  //Both heights were measured by PathSolve.layoutKit off the live solve, so a build, which
+  //has no live ground, draws the same pier the editor did.
+  var PIER_BURY = 0.3;
+  function _bendProto(solve, proto, placements, scale, minY, sink, groundAtS, maxY){
     var PS = ALand.runtime.terrain.PathSolve;
     var src = proto.geometry;
     var pos = src.getAttribute('position');
@@ -264,13 +276,25 @@ ALand.runtime = ALand.runtime || {};
     for(var p = 0; p < nPlace; p++){
       var s0 = placements[p].s;
       var zScale = placements[p].scaleZ || 1;
+      var pier = placements[p].pier ? placements[p] : null;
+      var pf = pier ? PS.frameAt(solve, s0) : null;
+      var pTop = pier ? pier.topY - sink : 0, pBot = pier ? pier.baseY - PIER_BURY : 0;
+      var pH = Math.max(1e-3, ((maxY || 0) - minY) * scale);
       for(var i = 0; i < vertsPer; i++){
         v.fromBufferAttribute(pos, i).applyMatrix4(proto.cl).multiplyScalar(scale);
-        var sv2 = s0 + v.z * zScale;
-        var f = PS.frameAt(solve, sv2);
-        outPos[o3]     = f.x + f.rightX * v.x;
-        outPos[o3 + 1] = groundAtS(sv2) + (v.y - minY * scale) - sink;
-        outPos[o3 + 2] = f.z + f.rightZ * v.x;
+        var f;
+        if(pier){
+          f = pf;
+          outPos[o3]     = f.x + f.rightX * v.x + f.tanX * v.z;
+          outPos[o3 + 1] = pBot + (v.y - minY * scale) / pH * (pTop - pBot);
+          outPos[o3 + 2] = f.z + f.rightZ * v.x + f.tanZ * v.z;
+        } else {
+          var sv2 = s0 + v.z * zScale;
+          f = PS.frameAt(solve, sv2);
+          outPos[o3]     = f.x + f.rightX * v.x;
+          outPos[o3 + 1] = groundAtS(sv2) + (v.y - minY * scale) - sink;
+          outPos[o3 + 2] = f.z + f.rightZ * v.x;
+        }
         if(outNrm){
           v.fromBufferAttribute(nrm, i).applyMatrix4(_nrmMat(proto.cl));
           //Rotate the normal by the frame yaw (cos = tanZ, sin = tanX).
@@ -1120,7 +1144,7 @@ ALand.runtime = ALand.runtime || {};
             var entry = _protosFor(asset);
             var scale = (asset.config && asset.config.scale) || 1;
             for(var q = 0; q < entry.protos.length; q++){
-              var geo = _bendProto(route.solve, entry.protos[q], byAsset[aid], scale, entry.minY, sink, groundAtS);
+              var geo = _bendProto(route.solve, entry.protos[q], byAsset[aid], scale, entry.minY, sink, groundAtS, entry.maxY);
               if(!geo) continue;
               //ADOPT, exactly as ObjectInstancer._build does. Without this a kit piece is lit by
               //three's stock standard material — no baked probe irradiance, no sun EVSM, no
@@ -1289,6 +1313,10 @@ ALand.runtime = ALand.runtime || {};
 
     //Pure, so the index packing can be pinned from Node. This IS the function _bendProto calls.
     packIndicesByMaterial: _packIndicesByMaterial,
+
+    //The bend itself, so a Node check can stand a pier up and measure it (needs only a
+    //Vector3 with fromBufferAttribute/applyMatrix4/multiplyScalar from the caller's THREE).
+    bendProtoForTest: _bendProto,
 
     //Also pure (no THREE), and exported for the same reason: with groundAt null this is the
     //compiled-build bed reconstruction, one half of an identity whose other half lives in

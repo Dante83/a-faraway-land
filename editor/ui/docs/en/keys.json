@@ -14,6 +14,10 @@
       ["[[Ctrl]] [[Z]]", "Undo."],
       ["[[Ctrl]] [[Shift]] [[Z]] or [[Ctrl]] [[Y]]", "Redo."],
       ["[[Ctrl]] [[S]]", "Save."],
+      ["[[Ctrl]] [[O]]", "Open another project, via the Start Page."],
+      ["[[Ctrl]] [[Alt]] [[N]]", "New Project. (The browser keeps [[Ctrl]] [[N]] for a new window.)"],
+      ["[[Ctrl]] [[Alt]] [[I]]", "Import Textures. (The browser keeps [[Ctrl]] [[Shift]] [[I]] for its developer tools.)"],
+      ["[[Ctrl]] [[B]]", "Compile Land."],
       ["[[Ctrl]] [[C]] [[X]] [[V]]", "Copy, cut and paste the current selection or objects."],
       ["[[W]] [[A]] [[S]] [[D]]", "Fly the camera."],
       ["[[Q]] [[E]]", "Down and up."],
@@ -22,7 +26,7 @@
       ["[[Delete]] or [[Backspace]]", "Deletes the selected objects, sounds, lights or routes."],
       ["[[Space]]", "Pan, in the World workspace."]
     ] },
-    { "t": "p", "text": "On a Mac, [[⌘]] stands in for [[Ctrl]]." },
+    { "t": "p", "text": "On a Mac, [[⌘]] stands in for [[Ctrl]] and [[⌥]] for [[Alt]]. The menus show the Mac symbols." },
     { "t": "h", "text": "Mouse and Shift, by tool" },
     { "t": "table", "head": ["Where", "Shift does"], "rows": [
       ["Sculpt and paint brushes", "Inverts the stroke."],
@@ -40,7 +44,7 @@
       "Holding [[Ctrl]] while dragging objects turns snapping off for that drag.",
       "[[Ctrl]] subtracts in the selection tools, because Shift already adds."
     ] },
-    { "t": "tip", "text": "Some menu items show shortcuts that are display-only. If a shortcut does nothing, use the menu item." },
+    { "t": "tip", "text": "Every shortcut shown in a menu works. None of them fire while you are typing in a field." },
     { "t": "p", "text": "Preferences ▸ Hotkeys is a placeholder for now. A list of every action and a way to rebind them is on the way." }
   ]
 }

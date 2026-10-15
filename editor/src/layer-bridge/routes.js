@@ -245,7 +245,9 @@
                 //(no autoBridge key) land on the solver default, which is off.
                 autoBridge: p.autoBridge === true && p.surface !== 'texture' &&
                             !!(B.kitHasState && B.kitHasState(p.kitId, 'bridge')),
-                autoStairs: p.autoStairs !== false }
+                autoStairs: p.autoStairs !== false,
+                //The Stairs / Bridge tools (one forced span), and piers under a deck.
+                forceState: p.forceState || null, pierSpacingM: p.pierSpacingM }
     });
     if(!solve) return null;
     var fell = B._ground0Stats.fallback;

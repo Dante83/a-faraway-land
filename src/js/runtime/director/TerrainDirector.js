@@ -2442,6 +2442,15 @@ ALand.runtime.director.TerrainDirector.prototype.nearestSafePoint = function(x, 
   var nr = this.getNavmesh();
   return nr ? nr.nearestSafePoint(x, z, opts) : null;
 };
+//Push a body out of the placed objects around it (rocks, walls, tree trunks). opts =
+//{ radius, fromY, height, stepUpM } → { x, z, hit, nx, nz, assetId, instanceId }. Null when the
+//page did not load ObjectColliders or there are no objects — a controller then just keeps its
+//own position. See ObjectColliders for what collides and why.
+ALand.runtime.director.TerrainDirector.prototype.resolveBody = function(x, z, opts){
+  var OC = ALand.runtime.ObjectColliders;
+  if(!OC || !this._objectInstancer) return null;
+  return OC.resolve(this._objectInstancer, x, z, opts);
+};
 
 //Sound (echo-engine) hook. Return the painted material COVERAGE at a world point as
 //{ materialName: weight } — the read echo-engine's runtime samples for surface

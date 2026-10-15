@@ -97,11 +97,15 @@ ALand.runtime.ObjectInstancer = function(director){
   //    Points for `l` and `p` records. They show up in the inspector preview (which draws the
   //    scene directly) and then vanish on placement, which is baffling unless it is stated.
   //  · Geometry with no vertices — costs a bind and a draw and contributes nothing.
-  function _protosOf(scene, cMat, dropped){
+  function _protosOf(scene, cMat, dropped, skipName){
     var protos = [];
     if(!scene) return protos;
     scene.updateMatrixWorld(true);
+    //A water-mask node (Buoyancy ▸ Water mask ▸ Mesh) is part of the model but must never be
+    //drawn: ObjectWaterMask turns it into an invisible layer-30 cap instead.
+    var skip = skipName ? scene.getObjectByName(skipName) : null;
     scene.traverse(function(o){
+      if(skip){ for(var a = o; a; a = a.parent) if(a === skip) return; }
       if(o.isMesh && o.geometry){
         var pos = o.geometry.attributes && o.geometry.attributes.position;
         if(!pos || !pos.count){ if(dropped) dropped.empty++; return; }
@@ -485,7 +489,9 @@ ALand.runtime.ObjectInstancer = function(director){
     var entry = this._byAsset[assetId];
     //Cache hit: keep the cached protos, but refresh the import scale live (config.scale can change
     //in the inspector without the asset identity changing) so the next sync/redrop picks it up.
-    if(entry && entry.assetRef === asset && entry.levels.length === 1 + _liveLodCount(asset)){
+    var maskNode = (ALand.runtime.ObjectWaterMask && asset) ? ALand.runtime.ObjectWaterMask.maskNodeOf(asset.config) : null;
+    if(entry && entry.assetRef === asset && entry.levels.length === 1 + _liveLodCount(asset) &&
+       entry._maskNode === maskNode){
       entry.baseScale = (asset && asset.config && asset.config.scale) || 1;
       entry.conform = _conformFor(asset);   //ground contact is inspector-editable too
       //…and so is wind. Sway rides a uniform that is MUTATED IN PLACE, so refreshing it here
@@ -536,20 +542,20 @@ ALand.runtime.ObjectInstancer = function(director){
     //slightly different bounds, and re-deriving them per level would make an instance hop and
     //re-conform at the moment it swapped — the one thing a LOD system must never do.
     var dropped = { curves: 0, empty: 0 };
-    var levels = [{ protos: _protosOf(asset && asset.scene, cMat, dropped), screen: 100,
+    var levels = [{ protos: _protosOf(asset && asset.scene, cMat, dropped, maskNode), screen: 100,
                     meshes: [], attrH: null, attrP: null, attrF: null, count: 0, slotInst: [] }];
     var lodScenes = (asset && asset._lodScenes) || [];
     var lodCfg = (asset && asset.config && asset.config.customLods) || [];
     for(var li = 0; li < lodScenes.length; li++){
       if(!lodScenes[li]) continue;
       var e = lodCfg[li] || {};
-      levels.push({ protos: _protosOf(lodScenes[li], cMat, dropped),
+      levels.push({ protos: _protosOf(lodScenes[li], cMat, dropped, maskNode),
                     screen: (typeof e.screen === 'number' && e.screen > 0) ? e.screen : Math.max(1, 45 >> li),
                     meshes: [], attrH: null, attrP: null, attrF: null, count: 0, slotInst: [] });
     }
     _warnDropped(asset, dropped);
 
-    entry = this._byAsset[assetId] = { assetId: assetId, assetRef: asset, levels: levels,
+    entry = this._byAsset[assetId] = { assetId: assetId, assetRef: asset, levels: levels, _maskNode: maskNode,
                                        minY: minY, spanXZ: spanXZ, spanY: spanY,
                                        insts: [],
                                        baseScale: (asset && asset.config && asset.config.scale) || 1,

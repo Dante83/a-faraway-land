@@ -74,9 +74,9 @@ window.ALandEditor = window.ALandEditor || {};
   var LIGHT_TOOLS = { rtLight: 1, giSource: 1 };
   var LGT_SELECT_TOOLS = { select: 1, marquee: 1, move: 1, rotate: 1, scale: 1, duplicate: 1, attach: 1 }; P.LGT_SELECT_TOOLS = LGT_SELECT_TOOLS;
   //Paths-mode route tools. road draws a route (click points → Enter/double-click commits:
-  //solve + carve + ribbon + kit meshes, one undo group). stairs/autoBridge are round 2 —
-  //the classifier already spans the route; their shaping/kits aren't built yet.
-  var PATHS_TOOLS = { road: 1 };
+  //solve + carve + ribbon + kit meshes, one undo group). stairs/autoBridge draw the SAME
+  //route, forced into one stairs or bridge span end to end (sel-providers _routeParams).
+  var PATHS_TOOLS = { road: 1, stairs: 1, autoBridge: 1 };
   //Paths-mode selection/transform tools — routes are ground vectors, so the set is the
   //sound one (no scale; a route "scales" by dragging its nodes or the marquee+rotate).
   var PATH_SELECT_TOOLS = { select: 1, marquee: 1, move: 1, rotate: 1, duplicate: 1 }; P.PATH_SELECT_TOOLS = PATH_SELECT_TOOLS;

@@ -195,10 +195,12 @@ window.ALandEditor = window.ALandEditor || {};
   //painting, the picker UI, and uploaded tips. Each descriptor is one of:
   //  procedural — { id, name, kind:'Procedural', hardness }   (round; Hardness + Squareness sliders shape it)
   //  imported   — { id, name, kind:'Imported', url }          (PNG under editor/tips)
-  //  uploaded   — { id, name, kind:'Imported', tip, preview } (decoded in-browser)
-  //Imported descriptors get their `.tip` (a BrushTip) + `.preview` (an 8-bit grey
-  //data-URL for the thumbnail) filled in lazily on first decode. 24-bit-packed and
-  //8-bit grey PNGs both decode through the one unpack (see BrushTip.decodeTipRGBA).
+  //  uploaded   — { id, name, kind:'Imported', file, decode:'luma', user:true }
+  //Imported descriptors get their `.tip` (a BrushTip) filled in lazily on first decode.
+  //The seed PNGs are 24-bit PACKED (a smooth ramp hidden in R,G,B); a tip you import is
+  //read as brightness × alpha instead (decode:'luma', see BrushTip.decodeTipRGBA).
+  //Uploaded tips are named by a hash of their bytes ('tip-…'), so a stroke's tipId means the
+  //same picture after a reload, and they persist with the project (save.js saveBrushTips).
   //Tips are SCOPED BY KIND: terrain-sculpt brushes and texture-paint brushes are
   //independent sets, each with its own import button (a PNG imported while painting
   //terrain doesn't pollute the texture palette, and vice-versa). The procedural Round
@@ -235,23 +237,69 @@ window.ALandEditor = window.ALandEditor || {};
     var g = c.getContext('2d');
     g.drawImage(img, 0, 0);
     var rgba = g.getImageData(0, 0, c.width, c.height).data;
-    var data = ALand.runtime.tools.decodeTipRGBA(rgba, c.width, c.height);
+    var data = ALand.runtime.tools.decodeTipRGBA(rgba, c.width, c.height, desc.decode || 'packed');
     desc.tip = ALand.runtime.tools.BrushTip({ data:data, width:c.width, height:c.height });
   }
 
-  //Ensure an imported descriptor is decoded (async, once). Procedural/uploaded
-  //descriptors are no-ops. Re-renders the picker when the decode resolves.
+  //Ensure an imported descriptor is decoded (async, once). Returns a Promise that settles
+  //when the decode has landed (or failed); procedural descriptors resolve at once.
+  //Re-renders the picker when the decode resolves.
   function _ensureTip(desc){
-    if(!desc || desc.tip || desc._loading || desc._failed || !desc.url) return;
-    desc._loading = true;
-    var img = new Image();
-    img.onload = function(){
-      try { _decodeInto(desc, img); }
-      catch(err){ desc._failed = true; console.warn('[a-faraway-land editor] tip decode failed', desc.url, err); }
-      desc._loading = false; _tipsChanged();
-    };
-    img.onerror = function(){ desc._loading = false; desc._failed = true; };
-    img.src = desc.url;
+    if(!desc || desc.kind !== 'Imported' || desc.tip || desc._failed) return Promise.resolve();
+    if(desc._promise) return desc._promise;
+    var src = desc.url || (desc.file ? URL.createObjectURL(desc.file) : null);
+    if(!src) return Promise.resolve();
+    desc._promise = new Promise(function(resolve){
+      var img = new Image();
+      img.onload = function(){
+        try { _decodeInto(desc, img); }
+        catch(err){ desc._failed = true; console.warn('[a-faraway-land editor] tip decode failed', desc.name, err); }
+        if(!desc.url) URL.revokeObjectURL(src);
+        _tipsChanged(); resolve();
+      };
+      img.onerror = function(){
+        desc._failed = true;
+        console.warn('[a-faraway-land editor] tip image would not load', desc.name);
+        if(!desc.url) URL.revokeObjectURL(src);
+        resolve();
+      };
+      img.src = src;
+    });
+    return desc._promise;
+  }
+
+  //Every imported tip decoded. Boot waits on this before layers.json replays: a stroke
+  //whose tip has not decoded yet replays as a plain Round, and the first fold would
+  //bake that wrong shape into the composed tiles.
+  B._whenTipsDecoded = function(){
+    var all = B._tips.terrain.concat(B._tips.texture);
+    return Promise.all(all.map(_ensureTip));
+  };
+
+  //Add a tip descriptor to a kind's list (persisted ones on load, fresh imports). Ids are
+  //content hashes, so the same picture twice is one tip. Returns the descriptor in the list.
+  B._addTip = function(kind, desc){
+    var list = _tipList(kind);
+    for(var i = 0; i < list.length; i++) if(list[i].id === desc.id) return list[i];
+    list.push(desc); _tipsChanged();
+    return desc;
+  };
+
+  //Remove an imported tip (user-imported only; the seeds stay). Strokes that used it replay
+  //as Round from the next recompute on, the same as a tip whose file has gone missing.
+  B.removeBrushTip = function(kind, id){
+    var list = _tipList(kind);
+    for(var i = 0; i < list.length; i++){
+      if(list[i].id === id && list[i].user){ list.splice(i, 1); _tipsChanged(); return true; }
+    }
+    return false;
+  };
+
+  //FNV-1a over the file's bytes, plus its length: a stable name for an imported tip.
+  function _tipHashId(bytes){
+    var h = 0x811c9dc5;
+    for(var i = 0; i < bytes.length; i++){ h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+    return 'tip-' + bytes.length.toString(36) + '-' + ('0000000' + h.toString(16)).slice(-8);
   }
 
   function _activeTipDesc(){
@@ -304,28 +352,23 @@ window.ALandEditor = window.ALandEditor || {};
     return null;
   };
 
-  //Import one or more image files as brush tips. Each becomes an 'Imported'
-  //descriptor decoded in-browser (no disk round-trip), appended to the registry
-  //for the given kind ('terrain'|'texture', default = active mode's set).
+  //Import one or more image files as brush tips. Each becomes an 'Imported' descriptor
+  //(read as brightness × alpha), named by a hash of its bytes, decoded in-browser and
+  //appended to the registry for the given kind ('terrain'|'texture', default = active
+  //mode's set). The File is kept so the next save writes it into the project.
   //Returns the count queued; fires onTipsChanged as each resolves.
   B.importBrushFiles = function(fileList, kind){
-    var list = _tipList(kind || _tipKind());
+    var k = kind || _tipKind();
     var files = Array.prototype.slice.call(fileList || []);
     var added = 0;
     files.forEach(function(file){
       if(!/^image\//.test(file.type)) return;
       added++;
-      var desc = { id:'upload-' + (B._uploadSeq = (B._uploadSeq||0) + 1),
-                   name: file.name.replace(/\.[^.]+$/, ''), kind:'Imported' };
-      list.push(desc); _tipsChanged();
-      var url = URL.createObjectURL(file);
-      var img = new Image();
-      img.onload = function(){
-        try { _decodeInto(desc, img); } catch(err){ desc._failed = true; }
-        URL.revokeObjectURL(url); _tipsChanged();
-      };
-      img.onerror = function(){ desc._failed = true; URL.revokeObjectURL(url); };
-      img.src = url;
+      file.arrayBuffer().then(function(buf){
+        var desc = B._addTip(k, { id: _tipHashId(new Uint8Array(buf)), name: file.name.replace(/\.[^.]+$/, ''),
+                                  kind:'Imported', decode:'luma', user:true, file: file });
+        return _ensureTip(desc);
+      })['catch'](function(err){ console.warn('[a-faraway-land editor] could not import tip', file.name, err); });
     });
     return added;
   };
@@ -924,6 +967,7 @@ window.ALandEditor = window.ALandEditor || {};
         //shows a blank "auto" field until someone overrides it.
         heightBlend: (lib.heightBlend && lib.heightBlend[i] != null) ? lib.heightBlend[i] : 0,
         heightBlendExplicit: !!m._hbExplicit,
+        emissiveIntensity: (m.emissiveIntensity != null ? m.emissiveIntensity : null),
         folder: (m.folder != null ? m.folder : null),
         maps: { albedo: !!s.albedo, normal: !!s.normal, orm: !!s.orm,
                 height: ML.hasHeightImage(m), emissive: ML.hasEmissiveImage(m) },
@@ -1310,6 +1354,7 @@ window.ALandEditor = window.ALandEditor || {};
       var index = lib.addMaterial(
         { name: spec.name, tiling: spec.tiling, heightBlend: spec.heightBlend,
           displacementScale: spec.displacementScale, folder: spec.folder != null ? spec.folder : null,
+          emissiveIntensity: spec.emissiveIntensity,
           surfaceType: spec.surfaceType, acoustic: spec.acoustic, movement: spec.movement },
         { albedo: albedo, normal: normal, orm: orm, height: height, emissive: emissive },
         { normalFlipY: !!spec.normalFlipY, ormRouting: orm ? spec.ormRouting : null }
@@ -1422,6 +1467,7 @@ window.ALandEditor = window.ALandEditor || {};
         spec.index,
         { tiling: spec.tiling, heightBlend: spec.heightBlend,
           displacementScale: spec.displacementScale, folder: spec.folder,
+          emissiveIntensity: spec.emissiveIntensity, clearEmissive: !!spec.clearEmissive,
           surfaceType: spec.surfaceType, acoustic: spec.acoustic, movement: spec.movement },
         { albedo: albedo, normal: normal, orm: orm, height: height, emissive: emissive },
         { normalFlipY: !!spec.normalFlipY, ormRouting: orm ? spec.ormRouting : undefined }

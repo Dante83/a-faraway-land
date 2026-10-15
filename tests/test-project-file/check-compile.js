@@ -127,7 +127,7 @@ function syntheticMap(){
       if(u.charAt(0) === '/' || /^[a-z]+:\/\//i.test(u)){ bad++; console.error('    ' + w.name + ': ' + u); }
     });
     (d.materials || []).forEach(mat => {
-      ['albedo', 'normal', 'orm', 'height'].forEach(slot => {
+      ['albedo', 'normal', 'orm', 'height', 'emissive'].forEach(slot => {
         if(typeof mat[slot] !== 'string' || !mat[slot]) return;
         checked++;
         if(mat[slot].charAt(0) === '/' || /^[a-z]+:\/\//i.test(mat[slot])){ bad++; console.error('    ' + w.name + ': ' + mat[slot]); }
@@ -137,6 +137,18 @@ function syntheticMap(){
   assert(checked > 0, 'found URLs to check (' + checked + ' across ' + maps.length + ' world(s))');
   assert(bad === 0, 'every shipped URL is project-relative — the build works from any subdirectory');
   if(worlds.length) console.log('    (checked real worlds: ' + worlds.map(w => w.name).join(', ') + ')');
+}
+
+//--- 2b: an emissive map ships with its material ------------------------------------------------
+//map.json names it, so a build without the file logged a failed load and lost the glow (2026-10-14).
+{
+  const m = syntheticMap();
+  m.materials = [{ name: 'lava', albedo: 'materials/lava/albedo.png', normal: 'materials/lava/normal.png',
+                   orm: 'materials/lava/orm.png', emissive: 'materials/lava/emissive.png', emissiveIntensity: 400 }];
+  const mp = B._planFiles(m, {}).find(p => p.name === 'materials');
+  assert(!!mp && mp.files.indexOf('materials/lava/emissive.png') >= 0, 'the emissive map is in the build plan');
+  const d = B.distMapJson(m, 'b1');
+  assert(d.materials && d.materials[0].emissiveIntensity === 400, 'the emissive strength rides along in map.json');
 }
 
 //--- 3 & 4: the plan comes from the indices, never from probing ----------------------------------

@@ -141,7 +141,7 @@ function makeLib(materials, images){
     check(lib.hasHeight[1] === 0, 'the flat one does not');
 
     const tex = lib.paramsTex, n = tex.image.width, d = tex.image.data;
-    check(n === 2 && tex.image.height === 2, 'paramsTex is N×2', `${n}×${tex.image.height}`);
+    check(n === 2 && tex.image.height === 3, 'paramsTex is N×3', `${n}×${tex.image.height}`);
     //Row 0 unchanged — the shader and check-invariants both index it by swizzle.
     near(d[1], 0.3, 1e-5, 'row 0 still carries heightBlend for the relief material');
     near(d[5], 0, 1e-5, 'and 0 for the one with none');

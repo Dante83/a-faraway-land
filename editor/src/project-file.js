@@ -84,7 +84,8 @@ window.ALandEditor = window.ALandEditor || {};
       sounds:  'sounds.json',
       ambience: 'ambience.json',
       masks:   'masks.json',
-      cookies: 'cookies.json'
+      cookies: 'cookies.json',
+      brushTips: 'brush-tips.json'
     };
     doc.settings = {};
     doc.session = {};

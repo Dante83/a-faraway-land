@@ -9,7 +9,7 @@ import { LeftRail, MODES, TOOL_OPTS, WORLD_TOOLS } from "./leftrail.jsx";
 import { MenuBar } from "./menubar.jsx";
 import { AssetBrowseModal, CompilePopover, ErosionModal, ImportModal, InsolationModal, ShoreModal, SmoothModal, TerrainExportModal, TerrainImportModal, UndoLimitModal } from "./modals.jsx";
 import { RightPanel } from "./rightpanel.jsx";
-import { LoadingScreen, NewProjectModal, PreferencesModal, ProjectPropertiesModal, StartPageModal } from "./startpage.jsx";
+import { LoadingScreen, NewProjectModal, PreferencesModal, ProjectPropertiesModal, StartPageModal, readRecents, writeRecents } from "./startpage.jsx";
 import { Viewport } from "./viewport.jsx";
 
 const DEFAULT_STATE = /*EDITMODE-BEGIN*/{
@@ -110,7 +110,7 @@ function StatusBar({ state, onOpenUndoLimit }) {
            style={{ cursor: "pointer" }}>
         UNDO <span className="v">{undoCount} / {undoMax}</span>
       </div>
-      <div className="sb-item">⌘B <span className="v">to bake</span></div>
+      <div className="sb-item">⌘B <span className="v">to compile</span></div>
     </div>
   );
 }
@@ -393,6 +393,12 @@ function App() {
     // File ▸ New Project… / Open… re-enter the boot gate from inside a live session.
     else if (id === "openNewProject") setBootPhase("wizard");
     else if (id === "openStartPage") setBootPhase("start");
+    // File ▸ Open Recent ▸ <project>: what the Start Page's Open does, including the
+    // lastOpened bump that keeps the list in most-recent order.
+    else if (id === "openRecent" && payload) {
+      writeRecents(readRecents().map((r) => (r.id === payload.id ? { ...r, lastOpened: Date.now() } : r)));
+      openProject(payload);
+    }
     // Edit-menu items and the toolbar buttons route here; drive the real bridge
     // undo/redo stack (same one Ctrl-Z / ⇧Ctrl-Z use). The terrain updates itself
     // via the command patches; B.onChange refreshes the status UI.
@@ -404,6 +410,17 @@ function App() {
     else if (id === "cut")   { if (B && B.cutSelection) B.cutSelection(); }
     else if (id === "paste") { if (B && B.pasteClipboard) B.pasteClipboard(); }
   };
+
+  // The bridge's global key handler (bridge/shortcuts.js) reaches menu actions through this,
+  // since it can't see React state. A ref so it always calls the latest closure.
+  const onActionRef = useRef(onAction);
+  onActionRef.current = onAction;
+  useEffect(() => {
+    const B = window.ALandEditor;
+    if (!B) return;
+    B.onMenuAction = (id, payload) => onActionRef.current(id, payload);
+    return () => { if (B.onMenuAction) delete B.onMenuAction; };
+  }, []);
 
   const _B = window.ALandEditor;
   const projectTitle = (_B && ((_B.manifest && _B.manifest() && _B.manifest().name) || _B.projectId)) || "untitled terrain";

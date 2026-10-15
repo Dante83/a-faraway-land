@@ -353,6 +353,9 @@
       //Saved masks right after their grid assets and before the stack: a layer's maskRef
       //must resolve on the very first fold.
       .then(function(){ return B.loadMasks ? B.loadMasks() : 0; })
+      //Brush tips before the stack too: a stroke whose tip has not decoded replays as a
+      //plain Round, so imported AND seed tips must be decoded before the first fold.
+      .then(function(){ return B.loadBrushTips ? B.loadBrushTips() : 0; })
       .then(function(){
         _bootStep('grid', 'done');
         //Tiles have been streaming throughout the fetch above and were composed against an

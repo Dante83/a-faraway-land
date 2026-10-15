@@ -33,7 +33,17 @@
       ["**Bridges**", "Auto lays decks where the ground drops away, if the kit has Bridge pieces. **Max Deck** limits the deck length. Off by default."],
       ["**Blend**", "How the road combines with the terrain below."]
     ] },
-    { "t": "warn", "text": "The separate **Stairs / Switchback**, **Bridge** and **River** tools are not built yet. For stairs, draw a Road / Trail with Stairs set to Auto. For bridges, use Bridges: Auto on a Road / Trail whose kit has Bridge pieces." },
+    { "t": "h", "text": "Stairs" },
+    { "t": "p", "text": "{{Stairs}}**Stairs** draws a route the same way, but the whole thing becomes one flight of steps. It starts and ends on the ground where you clicked and is cut into the slope in between. **Step Rise** sets how tall each step is. A Road / Trail with Stairs on Auto only steps where the ground gets too steep. This tool steps all of it." },
+    { "t": "p", "text": "In the kit, **Stairs** bits are laid one per step and stretched to fit it. A kit with no Stairs bits lays its Road bits on the steps instead." },
+    { "t": "h", "text": "Bridges" },
+    { "t": "p", "text": "{{Bridge}}**Bridge**: click one bank, then the other. Add points in between if you want it to curve. The deck runs straight from bank to bank and leaves the ground under it alone, so the river or gully stays a river or gully." },
+    { "t": "list", "items": [
+      "**Bridge** bits stretch to fit the deck. Set a bit's role to **start** or **end** for an abutment at each bank.",
+      "Set a bit's role to **pier** and it stands under the deck every **Pier Spacing**, reaching from the deck down into the ground. No piers go where the deck is barely off the ground.",
+      "A kit with no Bridge bits lays its Road bits on the deck instead. A bridge needs a kit: without one there is nothing to walk on."
+    ] },
+    { "t": "tip", "text": "Changed your mind? Select the route and switch its **Kind** between Road, Stairs and Bridge in the route panel." },
     { "t": "tip", "text": "If a road looks like it is floating or sinking after you changed the terrain nearby, the editor will warn you when you Compile that the route is out of date. Save, then compile again to fix it." },
     { "t": "banter", "text": "All roads lead somewhere. Yours lead wherever you click." }
   ]

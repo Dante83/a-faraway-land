@@ -35,7 +35,7 @@ export function docsChapters(locale) {
   const out = Object.keys(en).map((id) => {
     const base = en[id], tr = loc[id];
     if (!tr) return base;
-    const blocks = base.blocks.map((b, i) => (tr.blocks && tr.blocks[i]) ? tr.blocks[i] : b);
+    const blocks = base.blocks.map((b, i) => (tr.blocks && tr.blocks[i]) ? { ...tr.blocks[i], ...(b.hidden ? { hidden: true } : {}) } : b);
     return { ...base, ...tr, id, group: base.group, order: base.order, blocks };
   });
   out.sort((a, b) => (groupOrder.indexOf(a.group) - groupOrder.indexOf(b.group)) || (a.order - b.order));

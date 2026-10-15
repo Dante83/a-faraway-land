@@ -5,30 +5,100 @@
   "title": "Textures and materials",
   "blurb": "Grass, rock, mud, snow. A material is a set of image maps; a texture layer decides where on the ground it shows.",
   "blocks": [
-    { "t": "h", "text": "Importing a material" },
-    { "t": "p", "text": "**File ▸ Import ▸ Textures…** opens the material importer. Give the material a name, then drop image files onto its slots." },
-    { "t": "table", "head": ["Slot", "What it holds"], "rows": [
-      ["**Albedo**", "The base colour. Required. Read as sRGB."],
-      ["**Normal**", "Small bumps and dents. Read as linear."],
-      ["**ORM packed**", "Ambient occlusion, roughness and metalness packed into the red, green and blue channels. Linear."],
-      ["**Emissive**", "Glow. sRGB."]
-    ] },
-    { "t": "p", "text": "Under the ORM slot are channel chips for **AO**, **Rough** and **Metal**. Click a chip to say which channels your file really contains. A lone greyscale roughness map goes in the same slot, with only the roughness chip on." },
-    { "t": "warn", "text": "`.tga` files are accepted by the file picker but cannot be decoded, so they come out black. Convert them to PNG first. Some asset packs ship their maps as a second download (a `Textures` folder next to the model). Check for one." },
+    { "t": "h", "text": "Materials and texture layers" },
+    { "t": "p", "text": "Two ideas, and it pays to keep them apart. A **material** is the look of a surface: a set of pictures (colour, bumps, shininess) plus a few settings. A **texture layer** is a place: a painted coverage map that says where on the ground a material shows. Materials live in the library. Layers just point at one." },
+    { "t": "p", "text": "If that sounds abstract: a material is a tin of paint, and a layer is a stencil. You can have a hundred stencils for one tin. You cannot have a stencil that is also a tin, and the editor will not let you try." },
     { "t": "h", "text": "Texture layers" },
-    { "t": "p", "text": "In the right panel, the **Texture** group holds your texture layers. Each one is a material plus a painted coverage map: where you have painted, that material shows. A new project starts with a few layers, such as grass as the base, rock on slopes, and dirt on low ground, using masks to decide where." },
+    { "t": "p", "text": "In the right panel, the **Texture** group holds your texture layers. A new project starts with three: **Rock** on steep slopes, **Dirt** on low ground, and **Grass** as the base floor everywhere else. The first two are masked, so they only appear where the mask lets them through. See Terrain's Masks chapter." },
     { "t": "list", "items": [
-      "**Double-click** a texture layer to open its material.",
-      "**Tiling** sets how many times the image repeats across a stretch of ground. Smaller tiling stretches the image, larger tiling repeats it often.",
+      "**Double-click** a texture layer to pick its material from the library.",
       "Layers fold bottom to top, so a layer higher in the list paints over the ones beneath it.",
-      "Give a layer a **mask** and the material only appears where the mask is red. See Terrain's Masks chapter."
+      "Give a layer a **mask** and the material only appears where the mask is red.",
+      "A layer's **opacity** scales how strongly its material shows over whatever is below."
     ] },
-    { "t": "fig", "id": "layer-stack", "caption": "Higher layers win. The base layer shows wherever nothing above it has been painted.",
-      "labels": { "alt": "Texture layers stacked", "top": "Snow", "topMode": "mask: high ground", "mid": "Rock", "midMode": "mask: steep slopes", "base": "Grass", "baseMode": "base layer", "order": "painted last", "first": "painted first", "note": "Each layer is one material + one coverage map." } },
-    { "t": "h", "text": "Many materials at once" },
-    { "t": "p", "text": "Every spot on the ground can blend several materials. The number of materials per map is not capped at eight, so go ahead and add that fifth shade of green." },
-    { "t": "h", "text": "Fine-tuning a material" },
-    { "t": "p", "text": "The material's own settings let you hand-assign the maps for each material slot, adjust how tall the surface looks (relief), and set the height-mask distance in metres for blending between materials." },
+    { "t": "fig", "id": "layer-stack", "caption": "Higher layers win. The base layer shows wherever nothing above it has been painted.", "labels": {"alt": "Texture layers stacked", "top": "Snow", "topMode": "mask: high ground", "mid": "Rock", "midMode": "mask: steep slopes", "base": "Grass", "baseMode": "base layer", "order": "painted last", "first": "painted first", "note": "Each layer is one material + one coverage map."} },
+    { "t": "h", "text": "How blending works here" },
+    { "t": "p", "text": "If you come from an image editor, put transparency out of your head. Nothing here is a see-through picture laid over another picture. Instead, every spot on the ground keeps a short recipe: \"this much grass, this much dirt, a pinch of rock\". Layers do not mix pixels. They decide the recipe." },
+    { "t": "list", "items": [
+      "**Top to bottom.** The top layer takes its share of each spot (how much you painted, times its opacity, times its mask). Whatever is left falls through to the layer below, and so on down. The base layer is the floor: it takes whatever remains.",
+      "**A fully painted layer hides everything beneath it.** There is nothing left to fall through. Half-painted spots share.",
+      "**Same material, same bucket.** Two layers that use the same material simply add their shares together.",
+      "**Materials are mixed, not images.** The ground is drawn with each material's complete set of maps (colour, bumps, shininess) and the results are mixed by the recipe. Half rock and half grass is a real in-between surface that still lights correctly, not a ghost of rock over grass.",
+      "**No texture blend modes.** Multiply, screen and friends do not exist for texture layers. Only terrain layers have blend modes.",
+      "**Eight at a time.** A project can hold as many materials as you like, but at any single spot up to eight can meet. If more try to, the weakest drop out. Nobody will ever notice."
+    ] },
+    { "t": "h", "text": "Height blend" },
+    { "t": "p", "text": "A plain mix of two materials looks like a smear. When a material has a displacement map, the places where two materials meet are decided by their heights instead: stones poke up through the dirt, and dirt settles into the cracks between them. This is the **Height blend** setting, and it is automatically on for any material that has a height map. Set it to 0 on a material to get the plain smooth mix back." },
+    { "t": "tip", "text": "Opacity on a texture layer means taking less of the spot, so a layer at 50% leaves half the spot to whatever is below. The result is a mix of the two materials, not a faded copy of one." },
+    { "t": "h", "text": "The material library" },
+    { "t": "p", "text": "There are three ways in:" },
+    { "t": "list", "items": [
+      "**Double-click a texture layer.** The library opens with that layer as its target. Select a material and press **Assign to Layer**, or double-click the card.",
+      "**File ▸ Import ▸ Textures…** opens the same library with no target. Here double-click a card to edit it, or press **New** to add a material.",
+      "The **…** tile at the end of a material strip, in the paint tool options or the road tool's Surface Material, opens it too."
+    ] },
+    { "t": "p", "text": "On the left are your **folders**. Press **Folder** to add one, double-click one to rename it, and use its ✕ to delete it. **All Materials** shows everything. The search box looks across every folder at once. In the middle are the material cards, each showing its tiling and whether it has a height map. On the right is a live preview ball you can drag to turn and scroll to zoom, with **Edit Material…** and **Delete Material…** underneath." },
+    { "t": "warn", "text": "Deleting a material renumbers every material after it, and those numbers are written into the painted ground itself. So deleting rewrites the whole world's material data, which can take a while, and the editor waits until it finishes. It is the one button in this window that rearranges the whole world, so it asks you to confirm first. Be nice to it, and do it on purpose." },
+    { "t": "h", "text": "Making a new material" },
+    { "t": "p", "text": "Press **New** in the library. Give the material a **Name** (it cannot be changed afterwards), then click a slot below to choose an image file for it. Only the colour map is required. Anything you leave out gets a sensible neutral default." },
+    { "t": "table", "head": ["Slot", "What it holds"], "rows": [
+      ["**Albedo**", "The base colour. **Required.** Read as sRGB."],
+      ["**Normal**", "Small bumps and dents, as a tangent-space map. Linear."],
+      ["**ORM packed**", "Ambient occlusion, roughness and metalness packed into the red, green and blue channels of one picture. Linear."],
+      ["**Displacement**", "A height map: how high each point of the surface sits. Linear. This is what makes cobbles look like cobbles."],
+      ["**Emissive**", "Glow. sRGB. Stored with the material, but the ground shader does not light it yet, so it will not glow yet. It is waiting patiently for the day the ground learns to shine."]
+    ] },
+    { "t": "p", "text": "The preview ball and the little **Maps**, **Est. VRAM** and **Resolution** boxes update as you add maps. The dots under them show which maps the material has." },
+    { "t": "h", "text": "Normal and ORM settings" },
+    { "t": "list", "items": [
+      "**GL +Y / DX −Y** sits under the Normal slot. The default is GL. If your bumps look inside out, with hills where there should be dents, your normal map comes from a universe where Y points the other way. Switch to DX.",
+      "The **R▸AO, G▸Rough, B▸Metal** chips under ORM say which colour channel of your picture feeds each property. The standard order is already set. Click a chip to cycle it through R, G and B if your file packs them in a different order."
+    ] },
+    { "t": "h", "text": "The settings along the top" },
+    { "t": "table", "head": ["Setting", "What it does"], "rows": [
+      ["**Tiling**", "How many **metres of ground one copy of the image covers**. Too small and your hillside looks like a bathroom floor. Too large and every pebble is the size of a cow. The default is 4."],
+      ["**Relief**", "How deep the surface looks, in metres, when it has a displacement map. The default is 0.15."],
+      ["**Height blend**", "How much the material's own height map decides its edges: cobbles rising out of dirt, mortar sinking under it. Leave it blank for **auto**, which is on for a material with a height map and off for one without. A number from 0 to 1 sets it by hand, and 0 forces a plain cross-fade."],
+      ["**Folder**", "Which library folder the material is filed in."]
+    ] },
+    { "t": "h", "text": "Sound" },
+    { "t": "p", "text": "Below the maps is a **Sound** section. It is attached to the material because the painted ground already knows which material is where, so you never paint it separately." },
+    { "t": "list", "items": [
+      "**Sound: surface acoustics.** Pick a **Surface type** (rock, snow, wood and so on) and echoes behave accordingly: soft surfaces such as snow and moss swallow them, hard ones throw them back. The same type also decides what wind sounds like blowing over the ground. Tick the custom options to set absorption and transmission per band (low, mid, high) by hand. **Scattering** can be derived automatically from the displacement map."
+    ] },
+    { "t": "h", "text": "Movement", "hidden": true },
+    { "t": "p", "text": "Materials also carry movement numbers (how grippy, how deep a foot sinks, footprints). The editor for them is hidden for now, until a character that uses them is ready.", "hidden": true },
+    { "t": "list", "items": [
+      "**Movement: underfoot.** The same surface type also says how a body moves over it. Tick **Custom movement** to override the type's numbers. See below for which ones do something."
+    ], "hidden": true },
+    { "t": "p", "text": "Land only describes the ground. The character walking on it decides what to do with the numbers, so some sliders are live today and some are waiting for a character that uses them.", "hidden": true },
+    { "t": "table", "head": ["Slider", "Status"], "rows": [
+      ["**Grip**, **Slide friction**", "Live. They shape the walkable and slippery ground. A steep slope becomes a slide once it passes the grip angle."],
+      ["**Foot sink**, **Sink bottoms out at**", "Live. Soft ground is deeper to wade through, and a bog stops you at its floor."],
+      ["**Drag**", "Live for characters that apply it. It slows you in proportion to how deep you sink."],
+      ["**Print depth**, **Print recovery**", "Live. Real footprints are pressed into the ground and slowly fill back in: snow holds them for an hour, grass springs back in seconds. Rigid ground (recovery 0) never prints. Prints appear only where a character stamps them, and only near it."],
+      ["**Animation / foley tag**", "Live. It picks the footstep sounds and gait."],
+      ["**Suction**, **Impact bounce**, **Wets**, **Dirties**", "Stored and handed to the character, but nothing uses them yet. They are hooks for characters that want to react to them."]
+    ], "hidden": true },
+    { "t": "p", "text": "Press **Create** to add the material to the library, or **Update** when editing one. From then on you simply pick it from the library." },
+    { "t": "h", "text": "The starter materials are placeholders" },
+    { "t": "p", "text": "The materials a new project comes with are, to put it kindly, a sad excuse for textures. They are tiny 64 by 64 swatches of flat colour, there only so the ground is not invisible on day one. Treat them as scaffolding. Go out and find real ones: there are free, generously licensed libraries of PBR materials online (ambientCG and Poly Haven are good places to start, and always check the licence). Each download comes as a set of maps that line up with the slots above." },
+    { "t": "warn", "text": "Pick a style and stay in it. A photoreal rock next to hand-painted cartoon grass looks like two different games arguing over one hillside. Mix realistic and stylized materials and no amount of masking will save you." },
+    { "t": "h", "text": "What textures cost" },
+    { "t": "p", "text": "Materials are not free, and the bill arrives in two places: the download and the graphics card." },
+    { "t": "list", "items": [
+      "**Storage and download.** Every map is kept as its own PNG at its original size, in the project's `materials` folder, one folder per material. **Compile Land** copies them all into the build, and a visitor's browser downloads every one of them. A 2048 by 2048 material with four maps is roughly 10 MB in our own test world. Ten of those and your visitor is waiting on 100 MB of dirt.",
+      "**Memory on the graphics card.** At load, all your materials are packed into one shared stack of layers, one layer per material, and every layer has the same size. That size is set by the **largest map in the whole project**. Smaller maps are stretched up to match, which costs memory without adding any detail.",
+      "**There is no default size.** The editor does not resize anything for you. Whatever you import is what you get, and the biggest import sets the size for everyone. The one hard limit is 4096 by 4096, which exists as a \"you probably did not mean this\" brake."
+    ] },
+    { "t": "table", "head": ["Map size", "Graphics memory per material (approx.)"], "rows": [
+      ["512 × 512", "5 MB"],
+      ["1024 × 1024", "21 MB"],
+      ["2048 × 2048", "85 MB"],
+      ["4096 × 4096", "340 MB"]
+    ] },
+    { "t": "tip", "text": "Choose one size and use it for everything. 1024 is a comfortable starting point, and 2048 is our test world's choice for ground you will see up close. Because the biggest map sets the size for all of them, a single 4096 import quietly makes every other material pay for it. Skip the maps a material does not need (an emissive map on grass is pure cost), and remember the starter swatches get stretched to match too, so replace them before you add many more." },
+    { "t": "warn", "text": "`.tga` images can be chosen in the file picker but cannot be decoded, so they come out black. Convert them to PNG first. Some asset packs ship their maps as a second download (a `Textures` folder next to the model). Check for one." },
     { "t": "tip", "text": "Texture tiles stream in as you approach them. If far-away ground looks blurry for a second after a long camera jump, that is just the tiles arriving." },
     { "t": "banter", "text": "Fifty shades of grass is a perfectly respectable project goal." }
   ]

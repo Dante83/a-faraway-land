@@ -5,36 +5,47 @@
   "title": "Painting",
   "blurb": "Pick a texture layer, pick a brush, and paint the ground. Hold Shift to take paint away.",
   "blocks": [
-    { "t": "p", "text": "Painting changes the **active layer's** coverage. Select a texture layer in the right panel first, otherwise you may be painting on something you did not mean to." },
+    { "t": "p", "text": "Painting changes the **active layer's** coverage, meaning the map of where that layer's material shows. Select a texture layer in the right panel first, otherwise you may be lovingly painting snow onto the wrong layer. Which material it paints is chosen on the layer. See the Textures and materials chapter." },
     { "t": "h", "text": "The brushes" },
     { "t": "table", "head": ["Tool", "What it does"], "rows": [
       ["{{Brush}}**Brush**", "Paints coverage under the cursor."],
       ["{{Bucket}}**Paint Bucket**", "Fills the active layer, inside the selection if you have one."],
       ["{{Eraser}}**Eraser**", "Removes coverage."],
-      ["{{Blur}}**Blur**", "Softens edges between painted and unpainted ground."]
+      ["{{Blur}}**Blur**", "Softens the edge between painted and unpainted ground."]
     ] },
-    { "t": "p", "text": "Brush, Eraser and Blur share the same options: **Size** (in metres), **Strength**, **Flow**, and a **Brush tip**." },
+    { "t": "p", "text": "Brush, Eraser and Blur share the same options." },
     { "t": "list", "items": [
+      "**Size** is the brush radius, in metres.",
       "**Strength** is how much each stroke lays down.",
-      "**Flow** is how fast paint builds up while you drag.",
-      "**Brush tip** picks a shape, with Hardness and Squareness. Some tips, like cracks and splatters, leave texture of their own."
+      "**Flow** is how much each dab adds as you drag. Low flow builds up gradually, like spray paint, and high flow lays it down at once. (Blur has no Flow.)",
+      "**Brush tip** picks the shape of the dab. See below."
     ] },
-    { "t": "fig", "id": "brush-falloff", "caption": "A soft tip fades slowly to nothing. A hard tip stays strong right up to its edge.",
-      "labels": { "alt": "Brush falloff for soft, medium and hard tips", "soft": "Soft", "medium": "Medium", "hard": "Hard" } },
+    { "t": "h", "text": "Brush tips" },
+    { "t": "p", "text": "Painting has its own set of brush tips, separate from the sculpting ones. A fresh project has just one, **Round**, with two sliders: **Hardness** sets how soft the edge is, and **Squareness** pushes the circle towards a square." },
+    { "t": "fig", "id": "brush-falloff", "caption": "A soft tip fades slowly to nothing. A hard tip stays strong right up to its edge.", "labels": {"alt": "Brush falloff for soft, medium and hard tips", "soft": "Soft", "medium": "Medium", "hard": "Hard"} },
     { "t": "h", "text": "Your own brush tips" },
-    { "t": "p", "text": "Painting has its own set of brush tips, separate from the sculpting ones. Press the import button ({{Import}}) beside the brush tip in the tool options to add your own pictures: leaves, grit, scratches, a dragon. Use **black and white** images: white paints hardest, black paints nothing. Colour images are mostly read through their red channel, and transparency is ignored. See Terrain's Sculpting chapter for more." },
+    { "t": "p", "text": "Press the import button ({{Import}}) beside the brush tip to add your own pictures: leaves, grit, scratches, a dragon. Use **black and white** images: white paints hardest, black paints nothing. Colour images are mostly read through their red channel, and transparency is ignored. See Terrain's Sculpting chapter for more." },
+    { "t": "p", "text": "A picture tip can be **Rotated** by a fixed angle, and **Rotation Jitter** turns each dab a random amount so a stroke does not look stamped." },
+    { "t": "warn", "text": "Tips you import are not saved with the project. Import them again after you reload." },
     { "t": "h", "text": "Shift does the opposite" },
     { "t": "p", "text": "Hold [[Shift]] while painting and the brush erases instead. The same goes for the bucket: [[Shift]]-click empties instead of fills." },
     { "t": "h", "text": "The bucket in detail" },
-    { "t": "p", "text": "Click to fill the active layer, inside the selection if there is one. Its options:" },
+    { "t": "p", "text": "Click to fill the active layer, inside the selection if there is one. The bucket has three kinds of fill, and the options change to match." },
+    { "t": "table", "head": ["Fill", "What it does"], "rows": [
+      ["**Solid**", "The same amount everywhere, set by **Strength**."],
+      ["**Gradient**", "Fades along a line you drag from start to end. **Shape** is Linear or Radial, and **Start** and **End** are the amounts at each end."],
+      ["**Pattern**", "Fills with a pattern. **Noise** makes blotches, with **Scale** (in metres), **Cover** (how much is filled), **Softness**, and a **Seed** for a different arrangement. **Image** tiles a picture of your own instead."]
+    ] },
+    { "t": "p", "text": "**Region** decides where the fill goes:" },
     { "t": "list", "items": [
-      "**Fill**: **Solid** is the same everywhere. **Gradient** fades along a line you drag from start to end. **Pattern** fills with a pattern.",
-      "**Region**: **Contig** fills the connected area around your click. **Global** fills everywhere on the layer that matches.",
-      "**Strength**: how strongly the fill is applied."
+      "**All**: the whole selection, or the whole world if nothing is selected.",
+      "**Contiguous**: only the connected area around your click that is within **Tolerance** of it.",
+      "**Similar**: everywhere within Tolerance of the click, connected or not.",
+      "**Sample** (for Contiguous and Similar): compare this **Layer**'s own coverage, or **All**, meaning what you actually see, the mix of every visible texture layer."
     ] },
     { "t": "tip", "text": "To paint only on slopes, or only above a certain height, do not hand-paint it. Give the layer a mask that does it for you." },
     { "t": "h", "text": "Keep it inside the lines" },
-    { "t": "p", "text": "Make a selection with the Marquee or Lasso first and paint stays inside it. [[Shift]] adds to the selection, [[Ctrl]] subtracts, and [[Esc]] clears it." },
-    { "t": "banter", "text": "Bob Ross would tell you there are no mistakes, only happy little Undos." }
+    { "t": "p", "text": "Make a selection with the Marquee or Lasso first and paint stays inside it. [[Shift]] adds to the selection, [[Ctrl]] subtracts, and [[Esc]] clears it. **Feather** softens the selection's edge, in metres, so paint fades out instead of stopping at a hard line." },
+    { "t": "banter", "text": "Bob Ross would tell you there are no mistakes, only happy little undos." }
   ]
 }

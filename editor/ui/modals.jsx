@@ -72,6 +72,9 @@ function objTexThumb(tex) {
   return out;
 }
 
+// Show the "Movement — underfoot" section in the material editor (see the note where it is used).
+const SHOW_MOVEMENT_EDITOR = false;
+
 const MAT_SLOTS = [
   { key: "albedo",       label: "Albedo",       hint: "base color",         cs: "sRGB"   },
   { key: "normal",       label: "Normal",       hint: "tangent-space",      cs: "Linear", flip: true },
@@ -748,6 +751,10 @@ function ImportModal({ onClose, layerId }) {
             </div>
           </div>
 
+          {/* Movement editor hidden for now (kept, not deleted): the fields are baked and handed to
+              the character, but only a-loveable-avatar will use most of them. Flip SHOW_MOVEMENT_EDITOR
+              to bring it back. Existing materials keep whatever movement they already carry. */}
+          {SHOW_MOVEMENT_EDITOR && (<>
           {/* Movement — the surface's response to a BODY (navmesh/avatar side). Same shared
               surface type; the navmesh bake + avatar queries resolve it wherever this
               material is painted. See core/movement.js for the laws. */}
@@ -783,7 +790,7 @@ function ImportModal({ onClose, layerId }) {
                   {slider("sinkDepthM", "Foot sink (75 kg reference)", 0, 0.6, 0.005, cm)}
                   {slider("maxSinkM", "Sink bottoms out at", 0, 1.0, 0.01, cm)}
                   {slider("drag", "Drag — speed lost to the sink", 0, 1, 0.01, pct)}
-                  {slider("suction", "Suction — squelch / shoe-theft", 0, 1, 0.01, pct)}
+                  {slider("suction", "Suction — resistance to lifting a foot", 0, 1, 0.01, pct)}
                   {slider("restitution", "Impact bounce on landing", 0, 1, 0.01, pct)}
                   {slider("squish", "Print depth (plastic fraction of the sink)", 0, 1, 0.01, pct)}
                   <label style={{ fontSize: 10, color: "var(--text-dim)", display: "flex", alignItems: "center", gap: 6 }}>
@@ -812,6 +819,7 @@ function ImportModal({ onClose, layerId }) {
               this material, the navmesh bake and the avatar feel it — no separate painting pass.
             </div>
           </div>
+          </>)}
         </div>
       </div>
       <input ref={fileRef} type="file" accept="image/*" style={{ display: "none" }}

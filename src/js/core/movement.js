@@ -20,8 +20,8 @@
 //                  pressure for other bodies — see sinkFor().
 //  maxSinkM        clamp on sinkFor (a bog bottoms out; snow packs).
 //  drag            [0,1] viscous speed loss per sink: vEff = v / (1 + drag·sink/0.1).
-//  suction         [0,1] foot-LIFT penalty (mud squelch) — cadence/animation input, and
-//                  the "am I going to lose a shoe" number.
+//  suction         [0,1] foot-LIFT penalty (mud squelch) — a cadence/animation input for the
+//                  avatar side to read.
 //  restitution     [0,1] impact bounce on landing (rock rings, mud splats).
 //  squish          [0,1] plastic fraction of deformation — what STAYS as a print.
 //  reboundTimeS    print relaxation constant (exp decay). 0 = instant recovery (rigid),

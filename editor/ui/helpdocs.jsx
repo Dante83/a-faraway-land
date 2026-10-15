@@ -38,6 +38,7 @@ function plain(b) {
 }
 
 function Block({ b, i, ui }) {
+  if (b.hidden) return null;   // authored but not shown yet ("hidden": true in the chapter JSON)
   const k = "b" + i;
   switch (b.t) {
     case "h":      return <h2 id={"h-" + i}>{inline(b.text, k)}</h2>;
@@ -98,14 +99,14 @@ function DocumentationModal({ onClose }) {
 
   // Plain-text copy of each chapter, so search matches the body as well as the title.
   const haystack = useMemo(() => chapters.map((c) => ({
-    c, text: [c.title, c.blurb, ...c.blocks.map(plain)].join(" ").toLowerCase(),
+    c, text: [c.title, c.blurb, ...c.blocks.filter((b) => !b.hidden).map(plain)].join(" ").toLowerCase(),
   })), [chapters]);
   const q = query.trim().toLowerCase();
   const shown = haystack.filter((h) => !q || h.text.indexOf(q) >= 0).map((h) => h.c);
 
   const idx = chapters.findIndex((c) => c.id === cur);
   const chapter = idx >= 0 ? chapters[idx] : null;
-  const heads = chapter ? chapter.blocks.map((b, i) => [b, i]).filter(([b]) => b.t === "h") : [];
+  const heads = chapter ? chapter.blocks.map((b, i) => [b, i]).filter(([b]) => b.t === "h" && !b.hidden) : [];
 
   const rows = [];
   let lastGroup = null;

@@ -595,6 +595,64 @@ ALand.runtime = ALand.runtime || {};
     return [target[0] * tint[0], target[1] * tint[1], target[2] * tint[2]];
   }
 
+  //THE SAME READ, WITHOUT THE STALL. renderer.readRenderTargetPixels is synchronous, and on a
+  //float target three r173 also asks gl.getParameter(IMPLEMENTATION_COLOR_READ_TYPE) before
+  //reading — a round trip to the GPU process that waits out every queued pass, its "async"
+  //twin included. Measured on greenfield at 4K: 55% of the main thread, frames of 200+ ms.
+  //
+  //readPixels into a PIXEL_PACK buffer is a queued copy, a fence says when it has landed, and
+  //getBufferSubData after that is a memcpy. So: kick the copy, poll the fence off the frame,
+  //hand the faces to `done` a frame or two later. The faces describe the capture they were
+  //copied from, which is the one the PMREM was built from, so the measurement is unchanged —
+  //only its arrival moves. Returns false when it cannot (WebGL1, no fences, a read already in
+  //flight), and the caller takes the synchronous path above.
+  var _pbo = null, _pboSync = null, _faceAll = null;
+  function _readCubeAsync(renderer, done){
+    var gl = renderer && renderer.getContext && renderer.getContext();
+    if(!gl || typeof gl.fenceSync !== 'function' || !_cubeRT || !renderer.setRenderTarget) return false;
+    if(_pboSync) return true;                      //one in flight already: this capture waits its turn
+    var bytes = CUBE * CUBE * 4 * 4;
+    //ONE backing array, the faces as views into it, read with ONE getBufferSubData. Chrome
+    //serves the first read after a signalled fence from a shadow copy and the next one with a
+    //full GPU round trip — measured: face 0 in 0 ms, face 1 in 220 ms. Six reads were five
+    //stalls.
+    if(!_faceAll){
+      _faceAll = new Float32Array(CUBE * CUBE * 4 * 6);
+      _faceBuf = [];
+      for(var i = 0; i < 6; i++) _faceBuf.push(_faceAll.subarray(i * CUBE * CUBE * 4, (i + 1) * CUBE * CUBE * 4));
+    }
+    if(!_pbo){
+      _pbo = gl.createBuffer();
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, _pbo);
+      gl.bufferData(gl.PIXEL_PACK_BUFFER, bytes * 6, gl.STREAM_READ);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    }
+    var prev = renderer.getRenderTarget(), prevFace = renderer.getActiveCubeFace(),
+        prevMip = renderer.getActiveMipmapLevel();
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, _pbo);
+    for(var f = 0; f < 6; f++){
+      renderer.setRenderTarget(_cubeRT, f);
+      gl.readPixels(0, 0, CUBE, CUBE, gl.RGBA, gl.FLOAT, f * bytes);
+    }
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    renderer.setRenderTarget(prev, prevFace, prevMip);
+    var sync = _pboSync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl.flush();
+    var pbo = _pbo;
+    (function poll(){
+      if(_pboSync !== sync) return;               //reset() threw this read away
+      var st = gl.clientWaitSync(sync, 0, 0);
+      if(st === gl.TIMEOUT_EXPIRED){ setTimeout(poll, 4); return; }
+      gl.deleteSync(sync); _pboSync = null;
+      if(st === gl.WAIT_FAILED || !_faceAll) return;
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
+      gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, _faceAll);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+      done(_faceBuf);
+    })();
+    return true;
+  }
+
   function _maybeRescale(renderer, sun){
     var SP = ALand.runtime.SkyPhotometry;
     if(!SP){
@@ -615,8 +673,15 @@ ALand.runtime = ALand.runtime || {};
     var alt = (sun && typeof sun.altitude === 'number') ? sun.altitude : _skyAltitude();
     if(alt === null) return;                       //the sky cannot say yet; keep the old ratio
 
+    if(_readCubeAsync(renderer, function(faces){ _applyRescale(faces, alt); })) return;
     var faces = _readCube(renderer);
     if(!faces) return;
+    _applyRescale(faces, alt);
+  }
+
+  function _applyRescale(faces, alt){
+    var SP = ALand.runtime.SkyPhotometry;
+    if(!SP || !_ungraded) return;
     _measuredAt = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
 
     var E = _cubeIrradiance(faces, CUBE);
@@ -908,6 +973,7 @@ ALand.runtime = ALand.runtime || {};
       _rawWarned = false;
       _ungraded = false;
       _envScale = null; _capturedE = null; _faceBuf = null; _measuredAt = 0; _altSmooth = null;
+      _pboSync = null; _faceAll = null;   //an in-flight read lands on nothing (its poll sees the swap and stops)
       if(ALand.runtime.TerrainMaterial && ALand.runtime.TerrainMaterial.setEnvScale){
         ALand.runtime.TerrainMaterial.setEnvScale(null);
       }

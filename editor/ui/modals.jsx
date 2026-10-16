@@ -22,7 +22,7 @@
 // not supply falls back to a flat slider.
 import React, { useEffect, useRef, useState } from "react";
 import { I } from "./icons.jsx";
-import { Seg, Slider, matGrad } from "./leftrail.jsx";
+import { InfoTip, Seg, Slider, matGrad } from "./leftrail.jsx";
 
 const OBJ_MAT_SLOTS = [
   { key: "albedo",   label: "Albedo",   hint: "base colour — alpha carries the cutout shape", cs: "sRGB"   },
@@ -979,7 +979,12 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
   const [playing, setPlaying] = useState(false);
   const [lodMode, setLodMode] = useState("none");  // "none" | "auto" | "custom"
   const [lodBusy, setLodBusy] = useState(false);   // an attach is parsing
-  const [cfgTab, setCfgTab] = useState("setup");   // Configure pane: "setup" | "materials" | "buoyancy"
+  const [cfgTab, setCfgTab] = useState("setup");   // Configure pane: "setup" | "materials" | "buoyancy" | "collision"
+  const [collDesc, setCollDesc] = useState(null);  // Collision tab: what ObjectPhysics would build (describeAsset)
+  const [collSel, setCollSel] = useState(0);       // …the selected primitive (index into colliderParts)
+  const [genMethod, setGenMethod] = useState("pieces"); // …Generate: "box" | "hull" | "pieces"
+  const [genDetail, setGenDetail] = useState(8);   // …V-HACD's piece count (a hint)
+  const [genBusy, setGenBusy] = useState(false);
   const [buoyWind, setBuoyWind] = useState(false); // Buoyancy tab: the wind preview is running
   const [windSpeed, setWindSpeed] = useState(8);   // …at this wind (m/s). Preview-only, never saved.
   const [matBusy, setMatBusy] = useState(false);   // a map is decoding
@@ -1010,29 +1015,44 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
   // Configure inspector reuses the same singleton viewport (only one view is live at a time).
   // Mount it into the inspector pane, point it at the selection, and seed the up-axis.
   //
-  //The Buoyancy tab hosts it in a DIFFERENT, bigger pane (same ref, other element), so moving
-  //onto or off that tab has to remount it — hence `buoyTab` in the deps.
+  //The Buoyancy and Collision tabs host it in a DIFFERENT, bigger pane (same ref, other element),
+  //so moving onto or off them has to remount it — hence `bigTab` in the deps.
   const BUm = (typeof ALand !== "undefined") && ALand.core && ALand.core.buoyancy;
   const buoyTab = kind === "object" && cfgTab === "buoyancy" && !!draftCfg.buoyant && !!BUm;
+  const collTab = kind === "object" && cfgTab === "collision";
+  const bigTab = buoyTab ? "buoyancy" : collTab ? "collision" : "";
   useEffect(() => {
     if (view !== "inspect" || !prev || !inspectPreviewRef.current || !sel) return;
     prev.mount(inspectPreviewRef.current);
     prev.setObject(sel.id);
     prev.setUpAxis(draftCfg.upAxis || "y");
     return () => prev.unmount();
-  }, [view, activeId, buoyTab]);
+  }, [view, activeId, bigTab]);
   // Live-reflect the up-axis radio in the preview so orientation can be eyeballed.
   useEffect(() => {
     if (view === "inspect" && prev) prev.setUpAxis(draftCfg.upAxis || "y");
   }, [draftCfg.upAxis, view]);
   // Overlay the uploaded collision mesh (wireframe) only while Collider=mesh; clear otherwise.
   // Not on the Buoyancy tab: there the collider IS the box being edited, and a second cage
-  // around the hull would only confuse which one floats.
+  // around the hull would only confuse which one floats. Not on the Collision tab either: that
+  // draws the mesh's HULLS, which is what collides — the raw triangles are not.
   useEffect(() => {
     if (view !== "inspect" || !prev) return;
-    if (draftCfg.collider === "mesh" && !buoyTab) prev.setCollider(activeId);
+    if (draftCfg.collider === "mesh" && !bigTab) prev.setCollider(activeId);
     else prev.clearCollider();
-  }, [draftCfg.collider, view, activeId, buoyTab]);
+  }, [draftCfg.collider, view, activeId, bigTab]);
+
+  // COLLISION TAB → the preview (after the mount effect, for the same reason as Buoyancy's).
+  // It draws ObjectPhysics.describeAsset(asset, draft) and hands back what it drew; handle drags
+  // patch the draft ({colliderParts} / {colliderRadiusM}), and Save commits it like anything else.
+  const collKey = collTab ? JSON.stringify([draftCfg.collider, draftCfg.colliderParts, draftCfg.colliderRadiusM, draftCfg.walkSlopeDeg,
+    draftCfg.collides, draftCfg.upAxis, draftCfg.scale, draftCfg.wind, draftCfg.occlusion, draftCfg.colliderMesh, draftCfg.colliderTris, collSel]) : "";
+  useEffect(() => {
+    if (!collTab || view !== "inspect" || !prev || !prev.setCollision || !sel) { if (!collTab && collDesc) setCollDesc(null); return; }
+    setCollDesc(prev.setCollision(sel.id, { cfg: draftCfg, scale: draftCfg.scale != null ? +draftCfg.scale : 1, sel: collSel, onSelect: setCollSel },
+      (patch) => setDraftCfg(p => ({ ...p, ...patch }))));
+  }, [collKey, view, activeId, collTab]);
+  useEffect(() => { setCollSel(0); }, [activeId]);
 
   // BUOYANCY TAB → the preview. Declared AFTER the mount effect on purpose: effects run in
   // declaration order, so on a (re)mount the model is borrowed before the ghost is cloned from it.
@@ -1151,7 +1171,7 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
       if (!ok) { window.alert("Couldn't read that collision mesh (need .glb/.gltf)."); return; }
       const s = lib.getAssets().find(a => a.id === sel.id);
       setDraftCfg(p => ({ ...p, collider: "mesh", colliderMesh: f.name, colliderTris: (s && s.config && s.config.colliderTris) || 0 }));
-      if (prev) prev.setCollider(sel.id);
+      if (prev && !collTab) prev.setCollider(sel.id);
     });
   };
   const setCfg = (k, v) => setDraftCfg(p => ({ ...p, [k]: v }));
@@ -1620,6 +1640,239 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
     );
   };
 
+  // COLLISION TAB (for_claub/design-brief-2026-10/collision-tab.md). A big preview of the shape
+  // ObjectPhysics will build — green faces carry you, red ones stop you; drag the box's ▢ / ● or
+  // the trunk's ● ring handle — and a ~240 px column: whether it collides, its shape, the walk
+  // slope, and the uploaded mesh. Help stays in the ⓘ. Every value is a draft key; Save commits.
+  // setConfig MERGES, so a cleared key is written as `undefined` (dropped from the JSON), never deleted.
+  const collisionBody = () => {
+    const d = collDesc;
+    const asset = (lib && lib.getAsset) ? lib.getAsset(activeId) : null;
+    const scale = draftCfg.scale != null ? +draftCfg.scale : 1;
+    const OL = window.ALand && ALand.runtime && ALand.runtime.ObjectLibrary;
+    // WHETHER it collides (ObjectLibrary.collidesOf): follow the folder, or pick.
+    const folderRule = (draftFolder && foldersApi && foldersApi.collisionOf) ? foldersApi.collisionOf(draftFolder) : "auto";
+    const own = ["auto", "solid", "phantom"].indexOf(draftCfg.collides) >= 0 ? draftCfg.collides
+              : (draftCfg.collider === "none" ? "phantom" : "folder");
+    const rule = own === "folder" ? folderRule : own;
+    const pickRule = (v) => setDraftCfg(p => {
+      const n = { ...p, collides: v === "folder" ? undefined : v };
+      if (p.collider === "none") n.collider = "box";   // the old None is now Phantom's job
+      return n;
+    });
+    // HOW it collides. Auto is stored as collider 'box' (the name predates the hull); Primitive
+    // is 'parts' + colliderParts (ObjectColliders.partsOf). Leaving Primitive keeps the list, so
+    // coming back finds it again.
+    const shape = (draftCfg.collider === "trunk" || draftCfg.collider === "capsule") ? "trunk"
+                : draftCfg.collider === "mesh" ? "mesh" : draftCfg.collider === "parts" ? "parts" : "auto";
+    const hasMesh = !!draftCfg.colliderMesh;
+    const cs = BUm ? BUm.correctedSize(sel && sel.size, draftCfg.upAxis) : [1, 1, 1];
+    const r3 = (v) => Math.round(v * 1000) / 1000;
+    const newPart = (type) => {
+      const w = cs[0] * scale, h = cs[1] * scale, dp = cs[2] * scale;
+      const size = type === "plane" ? [w, 0, dp] : type === "sphere" ? [0, 0, 0].fill(Math.min(w, h, dp))
+                 : (type === "cylinder" || type === "capsule") ? [Math.min(w, dp) * 0.5, h, Math.min(w, dp) * 0.5]
+                 : [w * 0.5, h * 0.5, dp * 0.5];
+      return { type, offset: [0, 0, 0], rot: [0, 0, 0], size: size.map(r3) };
+    };
+    const parts = draftCfg.colliderParts || [];
+    const pickShape = (v) => {
+      if (v === "mesh" && !hasMesh) { colliderFileRef.current && colliderFileRef.current.click(); return; }
+      setDraftCfg(p => {
+        if (v === "auto") return { ...p, collider: "box" };
+        if (v === "parts") return { ...p, collider: "parts", colliderParts: (p.colliderParts && p.colliderParts.length) ? p.colliderParts : [newPart("box")] };
+        return { ...p, collider: v };
+      });
+    };
+    const setParts = (fn) => setDraftCfg(p => ({ ...p, colliderParts: fn((p.colliderParts || []).slice()) }));
+    const sp = Math.min(collSel, parts.length - 1);
+    const part = parts[sp] || null;
+    const dpart = (d && d.kind === "compound" && d.parts[sp]) || null;   // resolved (model units)
+    const editPart = (patch) => setParts(l => { if (l[sp]) l[sp] = { ...l[sp], ...patch }; return l; });
+    const changeType = (type) => {
+      if (!part || type === part.type) return;
+      // Carry the size over from what is drawn (a hull has no size of its own).
+      const h = dpart ? dpart.h.map(v => r3(v * 2 * scale)) : newPart(type).size;
+      const size = type === "sphere" ? [0, 0, 0].fill(Math.max(h[0], h[1], h[2]))
+                 : (type === "cylinder" || type === "capsule") ? [Math.max(h[0], h[2]), h[1], Math.max(h[0], h[2])] : h;
+      editPart({ type, size, points: undefined });
+    };
+    const setSize = (axes) => (v) => editPart({ size: (part.size || [1, 1, 1]).map((x, i) => axes.indexOf(i) >= 0 ? Math.max(0.05, +v) : x) });
+    const setRot = (i) => (v) => editPart({ rot: (part.rot || [0, 0, 0]).map((x, k) => k === i ? +v : x) });
+    const generate = () => {
+      if (!sel || !prev || !prev.generateCollision || genBusy) return;
+      setGenBusy(true);
+      // Let the "Generating…" label paint before V-HACD blocks the thread.
+      setTimeout(() => {
+        prev.generateCollision(sel.id, draftCfg, genMethod, genDetail).then((list) => {
+          setGenBusy(false);
+          if (!list) { window.alert("Couldn't generate a shape for this model."); return; }
+          setDraftCfg(p => ({ ...p, collider: "parts", colliderParts: list }));
+          setCollSel(0);
+        }, (err) => { setGenBusy(false); console.warn("[a-land] generate collision failed", err); });
+      }, 30);
+    };
+    const dimMax = Math.max(2, Math.ceil(Math.max(cs[0], cs[1], cs[2]) * scale * 2),
+                            part && part.size ? Math.ceil(Math.max(part.size[0], part.size[1], part.size[2])) : 0);
+    const radius = draftCfg.colliderRadiusM ?? (d && d.kind === "trunk" ? d.r * scale : 0.3);
+    const slope = draftCfg.walkSlopeDeg > 0 ? draftCfg.walkSlopeDeg : 50;
+    const stats = (d && (d.kind === "hulls" || d.kind === "compound") && prev && prev.collisionStats) ? prev.collisionStats() : null;
+    const f2 = (v) => (+v).toFixed(2);
+    const line = !d ? (rule === "phantom" ? "Nothing — walked straight through."
+                      : "Nothing — too small, or no trunk to bump into. Collides: Solid makes it collide.")
+      : d.kind === "box" ? `Box, ${f2(d.h[0] * 2 * scale)} × ${f2(d.h[1] * 2 * scale)} × ${f2(d.h[2] * 2 * scale)} m.`
+      : d.kind === "compound" ? `${d.parts.length} primitive${d.parts.length === 1 ? "" : "s"}${stats ? ` — ${stats.carry} of ${stats.faces} faces walkable.` : "."}`
+      : d.kind === "trunk" ? `Trunk, ${f2(d.r * scale)} m radius, ${f2(d.hh * 2 * scale)} m tall.`
+      : `${d.source === "mesh" ? "Your mesh" : "The model's hull"}${stats ? ` — ${stats.parts} part${stats.parts === 1 ? "" : "s"}, ${stats.carry} of ${stats.faces} faces walkable.` : "."}`;
+    const head = (t, tip) => (
+      <span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".06em" }}>
+        {t}{tip && <InfoTip>{tip}</InfoTip>}</span>
+    );
+    const sect = { display: "flex", flexDirection: "column", gap: 6, padding: "12px 0", borderTop: "1px solid var(--border-soft)" };
+    return (
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 240px", gap: 16, padding: 16, minHeight: 0 }}>
+        <div style={{ position: "relative", border: "1px solid var(--border)", borderRadius: 5, background: "#0e1014",
+                      overflow: "hidden", minHeight: 0 }}>
+          {prev
+            ? <div ref={inspectPreviewRef} style={{ position: "absolute", inset: 0 }} />
+            : <span style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", color: "var(--text-faint)", fontSize: 11 }}>no preview</span>}
+          <div className="buoy-tip" style={{ left: 10, top: 8 }}>
+            {d && d.kind === "compound" ? "click a part · ▢ ● size · ◆ move · rings turn (Shift snaps) · drag empty space to rotate"
+              : d && d.kind === "box" ? "drag to rotate · scroll to zoom"
+              : d && d.kind === "trunk" ? "drag ● to set the radius · drag empty space to rotate"
+              : "drag to rotate · scroll to zoom"}
+          </div>
+          <div className="buoy-tip" style={{ left: 10, bottom: 8 }}>
+            <span style={{ color: "#5fbf7a" }}>■</span> carries · <span style={{ color: "#d9625b" }}>■</span> blocks
+          </div>
+        </div>
+
+        <div style={{ display: "flex", flexDirection: "column", minHeight: 0, minWidth: 0, overflowY: "auto", overflowX: "hidden" }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, paddingBottom: 12 }}>
+            {head("Collides", <>Folder follows the folder's rule (Auto there lets grass and small things through). Solid collides
+              with the shape below. Phantom you walk straight through.</>)}
+            {/* Per asset it is only Solid or Phantom: the shape is chosen right here, so the folder's
+                "Auto" judgement (no trunk → nothing) is the folder's alone. An asset saved with an
+                own 'auto' keeps showing it until changed. */}
+            <div className="seg">
+              {[["folder", `Folder · ${COLLIDES_LABEL[folderRule]}`, "Follow this asset's folder", 1.7]]
+                .concat(own === "auto" ? [["auto", "Auto", "Rocks collide as their own shape, trees by their trunk, grass not at all", 1]] : [])
+                .concat([["solid", "Solid", "Collides with the shape below, even grass and small things", 1],
+                         ["phantom", "Phantom", "Walk straight through it", 1.2]]).map(([v, l, t, fl]) => (
+                <div key={v} className={`opt ${own === v ? "active" : ""}`} title={t} onClick={() => pickRule(v)}
+                     style={{ flex: fl, whiteSpace: "nowrap", padding: "0 4px" }}>{l}</div>
+              ))}
+            </div>
+          </div>
+
+          <div style={{ ...sect, opacity: rule === "phantom" ? 0.45 : 1, pointerEvents: rule === "phantom" ? "none" : undefined }}>
+            {head("Shape", <>Steep faces stop you; gentle ones you can walk up. Auto is the outline of the model you see (a trunk for
+              trees). A collision mesh collides as one solid, gap-free piece per part, so give a hollow or arched rock several parts.</>)}
+            <div className="seg">
+              {[["auto", "Auto", "The outline of the model you see; a trunk for trees"], ["parts", "Primitive", "Boxes, planes, cylinders… you place here"],
+                ["trunk", "Trunk", "A post, as tall as the model"],
+                ["mesh", "Mesh", hasMesh ? "Your collision mesh, one solid per part" : "Upload a collision mesh first"]].map(([v, l, t]) => (
+                <div key={v} className={`opt ${shape === v ? "active" : ""}`} title={t} onClick={() => pickShape(v)}
+                     style={v === "mesh" && !hasMesh ? { opacity: 0.5 } : undefined}>{l}</div>
+              ))}
+            </div>
+            <div style={{ fontSize: 11, color: "var(--text-dim)", lineHeight: 1.5 }}>{line}</div>
+            <input type="file" ref={colliderFileRef} accept=".glb,.gltf,.fbx" style={{ display: "none" }} onChange={onColliderFile} />
+            {shape === "mesh" && draftCfg.colliderMesh && (
+              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                <div style={{ fontSize: 11, color: "var(--text-dim)", lineHeight: 1.5, overflowWrap: "anywhere" }}>
+                  <span style={{ color: "#6fd0ff" }}>◈</span> {draftCfg.colliderMesh}
+                  {draftCfg.colliderTris ? ` · ${(draftCfg.colliderTris / 1000).toFixed(1)}k tris` : ""}</div>
+                <div style={{ display: "flex", gap: 6 }}>
+                  <button className="btn sm" onClick={() => colliderFileRef.current && colliderFileRef.current.click()}>Replace…</button>
+                  <button className="btn sm" title="Drop the collision mesh and go back to Auto"
+                          onClick={() => setDraftCfg(p => ({ ...p, collider: "box",
+                            colliderMesh: undefined, colliderTris: undefined, colliderFile: undefined }))}>Clear</button>
+                </div>
+              </div>
+            )}
+            {/* GENERATE: fill the primitive list from the model. Pieces = V-HACD (Rapier's). */}
+            <div style={{ display: "flex", gap: 6, alignItems: "center" }}
+                 title="Builds primitives from the model. Box: one box round it. Hull: one shape hugging it. Pieces: several shapes that follow its hollows (V-HACD).">
+              <select className="dd" value={genMethod} onChange={(e) => setGenMethod(e.target.value)} style={{ flex: 1, minWidth: 0 }}>
+                <option value="box">Box</option>
+                <option value="hull">Hull</option>
+                <option value="pieces">Pieces</option>
+              </select>
+              <button className="btn sm" onClick={generate} disabled={genBusy}>{genBusy ? "Generating…" : "Generate"}</button>
+            </div>
+            {genMethod === "pieces" &&
+              <Slider label="Pieces" value={genDetail} min={2} max={32} step={1} onChange={(v) => setGenDetail(+v)} />}
+            {shape === "parts" && (
+              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                {parts.map((pt, i) => (
+                  <div key={i} onClick={() => setCollSel(i)}
+                       style={{ display: "flex", alignItems: "center", gap: 6, padding: "2px 4px", borderRadius: 3, cursor: "pointer",
+                                background: i === sp ? "var(--accent-soft)" : "transparent" }}>
+                    <span style={{ fontSize: 10.5, color: "var(--text-faint)", width: 16, textAlign: "right" }}>{i + 1}</span>
+                    <select className="dd" value={pt.type} style={{ flex: 1, minWidth: 0 }}
+                            onClick={(e) => e.stopPropagation()}
+                            onChange={(e) => { setCollSel(i); if (i === sp) changeType(e.target.value); else setParts(l => { l[i] = { ...l[i], type: e.target.value, points: undefined }; return l; }); }}>
+                      {[["box", "Box"], ["plane", "Plane"], ["cylinder", "Cylinder"], ["capsule", "Capsule"], ["sphere", "Sphere"]]
+                        .concat(pt.type === "hull" ? [["hull", "Hull"]] : []).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                    </select>
+                    <button className="btn sm" title="Remove this primitive"
+                            onClick={(e) => { e.stopPropagation(); setParts(l => { l.splice(i, 1); return l; }); if (sp >= i && sp > 0) setCollSel(sp - 1); }}>×</button>
+                  </div>
+                ))}
+                <button className="btn sm" style={{ alignSelf: "flex-start" }}
+                        onClick={() => { setParts(l => l.concat([newPart("box")])); setCollSel(parts.length); }}>+ Add primitive</button>
+                {part && part.type !== "hull" && (
+                  <div style={{ marginTop: 4 }}>
+                    {part.type === "box" && <>
+                      <Slider label="Width" value={part.size[0]} min={0.05} max={dimMax} step={0.01} unit=" m" onChange={setSize([0])} />
+                      <Slider label="Height" value={part.size[1]} min={0.05} max={dimMax} step={0.01} unit=" m" onChange={setSize([1])} />
+                      <Slider label="Depth" value={part.size[2]} min={0.05} max={dimMax} step={0.01} unit=" m" onChange={setSize([2])} />
+                    </>}
+                    {part.type === "plane" && <>
+                      <Slider label="Width" value={part.size[0]} min={0.05} max={dimMax} step={0.01} unit=" m" onChange={setSize([0])} />
+                      <Slider label="Depth" value={part.size[2]} min={0.05} max={dimMax} step={0.01} unit=" m" onChange={setSize([2])} />
+                    </>}
+                    {(part.type === "cylinder" || part.type === "capsule") && <>
+                      <Slider label="Diameter" value={part.size[0]} min={0.05} max={dimMax} step={0.01} unit=" m" onChange={setSize([0, 2])} />
+                      <Slider label="Height" value={part.size[1]} min={0.05} max={dimMax} step={0.01} unit=" m" onChange={setSize([1])} />
+                    </>}
+                    {part.type === "sphere" &&
+                      <Slider label="Diameter" value={part.size[0]} min={0.05} max={dimMax} step={0.01} unit=" m" onChange={setSize([0, 1, 2])} />}
+                  </div>
+                )}
+                {part && (
+                  <div>
+                    {["X", "Y", "Z"].map((ax, i) => (
+                      <Slider key={ax} label={`Turn ${ax}`} value={(part.rot || [0, 0, 0])[i]} min={-180} max={180} step={1} unit="°" onChange={setRot(i)} />
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+            {d && d.kind === "trunk" && (
+              <div style={{ display: "flex", alignItems: "flex-end", gap: 6 }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <Slider label="Radius" value={radius} min={0.05} max={Math.max(2, Math.ceil(radius * 2))} step={0.01} unit=" m"
+                          onChange={(v) => setCfg("colliderRadiusM", Math.max(0.05, +v))} />
+                </div>
+                {draftCfg.colliderRadiusM != null &&
+                  <button className="btn sm" title="Measure it from the model again" onClick={() => setCfg("colliderRadiusM", undefined)}>Measure</button>}
+              </div>
+            )}
+          </div>
+
+          <div style={{ ...sect, opacity: rule === "phantom" ? 0.45 : 1, pointerEvents: rule === "phantom" ? "none" : undefined }}>
+            {head("Walking", <>Faces flatter than this carry you; steeper ones stop you. 50° matches the ground.</>)}
+            <Slider label="Walk slope" value={slope} min={10} max={89} step={1} unit="°"
+                    onChange={(v) => setCfg("walkSlopeDeg", +v === 50 ? undefined : +v)} />
+          </div>
+
+        </div>
+      </div>
+    );
+  };
+
   const inspect = () => {
     const a = sel || {};
     // ONE tab row across the top for every tab. It used to sit at the head of the right-hand
@@ -1628,7 +1881,7 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
     // the first thing anyone noticed.
     const tabs = kind === "object" && (
       <div style={{ display: "flex", gap: 4, padding: "10px 16px 8px", borderBottom: "1px solid var(--border)" }}>
-        {[["setup", "Import options"], ["materials", "Materials"]].concat(draftCfg.buoyant && BUm ? [["buoyancy", "Buoyancy"]] : [])
+        {[["setup", "Import options"], ["materials", "Materials"], ["collision", "Collision"]].concat(draftCfg.buoyant && BUm ? [["buoyancy", "Buoyancy"]] : [])
           .map(([t, label]) => (
           <button key={t} onClick={() => setCfgTab(t)}
                   style={{ ...selStyle, cursor: "pointer", fontSize: 11, padding: "4px 12px",
@@ -1638,10 +1891,10 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
         ))}
       </div>
     );
-    if (buoyTab) return (
+    if (bigTab) return (
       <div className="mbody" style={{ gridTemplateColumns: "minmax(0, 1fr)", gridTemplateRows: "auto minmax(0, 1fr)" }}>
         {tabs}
-        {buoyancyBody()}
+        {buoyTab ? buoyancyBody() : collisionBody()}
       </div>
     );
     return (
@@ -1902,44 +2155,27 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
             {(kind !== "object" || cfgTab === "setup") && <>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>
               {(() => {
-                // WHETHER it collides (ObjectLibrary.collidesOf): follow the folder, or pick.
-                // Phantom = walk straight through it. The old Collider "None" reads as Phantom.
-                const folderId = draftFolder;
-                const folderRule = (folderId && foldersApi && foldersApi.collisionOf) ? foldersApi.collisionOf(folderId) : "auto";
-                const own = ["auto", "solid", "phantom"].indexOf(draftCfg.collides) >= 0 ? draftCfg.collides
-                          : (draftCfg.collider === "none" ? "phantom" : "folder");
-                const pick = (v) => setDraftCfg(p => {
-                  const n = { ...p, collides: v === "folder" ? undefined : v };
-                  if (p.collider === "none") n.collider = "box";   // the old None is now Phantom's job
-                  return n;
-                });
+                // Collision moved to its own tab; Setup keeps one line saying what it collides as.
+                const OC = window.ALand && ALand.runtime && ALand.runtime.ObjectColliders;
+                const asset = (lib && lib.getAsset) ? lib.getAsset(activeId) : null;
+                const sh = OC && asset ? OC.measureAsset(asset, { ...(asset.config || {}), ...draftCfg }) : null;
+                const k = draftCfg.scale != null ? +draftCfg.scale : 1;
+                const txt = !sh || sh.kind === "none" ? "Nothing — walked through"
+                  : draftCfg.collider === "mesh" ? `Collision mesh${draftCfg.colliderMesh ? ` · ${draftCfg.colliderMesh}` : ""}`
+                  : sh.kind === "trunk" ? `Trunk, ${(sh.r * k).toFixed(2)} m radius`
+                  : sh.parts ? `${sh.parts.length} primitive${sh.parts.length === 1 ? "" : "s"}`
+                  : "Its own outline";
                 return (
                   <div style={{ gridColumn: "1 / -1" }}>
-                    {aField("Collides", (
-                      <div className="seg">
-                        {[["folder", `Folder · ${COLLIDES_LABEL[folderRule]}`, "Follow this asset's folder"],
-                          ["auto", "Auto", "Rocks collide as their own shape, trees by their trunk, grass not at all"],
-                          ["solid", "Solid", "Always collides, even grass and small things"],
-                          ["phantom", "Phantom", "Walk straight through it"]].map(([v, l, t]) => (
-                          <div key={v} className={`opt ${own === v ? "active" : ""}`} title={t} onClick={() => pick(v)}>{l}</div>
-                        ))}
+                    {aField("Collision", (
+                      <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 11, color: "var(--text-dim)" }}>
+                        <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{txt}</span>
+                        <button className="btn sm" onClick={() => setCfgTab("collision")}>Edit in Collision ›</button>
                       </div>
                     ))}
                   </div>
                 );
               })()}
-              {aField("Collider shape", (
-                // HOW it collides. Auto = the hull of the mesh you see (Trunk instead for anything
-                // that sways); Trunk = a measured post; Mesh = an uploaded collision mesh, one hull
-                // per part. Older values (sphere/capsule/convex) still show, and act as Auto/Trunk.
-                <select className="dd" value={draftCfg.collider === "none" ? "box" : (draftCfg.collider || "box")}
-                        disabled={draftCfg.collides === "phantom" || draftCfg.collider === "none"}
-                        onChange={(e) => setCfg("collider", e.target.value)}>
-                  {[["box", "Auto"], ["trunk", "Trunk"], ["mesh", "Mesh"]]
-                    .concat(["sphere", "capsule", "convex"].indexOf(draftCfg.collider) >= 0 ? [[draftCfg.collider, draftCfg.collider[0].toUpperCase() + draftCfg.collider.slice(1)]] : [])
-                    .map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                </select>
-              ))}
               {aField("Pivot", (
                 <select className="dd" value={draftCfg.pivot || "center"} onChange={(e) => setCfg("pivot", e.target.value)}>
                   {["center", "bottom", "origin"].map(o => <option key={o} value={o}>{o[0].toUpperCase() + o.slice(1)}</option>)}
@@ -2299,48 +2535,6 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
               </div>
             )}
 
-            {/* What the walking body will actually bump into, measured off this mesh. */}
-            {(() => {
-              const OC = window.ALand && ALand.runtime && ALand.runtime.ObjectColliders;
-              const asset = (kind === "object" && lib && lib.getAsset) ? lib.getAsset(activeId) : null;
-              const sh = OC && asset ? OC.measureAsset(asset, { ...(asset.config || {}), ...draftCfg }) : null;
-              if (!sh) return null;
-              const k = (draftCfg.scale || (asset.config && asset.config.scale) || 1);
-              const line = sh.kind === "none" ? "Nothing — walk straight through (None, or under 0.5 m tall)."
-                : sh.kind === "trunk" ? `Trunk, ${(sh.r * k).toFixed(2)} m radius.`
-                : `Box, ${((sh.hx * 2) * k).toFixed(1)} × ${((sh.hz * 2) * k).toFixed(1)} m.`;
-              return (
-                <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 11, color: "var(--text-dim)", flexWrap: "wrap" }}>
-                  <span>Bumps into: {line}</span>
-                  {sh.kind === "trunk" && (
-                    <label style={{ display: "flex", alignItems: "center", gap: 6 }}
-                           title="Trunk radius in metres. Blank = measured from the mesh just above its base.">
-                      Radius
-                      <input type="number" min="0.05" step="0.05" placeholder="auto"
-                             value={draftCfg.colliderRadiusM ?? ""}
-                             onChange={(e) => { const n = parseFloat(e.target.value); setCfg("colliderRadiusM", (isFinite(n) && n > 0) ? n : undefined); }}
-                             style={{ width: 64, background: "var(--bg-panel-2)", color: "var(--text)", border: "1px solid var(--border)",
-                                      borderRadius: 3, padding: "2px 6px", fontSize: 11 }} />
-                      m
-                    </label>
-                  )}
-                </div>
-              );
-            })()}
-
-            {/* Separate collision mesh (shown as a wireframe overlay in the preview). */}
-            {draftCfg.collider === "mesh" && (
-              <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 11, color: "var(--text-dim)" }}>
-                <input type="file" ref={colliderFileRef} accept=".glb,.gltf,.fbx" style={{ display: "none" }} onChange={onColliderFile} />
-                <button className="btn sm" onClick={() => colliderFileRef.current && colliderFileRef.current.click()}>
-                  {draftCfg.colliderMesh ? "Replace collision mesh…" : "Upload collision mesh…"}</button>
-                {draftCfg.colliderMesh
-                  ? <span><span style={{ color: "#6fd0ff" }}>◈</span> {draftCfg.colliderMesh}
-                      {draftCfg.colliderTris ? ` · ${(draftCfg.colliderTris / 1000).toFixed(1)}k tris` : ""}</span>
-                  : <span>Optional — a low-poly hull for physics/collision.</span>}
-              </div>
-            )}
-
             {/* Rig / animation summary */}
             {(a.skinned || (a.animations && a.animations.length > 0)) && (
               <div style={{ fontSize: 11, color: "var(--text-dim)", lineHeight: 1.6 }}>
@@ -2565,7 +2759,7 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
   return (
     <div className="scrim" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}
-           style={inspecting && buoyTab ? { width: 1120, height: 720 } : undefined}>
+           style={inspecting && bigTab ? { width: 1120, height: 720 } : undefined}>
         <div className="mtitle">
           <Ico />
           <span className="t">{inspecting ? `Configure · ${sel.name}` : cfg.title}</span>

@@ -570,6 +570,19 @@ window.ALandEditor = window.ALandEditor || {};
     setBuoyancy:     function(st, onChange){ var p = this._get(); if(p && p.setBuoyancy) p.setBuoyancy(st, onChange); },
     clearBuoyancy:   function(){ if(this._inst && this._inst.clearBuoyancy) this._inst.clearBuoyancy(); },
     setBuoyancyWind: function(on, speed){ if(this._inst && this._inst.setBuoyancyWind) this._inst.setBuoyancyWind(on, speed); },
+    //Collision tab (CollisionPreview): the shape ObjectPhysics would build under a DRAFT config,
+    //tinted green (carries) / red (blocks). `st` = {cfg, scale, sel, onSelect}; `onChange(patch)`
+    //fires with a config patch ({colliderParts} or {colliderRadiusM}) while a handle is dragged.
+    //Returns describe()'s answer.
+    setCollision:     function(id, st, onChange){ var p = this._get(); return (p && p.setCollision) ? p.setCollision(Object.assign({ asset: this._asset(id) }, st), onChange) : null; },
+    clearCollision:   function(){ if(this._inst && this._inst.clearCollision) this._inst.clearCollision(); },
+    collisionStats:   function(){ return (this._inst && this._inst.collisionStats) ? this._inst.collisionStats() : null; },
+    //Generate primitives off the render mesh: method 'box' | 'hull' | 'pieces' (V-HACD).
+    //Resolves to a colliderParts list, or null.
+    generateCollision: function(id, cfg, method, detail){
+      var PH = ALand.runtime.ObjectPhysics;
+      return (PH && PH.generate) ? PH.generate(this._asset(id), cfg, method, detail) : Promise.resolve(null);
+    },
     //Redraw once. Needed by anything that changes the BORROWED scene from outside the preview
     //(hand-assigned material maps), which the preview's on-demand tick cannot notice by itself.
     //No-op before the preview is constructed — there is nothing showing a stale frame yet.

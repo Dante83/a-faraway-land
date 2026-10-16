@@ -62,10 +62,80 @@ ALand.runtime.ObjectColliders = (function(){
     if(rule === 'phantom') return 'none';
     if(rule !== 'solid' && !(heightM >= MIN_HEIGHT_M)) return 'none';
     if(c.collider === 'trunk' || c.collider === 'capsule') return 'trunk';
+    if(c.collider === 'parts' && partsOf(c)) return 'box';   //primitives placed on the Collision tab
     var OL = ALand.runtime.ObjectLibrary;
     var foliage = OL && OL.occlusionOf ? OL.occlusionOf(c) === 'foliage' : !!c.wind;
     return foliage ? 'trunk' : 'box';
   }
+
+  //PRIMITIVES (the Collision tab's list) — config.collider 'parts' + config.colliderParts:
+  //  [{ type:   'box' | 'plane' | 'cylinder' | 'sphere' | 'capsule' | 'hull',
+  //     offset: [x, y, z]   part centre minus the model's bounds centre, METRES at import scale,
+  //                         in the up-axis-corrected frame (the buoyancy box's convention)
+  //     rot:    [x, y, z]   degrees, Euler XYZ (three's default order)
+  //     size:   [x, y, z]   metres. box: full extents · plane: width, –, depth (always PLANE_M
+  //                         thick, so it collides from both sides) · cylinder / capsule: diameter,
+  //                         height, diameter · sphere: diameter
+  //     points: [x,y,z,…]   hull only: its points, metres, around the part centre, unrotated }]
+  //partsOf → that list resolved into the describe frame (model units = metres ÷ scale), given
+  //the bounds centre `bc`: { type, c, q:[x,y,z,w], h:[hx,hy,hz] (the part's own half-extents),
+  //r, hh (cylinder/capsule half-height of the straight bit), pts (hull, describe frame) }.
+  //Without `bc` it only validates (returns the raw list or null).
+  var PLANE_M = 0.06;
+  var PART_TYPES = ['box', 'plane', 'cylinder', 'sphere', 'capsule', 'hull'];
+  function eulerQuat(r){
+    var x = (+r[0] || 0) * Math.PI / 360, y = (+r[1] || 0) * Math.PI / 360, z = (+r[2] || 0) * Math.PI / 360;
+    var c1 = Math.cos(x), c2 = Math.cos(y), c3 = Math.cos(z), s1 = Math.sin(x), s2 = Math.sin(y), s3 = Math.sin(z);
+    return [s1 * c2 * c3 + c1 * s2 * s3, c1 * s2 * c3 - s1 * c2 * s3, c1 * c2 * s3 + s1 * s2 * c3, c1 * c2 * c3 - s1 * s2 * s3];
+  }
+  function qRotate(q, v){
+    var x = v[0], y = v[1], z = v[2], qx = q[0], qy = q[1], qz = q[2], qw = q[3];
+    var ix = qw * x + qy * z - qz * y, iy = qw * y + qz * x - qx * z, iz = qw * z + qx * y - qy * x, iw = -qx * x - qy * y - qz * z;
+    return [ix * qw + iw * -qx + iy * -qz - iz * -qy, iy * qw + iw * -qy + iz * -qx - ix * -qz, iz * qw + iw * -qz + ix * -qy - iy * -qx];
+  }
+  function partsOf(cfg, bc, bs){
+    var list = cfg && cfg.collider === 'parts' && cfg.colliderParts;
+    if(!list || !list.length) return null;
+    list = list.filter(function(p){ return p && PART_TYPES.indexOf(p.type) >= 0 && (p.type !== 'hull' || (p.points && p.points.length >= 12)); });
+    if(!list.length) return null;
+    if(!bc) return list;
+    bs = bs || 1;
+    return list.map(function(p){
+      var o = p.offset || [0, 0, 0], sz = p.size || [1, 1, 1];
+      var d = function(i){ return Math.max(0.01, +sz[i] || 0.01) / bs; };
+      var out = { type: p.type, c: [bc[0] + (+o[0] || 0) / bs, bc[1] + (+o[1] || 0) / bs, bc[2] + (+o[2] || 0) / bs],
+                  q: eulerQuat(p.rot || [0, 0, 0]) };
+      if(p.type === 'box') out.h = [d(0) / 2, d(1) / 2, d(2) / 2];
+      else if(p.type === 'plane') out.h = [d(0) / 2, PLANE_M / bs / 2, d(2) / 2];
+      else if(p.type === 'sphere'){ out.r = d(0) / 2; out.h = [out.r, out.r, out.r]; }
+      else if(p.type === 'cylinder'){ out.r = d(0) / 2; out.hh = d(1) / 2; out.h = [out.r, out.hh, out.r]; }
+      else if(p.type === 'capsule'){ out.r = d(0) / 2; out.hh = Math.max(0, d(1) / 2 - out.r); out.h = [out.r, out.hh + out.r, out.r]; }
+      else {
+        var pts = new Float32Array(p.points.length), mx = [0, 0, 0];
+        for(var i = 0; i + 2 < p.points.length; i += 3){
+          var v = qRotate(out.q, [p.points[i] / bs, p.points[i + 1] / bs, p.points[i + 2] / bs]);
+          pts[i] = v[0] + out.c[0]; pts[i + 1] = v[1] + out.c[1]; pts[i + 2] = v[2] + out.c[2];
+          for(var k = 0; k < 3; k++) mx[k] = Math.max(mx[k], Math.abs(p.points[i + k] / bs));
+        }
+        out.pts = pts; out.h = mx;
+      }
+      return out;
+    });
+  }
+  //Axis-aligned bounds of resolved parts: [minX, minY, minZ, maxX, maxY, maxZ].
+  function partsBounds(parts){
+    var b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+    parts.forEach(function(p){
+      if(p.pts){ for(var i = 0; i < p.pts.length; i += 3) for(var k = 0; k < 3; k++){ b[k] = Math.min(b[k], p.pts[i + k]); b[k + 3] = Math.max(b[k + 3], p.pts[i + k]); } return; }
+      for(var sx = -1; sx <= 1; sx += 2) for(var sy = -1; sy <= 1; sy += 2) for(var sz = -1; sz <= 1; sz += 2){
+        var v = qRotate(p.q, [sx * p.h[0], sy * p.h[1], sz * p.h[2]]);
+        for(var k2 = 0; k2 < 3; k2++){ b[k2] = Math.min(b[k2], p.c[k2] + v[k2]); b[k2 + 3] = Math.max(b[k2 + 3], p.c[k2] + v[k2]); }
+      }
+    });
+    return b;
+  }
+  //Cache-signature part for the primitives.
+  function partsSig(cfg){ var l = partsOf(cfg); return l ? JSON.stringify(l) : ''; }
 
   //Measure an asset's proxy in the instancer's local frame (vertices through each proto's .cl —
   //the frame entry.xf maps to world). baseScale = config.scale, so metre-valued bands work.
@@ -139,6 +209,16 @@ ALand.runtime.ObjectColliders = (function(){
       if(c.colliderRadiusM > 0) shape.r = c.colliderRadiusM / bs;
       shape.r = Math.max(shape.r, 0.05 / bs);
       shape.bound = Math.sqrt(Math.pow(Math.abs(shape.cx) + shape.r, 2) + Math.pow(Math.abs(shape.cz) + shape.r, 2));
+    } else if(kind === 'box' && partsOf(cfg)){
+      //PRIMITIVES (Collision tab): this push-out only knows upright boxes, so it takes their
+      //bounds. ObjectPhysics collides with the real shapes.
+      var parts = partsOf(cfg, [(minX + maxX) / 2, (minY + maxY) / 2, (minZ + maxZ) / 2], bs), pb = partsBounds(parts);
+      shape.parts = parts;
+      shape.minX = pb[0]; shape.minY = pb[1]; shape.minZ = pb[2]; shape.maxX = pb[3]; shape.maxY = pb[4]; shape.maxZ = pb[5];
+      shape.cx = (pb[0] + pb[3]) / 2; shape.cz = (pb[2] + pb[5]) / 2;
+      shape.hx = (pb[3] - pb[0]) / 2; shape.hz = (pb[5] - pb[2]) / 2;
+      shape.drawn = true;
+      shape.bound = Math.sqrt(Math.pow(Math.abs(shape.cx) + shape.hx, 2) + Math.pow(Math.abs(shape.cz) + shape.hz, 2));
     } else if(kind === 'box'){
       var hx = (maxX - minX) / 2 * BOX_SHRINK, hz = (maxZ - minZ) / 2 * BOX_SHRINK;
       shape.hx = hx; shape.hz = hz;
@@ -152,7 +232,7 @@ ALand.runtime.ObjectColliders = (function(){
   function _prepare(entry){
     var asset = entry.assetRef, cfg = (asset && asset.config) || {};
     var rule = ruleOf(asset, cfg);
-    var sig = [cfg.collider || '', cfg.colliderRadiusM || 0, cfg.wind ? 1 : 0, cfg.occlusion || '', entry.baseScale || 1, rule].join('|');
+    var sig = [cfg.collider || '', cfg.colliderRadiusM || 0, cfg.wind ? 1 : 0, cfg.occlusion || '', entry.baseScale || 1, rule, partsSig(cfg)].join('|');
     var C = entry._colliders;
     if(!C || C.asset !== asset || C.sig !== sig){
       C = entry._colliders = { asset: asset, sig: sig, shape: measure(entry.protos, cfg, entry.baseScale, rule), insts: null, cells: null };
@@ -266,6 +346,22 @@ ALand.runtime.ObjectColliders = (function(){
     return out;
   }
 
+  //An asset's meshes framed the way the instancer frames them (up-axis correction × each mesh's
+  //world matrix), as { geometry, cl } protos. Needs THREE.
+  function protosOf(asset, c){
+    var corr = new THREE.Matrix4();
+    if(c.upAxis === 'z') corr.makeRotationX(-Math.PI / 2);
+    asset.scene.updateMatrixWorld(true);
+    //Relative to the scene's PARENT: the Configure preview borrows the scene into a recentring,
+    //rotating holder, and its matrixWorld would otherwise carry that (and rotate a Z-up asset twice).
+    if(asset.scene.parent) corr.multiply(new THREE.Matrix4().copy(asset.scene.parent.matrixWorld).invert());
+    var protos = [];
+    asset.scene.traverse(function(o){
+      if(o.isMesh && o.geometry) protos.push({ geometry: o.geometry, cl: corr.clone().multiply(o.matrixWorld) });
+    });
+    return protos;
+  }
+
   return {
     MIN_HEIGHT_M: MIN_HEIGHT_M, BOX_SHRINK: BOX_SHRINK, TRUNK_MAX_RATIO: TRUNK_MAX_RATIO,
     colliderKindOf: colliderKindOf,
@@ -279,21 +375,34 @@ ALand.runtime.ObjectColliders = (function(){
       if(!asset || !asset.scene || typeof THREE === 'undefined') return null;
       var c = cfg || asset.config || {};
       var rule = ruleOf(asset, c);
-      var key = [c.collider || '', c.colliderRadiusM || 0, c.wind ? 1 : 0, c.occlusion || '', c.scale || 1, c.upAxis || 'y', rule].join('|');
+      var key = [c.collider || '', c.colliderRadiusM || 0, c.wind ? 1 : 0, c.occlusion || '', c.scale || 1, c.upAxis || 'y', rule, partsSig(c)].join('|');
       if(asset._colMeasure && asset._colMeasure.scene === asset.scene && asset._colMeasure.key === key) return asset._colMeasure.shape;
-      var corr = new THREE.Matrix4();
-      if(c.upAxis === 'z') corr.makeRotationX(-Math.PI / 2);
-      asset.scene.updateMatrixWorld(true);
-      //Relative to the scene's PARENT: the Configure preview borrows the scene into a recentring,
-      //rotating holder, and its matrixWorld would otherwise carry that (and rotate a Z-up asset twice).
-      if(asset.scene.parent) corr.multiply(new THREE.Matrix4().copy(asset.scene.parent.matrixWorld).invert());
-      var protos = [];
-      asset.scene.traverse(function(o){
-        if(o.isMesh && o.geometry) protos.push({ geometry: o.geometry, cl: corr.clone().multiply(o.matrixWorld) });
-      });
-      var shape = measure(protos, c, c.scale || 1, rule);
+      var shape = measure(protosOf(asset, c), c, c.scale || 1, rule);
       asset._colMeasure = { scene: asset.scene, key: key, shape: shape };
       return shape;
+    },
+    protosOf: protosOf,
+    partsOf: partsOf,
+    partsSig: partsSig,
+    partsBounds: partsBounds,
+    eulerQuat: eulerQuat,
+    qRotate: qRotate,
+    PLANE_M: PLANE_M,
+    PART_TYPES: PART_TYPES,
+    //The model's bounds centre in the describe frame — what every part's offset is measured from.
+    boundsCentre: function(protos){
+      var lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+      for(var k = 0; k < (protos || []).length; k++){
+        var pos = protos[k].geometry && protos[k].geometry.attributes && protos[k].geometry.attributes.position;
+        if(!pos) continue;
+        var el = protos[k].cl && protos[k].cl.elements;
+        for(var i = 0; i < pos.count; i++){
+          var vx = pos.getX ? pos.getX(i) : pos.array[i * 3], vy = pos.getY ? pos.getY(i) : pos.array[i * 3 + 1], vz = pos.getZ ? pos.getZ(i) : pos.array[i * 3 + 2];
+          var v = el ? [el[0] * vx + el[4] * vy + el[8] * vz + el[12], el[1] * vx + el[5] * vy + el[9] * vz + el[13], el[2] * vx + el[6] * vy + el[10] * vz + el[14]] : [vx, vy, vz];
+          for(var a = 0; a < 3; a++){ if(v[a] < lo[a]) lo[a] = v[a]; if(v[a] > hi[a]) hi[a] = v[a]; }
+        }
+      }
+      return lo[0] <= hi[0] ? [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2] : [0, 0, 0];
     },
     _contactForTest: _contact
   };

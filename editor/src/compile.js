@@ -152,7 +152,10 @@
     'runtime/terrain/horizon-worker.js',
     //The physics engine: an ES module ObjectPhysics import()s on first use, by a path relative
     //to its own script — so it must land at lib/vendor/ beside it, and must never be tagged.
-    'vendor/rapier3d-compat.mjs', 'vendor/rapier3d-compat.LICENSE'
+    'vendor/rapier3d-compat.mjs', 'vendor/rapier3d-compat.LICENSE',
+    //Every build carries the bundled code's licenses (V-HACD's BSD-3 asks for its notice in the
+    //documentation of any binary redistribution — it rides inside the Rapier wasm above).
+    'vendor/THIRD_PARTY_NOTICES.md'
   ];
 
   //--- map.json for a shipped build ---------------------------------------------------------

@@ -18,15 +18,23 @@
     ] },
     { "t": "warn", "text": "`.tga` textures cannot be decoded, and a missing texture shows up as a black model. If your model looks untextured, check for a sibling textures folder (asset packs often ship their maps as a second download) or convert the maps to PNG." },
     { "t": "h", "text": "Configure import" },
-    { "t": "p", "text": "Set an object up once and every copy you place inherits it. There are tabs for **Import options** and **Materials**, and a **Buoyancy** tab appears if you tick **Is buoyant**." },
+    { "t": "p", "text": "Set an object up once and every copy you place inherits it. There are tabs for **Import options**, **Materials** and **Collision**, and a **Buoyancy** tab appears if you tick **Is buoyant**." },
     { "t": "table", "head": ["Setting", "What it does"], "rows": [
       ["**Real-world scale**", "Pick a reference (Box, Human, Tree or House) or type a target height, and the model is resized to match. This is how an oversized import comes in sane."],
-      ["**Collides**", "Whether a walking character bumps into it. **Folder** follows the folder it is filed in (see Folders). **Auto** decides from the shape: rocks and other solid things collide, trees by their trunk, and grass and bushes (anything that sways without a clear trunk) let you through. **Solid** always collides, even grass and small things. **Phantom** lets you walk straight through."],
-      ["**Collider shape**", "How it collides. **Auto** uses the outline of the mesh you see, so a rock stops you at the rock, and you can walk up its gentle sides. Steep faces block. **Trunk** is a post measured from the mesh just above its base, so a tree stops you at its trunk and not at the edge of its leaves. Set **Radius** to override it. **Mesh** uses a collision mesh you upload, one solid shape per part. A hollow or arched shape needs several parts. The line under the setting shows what you will bump into."],
+      ["**Collision**", "One line saying what a walking character bumps into. **Edit in Collision** opens the Collision tab."],
       ["**Pivot**", "Where the object is held when you place it: Center, Bottom (feet on the ground) or Origin (the model's own origin)."],
       ["**Up axis**", "Y or Z. Switch it if the model lies on its back. The preview updates live."],
       ["**Level of detail**", "Single LOD draws the same mesh at every distance. Custom lets you attach reduced versions that take over as the object shrinks on screen, each with its own switch size. Auto-generate is not available yet."],
       ["**Folder**", "Which library folder it is filed in. The folder's Collision default applies when Collides is set to Folder."]
+    ] },
+    { "t": "h", "text": "Collision" },
+    { "t": "p", "text": "The Collision tab shows the shape a walking character really bumps into, drawn over a see-through copy of the model. **Green** faces carry you and **red** faces stop you." },
+    { "t": "table", "head": ["Setting", "What it does"], "rows": [
+      ["**Collides**", "Whether a walking character bumps into it. **Folder** follows the folder it is filed in (see Folders); a folder set to Auto lets grass, bushes and small things through and stops you at everything else. **Solid** always collides, with the shape below. **Phantom** lets you walk straight through."],
+      ["**Shape**", "How it collides. **Auto** uses the outline of the mesh you see, so a rock stops you at the rock and you can walk up its gentle sides. **Primitive** is a list of simple shapes you place yourself: Box, Plane, Cylinder, Capsule or Sphere, each picked from its dropdown. **Trunk** is a post as tall as the model; drag the ring's handle or use **Radius**, and **Measure** puts back the measured one. **Mesh** uses a collision mesh you upload (picking it asks for the file), one solid shape per part, so a hollow or arched shape needs several parts. **Replace** and **Clear** sit under it. The line under the buttons says what you will bump into."],
+      ["**Primitives**", "Click a shape in the preview or the list to select it. Drag its ▢ corners and ● faces to size it, the ◆ in its middle to move it, and the coloured rings to turn it (hold Shift to turn in 15° steps); the sliders do the same with numbers. **+ Add primitive** adds a box, and × removes one. A **Plane** is a thin slab that collides from both sides: tilt one up a staircase and you walk up it like a ramp."],
+      ["**Generate**", "Builds primitives from the model for you. **Box** fits one box around it. **Hull** wraps it in one shape. **Pieces** splits it into several shapes that follow its hollows (an arch keeps its doorway), aiming for the **Pieces** count. You can edit, add to or delete whatever it makes."],
+      ["**Walk slope**", "Faces flatter than this carry you; steeper ones stop you. 50° matches the ground. The colours in the preview follow it as you drag."]
     ] },
     { "t": "h", "text": "Sitting on the ground" },
     { "t": "list", "items": [

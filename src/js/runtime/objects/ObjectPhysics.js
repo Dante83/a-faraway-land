@@ -71,6 +71,8 @@ ALand.runtime.ObjectPhysics = (function(){
 
   //Load + init the engine once. `src` = a URL, or an already-imported module (Node tests).
   //Resolves true when queries will use it; false (and stays false) when it could not load.
+  var dynImport = function(u){ return (new Function('u', 'return import(u)'))(u); };
+
   function ready(src){
     if(R) return Promise.resolve(true);
     if(failed) return Promise.resolve(false);
@@ -81,9 +83,13 @@ ALand.runtime.ObjectPhysics = (function(){
       var url = src || ENGINE_URL;
       if(!url){ failed = true; return Promise.resolve(false); }
       //A classic script may still import() a module. The URL is only known at runtime (it is
-      //relative to this script, which differs between the editor and a build), so Vite is
-      //told not to try to resolve it.
-      mod = import(/* @vite-ignore */ url);
+      //relative to this script, which differs between the editor and a build).
+      //⚠ The import() is built from a STRING on purpose. Vite's dev server rewrites any import()
+      //it can see in a served file (`/* @vite-ignore */` only silences the warning) and adds a
+      //static `import … from "/@vite/client"` at the top, so this CLASSIC script failed to parse
+      //and ObjectPhysics never existed in the editor (2026-10-15). Hidden in a string, Vite
+      //leaves the file alone.
+      mod = dynImport(url);
     }
     loading = mod.then(function(m){
       m = (m && m.init) ? m : (m && m['default']) || m;
@@ -193,9 +199,10 @@ ALand.runtime.ObjectPhysics = (function(){
   //The asset's shape in the instancer's local frame, or null for none.
   //  { kind:'box', c:[x,y,z], h:[x,y,z] } | { kind:'trunk', c, r, hh } | { kind:'hulls', parts:[Float32Array] }
   //plus `bound` (plan radius from the local origin, for the cell reach) and `cosWalk`.
-  function describe(entry){
+  //`cfgOverride` = a draft config (the Collision tab previews before it saves).
+  function describe(entry, cfgOverride){
     var OC = ALand.runtime.ObjectColliders;
-    var asset = entry.assetRef, cfg = (asset && asset.config) || {};
+    var asset = entry.assetRef, cfg = cfgOverride || (asset && asset.config) || {};
     var cosWalk = cfg.walkSlopeDeg > 0 ? Math.cos(cfg.walkSlopeDeg * Math.PI / 180) : cosWalkDefault;
     var rule = OC ? OC.ruleOf(asset, cfg) : 'auto';
     if(rule === 'phantom') return null;
@@ -207,12 +214,88 @@ ALand.runtime.ObjectPhysics = (function(){
     if(!m || m.kind === 'none') return null;
     var cy = (m.minY + m.maxY) / 2, hy = (m.maxY - m.minY) / 2;
     if(m.kind === 'trunk') return { kind: 'trunk', c: [m.cx, cy, m.cz], r: m.r, hh: hy, bound: m.bound, cosWalk: cosWalk };
+    //PRIMITIVES placed on the Collision tab (collider 'parts', ObjectColliders.partsOf).
+    if(m.parts) return { kind: 'compound', parts: m.parts, bound: m.bound, cosWalk: cosWalk, source: 'parts' };
     //AUTO on something solid: the convex hull of the mesh you SEE, not its bounding box — a rock
-    //collides as the rock, and its gentle shoulders carry you (groundAt). 'box' is what the
-    //config stores for Auto today; an explicit Box choice arrives with the Collision tab.
+    //collides as the rock, and its gentle shoulders carry you (groundAt). Auto is stored as
+    //collider 'box' (the name predates the hull).
     var sp = supportPoints(protoPoints(entry.protos));
     if(sp.length >= 12) return { kind: 'hulls', parts: [sp], bound: _planBound([sp]), cosWalk: cosWalk, source: 'auto' };
     return { kind: 'box', c: [m.cx, cy, m.cz], h: [m.hx, hy, m.hz], bound: m.bound, cosWalk: cosWalk };
+  }
+
+  //GENERATE (the Collision tab's Generate button): primitives for an asset, in config form
+  //(ObjectColliders.partsOf), measured off its render mesh under `cfg`.
+  //  'box'    — one box round the model's bounds.
+  //  'hull'   — one hull: the model's support points (what Auto collides as, made editable).
+  //  'pieces' — V-HACD, from the engine (Rapier's convexDecomposition), one hull per piece.
+  //             `detail` is the piece count it aims for; V-HACD treats it as a hint, not a cap.
+  //Resolves to the list, or null. 'pieces' needs the engine, and blocks while it runs (~0.2 s
+  //for a simple concave shape; a dense mesh is first thinned to MAX_GEN_TRIS triangles).
+  var MAX_GEN_TRIS = 20000;
+  function generate(asset, cfg, method, detail){
+    var OC = ALand.runtime.ObjectColliders;
+    if(!asset || !asset.scene || !OC) return Promise.resolve(null);
+    var c = cfg || asset.config || {}, bs = c.scale || 1, protos = OC.protosOf(asset, c), bc = OC.boundsCentre(protos);
+    var r3 = function(v){ return Math.round(v * 1000) / 1000; };
+    var hullPart = function(pts){                   //describe-frame points → a hull part, metres
+      var lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity], i, k;
+      for(i = 0; i < pts.length; i += 3) for(k = 0; k < 3; k++){ lo[k] = Math.min(lo[k], pts[i + k]); hi[k] = Math.max(hi[k], pts[i + k]); }
+      var mid = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2], out = [];
+      for(i = 0; i < pts.length; i += 3) for(k = 0; k < 3; k++) out.push(r3((pts[i + k] - mid[k]) * bs));
+      return { type: 'hull', offset: [0, 1, 2].map(function(k2){ return r3((mid[k2] - bc[k2]) * bs); }), rot: [0, 0, 0], points: out };
+    };
+    if(method === 'box' || method === 'hull'){
+      var all = protoPoints(protos);
+      if(all.length < 12) return Promise.resolve(null);
+      if(method === 'hull') return Promise.resolve([hullPart(supportPoints(all))]);
+      var lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+      for(var i = 0; i < all.length; i += 3) for(var k = 0; k < 3; k++){ lo[k] = Math.min(lo[k], all[i + k]); hi[k] = Math.max(hi[k], all[i + k]); }
+      return Promise.resolve([{ type: 'box', rot: [0, 0, 0],
+        offset: [0, 1, 2].map(function(k2){ return r3(((lo[k2] + hi[k2]) / 2 - bc[k2]) * bs); }),
+        size: [0, 1, 2].map(function(k2){ return r3(Math.max(0.05, (hi[k2] - lo[k2]) * bs)); }) }]);
+    }
+    return ready().then(function(ok){
+      if(!ok) return null;
+      //One indexed soup of every mesh, in the describe frame.
+      var verts = [], idx = [], base = 0;
+      protos.forEach(function(pr){
+        var g = pr.geometry, pos = g && g.attributes && g.attributes.position;
+        if(!pos) return;
+        var el = pr.cl && pr.cl.elements;
+        for(var i = 0; i < pos.count; i++){
+          var vx = pos.getX(i), vy = pos.getY(i), vz = pos.getZ(i);
+          if(el) verts.push(el[0] * vx + el[4] * vy + el[8] * vz + el[12], el[1] * vx + el[5] * vy + el[9] * vz + el[13], el[2] * vx + el[6] * vy + el[10] * vz + el[14]);
+          else verts.push(vx, vy, vz);
+        }
+        var ix = g.index, n = ix ? ix.count : pos.count;
+        for(var j = 0; j < n; j++) idx.push(base + (ix ? ix.getX(j) : j));
+        base += pos.count;
+      });
+      var tris = idx.length / 3;
+      if(tris > MAX_GEN_TRIS){                      //thin it: every n-th triangle (V-HACD voxelises anyway)
+        var step = Math.ceil(tris / MAX_GEN_TRIS), thin = [];
+        for(var t = 0; t < tris; t += step) thin.push(idx[t * 3], idx[t * 3 + 1], idx[t * 3 + 2]);
+        idx = thin;
+      }
+      var cd = R.ColliderDesc.convexDecomposition(Float32Array.from(verts), Uint32Array.from(idx),
+        { maxConvexHulls: Math.max(1, Math.round(detail || 8)), resolution: 64 });
+      var sh = cd && cd.shape;
+      if(!sh || !sh.shapes) return null;
+      var parts = [];
+      for(var p = 0; p < sh.shapes.length; p++){
+        var sub = sh.shapes[p], v = sub.vertices;
+        if(!v || v.length < 12) continue;
+        var pos3 = sh.positions[p] || { x: 0, y: 0, z: 0 }, rq = sh.rotations[p] || { x: 0, y: 0, z: 0, w: 1 };
+        var q = [rq.x, rq.y, rq.z, rq.w], pts = new Float32Array(v.length);
+        for(var a = 0; a < v.length; a += 3){
+          var w = OC.qRotate(q, [v[a], v[a + 1], v[a + 2]]);
+          pts[a] = w[0] + pos3.x; pts[a + 1] = w[1] + pos3.y; pts[a + 2] = w[2] + pos3.z;
+        }
+        parts.push(hullPart(pts));
+      }
+      return parts.length ? parts : null;
+    });
   }
 
   //Instance matrix (column-major T·R·S) → translation, unit quaternion, per-axis scale.
@@ -231,10 +314,45 @@ ALand.runtime.ObjectPhysics = (function(){
     return { t: { x: m[12], y: m[13], z: m[14] }, q: { x: qx, y: qy, z: qz, w: qw }, s: [sx, sy, sz] };
   }
 
+  //Hamilton product a·b of [x, y, z, w] quaternions.
+  function _qmul(a, b){
+    return [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+            a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]];
+  }
+
   //Engine colliders for one placed instance. Scale is baked into the shape (engines place
   //shapes rigidly); the instance matrix supplies position and rotation.
   function _create(desc, m){
     var D = decompose(m), out = [], sx = D.s[0], sy = D.s[1], sz = D.s[2], cd;
+    if(desc.kind === 'compound'){
+      //One collider per primitive. A part's own rotation rides on the instance's; its extents
+      //take the instance scale along the part's own axes (exact for uniform scale, the usual case).
+      var OC = ALand.runtime.ObjectColliders, iq = [D.q.x, D.q.y, D.q.z, D.q.w];
+      for(var k = 0; k < desc.parts.length; k++){
+        var pt = desc.parts[k], c0 = pt.c;
+        if(pt.type === 'hull'){
+          var hp = new Float32Array(pt.pts.length);
+          for(var j = 0; j < hp.length; j += 3){ hp[j] = pt.pts[j] * sx; hp[j + 1] = pt.pts[j + 1] * sy; hp[j + 2] = pt.pts[j + 2] * sz; }
+          cd = R.ColliderDesc.convexHull(hp);
+          if(cd) out.push(world.createCollider(cd.setTranslation(D.t.x, D.t.y, D.t.z).setRotation(D.q)));
+          continue;
+        }
+        var ax = function(i){ var e = [0, 0, 0]; e[i] = 1; var v = OC.qRotate(pt.q, e);
+          return Math.sqrt(Math.pow(v[0] * sx, 2) + Math.pow(v[1] * sy, 2) + Math.pow(v[2] * sz, 2)); };
+        var k0 = ax(0), k1 = ax(1), k2 = ax(2), kr = Math.sqrt(k0 * k2);
+        if(pt.type === 'sphere') cd = R.ColliderDesc.ball(Math.max(1e-3, pt.r * Math.cbrt(k0 * k1 * k2)));
+        else if(pt.type === 'cylinder') cd = R.ColliderDesc.cylinder(Math.max(1e-3, pt.hh * k1), Math.max(1e-3, pt.r * kr));
+        else if(pt.type === 'capsule') cd = R.ColliderDesc.capsule(Math.max(1e-3, pt.hh * k1), Math.max(1e-3, pt.r * kr));
+        else cd = R.ColliderDesc.cuboid(Math.max(1e-3, pt.h[0] * k0), Math.max(1e-3, pt.h[1] * k1), Math.max(1e-3, pt.h[2] * k2));
+        var q = _qmul(iq, pt.q);
+        out.push(world.createCollider(cd
+          .setTranslation(m[0] * c0[0] + m[4] * c0[1] + m[8] * c0[2] + m[12],
+                          m[1] * c0[0] + m[5] * c0[1] + m[9] * c0[2] + m[13],
+                          m[2] * c0[0] + m[6] * c0[1] + m[10] * c0[2] + m[14])
+          .setRotation({ x: q[0], y: q[1], z: q[2], w: q[3] })));
+      }
+      return out;
+    }
     if(desc.kind === 'hulls'){
       for(var p = 0; p < desc.parts.length; p++){
         var src = desc.parts[p], pts = new Float32Array(src.length);
@@ -274,7 +392,8 @@ ALand.runtime.ObjectPhysics = (function(){
     var asset = entry.assetRef, cfg = (asset && asset.config) || {};
     var sig = [cfg.collider || '', cfg.colliderRadiusM || 0, cfg.wind ? 1 : 0, cfg.occlusion || '',
                cfg.upAxis || 'y', cfg.walkSlopeDeg || 0, entry.baseScale || 1,
-               ALand.runtime.ObjectColliders ? ALand.runtime.ObjectColliders.ruleOf(asset, cfg) : ''].join('|');
+               ALand.runtime.ObjectColliders ? ALand.runtime.ObjectColliders.ruleOf(asset, cfg) : '',
+               ALand.runtime.ObjectColliders ? ALand.runtime.ObjectColliders.partsSig(cfg) : ''].join('|');
     var P = entry._phys;
     var scene = asset && asset._colliderScene;
     if(!P || P.asset !== asset || P.sig !== sig || P.scene !== scene || P.protos !== entry.protos){
@@ -510,6 +629,15 @@ ALand.runtime.ObjectPhysics = (function(){
     sweepCapsule: sweepCapsule,
     groundAt: groundAt,
     describe: describe,
+    //The shape an asset WOULD get under a (draft) config, in the instancer's local frame — what
+    //the Collision tab draws. Same describe(), fed protos measured off the asset's scene.
+    describeAsset: function(asset, cfg){
+      var OC = ALand.runtime.ObjectColliders;
+      if(!asset || !asset.scene || !OC || !OC.protosOf) return null;
+      var c = cfg || asset.config || {};
+      return describe({ assetRef: asset, protos: OC.protosOf(asset, c), baseScale: c.scale || 1 }, c);
+    },
+    generate: generate,
     supportPoints: supportPoints,
     hullPartsOf: hullPartsOf,
     decompose: decompose,

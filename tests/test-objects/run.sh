@@ -78,6 +78,8 @@ node check-float.js
 echo
 echo "=== check-colliders ==="
 node check-colliders.js
+echo "=== check-collision-tab ==="
+node check-collision-tab.mjs
 echo
 echo "=== check-hull-section ==="
 node check-hull-section.js

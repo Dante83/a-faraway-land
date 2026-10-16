@@ -1737,7 +1737,7 @@ function near(a, b, eps, msg){ ok(Math.abs(a - b) <= eps, msg + ` (${a} vs ${b})
 
   //The report compares render against config instead of reprinting config.
   const rep = src.slice(src.indexOf('asRendered: csm.cascades.map'),
-                        src.indexOf("storage: 'float32"));
+                        src.indexOf('storage: csm.cfg.storage'));
   ok(rep.length > 0, 'csmTune reports asRendered per cascade');
   ok(/matchesConfig/.test(rep),
      'the report says whether the texture matches the config — the one line that makes a knob falsifiable');

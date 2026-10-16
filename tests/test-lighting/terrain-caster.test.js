@@ -506,7 +506,7 @@ ok('terrainCasterSkirts' in C.DEFAULTS && C.DEFAULTS.terrainCasterSkirts === fal
   //THE GATE ITSELF, in the director: it must read both signals and it must invalidate, not
   //re-fit. Content-stale is a null key (one cascade per frame); `rendered = false` would
   //escalate to all-at-once, which is what the sun move is for.
-  const gate = dirSrc.slice(dirSrc.indexOf('var morphSens = 0'),
+  const gate = dirSrc.slice(dirSrc.indexOf('var floorMoving = false'),
                             dirSrc.indexOf('this._tickSunShadows();'));
   ok(gate.length > 0 && /morphSensitivity\(/.test(gate),
      'the director asks every drawn patch how fast its morph moves');
@@ -514,15 +514,22 @@ ok('terrainCasterSkirts' in C.DEFAULTS && C.DEFAULTS.terrainCasterSkirts === fal
      '...and treats a decaying spawn floor as a reason on its own');
   ok(/reliefTop/.test(gate) && /camDy/.test(gate),
      'the drift metric carries the ALTITUDE term, which is the case the pivot key cannot see');
-  ok(/this\.invalidateTerrainShadows\(\)/.test(gate) && !/invalidateShadows\(/.test(gate),
+  ok(/this\.invalidateTerrainShadows\(ci\)/.test(gate) && !/invalidateShadows\(/.test(gate),
      'and it goes content-stale, not sun-stale');
   ok(/this\.shadowMorphEps/.test(gate) && /shadowMorphEps = \(opts\.shadowMorphEps/.test(dirSrc),
      'the tolerance is a named, overridable knob rather than a literal in the gate');
   //A gate that never resets its reference would fire once and go quiet; one that resets it
   //every frame would never accumulate. It resets exactly when it fires.
   ok(/mref\.x = this\._tmpCamPos\.x/.test(gate) &&
-     gate.indexOf('mref.x = this._tmpCamPos.x') > gate.indexOf('this.invalidateTerrainShadows()'),
+     gate.indexOf('mref.x = this._tmpCamPos.x') > gate.indexOf('this.invalidateTerrainShadows(ci)'),
      'the reference camera is re-pinned only on the frames it re-renders');
+  //PER CASCADE, IN TEXELS. One gate for all three re-rendered the 1 km cascade (25 cm texel) for
+  //a millimetre of morph beside the camera, every frame of motion. Each cascade keeps its own
+  //reference camera and compares the geometry's displacement (drift x vertex spacing, over the
+  //patches in its box) with its own texel.
+  ok(/_shadowMorphCams/.test(gate) && /extent \/ csmC\[ci\]\.cfg\.mapSize/.test(gate) &&
+     /psz \/ res/.test(gate) && /cfg\.extent \* 0\.75/.test(gate),
+     'the morph gate is per cascade: own reference camera, displacement in metres, against its own texel');
   //And the knob is reachable from the console with the rest of them, with a report to falsify
   //it by — the rule that six inert knobs bought (2026-08-28).
   ok(/if\(opts\.shadowMorphEps != null\)\{[\s\S]{0,400}invalidateTerrainShadows\(\)/.test(csmSrc),

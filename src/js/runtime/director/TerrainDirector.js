@@ -1167,8 +1167,8 @@ ALand.runtime.director.TerrainDirector.prototype.invalidateSunShadowMaps = funct
 //The DRAWN TERRAIN changed: a tile streamed in, or a patch took a new node or lod. Only the
 //cascades that rasterize terrain are stale, and only in content — see SunCSM.invalidateTerrain
 //for why this must not borrow the sun's "all cascades this frame" escalation.
-ALand.runtime.director.TerrainDirector.prototype.invalidateTerrainShadows = function(){
-  if(this.sunCSM && this.sunCSM.invalidateTerrain) this.sunCSM.invalidateTerrain();
+ALand.runtime.director.TerrainDirector.prototype.invalidateTerrainShadows = function(only){
+  if(this.sunCSM && this.sunCSM.invalidateTerrain) this.sunCSM.invalidateTerrain(only);
 };
 
 //THE CULLED SET CHANGED: the instancer re-binned for a camera move and some counts differ. Same
@@ -2034,8 +2034,26 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
   //already exist are both blind to it (CDLODPatch.morphSensitivity has the argument). The
   //symptom is banded acne on a high camera; it does not show at ground level because the
   //0.39 cm pivot texel re-renders everything every frame down there anyway.
-  var morphSens = 0, floorMoving = false, k;
+  //
+  //⚠⚠⚠ AND THE GATE IS PER CASCADE, IN METRES AGAINST THAT CASCADE'S TEXEL. It used to be one
+  //number for all three: the worst morphT drift of any patch, so a 16 m patch beside the camera
+  //(morph zones are 4 m wide at every band: 0.25 per metre) re-rendered the 1 km cascade, whose
+  //texel is 25 cm, every 8 cm of camera motion -- i.e. every frame of a walk or an orbit, a
+  //4096² pass each (measured on greenfield: cascades 9 -> 18 ms while the camera moved). What a
+  //cascade can see is how far the morph moves the GEOMETRY: at most drift x vertex spacing
+  //(patch size / patchResolution), and morphSensitivity falls as patches grow, so that tops out
+  //near 6 cm per metre of camera motion whatever the patch. Each cascade re-renders when that
+  //reaches MORPH_TEXELS of its own texel, over the patches inside its box: every ~6 cm for the
+  //near cascade (where the old gate was), ~19 cm for the middle one, ~2 m for the far one.
+  //MORPH_TEXELS = 32 x shadowMorphEps keeps cascade 0 on the old threshold, and eps >= 1 is
+  //still the off switch.
+  var floorMoving = false, k;
   var camDy = Math.max(this._tmpCamPos.y - reliefTop, 0);   //terrain.vert's altitude term
+  var csmC = this.sunCSM && this.sunCSM.cascades;
+  var nC = csmC ? csmC.length : 0;
+  var dispPerM = [], morphSens = 0, ci;
+  for(ci = 0; ci < nC; ci++) dispPerM.push(0);
+  var res = this.patchResolution || 128;
   for(k = 0; k < this.patches.length; k++){
     var pk = this.patches[k];
     pk.setCameraPos(this._tmpCamPos);
@@ -2043,33 +2061,45 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
     if(pk.updateMorphFloor(time, this.morphCatchupMs)) floorMoving = true;
     var sk = pk.morphSensitivity(this._tmpCamPos, camDy);
     if(sk > morphSens) morphSens = sk;
+    if(!(sk > 0) || !nC) continue;
+    var pu = pk.material.uniforms, psz = pu.u_patchSize.value;
+    var pox = pu.u_patchOrigin.value.x, poz = pu.u_patchOrigin.value.y;
+    var pnx = Math.max(pox - this._tmpCamPos.x, 0, this._tmpCamPos.x - (pox + psz));
+    var pnz = Math.max(poz - this._tmpCamPos.z, 0, this._tmpCamPos.z - (poz + psz));
+    var pd = Math.sqrt(pnx * pnx + pnz * pnz);
+    var disp = sk * psz / res;
+    for(ci = 0; ci < nC; ci++){
+      //Inside the cascade's box (its half-diagonal), or it is not drawn into it at all.
+      if(pd < csmC[ci].cfg.extent * 0.75 && disp > dispPerM[ci]) dispPerM[ci] = disp;
+    }
   }
-  //Distance from the camera position the cascades were rendered at, in the same (x, z, dy)
+  //Distance from the camera position each cascade was last refreshed for, in the same (x, z, dy)
   //metric terrain.vert morphs by — a straight line, not a path length: morphT is a function
   //of WHERE the camera is, so wandering back to the same spot is not stale.
-  var mref = this._shadowMorphCam || (this._shadowMorphCam = {x: NaN, dy: 0, z: 0});
-  var moved;
-  if(mref.x !== mref.x){          //never set: nothing to be stale against yet
-    moved = 0;
-  } else {
-    var mdx = this._tmpCamPos.x - mref.x, mdz = this._tmpCamPos.z - mref.z;
-    var mdy = camDy - mref.dy;
-    moved = Math.sqrt(mdx * mdx + mdz * mdz + mdy * mdy);
+  var refs = this._shadowMorphCams || (this._shadowMorphCams = []);
+  var MORPH_TEXELS = 32 * this.shadowMorphEps;
+  var drift0 = 0;
+  for(ci = 0; ci < nC; ci++){
+    var mref = refs[ci] || (refs[ci] = {x: NaN, dy: 0, z: 0});
+    var moved = 0;
+    if(mref.x === mref.x){
+      var mdx = this._tmpCamPos.x - mref.x, mdz = this._tmpCamPos.z - mref.z;
+      var mdy = camDy - mref.dy;
+      moved = Math.sqrt(mdx * mdx + mdz * mdz + mdy * mdy);
+    }
+    var texelM = csmC[ci].cfg.extent / csmC[ci].cfg.mapSize;
+    var driftTexels = moved * dispPerM[ci] / texelM;
+    if(ci === 0) drift0 = driftTexels / Math.max(MORPH_TEXELS, 1e-9) * this.shadowMorphEps;
+    //⚠ `eps >= 1` IS THE OFF SWITCH FOR THE WHOLE GATE, floor included.
+    if(this.shadowMorphEps < 1 && (floorMoving || mref.x !== mref.x || driftTexels > MORPH_TEXELS)){
+      this.invalidateTerrainShadows(ci);
+      mref.x = this._tmpCamPos.x; mref.z = this._tmpCamPos.z; mref.dy = camDy;
+      if(ci === 0) drift0 = 0;
+    }
   }
-  //The worst morphT any drawn patch can have moved by. Conservative on purpose: it is a
-  //Lipschitz bound, so it can only ever ask for a re-render that was not strictly needed.
-  //Reported through ALand.debug.csmTune().terrainMorph, which is where to look when this
-  //is suspected of either firing too often or not firing at all.
-  this._shadowMorphDrift = moved * morphSens;
+  //Reported through ALand.debug.csmTune().terrainMorph, in the old units (cascade 0's).
+  this._shadowMorphDrift = drift0;
   this._shadowMorphSens = morphSens;
-  //⚠ `eps >= 1` IS THE OFF SWITCH FOR THE WHOLE GATE, floor included — morphT lives in [0, 1],
-  //so no drift can ever exceed 1 and the A/B against the old behaviour has to be exact.
-  if(this.shadowMorphEps < 1 &&
-     (floorMoving || this._shadowMorphDrift > this.shadowMorphEps || mref.x !== mref.x)){
-    this.invalidateTerrainShadows();
-    mref.x = this._tmpCamPos.x; mref.z = this._tmpCamPos.z; mref.dy = camDy;
-    this._shadowMorphDrift = 0;
-  }
 
   //The objects' sun shadow. Cheap by construction: it re-renders a cascade only when the
   //sun turned, the camera crossed a snapped texel, or an object changed — see TerrainSunCSM.

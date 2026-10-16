@@ -34,6 +34,12 @@ ALand.core = ALand.core || {};
   var C = {};
 
   C.DEFAULTS = {
+    //MOMENT STORAGE: 'float' (RGBA32F, the default) or 'half' (RGBA16F). Half is half the
+    //bandwidth of every fill, blur, mip and receiver fetch -- most of what a cascade render
+    //costs -- and expC (below) is ALREADY at the half-float ceiling, so the moments fit. What
+    //half gives up is mantissa (11 bits): finer depth steps alias into acne first. Off by
+    //default until it has been looked at on the worlds that matter; csmTune() reports which.
+    storage: 'float',
     //Warp constant. Bigger = a TIGHTER Chebyshev bound = less light bleed to crush later.
     //The caster and BOTH receivers must agree on this exactly.
     //
@@ -738,15 +744,26 @@ ALand.core = ALand.core || {};
     var half = cascade.extent * 0.5;
     var texel = cascade.extent / cascade.mapSize;
 
+    //THE LATTICE IS MEASURED FROM opts.origin (default the world origin), and on a big world
+    //that matters more than anything else in this function. The key is the pivot projected on
+    //the light's basis; while the sun turns, that projection slides by |pivot - origin| times
+    //the angle. From the world origin, with the camera 2.9 km out on a 4 km map, a sun running
+    //at 8x slid cascade 0's key by dozens of texels a frame and cascade 2's by two -- so the
+    //cascades were key-stale every frame on a still camera and the round-robin never idled
+    //(half the frame at 4K, measured). The caller anchors the origin at the camera and moves it
+    //only when every cascade is re-rendering anyway (SunCSM.render), so the lattice is exactly
+    //as stationary as before and the sun's own motion is left to sunMoved, where it belongs.
+    var o = opts.origin || {x: 0, y: 0, z: 0};
     var dot = function(v, w){ return v.x * w.x + v.y * w.y + v.z * w.z; };
-    var pr = dot(pivot, b.right), pu = dot(pivot, b.up), pf = dot(pivot, b.fwd);
+    var rel = {x: pivot.x - o.x, y: pivot.y - o.y, z: pivot.z - o.z};
+    var pr = dot(rel, b.right), pu = dot(rel, b.up), pf = dot(rel, b.fwd);
     var sr = Math.round(pr / texel) * texel;
     var su = Math.round(pu / texel) * texel;
 
     var centre = {
-      x: b.right.x * sr + b.up.x * su + b.fwd.x * pf,
-      y: b.right.y * sr + b.up.y * su + b.fwd.y * pf,
-      z: b.right.z * sr + b.up.z * su + b.fwd.z * pf
+      x: o.x + b.right.x * sr + b.up.x * su + b.fwd.x * pf,
+      y: o.y + b.right.y * sr + b.up.y * su + b.fwd.y * pf,
+      z: o.z + b.right.z * sr + b.up.z * su + b.fwd.z * pf
     };
 
     //THE LATERAL DEPTH TERM COVERS THE RECEIVERS, NOT THE CASTER (③g, 2026-07-14, the "cutoff").

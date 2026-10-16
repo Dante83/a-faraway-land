@@ -349,6 +349,10 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     var d = C.DEFAULTS, k;
     for(k in d) if(d.hasOwnProperty(k)) this.cfg[k] = d[k];
     for(k in opts) if(opts.hasOwnProperty(k) && this.cfg.hasOwnProperty(k)) this.cfg[k] = opts[k];
+    //A page can pick the storage before a-land builds its CSM (it is fixed at allocation).
+    if(typeof window !== 'undefined' && window.ALAND_CSM_STORAGE) this.cfg.storage = window.ALAND_CSM_STORAGE;
+    var momentType = (this.cfg.storage === 'half') ? THREE.HalfFloatType : THREE.FloatType;
+    this._momentType = momentType;
     //⚠ THE LOOP ABOVE IS A SHALLOW COPY. `casterBias` is the only object-valued default, so
     //without this every SunCSM shares one, and csmTune on any instance writes core/csm.DEFAULTS
     //for the whole page — including the next world loaded.
@@ -416,7 +420,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     {
       var ct = this._csmArray.texture;
       ct.format = THREE.RGBAFormat;
-      ct.type = THREE.FloatType;
+      ct.type = momentType;
         //EVSM WANTS to be filtered: the warp is monotonic, so a bilinear blend of moments
         //is a valid moment — and so, for exactly the same reason, is a MIP of them. That is
         //what makes contact hardening cheap here: a mip is a legitimately wider average of
@@ -470,7 +474,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var sz = this.cascades[m].cfg.mapSize;
       if(this._blurs[sz]) continue;
       this._blurs[sz] = new THREE.WebGLRenderTarget(sz, sz, {
-        format: THREE.RGBAFormat, type: THREE.FloatType,
+        format: THREE.RGBAFormat, type: this._momentType,
         minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
         depthBuffer: false, stencilBuffer: false, generateMipmaps: false
       });
@@ -595,8 +599,10 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //fires in bursts, so borrowing the sun's escalation would re-render the far cascade every
   //frame a tile lands. A null key is stale in the ordinary way: one cascade per frame,
   //round-robin, which is what the amortizer is for.
-  SunCSM.prototype.invalidateTerrain = function(){
+  //`only` (optional) limits it to one cascade -- the director's morph gate decides per cascade.
+  SunCSM.prototype.invalidateTerrain = function(only){
     for(var i = 0; i < this.cascades.length; i++){
+      if(only != null && i !== only) continue;
       if(this._terrainCasterCovers(this.cascades[i])) this.cascades[i].key = null;
     }
   };
@@ -607,8 +613,15 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //invalidateTerrain. The sun-style `rendered = false` it used to borrow re-rendered all three
   //4096² cascades on every frame the camera swung — measured on greenfield at 1 frame in 4
   //while orbiting at a walk.
+  //
+  //⚠ AND RATE-LIMITED. A walking or turning camera re-culls some asset almost every frame, so
+  //clearing keys here kept a 4096² cascade re-rendering on ~every frame of motion (measured: 9
+  //-> 18 ms of cascade GPU while turning at 4K). A re-cull changes which objects at the frustum
+  //edge or the draw distance cast, and a shadow arriving a few frames late there is invisible,
+  //so it marks the cascades `objectsDirty` and render() honours that no more often than
+  //OBJECT_REFRESH_FRAMES << cascade index: 4 frames for the near cascade, 16 for the 1 km one.
   SunCSM.prototype.invalidateObjects = function(){
-    for(var i = 0; i < this.cascades.length; i++) this.cascades[i].key = null;
+    for(var i = 0; i < this.cascades.length; i++) this.cascades[i].objectsDirty = true;
   };
 
   SunCSM.prototype.setEnabled = function(on){
@@ -734,7 +747,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     var cfg = this.cfg.hero || C.DEFAULTS.hero;
     var sz = cfg.mapSize;
     var rt = new THREE.WebGLRenderTarget(sz, sz, {
-      format: THREE.RGBAFormat, type: THREE.FloatType,
+      format: THREE.RGBAFormat, type: this._momentType,
       minFilter: THREE.LinearMipMapLinearFilter, magFilter: THREE.LinearFilter,
       depthBuffer: true, stencilBuffer: false,
       generateMipmaps: true          //same immutable-storage reasoning as the cascades above
@@ -742,7 +755,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //The blur ping-pong is keyed by SIZE and shared; the hero is usually a size of its own.
     if(!this._blurs[sz]){
       this._blurs[sz] = new THREE.WebGLRenderTarget(sz, sz, {
-        format: THREE.RGBAFormat, type: THREE.FloatType,
+        format: THREE.RGBAFormat, type: this._momentType,
         minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
         depthBuffer: false, stencilBuffer: false, generateMipmaps: false
       });
@@ -1430,6 +1443,21 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //.schedule says why). Sun-stale cascades must move together or the receiver's cross-fade
     //band tears; key-stale ones (the camera crossed that cascade's snapped texel) differ by
     //less than a texel and amortize round-robin.
+    //THE LATTICE ORIGIN (C.fit's opts.origin). Re-anchored at the camera when the sun has
+    //turned past sunEpsDeg since the last anchoring -- the same test that re-renders every
+    //cascade together, so moving the lattice then costs nothing -- or when the camera has
+    //wandered LATTICE_REANCHOR_M from it, which makes every key stale in the ordinary
+    //round-robin way, once.
+    var LATTICE_REANCHOR_M = 256;
+    var lo = this._latticeOrigin;
+    if(!lo || C.sunMoved(this._latticeSun, this._sunDir, this.cfg.sunEpsDeg) ||
+       Math.abs(this._tmpPivot.x - lo.x) > LATTICE_REANCHOR_M ||
+       Math.abs(this._tmpPivot.z - lo.z) > LATTICE_REANCHOR_M){
+      this._latticeOrigin = lo = {x: this._tmpPivot.x, y: this._tmpPivot.y, z: this._tmpPivot.z};
+      this._latticeSun = {x: this._sunDir.x, y: this._sunDir.y, z: this._sunDir.z};
+    }
+
+    if(this._tickFrame == null) this._tickFrame = 0;
     var fits = [], stale = [], sunStale = false, i;
     for(i = 0; i < this.cascades.length; i++){
       var c = this.cascades[i];
@@ -1463,7 +1491,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       st.relief = C.settleCover(st.relief, relief);
       st.pad = C.settleCover(st.pad, this._padFor(c.cfg.extent));
       var fit = C.fit(c.cfg, this._sunDir, this._tmpPivot,
-                      {relief: st.relief, slabPad: st.pad, groundPlane: null});
+                      {relief: st.relief, slabPad: st.pad, groundPlane: null, origin: lo});
       if(plane){
         //⚠⚠⚠ SETTLE THE PLANE'S HEIGHT UNDER THE CASCADE, NOT ITS INTERCEPT AT WORLD (0,0).
         //This is the whole bug behind Dante's square, and it is a CONDITIONING error, not a
@@ -1536,9 +1564,23 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       fit.floorSpread = spread;
       fits.push(fit);
       var sunOld = !c.rendered || C.sunMoved(c.sun, this._sunDir, this.cfg.sunEpsDeg);
-      var keyOld = !c.rendered || !c.key || c.key.r !== fit.key.r || c.key.u !== fit.key.u;
+      //KEY HYSTERESIS. The snapped key changes every time the camera crosses one texel -- 2.3 cm
+      //for cascade 1 -- so a walking camera kept a 4096² cascade re-rendering every frame. But a
+      //rendered cascade's matrix is stored with it (c.matrix), so an old key is still exactly
+      //right in world space; all that drifts is where its box is centred. Re-render once the
+      //drift reaches KEY_DRIFT_FRACTION of the extent: 12.5 cm for cascade 0, 0.75 m for 1,
+      //8 m for 2 -- nothing next to how far the cascades overlap -- and the lattice it lands on
+      //is the same one, so there is no crawl. Measured walking at 4K: one 4096² cascade a
+      //frame down to a few a second.
+      var KEY_DRIFT_FRACTION = 1 / 128;
+      var driftTexels = c.cfg.mapSize * KEY_DRIFT_FRACTION;
+      var keyOld = !c.rendered || !c.key ||
+                   Math.max(Math.abs(c.key.r - fit.key.r), Math.abs(c.key.u - fit.key.u)) >= driftTexels;
+      var OBJECT_REFRESH_FRAMES = 4;
+      var objOld = !!c.objectsDirty &&
+                   (this._tickFrame - (c.renderedFrame || 0)) >= (OBJECT_REFRESH_FRAMES << i);
       if(sunOld) sunStale = true;
-      if(sunOld || keyOld || c.forced) stale.push(i);
+      if(sunOld || keyOld || objOld || c.forced) stale.push(i);
     }
 
     //WHO IS CALLING. A refresh call follows a partial invalidateShadows (an avatar that has just
@@ -1549,6 +1591,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     var refreshCall = !!this._refreshPending;
     this._refreshPending = false;
     if(!refreshCall) this._refresherAge = (this._refresherAge || 0) + 1;
+    if(!refreshCall) this._tickFrame = (this._tickFrame || 0) + 1;
     var refresherLive = refreshCall || this._refresherAge <= 2;
 
     //THE HERO CASCADE, EVERY FRAME AND BEFORE THE CASCADES. Unconditional because he animates
@@ -1823,6 +1866,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         passes: (c.asRendered ? c.asRendered.passes : 0) + 1
       };
       c.rendered = true;
+      c.renderedFrame = this._tickFrame || 0;
+      c.objectsDirty = false;
     }
 
     //Belt and braces: the loop restores after each cascade's render, and this catches a pass
@@ -2336,7 +2381,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
                                / texelCm).toFixed(1) + 'x'
         };
       })(),
-      storage: 'float32 (THREE.FloatType)',
+      storage: csm.cfg.storage === 'half' ? 'float16 (THREE.HalfFloatType)' : 'float32 (THREE.FloatType)',
       expCCeiling: {float16: 5.54, float32: 44.36},
       changed: changed.length ? changed.join(', ') : '(nothing — report only)'
     };
@@ -2484,7 +2529,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       //Same snapped centre `C.fit` uses, so the outline is where the cascade REALLY is rather
       //than where the camera is — they differ by up to a texel, and more importantly the fit
       //rounds to the lattice.
-      var fit = C.fit(c.cfg, csm._sunDir, csm._tmpPivot, {relief: 0, slabPad: 0});
+      var fit = C.fit(c.cfg, csm._sunDir, csm._tmpPivot,
+                      {relief: 0, slabPad: 0, origin: csm._latticeOrigin});
       var half = fit.halfExtent, pts = [];
       for(var e = 0; e < 4; e++){
         for(var t = 0; t < SEG; t++){

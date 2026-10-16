@@ -561,10 +561,28 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   //cascade every frame for a 1.25 m body is pure cost for a shadow nobody can resolve
   //at that range. Being able to say "just the near one" is what makes a caster that moves
   //EVERY FRAME affordable at all.
+  //
+  //⚠ A PARTIAL INVALIDATION SETS `forced`, NOT `rendered = false`, for the same reason
+  //invalidateTerrain clears the key: `rendered = false` reads as `sunOld` in render(), and the
+  //sun's escalation then renders EVERY stale cascade in that frame. An avatar invalidates
+  //cascade 0 every frame, and cascades 1 and 2 are key-stale on most frames of camera motion,
+  //so "just the near one" was in practice "all three, every frame" — measured on greenfield at
+  //~11 cascade passes a frame, ~23 ms of GPU at 4K. A forced cascade renders this frame,
+  //unconditionally and without dragging the others along; they keep their round-robin.
+  //
+  //It also marks the caller as the hero's REFRESHER: something that will call render() again
+  //after it has posed its casters (land-terrain's refreshSunShadows). render() then leaves the
+  //hero pass to that call instead of drawing it twice a frame, once with last frame's pose.
   SunCSM.prototype.invalidateShadows = function(through){
-    var last = (through == null) ? this.cascades.length - 1
-                                 : Math.min(through, this.cascades.length - 1);
-    for(var i = 0; i <= last; i++) this.cascades[i].rendered = false;
+    var n = this.cascades.length, i;
+    if(through == null || through >= n - 1){
+      for(i = 0; i < n; i++) this.cascades[i].rendered = false;
+      return;
+    }
+    for(i = 0; i <= through; i++) this.cascades[i].forced = true;
+    this._refreshThrough = through;
+    this._refreshPending = true;
+    this._refresherAge = 0;
   };
 
   //THE DRAWN TERRAIN CHANGED — a tile streamed in, a patch took a new node or lod. Only the
@@ -581,6 +599,16 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     for(var i = 0; i < this.cascades.length; i++){
       if(this._terrainCasterCovers(this.cascades[i])) this.cascades[i].key = null;
     }
+  };
+
+  //WHICH OBJECTS DRAW CHANGED, NOT WHERE THEY ARE — the instancer re-culled for a camera that
+  //turned or moved, and some instance counts changed. Every cascade may hold one of them, so
+  //every key goes, but as content staleness: one cascade per frame, round-robin, exactly like
+  //invalidateTerrain. The sun-style `rendered = false` it used to borrow re-rendered all three
+  //4096² cascades on every frame the camera swung — measured on greenfield at 1 frame in 4
+  //while orbiting at a walk.
+  SunCSM.prototype.invalidateObjects = function(){
+    for(var i = 0; i < this.cascades.length; i++) this.cascades[i].key = null;
   };
 
   SunCSM.prototype.setEnabled = function(on){
@@ -1510,13 +1538,24 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var sunOld = !c.rendered || C.sunMoved(c.sun, this._sunDir, this.cfg.sunEpsDeg);
       var keyOld = !c.rendered || !c.key || c.key.r !== fit.key.r || c.key.u !== fit.key.u;
       if(sunOld) sunStale = true;
-      if(sunOld || keyOld) stale.push(i);
+      if(sunOld || keyOld || c.forced) stale.push(i);
     }
+
+    //WHO IS CALLING. A refresh call follows a partial invalidateShadows (an avatar that has just
+    //posed); an ordinary call is the director's tick. While a refresher is live (seen within the
+    //last couple of frames) the ordinary call skips the hero and the forced cascades — the
+    //refresh call later this same frame draws them with the pose that is actually about to be
+    //drawn — and the refresh call skips the round-robin, so each frame pays for it once.
+    var refreshCall = !!this._refreshPending;
+    this._refreshPending = false;
+    if(!refreshCall) this._refresherAge = (this._refresherAge || 0) + 1;
+    var refresherLive = refreshCall || this._refresherAge <= 2;
 
     //THE HERO CASCADE, EVERY FRAME AND BEFORE THE CASCADES. Unconditional because he animates
     //in place: "did the camera cross a texel" is the cascades' staleness question and the wrong
-    //one for a character, whose pose changes with nothing else moving at all.
-    this._renderHero(renderer);
+    //one for a character, whose pose changes with nothing else moving at all. Once per frame,
+    //though: from the refresh call when there is a refresher, from the tick when there is not.
+    if(refreshCall || !refresherLive) this._renderHero(renderer);
     var heroPub = this._heroPublish;
     this._heroPublish = false;
 
@@ -1524,10 +1563,31 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
                              //shadows would fade in one cascade per frame
     if(!stale.length){ this._on = true; return heroPub || !wasOn; }
 
-    var sched = C.schedule(stale, sunStale, first, this._next);
-    this._next = sched.cursor;
+    var todo;
+    if(first || sunStale){
+      todo = C.schedule(stale, sunStale, first, this._next).todo;
+    } else {
+      var forced = [], rest = [];
+      for(i = 0; i < stale.length; i++){
+        var ci = this.cascades[stale[i]];
+        //The refresher's own cascades are its to draw: left in the tick's round-robin they
+        //render twice whenever the camera also nudges their key.
+        if(ci.forced) forced.push(stale[i]);
+        else if(!(refresherLive && stale[i] <= this._refreshThrough)) rest.push(stale[i]);
+      }
+      if(refreshCall){
+        todo = forced;
+      } else {
+        var sched = C.schedule(rest, false, false, this._next);
+        this._next = sched.cursor;
+        todo = (refresherLive ? [] : forced).concat(sched.todo);
+      }
+    }
+    if(!todo.length){ this._on = true; return heroPub || !wasOn; }
+    todo.sort(function(a, b){ return a - b; });
 
-    this._renderCascades(renderer, sched.todo, fits);
+    this._renderCascades(renderer, todo, fits);
+    for(i = 0; i < todo.length; i++) this.cascades[todo[i]].forced = false;
     this._on = true;
     return true;
   };

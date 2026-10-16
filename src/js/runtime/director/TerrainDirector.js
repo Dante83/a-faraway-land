@@ -1171,6 +1171,15 @@ ALand.runtime.director.TerrainDirector.prototype.invalidateTerrainShadows = func
   if(this.sunCSM && this.sunCSM.invalidateTerrain) this.sunCSM.invalidateTerrain();
 };
 
+//THE CULLED SET CHANGED: the instancer re-binned for a camera move and some counts differ. Same
+//objects, so no caster rebuild — round-robin content staleness, see SunCSM.invalidateObjects.
+//Three's own shadow map is still flagged: it draws the same instanced meshes, whose counts moved.
+ALand.runtime.director.TerrainDirector.prototype.invalidateSunShadowObjects = function(){
+  if(this.sunCSM && this.sunCSM.invalidateObjects) this.sunCSM.invalidateObjects();
+  else if(this.sunCSM) this.sunCSM.invalidateShadows();
+  this._lightShadowsDirty = true;
+};
+
 ALand.runtime.director.TerrainDirector.prototype.invalidateSunShadows = function(){
   if(this.sunCSM) this.sunCSM.invalidateCasters();
   //Every reason the cascades are stale — a caster appeared, moved, or went away — is the same

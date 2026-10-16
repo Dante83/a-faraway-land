@@ -1414,8 +1414,11 @@ ALand.runtime.ObjectInstancer = function(director){
       //The caster SET is the same objects, but which mesh each draws — or whether it draws at
       //all — may have changed. Only then: with rotation in the gate, an unconditional signal
       //would restage a 4096²/8192² EVSM cascade every time the mouse moved.
-      if(_countsDiffer(before, entry) && this.director && this.director.invalidateSunShadowMaps){
-        this.director.invalidateSunShadowMaps();
+      //Round-robin, not all-at-once: a re-cull is content staleness, and borrowing the sun's
+      //escalation re-rendered every cascade on every frame the camera swung.
+      if(_countsDiffer(before, entry) && this.director){
+        if(this.director.invalidateSunShadowObjects) this.director.invalidateSunShadowObjects();
+        else if(this.director.invalidateSunShadowMaps) this.director.invalidateSunShadowMaps();
       }
     }
   };

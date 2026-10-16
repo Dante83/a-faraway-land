@@ -707,6 +707,7 @@ ALand.runtime.ObjectInstancer = function(director){
     }
     entry.meshCap = cap;
     entry._binPos = null;
+    this._prewarm(entry);
     this._refreshTransforms(entry, false, XFORM_BUDGET_MS);
     //The pad is only known after the transforms are refreshed, and the caster height above was
     //stamped before it. Restate it now that the tallest instance is actually known.
@@ -721,6 +722,57 @@ ALand.runtime.ObjectInstancer = function(director){
   //Can this entry's existing meshes take `n` instances as they stand? Everything about the DRAW
   //has to be unchanged — one mesh per prototype at every level, and enough room — because the
   //cheap path skips material adoption and attribute binding entirely.
+  //PRE-WARM A NEW ASSET'S GPU STATE NOW, NOT ON ITS FIRST DRAW. WebGL uploads a texture (and
+  //builds its mips) and links a program the first time something draws with it -- so an asset
+  //loaded out of view costs nothing until the camera turns to it, and then all of it lands in
+  //one frame. Measured on peaceful-island at 4K: the first turn after load took a 68 ms main
+  //pass (36 textures, 4 programs at once), every later one 8.5 ms. initTexture uploads now;
+  //compileAsync links in the background where KHR_parallel_shader_compile exists.
+  //
+  //⚠ ONE TEXTURE A FRAME (_drainWarm, from tickLod), NOT ALL OF THEM HERE. Uploading a whole
+  //asset's textures in the build was the same work in one lump: +6 s of long tasks in the
+  //first 40 s after load, one of them 1.5 s. Trickled, each frame pays for one upload. Later
+  //material patches (a sibling sky's lighting sweep, say) can still add a program, but the
+  //textures -- the heavy part -- are resident.
+  P._prewarm = function(entry){
+    var sceneEl = this.director && this.director.sceneEl;
+    var renderer = sceneEl && sceneEl.renderer;
+    if(!renderer || !renderer.initTexture) return;
+    var seen = [];
+    for(var L = 0; L < entry.levels.length; L++){
+      var meshes = entry.levels[L].meshes;
+      for(var mi = 0; mi < meshes.length; mi++){
+        var mats = Array.isArray(meshes[mi].material) ? meshes[mi].material : [meshes[mi].material];
+        for(var j = 0; j < mats.length; j++){
+          var mat = mats[j];
+          if(!mat) continue;
+          for(var key in mat){
+            var tex = mat[key];
+            if(tex && tex.isTexture && seen.indexOf(tex) < 0){
+              seen.push(tex);
+              (this._warmQueue || (this._warmQueue = [])).push(tex);
+            }
+          }
+        }
+      }
+    }
+    var cam = this.director.camera || sceneEl.camera;
+    if(renderer.compileAsync && cam && entry.levels[0].meshes.length){
+      try {
+        renderer.compileAsync(this.group, cam, sceneEl.object3D).catch(function(){});
+      } catch(e){ /* first draw compiles it, as before */ }
+    }
+  };
+
+  P._drainWarm = function(){
+    var q = this._warmQueue;
+    if(!q || !q.length) return;
+    var renderer = this.director && this.director.sceneEl && this.director.sceneEl.renderer;
+    if(!renderer || !renderer.initTexture) return;
+    var tex = q.shift();
+    try { renderer.initTexture(tex); } catch(e){ /* it uploads on first draw instead */ }
+  };
+
   P._canReuse = function(entry, n){
     if(!n || !entry.meshCap || entry.meshCap < n) return false;
     if(!entry.levels[0].meshes.length) return false;
@@ -1365,6 +1417,7 @@ ALand.runtime.ObjectInstancer = function(director){
   //was now in front of you had been culled and stayed culled until you walked 1.5 m. The shadow
   //maps went with it, because `count` is shared with the cascade pass. World quaternion, not local.
   P.tickLod = function(camPos, camera){
+    this._drainWarm();
     if(!camPos) return;
     //Buoyant objects first: the pose a-water solved last tick is written into the cache here, and
     //each moved entry has its bin throttle cleared so the loop below repacks it.

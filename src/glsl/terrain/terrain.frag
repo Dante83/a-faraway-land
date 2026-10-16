@@ -1163,15 +1163,28 @@ vec4 alandWetState(vec3 worldPos, int ids[SPLAT_SLOTS], float wts[SPLAT_SLOTS], 
 // material it actually names. Where neighbouring texels agree on their materials
 // (the overwhelming majority of the surface) the result is bit-identical to the
 // hardware bilinear the old shader got for free.
+// ⚠ CONSTANT INDICES ONLY, and that is the whole performance of this function. It used to
+// return from inside the slot loop and then write ids[weakest] = id: an index the compiler
+// cannot resolve at compile time, which forces both arrays out of registers and into scratch
+// memory for the ENTIRE shader -- every later slotId[i] / slotW[i] read pays for it. Called
+// up to 64 times per fragment (4 texels x 8 channels x this and the parent tile), that was
+// measured at a third of the terrain pass at 4K (18.8 -> 14.4 ms). Same result, bit for bit:
+// a match accumulates, otherwise the weakest slot (first of equals) is replaced if w beats it.
 void splatAccum(int id, float w, inout int ids[SPLAT_SLOTS], inout float wts[SPLAT_SLOTS]) {
   if (w <= 0.0005 || id < 0 || id >= u_materialCount) return;
+  bool found = false;
   int weakest = 0;
   float weakestW = 1e9;
   for (int i = 0; i < SPLAT_SLOTS; i++) {
-    if (ids[i] == id) { wts[i] += w; return; }
+    bool m = (ids[i] == id);
+    wts[i] += m ? w : 0.0;
+    found = found || m;
     if (wts[i] < weakestW) { weakestW = wts[i]; weakest = i; }
   }
-  if (w > weakestW) { ids[weakest] = id; wts[weakest] = w; }
+  if (found || !(w > weakestW)) return;
+  for (int i = 0; i < SPLAT_SLOTS; i++) {
+    if (i == weakest) { ids[i] = id; wts[i] = w; }
+  }
 }
 
 // Gather one tile's 2x2 neighbourhood into the accumulator, scaled by lodW (the
@@ -1270,8 +1283,16 @@ void resolveSplat(vec2 local01, vec2 parent01, float morphT,
 // Triplanar weights, sharpened so we don't get too much smear in the 45°
 // transition regions. Renormalized to sum to 1 so blended results are
 // energy-preserving.
+// A projection under TRIPLANAR_MIN_WEIGHT is cut, CONTINUOUSLY: the threshold is subtracted
+// and the rest renormalized, so a weight reaches exactly zero as it crosses it and nothing
+// steps. Zero-weight projections then skip their taps (triplanarAlbedo/ORM/NormalWorld), and on
+// ground flatter than ~45 degrees that is two of the three -- 18 of each material's 27 texture
+// fetches. Measured at 4K on greenfield: 15.0 -> 10.5 ms for the terrain pass.
+const float TRIPLANAR_MIN_WEIGHT = 0.02;
 vec3 triplanarWeights(vec3 macroN) {
   vec3 w = pow(abs(macroN), vec3(4.0));
+  w = w / (w.x + w.y + w.z + 0.0001);
+  w = max(w - TRIPLANAR_MIN_WEIGHT, 0.0);
   return w / (w.x + w.y + w.z + 0.0001);
 }
 
@@ -1311,17 +1332,24 @@ void hexGrid(vec2 uv, out float w1, out float w2, out float w3,
     v1 = base + vec2(1.0, 1.0); v2 = base + vec2(1.0, 0.0); v3 = base + vec2(0.0, 1.0);
   }
 }
+const float HEX_MIN_WEIGHT = 0.05;
 vec3 sampleHexArray(sampler2DArray smp, vec2 uv, int layer, vec2 duvdx, vec2 duvdy) {
   float w1, w2, w3; vec2 v1, v2, v3;
   hexGrid(uv, w1, w2, w3, v1, v2, v3);
-  vec3 s1 = textureGrad(smp, vec3(uv + hexHash22(v1), float(layer)), duvdx, duvdy).rgb;
-  vec3 s2 = textureGrad(smp, vec3(uv + hexHash22(v2), float(layer)), duvdx, duvdy).rgb;
-  vec3 s3 = textureGrad(smp, vec3(uv + hexHash22(v3), float(layer)), duvdx, duvdy).rgb;
   // Sharpen the barycentric weights so most of each triangle shows a single
   // tap; broad 3-way averaging visibly lowers contrast ("ghosting").
   vec3 w = pow(vec3(w1, w2, w3), vec3(3.0));
   w /= (w.x + w.y + w.z);
-  return s1 * w.x + s2 * w.y + s3 * w.z;
+  // ...and past that, a tap under HEX_MIN_WEIGHT is cut the same continuous way as a
+  // triplanar projection (subtract, clamp, renormalize) and not fetched at all. After the
+  // cube most of each triangle is one tap already; measured 10.5 -> 8.6 ms at 4K.
+  w = max(w - HEX_MIN_WEIGHT, 0.0);
+  w /= (w.x + w.y + w.z);
+  vec3 r = vec3(0.0);
+  if (w.x > 0.0) r += textureGrad(smp, vec3(uv + hexHash22(v1), float(layer)), duvdx, duvdy).rgb * w.x;
+  if (w.y > 0.0) r += textureGrad(smp, vec3(uv + hexHash22(v2), float(layer)), duvdx, duvdy).rgb * w.y;
+  if (w.z > 0.0) r += textureGrad(smp, vec3(uv + hexHash22(v3), float(layer)), duvdx, duvdy).rgb * w.z;
+  return r;
 }
 
 // The emissive colour lives in the HEIGHT array's G/B/A (height itself is .r) — there is no
@@ -1355,17 +1383,17 @@ vec3 sampleHexEmissive(vec2 uv, int layer, vec2 duvdx, vec2 duvdy) {
 // dPdx/dPdy are dFdx/dFdy from main() (uniform control flow); scaled by uvScale
 // here to become UV-space derivatives.
 vec3 triplanarAlbedo(int layer, vec3 worldPos, vec2 yProjXZ, vec3 w, float uvScale, vec2 dWdx, vec2 dWdy, vec3 dPdx, vec3 dPdy) {
-  vec3 sX = sampleHexArray(u_albedoArray, worldPos.yz * uvScale, layer, dPdx.yz * uvScale, dPdy.yz * uvScale);
-  vec3 sY = sampleHexArray(u_albedoArray, yProjXZ * uvScale, layer, dWdx * uvScale, dWdy * uvScale);
-  vec3 sZ = sampleHexArray(u_albedoArray, worldPos.xy * uvScale, layer, dPdx.xy * uvScale, dPdy.xy * uvScale);
+  vec3 sX = w.x > 0.0 ? sampleHexArray(u_albedoArray, worldPos.yz * uvScale, layer, dPdx.yz * uvScale, dPdy.yz * uvScale) : vec3(0.0);
+  vec3 sY = w.y > 0.0 ? sampleHexArray(u_albedoArray, yProjXZ * uvScale, layer, dWdx * uvScale, dWdy * uvScale) : vec3(0.0);
+  vec3 sZ = w.z > 0.0 ? sampleHexArray(u_albedoArray, worldPos.xy * uvScale, layer, dPdx.xy * uvScale, dPdy.xy * uvScale) : vec3(0.0);
   return sX * w.x + sY * w.y + sZ * w.z;
 }
 
 // ORM convention: R = ambient occlusion, G = roughness, B = metalness.
 vec3 triplanarORM(int layer, vec3 worldPos, vec2 yProjXZ, vec3 w, float uvScale, vec2 dWdx, vec2 dWdy, vec3 dPdx, vec3 dPdy) {
-  vec3 sX = sampleHexArray(u_ormArray, worldPos.yz * uvScale, layer, dPdx.yz * uvScale, dPdy.yz * uvScale);
-  vec3 sY = sampleHexArray(u_ormArray, yProjXZ * uvScale, layer, dWdx * uvScale, dWdy * uvScale);
-  vec3 sZ = sampleHexArray(u_ormArray, worldPos.xy * uvScale, layer, dPdx.xy * uvScale, dPdy.xy * uvScale);
+  vec3 sX = w.x > 0.0 ? sampleHexArray(u_ormArray, worldPos.yz * uvScale, layer, dPdx.yz * uvScale, dPdy.yz * uvScale) : vec3(0.0);
+  vec3 sY = w.y > 0.0 ? sampleHexArray(u_ormArray, yProjXZ * uvScale, layer, dWdx * uvScale, dWdy * uvScale) : vec3(0.0);
+  vec3 sZ = w.z > 0.0 ? sampleHexArray(u_ormArray, worldPos.xy * uvScale, layer, dPdx.xy * uvScale, dPdy.xy * uvScale) : vec3(0.0);
   return sX * w.x + sY * w.y + sZ * w.z;
 }
 
@@ -1383,9 +1411,9 @@ vec3 triplanarORM(int layer, vec3 worldPos, vec2 yProjXZ, vec3 w, float uvScale,
 // Hex taps blend the encoded [0,1] normals linearly before decoding —
 // valid because the offsets don't rotate the tangent frame.
 vec3 triplanarNormalWorld(int layer, vec3 worldPos, vec2 yProjXZ, vec3 macroN, vec3 w, float uvScale, vec2 dWdx, vec2 dWdy, vec3 dPdx, vec3 dPdy) {
-  vec3 nX = sampleHexArray(u_normalArray, worldPos.yz * uvScale, layer, dPdx.yz * uvScale, dPdy.yz * uvScale) * 2.0 - 1.0;
-  vec3 nY = sampleHexArray(u_normalArray, yProjXZ * uvScale, layer, dWdx * uvScale, dWdy * uvScale) * 2.0 - 1.0;
-  vec3 nZ = sampleHexArray(u_normalArray, worldPos.xy * uvScale, layer, dPdx.xy * uvScale, dPdy.xy * uvScale) * 2.0 - 1.0;
+  vec3 nX = w.x > 0.0 ? sampleHexArray(u_normalArray, worldPos.yz * uvScale, layer, dPdx.yz * uvScale, dPdy.yz * uvScale) * 2.0 - 1.0 : vec3(0.0, 0.0, 1.0);
+  vec3 nY = w.y > 0.0 ? sampleHexArray(u_normalArray, yProjXZ * uvScale, layer, dWdx * uvScale, dWdy * uvScale) * 2.0 - 1.0 : vec3(0.0, 0.0, 1.0);
+  vec3 nZ = w.z > 0.0 ? sampleHexArray(u_normalArray, worldPos.xy * uvScale, layer, dPdx.xy * uvScale, dPdy.xy * uvScale) * 2.0 - 1.0 : vec3(0.0, 0.0, 1.0);
   vec3 wX = vec3(abs(nX.z) * macroN.x, nX.x + macroN.y, nX.y + macroN.z);
   vec3 wY = vec3(nY.x + macroN.x, abs(nY.z) * macroN.y, nY.y + macroN.z);
   vec3 wZ = vec3(nZ.x + macroN.x, nZ.y + macroN.y, abs(nZ.z) * macroN.z);

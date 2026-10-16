@@ -399,6 +399,28 @@ window.ALandEditor = window.ALandEditor || {};
       }
     });
 
+    //UPLOADED COLLISION MESHES. Same situation as a LOD level: a live scene with no source file
+    //of its own, exported to objects/<id>.collider.glb. The name goes onto config.colliderFile
+    //synchronously for the same by-reference reason. `_colliderPersisted` (not in the config,
+    //so not in the JSON) is cleared by loadColliderMesh whenever the user swaps the hull.
+    assets.forEach(function(a){
+      var c = a.config;
+      if(!a._colliderScene || !c || c.collider !== 'mesh') return;
+      var name = a.id + '.collider.glb';
+      var already = c.colliderFile === name && a._colliderPersisted;
+      c.colliderFile = name;
+      if(already) return;
+      (function(asset, fileName){
+        chain = chain.then(function(){
+          return _sceneToGLB(asset._colliderScene).then(function(buf){
+            if(!buf){ exportFailed.push((asset.name || asset.id) + ' collider'); return; }
+            return postBlob(OBJECTS_DIR + '/' + fileName, new Blob([buf]))
+              .then(function(){ asset._colliderPersisted = true; });
+          });
+        });
+      })(a, name);
+    });
+
     //HAND-ASSIGNED MATERIAL TEXTURES, as loose files beside the meshes.
     //
     //Deliberately NOT re-baked into the asset's GLB, for two independent reasons. First, the
@@ -464,6 +486,19 @@ window.ALandEditor = window.ALandEditor || {};
     return chain;
   }
 
+  //Re-attach an asset's saved collision mesh (objects/<id>.collider.glb). A missing file leaves
+  //collider:'mesh' with no hull, which every consumer already treats as Auto.
+  function _loadColliderMesh(lib, entry){
+    var file = entry.config && entry.config.colliderFile;
+    if(!file || !lib.attachColliderScene) return Promise.resolve();
+    return fetch(OBJECTS_DIR_URL + '/' + file)
+      .then(function(r){ return r.ok ? r.arrayBuffer() : null; })
+      .then(function(buf){
+        if(!buf) return;
+        return new Promise(function(resolve){ lib.attachColliderScene(entry.id, buf, file, resolve); });
+      })['catch'](function(){});
+  }
+
   //Re-apply an asset's hand-assigned material textures. The GLB that was just parsed may or may
   //not carry a copy of them baked in (it depends on whether they were assigned before or after
   //the asset's first save) — either way the loose files are the authority, so they go on top and
@@ -515,7 +550,7 @@ window.ALandEditor = window.ALandEditor || {};
         //resolving). Must land BEFORE the assets below, so the first _emit they trigger already
         //sees the folder list and the pickers render filed rather than unfiled.
         if(doc.folders && B.objectFolders){
-          B.objectFolders.list = doc.folders.map(function(f){ return { id: f.id, name: f.name }; });
+          B.objectFolders.list = doc.folders.map(function(f){ return { id: f.id, name: f.name, collision: f.collision || 'auto' }; });
           var fx = 0; B.objectFolders.list.forEach(function(f){ var m = /(\d+)$/.exec(f.id || ''); if(m) fx = Math.max(fx, +m[1]); });
           B.objectFolders._seq = fx + 1;
           B.objectFolders._emit();
@@ -549,6 +584,7 @@ window.ALandEditor = window.ALandEditor || {};
                 return new Promise(function(resolve){ lib.importBuffer(buf, entry, function(ok){ if(ok) n++; resolve(); }); });
               })
               .then(function(){ return _loadLodLevels(lib, entry); })
+              .then(function(){ return _loadColliderMesh(lib, entry); })
               .then(function(){ return _loadMaterialTextures(lib, entry); })['catch'](function(){ /* skip a bad asset */ });
           });
         });

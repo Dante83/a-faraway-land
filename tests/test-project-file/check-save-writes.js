@@ -59,6 +59,16 @@ function loadSave(opts){
       writes[body.path] = { base64: body.base64, root: body.root };
       return Promise.resolve({ ok: true, status: 200 });
     }
+    //Raw byte writes (postBlob: mesh copies, exported GLBs). The stub used to 404 these, which
+    //failed every round that writes a mesh before it reached its own checks.
+    if(url.indexOf('/editor-api/write-raw?') === 0){
+      const q = new URLSearchParams(url.split('?')[1]);
+      if(opts.failWrites && opts.failWrites.test(q.get('path'))){
+        return Promise.resolve({ ok: false, status: 500, text: () => Promise.resolve('boom') });
+      }
+      writes[q.get('path')] = { raw: o.body, root: q.get('root') };
+      return Promise.resolve({ ok: true, status: 200 });
+    }
     return Promise.resolve({ ok: false, status: 404, text: () => Promise.resolve('') });
   };
   vm.createContext(sandbox);
@@ -256,7 +266,39 @@ function roundLodExport(){
     C.eq(lods[1].file, 'obj-7-lod2.glb', 'objects.json names the LOD2 file');
     C.eq(lods[0].screen, 45, 'the switch threshold survives the round trip');
     C.check(!JSON.stringify(objs).includes('/'), 'no path separator leaks into the LOD filenames');
-    return roundMatTextures();
+    return roundColliderExport();
+  });
+}
+
+function roundColliderExport(){
+  //--- an UPLOADED COLLISION MESH was session-only: after a reload the asset still said
+  //collider:'mesh' and the hull was gone, so it collided as a box and its climbable top fell
+  //back to 'top'. It is exported like a LOD level now, to <id>.collider.glb.
+  const B = populate(loadSave({}));
+  const rock = { id: 'obj-5', name: 'rock', _persistFile: 'obj-5.glb', _persisted: true, scene: {},
+                 config: { collider: 'mesh', colliderMesh: 'rock_hull.fbx', colliderTris: 40 },
+                 _colliderScene: {} };
+  const tree = { id: 'obj-6', name: 'tree', _persistFile: 'obj-6.glb', _persisted: true, scene: {},
+                 config: { collider: 'trunk' }, _colliderScene: {} };   //switched away from Mesh
+  B.objects = { getAssets: () => [rock, tree] };
+  return B.saveObjects().then(() => {
+    const p = paths(B);
+    C.check(p.indexOf('test-world/objects/obj-5.collider.glb') >= 0, 'the collision mesh is exported as its own GLB');
+    C.check(p.indexOf('test-world/objects/obj-6.collider.glb') < 0, 'a hull the asset no longer uses is not written');
+    const objs = JSON.parse(Buffer.from(B._writes['test-world/objects.json'].base64, 'base64').toString());
+    const entry = objs.assets.find((a) => a.id === 'obj-5');
+    C.eq(entry.config.colliderFile, 'obj-5.collider.glb', 'objects.json names the collider file');
+    C.eq(entry.config.colliderMesh, 'rock_hull.fbx', 'and keeps the uploaded name for display');
+    C.check(rock._colliderPersisted === true, 'the asset is marked persisted once the write lands');
+    delete B._writes['test-world/objects/obj-5.collider.glb'];
+    return B.saveObjects().then(() => {
+      C.check(paths(B).indexOf('test-world/objects/obj-5.collider.glb') < 0, 'an unchanged hull is not re-written');
+      rock._colliderPersisted = false;   //what loadColliderMesh does when the user swaps it
+      return B.saveObjects();
+    }).then(() => {
+      C.check(paths(B).indexOf('test-world/objects/obj-5.collider.glb') >= 0, 'a REPLACED hull is written again');
+      return roundMatTextures();
+    });
   });
 }
 

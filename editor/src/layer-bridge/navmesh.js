@@ -142,6 +142,8 @@
         if(!a || !a.size) continue;
         var cfg = a.config || {};
         if(ALand.runtime.ObjectLibrary.occlusionOf(cfg) !== 'solid') continue;
+        //Phantom (its own pick or its folder's): pass-through, so no blocker and no footing.
+        if(ALand.runtime.ObjectLibrary.collidesOf(a) === 'phantom') continue;
         var sA = ALand.runtime.ObjectLibrary.scaleAxesOf(inst);
         var wk = ALand.runtime.ObjectLibrary.walkableOf(cfg);
         if(wk === 'collider' && !a._colliderScene) wk = 'top';   //degrade without a hull
@@ -185,9 +187,13 @@
         //Ground the hull the way the instancer grounds the render mesh: lowest point
         //of the RENDER scene sits on the terrain (yRef − minY·s) — a VERTICAL measure,
         //so it follows the vertical factor.
-        if(a._navMinY == null){
-          try { a._navMinY = new THREE.Box3().setFromObject(a.scene || a._colliderScene).min.y; }
+        //Z-up assets are stood up by the instancer's Rx(−90°) correction, (x, y, z) → (x, z, −y);
+        //the hull must be too, or it walks on a rock lying on its side (ObjectPhysics agrees).
+        var zUp = cfg.upAxis === 'z';
+        if(a._navMinY == null || a._navMinYUp !== zUp){
+          try { var bb = new THREE.Box3().setFromObject(a.scene || a._colliderScene); a._navMinY = zUp ? bb.min.z : bb.min.y; }
           catch(e){ a._navMinY = 0; }
+          a._navMinYUp = zUp;
         }
         var baseY = ((d && d.getHeightAt) ? d.getHeightAt(inst.x, inst.z) : 0)
                   + (inst.yOffset || 0) - a._navMinY * sAy;
@@ -205,6 +211,7 @@
             va.fromBufferAttribute(pos, ia).applyMatrix4(mw);
             vb.fromBufferAttribute(pos, ib).applyMatrix4(mw);
             vc.fromBufferAttribute(pos, ic).applyMatrix4(mw);
+            if(zUp){ va.set(va.x, va.z, -va.y); vb.set(vb.x, vb.z, -vb.y); vc.set(vc.x, vc.z, -vc.y); }
             //asset-local → world: scale, yaw about Y, translate to the instance.
             var axw = inst.x + (va.x * sAx * cy + va.z * sAz * sy), ayw = baseY + va.y * sAy, azw = inst.z + (-va.x * sAx * sy + va.z * sAz * cy);
             var bxw = inst.x + (vb.x * sAx * cy + vb.z * sAz * sy), byw = baseY + vb.y * sAy, bzw = inst.z + (-vb.x * sAx * sy + vb.z * sAz * cy);

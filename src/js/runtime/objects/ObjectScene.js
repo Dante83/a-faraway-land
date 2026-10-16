@@ -224,6 +224,14 @@ ALand.runtime = ALand.runtime || {};
             //in a dist page as it did in the editor.
             byId[id] = {id: id, name: a.name || id, scene: gltf.scene,
                         config: a.config || {}, size: a.size || null};
+            //The uploaded collision mesh, when there is one. Not awaited: colliders fall back
+            //to the measured box until it lands, and the render shouldn't wait on physics.
+            if(a.collider){
+              var rec = byId[id];
+              _loadGltf(_siblingOf(mapUrl, a.collider)).then(function(cg){
+                if(cg && cg.scene){ rec._colliderScene = cg.scene; rec._colliderPersisted = true; }
+              });
+            }
             //SYNC ON EVERY ARRIVAL, not once at the end. This is what turns a single frozen
             //frame into objects appearing nearest-and-largest first. It is affordable because
             //syncGroups skips assets it has already built — see the identity check there; without

@@ -40,6 +40,11 @@ function loadSave(){
       writes[b.path] = b.base64;
       return Promise.resolve({ ok: true, status: 200 });
     }
+    //Raw byte writes (postBlob). Unhandled, they 404'd and failed the suite before its checks.
+    if(url.indexOf('/editor-api/write-raw?') === 0){
+      writes[new URLSearchParams(url.split('?')[1]).get('path')] = '';
+      return Promise.resolve({ ok: true, status: 200 });
+    }
     if(/\/projects\/test-world\/objects\//.test(url)){
       return Promise.resolve({ ok: true, status: 200, arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) });
     }
@@ -87,7 +92,7 @@ const ASSETS = [
   { id: 'obj-2', name: 'boulder', file: { name: 'boulder.glb' }, config: {}, folder: 'ofld_7', size: 1, format: 'glb' },
   { id: 'obj-3', name: 'loose',  file: { name: 'loose.glb' },  config: {}, folder: null,     size: 1, format: 'glb' },
 ];
-const FOLDERS = [{ id: 'ofld_2', name: 'Trees' }, { id: 'ofld_7', name: 'Rocks' }];
+const FOLDERS = [{ id: 'ofld_2', name: 'Trees', collision: 'phantom' }, { id: 'ofld_7', name: 'Rocks' }];
 
 //--- 1. save writes the folder list ----------------------------------------------
 {
@@ -102,6 +107,7 @@ const FOLDERS = [{ id: 'ofld_2', name: 'Trees' }, { id: 'ofld_7', name: 'Rocks' 
     C.eq(doc.folders.length, 2, 'both folders are written');
     C.eq(doc.folders[0].id, 'ofld_2', 'a folder keeps its id (that is what assets point at)');
     C.eq(doc.folders[1].name, 'Rocks', 'and its name');
+    C.eq(doc.folders[0].collision, 'phantom', "and its Collision rule (the folder's pass-through default)");
     //The half that already worked — worth pinning next to the half that did not, since the
     //bug was precisely that these two disagreed.
     const oak = doc.assets.filter((a) => a.id === 'obj-1')[0];
@@ -123,6 +129,8 @@ function round2(savedDoc){
     C.eq(B.objectFolders.list.length, 2, 'the folder list is restored');
     C.eq(B.objectFolders.list[0].id, 'ofld_2', 'with the SAVED ids, so assets still resolve');
     C.eq(B.objectFolders.list[1].name, 'Rocks', 'and the saved names');
+    C.eq(B.objectFolders.list[0].collision, 'phantom', 'and the saved Collision rule');
+    C.eq(B.objectFolders.list[1].collision, 'auto', 'a folder saved before rules existed comes back Auto');
     C.check(B.objectFolders._emits > 0, 'subscribers are told, so open pickers repopulate');
 
     //THE bug, stated as an assertion: every asset that was filed is still filed, and the

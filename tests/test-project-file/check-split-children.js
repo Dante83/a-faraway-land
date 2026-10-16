@@ -58,6 +58,11 @@ function loadSave(){
       writes[b.path] = b.base64;
       return Promise.resolve({ ok: true, status: 200 });
     }
+    //Raw byte writes (postBlob). Unhandled, they 404'd and failed the suite before its checks.
+    if(url.indexOf('/editor-api/write-raw?') === 0){
+      writes[new URLSearchParams(url.split('?')[1]).get('path')] = '';
+      return Promise.resolve({ ok: true, status: 200 });
+    }
     //Serve saved object bytes back on load.
     if(/\/projects\/test-world\/objects\//.test(url)){
       return Promise.resolve({ ok: true, status: 200, arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) });

@@ -2445,11 +2445,22 @@ ALand.runtime.director.TerrainDirector.prototype.nearestSafePoint = function(x, 
 //Push a body out of the placed objects around it (rocks, walls, tree trunks). opts =
 //{ radius, fromY, height, stepUpM } → { x, z, hit, nx, nz, assetId, instanceId }. Null when the
 //page did not load ObjectColliders or there are no objects — a controller then just keeps its
-//own position. See ObjectColliders for what collides and why.
+//own position.
+//
+//ObjectPhysics (real 3D shapes: climbable rocks, uploaded hulls) answers when the page loaded
+//it and its engine is up; the FIRST call starts that download. Until then — and on pages
+//without it, or for a caller with no fromY — ObjectColliders' 2D push-out answers, exactly as
+//before. See both files for what collides and why.
 ALand.runtime.director.TerrainDirector.prototype.resolveBody = function(x, z, opts){
-  var OC = ALand.runtime.ObjectColliders;
-  if(!OC || !this._objectInstancer) return null;
-  return OC.resolve(this._objectInstancer, x, z, opts);
+  var OC = ALand.runtime.ObjectColliders, OP = ALand.runtime.ObjectPhysics;
+  if(!this._objectInstancer) return null;
+  if(OP && OP.enabled){
+    if(OP.isReady()){
+      var r = OP.resolve(this._objectInstancer, x, z, opts);
+      if(r) return r;
+    } else OP.ready();
+  }
+  return OC ? OC.resolve(this._objectInstancer, x, z, opts) : null;
 };
 
 //Sound (echo-engine) hook. Return the painted material COVERAGE at a world point as

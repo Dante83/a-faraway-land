@@ -664,6 +664,19 @@ function syntheticMap(){
       (L1 ? L1.instances.length : 'no layer') + ')');
     assert(L1 && !L1.instances.some(i => i.id === 'i2'), '...and the erased one is the one gone');
 
+    //A FOLDER'S COLLISION RULE has to survive into the build, which has no folders: compile
+    //bakes it into config.collides for every asset that follows its folder — and only those.
+    const sideF = {objects: {folders: [{id: 'f1', name: 'Grass', collision: 'phantom'}],
+      assets: [
+        {id: 'obj-2', name: 'tuft', file: 'obj-2.glb', folder: 'f1', config: {}},
+        {id: 'obj-9', name: 'rock', file: 'obj-9.glb', folder: 'f1', config: {collides: 'solid'}}
+      ]}};
+    const docF = B._objectSceneJson(sideF);
+    const tuft = docF.assets.find(a => a.id === 'obj-2'), rock = docF.assets.find(a => a.id === 'obj-9');
+    assert(tuft && tuft.config.collides === 'phantom', "an asset following a Phantom folder ships as phantom");
+    assert(rock && rock.config.collides === 'solid', "an asset's own pick beats its folder's");
+    assert(sideF.objects.assets[0].config.collides === undefined, "...without writing into the AUTHORING config");
+
     //A hidden layer still ships, flagged. Hiding is an authoring state; a viewer that wants
     //it back should not need a recompile.
     const L2 = doc.layers.find(l => l.id === 'L2');

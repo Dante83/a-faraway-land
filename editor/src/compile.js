@@ -99,7 +99,7 @@
     //the file rather than copying two functions keeps ONE definition of what foliage is, so
     //the live shadow can never disagree with what the light bake traced.
     'runtime/objects/ObjectLibrary.js', 'runtime/objects/ObjectInstancer.js',
-    'runtime/objects/ObjectColliders.js',
+    'runtime/objects/ObjectColliders.js', 'runtime/objects/ObjectPhysics.js',
     //Buoyant objects ride a-water's sea. The instancer builds ObjectFloat lazily on its first
     //tick and it idles unless the PAGE has loaded a-water (ARestlessOcean + its `buoyant`
     //component) — a build never bundles a sibling, so these two cost nothing on a page without one.
@@ -149,7 +149,10 @@
   //beside the modules it imports precisely so its RELATIVE importScripts resolve the same in
   //lib/ as in /src/js/, so this list must mirror RUNTIME_JS's directory layout, not flatten it.
   var RUNTIME_COPY = [
-    'runtime/terrain/horizon-worker.js'
+    'runtime/terrain/horizon-worker.js',
+    //The physics engine: an ES module ObjectPhysics import()s on first use, by a path relative
+    //to its own script — so it must land at lib/vendor/ beside it, and must never be tagged.
+    'vendor/rapier3d-compat.mjs', 'vendor/rapier3d-compat.LICENSE'
   ];
 
   //--- map.json for a shipped build ---------------------------------------------------------
@@ -242,11 +245,12 @@
   }
 
   //Copy a repo file (the runtime JS) into dist/lib/.
+  //Raw bytes like every other big file: the physics engine alone is 4.3 MB.
   function copyRuntime(rel){
     return fetch('/src/js/' + rel).then(function(r){
       if(!r.ok) throw new Error('src/js/' + rel + ' → HTTP ' + r.status);
-      return r.blob().then(blobToBase64);
-    }).then(function(b64){ return B._postFile(distPath('lib/' + rel), b64); });
+      return r.blob();
+    }).then(function(blob){ return writeBlob(distPath('lib/' + rel), blob); });
   }
 
   function blobToBase64(blob){
@@ -313,6 +317,9 @@
       if(!a || !a.file) return;
       var from = 'objects/' + a.file, to = 'objects/' + a.id + '/lod0.glb';
       objs.push(from); remap[from] = to;
+      //The uploaded collision mesh rides beside it: the runtime's colliders read it.
+      var cf = a.config && a.config.collider === 'mesh' && a.config.colliderFile;
+      if(cf){ objs.push('objects/' + cf); remap['objects/' + cf] = 'objects/' + a.id + '/collider.glb'; }
     });
     if(objs.length) phases.push({name: 'objects', files: objs, remap: remap, dense: true});
 
@@ -475,8 +482,18 @@
       if(!a || !a.id || !used[a.id]) return;
       //The dist layout, not the authoring one — planFiles remaps objects/<id>.glb to
       //objects/<id>/lod0.glb on the way in, and this must name where the file LANDED.
-      assets.push({id: a.id, name: a.name || a.id, url: 'objects/' + a.id + '/lod0.glb',
-                   config: a.config || {}, size: a.size || null});
+      //A build has no folders: bake the folder's Collision rule into the config of every asset
+      //that follows it, so a phantom folder stays phantom at runtime.
+      var cfgOut = a.config || {};
+      var own = cfgOut.collides;
+      if(own !== 'auto' && own !== 'solid' && own !== 'phantom' && cfgOut.collider !== 'none' && a.folder){
+        var fr = (((sidecars.objects && sidecars.objects.folders) || []).filter(function(f){ return f.id === a.folder; })[0] || {}).collision;
+        if(fr === 'solid' || fr === 'phantom'){ cfgOut = Object.assign({}, cfgOut); cfgOut.collides = fr; }
+      }
+      var rec = {id: a.id, name: a.name || a.id, url: 'objects/' + a.id + '/lod0.glb',
+                 config: cfgOut, size: a.size || null};
+      if(a.config && a.config.collider === 'mesh' && a.config.colliderFile) rec.collider = 'objects/' + a.id + '/collider.glb';
+      assets.push(rec);
     });
 
     return {

@@ -120,4 +120,27 @@ const BODY = { radius: 0.3, fromY: 0, height: 1.7, stepUpM: 0.35 };
   check(OC.resolve(null, 1, 2, BODY).x === 1, 'no instancer: the body keeps its position');
 }
 
+//--- 6. Collides: Auto / Solid / Phantom, and the folder's say ---------------------------------
+{
+  const OL = ALand.runtime.ObjectLibrary;
+  check(OL.collidesOf({ config: {} }) === 'auto', 'nothing set: Auto');
+  check(OL.collidesOf({ config: { collider: 'none' } }) === 'phantom', 'the older Collider "None" reads as Phantom');
+  OL.folderRule = (id) => ({ grass: 'phantom', walls: 'solid' })[id] || 'auto';
+  check(OL.collidesOf({ folder: 'grass', config: {} }) === 'phantom', 'an asset in a Phantom folder is phantom');
+  check(OL.collidesOf({ folder: 'grass', config: { collides: 'solid' } }) === 'solid', "…unless it picked its own");
+  check(OL.collidesOf({ folder: 'grass', config: { collides: 'auto' } }) === 'auto', "…and Auto is a pick too");
+
+  const rock = { id: 'rock', pts: boxPts(-1, 1, 0, 1.5, -1, 1), at: [[0, 0, 0, 0]] };
+  const W = world([rock]);
+  W._byAsset.rock.assetRef.folder = 'grass';
+  check(!OC.resolve(W, 0.9, 0, BODY).hit, 'a placed rock filed under a Phantom folder: walk through it');
+  W._byAsset.rock.assetRef.folder = 'walls';
+  check(OC.resolve(W, 0.9, 0, BODY).hit, 'moved to another folder, it is solid again on the very next query');
+
+  //Solid overrides the shape rules' "no": a short thing, and grass with no trunk.
+  const pebble = world([{ id: 'p', cfg: { collides: 'solid' }, pts: boxPts(-0.5, 0.5, 0, 0.45, -0.5, 0.5), at: [[0, 0, 0, 0]] }]);
+  check(OC.measure(pebble._byAsset.p.protos, { collides: 'solid' }, 1).kind === 'box', 'Solid: even something under the undergrowth height collides');
+  OL.folderRule = null;
+}
+
 finish();

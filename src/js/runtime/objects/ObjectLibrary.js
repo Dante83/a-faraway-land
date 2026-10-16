@@ -175,6 +175,30 @@ ALand.runtime.ObjectLibrary.windVoiceOf = function(cfg){
 //occlusionOf. 'none' = obstacle only; 'top' = the bounding box's flat top (platforms,
 //flat roofs); 'collider' = the uploaded collision hull's upward faces (pitched roofs).
 //'collider' without an actual collision mesh degrades to 'top' at gather time.
+//WHETHER AN ASSET COLLIDES — 'auto' | 'solid' | 'phantom'. One definition, read by both
+//collision engines (ObjectColliders, ObjectPhysics) and the navmesh's object blockers.
+//  config.collides       — the asset's own pick ('auto' | 'solid' | 'phantom'); unset or
+//                          'folder' = follow its folder.
+//  its folder's rule     — asset.folderCollides, else ObjectLibrary.folderRule(asset.folder),
+//                          which the editor installs (B.objectFolders), so moving an asset or
+//                          changing a folder applies on the very next query. A build has no
+//                          folders: compile writes the resolved rule into config.collides.
+//  config.collider 'none' — the older way to say phantom; still honoured.
+//auto = the shape rules (hull / trunk / nothing for grass); solid = always collide, even grass
+//or something under MIN_HEIGHT; phantom = never: no collider, no footing, no navmesh blocker.
+ALand.runtime.ObjectLibrary.collidesOf = function(asset, cfgOverride){
+  var c = cfgOverride || (asset && asset.config) || {};
+  var own = c.collides;
+  if(own === 'auto' || own === 'solid' || own === 'phantom') return own;
+  if(c.collider === 'none') return 'phantom';
+  var f = asset && asset.folderCollides;
+  if(!f && asset && asset.folder && ALand.runtime.ObjectLibrary.folderRule) f = ALand.runtime.ObjectLibrary.folderRule(asset.folder);
+  return (f === 'solid' || f === 'phantom') ? f : 'auto';
+};
+//folderId → that folder's Collision rule. The editor installs it (B.objectFolders); a build has
+//no folders and resolves the rule into config.collides at compile time instead.
+ALand.runtime.ObjectLibrary.folderRule = null;
+
 ALand.runtime.ObjectLibrary.walkableOf = function(cfg){
   var c = cfg || {};
   if(c.walkable === 'top' || c.walkable === 'collider') return c.walkable;
@@ -652,6 +676,8 @@ ALand.runtime.ObjectLibrary.prototype.applyMaterialTextures = function(id, urlsB
 
 //Parse a separate collision-mesh file (glb/gltf) and stash its parsed scene on the asset as
 //`_colliderScene` (non-serialized, like `scene`) plus a tri count + filename in `config`.
+//save.js exports the scene to objects/<id>.collider.glb (config.colliderFile) and
+//attachColliderScene puts it back on reload — it used to be session-only.
 //The inspector overlays `_colliderScene` as a wireframe to confirm fit; the physics pipeline
 //(a-water hulls, convex/mesh colliders) consumes it later. cb(true|false) on done.
 ALand.runtime.ObjectLibrary.prototype.loadColliderMesh = function(id, file, cb){
@@ -671,6 +697,9 @@ ALand.runtime.ObjectLibrary.prototype.loadColliderMesh = function(id, file, cb){
       });
       var c = asset.config || (asset.config = {});
       c.collider = 'mesh'; c.colliderMesh = file.name; c.colliderTris = Math.round(tris);
+      //New bytes: whatever colliderFile names on disk is now the OLD hull. save.js re-exports
+      //when this is false (see saveObjects' collider pass).
+      asset._colliderPersisted = false;
       self._changed();
       if(cb) cb(true);
     }, function(){ if(cb) cb(false); });
@@ -806,7 +835,7 @@ ALand.runtime.ObjectLibrary.splitChildConfig = function(parentCfg){
   //the piece. Drop it and fall back to a box rather than leaving collider:'mesh' with no mesh,
   //which is a state nothing downstream expects.
   if(c.collider === 'mesh') c.collider = 'box';
-  delete c.colliderMesh; delete c.colliderTris;
+  delete c.colliderMesh; delete c.colliderTris; delete c.colliderFile;
 
   //Same argument for LOD levels: the parent's reduced meshes are reductions of the whole, so a
   //child pointing at them would render every sibling whenever it dropped a level.
@@ -840,6 +869,23 @@ ALand.runtime.ObjectLibrary.prototype.attachLodScene = function(id, index, buffe
     //Persisted levels are already GLB with MeshStandardMaterial, but normalizing is a no-op
     //there and keeps this honest if the export ever changes.
     if(ALand.runtime.ObjectMaterial) ALand.runtime.ObjectMaterial.normalizeScene(result.scene);
+    self._changed();
+    if(cb) cb(true);
+  }, function(){ if(cb) cb(false); });
+};
+
+//Re-attach a saved collision mesh from already-fetched GLB bytes. The reload counterpart of
+//loadColliderMesh: `collider`, `colliderMesh` and `colliderTris` rode back in the config, so this
+//only restores the geometry. Shared by the editor's reload (save.js) and dist (ObjectScene).
+ALand.runtime.ObjectLibrary.prototype.attachColliderScene = function(id, buffer, fileName, cb){
+  var asset = null;
+  for(var i = 0; i < this.assets.length; i++){ if(this.assets[i].id === id){ asset = this.assets[i]; break; } }
+  if(!asset || !buffer || !window.THREE){ if(cb) cb(false); return; }
+  var self = this;
+  _alParseBuffer(_alFormatOf(fileName) || 'glb', buffer, fileName || '', function(result){
+    if(!result.scene){ if(cb) cb(false); return; }
+    asset._colliderScene = result.scene;
+    asset._colliderPersisted = true;
     self._changed();
     if(cb) cb(true);
   }, function(){ if(cb) cb(false); });
@@ -1413,8 +1459,11 @@ ALand.runtime.ObjectLibrary.prototype.splitAsset = function(id, spec){
 //dialog — OBJ text carries no textures of its own). Returns the count of ASSETS queued (an
 //obj+mtl+texture group is one asset, not several); fires onAssetsChanged as each asset's
 //scene parses + thumbnail renders.
-ALand.runtime.ObjectLibrary.prototype.importFiles = function(fileList){
+//opts.folder (optional): file the new assets straight into that folder — the browser imports
+//into whichever folder is open, so a folder's Collision rule applies from the first frame.
+ALand.runtime.ObjectLibrary.prototype.importFiles = function(fileList, opts){
   var self = this;
+  var intoFolder = (opts && opts.folder) || null;
   var files = Array.prototype.slice.call(fileList || []);
   if(!window.THREE || !THREE.GLTFLoader){
     console.warn('[a-land] ObjectLibrary: THREE.GLTFLoader unavailable; cannot import objects');
@@ -1460,7 +1509,7 @@ ALand.runtime.ObjectLibrary.prototype.importFiles = function(fileList){
       //Rig/animation metadata (filled on parse). animations = lightweight descriptors for
       //the UI; _clips keeps the live THREE.AnimationClip objects for the preview's mixer.
       animations: [], _clips: null, skinned: false, bones: 0,
-      folder: null,
+      folder: intoFolder,
       //One-time import config (the inspector edits these; defaults are sensible). `wind` is
       //the on/off for foliage sway, read by ObjectInstancer._windPlant and applied by
       //ObjectMaterial's vertex hook against the field WindBendField bakes.

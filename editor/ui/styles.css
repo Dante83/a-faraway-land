@@ -499,6 +499,19 @@ input, select { font: inherit; color: inherit; }
 .seg .opt:hover { background: var(--bg-hover); color: var(--text); }
 .seg .opt.active { background: var(--accent-soft); color: var(--accent-text); }
 
+/* A folder's Collision rule in the object library nav (click cycles). Auto stays quiet until
+   hovered; Solid and Phantom always show, since they change how everything inside behaves. */
+.colltag {
+  flex: 0 0 auto; margin-left: 4px; padding: 0 5px; height: 15px; border-radius: 2px;
+  border: 1px solid var(--border-soft); background: transparent; color: var(--text-faint);
+  font-size: 9.5px; line-height: 13px; cursor: pointer;
+}
+.colltag.auto { visibility: hidden; }
+.nitem:hover .colltag.auto { visibility: visible; }
+.colltag:hover { color: var(--text); background: var(--bg-hover); }
+.colltag.phantom { color: var(--accent-text); border-color: var(--accent-soft); border-style: dashed; }
+.colltag.solid { color: var(--text-dim); border-color: var(--border); }
+
 .swatch-row { display: flex; gap: 4px; flex-wrap: wrap; }
 .swatch {
   width: 22px; height: 22px; border-radius: 2px; border: 1px solid var(--border);

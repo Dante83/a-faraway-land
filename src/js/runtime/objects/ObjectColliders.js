@@ -16,7 +16,8 @@
 //  trunk — a vertical cylinder. Trees: a box round a whole canopy would wall off the forest,
 //          so the radius is MEASURED from the vertices in a band just above the base (the
 //          trunk), or taken from config.colliderRadiusM. Anything foliage (it sways) is a trunk.
-//  none  — config.collider 'none', or anything shorter than MIN_HEIGHT_M (grass, flowers).
+//  none  — config.collider 'none', anything shorter than MIN_HEIGHT_M (flowers), or — on Auto —
+//          something that sways but has no distinct trunk (grass, bushes: TRUNK_MAX_RATIO).
 //
 //THE TRANSFORM IS THE INSTANCER'S OWN. Each proxy is placed with the instance's cached matrix
 //(ObjectInstancer entry.xf — ground drop, yaw, scale, sink and all), so the proxy is exactly
@@ -36,15 +37,30 @@ ALand.runtime.ObjectColliders = (function(){
   var BAND_LO_M = 0.2;       //trunk band: metres above the base…
   var BAND_HI_M = 1.2;       //…to here (capped at 40% of the height for shrubs)
   var TRUNK_PCT = 0.8;       //trunk radius = this percentile of band distances from its centre
+  var TRUNK_MAX_RATIO = 0.4; //Auto: a "trunk" wider than this × the plan half-width is no trunk
+                             //at all — grass, bushes. Measured 2026-10-15: trees 0.10–0.12,
+                             //grass tufts 0.71–1.05. Those are brushed through, not walled off.
   var CELL_M = 8;            //spatial hash cell
   var MAX_VERTS = 200000;    //measuring stride cap for very dense meshes
   var ITER = 4;              //push-out passes (two proxies pressing from both sides)
 
-  //What collides, for one asset. `heightM` is its height at import scale (metres).
-  function colliderKindOf(cfg, heightM){
+  //The asset's collides rule (ObjectLibrary.collidesOf), or the config's own when the library
+  //is not loaded (Node checks).
+  function ruleOf(asset, cfg){
+    var OL = ALand.runtime.ObjectLibrary;
+    if(OL && OL.collidesOf) return OL.collidesOf(asset, cfg);
+    var c = cfg || (asset && asset.config) || {};
+    if(c.collides === 'solid' || c.collides === 'phantom' || c.collides === 'auto') return c.collides;
+    return c.collider === 'none' ? 'phantom' : 'auto';
+  }
+
+  //What collides, for one asset. `heightM` is its height at import scale (metres); `rule` its
+  //collides rule — 'phantom' never collides, 'solid' always does (even undergrowth).
+  function colliderKindOf(cfg, heightM, rule){
     var c = cfg || {};
-    if(c.collider === 'none') return 'none';
-    if(!(heightM >= MIN_HEIGHT_M)) return 'none';
+    rule = rule || ruleOf(null, c);
+    if(rule === 'phantom') return 'none';
+    if(rule !== 'solid' && !(heightM >= MIN_HEIGHT_M)) return 'none';
     if(c.collider === 'trunk' || c.collider === 'capsule') return 'trunk';
     var OL = ALand.runtime.ObjectLibrary;
     var foliage = OL && OL.occlusionOf ? OL.occlusionOf(c) === 'foliage' : !!c.wind;
@@ -53,7 +69,7 @@ ALand.runtime.ObjectColliders = (function(){
 
   //Measure an asset's proxy in the instancer's local frame (vertices through each proto's .cl —
   //the frame entry.xf maps to world). baseScale = config.scale, so metre-valued bands work.
-  function measure(protos, cfg, baseScale){
+  function measure(protos, cfg, baseScale, rule){
     var bs = baseScale || 1, el, i, k;
     var minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
     var total = 0;
@@ -85,7 +101,7 @@ ALand.runtime.ObjectColliders = (function(){
       }
     }
     var heightM = (maxY - minY) * bs;
-    var kind = colliderKindOf(cfg, heightM);
+    var kind = colliderKindOf(cfg, heightM, rule);
     var shape = { kind: kind, minX: minX, maxX: maxX, minY: minY, maxY: maxY, minZ: minZ, maxZ: maxZ,
                   cx: (minX + maxX) / 2, cz: (minZ + maxZ) / 2, r: 0, bound: 0 };
     if(kind === 'trunk'){
@@ -98,6 +114,7 @@ ALand.runtime.ObjectColliders = (function(){
       }
       if(n){
         shape.cx = sx / n; shape.cz = sz / n;
+        shape._bandN = n;
         var d = [];
         for(i = 0; i < pts.length; i += 3){
           if(pts[i + 1] < lo || pts[i + 1] > hi) continue;
@@ -109,6 +126,15 @@ ALand.runtime.ObjectColliders = (function(){
       } else {
         //Nothing in the band (a floating canopy, a stylised tree): a slim post at the centre.
         shape.r = 0.15 * Math.min(maxX - minX, maxZ - minZ);
+      }
+      //Auto on something that sways: only a DISTINCT trunk collides. A clump of grass 1.5 m
+      //tall measures a "trunk" as wide as the clump, and 7 000 of them made a hedge maze.
+      //Asking for Trunk (or giving a Radius) is a decision, and wins.
+      var halfPlan = Math.min(maxX - minX, maxZ - minZ) / 2;
+      var asked = c.collider === 'trunk' || c.collider === 'capsule' || c.colliderRadiusM > 0 || rule === 'solid';
+      if(!asked && shape._bandN && halfPlan > 0 && shape.r / halfPlan > TRUNK_MAX_RATIO){
+        shape.kind = 'none'; shape.reason = 'no-trunk';
+        return shape;
       }
       if(c.colliderRadiusM > 0) shape.r = c.colliderRadiusM / bs;
       shape.r = Math.max(shape.r, 0.05 / bs);
@@ -125,10 +151,11 @@ ALand.runtime.ObjectColliders = (function(){
   //collider settings or the instance list change.
   function _prepare(entry){
     var asset = entry.assetRef, cfg = (asset && asset.config) || {};
-    var sig = [cfg.collider || '', cfg.colliderRadiusM || 0, cfg.wind ? 1 : 0, cfg.occlusion || '', entry.baseScale || 1].join('|');
+    var rule = ruleOf(asset, cfg);
+    var sig = [cfg.collider || '', cfg.colliderRadiusM || 0, cfg.wind ? 1 : 0, cfg.occlusion || '', entry.baseScale || 1, rule].join('|');
     var C = entry._colliders;
     if(!C || C.asset !== asset || C.sig !== sig){
-      C = entry._colliders = { asset: asset, sig: sig, shape: measure(entry.protos, cfg, entry.baseScale), insts: null, cells: null };
+      C = entry._colliders = { asset: asset, sig: sig, shape: measure(entry.protos, cfg, entry.baseScale, rule), insts: null, cells: null };
     }
     if(!C.shape || C.shape.kind === 'none') return C;
     if(C.insts !== entry.insts){
@@ -240,8 +267,9 @@ ALand.runtime.ObjectColliders = (function(){
   }
 
   return {
-    MIN_HEIGHT_M: MIN_HEIGHT_M, BOX_SHRINK: BOX_SHRINK,
+    MIN_HEIGHT_M: MIN_HEIGHT_M, BOX_SHRINK: BOX_SHRINK, TRUNK_MAX_RATIO: TRUNK_MAX_RATIO,
     colliderKindOf: colliderKindOf,
+    ruleOf: ruleOf,
     measure: measure,
     resolve: resolve,
     //The proxy an asset gets, for the inspector ("Trunk, r 0.32 m"), measured off its scene the
@@ -250,7 +278,8 @@ ALand.runtime.ObjectColliders = (function(){
     measureAsset: function(asset, cfg){
       if(!asset || !asset.scene || typeof THREE === 'undefined') return null;
       var c = cfg || asset.config || {};
-      var key = [c.collider || '', c.colliderRadiusM || 0, c.wind ? 1 : 0, c.occlusion || '', c.scale || 1, c.upAxis || 'y'].join('|');
+      var rule = ruleOf(asset, c);
+      var key = [c.collider || '', c.colliderRadiusM || 0, c.wind ? 1 : 0, c.occlusion || '', c.scale || 1, c.upAxis || 'y', rule].join('|');
       if(asset._colMeasure && asset._colMeasure.scene === asset.scene && asset._colMeasure.key === key) return asset._colMeasure.shape;
       var corr = new THREE.Matrix4();
       if(c.upAxis === 'z') corr.makeRotationX(-Math.PI / 2);
@@ -262,7 +291,7 @@ ALand.runtime.ObjectColliders = (function(){
       asset.scene.traverse(function(o){
         if(o.isMesh && o.geometry) protos.push({ geometry: o.geometry, cl: corr.clone().multiply(o.matrixWorld) });
       });
-      var shape = measure(protos, c, c.scale || 1);
+      var shape = measure(protos, c, c.scale || 1, rule);
       asset._colMeasure = { scene: asset.scene, key: key, shape: shape };
       return shape;
     },

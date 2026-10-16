@@ -82,5 +82,8 @@ echo
 echo "=== check-hull-section ==="
 node check-hull-section.js
 echo
+echo "=== check-physics-adapter (vendored Rapier) ==="
+node check-physics-adapter.mjs
+echo
 echo "=== check-water-mask (needs three.js; cached) ==="
 node check-water-mask.mjs

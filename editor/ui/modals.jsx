@@ -945,6 +945,8 @@ const selStyle = { background: "var(--bg-panel-2)", color: "var(--text)", border
 // Reference heights (metres) for the import-scale helper — pick one and the slider seeds a sane
 // real-world size, so a tree authored at 137 units imports at ~8 m instead of swallowing the map.
 const REF_SIZES = { box: 1, human: 1.8, tree: 8, house: 5 };
+// Collision rules (ObjectLibrary.collidesOf), as named on folders and in Configure.
+const COLLIDES_LABEL = { auto: "Auto", solid: "Solid", phantom: "Phantom" };
 
 function AssetBrowseModal({ kind, onClose, onSelect }) {
   const cfg = ASSET_KINDS[kind] || ASSET_KINDS.object;
@@ -1064,7 +1066,8 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
 
   const onFiles = (e) => {
     const files = e.target.files;
-    if (lib && files && files.length) lib.importFiles(files);
+    // Imports land in the open folder, so its Collision rule (and filing) applies at once.
+    if (lib && files && files.length) lib.importFiles(files, { folder: (foldersApi && activeFolder !== "all") ? activeFolder : null });
     e.target.value = "";
   };
   const use = () => { if (sel && onSelect) onSelect(sel.id, sel); onClose(); };
@@ -1326,6 +1329,18 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
               <div key={f.id} className={`nitem ${activeFolder === f.id && !activeGroup ? "active" : ""}`}
                    onClick={() => { setActiveFolder(f.id); setActiveGroup(null); }} onDoubleClick={() => renameFolder(f)}>
                 <I.Folder /><span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{f.name}</span>
+                {kind === "object" && foldersApi.setCollision && (() => {
+                  // The folder's Collision rule: the default for every asset in it that has not
+                  // picked its own. Click cycles Auto → Solid → Phantom.
+                  const rule = f.collision || "auto";
+                  const next = { auto: "solid", solid: "phantom", phantom: "auto" }[rule];
+                  return (
+                    <button className={`colltag ${rule}`} title={`Collision: ${COLLIDES_LABEL[rule]} — click for ${COLLIDES_LABEL[next]}`}
+                            onClick={(e) => { e.stopPropagation(); foldersApi.setCollision(f.id, next); force(); }}>
+                      {COLLIDES_LABEL[rule]}
+                    </button>
+                  );
+                })()}
                 <span className="count">{c}</span>
                 <button className="x" title="Delete folder" style={{ marginLeft: 2 }}
                         onClick={(e) => { e.stopPropagation(); deleteFolder(f); }}><I.Close /></button>
@@ -1886,13 +1901,41 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
 
             {(kind !== "object" || cfgTab === "setup") && <>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>
-              {aField("Collider", (
-                // What you bump into. Box = the bounds, a little shrunk (Auto picks Trunk instead
-                // for anything that sways); Trunk = a measured post, so a canopy does not wall off
-                // the forest; Mesh = a box to walk into, plus an uploaded hull for walkable roofs.
-                // Older values (sphere/capsule/convex) still show, and act as Box/Trunk/Box.
-                <select className="dd" value={draftCfg.collider || "box"} onChange={(e) => setCfg("collider", e.target.value)}>
-                  {[["box", "Auto"], ["trunk", "Trunk"], ["none", "None"], ["mesh", "Mesh"]]
+              {(() => {
+                // WHETHER it collides (ObjectLibrary.collidesOf): follow the folder, or pick.
+                // Phantom = walk straight through it. The old Collider "None" reads as Phantom.
+                const folderId = draftFolder;
+                const folderRule = (folderId && foldersApi && foldersApi.collisionOf) ? foldersApi.collisionOf(folderId) : "auto";
+                const own = ["auto", "solid", "phantom"].indexOf(draftCfg.collides) >= 0 ? draftCfg.collides
+                          : (draftCfg.collider === "none" ? "phantom" : "folder");
+                const pick = (v) => setDraftCfg(p => {
+                  const n = { ...p, collides: v === "folder" ? undefined : v };
+                  if (p.collider === "none") n.collider = "box";   // the old None is now Phantom's job
+                  return n;
+                });
+                return (
+                  <div style={{ gridColumn: "1 / -1" }}>
+                    {aField("Collides", (
+                      <div className="seg">
+                        {[["folder", `Folder · ${COLLIDES_LABEL[folderRule]}`, "Follow this asset's folder"],
+                          ["auto", "Auto", "Rocks collide as their own shape, trees by their trunk, grass not at all"],
+                          ["solid", "Solid", "Always collides, even grass and small things"],
+                          ["phantom", "Phantom", "Walk straight through it"]].map(([v, l, t]) => (
+                          <div key={v} className={`opt ${own === v ? "active" : ""}`} title={t} onClick={() => pick(v)}>{l}</div>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
+              {aField("Collider shape", (
+                // HOW it collides. Auto = the hull of the mesh you see (Trunk instead for anything
+                // that sways); Trunk = a measured post; Mesh = an uploaded collision mesh, one hull
+                // per part. Older values (sphere/capsule/convex) still show, and act as Auto/Trunk.
+                <select className="dd" value={draftCfg.collider === "none" ? "box" : (draftCfg.collider || "box")}
+                        disabled={draftCfg.collides === "phantom" || draftCfg.collider === "none"}
+                        onChange={(e) => setCfg("collider", e.target.value)}>
+                  {[["box", "Auto"], ["trunk", "Trunk"], ["mesh", "Mesh"]]
                     .concat(["sphere", "capsule", "convex"].indexOf(draftCfg.collider) >= 0 ? [[draftCfg.collider, draftCfg.collider[0].toUpperCase() + draftCfg.collider.slice(1)]] : [])
                     .map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                 </select>

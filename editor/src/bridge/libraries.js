@@ -167,7 +167,7 @@ window.ALandEditor = window.ALandEditor || {};
     getAssets:   function(){ return this._get().getAssets(); },
     //Resolve one asset by id (placement/rendering looks assets up by the id stored on instances).
     getAsset:    function(id){ var a = this._get().getAssets(); for(var i = 0; i < a.length; i++) if(a[i].id === id) return a[i]; return null; },
-    importFiles: function(fileList){ return this._get().importFiles(fileList); },
+    importFiles: function(fileList, opts){ return this._get().importFiles(fileList, opts); },
     //Goes through _afterMaterialEdit for the same reason the Materials tab does: setConfig can
     //REACH THE MATERIALS (an alpha change re-runs the cutout policy over the asset's scenes), and
     //the materials are shared by reference with the preview's borrowed scene. Without the
@@ -416,9 +416,24 @@ window.ALandEditor = window.ALandEditor || {};
     getFolders: function(){ return this.list.slice(); },
     createFolder: function(name){
       var id = 'ofld_' + (this._seq++);
-      this.list.push({ id: id, name: name || ('Folder ' + this._seq) });
+      this.list.push({ id: id, name: name || ('Folder ' + this._seq), collision: 'auto' });
       this._emit();
       return id;
+    },
+    //A folder's COLLISION rule — 'auto' | 'solid' | 'phantom' — the default for every asset in it
+    //that has not picked its own (config.collides). Read live through ObjectLibrary.folderRule,
+    //so it applies to what is already placed on the next collision query; the navmesh's object
+    //blockers pick it up on the next bake.
+    collisionOf: function(id){
+      var f = this.list.find(function(x){ return x.id === id; });
+      return (f && f.collision) || 'auto';
+    },
+    setCollision: function(id, rule){
+      var f = this.list.find(function(x){ return x.id === id; });
+      if(!f || ['auto', 'solid', 'phantom'].indexOf(rule) < 0) return;
+      f.collision = rule;
+      this._emit();
+      if(B.objects && B.objects._get) B.objects._get()._changed();   //inspector read-outs, instancer
     },
     renameFolder: function(id, name){
       var f = this.list.find(function(x){ return x.id === id; });
@@ -431,6 +446,10 @@ window.ALandEditor = window.ALandEditor || {};
       this._emit();
     }
   };
+
+  if(window.ALand && ALand.runtime && ALand.runtime.ObjectLibrary){
+    ALand.runtime.ObjectLibrary.folderRule = function(folderId){ return B.objectFolders.collisionOf(folderId); };
+  }
 
   //Object GROUPS — reusable named asset-sets (a bag of assetIds). A group can be added to a
   //layer's scatter palette as a SINGLE entry; when drawn it resolves to a random member, so one

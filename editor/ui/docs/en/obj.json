@@ -13,6 +13,7 @@
       "Each card shows the triangle count, and the preview lists the size in metres, how many materials it has, and whether it is rigged or has animation clips. Pick a clip and press play to watch it.",
       "**Double-click** a card, or press **Configure import…**, to set the object up. **Use Object** picks it for the tool you came from. The ✕ on a card deletes it from the library.",
       "**Folders** tidy the library. Press **Folder** to add one and double-click one to rename it. The search box looks through every folder.",
+      "Each folder has a **Collision** default: **Auto**, **Solid** or **Phantom**. Click the tag beside the folder's name to change it. Everything in the folder follows it unless you set **Collides** on the object itself, and objects you import while a folder is open go into that folder. A **Grass** folder set to Phantom means you never have to think about grass again.",
       "**Groups** are named sets of objects. Press **Group**, click the objects you want, then **Create Group**. A group can go into a scatter palette as one unit, so one brush stroke can sprinkle a whole woodland."
     ] },
     { "t": "warn", "text": "`.tga` textures cannot be decoded, and a missing texture shows up as a black model. If your model looks untextured, check for a sibling textures folder (asset packs often ship their maps as a second download) or convert the maps to PNG." },
@@ -20,11 +21,12 @@
     { "t": "p", "text": "Set an object up once and every copy you place inherits it. There are tabs for **Import options** and **Materials**, and a **Buoyancy** tab appears if you tick **Is buoyant**." },
     { "t": "table", "head": ["Setting", "What it does"], "rows": [
       ["**Real-world scale**", "Pick a reference (Box, Human, Tree or House) or type a target height, and the model is resized to match. This is how an oversized import comes in sane."],
-      ["**Collider**", "What a walking character bumps into. **Auto** uses the object's box, a little smaller than its outline, or a trunk for anything that sways. **Trunk** is a post measured from the mesh just above its base, so a tree stops you at its trunk and not at the edge of its leaves. Set **Radius** to override it. **None** lets you walk through. **Mesh** blocks like a box and lets you upload a collision mesh for Walk on it. Anything under half a metre tall (grass, flowers) never blocks. The line under the setting shows what you will bump into."],
+      ["**Collides**", "Whether a walking character bumps into it. **Folder** follows the folder it is filed in (see Folders). **Auto** decides from the shape: rocks and other solid things collide, trees by their trunk, and grass and bushes (anything that sways without a clear trunk) let you through. **Solid** always collides, even grass and small things. **Phantom** lets you walk straight through."],
+      ["**Collider shape**", "How it collides. **Auto** uses the outline of the mesh you see, so a rock stops you at the rock, and you can walk up its gentle sides. Steep faces block. **Trunk** is a post measured from the mesh just above its base, so a tree stops you at its trunk and not at the edge of its leaves. Set **Radius** to override it. **Mesh** uses a collision mesh you upload, one solid shape per part. A hollow or arched shape needs several parts. The line under the setting shows what you will bump into."],
       ["**Pivot**", "Where the object is held when you place it: Center, Bottom (feet on the ground) or Origin (the model's own origin)."],
       ["**Up axis**", "Y or Z. Switch it if the model lies on its back. The preview updates live."],
       ["**Level of detail**", "Single LOD draws the same mesh at every distance. Custom lets you attach reduced versions that take over as the object shrinks on screen, each with its own switch size. Auto-generate is not available yet."],
-      ["**Folder**", "Which library folder it is filed in."]
+      ["**Folder**", "Which library folder it is filed in. The folder's Collision default applies when Collides is set to Folder."]
     ] },
     { "t": "h", "text": "Sitting on the ground" },
     { "t": "list", "items": [

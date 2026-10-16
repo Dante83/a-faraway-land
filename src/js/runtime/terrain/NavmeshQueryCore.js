@@ -244,6 +244,20 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         if(sy >= bestY || sy > terrainY){ bestY = sy; bestId = sf.id; bestSurf = sf; }
       }
     }
+    //PLACED OBJECTS' OWN SHAPES (ObjectPhysics, when the page has it): a rock's walkable
+    //shoulder is footing exactly like a surface patch — under the same Step Up limit — but read
+    //live off the collision shape, so nothing has to be baked for it. Only when higher than
+    //what the terrain and patches already offer; null-safe for contexts without the hook
+    //(workers, bakes).
+    var objNormal = null;
+    if(ctx.objectGroundAt && opts.fromY != null){
+      var og = ctx.objectGroundAt(x, z, limit);
+      if(og && og.y > bestY){
+        bestY = og.y; bestId = 'object:' + og.assetId;
+        bestSurf = { tag: og.tag, flags: 0, traction: 1 };
+        objNormal = og.normal;
+      }
+    }
     var out;
     if(bestSurf){
       //On an object surface: flat-ish engineered footing; material = the surface's tag.
@@ -253,7 +267,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       //the same road does where it lies on the ground — the capsule's no-tumble exemption
       //reads exactly these bits, and a hardcoded 0 made a sidewalk on an embankment behave
       //like a bare rooftop. Object patches still report 0.
-      out = { y: bestY, normal: { x: 0, y: 1, z: 0 }, surfaceId: bestId,
+      out = { y: bestY, normal: objNormal || { x: 0, y: 1, z: 0 }, surfaceId: bestId,
               zone: ZONE.WALK, flags: bestSurf.flags || 0, slideKind: 'none',
               traction: bestSurf.traction != null ? bestSurf.traction : 1,
               slide: { x: 0, z: 0, mag: 0 }, sinkM: 0,

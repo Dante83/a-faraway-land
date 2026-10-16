@@ -296,6 +296,13 @@ ALand.runtime.director = ALand.runtime.director || {};
       //bake on any cell where the two disagreed.
       getPathAt: (self._liveSampler || self._wrote) ? null : self._routeCover,
       surfaces: this.surfaces,
+      //Walkable object shapes as footing (ObjectPhysics). Null until its engine is up — the
+      //resolveBody fallback still keeps bodies out of objects meanwhile.
+      objectGroundAt: function(x, z, limit){
+        var OP = ALand.runtime.ObjectPhysics;
+        if(!OP || !OP.enabled || !OP.isReady() || !d._objectInstancer) return null;
+        return OP.groundAt(d._objectInstancer, x, z, limit);
+      },
       refProfile: ref
     };
   };

@@ -1862,9 +1862,13 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
     if(compLoaded[stalePatches[s1].comp]) this._releasePatch(stalePatches[s1].patch);
   }
 
+  //How much of the wanted quadtree is still unbuilt, for streamState() — a loading screen's
+  //"is the ground in" question. Counted here because this is the one place that knows a node
+  //is held back rather than merely new.
+  var unbuilt = 0;
   pendingNodes.forEach(function(pn){
-    if(!pn.loaded) return; //backing tiles still streaming
-    if(pn.comp !== -1 && !compLoaded[pn.comp]) return; //stale patch still covers this region
+    if(!pn.loaded){ unbuilt++; return; } //backing tiles still streaming
+    if(pn.comp !== -1 && !compLoaded[pn.comp]){ unbuilt++; return; } //stale patch still covers this region
     var heightTile = self.heightCache.get(pn.tileIdInt);
     var splatTile = self.splatSource ? self.splatCache.get(pn.tileIdInt) : null;
     var splat2Tile = self.splat2Source ? self.splat2Cache.get(pn.tileIdInt) : null;
@@ -2024,6 +2028,7 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
       spawnTime: time
     });
   });
+  this._streamState = { needed: Object.keys(neededNodes).length, unbuilt: unbuilt };
 
   //Push camera position into uniforms for the morph calc, and decay any
   //spawn-collapse morph floors toward 0.
@@ -2108,6 +2113,21 @@ ALand.runtime.director.TerrainDirector.prototype.tick = function(time, timeDelta
 
 ALand.runtime.director.TerrainDirector.prototype.isReady = function(){
   return this._ready;
+};
+
+//Has the ground the camera wants actually arrived? `isReady` only means map.json parsed; this
+//means every node the quadtree wants is built from real tiles and nothing is still in flight.
+//{ settled, needed, unbuilt, inFlight } — `settled` is false until the first selection runs.
+ALand.runtime.director.TerrainDirector.prototype.streamState = function(){
+  var st = this._streamState;
+  var inFlight = 0;
+  [this.heightStreamer, this.splatStreamer, this.splat2Streamer,
+   this.splatIdxStreamer, this.splatIdx2Streamer].forEach(function(s){
+    if(s && s.pendingCount) inFlight += s.pendingCount();
+  });
+  if(!this._ready || !st) return { settled: false, needed: 0, unbuilt: 0, inFlight: inFlight };
+  return { settled: st.needed > 0 && st.unbuilt === 0 && inFlight === 0,
+           needed: st.needed, unbuilt: st.unbuilt, inFlight: inFlight };
 };
 
 //Editor hook (Phase E). Raycast from normalized device coords against the

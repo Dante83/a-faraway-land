@@ -97,7 +97,11 @@ ALand.core.KNOWN_MAP_FIELDS = [
   //only `sound.windEnv = { url: 'wind-env.bin', version, cellM }`: the baked wind environment
   //(runtime/terrain/WindEnv) — surface types, swaying-canopy energy and gorge walls on a
   //coarse grid, so a build can hear what the wind blows over without decoding its splat.
-  'lighting', 'simulation', 'physics', 'sun', 'sound'
+  //
+  //`presentation` — what a page shows while the world loads, written by Compile into the
+  //SHIPPED map.json only: { name, loadingImage? } (image path relative to map.json). Read by
+  //runtime/components/aland-loader.js when the host page did not pass its own.
+  'lighting', 'simulation', 'physics', 'sun', 'sound', 'presentation'
 ];
 
 //Vertical ranges. TWO fields, deliberately distinct — read this before touching

@@ -769,8 +769,13 @@ ALand.runtime.ObjectInstancer = function(director){
     if(!q || !q.length) return;
     var renderer = this.director && this.director.sceneEl && this.director.sceneEl.renderer;
     if(!renderer || !renderer.initTexture) return;
-    var tex = q.shift();
-    try { renderer.initTexture(tex); } catch(e){ /* it uploads on first draw instead */ }
+    //Behind a loading screen (director._curtain) the hitch is invisible, so clear the backlog
+    //faster; the screen is waiting on this queue being empty.
+    var n = this.director._curtain ? 6 : 1;
+    while(n-- > 0 && q.length){
+      var tex = q.shift();
+      try { renderer.initTexture(tex); } catch(e){ /* it uploads on first draw instead */ }
+    }
   };
 
   P._canReuse = function(entry, n){

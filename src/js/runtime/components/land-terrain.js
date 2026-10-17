@@ -296,6 +296,10 @@ AFRAME.registerComponent('land-terrain', {
 
       self.api = {
         isReady: function(){ return self.director.isReady(); },
+        //HAS THE WORLD SETTLED — terrain, objects and roads, lighting — for a loading screen
+        //(runtime/components/aland-loader.js) to hold the curtain on. `isReady` above only
+        //means map.json parsed. See _loadState for what each item waits on.
+        loadState: function(){ return self._loadState(); },
         //`miss` (optional) is what an unstreamed point answers; the default is 0, which is SEA
         //LEVEL in most worlds — a caller that must not invent ground there (echo's terrain
         //line of sight) passes NaN.
@@ -443,13 +447,65 @@ AFRAME.registerComponent('land-terrain', {
       //
       //Deliberately NOT awaited: 30k instances across 40-odd GLBs takes seconds, and the
       //terrain must not wait on trees to appear. The instancer attaches itself when ready.
+      //Its settling IS tracked, though, for loadState(): a loading screen waits on it even
+      //though the terrain does not.
       if(ALand.runtime.ObjectScene && !self.director._objectInstancer){
-        ALand.runtime.ObjectScene.load(self.director, self.data.src);
+        self._objectsLoad = 'loading';
+        ALand.runtime.ObjectScene.load(self.director, self.data.src).then(
+          function(){ self._objectsLoad = 'done'; },
+          function(){ self._objectsLoad = 'done'; });
       }
     };
 
     if(sceneEl.hasLoaded) setup();
     else sceneEl.addEventListener('loaded', setup, {once: true});
+  },
+
+  //--- has the world settled? -------------------------------------------------------------
+  //Each item is { key, label, done, frac } where frac (0..1) is a progress hint and `done` is
+  //the honest answer. A loading screen is only worth having if it waits for what you would
+  //otherwise watch pop in, so each one is the thing that pops:
+  //  terrain  — every quadtree node the camera wants is built from real tiles (height + splat
+  //             + morph parents), and no tile fetch is in flight.
+  //  objects  — objects.json's assets downloaded, roads built, and every texture they use
+  //             uploaded (the instancer's warm queue drained) so the first look is not a hitch.
+  //  lighting — the photometry has metered, an environment exists, a sibling sky (if the page
+  //             has one) is being captured, the horizon shadow rebuild has finished, and
+  //             exposure has stopped adapting.
+  _loadState: function(){
+    var d = this.director, items = [];
+    var ts = d && d.streamState ? d.streamState() : { settled: false, needed: 0, unbuilt: 0 };
+    items.push({ key: 'terrain', label: 'Terrain', done: !!ts.settled,
+                 frac: ts.needed ? 1 - ts.unbuilt / ts.needed : 0 });
+
+    var inst = d && d._objectInstancer;
+    var warm = (inst && inst._warmQueue) ? inst._warmQueue.length : 0;
+    //Unset = no compiled objects load was started (the editor drives its own instancer).
+    var objLoaded = this._objectsLoad !== 'loading';
+    items.push({ key: 'objects', label: 'Objects & roads', done: objLoaded && warm === 0,
+                 frac: objLoaded ? (warm ? 0.9 : 1) : 0.3 });
+
+    var SE = ALand.runtime && ALand.runtime.SkyEnvironment;
+    var sc = this.el.sceneEl;
+    var wantsSky = !!document.querySelector('a-starry-sky');
+    var lit = [
+      !!this._budget,
+      !!(sc && sc.object3D && sc.object3D.environment),
+      !wantsSky || !!(SE && SE.isCapturing && SE.isCapturing()),
+      !(d && d._horizonRebuild && d._horizonRebuild.state === 'running'),
+      !!this._budget && typeof this._evShown === 'number' && Math.abs(this._evTarget - this._evShown) < 0.05
+    ];
+    var litN = lit.filter(Boolean).length;
+    items.push({ key: 'lighting', label: 'Lighting', done: litN === lit.length, frac: litN / lit.length });
+    return { done: items.every(function(it){ return it.done; }), items: items };
+  },
+
+  //While a loading screen is up nobody is watching, so let the backlog it is waiting on go
+  //at full speed: exposure jumps straight to its target instead of adapting into it, and the
+  //instancer uploads several textures a frame instead of one. aland-loader sets this.
+  setCurtain: function(on){
+    this._curtain = !!on;
+    if(this.director) this.director._curtain = this._curtain;
   },
 
   //--- what the map says about the SCENE ---------------------------------------------------
@@ -1316,7 +1372,8 @@ AFRAME.registerComponent('land-terrain', {
       if(floorEV !== null && target < floorEV) target = floorEV;
       this._skyMatchEV = floorEV;
     }
-    if(typeof this._evShown !== 'number' || !isFinite(this._evShown)) this._evShown = target;
+    this._evTarget = target;
+    if(typeof this._evShown !== 'number' || !isFinite(this._evShown) || this._curtain) this._evShown = target;
     else this._evShown += (target - this._evShown) * 0.08;
 
     var e = 1 / (1.2 * Math.pow(2, this._evShown));

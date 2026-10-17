@@ -46,6 +46,9 @@
   //their product), the whole tools/ and layers/ authoring stack, and every *Bake/*Solve.
   var RUNTIME_JS = [
     'ALand.js',
+    //The loading curtain. Needs nothing but the ALand namespace, and index.html mounts it at
+    //the top of <body>, so it goes first.
+    'runtime/components/aland-loader.js',
     'core/version.js', 'core/schema.js', 'core/tile-math.js', 'core/mip-generator.js',
     //NOT optional, however editor-ish the name sounds. TerrainDirector's CONSTRUCTOR does
     //`new ALand.core.WorldAuthority()` with no guard, so leaving this out threw
@@ -161,8 +164,19 @@
   //--- map.json for a shipped build ---------------------------------------------------------
   //Composes over cleanMapJson (which strips runtime `_` bookkeeping and is the SAVE path —
   //left alone deliberately, so the two cannot drift into each other).
+  //The project-relative path of the loading screen's preview image, or null for none (the
+  //screen is then black with the project name). Set in Project Properties.
+  function loadingImage(){
+    return B.loadingImage ? B.loadingImage() : null;
+  }
+
   B.distMapJson = function(mapJson, buildId){
     var m = B.cleanMapJson(mapJson);
+    //What a page shows while this world loads. index.html is told directly; this is for a host
+    //page (peaceful-island) that loads dist/map.json and mounts its own loader.
+    var cover = loadingImage();
+    m.presentation = {name: (B._manifest && B._manifest.name) || B.projectId || 'world'};
+    if(cover) m.presentation.loadingImage = cover + (buildId ? '?b=' + buildId : '');
     (m.materials || []).forEach(function(mat){
       //`thumb` is a full base64 PNG per material, inlined into a file that is fetched and
       //parsed before a single tile can stream. It exists for the editor's material picker
@@ -331,6 +345,10 @@
       if(a && a.file) snds.push('sounds/' + a.file);
     });
     if(snds.length) phases.push({name: 'sounds', files: snds, dense: true});
+
+    //The loading screen's preview image (Project Properties ▸ Loading image). Same path in dist/.
+    var cover = loadingImage();
+    if(cover) phases.push({name: 'loading', files: [cover], dense: true});
 
     var cks = [];
     ((sidecars.cookies && sidecars.cookies.assets) || []).forEach(function(c){
@@ -608,6 +626,11 @@
   //symptom was "the fix didn't work" followed later by "it fixed itself".
   function indexHtml(name, features, mapJson, buildId){
     var q = buildId ? '?b=' + encodeURIComponent(buildId) : '';
+    var cover = loadingImage();
+    //JSON inside an inline <script>: `</` would close the tag, U+2028/9 are line breaks to an
+    //older parser. Escape both and any project name is safe here.
+    var mountArgs = JSON.stringify({title: name, image: cover ? './' + cover + q : ''})
+      .replace(/<\//g, '<\\/').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
     var tags = RUNTIME_JS.map(function(f){ return '    <script src="./lib/' + f + q + '"></script>'; }).join('\n');
     var s = spawnFor(mapJson);
     var bands = lodBandsFor(s.size[0], s.size[1]).join(', ');
@@ -618,7 +641,10 @@
       '    <meta charset="utf-8" />',
       '    <meta name="viewport" content="width=device-width, initial-scale=1" />',
       '    <title>' + esc(name) + '</title>',
-      '    <style>html, body { margin: 0; height: 100%; overflow: hidden; }</style>',
+      //Black, not white, for the moment between the first byte and the loader mounting: the
+      //runtime scripts below block the body, and a white flash before a black curtain is worse
+      //than either alone.
+      '    <style>html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }</style>',
       '',
       '    <!-- A-Frame from CDN. Everything below is served from this folder, so the build',
       '         works from any static host and any subdirectory. -->',
@@ -627,6 +653,9 @@
       tags,
       '  </head>',
       '  <body>',
+      //THE CURTAIN, before the scene: it holds until terrain, objects, roads and lighting have
+      //settled, then offers Enter (runtime/components/aland-loader.js).
+      '    <script>ALand.loading.mount(' + mountArgs + ');</script>',
       //This scene must MATCH THE EDITOR (bridge.js mountScene), minus the authoring-only
       //components. background + fog are the editor's; a page that later mounts a real sky
       //dome should drop them, because an atmosphere extinguishes the far field itself and

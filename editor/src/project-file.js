@@ -246,6 +246,19 @@ window.ALandEditor = window.ALandEditor || {};
     return B.saveManifest();
   };
 
+  //The loading screen's preview image (settings.loading.image, project-relative). Compile
+  //copies it into dist/ and mounts it in index.html — runtime/components/aland-loader.js.
+  //`base64` + `ext` writes a new file under a fresh name (so no cache ever serves the old
+  //one at the same path); null clears it. The old file stays on disk, unreferenced.
+  B.loadingImage = function(){ return B.projectSettings('loading').image || null; };
+  B.setLoadingImage = function(base64, ext){
+    if(!base64) return B.setProjectSettings('loading', {});
+    if(!B._postFile) return Promise.reject(new Error('no editor write bridge'));
+    var rel = 'loading/cover-' + Date.now().toString(36) + '.' + ext;
+    return B._postFile(B.projectPath(rel), base64)
+      .then(function(){ return B.setProjectSettings('loading', {image: rel}); });
+  };
+
   //Small named cursors (undo position, active layer) that belong with the project but
   //are too small to deserve a file.
   B.projectSession = function(key){

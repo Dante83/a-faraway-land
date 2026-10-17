@@ -14,9 +14,21 @@
       "`map.json` and `lights.json`: the world and its lights.",
       "Tiles, models and audio: everything the world uses.",
       "`dist.json`: a ledger of what was written.",
+      "Your loading image, if you picked one.",
       "Not included: `layers.json`. Your edit history stays in the project."
     ] },
     { "t": "p", "text": "A progress readout shows the current phase, files copied and percent done." },
+    { "t": "h", "text": "The loading screen" },
+    { "t": "p", "text": "A world takes a few seconds to arrive. Tiles stream in, roads get laid, the light settles, a character changes from a stand-in into themselves. Nobody needs to watch that, so a compiled world opens on a loading screen and waits behind it." },
+    { "t": "list", "items": [
+      "It shows your **loading image** filling the window, with the project name and a thin progress bar over it. With no image it is black, with the name in the middle.",
+      "Under the bar it says what it is waiting for: **Terrain**, **Objects & roads** or **Lighting**.",
+      "When everything has settled, the bar becomes an **Enter** button. Click it or press [[Enter]].",
+      "Entering also starts the sound. Browsers keep a page quiet until you click something, and Enter is that click."
+    ] },
+    { "t": "p", "text": "Pick the image in **File ▸ Project Properties…**, under **Loading screen**. JPEG, PNG or WebP. It is cropped to fill whatever shape the window is, so keep the interesting part near the middle." },
+    { "t": "tip", "text": "If something takes longer than 30 seconds, Enter unlocks anyway and the screen lists what is still arriving. A slow server should not mean a locked door." },
+    { "t": "banter", "text": "It is the curtain before the play. Behind it, stagehands are hammering down roads and someone is lighting the sun." },
     { "t": "h", "text": "Warnings you may see" },
     { "t": "list", "items": [
       "**A bake failed or finished partly.** The build still ships, but with that piece missing. The dialog says which.",

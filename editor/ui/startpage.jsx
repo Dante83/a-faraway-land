@@ -715,6 +715,33 @@ function ProjectPropertiesModal({ onClose }) {
   const changed = ceiling !== encoding[1] || floor !== encoding[0];
   const seaChanged = seaLevel !== sea0;
 
+  // The loading screen's preview image (shipped by Compile; see runtime aland-loader.js).
+  // A pick is STAGED like the other fields and only written on Apply: null = untouched,
+  // "remove" = clear it, {dataUrl, ext} = a new file.
+  const projName = (B && B.manifest && B.manifest().name) || (B && B.projectId) || "project";
+  const cover0 = (B && B.loadingImage && B.loadingImage()) || null;
+  const [coverPick, setCoverPick] = useState(null);
+  const coverChanged = coverPick !== null;
+  const coverShown = coverPick === "remove" ? null
+    : coverPick ? coverPick.dataUrl
+    : cover0 && B.projectUrl ? B.projectUrl(cover0) : null;
+  const coverInput = useRef(null);
+  const pickCover = (e) => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!f) return;
+    const ext = ({ "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" })[f.type];
+    if (!ext) { setError("Loading image must be a JPEG, PNG or WebP"); return; }
+    const r = new FileReader();
+    r.onload = () => { setError(null); setCoverPick({ dataUrl: r.result, ext }); };
+    r.readAsDataURL(f);
+  };
+  const writeCover = () => {
+    if (!coverChanged) return Promise.resolve();
+    if (coverPick === "remove") return B.setLoadingImage(null);
+    return B.setLoadingImage(coverPick.dataUrl.slice(coverPick.dataUrl.indexOf(",") + 1), coverPick.ext);
+  };
+
   // 24-bit storage: a wider envelope buys headroom and pays in resolution. Showing the
   // tradeoff here is what makes "just pick something generous" an informed choice.
   const stepMm = ((ceiling - floor) / 16777215) * 1000;
@@ -728,7 +755,12 @@ function ProjectPropertiesModal({ onClose }) {
     // Sea level applies live (nothing on disk to rewrite) and BEFORE the envelope, so it is
     // already in the .aland when an envelope change reloads the editor.
     if (seaChanged && B.setSeaLevel) B.setSeaLevel(seaLevel);
-    if (!changed) { onClose(); return; }
+    if (!changed) {
+      if (!coverChanged) { onClose(); return; }
+      setSaving(true);
+      writeCover().then(onClose, (err) => { setSaving(false); setError("Could not save the loading image: " + String((err && err.message) || err)); });
+      return;
+    }
     if (!B.setHeightEnvelope) { setError("This build has no setHeightEnvelope — use src/python/reencode-height.sh"); return; }
     setError(null);
     if (!allowClip) setClip(null);
@@ -737,7 +769,9 @@ function ProjectPropertiesModal({ onClose }) {
     // Rewrites every height tile so elevations survive in metres, then reloads: the
     // in-memory caches (tiles, compositor base, journal, patch uniforms) are all
     // snapshots of disk truth, so a reload is simpler and safer than invalidating each.
-    B.setHeightEnvelope(floor, ceiling, (frac, phase) => setProgress({ frac, phase }), { allowClip: !!allowClip })
+    // The loading image goes first, so the reload cannot lose it.
+    writeCover()
+      .then(() => B.setHeightEnvelope(floor, ceiling, (frac, phase) => setProgress({ frac, phase }), { allowClip: !!allowClip }))
       .then((res) => {
         if (res && res.changed) window.location.reload();
         else { setSaving(false); onClose(); }
@@ -793,6 +827,29 @@ function ProjectPropertiesModal({ onClose }) {
           </div>
           <div style={{ fontSize: 9.5, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--text-faint)" }}>Water</div>
           <SeaLevelField value={seaLevel} onChange={setSeaLevel} min={Math.floor(floor)} max={Math.ceil(ceiling)} />
+          <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 9.5, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--text-faint)" }}>
+            Loading screen
+            <InfoTip>
+              Shown while a compiled build loads, until the terrain, objects, roads and lighting
+              have settled; then it offers Enter. With no image it is black with the project name.
+              The image fills the window, so keep the subject near the middle.
+            </InfoTip>
+          </div>
+          <div style={{ display: "flex", gap: 12, alignItems: "flex-end" }}>
+            {/* The runtime's own two layouts, in miniature: image filling the frame with the
+                name low, or black with the name in the middle. */}
+            <div style={{ position: "relative", width: 192, aspectRatio: "16 / 9", flex: "none", background: "#000", borderRadius: 3, overflow: "hidden", border: "1px solid var(--border)",
+                          backgroundImage: coverShown ? `url("${coverShown}")` : undefined, backgroundSize: "cover", backgroundPosition: "center" }}>
+              <div style={{ position: "absolute", left: 6, right: 6, ...(coverShown ? { bottom: 8 } : { top: "50%", transform: "translateY(-50%)" }),
+                            textAlign: "center", color: "#e8ecf1", fontSize: 12, fontWeight: 300, textShadow: "0 1px 4px rgba(0,0,0,.7)",
+                            overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{projName}</div>
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <input ref={coverInput} type="file" accept="image/jpeg,image/png,image/webp" style={{ display: "none" }} onChange={pickCover} />
+              <button className="btn" disabled={saving} onClick={() => coverInput.current && coverInput.current.click()}>{coverShown ? "Replace image…" : "Choose image…"}</button>
+              {coverShown && <button className="btn" disabled={saving} onClick={() => setCoverPick(cover0 ? "remove" : null)}>Remove</button>}
+            </div>
+          </div>
           {changed && !saving && (
             <div style={{ fontSize: 10, color: "var(--warn, #c98a3a)", lineHeight: 1.5, background: "var(--bg-panel-2)", border: "1px solid var(--border)", borderRadius: 3, padding: "8px 10px" }}>
               Applying rewrites every height tile so your terrain keeps its exact elevations,
@@ -845,6 +902,7 @@ function ProjectPropertiesModal({ onClose }) {
               : saving ? "Rewriting terrain — don't close this"
               : changed ? `${encoding[0]} – ${encoding[1]} m  →  ${floor} – ${ceiling} m`
               : seaChanged ? (seaLevel == null ? "Sea removed" : `Sea level ${sea0 == null ? "none" : sea0 + " m"}  →  ${seaLevel} m`)
+              : coverChanged ? (coverPick === "remove" ? "Loading image removed" : "New loading image")
               : "No changes"
           }</span>
           <div className="grow" />
@@ -852,7 +910,7 @@ function ProjectPropertiesModal({ onClose }) {
           {/* Explicit () => save(false): passing `save` directly would hand React's click
               event in as allowClip, making every ordinary Apply a destructive one. */}
           <button className="btn primary" disabled={!ready || !rangeOk || saving} onClick={() => save(false)}>
-            {(changed || seaChanged) ? "Apply" : "Close"}
+            {(changed || seaChanged || coverChanged) ? "Apply" : "Close"}
           </button>
         </div>
       </div>

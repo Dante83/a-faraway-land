@@ -13,8 +13,9 @@
 //  4. A sea cliff: one plunge through a notch, a scour pool in the seabed with its sand in a rim
 //     that stays under the sea, and nothing moved past the site's shaped band.
 //  5. carveFallSites:false: no sites.
-//  6. A site whose treads would cut deeper than carveFallMaxCutM is skipped; its segment exports
-//     without a site.
+//  6. A site whose treads would cut deeper than carveFallMaxCutM gets a BASIC site instead (one
+//     plunge at the brink, no gorge, a cut cap that grows with the drop); with carveFallBasic off
+//     it is skipped and its segment exports without a site.
 //  7. The carve <-> shallow-water loop (WaterCarveLoop) holds with the pools in place and ships
 //     the sites of the round it keeps.
 //  8. Two ledges 10 m apart are ONE staircase: the second's approach reaches back to the first's
@@ -129,12 +130,32 @@ const desc = sites => sites.map(S => `${S.step + 1}/${S.steps} ${S.drop.toFixed(
       console.log(process.exitCode ? 'check-fall-sites: FAIL' : 'check-fall-sites: PASS');
     }, e => { console.error(e); process.exitCode = 1; console.log('check-fall-sites: FAIL'); });
 
-  //6. the same ledge under a 5 m cut cap: no room for the gorge, so no site, and the segment
-  //   exports as a plain fall for a-water to trace
-  const C = solve(creek(floorAt, extra), { carveFallMaxCutM: 0.3 }, intents);
+  //6. the same ledge under a 0.3 m cut cap: no room for the full site, so a basic one at the
+  //   brink; without the fallback, no site, and the segment exports as a plain fall
+  const B = solve(creek(floorAt, extra), { carveFallMaxCutM: 0.3 }, intents);
+  assert(B.c.fallSites.length === 1 && B.c.stats.fallSitesBasic === 1 && B.c.stats.fallSitesSkipped === 0 &&
+         B.r2.waterfalls.some(f => f.site),
+         `a site deeper than carveFallMaxCutM falls back to a basic site (${desc(B.c.fallSites)})`);
+  const C = solve(creek(floorAt, extra), { carveFallMaxCutM: 0.3, carveFallBasic: false }, intents);
   assert(C.c.fallSites.length === 0 && C.c.stats.fallSitesSkipped >= 1 && C.r2.waterfalls.length >= 1 &&
-         C.r2.waterfalls.every(f => !f.site),
-         `a site deeper than carveFallMaxCutM is skipped (${C.c.stats.fallSitesSkipped}), its fall exports plain`);
+         C.r2.waterfalls.every(f => !f.site) && C.c.stats.fallSiteSkips.some(k => k.why === 'cut'),
+         `...and with carveFallBasic off it is skipped (${C.c.stats.fallSitesSkipped}, why: cut), its fall exports plain`);
+}
+
+//--- 1b. a spring ON the face (island-sholes-redux's mountain, 2026-10-16) ---
+//The creek begins partway down a 45° face, so there is no ground behind the lip for an approach.
+//The full site skipped it ('behind') and the fall was drawn over the raw slope. The basic site
+//pours off at the spring in one plunge: its lip is at the spring, never up the hill behind it.
+{
+  const floorAt = u => u < 40 ? 90 - u : 50 - 0.01 * (u - 40);
+  const intents = { sources: [{ ...srcAt(14), discharge: 6.4 }] };
+  const R = solve(creek(floorAt), {}, intents);
+  const S = R.c.fallSites;
+  const lipU = S.length ? uvOf(S[0].x, S[0].y)[0] : NaN;
+  assert(S.length === 1 && R.c.stats.fallSitesBasic === 1 && S[0].steps === 1,
+         `a spring on a face gets one basic site (${desc(S)})`);
+  assert(lipU >= 14 - 1.5 && lipU <= 18, `its lip is at the spring (u ${lipU.toFixed(1)} vs 14), not up the hill behind it`);
+  assert(R.r2.waterfalls.some(f => f.site), 'and its fall exports with the site');
 }
 
 //--- 2. a 45° chute ---

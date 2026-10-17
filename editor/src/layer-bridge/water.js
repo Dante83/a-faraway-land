@@ -942,8 +942,13 @@
       var sites = carve ? (m.fallSites || []) : _savedFallSites();
       if(Ssv && Ssv.attachFallSites){
         var hit = Ssv.attachFallSites(m.waterfalls, sites, geom.spacingWorld);
-        if(sites.length) console.log('[a-faraway-land] fall sites: ' + sites.length + ' carved, ' + hit + ' of ' +
+        var cs = (carve && m.carveStats) || null;
+        if(sites.length) console.log('[a-faraway-land] fall sites: ' + sites.length + ' carved' +
+                                     (cs && cs.fallSitesBasic ? ' (' + cs.fallSitesBasic + ' basic)' : '') + ', ' + hit + ' of ' +
                                      (m.waterfalls || []).length + ' waterfalls drop over one');
+        //A fall without a site is drawn over the raw slope, so say which runs got none and why.
+        var bare = cs && cs.fallSiteSkips ? cs.fallSiteSkips.filter(function(k){ return k.why !== 'drop'; }) : [];
+        if(bare.length) console.warn('[a-faraway-land] fall sites: ' + bare.length + ' fall run(s) left without a site', bare);
       }
       B._waterSolve = {
         level: m.level, depth: m.depth, velX: m.velX, velZ: m.velZ,

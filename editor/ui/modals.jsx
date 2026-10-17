@@ -266,8 +266,11 @@ function ImportModal({ onClose, layerId }) {
     if (!m) return;
     revokeAll();
     const seed = {};
+    const mapThumbs = (B && B.getMaterialMapThumbs) ? B.getMaterialMapThumbs(m.index) : {};
     [["albedo", "albedo"], ["normal", "normal"], ["orm", "orm"], ["displacement", "height"], ["emissive", "emissive"]]
-      .forEach(([slotKey, mapKey]) => { if (m.maps && m.maps[mapKey]) seed[slotKey] = { current: true }; });
+      .forEach(([slotKey, mapKey]) => {
+        if (m.maps && m.maps[mapKey]) seed[slotKey] = { current: true, thumb: mapThumbs[mapKey] || null };
+      });
     setSlots(seed);
     setMatName(m.name);
     setMatTilingStr(String(m.tiling));
@@ -610,11 +613,11 @@ function ImportModal({ onClose, layerId }) {
                             cursor: "pointer" }}
                    onClick={() => { pickTarget.current = s.key; if (fileRef.current) fileRef.current.click(); }}>
                 <div style={{ width: 40, height: 40, borderRadius: 4, flex: "0 0 auto",
-                              background: slot && slot.url ? `center/cover no-repeat url(${slot.url})` : "#0e1014",
+                              background: slot && (slot.url || slot.thumb) ? `center/cover no-repeat url(${slot.url || slot.thumb})` : "#0e1014",
                               border: "1px solid var(--border)", display: "flex", alignItems: "center",
                               justifyContent: "center", color: "var(--text-faint)", fontSize: 15 }}>
                   {!slot && <I.Plus />}
-                  {slot && slot.current && "✓"}
+                  {slot && slot.current && !slot.thumb && "✓"}
                 </div>
                 <div style={{ minWidth: 0, flex: 1 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 6 }}>

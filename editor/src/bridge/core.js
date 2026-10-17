@@ -1639,6 +1639,35 @@ window.ALandEditor = window.ALandEditor || {};
     try { return lib.ensureThumb(index); } catch(e){ return null; }
   };
 
+  //Small data-URL thumbnails of a material's retained SOURCE maps, for the Edit form's slot
+  //tiles: { albedo, normal, orm, height, emissive } (absent = no map / undrawable). A reopened
+  //material's slots carry no File, so without these they could only show a ✓ on black.
+  //Cached per source image, so reopening the form doesn't redraw five canvases.
+  var _mapThumbCache = new WeakMap();
+  function _mapThumb(img){
+    if(!img || !(img.naturalWidth || img.width)) return null;
+    if(_mapThumbCache.has(img)) return _mapThumbCache.get(img);
+    var out = null;
+    try {
+      var cv = document.createElement('canvas');
+      cv.width = 48; cv.height = 48;
+      cv.getContext('2d').drawImage(img, 0, 0, 48, 48);
+      out = cv.toDataURL();
+    } catch(e){ out = null; }
+    _mapThumbCache.set(img, out);
+    return out;
+  }
+  B.getMaterialMapThumbs = function(index){
+    var d = B.director, lib = d && d.materialLibrary;
+    var m = lib && lib.materials && lib.materials[index];
+    if(!m) return {};
+    var s = m._sources || {}, out = {};
+    var src = { albedo: s.albedo, normal: s.normal, orm: s.orm, height: s.height,
+                emissive: s.emissive || m._emissiveImage };
+    for(var k in src){ var t = _mapThumb(src[k]); if(t) out[k] = t; }
+    return out;
+  };
+
   //Move a material into a folder (folderId, or null = unfiled). Refreshes listeners.
   B.setMaterialFolder = function(index, folderId){
     var d = B.director, lib = d && d.materialLibrary;

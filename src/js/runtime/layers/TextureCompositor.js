@@ -1101,26 +1101,50 @@ ALand.runtime.layers = ALand.runtime.layers || {};
       var ox = splat.x * lws, oz = splat.y * lws;
       var w = splat.width, h = splat.height;
       var spacing = lws / (w > 1 ? (w - 1) : 1);      //edge-aligned texels, like the height tiles
-      //Cheap reject: tile outside every route's AABB → no coverage buffer at all.
-      var any = false;
+      //Cheap reject: tile outside every route's AABB → no coverage buffer at all. And only the
+      //samplers whose AABB reaches THIS tile run per texel — each one is 0 outside its box,
+      //and calling every route (and every junction's atan2) on every texel of every tile any
+      //route touched was most of a multi-second stall while flying over a world with roads.
+      var any = false, act = [];
       for(var r = 0; r < routes.length; r++){
         var bb = routes[r].aabb;
-        if(bb && !(ox > bb.maxX || ox + lws < bb.minX || oz > bb.maxZ || oz + lws < bb.minZ)){ any = true; break; }
+        if(!bb){ act.push(routes[r]); continue; }
+        if(!(ox > bb.maxX || ox + lws < bb.minX || oz > bb.maxZ || oz + lws < bb.minZ)){ any = true; act.push(routes[r]); }
       }
       if(!any) return;
-      var data = new Float32Array(w * h), touched = false;
-      for(var py = 0; py < h; py++){
-        var wz = oz + py * spacing, rowBase = py * w;
-        for(var px = 0; px < w; px++){
-          var wx = ox + px * spacing, best = 0;
-          for(var q = 0; q < routes.length; q++){
-            var v = routes[q](wx, wz);
-            if(v > best){ best = v; if(best >= 1) break; }
+      //Then per BLOCK of texels: a ribbon whose segment bins miss the block (mayCover) or a
+      //sampler whose AABB does is 0 on every texel in it, so it is not called there. A route
+      //crossing a tile touches a thin band of its blocks; the rest now cost one bin scan each.
+      var data = null, BLK = 16, blk = [];
+      for(var by = 0; by < h; by += BLK){
+        var py1 = Math.min(h, by + BLK) - 1;
+        var bz0 = oz + by * spacing, bz1 = oz + py1 * spacing;
+        for(var bxp = 0; bxp < w; bxp += BLK){
+          var px1 = Math.min(w, bxp + BLK) - 1;
+          var bx0 = ox + bxp * spacing, bx1 = ox + px1 * spacing;
+          blk.length = 0;
+          for(var a = 0; a < act.length; a++){
+            var f = act[a], fb = f.aabb;
+            if(fb && (bx0 > fb.maxX || bx1 < fb.minX || bz0 > fb.maxZ || bz1 < fb.minZ)) continue;
+            if(f.mayCover && !f.mayCover(bx0, bz0, bx1, bz1)) continue;
+            blk.push(f);
           }
-          if(best > 0){ data[rowBase + px] = best; touched = true; }
+          var nB = blk.length;
+          if(!nB) continue;
+          for(var py = by; py <= py1; py++){
+            var wz = oz + py * spacing, rowBase = py * w;
+            for(var px = bxp; px <= px1; px++){
+              var wx = ox + px * spacing, best = 0;
+              for(var q = 0; q < nB; q++){
+                var v = blk[q](wx, wz);
+                if(v > best){ best = v; if(best >= 1) break; }
+              }
+              if(best > 0){ (data || (data = new Float32Array(w * h)))[rowBase + px] = best; }
+            }
+          }
         }
       }
-      if(touched){
+      if(data){
         tiles[id] = { data: data, width: w, height: h, x: splat.x, y: splat.y, lod: splat.lod,
                       texture: { needsUpdate: false } };
       }

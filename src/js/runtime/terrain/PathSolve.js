@@ -143,12 +143,13 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   }
 
   //Spatial bins over the centerline SEGMENTS (i → i+1), so per-texel nearest-segment
-  //queries stay O(candidates in 3×3 bins) instead of O(n). Bin size covers the query
-  //radius, so any point within `reach` of a segment finds it in its neighbourhood.
+  //queries stay O(candidates in one bin) instead of O(n). Each segment is filed into every
+  //bin within `reach` of it, so any point within `reach` of a segment finds it in its own bin.
+  //Numeric bin key: exact while |bz| < 2^20 bins, i.e. any world under ~8000 km at the 8 m floor.
+  var BIN_KEY_STRIDE = 2097152;
   function _binSegments(sv, reach){
     var bin = Math.max(8, reach * 2);
-    var map = {}, i;
-    function key(bx, bz){ return bx + ':' + bz; }
+    var map = new Map(), i;
     for(i = 0; i < sv.n - 1; i++){
       var x0 = Math.min(sv.x[i], sv.x[i + 1]), x1 = Math.max(sv.x[i], sv.x[i + 1]);
       var z0 = Math.min(sv.z[i], sv.z[i + 1]), z1 = Math.max(sv.z[i], sv.z[i + 1]);
@@ -156,31 +157,49 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var bz0 = Math.floor((z0 - reach) / bin), bz1 = Math.floor((z1 + reach) / bin);
       for(var bz = bz0; bz <= bz1; bz++){
         for(var bx = bx0; bx <= bx1; bx++){
-          var k = key(bx, bz);
-          (map[k] || (map[k] = [])).push(i);
+          var k = bx * BIN_KEY_STRIDE + bz, list = map.get(k);
+          if(list) list.push(i); else map.set(k, [i]);
         }
       }
     }
+    var hit = { t: 0, d2: 0 };
     return {
       bin: bin,
-      //Nearest segment to (wx,wz) among the local bins. Returns null when nothing is
-      //within reach, else { i, t, d } (segment index, param along it, distance).
+      //Nearest segment to (wx,wz) WITHIN REACH. Returns null when nothing is, else
+      //{ i, t, d } (segment index, param along it, distance); a farther result may come back
+      //too, and every caller rejects d > reach.
+      //
+      //ONE BIN, NOT THE 3×3 AROUND IT. A segment is filed into every bin its bbox touches
+      //grown by `reach`, so any segment within reach of a point is already in that point's
+      //own bin — the neighbours could only ever add segments the caller throws away. This is
+      //the per-texel inner loop of the fromRoutes texture fold (TextureCompositor
+      //_routesCoverage, every streamed splat tile inside a route's AABB), where nine
+      //string-keyed lookups per texel were multi-second stalls while flying over a road.
       nearest: function(wx, wz){
-        var bx = Math.floor(wx / bin), bz = Math.floor(wz / bin);
-        var best = null, hit = { t: 0, d2: 0 };
-        for(var dz = -1; dz <= 1; dz++){
-          for(var dx = -1; dx <= 1; dx++){
-            var list = map[(bx + dx) + ':' + (bz + dz)];
-            if(!list) continue;
-            for(var q = 0; q < list.length; q++){
-              var i = list[q];
-              _segDist2(wx, wz, sv.x[i], sv.z[i], sv.x[i + 1], sv.z[i + 1], hit);
-              if(!best || hit.d2 < best.d2) best = { i: i, t: hit.t, d2: hit.d2 };
-            }
+        var list = map.get(Math.floor(wx / bin) * BIN_KEY_STRIDE + Math.floor(wz / bin));
+        if(!list) return null;
+        var bi = -1, bt = 0, bd2 = Infinity;
+        for(var q = 0; q < list.length; q++){
+          var i = list[q];
+          _segDist2(wx, wz, sv.x[i], sv.z[i], sv.x[i + 1], sv.z[i + 1], hit);
+          if(hit.d2 < bd2){ bi = i; bt = hit.t; bd2 = hit.d2; }
+        }
+        if(bi < 0) return null;
+        return { i: bi, t: bt, d: Math.sqrt(bd2) };
+      },
+      //Could any point in this world rect be within reach of a segment? False only when every
+      //bin the rect touches is empty (exact by the filing rule above); conservatively true
+      //when the rect spans too many bins to be worth scanning.
+      anyIn: function(minX, minZ, maxX, maxZ){
+        var bx0 = Math.floor(minX / bin), bx1 = Math.floor(maxX / bin);
+        var bz0 = Math.floor(minZ / bin), bz1 = Math.floor(maxZ / bin);
+        if((bx1 - bx0 + 1) * (bz1 - bz0 + 1) > 256) return true;
+        for(var bz = bz0; bz <= bz1; bz++){
+          for(var bx = bx0; bx <= bx1; bx++){
+            if(map.has(bx * BIN_KEY_STRIDE + bz)) return true;
           }
         }
-        if(!best) return null;
-        return { i: best.i, t: best.t, d: Math.sqrt(best.d2) };
+        return false;
       }
     };
   }
@@ -969,6 +988,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         return t * t * (3 - 2 * t) * air;
       };
       fn.aabb = { minX: minX - reach, maxX: maxX + reach, minZ: minZ - reach, maxZ: maxZ + reach };
+      //Block-level cull for the texture fold: false = fn is 0 everywhere in this rect.
+      fn.mayCover = bins.anyIn;
       return fn;
     },
 

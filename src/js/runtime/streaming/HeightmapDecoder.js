@@ -40,7 +40,10 @@ ALand.runtime.streaming.decodeHeightmapPng = function(url){
       var canvas = document.createElement('canvas');
       canvas.width = img.width;
       canvas.height = img.height;
-      var ctx = canvas.getContext('2d');
+      //willReadFrequently keeps the canvas on the CPU. A default (GPU-backed) canvas makes
+      //getImageData a readback that waits on the GPU process's whole queue — measured at
+      //up to 0.55 s per tile in the editor while flying, once per streamed height tile.
+      var ctx = canvas.getContext('2d', {willReadFrequently: true});
       ctx.drawImage(img, 0, 0);
       var imageData = ctx.getImageData(0, 0, img.width, img.height);
       var px = imageData.data;

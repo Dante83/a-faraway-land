@@ -1244,7 +1244,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         if(!(r > 0)) continue;
         var b = Math.max(0.01, opts.blendM != null ? opts.blendM
                              : (jn.paintBlendM != null ? jn.paintBlendM : FEATHER_M));
-        mine.push({ jn: jn, b: b });
+        //reach2: past r + b no bearing can paint (r is the boundary's LARGEST radius), so the
+        //per-texel loop rejects there on a squared distance, before the atan2 in _outsideBy.
+        mine.push({ jn: jn, b: b, reach2: (r + b) * (r + b) });
         if(jn.x - r - b < minX) minX = jn.x - r - b;
         if(jn.x + r + b > maxX) maxX = jn.x + r + b;
         if(jn.z - r - b < minZ) minZ = jn.z - r - b;
@@ -1254,6 +1256,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var fn = function(x, z){
         var best = 0;
         for(var k = 0; k < mine.length; k++){
+          var jdx = x - mine[k].jn.x, jdz = z - mine[k].jn.z;
+          if(jdx * jdx + jdz * jdz >= mine[k].reach2) continue;
           var over = _outsideBy(mine[k].jn, x, z);
           if(over >= mine[k].b) continue;
           if(over <= 0) return 1;

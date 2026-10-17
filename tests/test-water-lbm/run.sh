@@ -23,4 +23,7 @@ else
   echo
   echo "=== check-fv-bake ==="
   node check-fv-bake.mjs
+  echo
+  echo "=== check-fv-overlap ==="
+  node check-fv-overlap.mjs
 fi

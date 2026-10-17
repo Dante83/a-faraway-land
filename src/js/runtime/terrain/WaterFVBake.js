@@ -47,8 +47,10 @@
 //PARAMS: `settings.water.params.lbm`, either `true` or an object:
 //  { tMax: 3000, chunkT: 50, marginM: 16, lakeFreezeM: 3, sourceDhPerStepM: 0.002,
 //    dtInterval: 1, maxCells: 4194304, stillBodies: true, stillSpeedM: 0.05, spillWarn: 2.5,
-//    shipMinDepthM: 0.03 }
+//    shipMinDepthM: 0.03, growTries: 6 }
 //shipMinDepthM: flowing water thinner than this ships dry (a-water's FLOW_FADE_MIN_M, 3 cm).
+//growTries: how many times a domain whose flow reaches its rim is re-solved in a bigger box.
+//Two was not enough for a creek fanning over a wide beach; each try adds 4 * margin per side.
 //
 //ASYNC ON PURPOSE: it yields to the browser between chunks, so a 30 s solve does not freeze
 //the editor, and `onProgress` moves while it runs.
@@ -66,7 +68,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   var DEF = {
     tMax: 3000, chunkT: 50, marginM: 16, lakeFreezeM: 3.0, sourceDhPerStepM: 0.002,
     dtEstS: 0.02, dtInterval: 1, maxCells: 4194304, stillBodies: true, stillSpeedM: 0.05, spillWarn: 2.5,
-    minComponentCells: 12, shipMinDepthM: 0.03
+    minComponentCells: 12, shipMinDepthM: 0.03, growTries: 6
   };
 
   function available(renderer){
@@ -159,8 +161,38 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     return bodiesOut;
   }
 
+  //OVERLAPPING BOXES ARE ONE DOMAIN. Two components can be further apart than 2*margin and
+  //still have bounding boxes that overlap: an L-shaped creek's box covers ground its
+  //neighbour's water reaches. Solved one after the other, the second box starts with the
+  //first one's water but none of its inflow, so the water drains away and the write-back calls
+  //it dry. That leaves a straight cutoff along the second box's edge (island-sholes,
+  //2026-10-16: a creek's beach fan ended on a line at z 2512). Merging them puts both creeks
+  //and both sources in one solve. A union too big for maxCells stays split, and the write-back
+  //ownership in solveBox keeps it from erasing the other box's water.
+  function mergeOverlaps(list, maxCells){
+    var merged = true;
+    while(merged){
+      merged = false;
+      for(var a = 0; a < list.length && !merged; a++) for(var b = a + 1; b < list.length && !merged; b++){
+        var A = list[a].box, B = list[b].box;
+        if(A.x1 < B.x0 || B.x1 < A.x0 || A.y1 < B.y0 || B.y1 < A.y0) continue;
+        var U = { x0: Math.min(A.x0, B.x0), y0: Math.min(A.y0, B.y0),
+                  x1: Math.max(A.x1, B.x1), y1: Math.max(A.y1, B.y1) };
+        if((U.x1 - U.x0 + 1) * (U.y1 - U.y0 + 1) > maxCells) continue;
+        var ca = list[a].comp, cb = list[b].comp;
+        list[a] = { box: U, comp: { id: ca.id, cells: ca.cells + cb.cells,
+                                    x0: U.x0, x1: U.x1, y0: U.y0, y1: U.y1,
+                                    merged: (ca.merged || 1) + (cb.merged || 1) } };
+        list.splice(b, 1);
+        merged = true;
+      }
+    }
+    return list;
+  }
+
   //One component: build the sub-domain, run it, write it back. Returns a promise of stats.
-  function solveBox(ctx, box, comp){
+  //`boxId` names the domain in ctx.owner, so a later domain cannot erase water this one shipped.
+  function solveBox(ctx, box, comp, boxId){
     var GPU = ALand.runtime.terrain.WaterFVGPU, P = ctx.P;
     var w = ctx.w, h = ctx.h, bw = box.x1 - box.x0 + 1, bh = box.y1 - box.y0 + 1, bn = bw * bh;
     var bed = new Float64Array(bn), depth0 = new Float64Array(bn), ux0 = new Float64Array(bn), uy0 = new Float64Array(bn);
@@ -268,6 +300,9 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         //solved. Writing it back would hand D8's own numbers round a float64 trip and change
         //them in the last bits, so the sea stays byte-identical to the solve that made it.
         if(still[j]){ if(ctx.type[i] !== T_OCEAN) wetAfter++; continue; }
+        //Water an EARLIER domain shipped belongs to that domain: this one began with it but
+        //without its inflow, so whatever this solve says there is that water draining away.
+        if(ctx.owner[i] >= 0 && ctx.owner[i] !== boxId) continue;
         var hh = s.depth[j];
         //Flowing water thinner than shipMinDepthM ships DRY: a-water draws nothing under 3 cm
         //anyway, and a film the tiles call wet still reads as water to everything else (the
@@ -281,6 +316,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
           continue;
         }
         wetAfter++;
+        ctx.owner[i] = boxId;
         ctx.depth[i] = hh;
         ctx.level[i] = (bed[j] + hh) / ctx.vScale;
         var ux0 = s.ux[j], uy0 = s.uy[j];
@@ -319,7 +355,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       var out = { cells: bn, box: [box.x0, box.y0, box.x1, box.y1], steps: s.steps,
                   time: +s.time.toFixed(0), ms: Math.round(ms), converged: converged,
                   wetBefore: comp.cells, wetAfter: wetAfter, frozenLakes: frozen, sources: srcMeta,
-                  clipped: s.clippedTotal, touchedEdge: touchedEdge };
+                  clipped: s.clippedTotal, touchedEdge: touchedEdge,
+                  merged: comp.merged || 1 };
       GPU.dispose(s);
       return out;
     });
@@ -368,7 +405,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       manningN: (o.params.manningN === undefined) ? 0.035 : o.params.manningN,
       froudeWhitewater: o.params.froudeWhitewater || 1.0,
       whitewaterTypeAt: (o.params.whitewaterTypeAt === undefined) ? 0.75 : o.params.whitewaterTypeAt,
-      renderer: o.renderer, onProgress: o.onProgress, P: P
+      renderer: o.renderer, onProgress: o.onProgress, P: P,
+      owner: new Int32Array(N).fill(-1)     //which domain shipped each cell's water, -1 = none yet
     };
 
     var boxes = [], skipped = [];
@@ -379,6 +417,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       if(cells > P.maxCells){ skipped.push({ cells: cells, wet: c.cells }); return; }
       boxes.push({ box: b, comp: c });
     });
+    mergeOverlaps(boxes, P.maxCells);
     if(skipped.length)
       console.warn('[a-land] shallow-water pass: ' + skipped.length + ' water body(s) skipped — the ' +
                    'bounding box exceeds maxCells (' + P.maxCells + '); those keep D8\'s solve. ' +
@@ -400,7 +439,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     //around D8's water, and D8 cannot know how far a flow that does not fit its channel will
     //spread — on island-sholes' default 12.5 m3/s sources it goes far beyond 16 m.
     function attempt(b, tries){
-      return solveBox(ctx, b.box, b.comp).then(function(r){
+      return solveBox(ctx, b.box, b.comp, b.id).then(function(r){
         var grow = Math.max(marginCells * 4, 32);
         var next = { x0: Math.max(0, b.box.x0 - grow), y0: Math.max(0, b.box.y0 - grow),
                      x1: Math.min(w - 1, b.box.x1 + grow), y1: Math.min(h - 1, b.box.y1 + grow) };
@@ -409,7 +448,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
                       (next.x0 < b.box.x0 || next.y0 < b.box.y0 || next.x1 > b.box.x1 || next.y1 > b.box.y1);
         if(r.touchedEdge > 8 && tries > 0 && canGrow){
           stats.grown++;
-          return attempt({ box: next, comp: b.comp }, tries - 1);
+          return attempt({ box: next, comp: b.comp, id: b.id }, tries - 1);
         }
         if(r.touchedEdge > 8)
           console.warn('[a-land] shallow water: the flow reached the edge of its solved domain (' +
@@ -420,8 +459,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     }
     function next(){
       if(chainIndex >= boxes.length) return Promise.resolve();
-      var b = boxes[chainIndex++];
-      return attempt(b, 2).then(function(r){
+      var b = boxes[chainIndex]; b.id = chainIndex++;
+      return attempt(b, P.growTries).then(function(r){
         stats.boxes.push(r); stats.wetBefore += r.wetBefore; stats.wetAfter += r.wetAfter; stats.ms += r.ms;
         return next();
       });

@@ -1,0 +1,74 @@
+<!doctype html>
+<!-- gpu-overlap-page.html — two creeks whose solve boxes overlap, through WaterFVBake.refine().
+     Checked by check-fv-overlap.mjs. `src` picks which copy of WaterFVBake.js to load, so the
+     check can run the code from before the overlap fix against the same scene. -->
+<html>
+<head><meta charset="utf-8"><title>shallow-water overlapping domains</title></head>
+<body>
+<canvas id="c" width="16" height="16"></canvas>
+<script type="module">
+import * as THREE from './.cache/three.module.js';
+window.THREE = THREE;
+window.ALand = {};
+async function loadClassic(src){ (0, eval)(await (await fetch(src)).text() + '\n//# sourceURL=' + src); }
+
+//256 m square at 1 m, metres straight through (vScale 1, floor 0 m, sea at 6 m). The ground
+//falls 1:40 east to the sea at x 220 and 1:80 south, so creek A — D8's ribbon along z 60 —
+//spreads south-east as a sheet once the solver lets it. Creek B comes down x 140 from z 110
+//and turns east along z 200: its component is far from A's ribbon (more than 2 * the 16 m
+//margin), but its box (x 124.., z 94..) covers ground A's sheet runs over.
+const N = 256, SEA = 6;
+window.runOverlap = async function(src){
+  await loadClassic('/src/js/runtime/terrain/WaterFVGPU.js');
+  await loadClassic(src);
+  const FV = ALand.runtime.terrain.WaterFVBake;
+  const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: false });
+  const grid = new Float32Array(N * N), level = new Float32Array(N * N), depth = new Float32Array(N * N),
+        velX = new Float32Array(N * N), velZ = new Float32Array(N * N), energy = new Float32Array(N * N),
+        type = new Uint8Array(N * N);
+  for(let z = 0; z < N; z++) for(let x = 0; x < N; x++){
+    const i = z * N + x;
+    grid[i] = SEA + (220 - x) / 40 + (N - z) / 80 - 1;
+    if(grid[i] < SEA){ depth[i] = SEA - grid[i]; level[i] = SEA; type[i] = 0; }
+  }
+  const ribbon = (x, z) => {
+    for(let dz = -2; dz <= 2; dz++) for(let dx = -2; dx <= 2; dx++){
+      const i = (z + dz) * N + x + dx;
+      if(type[i] === 0 && depth[i] > 0) continue;
+      depth[i] = 0.3; level[i] = grid[i] + 0.3; type[i] = 2;
+    }
+  };
+  for(let x = 20; x < 222; x++) ribbon(x, 60);
+  for(let z = 110; z <= 200; z++) ribbon(140, z);
+  for(let x = 140; x < 222; x++) ribbon(x, 200);
+  const intents = { seaLevel: SEA, sources: [{ cx: 22, cy: 60, discharge: 6 }, { cx: 140, cy: 112, discharge: 2 }],
+                    lakes: [], sinks: [] };
+  const stats = await FV.refine({
+    grid, w: N, h: N, geom: { spacingWorld: 1, vScale: 1 }, solve: { level, depth, velX, velZ, energy, type },
+    intents, params: { lbm: { tMax: 1500 }, manningN: 0.035 }, renderer
+  });
+  //A straight cutoff is a line where water stops dead along many cells at once: for every
+  //row (and every column) count the cells wet on one side and dry on the other, keep the worst.
+  const wet = i => depth[i] > 0 && type[i] !== 0;
+  let worst = { axis: '', at: -1, n: 0 };
+  for(let k = 1; k < N - 1; k++){
+    let zs = 0, zn = 0, xe = 0, xw = 0;
+    for(let m = 1; m < N - 1; m++){
+      if(m < 219){
+        const a = wet((k - 1) * N + m), b = wet(k * N + m);
+        if(a && !b) zs++; if(b && !a) zn++;
+      }
+      if(k < 219){
+        const a = wet(m * N + k - 1), b = wet(m * N + k);
+        if(a && !b) xe++; if(b && !a) xw++;
+      }
+    }
+    for(const [axis, n] of [['z', zs], ['z', zn], ['x', xe], ['x', xw]]) if(n > worst.n) worst = { axis, at: k, n };
+  }
+  let wetA = 0;
+  for(let z = 40; z < 110; z++) for(let x = 120; x < 219; x++) if(wet(z * N + x)) wetA++;
+  return { stats, worst, wetA };
+};
+</script>
+</body>
+</html>

@@ -8,6 +8,9 @@ node check-physics.js
 echo
 echo "=== check-steady (${SOLVER:-fv}) ==="
 node check-steady.js
+echo
+echo "=== check-fv-falls ==="
+node check-fv-falls.js
 
 # LAST, and skipped where it cannot run: the GPU stepper against the CPU reference, scene by
 # scene, in headless Chrome (WaterFVGPU.js). It needs a Chrome and, on its very first run,

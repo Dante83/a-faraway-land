@@ -913,6 +913,7 @@
       }
       return FV.refine({
         grid: bedGrid, w: n, h: n, geom: geom, solve: solve, intents: intents,
+        waterfalls: m.waterfalls,        //FV appends the falls it finds on water D8 never routed
         params: fvParams, renderer: renderer,
         onProgress: (onProgress && !inLoop) ? function(f, phase){ onProgress(f, phase || 'shallow water'); } : null
       }).then(function(st){
@@ -922,6 +923,7 @@
           console.log('[a-faraway-land] shallow water: ' + st.boxes.length + ' domain(s)' +
                       (st.grown ? ' (' + st.grown + ' grown to hold the spill)' : '') + ', ' +
                       st.wetBefore + ' -> ' + st.wetAfter + ' wet cells (spill ' + st.spillRatio + 'x), ' +
+                      (st.fallsAdded ? st.fallsAdded + ' fall(s) added, ' : '') +
                       (st.ms / 1000).toFixed(1) + ' s, converged ' + st.converged);
         }
         return m;

@@ -47,10 +47,13 @@
 //PARAMS: `settings.water.params.lbm`, either `true` or an object:
 //  { tMax: 3000, chunkT: 50, marginM: 16, lakeFreezeM: 3, sourceDhPerStepM: 0.002,
 //    dtInterval: 1, maxCells: 4194304, stillBodies: true, stillSpeedM: 0.05, spillWarn: 2.5,
-//    shipMinDepthM: 0.03, growTries: 6 }
+//    shipMinDepthM: 0.03, growTries: 6, detectFalls: true, fallSlopeDeg: 30, fallMinDropM: 2,
+//    fallMinUnitQ: 0.05, fallMinDischargeM3s: 0.5, fallDedupeM: 4 }
 //shipMinDepthM: flowing water thinner than this ships dry (a-water's FLOW_FADE_MIN_M, 3 cm).
 //growTries: how many times a domain whose flow reaches its rim is re-solved in a bigger box.
 //Two was not enough for a creek fanning over a wide beach; each try adds 4 * margin per side.
+//detectFalls and the fall* params: falls on water the solver routed where D8 did not (detectFalls()).
+//They are appended to `o.waterfalls` when the caller hands D8's list in.
 //
 //ASYNC ON PURPOSE: it yields to the browser between chunks, so a 30 s solve does not freeze
 //the editor, and `onProgress` moves while it runs.
@@ -68,7 +71,8 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
   var DEF = {
     tMax: 3000, chunkT: 50, marginM: 16, lakeFreezeM: 3.0, sourceDhPerStepM: 0.002,
     dtEstS: 0.02, dtInterval: 1, maxCells: 4194304, stillBodies: true, stillSpeedM: 0.05, spillWarn: 2.5,
-    minComponentCells: 12, shipMinDepthM: 0.03, growTries: 6
+    minComponentCells: 12, shipMinDepthM: 0.03, growTries: 6,
+    detectFalls: true, fallSlopeDeg: 30, fallMinDropM: 2, fallMinUnitQ: 0.05, fallMinDischargeM3s: 0.5, fallDedupeM: 4
   };
 
   function available(renderer){
@@ -188,6 +192,119 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       }
     }
     return list;
+  }
+
+  //FALLS THE SOLVE FOUND. D8 exports a fall wherever ITS route steps down a face, and this pass
+  //kept that list, so water the solver sends somewhere D8 never routed it — a braid spilling
+  //over a shoulder, a second channel down a cliff (island-sholes' steep island: 5-65 cm
+  //channels down 45° faces, no fall on any of them) — went over its drop as a stretched
+  //heightfield. This reads the solved fields for the same thing D8 looks for, the bed dropping
+  //steeper than fallSlopeDeg ALONG THE FLOW, now with the solver's own direction and depth.
+  //
+  //  - a candidate is a cell this pass shipped (owner >= 0), flowing (not sea, not lake), deeper
+  //    than shipMinDepthM and carrying at least fallMinUnitQ m²/s: a 2 cm film sliding down a
+  //    face is not a waterfall, and it is what an over-fed source spreads everywhere;
+  //  - and its surface stands above the sea (seaLevelM, when there is one): water the solver
+  //    ran down the seabed past a coast is under the sea, not falling;
+  //  - candidates connect 8-way into one fall each, so a face is one plunge (D8's rule too);
+  //  - the lip and the foot are the highest and lowest bed on the fall's centre line, the foot
+  //    one more cell down the flow; a drop under fallMinDropM (D8's waterfallMinDropM) is rapids;
+  //  - discharge is the fall's total h|u| over its length along the flow, i.e. through one
+  //    cross-section; under fallMinDischargeM3s it is culled;
+  //  - a fall D8 already has stays D8's: one whose lip sits within an existing segment's
+  //    half-width plus fallDedupeM, or with 30 % of its cells there, is dropped.
+  //
+  //Pure CPU over the shipped arrays (no GPU), so tests drive it directly. Returns the new falls
+  //in WaterSolve's segment units (cells, normalised heights), each marked `fv: true`.
+  function detectFalls(o){
+    var w = o.w, h = o.h, dx = o.dx, vScale = o.vScale, P = o.P, N = w * h;
+    var bedM = o.bedM, depth = o.depth, velX = o.velX, velZ = o.velZ, type = o.type, owner = o.owner;
+    var tanF = Math.tan(P.fallSlopeDeg * Math.PI / 180), sea = (o.seaLevelM == null) ? -Infinity : o.seaLevelM;
+    var cand = new Uint8Array(N), i, x, y;
+    for(y = 0; y < h; y++) for(x = 0; x < w; x++){
+      i = y * w + x;
+      if(owner && owner[i] < 0) continue;
+      if(!(depth[i] > P.shipMinDepthM) || type[i] === T_OCEAN || type[i] === T_LAKE) continue;
+      if(!(bedM[i] + depth[i] > sea)) continue;
+      var ux = velX[i], uz = velZ[i], sp = Math.sqrt(ux * ux + uz * uz);
+      if(!(sp * depth[i] >= P.fallMinUnitQ)) continue;
+      var xl = x > 0 ? i - 1 : i, xr = x < w - 1 ? i + 1 : i;
+      var yu = y > 0 ? i - w : i, yd = y < h - 1 ? i + w : i;
+      var gx = xr !== xl ? (bedM[xr] - bedM[xl]) / ((xr - xl) * dx) : 0;
+      var gz = yd !== yu ? (bedM[yd] - bedM[yu]) / (((yd - yu) / w) * dx) : 0;
+      if(-(gx * ux + gz * uz) / sp > tanF) cand[i] = 1;
+    }
+
+    var existing = (o.existing || []).map(function(f){
+      return { ax: f.cx0, ay: f.cy0, bx: f.cx1, by: f.cy1, r: (f.widthM || 0) / (2 * dx) + P.fallDedupeM / dx };
+    });
+    function nearExisting(cx, cy){
+      for(var k = 0; k < existing.length; k++){
+        var e = existing[k], ex = e.bx - e.ax, ey = e.by - e.ay, L2 = ex * ex + ey * ey;
+        var t = L2 > 0 ? ((cx - e.ax) * ex + (cy - e.ay) * ey) / L2 : 0;
+        t = t < 0 ? 0 : (t > 1 ? 1 : t);
+        var px = e.ax + t * ex - cx, py = e.ay + t * ey - cy;
+        if(px * px + py * py <= e.r * e.r) return true;
+      }
+      return false;
+    }
+    function unitQ(c){ return depth[c] * Math.sqrt(velX[c] * velX[c] + velZ[c] * velZ[c]); }
+
+    var seen = new Uint8Array(N), stack = [], cells = [], out = [];
+    for(var s0 = 0; s0 < N; s0++){
+      if(!cand[s0] || seen[s0]) continue;
+      cells.length = 0; stack.length = 0; stack.push(s0); seen[s0] = 1;
+      var qx = 0, qz = 0, qSum = 0;
+      while(stack.length){
+        i = stack.pop(); cells.push(i);
+        qx += velX[i] * depth[i]; qz += velZ[i] * depth[i]; qSum += unitQ(i);
+        x = i % w; y = (i - x) / w;
+        for(var oy = -1; oy <= 1; oy++) for(var ox = -1; ox <= 1; ox++){
+          var nx = x + ox, ny = y + oy;
+          if((ox || oy) && nx >= 0 && nx < w && ny >= 0 && ny < h){
+            var j = ny * w + nx;
+            if(cand[j] && !seen[j]){ seen[j] = 1; stack.push(j); }
+          }
+        }
+      }
+      var ql = Math.sqrt(qx * qx + qz * qz);
+      if(!(ql > 0)) continue;
+      //s runs down the fall's mean flow, t across it (cells).
+      var fx = qx / ql, fz = qz / ql;
+      var sMin = Infinity, sMax = -Infinity, tMin = Infinity, tMax = -Infinity, tMean = 0, k;
+      for(k = 0; k < cells.length; k++){
+        i = cells[k]; x = i % w; y = (i - x) / w;
+        var sv = x * fx + y * fz, tv = y * fx - x * fz;
+        if(sv < sMin) sMin = sv; if(sv > sMax) sMax = sv;
+        if(tv < tMin) tMin = tv; if(tv > tMax) tMax = tv;
+        tMean += tv * unitQ(i);
+      }
+      tMean /= qSum;
+      var dischargeM3s = qSum * dx / (sMax - sMin + 1);
+      if(dischargeM3s < P.fallMinDischargeM3s) continue;
+      //Lip and foot on the centre line: the cells within a quarter of the width of it.
+      var band = Math.max(1, 0.25 * (tMax - tMin + 1)), top = -1, bot = -1, covered = 0;
+      for(k = 0; k < cells.length; k++){
+        i = cells[k]; x = i % w; y = (i - x) / w;
+        if(nearExisting(x, y)) covered++;
+        if(Math.abs(y * fx - x * fz - tMean) > band) continue;
+        if(top < 0 || bedM[i] > bedM[top]) top = i;
+        if(bot < 0 || bedM[i] < bedM[bot]) bot = i;
+      }
+      if(top < 0) continue;
+      var bx0 = bot % w, by0 = (bot - bx0) / w, foot = bot;
+      var fx1 = Math.round(bx0 + fx), fy1 = Math.round(by0 + fz);
+      if(fx1 >= 0 && fx1 < w && fy1 >= 0 && fy1 < h && bedM[fy1 * w + fx1] < bedM[bot]) foot = fy1 * w + fx1;
+      var dropM = bedM[top] - bedM[foot];
+      if(dropM < P.fallMinDropM) continue;
+      var tx0 = top % w, ty0 = (top - tx0) / w;
+      if(nearExisting(tx0, ty0) || covered >= 0.3 * cells.length) continue;
+      var cx1 = foot % w;
+      out.push({ cx0: tx0, cy0: ty0, h0: bedM[top] / vScale,
+                 cx1: cx1, cy1: (foot - cx1) / w, h1: bedM[foot] / vScale,
+                 widthM: (tMax - tMin + 1) * dx, dischargeM3s: dischargeM3s, dropM: dropM, fv: true });
+    }
+    return out;
   }
 
   //One component: build the sub-domain, run it, write it back. Returns a promise of stats.
@@ -473,9 +590,19 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
       if(stats.spillRatio > P.spillWarn)
         console.warn('[a-land] shallow water wetted ' + stats.spillRatio + 'x the ground D8 predicted — ' +
                      'the flow does not fit its channel. Lower the sources or deepen the bed.');
+      //Falls on water D8 never routed. Only when the caller hands D8's list in (`o.waterfalls`),
+      //which it is appended to, so everything downstream (fall sites, the export) sees one list.
+      stats.fallsAdded = 0;
+      if(P.detectFalls && Array.isArray(o.waterfalls)){
+        var added = detectFalls({ w: w, h: h, dx: dx, vScale: vScale, bedM: bedM, depth: ctx.depth,
+                                  velX: ctx.velX, velZ: ctx.velZ, type: ctx.type, owner: ctx.owner, seaLevelM: ctx.seaLevelM,
+                                  existing: o.waterfalls, P: P });
+        for(var fi = 0; fi < added.length; fi++) o.waterfalls.push(added[fi]);
+        stats.fallsAdded = added.length;
+      }
       return stats;
     });
   }
 
-  ALand.runtime.terrain.WaterFVBake = { available: available, refine: refine, DEFAULTS: DEF };
+  ALand.runtime.terrain.WaterFVBake = { available: available, refine: refine, detectFalls: detectFalls, DEFAULTS: DEF };
 })();

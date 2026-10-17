@@ -41,8 +41,11 @@ window.runBake = async function(p){
   const params = { lbm: p.lbm === undefined ? { tMax: p.tMax || 3000 } : p.lbm, manningN: 0.035 };
   const progress = [];
   const t0 = performance.now();
+  //D8's falls (hero-creek's map.json, in cells), when the caller passes them: refine appends the
+  //falls it finds on water D8 never routed.
+  const waterfalls = p.waterfalls ? p.waterfalls.map(f => Object.assign({}, f)) : undefined;
   const stats = await FV.refine({
-    grid, w: N, h: N, geom: { spacingWorld: 1, vScale: VS }, solve, intents, params,
+    grid, w: N, h: N, geom: { spacingWorld: 1, vScale: VS }, solve, intents, params, waterfalls,
     renderer, onProgress: (f, ph) => { if(progress.length < 4000) progress.push([f, ph]); }
   });
   const wallMs = performance.now() - t0;
@@ -82,7 +85,7 @@ window.runBake = async function(p){
     }
   }
   const out = {
-    stats, wallMs, progressTicks: progress.length,
+    stats, wallMs, progressTicks: progress.length, waterfalls,
     lastPhase: progress.length ? progress[progress.length - 1][1] : null,
     wet, flowing, bad, lakeCells, lakeStill, wasLakeNowRiver,
     pond: lvlAt(504.58, 499.91), coast: lvlAt(512, 905), confluence: lvlAt(518.68, 330.93),

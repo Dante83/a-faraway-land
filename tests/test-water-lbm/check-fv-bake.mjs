@@ -33,7 +33,12 @@ try {
   const off = await evaluateInPage(url, 'window.runBake({ lbm: false })', { timeout: 300000 });
   check('without settings.water.params.lbm the pass declines', off.value.stats === null);
 
-  const r = (await evaluateInPage(url, 'window.runBake({})', { timeout: 1800000 })).value;
+  //hero-creek's one D8 fall, world -> cells (1 m, texel centres), as the editor hands it in.
+  const map = JSON.parse(fs.readFileSync(path.resolve(DATA, '../../map.json'), 'utf8'));
+  const d8Falls = map.simulation.waterfalls.map(f => ({ cx0: f.top[0] - 0.5, cy0: f.top[2] - 0.5, cx1: f.bottom[0] - 0.5, cy1: f.bottom[2] - 0.5,
+                                                       h0: (f.top[1] + 20) / 200, h1: (f.bottom[1] + 20) / 200,
+                                                       widthM: f.width, dischargeM3s: f.discharge, dropM: f.drop }));
+  const r = (await evaluateInPage(url, 'window.runBake(' + JSON.stringify({ waterfalls: d8Falls }) + ')', { timeout: 1800000 })).value;
   const s = r.stats;
   if(!s) throw new Error('the pass returned no stats with the flag on');
   console.log(`\n${s.boxes.length} domain(s), ${s.wetBefore} -> ${s.wetAfter} wet cells, spill ${s.spillRatio}x, ${(s.ms / 1000).toFixed(1)} s`);
@@ -65,6 +70,9 @@ try {
         'pond ' + r.pondSpeed.toFixed(2) + ', outlets ' + r.mainOutletSpeed.toFixed(2) + '/' + r.sideOutletSpeed.toFixed(2) + ' m/s');
   check('and stays the body D8 found, so map.json\'s bodies still describe it',
         r.wasLakeNowRiver === 0 && r.lakeCells > 1000, r.lakeCells + ' lake cells, ' + r.wasLakeNowRiver + ' retyped');
+  check('D8\'s falls come back first and untouched', r.waterfalls && JSON.stringify(r.waterfalls.slice(0, d8Falls.length)) === JSON.stringify(d8Falls));
+  check('no fall is added where D8 already has every one', s.fallsAdded === 0 && r.waterfalls.length === d8Falls.length,
+        s.fallsAdded + ' added: ' + JSON.stringify(r.waterfalls.slice(d8Falls.length)));
   check('it reports progress while it runs', r.progressTicks > 5 && r.lastPhase === 'shallow water', r.progressTicks + ' ticks');
   check('nothing was clipped negative', s.boxes.every(b => b.clipped < 1e-6));
   //A flow that reaches its box rim pours out of the world and leaves a straight cutoff there.

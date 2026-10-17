@@ -204,6 +204,35 @@ const n = 128;
   assert(res.stats.riverCells > 20, `...and they stamp real rivers downhill (${res.stats.riverCells} cells)`);
 }
 
+//--- 3g: two painted lakes on ONE layer — each fills the patch under its own marker ------
+//Lake paint is per layer, so both markers get the union of the paint. Seeding at the union's
+//lowest ground sent the high lake into the low lake's basin, where it stood above the ground
+//at its own level, and left its own patch dry (island-sholes-redux, 2026-10-16).
+{
+  const g = new Float32Array(n * n).fill(0.6);
+  const bowlAt = (cx, cy, floor) => {
+    for(let y = 0; y < n; y++) for(let x = 0; x < n; x++){
+      const d2 = ((x - cx) ** 2 + (y - cy) ** 2) / 100;
+      if(d2 < 1) g[y * n + x] = Math.min(g[y * n + x], 0.6 - (0.6 - floor) * (1 - d2));
+    }
+  };
+  bowlAt(30, 64, 0.40);                             //the HIGH lake's bowl
+  bowlAt(98, 64, 0.20);                             //the LOW lake's bowl, deeper
+  const region = new Uint8Array(n * n);
+  for(let y = 0; y < n; y++) for(let x = 0; x < n; x++){
+    if((x - 30) ** 2 + (y - 64) ** 2 < 100 || (x - 98) ** 2 + (y - 64) ** 2 < 100) region[y * n + x] = 1;
+  }
+  const res = Solve.run({ grid: g, w: n, h: n, geom: GEOM, params: { routeWander: 0 },
+                          intents: { lakes: [{ cx: 30, cy: 64, level: 0.55, region },
+                                             { cx: 98, cy: 64, level: 0.45, region }] } });
+  const lvl = i => res.depth[i] > 0 ? res.level[i] : NaN;
+  const high = 64 * n + 30, low = 64 * n + 98;
+  assert(Math.abs(lvl(high) - 0.55) < 1e-6, `the high lake fills ITS patch (${lvl(high)})`);
+  assert(Math.abs(lvl(low) - 0.45) < 1e-6, `the low lake fills ITS patch, not the high one's level (${lvl(low)})`);
+  const lakes = res.bodies.filter(b => b.kind === 'lake' && !b.auto);
+  assert(lakes.length === 2 && lakes.every(b => b.cells > 100), `two lake bodies, each with its own basin (${lakes.map(b => b.cells).join(', ')} cells)`);
+}
+
 //--- 4: Dry Zone ocean mask — polders and dams ------------------------------------
 {
   //4a: a masked blob in open sea stays dry (polder), the sea around it doesn't care.

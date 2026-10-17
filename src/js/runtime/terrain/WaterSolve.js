@@ -663,7 +663,7 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
         //pour edge feeding the shared weir machinery — "run the simulation to see how
         //much water they produce out that's part of an actual river flow".
         if(lk.region && lk.region.length >= n){
-          var reg = lk.region;
+          var reg = _markerPatch(lk.region, w, h, _cellIndex(lk.cx, lk.cy, w, h));
           var rSeed = -1, rLow = Infinity;
           for(i = 0; i < n; i++){ if(reg[i] && g[i] < rLow && body[i] < 0){ rLow = g[i]; rSeed = i; } }
           if(rSeed >= 0 && reqLevel > g[rSeed] + minDepthN){
@@ -2524,5 +2524,39 @@ ALand.runtime.terrain = ALand.runtime.terrain || {};
     var x = Math.round(cx), y = Math.round(cy);
     if(x < 0 || x >= w || y < 0 || y >= h) return -1;
     return y * w + x;
+  }
+
+  //A painted lake's OWN paint. Lake paint is per layer, so one layer holding two lake markers
+  //hands both of them the union of every patch painted on it, and the fill seeds at the
+  //region's lowest ground: on island-sholes-redux (2026-10-16) the 20 m crater lake seeded in
+  //the 7 m lake's disc 500 m away and stood there at 20 m, and the 7 m lake got 27 m² of the
+  //crater. This keeps the 8-connected patch under the marker, or the patch nearest it when
+  //the marker sits off the paint. A single patch comes back as the region itself.
+  function _markerPatch(reg, w, h, at){
+    var n = w * h, i, start = -1;
+    if(at >= 0 && reg[at]) start = at;
+    else if(at >= 0){
+      var ax = at % w, ay = (at - ax) / w, best = Infinity;
+      for(i = 0; i < n; i++){
+        if(!reg[i]) continue;
+        var dx = i % w - ax, dy = (i - i % w) / w - ay, d2 = dx * dx + dy * dy;
+        if(d2 < best){ best = d2; start = i; }
+      }
+    }
+    if(start < 0) return reg;
+    var out = new Uint8Array(n), stack = [start], kept = 1, total = 0;
+    out[start] = 1;
+    while(stack.length){
+      var c = stack.pop(), cx = c % w, cy = (c - cx) / w;
+      for(var k = 0; k < 8; k++){
+        var nx = cx + _NB[k][0], ny = cy + _NB[k][1];
+        if(nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
+        var j = ny * w + nx;
+        if(!reg[j] || out[j]) continue;
+        out[j] = 1; kept++; stack.push(j);
+      }
+    }
+    for(i = 0; i < n; i++) if(reg[i]) total++;
+    return kept === total ? reg : out;
   }
 })();

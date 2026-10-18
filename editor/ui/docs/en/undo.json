@@ -15,6 +15,7 @@
     { "t": "h", "text": "History panel" },
     { "t": "p", "text": "Open {{History}}**History** from the menu bar to see the list of operations. The status bar shows `UNDO n/limit`: click it to change the limit (200 by default)." },
     { "t": "tip", "text": "After an undo that touches lots of terrain, a progress overlay may appear while the terrain is rebuilt. Give it a moment." },
-    { "t": "banter", "text": "Undo is not a character flaw. Use it liberally." }
+    { "t": "banter", "text": "Undo is not a character flaw. Use it liberally." },
+    { "t": "banter", "text": "Mayor has filed a formal complaint about your last fourteen Ctrl+Zs. It has been undone." }
   ]
 }

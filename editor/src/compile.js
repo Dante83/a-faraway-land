@@ -450,6 +450,14 @@
   //Reads the LIVE layer stack, not layers.json on disk. The bake prelude flushes map.json but
   //nothing flushes the layer store, so disk can be a save behind — and objects are the one
   //subsystem with no baked tiles to fall back on, so a stale read here loses real work.
+  //Is a layer visible the way the editor draws it: its own eye on AND every folder above it
+  //visible? Checking the eye alone shipped layers inside a hidden folder that the editor hid.
+  function effVisible(l){
+    var LBP = B._layerBridge, st = B.layers && B.layers._stack;
+    if(l.visible === false) return false;
+    return !(LBP && LBP._ancestorsVisible && st) || LBP._ancestorsVisible(st, l);
+  }
+
   function objectSceneJson(sidecars){
     var store = B.layers;
     var C = ALand.runtime && ALand.runtime.layers && ALand.runtime.layers.ObjectCompositor;
@@ -473,8 +481,9 @@
       }
       total += insts.length;
       //`visible` rides along rather than filtering here: a hidden layer is an authoring
-      //state, and a viewer that wants to reveal it should not need a recompile.
-      out.push({id: l.id, name: l.name || '', visible: l.visible !== false, instances: insts});
+      //state, and a viewer that wants to reveal it should not need a recompile. Hidden means
+      //what the editor shows: its own eye OR any folder above it (effVisible).
+      out.push({id: l.id, name: l.name || '', visible: effVisible(l), instances: insts});
     });
 
     var routes = routeRecords(layers, used);
@@ -575,8 +584,8 @@
         }
         out.push({
           pathId: pid, layerId: l.id,
-          //Hidden rides along flagged, matching the objects layers above.
-          visible: l.visible !== false,
+          //Hidden rides along flagged (own eye or a hidden folder), matching the objects layers above.
+          visible: effVisible(l),
           //params carries materialId (which strip texture), widthM, sinkM — everything the
           //builder reads that is not in the solve.
           params: def.params || {},

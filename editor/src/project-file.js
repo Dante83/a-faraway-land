@@ -246,6 +246,15 @@ window.ALandEditor = window.ALandEditor || {};
     return B.saveManifest();
   };
 
+  //The project's display name ("Island Sholes Redux"): the editor's tab title, the loading
+  //screen, a build's <title>. Only the .aland's `name` — the folder and the file keep the id,
+  //so renaming never moves anything on disk. Empty falls back to the id.
+  B.projectName = function(){ return (B._manifest && B._manifest.name) || B.projectId || ''; };
+  B.setProjectName = function(name){
+    B._manifest.name = String(name || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 120) || B.projectId;
+    return B.saveManifest();
+  };
+
   //The loading screen's preview image (settings.loading.image, project-relative). Compile
   //copies it into dist/ and mounts it in index.html — runtime/components/aland-loader.js.
   //`base64` + `ext` writes a new file under a fresh name (so no cache ever serves the old

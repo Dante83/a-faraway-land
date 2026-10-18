@@ -174,6 +174,8 @@ function DocumentationModal({ onClose }) {
             <input className="doc-search" placeholder={ui.search} value={query}
                    onChange={(e) => setQuery(e.target.value)} />
             <div className="doc-chapters">
+              {/* A small easter egg: the goose is searchable, and has nothing to say. */}
+              {q === "goose" && ui.goose && <div className="doc-none">{ui.goose}</div>}
               {rows.length ? rows : <div className="doc-none">{ui.noMatch}</div>}
             </div>
           </div>

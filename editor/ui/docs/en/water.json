@@ -33,6 +33,11 @@
     {"t": "tip", "text": "Compile Land re-solves at the resolution of your last solve, so settle your settings before you compile."},
     {"t": "h", "text": "Things that float"},
     {"t": "p", "text": "Boats, buoys and very brave ducks are covered in the Buoyancy chapter, right after this one."},
+    {"t": "story", "title": "Ode to sea level", "paras": [
+      "I am the line where land gives up,\nthe zero on your map.\nThe hills stand proudly over me;\nthe valleys take a nap.",
+      "Raise me up and coasts retreat,\nlower me, they grow.\nI never move unless you ask,\nand then I flood. (I know.)",
+      "So set me once, and set me well,\nand leave the rest to me.\nThe beaches and the shallows will\nknow where to meet the sea."
+    ]},
     {"t": "banter", "text": "A lake that overflows is not a mistake. It is a river that has not been introduced to you yet."}
   ]
 }

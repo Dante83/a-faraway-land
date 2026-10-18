@@ -100,6 +100,17 @@
       "text": "Compile re-solves water at the resolution of your last solve, so make sure that was the one you wanted."
     },
     {
+      "t": "story",
+      "title": "Pip ships the world",
+      "paras": [
+        "Pip, who you may remember, had built a world. It had mountains, a river with opinions, a meadow that hummed and one goose in public office. It lived in a folder, and it was very comfortable there.",
+        "\u201cYou can\u2019t stay in the folder for ever,\u201d said Pip. \u201cPeople want to visit.\u201d The world did not see why people could not visit the folder. Pip explained that strangers do not have your folder, and the world went quiet for a while, because it had never thought of strangers.",
+        "So Pip pressed **Compile Land**. The light was baked so the world would not have to work it out on the road. The sounds were packed, the roads were laid down for good, and every tile was folded neatly into `dist/`. Pip packed it a lunch, too, though nobody is sure where that ended up.",
+        "Mayor insisted on going as well. Pip said geese were not part of the build. Mayor said nothing, which is a goose\u2019s way of disagreeing, and was found later inside `dist/`, sitting on a tile. Which is why every world, however carefully compiled, ships with exactly one goose-shaped bug.",
+        "The world went out into the internet with its loading screen on and its name spelled properly. Pip waved. Somewhere, a stranger pressed Enter, and a river with opinions started telling them all about it."
+      ]
+    },
+    {
       "t": "banter",
       "text": "Compile land: because \"it works on my machine\" is not a hosting strategy."
     }

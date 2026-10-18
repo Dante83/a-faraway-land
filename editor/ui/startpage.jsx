@@ -511,7 +511,7 @@ function NewProjectModal({ onCancel, onCreate }) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        name: slug(name), size: width, depth,
+        name: slug(name), title: name.trim(), size: width, depth,
         parent: parent && parent !== root ? parent : undefined,
         encLo: floor, encHi: ceiling, baseHeight,
         seaLevel: seaLevel == null ? undefined : seaLevel,
@@ -719,7 +719,12 @@ function ProjectPropertiesModal({ onClose }) {
   // The loading screen's preview image (shipped by Compile; see runtime aland-loader.js).
   // A pick is STAGED like the other fields and only written on Apply: null = untouched,
   // "remove" = clear it, {dataUrl, ext} = a new file.
-  const projName = (B && B.manifest && B.manifest().name) || (B && B.projectId) || "project";
+  // The display name (.aland `name`): staged like the rest, written on Apply. The folder never moves.
+  const name0 = (B && B.projectName && B.projectName()) || (B && B.projectId) || "project";
+  const [projNameIn, setProjNameIn] = useState(name0);
+  const nameChanged = projNameIn.trim() !== name0;
+  const projName = projNameIn.trim() || (B && B.projectId) || "project";
+  const writeName = () => (nameChanged && B.setProjectName ? Promise.resolve(B.setProjectName(projNameIn)) : Promise.resolve());
   const cover0 = (B && B.loadingImage && B.loadingImage()) || null;
   const [coverPick, setCoverPick] = useState(null);
   const coverChanged = coverPick !== null;
@@ -757,9 +762,9 @@ function ProjectPropertiesModal({ onClose }) {
     // already in the .aland when an envelope change reloads the editor.
     if (seaChanged && B.setSeaLevel) B.setSeaLevel(seaLevel);
     if (!changed) {
-      if (!coverChanged) { onClose(); return; }
+      if (!coverChanged && !nameChanged) { onClose(); return; }
       setSaving(true);
-      writeCover().then(onClose, (err) => { setSaving(false); setError("Could not save the loading image: " + String((err && err.message) || err)); });
+      writeName().then(writeCover).then(onClose, (err) => { setSaving(false); setError("Could not save: " + String((err && err.message) || err)); });
       return;
     }
     if (!B.setHeightEnvelope) { setError("This build has no setHeightEnvelope — use src/python/reencode-height.sh"); return; }
@@ -771,7 +776,7 @@ function ProjectPropertiesModal({ onClose }) {
     // in-memory caches (tiles, compositor base, journal, patch uniforms) are all
     // snapshots of disk truth, so a reload is simpler and safer than invalidating each.
     // The loading image goes first, so the reload cannot lose it.
-    writeCover()
+    writeName().then(writeCover)
       .then(() => B.setHeightEnvelope(floor, ceiling, (frac, phase) => setProgress({ frac, phase }), { allowClip: !!allowClip }))
       .then((res) => {
         if (res && res.changed) window.location.reload();
@@ -798,6 +803,15 @@ function ProjectPropertiesModal({ onClose }) {
         </div>
         <div className="mbody" style={{ padding: "18px 20px", display: "flex", flexDirection: "column", gap: 14 }}>
           {!ready && <p style={{ margin: 0, fontSize: 12, color: "var(--warn, #c98a3a)" }}>Terrain isn't loaded yet — this opens once the project finishes loading.</p>}
+          <div style={{ fontSize: 9.5, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--text-faint)" }}>Name</div>
+          <div>
+            <input value={projNameIn} disabled={saving} maxLength={120} placeholder={B && B.projectId}
+                   onChange={(e) => setProjNameIn(e.target.value)}
+                   style={{ width: "100%", height: 26, padding: "0 8px", background: "var(--bg-app)", border: "1px solid var(--border)", borderRadius: 3, color: "var(--text)", fontSize: 12, boxSizing: "border-box" }} />
+            <div style={{ fontSize: 9.5, color: "var(--text-faint)", marginTop: 4 }}>
+              Shown on the loading screen and in the browser tab. The folder stays <span style={{ fontFamily: "var(--font-mono)" }}>{B && B.projectId}</span>.
+            </div>
+          </div>
           <div style={{ fontSize: 9.5, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--text-faint)" }}>World</div>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
             {["Width", "Depth"].map((label, i) => (
@@ -911,7 +925,7 @@ function ProjectPropertiesModal({ onClose }) {
           {/* Explicit () => save(false): passing `save` directly would hand React's click
               event in as allowClip, making every ordinary Apply a destructive one. */}
           <button className="btn primary" disabled={!ready || !rangeOk || saving} onClick={() => save(false)}>
-            {(changed || seaChanged || coverChanged) ? "Apply" : "Close"}
+            {(changed || seaChanged || coverChanged || nameChanged) ? "Apply" : "Close"}
           </button>
         </div>
       </div>

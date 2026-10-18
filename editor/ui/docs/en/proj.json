@@ -9,13 +9,14 @@
     { "t": "p", "text": "When the editor opens you land on the **Start page**: your recent projects, with details (last saved, world size, height range) on the right. **Browse…** opens a project from anywhere, **New Project** makes one. Right-click a project to remove it from the list or show it in its folder." },
     { "t": "h", "text": "Making a new project" },
     { "t": "list", "items": [
-      "**Name and Location**: the project becomes a folder with your name, inside the location you choose.",
+      "**Name and Location**: the project becomes a folder inside the location you choose. The folder's name is your name in lower case with dashes (**Island Sholes** makes `island-sholes`). The name itself is kept as you typed it, and you can change it later.",
       "**World width and depth**: in metres, in steps of 256 m, up to 65,536 m. **This cannot be changed later.**",
       "**Highest and lowest possible elevation**, and a **starting elevation** for the flat ground you begin with.",
       "**Sea level**: where the water sits."
     ] },
     { "t": "h", "text": "Project Properties" },
-    { "t": "p", "text": "**File ▸ Project Properties…** lets you read the world size, change sea level, change the elevation range (between -11,000 m and 9,000 m, at least 10 m apart), and pick the **Loading screen** image a compiled world opens on. The small preview shows how it will look. **Remove** goes back to black with the project name. See Output's Compile Land chapter for what the loading screen does." },
+    { "t": "p", "text": "**File ▸ Project Properties…** lets you rename the project, read the world size, change sea level, change the elevation range (between -11,000 m and 9,000 m, at least 10 m apart), and pick the **Loading screen** image a compiled world opens on. The small preview shows how it will look. **Remove** goes back to black with the project name. See Output's Compile Land chapter for what the loading screen does." },
+    { "t": "tip", "text": "**Name** is what a person sees: the browser tab, the loading screen and a compiled world's page title. Changing it never moves or renames the folder, so links and the Start page keep working. Compile again to put a new name into a build." },
     { "t": "warn", "text": "Changing the elevation range rewrites every height tile. If the new range would cut off part of your terrain, the editor warns you first and offers **Flatten and apply**. Heights outside the range are clamped." },
     { "t": "h", "text": "Save is not Compile" },
     { "t": "fig", "id": "bake-flow", "caption": "Save keeps your work. Compile makes the world you can ship.",
@@ -26,11 +27,12 @@
     ] },
     { "t": "h", "text": "What is in the folder" },
     { "t": "table", "head": ["File", "What it is"], "rows": [
-      ["`<name>.aland`", "The project's main file: name, settings, format version."],
+      ["`<folder>.aland`", "The project's main file: its name, settings and format version."],
       ["`layers.json`", "Every edit you made, in order. This is your actual work."],
       ["`map.json`", "What the runtime reads to load the world."],
       ["tiles, models, audio", "The heavy binary stuff."]
     ] },
-    { "t": "tip", "text": "A project is a plain folder, so backing it up is just copying it. Sync it, zip it, put it on a USB stick." }
+    { "t": "tip", "text": "A project is a plain folder, so backing it up is just copying it. Sync it, zip it, put it on a USB stick." },
+    { "t": "banter", "text": "Save often. The goose does not believe in autosave, and the goose is rarely wrong." }
   ]
 }

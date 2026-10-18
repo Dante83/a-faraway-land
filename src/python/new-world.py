@@ -55,14 +55,15 @@ def default_projects_root():
     return os.path.expanduser('~/Documents/webland/a-faraway-project')
 
 
-def write_manifest(out_dir, name, map_json, sea_level=None):
+def write_manifest(out_dir, name, map_json, sea_level=None, title=None):
     """The .aland project file — the thing you actually open. Key order is the on-disk
     order, so the magic tag lands on line 2 where `head -2` and a grep both find it."""
     now = int(time.time() * 1000)
     doc = {}
     doc['__aland__'] = 'A-LAND-PROJECT'
     doc['formatVersion'] = 1
-    doc['name'] = name
+    # The display name as typed ("Island Sholes Redux"); the folder and the file stay the slug.
+    doc['name'] = title or name
     doc['created'] = now
     doc['modified'] = now
     doc['app'] = {'schema': map_json.get('version'), 'editor': None}
@@ -108,6 +109,8 @@ def bake_material(out_dir, spec):
 def main():
     ap = argparse.ArgumentParser(description='Scaffold a new flat world.')
     ap.add_argument('--name', required=True, help='project name (becomes <projects root>/<name>/)')
+    ap.add_argument('--title', default=None,
+                    help='display name for the .aland (default: --name); the folder stays --name')
     ap.add_argument('--size', type=int, default=4096, help='world XZ extent in metres (default 4096)')
     ap.add_argument('--depth', type=int, default=None, help='world Z extent if not square')
     ap.add_argument('--tile-size', type=int, default=256, help='texels per tile (default 256)')
@@ -245,7 +248,7 @@ def main():
         json.dump(map_json, f, indent=2)
         f.write('\n')
 
-    manifest = write_manifest(out_dir, args.name, map_json, args.sea_level)
+    manifest = write_manifest(out_dir, args.name, map_json, args.sea_level, args.title)
     print('  project   %s' % os.path.basename(manifest))
 
     # Absolute: the path is no longer repo-relative, and os.path.relpath would print a

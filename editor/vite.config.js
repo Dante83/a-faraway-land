@@ -585,6 +585,10 @@ function editorApiPlugin() {
             '--base-height', String(baseH),
           ];
           if (seaLevel !== null) args.push('--sea-level', String(seaLevel));
+          //The name as typed, for the .aland only (the folder is `name`). Control characters
+          //stripped and length capped; it is passed as one argv entry, never through a shell.
+          const title = String(body.title || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 120);
+          if (title) args.push('--title', title);
           //`overwrite` is the only way to reuse a folder, and it is explicit. The old
           //`force` passthrough made destroying an existing world a one-key difference
           //from creating a new one.

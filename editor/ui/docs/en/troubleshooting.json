@@ -90,6 +90,10 @@
     {
       "t": "banter",
       "text": "Every gotcha on this page was once a surprise to someone. Usually us."
+    },
+    {
+      "t": "banter",
+      "text": "Before reporting a bug, confirm it is not the goose."
     }
   ]
 }

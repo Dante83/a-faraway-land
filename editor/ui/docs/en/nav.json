@@ -48,6 +48,7 @@
     { "t": "list", "items": [
       "**Axis gizmo and coordinates HUD**: which way is north, and where the cursor is, in metres."
     ] },
-    { "t": "tip", "text": "Lost? Click the mini-map to find yourself, or just fly up. High above, the whole world fits on screen." }
+    { "t": "tip", "text": "Lost? Click the mini-map to find yourself, or just fly up. High above, the whole world fits on screen." },
+    { "t": "banter", "text": "No world is too big to cross. Some are just too big to cross on foot, which is why you can fly." }
   ]
 }

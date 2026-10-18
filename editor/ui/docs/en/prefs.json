@@ -15,7 +15,7 @@
     },
     {
       "t": "p",
-      "text": "Chooses the language of the editor and of this book. The editor speaks:"
+      "text": "Chooses the language of the editor and of this book, and is remembered in this browser. Only English ships so far; the editor will speak:"
     },
     {
       "t": "list",
@@ -50,7 +50,7 @@
     },
     {
       "t": "p",
-      "text": "A list of every action and its shortcut, with a search box. Click a shortcut to change it, and use **Reset all** to put everything back the way it came. The default shortcuts are in the Hotkeys and modifier keys chapter."
+      "text": "A list of every action and its shortcut, with a search box. Click a shortcut, then press the new keys. If another action already uses them it loses them, and a notice says which. **Backspace** clears a shortcut, **Esc** cancels, the arrow next to a changed shortcut puts that one back, and **Reset all** restores every default. Your choices are remembered in this browser and are there the next time you open the editor. The shortcuts themselves are listed in the Hotkeys and modifier keys chapter."
     },
     {
       "t": "tip",

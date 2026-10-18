@@ -24,6 +24,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { I } from "./icons.jsx";
 import { InfoTip, SelectOpts, Slider } from "./leftrail.jsx";
+import { useHotkeys } from "./hotkey-ui.jsx";
 
 const START_LS_KEY = "aland.recentProjects";
 
@@ -920,14 +921,129 @@ function ProjectPropertiesModal({ onClose }) {
 
 /* ---------------------------------------------------------------------------- */
 
+// Languages the editor can be set to. The code is what lands in localStorage 'aland.locale',
+// the same key the Documentation book reads (docs-content.js). Only English ships for now.
+const LANGUAGES = [{ code: "en", name: "English" }];
+function readLocale() {
+  try { return window.localStorage.getItem("aland.locale") || "en"; } catch (e) { return "en"; }
+}
+function writeLocale(code) {
+  try { window.localStorage.setItem("aland.locale", code); } catch (e) { /* private window: the choice lasts until reload */ }
+}
+
+const notify = (n) => { if (window.ALandNotify) window.ALandNotify(n); };
+
+// One row's key button. Click it, then press the new combination: Esc cancels, Backspace/Delete
+// clears the binding. The editor's own key handler is told to stand down (setCapturing) so
+// pressing ⌘S here binds ⌘S instead of saving.
+function HotkeyCell({ id, hk, capturing, onCapture, onDone }) {
+  React.useEffect(() => {
+    if (!capturing) return undefined;
+    hk.setCapturing(true);
+    const onKey = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.repeat) return;
+      if (e.key === "Escape") { onDone(); return; }
+      const bare = !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
+      if (bare && (e.key === "Backspace" || e.key === "Delete")) { hk.setBinding(id, null); onDone(); return; }
+      const c = hk.fromEvent(e);
+      if (!c) return;   // a modifier on its own: keep waiting for the key it goes with
+      const r = hk.setBinding(id, c);
+      if (!r.ok) { notify({ kind: "warn", title: r.reason, detail: "Press another key, or Esc to cancel." }); return; }
+      if (r.displaced.length) {
+        const names = r.displaced.map((a) => a.label + (a.scope ? " (" + a.group.replace("Tools · ", "") + ")" : "")).join(", ");
+        notify({ kind: "warn", title: hk.format(c) + " was used by " + names, detail: "That action is now unbound." });
+      }
+      onDone();
+    };
+    const away = (e) => { if (!(e.target.closest && e.target.closest(".hk-key.capturing"))) onDone(); };
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("mousedown", away, true);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("mousedown", away, true);
+      hk.setCapturing(false);
+    };
+  }, [capturing, id]);
+  const caps = hk.caps(id);
+  return (
+    <button className={`hk-key ${capturing ? "capturing" : ""}`}
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={() => (capturing ? onDone() : onCapture())}
+            title={capturing ? "Press the new shortcut. Esc cancels, Backspace clears." : "Click to rebind"}>
+      {capturing
+        ? <span className="hk-none">Press a key…</span>
+        : caps.length
+          ? <span className="hk-caps">{caps.map((c, i) => <kbd key={i}>{c}</kbd>)}</span>
+          : <span className="hk-none">Unbound</span>}
+    </button>
+  );
+}
+
+function HotkeysSection() {
+  const hk = useHotkeys();
+  const [query, setQuery] = React.useState("");
+  const [capturing, setCapturing] = React.useState(null);
+  const [confirm, setConfirm] = React.useState(false);
+  if (!hk) return <div className="pref-empty">Hotkeys are not available here.</div>;
+  const q = query.trim().toLowerCase();
+  const rows = hk.actions().filter((a) => !q || (a.label + " " + a.group + " " + hk.label(a.id)).toLowerCase().indexOf(q) >= 0);
+  const list = [];
+  let last = null;
+  rows.forEach((a) => {
+    if (a.group !== last) { list.push(<div key={"g-" + a.group} className="hk-group">{a.group}</div>); last = a.group; }
+    list.push(
+      <div key={a.id} className="hk-row">
+        <span className="hk-label">{a.label}</span>
+        <HotkeyCell id={a.id} hk={hk} capturing={capturing === a.id}
+                    onCapture={() => setCapturing(a.id)} onDone={() => setCapturing((c) => (c === a.id ? null : c))} />
+        {hk.isDefault(a.id)
+          ? <span />
+          : <button className="hk-reset" title="Back to the default" onClick={() => {
+              const r = hk.resetAction(a.id);
+              if (r.displaced.length) notify({ kind: "warn", title: "Default restored", detail: r.displaced.map((d) => d.label).join(", ") + " lost that key." });
+            }}><I.Refresh /></button>}
+      </div>
+    );
+  });
+  return (
+    <>
+      <div className="pref-head" style={{ display: "flex", alignItems: "flex-end", gap: 12 }}>
+        <div style={{ flex: 1 }}>
+          <div className="pref-title">Hotkeys</div>
+          <div className="pref-sub">Click a shortcut to rebind it. A key that is already taken moves to the action you pick.</div>
+        </div>
+        {confirm
+          ? (
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+              <span className="pref-sub" style={{ margin: 0 }}>Reset every shortcut?</span>
+              <button className="btn primary" onClick={() => { hk.resetAll(); setConfirm(false); setCapturing(null); }}>Reset</button>
+              <button className="btn" onClick={() => setConfirm(false)}>Cancel</button>
+            </span>
+          )
+          : <button className="btn" onClick={() => setConfirm(true)}>Reset all</button>}
+      </div>
+      <div className="pref-content" style={{ display: "flex", flexDirection: "column", minHeight: 0, flex: 1, paddingBottom: 8 }}>
+        <input className="doc-search" placeholder="Search actions or keys" value={query}
+               onChange={(e) => setQuery(e.target.value)} style={{ margin: "0 0 10px" }} />
+        <div className="hk-head"><span>Action</span><span>Shortcut</span><span /></div>
+        <div className="hk-list">
+          {list.length ? list : <div className="pref-empty" style={{ padding: 24 }}>Nothing matches “{query}”</div>}
+        </div>
+      </div>
+    </>
+  );
+}
+
 function PreferencesModal({ onClose }) {
   const [section, setSection] = React.useState("language");
-  // Only English ships for now; the dropdown is here so the setting has a home.
-  const [language, setLanguage] = React.useState("English");
+  const [lang, setLang] = React.useState(readLocale);
   const SECTIONS = [{ id: "language", label: "Language" }, { id: "hotkeys", label: "Hotkeys" }];
+  const current = LANGUAGES.find((l) => l.code === lang) || LANGUAGES[0];
   return (
     <div className="scrim" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
+      <div className="modal" style={{ width: 780, height: 640, maxWidth: "96vw", maxHeight: "94vh" }} onClick={(e) => e.stopPropagation()}>
         <div className="mtitle">
           <I.Cog />
           <span className="t">Preferences</span>
@@ -946,29 +1062,15 @@ function PreferencesModal({ onClose }) {
               <>
                 <div className="pref-head">
                   <div className="pref-title">Language</div>
-                  <div className="pref-sub">Choose the language used by the editor interface.</div>
+                  <div className="pref-sub">Choose the language used by the editor interface. Remembered in this browser.</div>
                 </div>
                 <div className="pref-content" style={{ maxWidth: 260 }}>
-                  <SelectOpts label="Language" options={["English"]} value={language} onChange={setLanguage} />
+                  <SelectOpts label="Language" options={LANGUAGES.map((l) => l.name)} value={current.name}
+                              onChange={(name) => { const l = LANGUAGES.find((x) => x.name === name); if (l) { writeLocale(l.code); setLang(l.code); } }} />
                 </div>
               </>
             )}
-            {section === "hotkeys" && (
-              <>
-                <div className="pref-head" style={{ display: "flex", alignItems: "flex-end", gap: 12 }}>
-                  <div style={{ flex: 1 }}>
-                    <div className="pref-title">Hotkeys</div>
-                    <div className="pref-sub">Click a shortcut to rebind it.</div>
-                  </div>
-                  <button className="btn" disabled>Reset all</button>
-                </div>
-                <div className="pref-content" style={{ display: "flex", flexDirection: "column", minHeight: 0, flex: 1 }}>
-                  <input className="doc-search" placeholder="Search actions" disabled style={{ margin: "0 0 10px" }} />
-                  <div className="hk-head"><span>Action</span><span>Shortcut</span></div>
-                  <div className="pref-empty">Actions and their shortcuts will be listed here</div>
-                </div>
-              </>
-            )}
+            {section === "hotkeys" && <HotkeysSection />}
           </div>
         </div>
         <div className="mfoot">

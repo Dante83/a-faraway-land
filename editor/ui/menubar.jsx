@@ -3,20 +3,21 @@
 import { useEffect, useRef, useState } from "react";
 import { I } from "./icons.jsx";
 import { readRecents } from "./startpage.jsx";
+import { useHotkeys, withKey } from "./hotkey-ui.jsx";
 
-// Every kbd label must be a key bridge/shortcuts.js really handles. Browsers keep ⌘N (new
-// window) and ⌘⇧I (DevTools) for themselves, so those two live on ⌥⌘ instead.
+// An item's key label is read from the hotkey registry (src/hotkeys.js) by its `hk` action id, so
+// it always shows what is really bound — including after a rebind in Preferences.
 const MENU_TREE = [
   { id: "file", label: "File", items: [
-    { type: "item", id: "new",    label: "New Project…",           kbd: "⌥⌘N", action: "openNewProject" },
-    { type: "item", id: "open",   label: "Open…",                  kbd: "⌘O", action: "openStartPage" },
+    { type: "item", id: "new",    label: "New Project…",           hk: "file.new", action: "openNewProject" },
+    { type: "item", id: "open",   label: "Open…",                  hk: "file.open", action: "openStartPage" },
     { type: "item", id: "recent", label: "Open Recent",            recents: true },
     { type: "sep" },
-    { type: "item", id: "save",   label: "Save",                   kbd: "⌘S" },
+    { type: "item", id: "save",   label: "Save",                   hk: "file.save" },
     { type: "item", id: "props",  label: "Project Properties…",              action: "openProjectProperties" },
     { type: "sep" },
     { type: "item", id: "import", label: "Import", children: [
-      { type: "item", id: "imp",    label: "Textures…",   kbd: "⌥⌘I", action: "openImport" },
+      { type: "item", id: "imp",    label: "Textures…",   hk: "file.import", action: "openImport" },
       { type: "item", id: "imph",   label: "Heightmap…",  action: "openHeightmap" },
       { type: "item", id: "impo",   label: "Object…",     action: "openObjects" },
     ]},
@@ -25,23 +26,23 @@ const MENU_TREE = [
     // The ONE path from authoring to a build: Compile bakes first (compile.js _bakePrelude).
     // "Bake & Export" used to sit beside it as a flatten-only step; two items that looked like
     // alternatives let you ship a stale build, so it is gone.
-    { type: "item", id: "compile",label: "Compile Land…",          kbd: "⌘B", action: "openCompile" },
+    { type: "item", id: "compile",label: "Compile Land…",          hk: "file.compile", action: "openCompile" },
     { type: "sep" },
-    { type: "item", id: "prefs",  label: "Preferences…",           action: "openPreferences" },
+    { type: "item", id: "prefs",  label: "Preferences…",           hk: "file.prefs", action: "openPreferences" },
   ]},
   { id: "edit", label: "Edit", items: [
-    { type: "item", id: "undo", label: "Undo", kbd: "⌘Z" },
-    { type: "item", id: "redo", label: "Redo", kbd: "⇧⌘Z" },
+    { type: "item", id: "undo", label: "Undo", hk: "edit.undo" },
+    { type: "item", id: "redo", label: "Redo", hk: "edit.redo" },
     { type: "sep" },
-    { type: "item", id: "cut",  label: "Cut",  kbd: "⌘X" },
-    { type: "item", id: "copy", label: "Copy", kbd: "⌘C" },
-    { type: "item", id: "paste",label: "Paste",kbd: "⌘V" },
+    { type: "item", id: "cut",  label: "Cut",  hk: "edit.cut" },
+    { type: "item", id: "copy", label: "Copy", hk: "edit.copy" },
+    { type: "item", id: "paste",label: "Paste",hk: "edit.paste" },
   ]},
   // (The Terrain top-menu was removed — its actions duplicate the layer panel's ⋯ menu and the
   // insolation mask's Settings/Bake row, which have a clear target. Action ids still live in
   // app.jsx so those panel surfaces keep working.)
   { id: "help", label: "Help", items: [
-    { type: "item", id: "docs",     label: "Documentation", action: "openDocs" },
+    { type: "item", id: "docs",     label: "Documentation", hk: "help.docs", action: "openDocs" },
     { type: "sep" },
     { type: "item", id: "about",    label: "About", action: "openAbout" },
   ]},
@@ -61,6 +62,8 @@ function recentItems() {
 }
 
 function Dropdown({ menu, state, onToggle, onAction, onClose, flyout }) {
+  const hk = useHotkeys();
+  const kbdOf = (it) => (it.hk && hk ? hk.label(it.hk) : it.kbd);
   return (
     <div className={`dropdown ${flyout ? "flyout" : ""}`} onMouseDown={(e) => e.stopPropagation()}>
       {menu.items.map((it0, idx) => {
@@ -75,7 +78,7 @@ function Dropdown({ menu, state, onToggle, onAction, onClose, flyout }) {
                  onClick={() => { onToggle(it.bind); }}>
               <span className="check"><I.Check /></span>
               <span className="label">{it.label}</span>
-              {it.kbd && <span className="kbd">{it.kbd}</span>}
+              {kbdOf(it) && <span className="kbd">{kbdOf(it)}</span>}
             </div>
           );
         }
@@ -96,7 +99,7 @@ function Dropdown({ menu, state, onToggle, onAction, onClose, flyout }) {
                onClick={it.disabled ? undefined : (e) => { e.stopPropagation(); onAction(it.action || it.id, it.payload); if (!it.sub) onClose(); }}>
             <span className="check" />
             <span className="label">{it.label}{it.soon && <span style={{ opacity: 0.55, marginLeft: 6 }}>soon</span>}</span>
-            {it.kbd && <span className="kbd">{it.kbd}</span>}
+            {kbdOf(it) && <span className="kbd">{kbdOf(it)}</span>}
           </div>
         );
       })}
@@ -105,6 +108,7 @@ function Dropdown({ menu, state, onToggle, onAction, onClose, flyout }) {
 }
 
 function MenuBar({ state, setState, onAction }) {
+  const hk = useHotkeys();
   const [open, setOpen] = useState(null);
   const ref = useRef(null);
 
@@ -133,8 +137,8 @@ function MenuBar({ state, setState, onAction }) {
       <div className="right">
         <WorkspaceSwitcher state={state} setState={setState} />
         <div className="divider-v" />
-        <button className="iconbtn" title="Undo (⌘Z)" onClick={() => onAction("undo")}><I.Undo /></button>
-        <button className="iconbtn" title="Redo (⇧⌘Z)" onClick={() => onAction("redo")}><I.Redo /></button>
+        <button className="iconbtn" title={withKey("Undo", "edit.undo", hk)} onClick={() => onAction("undo")}><I.Undo /></button>
+        <button className="iconbtn" title={withKey("Redo", "edit.redo", hk)} onClick={() => onAction("redo")}><I.Redo /></button>
         <button className="iconbtn" title="History" onClick={() => onAction("openHistory")}><I.History /></button>
         <div className="divider-v" />
         <div className="theme-seg" role="tablist" aria-label="Theme">

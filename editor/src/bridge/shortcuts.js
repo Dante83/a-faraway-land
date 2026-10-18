@@ -1,4 +1,4 @@
-//bridge/shortcuts.js — Undo / redo / save and the editor keyboard shortcuts.
+//bridge/shortcuts.js — Undo / redo / save, and the WASD focus rescue. (The keys themselves: hotkeys.js.)
 //
 //One of the editor/src/bridge/*.js parts (load order: editor/index.html). Names shared between
 //parts go through the private namespace P (= ALandEditor._bridge); see bridge/core.js.
@@ -84,44 +84,8 @@ window.ALandEditor = window.ALandEditor || {};
   //the keybindings are gone. Ortho is still reachable from the Camera popover and aimed by
   //hand with the nav tools. setAxisView/frameAll stay on B for the axis gizmo + future use.
 
-  //Global undo/redo keys (ignored while typing in a field).
-  window.addEventListener('keydown', function(e){
-    var t = e.target;
-    if(t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
-    var z = (e.key === 'z' || e.key === 'Z');
-    if((e.ctrlKey || e.metaKey) && z){
-      e.preventDefault();
-      if(e.shiftKey) B.redo(); else B.undo();
-    } else if((e.ctrlKey || e.metaKey) && (e.key === 'y' || e.key === 'Y')){
-      e.preventDefault(); B.redo();
-    } else if((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')){
-      e.preventDefault();
-      B.doSave().then(function(n){
-        //Say WHERE, and only claim success for a save that actually wrote something.
-        if(n) console.info('[a-faraway-land editor] saved project → ' + B.projectPath() + '/ (layers, assets, objects, sounds, cookies, .aland)');
-        else console.warn('[a-faraway-land editor] save wrote NOTHING — the project on disk is unchanged');
-      })['catch'](function(err){
-        console.error('[a-faraway-land editor] SAVE FAILED — nothing was written:', err);
-        if(B.onSaveError) B.onSaveError(err);
-      });
-    } else if((e.ctrlKey || e.metaKey) && (e.key === 'c' || e.key === 'C')){
-      if(B.copySelection && B.copySelection()) e.preventDefault();
-    } else if((e.ctrlKey || e.metaKey) && (e.key === 'x' || e.key === 'X')){
-      if(B.cutSelection && B.cutSelection()) e.preventDefault();
-    } else if((e.ctrlKey || e.metaKey) && (e.key === 'v' || e.key === 'V')){
-      if(B.pasteClipboard && B.pasteClipboard()) e.preventDefault();
-    } else if((e.ctrlKey || e.metaKey) && B.onMenuAction){
-      //File-menu keys (menubar.jsx shows these labels). The browser keeps ⌘N and ⌘⇧I for
-      //itself, so those two sit on ⌥⌘. Match e.code there: on a Mac, ⌥ turns e.key into a
-      //dead key or a symbol.
-      var act = null;
-      if(e.altKey && e.code === 'KeyN') act = 'openNewProject';
-      else if(e.altKey && e.code === 'KeyI') act = 'openImport';
-      else if(!e.altKey && !e.shiftKey && (e.key === 'o' || e.key === 'O')) act = 'openStartPage';
-      else if(!e.altKey && !e.shiftKey && (e.key === 'b' || e.key === 'B')) act = 'openCompile';
-      if(act){ e.preventDefault(); B.onMenuAction(act); }
-    }
-  });
+  //(Undo/redo/save/clipboard/menu keys and every tool hotkey live in editor/src/hotkeys.js now —
+  //one rebindable table; Preferences ▸ Hotkeys edits it.)
 
   //The global history's cap (Edit ▸ Undo Limit…). Lowering it drops the oldest commands now.
   B.getUndoLimit = function(){ return (B.history && B.history.maxCommands) || 200; };

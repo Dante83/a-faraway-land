@@ -36,43 +36,15 @@
     },
     {
       "t": "h",
-      "text": "Keyboard"
+      "text": "Fixed keys"
+    },
+    {
+      "t": "p",
+      "text": "These do their job in the middle of whatever you are doing, so they cannot be rebound."
     },
     {
       "t": "keys",
       "rows": [
-        [
-          "[[Ctrl]] [[Z]]",
-          "Undo."
-        ],
-        [
-          "[[Ctrl]] [[Shift]] [[Z]] or [[Ctrl]] [[Y]]",
-          "Redo."
-        ],
-        [
-          "[[Ctrl]] [[S]]",
-          "Save."
-        ],
-        [
-          "[[Ctrl]] [[O]]",
-          "Open another project, via the Start Page."
-        ],
-        [
-          "[[Ctrl]] [[Alt]] [[N]]",
-          "New Project. (The browser keeps [[Ctrl]] [[N]] for a new window.)"
-        ],
-        [
-          "[[Ctrl]] [[Alt]] [[I]]",
-          "Import Textures. (The browser keeps [[Ctrl]] [[Shift]] [[I]] for its developer tools.)"
-        ],
-        [
-          "[[Ctrl]] [[B]]",
-          "Compile Land."
-        ],
-        [
-          "[[Ctrl]] [[C]] [[X]] [[V]]",
-          "Copy, cut and paste the current selection or objects."
-        ],
         [
           "[[W]] [[A]] [[S]] [[D]]",
           "Fly the camera."
@@ -96,8 +68,23 @@
         [
           "[[Space]]",
           "Pan, in the World workspace."
+        ],
+        [
+          "[[F]]",
+          "Full screen. This one belongs to the engine underneath, so it cannot be rebound."
         ]
       ]
+    },
+    {
+      "t": "h",
+      "text": "Rebindable shortcuts"
+    },
+    {
+      "t": "p",
+      "text": "The list below is read live from the editor, so it shows your own bindings if you have changed any. Tool keys are single letters and only work while that tool's mode is on, so the same letter can mean Brush in one mode and Place in another. They never fire while you are typing in a field or while a dialog is open."
+    },
+    {
+      "t": "hotkeys"
     },
     {
       "t": "p",
@@ -165,11 +152,11 @@
     },
     {
       "t": "tip",
-      "text": "Every shortcut shown in a menu works. None of them fire while you are typing in a field."
+      "text": "Every shortcut shown in a menu works, and the menus and tool tooltips show the key you have bound. None of them fire while you are typing in a field."
     },
     {
       "t": "p",
-      "text": "You can change any of these in Preferences ▸ Hotkeys, which lists every action and lets you rebind it."
+      "text": "To change one, open File ▸ Preferences… ▸ Hotkeys, click the shortcut and press the new keys. If another action already uses them, it loses them and a notice says which. Backspace clears a shortcut, Esc cancels, and Reset all restores the defaults. The browser keeps a few combinations for itself (Ctrl W, Ctrl T, Ctrl N, F5 and the like), so those are refused."
     },
     {
       "t": "banter",

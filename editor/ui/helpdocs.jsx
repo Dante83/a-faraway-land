@@ -6,6 +6,7 @@ import { version as EDITOR_VERSION } from "../package.json";
 import { I } from "./icons.jsx";
 import { docsUi, docsChapters, currentDocsLocale } from "./docs-content.js";
 import { FIGURES } from "./docs/figures.jsx";
+import { useHotkeys } from "./hotkey-ui.jsx";
 
 const ALAND_GITHUB_URL = "https://github.com/Dante83/a-faraway-land";
 
@@ -41,6 +42,38 @@ function plain(b) {
     .filter((x) => typeof x === "string").join(" ").replace(/\{\{[^}]*\}\}/g, "").replace(/[`*\[\]]/g, "");
 }
 
+// {"t":"hotkeys"}: every rebindable action with the key it has RIGHT NOW (so the book follows a
+// rebind), straight from the registry in src/hotkeys.js. Tool keys are grouped per mode, since a
+// tool's key only works while its mode is on.
+function HotkeysBlock() {
+  const hk = useHotkeys();
+  if (!hk) return null;
+  const groups = [];
+  hk.actions().forEach((a) => {
+    let g = groups[groups.length - 1];
+    if (!g || g.name !== a.group) groups.push((g = { name: a.group, rows: [] }));
+    g.rows.push(a);
+  });
+  return (
+    <div className="doc-hotkeys">
+      {groups.map((g) => (
+        <React.Fragment key={g.name}>
+          <h3 className="doc-hk-group">{g.name}</h3>
+          <table className="keys"><tbody>{g.rows.map((a) => {
+            const caps = hk.caps(a.id);
+            return (
+              <tr key={a.id}>
+                <td>{caps.length ? caps.map((c, j) => <kbd key={j}>{c}</kbd>) : <span className="todo">unbound</span>}</td>
+                <td>{a.label}</td>
+              </tr>
+            );
+          })}</tbody></table>
+        </React.Fragment>
+      ))}
+    </div>
+  );
+}
+
 function Block({ b, i, ui }) {
   if (b.hidden) return null;   // authored but not shown yet ("hidden": true in the chapter JSON)
   const k = "b" + i;
@@ -53,6 +86,7 @@ function Block({ b, i, ui }) {
     case "warn":   return <div className="warn">{inline(b.text, k)}</div>;
     case "banter": return <div className="banter">{inline(b.text, k)}</div>;
     case "code":   return <pre className="doc-code"><code>{b.text}</code></pre>;
+    case "hotkeys": return <HotkeysBlock />;
     case "keys":   return (
       <table className="keys"><tbody>{b.rows.map((r, j) => (
         <tr key={j}><td>{inline(r[0], k + j + "a")}</td><td>{inline(r[1], k + j + "b")}</td></tr>

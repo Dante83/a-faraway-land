@@ -422,6 +422,33 @@ function App() {
     return () => { if (B.onMenuAction) delete B.onMenuAction; };
   }, []);
 
+  // Hotkeys (src/hotkeys.js) are a plain script that can't see React state either. It asks this
+  // host which mode is on and to pick a tool / flip a view switch; every tool and mode in the
+  // tables above becomes a rebindable action (once, on mount).
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  useEffect(() => {
+    const B = window.ALandEditor;
+    if (!B || !B.hotkeys) return;
+    B.hotkeys.registerTools(MODES, WORLD_TOOLS);
+    const toolIds = (s) => {
+      const secs = s.workspace === "world" && WORLD_TOOLS[s.mode]
+        ? WORLD_TOOLS[s.mode]
+        : ((MODES.find(m => m.id === s.mode) || {}).sections || []);
+      return secs.flatMap(sec => sec.tools.map(t => t && t.id));
+    };
+    B.hotkeyHost = {
+      mode: () => stateRef.current.mode,
+      selectTool: (mode, tool) => {
+        const s = stateRef.current;
+        if (s.mode === mode && toolIds(s).includes(tool)) setState(p => ({ ...p, tool }));
+      },
+      toggle: (key) => setState(p => ({ ...p, [key]: !p[key] })),
+      toggleWorkspace: () => setState(p => ({ ...p, workspace: p.workspace === "world" ? "terrain" : "world" })),
+    };
+    return () => { delete B.hotkeyHost; };
+  }, []);
+
   const _B = window.ALandEditor;
   const projectTitle = (_B && ((_B.manifest && _B.manifest() && _B.manifest().name) || _B.projectId)) || "untitled terrain";
   useEffect(() => { document.title = projectTitle; }, [projectTitle]);
@@ -568,7 +595,7 @@ function FoldProgressOverlay() {
 
 // Snackbar — bottom-left, auto-dismissing. Anything long-running (or any save-to-disk) calls
 // window.ALandNotify({ title, detail?, kind? }) when it finishes: `title` is the headline,
-// `detail` a smaller line under it (a file name / path), kind "err" tints it as a failure.
+// `detail` a smaller line under it (a file name / path), kind "err" tints it as a failure, "warn" as a heads-up (a rebound hotkey).
 // Newest replaces the current one — a stack of stale confirmations helps nobody.
 function Snackbar() {
   const [item, setItem] = useState(null);
@@ -578,14 +605,14 @@ function Snackbar() {
       if (!n) return;
       clearTimeout(timer.current);
       setItem({ ...n, id: Date.now() + Math.random() });
-      timer.current = setTimeout(() => setItem(null), n.kind === "err" ? 7000 : 4500);
+      timer.current = setTimeout(() => setItem(null), n.kind === "err" ? 7000 : n.kind === "warn" ? 6000 : 4500);
     };
     return () => { delete window.ALandNotify; clearTimeout(timer.current); };
   }, []);
   if (!item) return null;
   return (
-    <div className={`snackbar ${item.kind === "err" ? "err" : ""}`} key={item.id} role="status">
-      <div className="sn-ic">{item.kind === "err" ? <I.Close /> : <I.Check />}</div>
+    <div className={`snackbar ${item.kind === "err" ? "err" : item.kind === "warn" ? "warn" : ""}`} key={item.id} role="status">
+      <div className="sn-ic">{item.kind === "err" ? <I.Close /> : item.kind === "warn" ? <I.Pin /> : <I.Check />}</div>
       <div className="sn-body">
         <div className="sn-title">{item.title}</div>
         {item.detail && <div className="sn-detail" title={item.detail}>{item.detail}</div>}

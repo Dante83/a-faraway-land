@@ -2,6 +2,7 @@
 import React, { useRef, useState } from "react";
 import { I } from "./icons.jsx";
 import { VPopover } from "./viewport.jsx";
+import { useHotkeys, withKey } from "./hotkey-ui.jsx";
 
 const MODES = [
   { id: "geom",    label: "Geometry", icon: "Geometry",
@@ -1530,6 +1531,8 @@ function brushSizeMax() {
 }
 
 function ToolOptions({ toolId, state, setState }) {
+  const hk = useHotkeys();
+  const toolKey = hk ? hk.label("tool." + state.mode + "." + toolId) : "";
   const instMode = !!INST_SEL_MODES[state.mode];
   const selOpts = state.mode === "lighting" ? LGT_SEL_OPTS : INST_SEL_OPTS;
   const def = (state.workspace === "world" && WORLD_TOOL_OPTS[toolId]) || (instMode && selOpts[toolId])
@@ -1871,7 +1874,12 @@ function ToolOptions({ toolId, state, setState }) {
       <div className="title">
         <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
           {def.title}
-          {def.info && <InfoTip>{def.info}</InfoTip>}
+          {(def.info || toolKey) && (
+            <InfoTip>
+              {def.info}
+              {toolKey && <div style={{ marginTop: def.info ? 6 : 0 }}>Shortcut: <strong style={{ color: "var(--text)" }}>{toolKey}</strong></div>}
+            </InfoTip>
+          )}
         </span>
       </div>
       {def.fields.map(renderField)}
@@ -2567,6 +2575,7 @@ function HeightSlider({ state, setState }) {
 }
 
 function LeftRail({ state, setState }) {
+  const hk = useHotkeys();
   const world = state.workspace === "world";
   const mode = MODES.find(m => m.id === state.mode);
   const sections = (world && WORLD_TOOLS[state.mode]) || mode.sections;
@@ -2598,7 +2607,7 @@ function LeftRail({ state, setState }) {
                   return (
                     <button key={t.id}
                             className={`tool-btn ${state.tool === t.id ? "active" : ""}`}
-                            title={t.label}
+                            title={withKey(t.label, "tool." + state.mode + "." + t.id, hk)}
                             onClick={() => setState(s => ({ ...s, tool: t.id }))}>
                       <Ico />
                       {t.hasMore && <span className="corner" />}

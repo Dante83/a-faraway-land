@@ -2,41 +2,106 @@
   "id": "compile",
   "group": "output",
   "order": 20,
-  "title": "Compile Land",
+  "title": "Compile land",
   "blurb": "The one road from your project to a world you can hand to someone else.",
   "blocks": [
-    { "t": "p", "text": "**File ▸ Compile Land…** bakes whatever needs baking, then copies a self-contained `dist/` folder. That folder is plain static files: host it anywhere, or open it on its own." },
-    { "t": "fig", "id": "bake-flow", "caption": "Compile bakes first, then packages.",
-      "labels": { "alt": "Author, save, compile, dist folder", "author": "Author", "authorSub": "sculpt, paint, place", "save": "Save", "saveSub": "Ctrl+S", "compile": "Compile Land", "compileSub": "bakes, then packages", "tiles": "tiles", "lights": "lights", "water": "water", "sound": "sound", "nav": "navmesh", "dist": "dist/  (ready to host)", "note": "Save never bakes." } },
-    { "t": "h", "text": "What lands in dist/" },
-    { "t": "list", "items": [
-      "`index.html`: the entry page.",
-      "`map.json` and `lights.json`: the world and its lights.",
-      "Tiles, models and audio: everything the world uses.",
-      "`dist.json`: a ledger of what was written.",
-      "Your loading image, if you picked one.",
-      "Not included: `layers.json`. Your edit history stays in the project."
-    ] },
-    { "t": "p", "text": "A progress readout shows the current phase, files copied and percent done." },
-    { "t": "h", "text": "The loading screen" },
-    { "t": "p", "text": "A world takes a few seconds to arrive. Tiles stream in, roads get laid, the light settles, a character changes from a stand-in into themselves. Nobody needs to watch that, so a compiled world opens on a loading screen and waits behind it." },
-    { "t": "list", "items": [
-      "It shows your **loading image** filling the window, with the project name and a thin progress bar over it. With no image it is black, with the name in the middle.",
-      "Under the bar it says what it is waiting for: **Terrain**, **Objects & roads** or **Lighting**.",
-      "When everything has settled, the bar becomes an **Enter** button. Click it or press [[Enter]].",
-      "Entering also starts the sound. Browsers keep a page quiet until you click something, and Enter is that click."
-    ] },
-    { "t": "p", "text": "Pick the image in **File ▸ Project Properties…**, under **Loading screen**. JPEG, PNG or WebP. It is cropped to fill whatever shape the window is, so keep the interesting part near the middle." },
-    { "t": "tip", "text": "If something takes longer than 30 seconds, Enter unlocks anyway and the screen lists what is still arriving. A slow server should not mean a locked door." },
-    { "t": "banter", "text": "It is the curtain before the play. Behind it, stagehands are hammering down roads and someone is lighting the sun." },
-    { "t": "h", "text": "Warnings you may see" },
-    { "t": "list", "items": [
-      "**A bake failed or finished partly.** The build still ships, but with that piece missing. The dialog says which.",
-      "**Stale roads or carves.** Your land moved since the roads were fitted. Press **Save & compile again** to fix it.",
-      "**Files that could not be copied.** Check the list and the originals.",
-      "**No baked lighting in this build.** See below."
-    ] },
-    { "t": "warn", "text": "The lighting bake is kept in memory only. **Bake lighting and compile in the same session**, without reloading the page, or the build has no baked lighting." },
-    { "t": "tip", "text": "Compile re-solves water at the resolution of your last solve, so make sure that was the one you wanted." }
+    {
+      "t": "p",
+      "text": "**File ▸ Compile Land…** bakes whatever needs baking, then copies a self-contained `dist/` folder. That folder is plain static files: host it anywhere, or open it on its own."
+    },
+    {
+      "t": "fig",
+      "id": "bake-flow",
+      "caption": "Compile bakes first, then packages.",
+      "labels": {
+        "alt": "Author, save, compile, dist folder",
+        "author": "Author",
+        "authorSub": "sculpt, paint, place",
+        "save": "Save",
+        "saveSub": "Ctrl+S",
+        "compile": "Compile Land",
+        "compileSub": "bakes, then packages",
+        "tiles": "tiles",
+        "lights": "lights",
+        "water": "water",
+        "sound": "sound",
+        "nav": "navmesh",
+        "dist": "dist/  (ready to host)",
+        "note": "Save never bakes."
+      }
+    },
+    {
+      "t": "h",
+      "text": "What lands in dist/"
+    },
+    {
+      "t": "list",
+      "items": [
+        "`index.html`: the entry page.",
+        "`map.json` and `lights.json`: the world and its lights.",
+        "Tiles, models and audio: everything the world uses.",
+        "`dist.json`: a ledger of what was written.",
+        "Your loading image, if you picked one.",
+        "Not included: `layers.json`. Your edit history stays in the project."
+      ]
+    },
+    {
+      "t": "p",
+      "text": "A progress readout shows the current phase, files copied and percent done."
+    },
+    {
+      "t": "h",
+      "text": "The loading screen"
+    },
+    {
+      "t": "p",
+      "text": "A world takes a few seconds to arrive. Tiles stream in, roads get laid, the light settles, a character changes from a stand-in into themselves. Nobody needs to watch that, so a compiled world opens on a loading screen and waits behind it."
+    },
+    {
+      "t": "list",
+      "items": [
+        "It shows your **loading image** filling the window, with the project name and a thin progress bar over it. With no image it is black, with the name in the middle.",
+        "Under the bar it says what it is waiting for: **Terrain**, **Objects & roads** or **Lighting**.",
+        "When everything has settled, the bar becomes an **Enter** button. Click it or press [[Enter]].",
+        "Entering also starts the sound. Browsers keep a page quiet until you click something, and Enter is that click."
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Pick the image in **File ▸ Project Properties…**, under **Loading screen**. JPEG, PNG or WebP. It is cropped to fill whatever shape the window is, so keep the interesting part near the middle."
+    },
+    {
+      "t": "tip",
+      "text": "If something takes longer than 30 seconds, Enter unlocks anyway and the screen lists what is still arriving. A slow server should not mean a locked door."
+    },
+    {
+      "t": "banter",
+      "text": "It is the curtain before the play. Behind it, stagehands are hammering down roads and someone is lighting the sun."
+    },
+    {
+      "t": "h",
+      "text": "Warnings you may see"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**A bake failed or finished partly.** The build still ships, but with that piece missing. The dialog says which.",
+        "**Stale roads or carves.** Your land moved since the roads were fitted. Press **Save & compile again** to fix it.",
+        "**Files that could not be copied.** Check the list and the originals.",
+        "**No baked lighting in this build.** The lighting bake failed or produced nothing. See below."
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "Compile bakes the lighting for you, at the quality set in the Lighting panel. A fresh bake is reused and a stale one is redone, so High and Ultra make Compile take minutes. If the lighting bake fails, the build ships without it and the dialog says **No baked lighting in this build**. Fix the cause (the console names it) and compile again."
+    },
+    {
+      "t": "tip",
+      "text": "Compile re-solves water at the resolution of your last solve, so make sure that was the one you wanted."
+    },
+    {
+      "t": "banter",
+      "text": "Compile land: because \"it works on my machine\" is not a hosting strategy."
+    }
   ]
 }

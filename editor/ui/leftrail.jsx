@@ -336,7 +336,7 @@ const TOOL_OPTS = {
   // for a bed means it is quieter there. No Flow: coverage is MAX-blended, so repeated passes
   // reinforce rather than accumulate, and a flow slider would promise a build-up that can't happen.
   bedPaint:  { title: "Paint",            sub: "AMB·01", fields: ["size","strength","brush"],
-               info: "Paint where this layer's sounds are audible; Shift-drag erases. The active layer is drawn brightest. Sounds grow louder the deeper inside the painted area you are." },
+               info: "Paint where this layer's sounds are audible; Shift-drag erases. The active layer is drawn brightest. Outside the paint it is silent; inside it plays at an even level, fading in across a soft brush edge." },
   bedFill:   { title: "Fill",             sub: "AMB·02", fields: ["strength"],
                info: "Click to make this layer audible everywhere, like a title theme. Shift-click clears it. You can still erase holes afterwards." },
   bedErase:  { title: "Erase",            sub: "AMB·03", fields: ["size","strength","brush"],

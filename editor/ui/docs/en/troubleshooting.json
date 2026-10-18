@@ -5,33 +5,91 @@
   "title": "Gotchas and warnings",
   "blurb": "The things the editor will warn you about, and the things it will not, until you ask here first.",
   "blocks": [
-    { "t": "h", "text": "Heights are clamped" },
-    { "t": "warn", "text": "Every height lives inside the elevation range you chose for the project. Brushes, noise and bakes all clamp at its limits. Export Heightmap says it plainly: heights outside the range will clamp." },
-    { "t": "p", "text": "Changing the range in **Project Properties** rewrites every height tile. If your ground would be cut off, you are told how much (percent of the map, and how many metres) and offered **Flatten and apply**." },
-    { "t": "h", "text": "World size is forever" },
-    { "t": "p", "text": "Width and depth are set when you create the project and cannot be changed later. Make a test world first if you are unsure." },
-    { "t": "h", "text": "Roads that sit wrong" },
-    { "t": "p", "text": "If a road was edited after the ground under it changed, its carve can go stale, and the build would draw it floating or sunk. Compile Land warns you with a count of stale roads." },
-    { "t": "steps", "items": [
-      "Click **Save & compile again** in the warning. The editor re-carves the roads and checks them.",
-      "If some still miss their ground, it lists them with how far they are off and where."
-    ] },
-    { "t": "h", "text": "Partial or failed bakes" },
-    { "t": "list", "items": [
-      "**Bake failed**: the tiles in the build are the ones already on disk, not new ones. The error is shown.",
-      "**Partial**: the bake finished with some parts failed. The failed parts are named."
-    ] },
-    { "t": "h", "text": "Baked lighting stays in memory" },
-    { "t": "warn", "text": "A lighting bake lives only in the editor's memory until you compile. Bake the lighting and compile in the same session, without reloading the page, or the build will say No baked lighting." },
-    { "t": "p", "text": "Lighting quality trades time for beauty: Draft takes seconds, Medium about 40 seconds, High two to three minutes, Ultra about five." },
-    { "t": "h", "text": "My imported model is black or untextured" },
-    { "t": "list", "items": [
-      "The editor cannot decode **TGA** textures. They pass the file picker but come out black. Convert them to PNG or JPG.",
-      "Some marketplaces ship the textures as a second download in a sibling folder. Check for it.",
-      "Models that reference outside files (.bin, textures) the importer cannot find will fail to import."
-    ] },
-    { "t": "h", "text": "Nothing floats in the editor" },
-    { "t": "p", "text": "Buoyant objects only bob in the running world, not in the editor, which has no live water surface for them." },
-    { "t": "tip", "text": "Save often. A crash can only cost you what you did since the last save." }
+    {
+      "t": "h",
+      "text": "Heights are clamped"
+    },
+    {
+      "t": "warn",
+      "text": "Every height lives inside the elevation range you chose for the project. Brushes, noise and bakes all clamp at its limits. Export Heightmap says it plainly: heights outside the range will clamp."
+    },
+    {
+      "t": "p",
+      "text": "Changing the range in **Project Properties** rewrites every height tile. If your ground would be cut off, you are told how much (percent of the map, and how many metres) and offered **Flatten and apply**."
+    },
+    {
+      "t": "h",
+      "text": "World size is forever"
+    },
+    {
+      "t": "p",
+      "text": "Width and depth are set when you create the project and cannot be changed later. Make a test world first if you are unsure."
+    },
+    {
+      "t": "h",
+      "text": "Roads that sit wrong"
+    },
+    {
+      "t": "p",
+      "text": "If a road was edited after the ground under it changed, its carve can go stale, and the build would draw it floating or sunk. Compile Land warns you with a count of stale roads."
+    },
+    {
+      "t": "steps",
+      "items": [
+        "Click **Save & compile again** in the warning. The editor re-carves the roads and checks them.",
+        "If some still miss their ground, it lists them with how far they are off and where."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Partial or failed bakes"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Bake failed**: the tiles in the build are the ones already on disk, not new ones. The error is shown.",
+        "**Partial**: the bake finished with some parts failed. The failed parts are named."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Baked lighting stays in memory"
+    },
+    {
+      "t": "warn",
+      "text": "A lighting bake lives only in the editor's memory until you compile. Bake the lighting and compile in the same session, without reloading the page, or the build will say No baked lighting."
+    },
+    {
+      "t": "p",
+      "text": "Lighting quality trades time for beauty: Draft takes seconds, Medium about 40 seconds, High two to three minutes, Ultra about five."
+    },
+    {
+      "t": "h",
+      "text": "My imported model is black or untextured"
+    },
+    {
+      "t": "list",
+      "items": [
+        "The editor cannot decode **TGA** textures. They pass the file picker but come out black. Convert them to PNG or JPG.",
+        "Some marketplaces ship the textures as a second download in a sibling folder. Check for it.",
+        "Models that reference outside files (.bin, textures) the importer cannot find will fail to import."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Nothing floats in the editor"
+    },
+    {
+      "t": "p",
+      "text": "Buoyant objects only bob in the running world, not in the editor, which has no live water surface for them."
+    },
+    {
+      "t": "tip",
+      "text": "Save often. A crash can only cost you what you did since the last save."
+    },
+    {
+      "t": "banter",
+      "text": "Every gotcha on this page was once a surprise to someone. Usually us."
+    }
   ]
 }

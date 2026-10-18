@@ -5,9 +5,9 @@
   "title": "Objects",
   "blurb": "Trees, rocks, huts, lamp posts. Bring in a model, then place one, or ten thousand.",
   "blocks": [
-    { "t": "p", "text": "Objects are the 3D models you stand on the ground: trees, rocks, huts, lamp posts, a very serious garden gnome. You bring each model into the **library** once, tell the editor how it should behave, and then place as many copies as you like. Placed copies belong to the active layer in the **Objects** group, so select an Objects layer first. A new project starts with one, called Scatter." },
-    { "t": "h", "text": "The object library" },
-    { "t": "p", "text": "Open it with **File ▸ Import ▸ Object…**, or press the **Object Library** button in the options of any placing tool. It works like the material library: **folders** and **groups** on the left, cards in the middle, and a preview on the right that you can drag to turn and scroll to zoom." },
+    {"t": "p", "text": "Objects are the 3D models you stand on the ground: trees, rocks, huts, lamp posts, a very serious garden gnome. You bring each model into the **library** once, tell the editor how it should behave, and then place as many copies as you like. Placed copies belong to the active layer in the **Objects** group, so select an Objects layer first. A new project starts with one, called Scatter. The big topics have their own chapters: **Object materials** (how a model looks), **Collision and physics** (what it bumps into) and **Placing and moving objects** (the tools)."},
+    {"t": "h", "text": "The object library"},
+    {"t": "p", "text": "Open it with **File ▸ Import ▸ Object…**, or press the **Object Library** button in the options of any placing tool. It works like the material library: **folders** and **groups** on the left, cards in the middle, and a preview on the right that you can drag to turn and scroll to zoom."},
     { "t": "list", "items": [
       "**Import** takes **GLB** and **glTF**, **FBX**, and **OBJ**. An OBJ carries no materials of its own, so pick its **MTL** file and its textures in the same selection. Textures can be PNG, JPG, WebP, BMP or GIF. Models that are not glTF are converted and kept as GLB inside your project.",
       "Each card shows the triangle count, and the preview lists the size in metres, how many materials it has, and whether it is rigged or has animation clips. Pick a clip and press play to watch it.",
@@ -16,69 +16,38 @@
       "Each folder has a **Collision** default: **Auto**, **Solid** or **Phantom**. Click the tag beside the folder's name to change it. Everything in the folder follows it unless you set **Collides** on the object itself, and objects you import while a folder is open go into that folder. A **Grass** folder set to Phantom means you never have to think about grass again.",
       "**Groups** are named sets of objects. Press **Group**, click the objects you want, then **Create Group**. A group can go into a scatter palette as one unit, so one brush stroke can sprinkle a whole woodland."
     ] },
-    { "t": "warn", "text": "`.tga` textures cannot be decoded, and a missing texture shows up as a black model. If your model looks untextured, check for a sibling textures folder (asset packs often ship their maps as a second download) or convert the maps to PNG." },
-    { "t": "h", "text": "Configure import" },
-    { "t": "p", "text": "Set an object up once and every copy you place inherits it. There are tabs for **Import options**, **Materials** and **Collision**, and a **Buoyancy** tab appears if you tick **Is buoyant**." },
+    {"t": "warn", "text": "`.tga` textures cannot be decoded, and a missing texture shows up as a black model. If your model looks untextured, check for a sibling textures folder (asset packs often ship their maps as a second download) or convert the maps to PNG."},
+    {"t": "h", "text": "Configure import"},
+    {"t": "p", "text": "Set an object up once and every copy you place inherits it. There are tabs for **Import options**, **Materials** and **Collision**, and a **Buoyancy** tab appears if you tick **Is buoyant**. This chapter covers Import options; the other tabs have chapters of their own."},
     { "t": "table", "head": ["Setting", "What it does"], "rows": [
       ["**Real-world scale**", "Pick a reference (Box, Human, Tree or House) or type a target height, and the model is resized to match. This is how an oversized import comes in sane."],
-      ["**Collision**", "One line saying what a walking character bumps into. **Edit in Collision** opens the Collision tab."],
+      ["**Collision**", "One line saying what a walking character bumps into. **Edit in Collision** opens the Collision tab (see Collision and physics)."],
       ["**Pivot**", "Where the object is held when you place it: Center, Bottom (feet on the ground) or Origin (the model's own origin)."],
       ["**Up axis**", "Y or Z. Switch it if the model lies on its back. The preview updates live."],
       ["**Level of detail**", "Single LOD draws the same mesh at every distance. Custom lets you attach reduced versions that take over as the object shrinks on screen, each with its own switch size. Auto-generate is not available yet."],
       ["**Folder**", "Which library folder it is filed in. The folder's Collision default applies when Collides is set to Folder."]
     ] },
-    { "t": "h", "text": "Collision" },
-    { "t": "p", "text": "The Collision tab shows the shape a walking character really bumps into, drawn over a see-through copy of the model. **Green** faces carry you and **red** faces stop you." },
-    { "t": "table", "head": ["Setting", "What it does"], "rows": [
-      ["**Collides**", "Whether a walking character bumps into it. **Folder** follows the folder it is filed in (see Folders); a folder set to Auto lets grass, bushes and small things through and stops you at everything else. **Solid** always collides, with the shape below. **Phantom** lets you walk straight through."],
-      ["**Shape**", "How it collides. **Auto** uses the outline of the mesh you see, so a rock stops you at the rock and you can walk up its gentle sides. **Primitive** is a list of simple shapes you place yourself: Box, Plane, Cylinder, Capsule or Sphere, each picked from its dropdown. **Trunk** is a post as tall as the model; drag the ring's handle or use **Radius**, and **Measure** puts back the measured one. **Mesh** uses a collision mesh you upload (picking it asks for the file), one solid shape per part, so a hollow or arched shape needs several parts. **Replace** and **Clear** sit under it. The line under the buttons says what you will bump into."],
-      ["**Primitives**", "Click a shape in the preview or the list to select it. Drag its ▢ corners and ● faces to size it, the ◆ in its middle to move it, and the coloured rings to turn it (hold Shift to turn in 15° steps); the sliders do the same with numbers. **+ Add primitive** adds a box, and × removes one. A **Plane** is a thin slab that collides from both sides: tilt one up a staircase and you walk up it like a ramp."],
-      ["**Generate**", "Builds primitives from the model for you. **Box** fits one box around it. **Hull** wraps it in one shape. **Pieces** splits it into several shapes that follow its hollows (an arch keeps its doorway), aiming for the **Pieces** count. You can edit, add to or delete whatever it makes."],
-      ["**Walk slope**", "Faces flatter than this carry you; steeper ones stop you. 50° matches the ground. The colours in the preview follow it as you drag."]
-    ] },
-    { "t": "h", "text": "Sitting on the ground" },
+    {"t": "h", "text": "Sitting on the ground"},
     { "t": "list", "items": [
       "**Ground contact.** By default an object is rigid: it drops from one point, so on a slope it floats on the downhill side and sinks on the uphill side. Switch to **Conforms to the ground** and the bottom of the mesh bends onto the real terrain, fading out over the **Blend height**. Use it for grass, roots, rubble and anything whose base should vanish into the ground.",
       "**Sink into ground** pushes the whole object down by a few centimetres. Picking, the navmesh and the light bake all see the sunk object, not just the pixels.",
       "**Ground shaping** lets an object change the earth around it. **Mound** raises a smooth rise (a tree in its root plate, a boulder) and **Pad** levels flat ground (a house, a shed). **Reach** is how far it spreads and **Rise** or **Max cut / fill** is how much. It is real terrain data, so water, erosion and the navmesh all see it."
     ] },
-    { "t": "tip", "text": "Leave Ground shaping on None for anything you scatter in bulk. Ten thousand tiny mounds is a lot of terrain edits." },
-    { "t": "h", "text": "Foliage, wind and transparency" },
+    {"t": "tip", "text": "Leave Ground shaping on None for anything you scatter in bulk. Ten thousand tiny mounds is a lot of terrain edits."},
+    {"t": "h", "text": "Foliage, wind and transparency"},
     { "t": "list", "items": [
       "**Foliage · wind** bends the object in the wind. How much comes from its height: grass shimmers, a sapling sways, a mature trunk barely moves. **Branches move separately** finds the branches and lets each turn on its own pivot, so the crown does not ride rigidly on the trunk. **Stiffness** nudges it softer or stiffer than its height suggests, and **Sounds like** chooses what the wind sounds like in it (needleleaf, broadleaf, palm, grass, foliage, wood, or silent).",
       "**Transparency** says how the picture's alpha is read. **Auto** decides from the texture. **Cut-out** treats alpha as a shape (leaves, grass, chain-link), so use it if foliage imports as solid rectangles. **Blend** is see-through (glass, smoke). **Opaque** ignores alpha. For cut-outs, **Cut-off** sets where the edge falls and **Edges** chooses Antialiased or Hard. It applies live, so you can watch the edges change."
     ] },
-    { "t": "h", "text": "What other systems make of it" },
-    { "t": "p", "text": "These settings tell the other systems how to treat the object." },
+    {"t": "h", "text": "What other systems make of it"},
+    {"t": "p", "text": "These settings tell the other systems how to treat the object. (**Walk on it**, which tells the navmesh, is in Collision and physics, next to the other things about feet.)"},
     { "t": "table", "head": ["Setting", "What it does"], "rows": [
       ["**Blocks light**", "What the light bake traces. **Solid** is an opaque box (buildings, rocks). **Foliage** lets light dapple through (trees, bushes). **None** ignores it (grass, small props)."],
-      ["**Walk on it**", "What the navmesh lets a character stand on. **No** is a plain obstacle. **Box top** is the flat top of its bounding box (platforms, flat roofs). **Collision mesh** is every surface of it."],
       ["**Sounds like**", "The surface the sound bake treats it as. A surface type gives it that material's absorption, scattering and transmission. **Transparent** removes it as an obstacle for sound."],
-      ["**Is buoyant**", "Adds the **Buoyancy** tab, with a box collider, density presets, a **Water mask** that keeps the sea out of a hull (see Water) and a wind preview. A buoyant object floats on a-water's sea. The editor has no sea, so it will only float in a built world."]
+      ["**Is buoyant**", "Adds the **Buoyancy** tab, with a box collider, density presets, a **Water mask** that keeps the sea out of a hull (see Buoyancy) and a wind preview. A buoyant object floats on a-water's sea. The editor has no sea, so it will only float in a built world."]
     ] },
-    { "t": "h", "text": "Splitting an object" },
-    { "t": "p", "text": "Some models arrive as one big lump: an entire village in one file. **Split into separate assets** carves one model into many. Pick **Separate objects (by proximity)**, **By node**, or **Spatial grid**, then press **Split**. It is disabled for rigged models because splitting would break the skeleton. It is also the opposite of attaching LODs, which add detail levels to one object." },
-    { "t": "h", "text": "The Materials tab" },
-    { "t": "p", "text": "Each material slot on a model can have its own maps assigned by hand, so you can fix or restyle a model without leaving the editor: **Albedo**, **Normal** (with a GL/DX flip), **Surface** (AO, roughness and metalness, with the same channel chips as terrain materials) and **Emissive**. Where a map does not supply a channel, a flat slider stands in. There is also a setting for which sides of a face are drawn, which cards such as grass and leaves need to be set to both." },
-    { "t": "h", "text": "Placing objects" },
-    { "t": "table", "head": ["Tool", "What it does"], "rows": [
-      ["{{Place}}**Single**", "Click to place one. Options: **Scale**, **Scale Var**, **Tilt Jitter**, and **Align** to the world or the surface normal (the default)."],
-      ["{{Scatter}}**Scatter**", "Drag to scatter inside the brush. **Paint** is **Fill** (keeps adding while you hold still) or **Sprinkle** (one dab per movement). **Density** sets how crowded it is, and **Spacing** overrides it, in centimetres (0 is automatic). **Avoid: Existing** fills gaps instead of stacking, and **Stroke only** lets two species interleave. **Scale Var**, **Rotation Var** and **Group Scale** add variety."],
-      ["{{Line}}**Line**", "Drag a straight run. Objects are laid along it at **Spacing** (in metres) with some **Jitter**, and **Align** to the path or the world."],
-      ["{{Path}}**Path**", "Click points; double-click or [[Enter]] finishes, [[Esc]] cancels. Same options as Line."],
-      ["{{Ruler}}**Scale Marker**", "Leaves a size reference (Box, Human or Tree, with a height you can set) so you can judge scale. The label can be Off, Inline or Floating. Markers are not placed objects. **Clear markers** removes them."],
-      ["{{Eraser}}**Erase**", "Drag to delete every object under the brush."]
-    ] },
-    { "t": "p", "text": "Scatter, Line and Path use a **palette**, which belongs to the active Objects layer. Click tiles to add objects or groups, and each entry gets a weight slider so you can say how often it turns up. An empty palette uses the object you picked. **Scale** multiplies the whole palette." },
-    { "t": "h", "text": "Moving things around" },
-    { "t": "list", "items": [
-      "{{Select}}**Pick Object** and {{Marquee}}**Marquee** select objects. [[Shift]] adds, [[Ctrl]] subtracts.",
-      "{{Move}}**Move**, {{Rotate}}**Rotate** and {{Scale}}**Scale** give you a gizmo with handles. Scale can go along one axis at a time. A transform panel lets you type exact values.",
-      "**Move** can be locked to an axis, and works in **World** or **Local** space.",
-      "For Rotate and Scale, [[Shift]]-click the ground to put the pivot cursor (amber) where you want to turn or grow from.",
-      "**Snap** is Off by default. Choose **Grid** in the Move options to set a **Grid Size** and **Grid Offset**, and hold [[Ctrl]] to ignore the grid for one drag. Rotate has **Snap to Angle** and an **Angle Step**.",
-      "{{Link}}**Link / Unlink** joins several selected objects (lights and sounds too) into one compound object. Select one linked object and press it again to unlink."
-    ] },
-    { "t": "banter", "text": "Warning: scattering 40,000 daisies is easy. Making them look intentional is the art." }
+    {"t": "h", "text": "Splitting an object"},
+    {"t": "p", "text": "Some models arrive as one big lump: an entire village in one file. **Split into separate assets** carves one model into many. Pick **Separate objects (by proximity)**, **By node**, or **Spatial grid**, then press **Split**. It is disabled for rigged models because splitting would break the skeleton. It is also the opposite of attaching LODs, which add detail levels to one object."},
+    {"t": "banter", "text": "A model is a promise. The library is where you find out whether it kept it."}
   ]
 }

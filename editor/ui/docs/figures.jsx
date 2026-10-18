@@ -223,17 +223,20 @@ function BakeFlow({ labels }) {
 function ModifierCard({ labels }) {
   const rows = ["stroke", "click", "select", "world"];
   return (
-    <Fig h={190} title={L(labels, "alt")}>
-      <rect x="10" y="10" width="460" height="170" rx="6" className="fg-box" />
+    <Fig h={244} title={L(labels, "alt")}>
+      <rect x="10" y="10" width="460" height="224" rx="6" className="fg-box" />
       <rect x="26" y="24" width="64" height="30" rx="5" className="fg-key" /><T x="58" y="44" anchor="middle" cls="fg-t fg-b">Shift</T>
       <T x="104" y="44" cls="fg-t fg-b">{L(labels, "head")}</T>
-      {rows.map((k, i) => (
-        <g key={k}>
-          <T x="30" y={84 + i * 24} cls="fg-t fg-dimt">{L(labels, k + "A")}</T>
-          <path d={`M170 ${80 + i * 24} H196`} className="fg-line fg-arrow" />
-          <T x="206" y={84 + i * 24} cls="fg-t">{L(labels, k + "B")}</T>
-        </g>
-      ))}
+      {rows.map((k, i) => {
+        const y = 82 + i * 38;
+        return (
+          <g key={k}>
+            <T x="30" y={y} cls="fg-t fg-dimt">{L(labels, k + "A")}</T>
+            <path d={`M34 ${y + 14} H50 M46 ${y + 11} L50 ${y + 14} L46 ${y + 17}`} className="fg-line fg-arrow" />
+            <T x="58" y={y + 18} cls="fg-t fg-b">{L(labels, k + "B")}</T>
+          </g>
+        );
+      })}
     </Fig>
   );
 }
@@ -454,6 +457,359 @@ function HeightmapTiles({ labels }) {
   );
 }
 
+/* ---- the engine: who answers "can I stand here?" ---- */
+function PhysicsPipeline({ labels }) {
+  const box = (x, y, w, key, hot) => (
+    <g key={key}>
+      <rect x={x} y={y} width={w} height="54" rx="5" className={hot ? "fg-box fg-hot" : "fg-box"} />
+      <T x={x + w / 2} y={y + 24} anchor="middle" cls="fg-t fg-b">{L(labels, key)}</T>
+      <T x={x + w / 2} y={y + 40} anchor="middle" cls="fg-t fg-faintt">{L(labels, key + "2")}</T>
+    </g>
+  );
+  return (
+    <Fig h={150} title={L(labels, "alt")}>
+      {box(8, 30, 104, "ask")}
+      {box(136, 30, 104, "grid")}
+      {box(264, 30, 104, "rapier", true)}
+      {box(392, 30, 80, "answer")}
+      <path d="M112 57 H134 M240 57 H262 M368 57 H390" className="fg-line fg-arrow" />
+      <T x="188" y="22" anchor="middle" cls="fg-t fg-faintt">{L(labels, "ours")}</T>
+      <T x="316" y="22" anchor="middle" cls="fg-t fg-faintt">{L(labels, "theirs")}</T>
+      <path d="M8 100 H472" className="fg-line fg-faint fg-dash" />
+      <T x="240" y="124" anchor="middle" cls="fg-t fg-dimt">{L(labels, "note")}</T>
+      <T x="240" y="142" anchor="middle" cls="fg-t fg-faintt">{L(labels, "note2")}</T>
+    </Fig>
+  );
+}
+
+/* ---- the four shapes a thing can collide as ---- */
+function CollisionShapes({ labels }) {
+  const tile = (x, key) => (
+    <g key={key}>
+      <rect x={x} y="14" width="108" height="150" rx="4" className="fg-view" />
+      <path d={`M${x + 4} 140 H${x + 104}`} className="fg-line fg-faint" />
+      <T x={x + 54} y="184" anchor="middle" cls="fg-t fg-b">{L(labels, key)}</T>
+      <T x={x + 54} y="200" anchor="middle" cls="fg-t fg-faintt">{L(labels, key + "2")}</T>
+    </g>
+  );
+  return (
+    <Fig h={214} title={L(labels, "alt")}>
+      {tile(8, "auto")}
+      {tile(126, "prim")}
+      {tile(244, "trunk")}
+      {tile(362, "mesh")}
+      {/* auto: a rock, ghost model with the hull around it */}
+      <path d="M26 140 L38 96 L60 78 L88 90 L102 140Z" className="fg-ghost" />
+      <path d="M22 140 L36 90 L60 72 L92 86 L106 140Z" className="fg-carry" fillOpacity="0.2" />
+      {/* primitives: a hut = box + sloped plane + cylinder chimney */}
+      <rect x="140" y="104" width="64" height="36" className="fg-block" />
+      <path d="M136 106 L172 74 L208 106Z" className="fg-carry" />
+      <rect x="190" y="82" width="10" height="22" className="fg-block" />
+      <path d="M216 140 L232 116" className="fg-line fg-accent" />
+      {/* trunk: a tree and a post */}
+      <circle cx="298" cy="62" r="30" className="fg-ghost" />
+      <rect x="292" y="88" width="12" height="52" className="fg-ghost" />
+      <rect x="289" y="40" width="18" height="100" rx="3" className="fg-block" />
+      <circle cx="298" cy="40" r="3" className="fg-gizmo" />
+      {/* mesh: an arch in several parts */}
+      <rect x="376" y="96" width="20" height="44" className="fg-block" />
+      <rect x="428" y="96" width="20" height="44" className="fg-block" />
+      <rect x="376" y="76" width="72" height="20" rx="8" className="fg-carry" />
+      <path d="M396 140 V112 Q412 94 428 112 V140" className="fg-line fg-faint fg-dash" />
+    </Fig>
+  );
+}
+
+/* ---- walk slope: flat enough carries you, steep stops you ---- */
+function WalkSlope({ labels }) {
+  return (
+    <Fig h={210} title={L(labels, "alt")}>
+      <rect x="8" y="8" width="464" height="170" rx="4" className="fg-view" />
+      <path d="M8 160 H472" className="fg-line fg-faint" />
+      {/* a rock: top and gentle face carry, the cliff face blocks */}
+      <path d="M70 160 L84 70 L150 56 L206 60 L214 160Z" className="fg-ghost" />
+      <path d="M150 56 L206 60" className="fg-carry" />
+      <path d="M84 70 L150 56" className="fg-carry" />
+      <path d="M70 160 L84 70" className="fg-block" />
+      <path d="M206 60 L214 160" className="fg-block" />
+      {/* a walker on top */}
+      <circle cx="148" cy="38" r="5" className="fg-dot" /><path d="M148 43 V54" className="fg-line fg-accent" />
+      <T x="148" y="26" anchor="middle" cls="fg-t fg-b">{L(labels, "you")}</T>
+      {/* the angle: 50 degrees, drawn true */}
+      <path d="M280 160 H400" className="fg-line fg-faint" />
+      <path d="M280 160 L370 53" className="fg-line fg-accent" />
+      <path d="M322 160 A42 42 0 0 0 306 128" className="fg-line fg-dash" />
+      <T x="328" y="150" cls="fg-t fg-b">{L(labels, "angle")}</T>
+      <T x="376" y="52" cls="fg-t fg-faintt">{L(labels, "limit")}</T>
+      <rect x="24" y="20" width="14" height="10" className="fg-carry" /><T x="44" y="29" cls="fg-t">{L(labels, "carry")}</T>
+      <rect x="24" y="38" width="14" height="10" className="fg-block" /><T x="44" y="47" cls="fg-t">{L(labels, "block")}</T>
+      <T x="240" y="200" anchor="middle" cls="fg-t fg-faintt">{L(labels, "key")}</T>
+    </Fig>
+  );
+}
+
+/* ---- the Collides decision ---- */
+function CollidesRule({ labels }) {
+  const node = (x, y, w, key, hot) => (
+    <g key={key}>
+      <rect x={x} y={y} width={w} height="34" rx="5" className={hot ? "fg-box fg-hot" : "fg-box"} />
+      <T x={x + w / 2} y={y + 21} anchor="middle" cls="fg-t fg-b">{L(labels, key)}</T>
+    </g>
+  );
+  return (
+    <Fig h={210} title={L(labels, "alt")}>
+      {node(8, 88, 110, "collides", true)}
+      {node(190, 20, 100, "solid")}
+      {node(190, 88, 100, "folder")}
+      {node(190, 156, 100, "phantom")}
+      <path d="M118 98 L188 40 M118 105 H188 M118 112 L188 172" className="fg-line fg-arrow" />
+      <path d="M290 37 H340 M290 173 H340" className="fg-line fg-arrow" />
+      <T x="346" y="41" cls="fg-t">{L(labels, "solidr")}</T>
+      <T x="346" y="177" cls="fg-t">{L(labels, "phantomr")}</T>
+      <path d="M290 105 H312" className="fg-line fg-arrow" />
+      <rect x="314" y="64" width="158" height="82" rx="5" className="fg-box" />
+      <T x="322" y="82" cls="fg-t fg-b">{L(labels, "tag")}</T>
+      <T x="322" y="102" cls="fg-t fg-dimt">{L(labels, "t1")}</T>
+      <T x="322" y="119" cls="fg-t fg-dimt">{L(labels, "t2")}</T>
+      <T x="322" y="136" cls="fg-t fg-dimt">{L(labels, "t3")}</T>
+    </Fig>
+  );
+}
+
+/* ---- the Collision tab, labelled ---- */
+function CollisionTabMap({ labels }) {
+  return (
+    <Fig h={250} title={L(labels, "alt")}>
+      <rect x="4" y="4" width="472" height="242" rx="4" className="fg-win" />
+      <rect x="4" y="4" width="472" height="22" className="fg-bar" />
+      {["Import options", "Materials", "Collision"].map((n, i) =>
+        <g key={n}><rect x={12 + i * 86} y="7" width="80" height="16" rx="3" className={i === 2 ? "fg-box fg-hot" : "fg-box"} /><T x={52 + i * 86} y="19" anchor="middle" cls="fg-t">{n}</T></g>)}
+      <rect x="12" y="34" width="288" height="204" rx="4" className="fg-view" />
+      <path d="M36 200 L52 140 L100 112 L152 126 L172 200Z" className="fg-ghost" />
+      <path d="M52 140 L100 112 L152 126" className="fg-carry" />
+      <path d="M36 200 L52 140 M152 126 L172 200" className="fg-block" />
+      <rect x="196" y="140" width="64" height="60" className="fg-block" fillOpacity="0.35" />
+      <circle cx="228" cy="140" r="3" className="fg-gizmo" /><circle cx="260" cy="170" r="3" className="fg-gizmo" />
+      <T x="156" y="56" anchor="middle" cls="fg-t fg-b">{L(labels, "preview")}</T>
+      <T x="20" y="230" cls="fg-t fg-faintt">{L(labels, "colours")}</T>
+      {[["collides", 42, 3], ["shape", 94, 4], ["walking", 190, 1]].map(([k, y, n]) => (
+        <g key={k}>
+          <rect x="310" y={y} width="158" height={k === "shape" ? 88 : 40} rx="4" className="fg-box" />
+          <T x="318" y={y + 15} cls="fg-t fg-b">{L(labels, k)}</T>
+          {k === "walking"
+            ? <rect x="318" y={y + 24} width="140" height="5" rx="2.5" className="fg-chip" />
+            : <g>{Array.from({ length: n }, (_, i) => {
+                const x = 318 + i * (k === "shape" ? 35 : 47), w = k === "shape" ? 32 : 44;
+                const name = (k === "shape" ? ["Auto", "Prim.", "Trunk", "Mesh"] : ["Folder", "Solid", "Phantom"])[i];
+                return <g key={i}><rect x={x} y={y + 22} width={w} height="12" rx="3" className={i === 0 ? "fg-box fg-hot" : "fg-box"} />
+                  <text x={x + w / 2} y={y + 31} textAnchor="middle" className="fg-t" style={{ fontSize: 8 }}>{name}</text></g>;
+              })}</g>}
+        </g>
+      ))}
+      <rect x="318" y="134" width="96" height="12" rx="3" className="fg-box" /><text x="324" y="143" className="fg-t fg-faintt" style={{ fontSize: 8.5 }}>{L(labels, "gen")}</text>
+      <rect x="420" y="134" width="40" height="12" rx="3" className="fg-box fg-hot" />
+      <rect x="318" y="152" width="140" height="10" rx="2" className="fg-chip" />
+      <rect x="318" y="166" width="140" height="10" rx="2" className="fg-chip" />
+    </Fig>
+  );
+}
+
+/* ---- a model's faces are already grouped into material slots ---- */
+function MaterialSlots({ labels }) {
+  const row = (y, key, hot) => (
+    <g key={key}>
+      <rect x="290" y={y} width="182" height="86" rx="5" className={hot ? "fg-box fg-hot" : "fg-box"} />
+      <T x="298" y={y + 16} cls="fg-t fg-b">{L(labels, key)}</T>
+      {["albedo", "normal", "surface", "emissive"].map((m, i) => (
+        <g key={m}>
+          <rect x={298 + i * 43} y={y + 26} width="38" height="26" rx="3" className="fg-chip" />
+          <T x={317 + i * 43} y={y + 62} anchor="middle" cls="fg-t fg-faintt" >{L(labels, m)}</T>
+        </g>
+      ))}
+      <T x="298" y={y + 80} cls="fg-t fg-dimt">{L(labels, "faces")}</T>
+    </g>
+  );
+  return (
+    <Fig h={214} title={L(labels, "alt")}>
+      {/* a little hut: walls are one material, roof another */}
+      <rect x="40" y="110" width="150" height="80" className="fg-ghost" />
+      <path d="M26 112 L115 48 L204 112Z" className="fg-block" />
+      <rect x="40" y="110" width="150" height="80" className="fg-carry" fillOpacity="0.25" />
+      <rect x="98" y="142" width="34" height="48" className="fg-box" />
+      <T x="115" y="206" anchor="middle" cls="fg-t fg-b">{L(labels, "model")}</T>
+      {row(10, "slot1", true)}
+      {row(112, "slot2")}
+      <path d="M200 86 C 240 86 250 50 288 50" className="fg-line fg-arrow fg-dash" />
+      <path d="M150 150 C 220 150 250 150 288 154" className="fg-line fg-arrow fg-dash" />
+    </Fig>
+  );
+}
+
+/* ---- Dry Zone: hide the sea where it floods a valley below sea level ---- */
+function DryZone({ labels }) {
+  const land = "M0 62 C40 40 80 36 100 78 C112 110 130 128 160 128 C190 128 204 112 214 78 C226 38 250 40 270 50 V160 H0Z";
+  const panel = (x, dry) => (
+    <g transform={`translate(${x} 0)`}>
+      <rect x="0" y="10" width="226" height="150" rx="4" className="fg-view" />
+      <path d="M2 86 H224 V160 H2Z" className="fg-water" />
+      {dry && <rect x="92" y="60" width="92" height="70" fill="var(--bg-app)" />}
+      <g clipPath="url(#fgdz-c)"><path d={land} transform="translate(-22 0)" style={{ fill: "var(--text-faint)" }} /></g>
+      <path d="M2 86 H92 M184 86 H224" className="fg-line fg-faint fg-dash" />
+      {dry && <rect x="92" y="60" width="92" height="70" rx="3" className="fg-ring fg-dash" />}
+    </g>
+  );
+  return (
+    <Fig h={216} title={L(labels, "alt")}>
+      <defs><clipPath id="fgdz-c"><rect x="0" y="10" width="226" height="150" /></clipPath></defs>
+      {panel(8, false)}
+      {panel(246, true)}
+      <T x="121" y="180" anchor="middle" cls="fg-t fg-b">{L(labels, "without")}</T>
+      <T x="359" y="180" anchor="middle" cls="fg-t fg-b">{L(labels, "with")}</T>
+      <T x="14" y="80" cls="fg-t fg-faintt">{L(labels, "sea")}</T>
+      <T x="238" y="202" anchor="middle" cls="fg-t fg-faintt">{L(labels, "valley")}</T>
+      <T x="338" y="54" anchor="middle" cls="fg-t fg-b">{L(labels, "zone")}</T>
+    </Fig>
+  );
+}
+
+/* ---- a floating box: draft = height x density / sea ---- */
+function BuoyancyBox({ labels }) {
+  const stops = [["cork", 0.24], ["hull", 0.30], ["pine", 0.50], ["oak", 0.75], ["ice", 0.92]];
+  const X = (d) => 28 + (d / 1.5) * 424;
+  return (
+    <Fig h={260} title={L(labels, "alt")}>
+      <rect x="8" y="8" width="464" height="146" rx="4" className="fg-view" />
+      <path d="M8 97.5 H472 V154 H8Z" className="fg-water" />
+      {/* the boat inside its box */}
+      <path d="M150 74 L336 74 L314 118 L172 118Z" className="fg-ghost" />
+      <rect x="150" y="48" width="186" height="70" className="fg-ring fg-dash" />
+      {[[150, 48], [336, 48], [150, 118], [336, 118]].map(([x, y], i) => <rect key={i} x={x - 3} y={y - 3} width="6" height="6" className="fg-gizmo" />)}
+      <path d="M8 97.5 H472" className="fg-line fg-accent" />
+      <T x="16" y="91" cls="fg-t fg-b">{L(labels, "sea")}</T>
+      {/* height: the whole box, on the right. draft: waterline to box bottom, on the left */}
+      <path d="M350 48 H362 M350 118 H362 M356 48 V118" className="fg-line fg-faint" />
+      <T x="368" y="86" cls="fg-t">{L(labels, "height")}</T>
+      <path d="M124 97.5 H138 M124 118 H138 M131 97.5 V118" className="fg-line fg-accent" />
+      <T x="120" y="112" anchor="end" cls="fg-t fg-b">{L(labels, "draft")}</T>
+      <T x="243" y="40" anchor="middle" cls="fg-t fg-faintt">{L(labels, "box")}</T>
+      <T x="243" y="144" anchor="middle" cls="fg-t fg-dimt">{L(labels, "rule")}</T>
+      {/* the density line */}
+      <path d="M28 214 H452" className="fg-line fg-faint" />
+      <path d={`M${X(1.025)} 198 V230`} className="fg-line fg-accent" />
+      <T x={X(1.025)} y="192" anchor="middle" cls="fg-t fg-b">{L(labels, "seaD")}</T>
+      {stops.map(([k, d], i) => (
+        <g key={k}><circle cx={X(d)} cy="214" r="3.5" className="fg-dot" />
+          <T x={X(d)} y={i % 2 ? 236 : 250} anchor="middle" cls="fg-t fg-dimt">{L(labels, k)}</T></g>))}
+      <T x={X(1.025) + 8} y="238" cls="fg-t fg-faintt">{L(labels, "sinks")}</T>
+      <T x="28" y="176" cls="fg-t fg-faintt">{L(labels, "floats")}</T>
+    </Fig>
+  );
+}
+
+/* ---- the water mask: a hull with and without it ---- */
+function WaterMask({ labels }) {
+  const hull = (x, masked) => (
+    <g transform={`translate(${x} 0)`}>
+      <rect x="0" y="10" width="226" height="130" rx="4" className="fg-view" />
+      <path d="M0 80 H226 V140 H0Z" className="fg-water" />
+      {/* the sea inside the hull, drawn as a lighter band that the mask removes */}
+      {!masked && <path d="M58 80 H168 L158 110 H68Z" className="fg-water" opacity="0.9" />}
+      <path d="M40 56 L40 66 L62 118 H164 L186 66 L186 56" className="fg-line" style={{ strokeWidth: 3 }} />
+      {masked && <rect x="68" y="112" width="90" height="5" rx="2" fill="#d96fa8" />}
+      {masked && <path d="M68 112 V80 M158 112 V80" className="fg-line fg-faint fg-dash" />}
+      {masked && <rect x="68" y="80" width="90" height="32" fill="var(--bg-app)" fillOpacity="0.9" />}
+      <path d="M0 80 H40 M186 80 H226" className="fg-line fg-accent" />
+    </g>
+  );
+  return (
+    <Fig h={190} title={L(labels, "alt")}>
+      {hull(8, false)}
+      {hull(246, true)}
+      <T x="121" y="162" anchor="middle" cls="fg-t fg-b">{L(labels, "without")}</T>
+      <T x="359" y="162" anchor="middle" cls="fg-t fg-b">{L(labels, "with")}</T>
+      <T x="359" y="180" anchor="middle" cls="fg-t fg-faintt">{L(labels, "mask")}</T>
+      <T x="121" y="180" anchor="middle" cls="fg-t fg-faintt">{L(labels, "flooded")}</T>
+    </Fig>
+  );
+}
+
+/* ---- a spot-light cookie: the picture, the beam through it, the pool it leaves ---- */
+function SpotCookie({ labels }) {
+  const pane = [[18, 38], [74, 38], [18, 94], [74, 94]];
+  const k = 138 / 52;                       // ground distance / plate distance from the lamp
+  const gx = (x) => 240 + (x - 240) * k;    // where a point on the plate lands on the ground
+  const lit = [[211, 236], [244, 269]];
+  return (
+    <Fig h={212} title={L(labels, "alt")}>
+      <defs><clipPath id="fgsc-c"><circle cx="412" cy="90" r="60" /></clipPath></defs>
+      {/* the cookie: a picture, white = light passes */}
+      <rect x="10" y="30" width="120" height="120" rx="3" fill="#141414" stroke="var(--border)" />
+      {pane.map(([x, y], i) => <rect key={i} x={x} y={y} width="48" height="48" fill="#f4f1e8" />)}
+      <T x="70" y="168" anchor="middle" cls="fg-t fg-b">{L(labels, "cookie")}</T>
+      <T x="70" y="182" anchor="middle" cls="fg-t fg-faintt">{L(labels, "cookieNote")}</T>
+      {/* the beam, from the side */}
+      <path d="M240 32 L147 170 H333Z" fill="var(--warn)" fillOpacity="0.1" />
+      <path d="M240 32 L147 170 M240 32 L333 170" className="fg-line fg-faint fg-dash" />
+      {lit.map(([a, b], i) => <path key={i} d={`M240 32 L${gx(a)} 170 H${gx(b)}Z`} fill="var(--warn)" fillOpacity="0.38" />)}
+      <path d="M133 90 L203 84" className="fg-line fg-faint fg-dash" />
+      <path d="M205 84 H211 M236 84 H244 M269 84 H275" className="fg-line" style={{ strokeWidth: 4 }} />
+      <path d="M232 16 H248 L252 31 H228Z" className="fg-ghost" />
+      <path d="M140 170 H340" className="fg-line fg-faint" />
+      {lit.map(([a, b], i) => <path key={i} d={`M${gx(a)} 170 H${gx(b)}`} style={{ stroke: "var(--warn)", strokeWidth: 5, strokeLinecap: "round" }} />)}
+      <T x="262" y="24" cls="fg-t fg-b">{L(labels, "spot")}</T>
+      <T x="282" y="88" cls="fg-t fg-b">{L(labels, "plate")}</T>
+      <T x="240" y="190" anchor="middle" cls="fg-t fg-b">{L(labels, "ground")}</T>
+      <T x="240" y="204" anchor="middle" cls="fg-t fg-faintt">{L(labels, "side")}</T>
+      {/* the pool it leaves, from above */}
+      <rect x="352" y="30" width="120" height="120" className="fg-view" />
+      <g clipPath="url(#fgsc-c)">
+        {pane.map(([x, y], i) => <rect key={i} x={x + 342} y={y} width="48" height="48" fill="var(--warn)" fillOpacity="0.85" />)}
+      </g>
+      <rect x="352" y="30" width="120" height="120" className="fg-line fg-faint fg-dash" />
+      <circle cx="412" cy="90" r="60" className="fg-ring" />
+      <T x="412" y="168" anchor="middle" cls="fg-t fg-b">{L(labels, "pool")}</T>
+      <T x="412" y="182" anchor="middle" cls="fg-t fg-faintt">{L(labels, "poolNote")}</T>
+    </Fig>
+  );
+}
+
+/* ---- the Buoyancy tab, labelled ---- */
+function BuoyancyTabMap({ labels }) {
+  const sect = (y, h, key, body) => (
+    <g key={key}>
+      <rect x="310" y={y} width="158" height={h} rx="4" className="fg-box" />
+      <T x="318" y={y + 14} cls="fg-t fg-b">{L(labels, key)}</T>
+      {body}
+    </g>
+  );
+  const bar = (x, y, w) => <rect x={x} y={y} width={w} height="5" rx="2.5" className="fg-chip" />;
+  const chips = (y, names, hot) => names.map((n, i) => (
+    <g key={n}><rect x={318 + i * 36} y={y} width="33" height="12" rx="3" className={i === hot ? "fg-box fg-hot" : "fg-box"} />
+      <text x={318 + i * 36 + 16.5} y={y + 9} textAnchor="middle" className="fg-t" style={{ fontSize: 8 }}>{n}</text></g>));
+  return (
+    <Fig h={262} title={L(labels, "alt")}>
+      <rect x="4" y="4" width="472" height="254" rx="4" className="fg-win" />
+      <rect x="4" y="4" width="472" height="22" className="fg-bar" />
+      {[["Import options", 86], ["Materials", 62], ["Collision", 60], ["Buoyancy", 62]].map(([n, w], i, a) => {
+        const x = 12 + a.slice(0, i).reduce((t, [, v]) => t + v + 6, 0);
+        return <g key={n}><rect x={x} y="7" width={w} height="16" rx="3" className={i === 3 ? "fg-box fg-hot" : "fg-box"} /><T x={x + w / 2} y="19" anchor="middle" cls="fg-t" >{n}</T></g>;
+      })}
+      <rect x="12" y="34" width="288" height="216" rx="4" className="fg-view" />
+      <path d="M12 150 H300 V250 H12Z" className="fg-water" />
+      <path d="M70 130 L230 130 L212 172 H88Z" className="fg-ghost" />
+      <rect x="62" y="104" width="176" height="68" className="fg-ring fg-dash" />
+      {[[62, 104], [238, 104], [62, 172], [238, 172]].map(([x, y], i) => <rect key={i} x={x - 3} y={y - 3} width="6" height="6" className="fg-gizmo" />)}
+      <path d="M12 150 H300" className="fg-line fg-accent" />
+      <T x="156" y="56" anchor="middle" cls="fg-t fg-b">{L(labels, "preview")}</T>
+      <T x="20" y="242" cls="fg-t fg-faintt">{L(labels, "waterline")}</T>
+      {sect(34, 48, "box", <g>{bar(318, 54, 140)}{bar(318, 63, 140)}{bar(318, 72, 140)}</g>)}
+      {sect(88, 66, "density", <g>{chips(110, ["Cork", "Hull", "Pine", "Oak"], 2)}{bar(318, 130, 140)}<text x="318" y="148" className="fg-t fg-faintt" style={{ fontSize: 9 }}>{L(labels, "floats")}</text></g>)}
+      {sect(160, 40, "mask", <g>{chips(182, ["None", "Auto", "Mesh"], 1)}</g>)}
+      {sect(206, 44, "wind", <g><rect x="318" y="228" width="140" height="14" rx="3" className="fg-box fg-hot" /></g>)}
+    </Fig>
+  );
+}
+
 export const FIGURES = {
   "panels-map": PanelsMap,
   "workspaces": Workspaces,
@@ -471,4 +827,15 @@ export const FIGURES = {
   "minimap-tour": MiniMapTour,
   "heightmap-greys": HeightmapGreys,
   "heightmap-tiles": HeightmapTiles,
+  "physics-pipeline": PhysicsPipeline,
+  "collision-shapes": CollisionShapes,
+  "walk-slope": WalkSlope,
+  "collides-rule": CollidesRule,
+  "collision-tab-map": CollisionTabMap,
+  "material-slots": MaterialSlots,
+  "dry-zone": DryZone,
+  "spot-cookie": SpotCookie,
+  "buoyancy-box": BuoyancyBox,
+  "water-mask": WaterMask,
+  "buoyancy-tab-map": BuoyancyTabMap,
 };

@@ -2,23 +2,26 @@
   "id": "water",
   "group": "world",
   "order": 10,
-  "title": "Water and buoyancy",
+  "title": "Water",
   "blurb": "You say where the water wants to be. Gravity does the paperwork.",
   "blocks": [
-    { "t": "h", "text": "The idea: intents, then Solve" },
-    { "t": "p", "text": "You do not draw rivers. You place **intents** (a lake here, a spring there) and then press **Solve Water**. The solver works out the extent, the flow and the falls. Sea level is set in **Project Properties**." },
-    { "t": "fig", "id": "lake-level", "caption": "A lake fills to its level. Whatever it cannot hold spills out as a river.",
-      "labels": { "alt": "A lake in a basin with a river leaving it", "level": "lake level", "lake": "Lake", "river": "overflow becomes a river" } },
-    { "t": "h", "text": "The water tools" },
+    {"t": "h", "text": "The idea: intents, then Solve"},
+    {"t": "p", "text": "You do not draw rivers. You place **intents** (a lake here, a spring there) and then press **Solve Water**. The solver works out the extent, the flow and the falls. Sea level is set in **Project Properties**."},
+    {"t": "fig", "id": "lake-level", "caption": "A lake fills to its level. Whatever it cannot hold spills out as a river.", "labels": {"alt": "A lake in a basin with a river leaving it", "level": "lake level", "lake": "Lake", "river": "river"}},
+    {"t": "h", "text": "The water tools"},
     { "t": "table", "head": ["Tool", "What it does"], "rows": [
-      ["{{Lake}}**Lake**", "Click to place a lake. Set its **Level**, or pick a preset (Calm tarn, Murky pond, Clear lake). The level always wins, and overflow becomes rivers."],
-      ["{{Brush}}**Lake Paint**", "Paint where a lake should be. One painted lake per water layer."],
-      ["{{Spring}}**Water Source**", "A spring or inflow. Options: Flow Volume, Direction, Width, Height, Depth, Particle Life, Spray."],
-      ["{{Eraser}}**Dry Zone**", "Paint to hide water (or Restore it) in places you do not want any, such as inside a building."]
+      ["{{Lake}}**Lake**", "Click to place a lake. **Where** you click picks the basin it fills; **Water Level** sets how high the water stands, as a height in metres on the same scale as sea level. Drag the slider and the water rises and falls live. The level always wins: if the basin cannot hold it, the overflow pours off the low edges as rivers. The marker is **blue** when the lake is contained and **amber** when it overflows. Click a marker to retune it, drag it to move it, [[Shift]]-click to delete it. The **Settings** dropdown (Calm tarn, Murky pond, Clear lake) is not wired up yet: picking one changes nothing, so you can ignore it."],
+      ["{{Brush}}**Lake Paint**", "Paint the shape of a lake by hand, for when a level alone does not give you the shape you want. The water cannot leave the painted area. One painted lake per water layer: paint it first, then drop a **Lake** marker inside it to set the level. Where the painted edge dips below that level, rivers pour out. [[Shift]]-drag (or the **Erase** mode) rubs it out."],
+      ["{{Spring}}**Water Source**", "A spring or inflow, flowing forever. **Flow Volume** is the main dial (about 20% is a brook, 50% a creek, 100% a river of 100 m³/s). The solver runs it downhill, pools it, and marks falls and whitewater. Also: Direction, Width, Height, Depth, Particle Life, Spray."],
+      ["{{Eraser}}**Dry Zone**", "Paint where still water is not allowed to stand: the ocean and lakes alike. Use it to hide the sea in valleys that dip below sea level (see below), or to drain a bay with a strip across its mouth. Rivers still flow across it. **Hide water** paints, **Restore** (or [[Shift]]-drag) puts the water back. **Solve Water** applies it, and the sea updates live."]
     ] },
-    { "t": "tip", "text": "There is no river tool, and you do not need one. Rivers come from **Water Sources** and from **Lakes** that overflow. Solve Water runs them downhill on its own." },
-    { "t": "h", "text": "Solve Water" },
-    { "t": "p", "text": "In the Properties pane of a water layer, **Solve Water** runs the hydrology. The ⚙ button opens its settings:" },
+    {"t": "tip", "text": "There is no river tool, and you do not need one. Rivers come from **Water Sources** and from **Lakes** that overflow. Solve Water runs them downhill on its own."},
+    {"t": "h", "text": "Dry Zone: the valley below the sea"},
+    {"t": "p", "text": "The sea sits at one level everywhere. So a valley that dips below that level, even one far inland, fills with ocean as though the sea had walked up the hill. That is correct and not what you wanted. Paint a **Dry Zone** over the low ground and the still water there is hidden."},
+    {"t": "fig", "id": "dry-zone", "caption": "Left: the valley floor is under sea level, so it floods. Right: a Dry Zone over it hides the water; the land is untouched.", "labels": {"alt": "A valley below sea level flooded on the left, and drained by a dry zone on the right", "without": "No Dry Zone", "with": "With a Dry Zone", "sea": "sea level", "valley": "valley floor below sea level", "zone": "Dry Zone"}},
+    {"t": "p", "text": "It hides still water only: the sea, but lakes too, so a Lake marker dropped inside a Dry Zone will not show. Moving water ignores it. A river that runs through a Dry Zone still crosses it, so you can drain a valley and keep its stream."},
+    {"t": "h", "text": "Solve Water"},
+    {"t": "p", "text": "In the Properties pane of a water layer, **Solve Water** runs the hydrology. The ⚙ button opens its settings:"},
     { "t": "list", "items": [
       "**Solve resolution**: how finely the solver looks. Higher is slower and sharper.",
       "**River width**: how wide a river gets for a given flow. Width is the factor times the square root of the flow.",
@@ -27,19 +30,9 @@
       "**River absorb**: how fast rivers soak into the ground along their length.",
       "**Auto-lakes in depressions**: let dips in the ground fill by themselves."
     ] },
-    { "t": "tip", "text": "Compile Land re-solves at the resolution of your last solve, so settle your settings before you compile." },
-    { "t": "h", "text": "Things that float" },
-    { "t": "p", "text": "In an object's configuration there is a **Buoyancy** tab. Mark an object **buoyant**, size its collider box and set its density, and it bobs on the water in the running world. You can preview wind on it there too." },
-    { "t": "warn", "text": "The editor viewport has no live water surface for floating, so nothing bobs while you edit. Judge buoyancy in the Buoyancy tab's preview and in the compiled world." },
-    { "t": "h", "text": "No sea inside the boat" },
-    { "t": "p", "text": "A hull is open at the top, so without help the sea runs straight through it and every boat is flooded to the waterline. The Buoyancy tab's **Water mask** fixes that, and the mask bobs and tilts with the boat." },
-    { "t": "list", "items": [
-      "**Auto** cuts the hull where the water meets it and hides the sea inside that outline. **Margin** keeps the mask a little inside the hull, so it never hides open water next to the boat.",
-      "**Mesh** uses a part of your model that you made for it: say, a box filling a cabin or a well deck. Name it in your modelling tool and pick it here. That part is never drawn. The water inside its outline is hidden, from its lowest point up.",
-      "**None** is the default. A closed crate has nothing inside to look at, and a mask costs a little."
-    ] },
-    { "t": "p", "text": "The pink shape in the preview is the mask. It is laid at the bottom of the boat on purpose: the sea is hidden above it, so the troughs of waves stay hidden too." },
-    { "t": "tip", "text": "The mask is a little blurry at the edges, about half a metre. If a sliver of sea shows along the inside of the hull, lower **Margin**. If open water right next to the boat goes missing, raise it." },
-    { "t": "banter", "text": "A lake that overflows is not a mistake. It is a river that has not been introduced to you yet." }
+    {"t": "tip", "text": "Compile Land re-solves at the resolution of your last solve, so settle your settings before you compile."},
+    {"t": "h", "text": "Things that float"},
+    {"t": "p", "text": "Boats, buoys and very brave ducks are covered in the Buoyancy chapter, right after this one."},
+    {"t": "banter", "text": "A lake that overflows is not a mistake. It is a river that has not been introduced to you yet."}
   ]
 }

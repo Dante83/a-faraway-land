@@ -3,27 +3,398 @@
   "group": "world",
   "order": 20,
   "title": "Lighting and sky",
-  "blurb": "The sun is free. Everything else is a lamp you place, and a bake that makes the lamps look like they mean it.",
+  "blurb": "The sun is free. Everything else is a lamp you place, a glowing surface you bake, and a bake that makes them look like they mean it.",
   "blocks": [
-    { "t": "h", "text": "Two kinds of light object" },
-    { "t": "table", "head": ["Tool", "What it is"], "rows": [
-      ["{{Lighting}}**Real-time Light**", "A Point, Spot or Area light. Options: Preset (candle, torch, lantern, street lamp…), Intensity in candela, Temperature in K, Tint, Range, Spot angle, Penumbra, Cookie, Area shape and size, Cast shadow, Shadow Quality, global illumination (Static or Dynamic), Condition."],
-      ["{{GiSource}}**Global illumination source**", "(Labelled “GI Source” in the rail.) A glowing surface that lights its neighbours in the bake: Sphere, Rect, Disc or a custom mesh. Options: Colour, Emissive, Bounce (labelled “GI Bounce”), Condition."]
-    ] },
-    { "t": "p", "text": "Pick a light with {{Select}}**Pick**, move and rotate it like an object, and {{Duplicate}}**Duplicate** it for more. {{Link}}**Attach** glues lights to an object: select the light(s), then click the object, and the light rides along like a lantern on a post." },
-    { "t": "p", "text": "A light can wear a **Cookie**: a picture that cuts shapes out of its beam, like light through a window, a leaf canopy or a stencil. Cookies live in their own library. Open it from the Lighting tools and **Import…** your own as **PNG**, **JPG**, **WebP** or **GIF**." },
-    { "t": "h", "text": "The sun" },
-    { "t": "p", "text": "The lighting layer's Properties pane has **Sun** and **Sun shadows** sections. The sun's position follows the sky; here you tune how it looks and how its shadows behave." },
-    { "t": "h", "text": "Lighting bake" },
-    { "t": "p", "text": "**Bake Lighting** fills the world with light probes and ambient-occlusion data, so bounced light and shadowed corners look right. Choose a quality:" },
-    { "t": "table", "head": ["Quality", "Time", "Use it for"], "rows": [
-      ["Draft", "seconds", "Placing and aiming lights. Coarse terrain (8 m), few rays."],
-      ["Medium", "about 40 s", "The default. 4 m terrain, balanced rays."],
-      ["High", "2 to 3 min", "Cleaner bounce, softer penumbrae. 2 m terrain."],
-      ["Ultra", "about 5 min", "Full ray budget: 3 bounces, 96 hemisphere rays, 128 shadow samples."]
-    ] },
-    { "t": "warn", "text": "The light bake lives in memory only. **Bake the lighting and Compile Land in the same session**, without reloading, or the build ships with no baked lighting (Compile will warn you)." },
-    { "t": "tip", "text": "Real-time lights marked for static global illumination are baked into the world and removed from the live scene. Point and spot lights otherwise contribute bounce only." },
-    { "t": "banter", "text": "Ultra takes five minutes. That is plenty of time to make tea and wonder whether anyone will notice the extra bounce. They will not. You will." }
+    {
+      "t": "h",
+      "text": "Two kinds of light object"
+    },
+    {
+      "t": "p",
+      "text": "A **Real-time Light** is a lamp. It lights the world live, as you move around, and it can cast shadows. A **GI Source** is a glowing surface. It gives off no light while you edit (only its marker shows), and only does anything once you **Bake Lighting**, when it soaks the nearby ground and objects in coloured, soft light. Lamps are for what you see lit right now. GI sources are for the soft glow a bright surface throws onto its neighbours: a lava pool, a stained-glass window, a neon sign."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Tool",
+        "What it is"
+      ],
+      "rows": [
+        [
+          "{{Lighting}}**Real-time Light**",
+          "A Point, Spot or Area lamp with a brightness, a colour and a reach. Live in the editor and in the finished world."
+        ],
+        [
+          "{{GiSource}}**GI Source**",
+          "(“Global illumination source”.) A Sphere, Rect, Disc or a model of your own that glows. Bake-only: it shows nothing until the lighting is baked."
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Click to place either one. A new light floats 3 m above the ground. Click a placed marker to select it and drag it, and use the Move, Rotate and Duplicate tools like any object. {{Link}}**Attach** glues lights to an object: select the light(s), then click the object, and the light rides along like a lantern on a post."
+    },
+    {
+      "t": "h",
+      "text": "Real-time Light"
+    },
+    {
+      "t": "p",
+      "text": "Every real-time light shares the same physical settings. They use real units, so a number means what it says."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Option",
+        "What it does"
+      ],
+      "rows": [
+        [
+          "**Type**",
+          "**Point** shines in every direction, like a bulb. **Spot** shines in a cone, like a torch or a stage light. **Area** is a glowing panel that lights the surface in front of it, like a window or a strip light. The options below change to match."
+        ],
+        [
+          "**Preset**",
+          "A starting point: it fills in **Intensity** and **Temp** for you, and you can trim either afterwards. See the table below."
+        ],
+        [
+          "**Intensity**",
+          "How bright. **cd** (candela) for Point and Spot: 1 cd is a candle, about 100 cd a household bulb. For an Area light it is **nt** (nits), the brightness of the panel's surface. Range 0 to 5000."
+        ],
+        [
+          "**Temp**",
+          "The colour of the light as a temperature in kelvin. Low is warm and orange (2000 K is firelight), about 5200 K is daylight white, high is cool and blue (10000 K). Range 2000 to 10000."
+        ],
+        [
+          "**Tint**",
+          "A colour laid over the temperature, for when you want a green lamp or a pink one. White leaves the temperature alone."
+        ],
+        [
+          "**Range**",
+          "How far the light reaches, in metres (1 to 200). Light fades with distance on its own, and Range is where it is cut off for good. A smaller Range is cheaper and stops a bright lamp lighting things far away. Area lights ignore it."
+        ],
+        [
+          "**Shadows**",
+          "Whether objects block this light. See Shadows, below."
+        ],
+        [
+          "**GI**",
+          "**Static** or **Dynamic**: whether the bake knows about this light. See Where each light lives, below."
+        ],
+        [
+          "**Condition**",
+          "Time of day, weather, water and wind gates. Saved with the light, but not enforced yet. See below."
+        ]
+      ]
+    },
+    {
+      "t": "table",
+      "head": [
+        "Preset",
+        "Intensity",
+        "Temp",
+        "Like"
+      ],
+      "rows": [
+        [
+          "**Candle**",
+          "1 cd",
+          "1850 K",
+          "a single flame"
+        ],
+        [
+          "**Torch**",
+          "12 cd",
+          "2100 K",
+          "a wall torch: orange and flickery"
+        ],
+        [
+          "**Bulb**",
+          "100 cd",
+          "2700 K",
+          "a household lamp"
+        ],
+        [
+          "**Lantern**",
+          "250 cd",
+          "3200 K",
+          "a camp or ship lantern"
+        ],
+        [
+          "**Street lamp**",
+          "800 cd",
+          "4000 K",
+          "a lit pavement"
+        ],
+        [
+          "**Floodlight**",
+          "5000 cd",
+          "5600 K",
+          "a stadium: harsh and white"
+        ],
+        [
+          "**Moonbeam**",
+          "30 cd",
+          "7500 K",
+          "a cool silvery shaft"
+        ]
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Spot lights"
+    },
+    {
+      "t": "p",
+      "text": "A spot shines along the way it points. Drag the tip of its marker to aim it, or select it and use **Aim pitch** (straight down is −89°, flat is 0°) together with the Rotate tool for its yaw."
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Cone Angle** is the full width of the beam, 1° to 90°. A narrow cone is a torch beam, a wide one a floodlight.",
+        "**Penumbra** is how soft the edge of the cone is, as a share of the cone measured in from its edge. 0% is a hard disc of light, 100% fades smoothly from the middle all the way out.",
+        "**Cookie** puts a picture in front of the beam. See Cookies, below."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Area lights"
+    },
+    {
+      "t": "p",
+      "text": "An Area light is a flat glowing panel of **Width** × **Height** (1 to 50 m each). It lights what is in front of it and nothing behind it. **Shape** chooses **Rect** or **Disc**; **Aim pitch** and the Rotate tool point it, and **Roll** spins it about its own front. Because it is a real surface, its light is soft: wide panels make wide, gentle shadows in the bake."
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Live, an Area light cannot cast shadows.** Its light goes straight through hills and walls. A static Area light is therefore baked, and its live copy dropped. The bake traces proper soft shadows for it, which is the whole point of baking one.",
+        "A **Disc** shines as a rectangle in the live preview. The bake knows it is round.",
+        "Its brightness is in **nits**, not candela: the brightness of the surface itself, so a bigger panel puts out more light at the same number."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Shadows"
+    },
+    {
+      "t": "p",
+      "text": "**Shadows** is off by default, because a shadow costs a lot. **On** lets objects and terrain block that light live, for Point and Spot lights. **Shadow Quality** is the resolution of the shadow: **Low** 512 px, **Medium** 1024 px, **High** 2048 px. Higher is crisper and heavier."
+    },
+    {
+      "t": "warn",
+      "text": "Only a few lamps are live at once, to keep the world fast. By default the nearest 8 point lights and 4 spots to the camera are on, and only the nearest 2 of those that have Shadows turned on actually cast. Walk away from a lamp and it quietly switches off; walk back and it returns. If a lamp's shadow is missing, count the other shadowed lamps near you."
+    },
+    {
+      "t": "h",
+      "text": "Where each light lives"
+    },
+    {
+      "t": "p",
+      "text": "A light is in the live scene, in the bake, or both, and never counted twice. **GI: Static / Dynamic** and the light's type decide which:"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Light",
+        "Live",
+        "Baked",
+        "Notes"
+      ],
+      "rows": [
+        [
+          "**Point or Spot, Static**",
+          "Yes: direct light, with real shadows",
+          "Its bounce only",
+          "The default. The bake adds the soft light the walls and ground bounce back; the shadowed direct light stays live, so nothing is lit twice."
+        ],
+        [
+          "**Point or Spot, Dynamic**",
+          "Yes",
+          "No",
+          "For lights that move or switch. No bounce."
+        ],
+        [
+          "**Area, Static**",
+          "Before the bake",
+          "All of it, with soft shadows",
+          "Once the lighting is baked, the live panel is dropped."
+        ],
+        [
+          "**Area, Dynamic**",
+          "Yes",
+          "No",
+          "Live and shadowless, so it leaks through walls."
+        ],
+        [
+          "**GI Source**",
+          "Never",
+          "All of it",
+          "It exists only for the bake."
+        ],
+        [
+          "**Any light with a Condition**",
+          "See below",
+          "No",
+          "The bake leaves it out."
+        ]
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "A scene of only point lights has very little to bake. Their direct light is live already, so the bake only adds their faint bounce. If you want a lamp to light a room on its own, use an Area light or a GI Source."
+    },
+    {
+      "t": "h",
+      "text": "Conditions"
+    },
+    {
+      "t": "p",
+      "text": "**Condition** lets a light be limited to a time of day, a kind of weather, a water zone or a wind speed. They are saved with the light, but nothing reads them yet: the light stays on whatever the weather is doing, and the bake ignores any light that has a condition set. Leave the boxes empty for a light that is always on."
+    },
+    {
+      "t": "h",
+      "text": "Cookies"
+    },
+    {
+      "t": "p",
+      "text": "A **cookie** is a picture a spotlight shines through, the way a window, a leaf canopy or a stencil breaks up a beam. It is called a cookie because lighting crews have always called it that. Where the picture is white the light passes. Where it is black the light is blocked. Anywhere in between is partly dimmed, and a coloured picture **tints** the light."
+    },
+    {
+      "t": "fig",
+      "id": "spot-cookie",
+      "caption": "A cookie is a picture in front of the lamp. Light passes where it is white and stops where it is black, so the beam lands on the ground as the same picture.",
+      "labels": {
+        "alt": "A window-shaped cookie, a side view of a spotlight shining through it, and the pattern of light left on the ground",
+        "cookie": "the cookie",
+        "cookieNote": "white lets light through",
+        "spot": "spot light",
+        "plate": "cookie",
+        "ground": "the ground",
+        "side": "from the side",
+        "pool": "the light, from above",
+        "poolNote": "the cone is the circle"
+      }
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Spot lights only.** A cookie is projected through the beam's cone, so a Point light, which has no direction, has nothing to project through, and an Area light cannot do it either. Choose Type: **Spot** and the **Cookie** field appears.",
+        "**The picture fills the cone's square.** It is stretched across the beam's width, so a circular picture fits the cone's circle and a picture with a bright centre makes a bright spot. Make it square for the best result. The area outside is unaffected.",
+        "**It works with Shadows off.** Penumbra still softens the cone's edge as usual.",
+        "**Live only.** The bake treats the spot as a plain cone, so a cookie shows in the real-time light and does not appear in baked bounce.",
+        "**Good pictures:** dappled leaves, window panes, blinds, a cracked wall, a torch's rings. High contrast reads best. Keep it simple, and as dark as the shadow you want."
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Cookies live in their own library. Open it with **Cookie Library** in the Spot light's options and **Import…** your own as **PNG**, **JPG**, **WebP** or **GIF**. An animated GIF shows only its first frame. Delete a cookie from the library and every spot using it goes back to plain light."
+    },
+    {
+      "t": "h",
+      "text": "GI Source"
+    },
+    {
+      "t": "p",
+      "text": "A GI Source is a surface that glows, for the bake only. When you **Bake Lighting**, light leaves its surface, hits the ground and objects nearby, and bounces on. Soft coloured light then pools on its neighbours, which is much of what makes a scene look lit, and a lamp alone cannot do it. It casts no live light, so you will not see its glow until the bake is done."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Option",
+        "What it does"
+      ],
+      "rows": [
+        [
+          "**Shape**",
+          "**Sphere** glows evenly in every direction, like a ball of lava or a lantern. **Rect** and **Disc** are flat panels that light the side they face, like a window or a sign. **Custom mesh** lets you pick one of your objects, and **every placed copy** of it glows."
+        ],
+        [
+          "**Colour**",
+          "The colour of the glow."
+        ],
+        [
+          "**Emissive**",
+          "How bright the surface is, in nits (0 to 1000). The brightness multiplies the colour."
+        ],
+        [
+          "**GI Bounce**",
+          "How much of its light the bake lets bounce, as a share: 100% is physical, 200% twice as much, 0% turns it off completely."
+        ],
+        [
+          "**Condition**",
+          "As for lamps: saved, not enforced, and the bake ignores a source that has one."
+        ]
+      ]
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Size it with the Scale tool.** A sphere's radius, or a panel's width and height, is its size. Bigger glows light more.",
+        "**Aim a panel** with Aim pitch, the Rotate tool and Roll. A panel lights only the side it faces.",
+        "**Custom mesh** treats each placed copy as a glowing ball at the middle of its box, with the same radius as the box's average half-size. That is coarse. It is right for colour and falloff, and not for shape."
+      ]
+    },
+    {
+      "t": "warn",
+      "text": "The default GI Source is a 1 m sphere at 100 nt. That puts almost no light on ground a few tens of metres away, so a fresh GI Source looks as if the bake did nothing. Raise **Emissive** and make it **bigger**. Check the bake's console report, which lists every light it used and every one it left out."
+    },
+    {
+      "t": "h",
+      "text": "The sun"
+    },
+    {
+      "t": "p",
+      "text": "The lighting layer's Properties pane has **Sun** and **Sun shadows** sections. The sun's position follows the sky; here you tune how it looks and how its shadows behave."
+    },
+    {
+      "t": "h",
+      "text": "Lighting bake"
+    },
+    {
+      "t": "p",
+      "text": "**Bake Lighting** fills the world with light probes and ambient-occlusion data, so bounced light and shadowed corners look right. Choose a quality:"
+    },
+    {
+      "t": "table",
+      "head": [
+        "Quality",
+        "Time",
+        "Use it for"
+      ],
+      "rows": [
+        [
+          "Draft",
+          "seconds",
+          "Placing and aiming lights. Coarse terrain (8 m), few rays."
+        ],
+        [
+          "Medium",
+          "about 40 s",
+          "The default. 4 m terrain, balanced rays."
+        ],
+        [
+          "High",
+          "2 to 3 min",
+          "Cleaner bounce, softer penumbrae. 2 m terrain."
+        ],
+        [
+          "Ultra",
+          "about 5 min",
+          "Full ray budget: 3 bounces, 96 hemisphere rays, 128 shadow samples."
+        ]
+      ]
+    },
+    {
+      "t": "tip",
+      "text": "You do not have to bake before you compile: **Compile Land** bakes the lighting itself, at the quality you chose, and reuses a bake that is still fresh. Bake it yourself to see the result, or to tune it."
+    },
+    {
+      "t": "tip",
+      "text": "A static point or spot light stays a live light and also leaves its bounce in the bake. A static **Area** light is baked completely and its live copy is dropped. See **Where each light lives**, above."
+    },
+    {
+      "t": "banter",
+      "text": "Ultra takes five minutes. That is plenty of time to make tea and wonder whether anyone will notice the extra bounce. They will not. You will."
+    }
   ]
 }

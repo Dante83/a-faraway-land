@@ -1,0 +1,29 @@
+{
+  "id": "obj-placing",
+  "group": "surface",
+  "order": 43,
+  "title": "Placing and moving objects",
+  "blurb": "Put them down one at a time, sprinkle them by the thousand, then nudge them into place.",
+  "blocks": [
+    {"t": "p", "text": "Placed copies belong to the active layer in the **Objects** group, so select an Objects layer first. Everything below uses the object you picked in the library (see the Objects chapter)."},
+    { "t": "table", "head": ["Tool", "What it does"], "rows": [
+      ["{{Place}}**Single**", "Click to place one. Options: **Scale**, **Scale Var**, **Tilt Jitter**, and **Align** to the world or the surface normal (the default)."],
+      ["{{Scatter}}**Scatter**", "Drag to scatter inside the brush. **Paint** is **Fill** (keeps adding while you hold still) or **Sprinkle** (one dab per movement). **Density** sets how crowded it is, and **Spacing** overrides it, in centimetres (0 is automatic). **Avoid: Existing** fills gaps instead of stacking, and **Stroke only** lets two species interleave. **Scale Var**, **Rotation Var** and **Group Scale** add variety."],
+      ["{{Line}}**Line**", "Drag a straight run. Objects are laid along it at **Spacing** (in metres) with some **Jitter**, and **Align** to the path or the world."],
+      ["{{Path}}**Path**", "Click points; double-click or [[Enter]] finishes, [[Esc]] cancels. Same options as Line."],
+      ["{{Ruler}}**Scale Marker**", "Leaves a size reference (Box, Human or Tree, with a height you can set) so you can judge scale. The label can be Off, Inline or Floating. Markers are not placed objects. **Clear markers** removes them."],
+      ["{{Eraser}}**Erase**", "Drag to delete every object under the brush."]
+    ] },
+    {"t": "p", "text": "Scatter, Line and Path use a **palette**, which belongs to the active Objects layer. Click tiles to add objects or groups, and each entry gets a weight slider so you can say how often it turns up. An empty palette uses the object you picked. **Scale** multiplies the whole palette."},
+    {"t": "h", "text": "Moving things around"},
+    { "t": "list", "items": [
+      "{{Select}}**Pick Object** and {{Marquee}}**Marquee** select objects. [[Shift]] adds, [[Ctrl]] subtracts.",
+      "{{Move}}**Move**, {{Rotate}}**Rotate** and {{Scale}}**Scale** give you a gizmo with handles. Scale can go along one axis at a time. A transform panel lets you type exact values.",
+      "**Move** can be locked to an axis, and works in **World** or **Local** space.",
+      "For Rotate and Scale, [[Shift]]-click the ground to put the pivot cursor (amber) where you want to turn or grow from.",
+      "**Snap** is Off by default. Choose **Grid** in the Move options to set a **Grid Size** and **Grid Offset**, and hold [[Ctrl]] to ignore the grid for one drag. Rotate has **Snap to Angle** and an **Angle Step**.",
+      "{{Link}}**Link / Unlink** joins several selected objects (lights and sounds too) into one compound object. Select one linked object and press it again to unlink."
+    ] },
+    {"t": "banter", "text": "Warning: scattering 40,000 daisies is easy. Making them look intentional is the art."}
+  ]
+}

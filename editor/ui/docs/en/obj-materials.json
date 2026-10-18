@@ -1,0 +1,31 @@
+{
+  "id": "obj-materials",
+  "group": "surface",
+  "order": 41,
+  "title": "Object materials",
+  "blurb": "Fix a model's looks without leaving the editor: hand it the right maps, one material at a time.",
+  "blocks": [
+    {"t": "p", "text": "Sometimes a model arrives looking wrong. Grey where it should be green. Black where it should be anything. A leaf that is a solid rectangle. The **Materials** tab is the repair shop: you open an object's **Configure import** window, press **Materials**, and hand each part of the model the picture files it should be wearing."},
+    {"t": "h", "text": "Slots, not faces"},
+    {"t": "p", "text": "Whoever made the model already sorted its faces into groups, one group per material: the walls, the roof, the glass. Those groups are called **slots**, and the tab gives you **one card per slot**. You never paint individual faces. Re-sorting faces would mean rebuilding the model, and that is a modelling program's job."},
+    {"t": "fig", "id": "material-slots", "caption": "The roof and the walls are two slots, so they get two cards. Each card has the same four map holders.", "labels": {"alt": "A small hut whose roof and walls are separate material slots, each with its own card of maps", "model": "the model", "slot1": "Roof", "slot2": "Walls", "albedo": "Albedo", "normal": "Normal", "surface": "Surface", "emissive": "Glow", "faces": "Faces: Auto"}},
+    {"t": "p", "text": "Each card shows the material's name, how many triangles wear it and which parts of the model it belongs to. The preview on the left stays put while you work, so you can watch the model change as you pick files. If the model brought some maps with it, they show up in the holders already, marked **from the imported file**."},
+    {"t": "h", "text": "The four maps"},
+    { "t": "table", "head": ["Map", "What it is"], "rows": [
+      ["**Albedo**", "The base colour, with no lighting painted in. If it has transparency, the transparent parts become the shape (leaves, grass blades): that is how cut-outs work. Read as sRGB."],
+      ["**Normal**", "Fake bumps. It makes a flat face catch light as if it were carved. Once a normal map is in, a **GL +Y / DX −Y** switch appears. If the bumps look pushed in where they should stick out, flip it (maps made for DirectX engines need −Y)."],
+      ["**Surface**", "One picture, three jobs: **R** is ambient occlusion (the dark of crevices), **G** is roughness (shiny to matte) and **B** is metalness. Little chips under the map say which channels to take from it. The editor reads the picture and sets them for you: a plain grey picture is treated as roughness alone, a colourful one as all three. Click a chip to override."],
+      ["**Emissive**", "What glows by itself: lamp windows, embers, magic mushrooms."]
+    ] },
+    {"t": "p", "text": "Click a holder to pick a file (**PNG, JPG, WebP, BMP or GIF**; `.tga` cannot be read). Click it again to replace it, and press the ✕ to take a map away. Maps show up at once; there is nothing to apply."},
+    {"t": "p", "text": "If the Surface map does not supply a channel, a flat slider stands in: **Roughness** and **Metalness**, 0 to 1. If it does supply one, the slider hides itself, because the slider would only multiply the map you just picked and make it darker. That is not what anyone wants, so the editor spares you the mystery."},
+    {"t": "tip", "text": "FBX files have no roughness slot at all, so a roughness map can only ever come in by hand here. If the Import options tab says some textures were not found, this is the place to give them back."},
+    {"t": "h", "text": "Faces: front, back, both"},
+    {"t": "p", "text": "Normally only the outside of a face is drawn, which is right for a solid hut and wrong for a leaf, which is a flat card you can see from both sides. Each card has a **Faces** switch: **Auto** (the editor decides from the texture), **Front only** or **Both**. If half of your grass vanishes depending on where you stand, set it to **Both**."},
+    {"t": "h", "text": "Levels of detail"},
+    {"t": "p", "text": "If you attached reduced models in Configure import (see the Objects chapter), a row of **LOD0, LOD1…** buttons appears at the top of the tab. Each level is its own mesh with its own materials, and an impostor card has a completely different picture from the real model. A level you have not touched is marked **inherited**: it borrows the maps of the level below it, because LOD0 and LOD1 are normally the same plant. The first change you make gives that level a copy of its own."},
+    {"t": "h", "text": "Where it is saved"},
+    {"t": "p", "text": "The maps you assign are kept as ordinary image files inside your project, next to the object, and are laid over the model every time it loads. They are not baked into the model file, so the model's own file stays untouched."},
+    {"t": "banter", "text": "A black model is not a dark mood. It is a texture that never arrived. Go find the texture."}
+  ]
+}

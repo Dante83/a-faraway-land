@@ -1,0 +1,63 @@
+{
+  "id": "obj-collision",
+  "group": "surface",
+  "order": 42,
+  "title": "Collision and physics",
+  "blurb": "What a walking character bumps into, what it can climb, and the little engine that decides.",
+  "blocks": [
+    {"t": "p", "text": "You see a rock. The game needs to know what a rock **is**, to something with a body that cannot walk through it. A pretty model with 80,000 triangles is a terrible thing to bump into, so every object also carries a second, secret shape that does the bumping. It is invisible in the world, and the **Collision** tab is where you see and shape it."},
+    {"t": "h", "text": "The physics engine"},
+    {"t": "p", "text": "The engine is **Rapier**, a physics library written in Rust and compiled to WebAssembly, so it runs in the browser. The editor loads it the first time something needs it (about 1.6 MB, once). It is also the same engine your finished world uses."},
+    {"t": "p", "text": "It does one job: **answering questions**. A character's body is a capsule (a tall pill). Each moment, the character asks things like “if I step here, am I inside anything?” or “what is under my feet?”, and the engine says where to push the body out to, or what to stand on. Nothing is simulated: objects do not fall, tumble, get shoved or bounce. A rock stays a rock."},
+    {"t": "fig", "id": "physics-pipeline", "caption": "A question goes through two stages. The first is cheap and ours; the second is exact and Rapier's.", "labels": {"alt": "A character asks a question, a spatial grid finds nearby objects, Rapier tests the exact shapes, and the answer is where to stand", "ask": "Character asks", "ask2": "“Can I go here?”", "grid": "Nearby objects", "grid2": "a quick grid lookup", "rapier": "Rapier", "rapier2": "exact shape test", "answer": "Answer", "answer2": "stand or push", "ours": "our code", "theirs": "the engine", "note": "Shapes are made on demand, near the character,", "note2": "and forgotten again when nobody is looking at them."}},
+    {"t": "p", "text": "Why two stages? A forest has thousands of trees, and asking the engine about all of them every moment would be slow. So a plain grid of cells first picks the handful of objects within reach, and only those are given to Rapier. That is why you can have a wood of ten thousand trees and still walk through it smoothly."},
+    {"t": "p", "text": "The ground itself is not Rapier's job. The terrain answers for itself, and the objects are layered on top: you can stand on a rock that sits on a hill."},
+    {"t": "h", "text": "The Collision tab, tour"},
+    {"t": "p", "text": "Open an object with **Configure import**, then press **Collision**. The big preview shows the model as a see-through ghost with its collision shape drawn over it. The right-hand column has three sections: **Collides**, **Shape** and **Walking**."},
+    {"t": "fig", "id": "collision-tab-map", "caption": "The Collision tab. The preview is for looking; the column on the right is for deciding.", "labels": {"alt": "The Collision tab: a preview with a green and red shape on the left, and the Collides, Shape and Walking sections on the right", "preview": "the model, as a ghost", "colours": "green carries you · red stops you", "collides": "Collides", "shape": "Shape", "walking": "Walking", "gen": "Box / Hull / Pieces"}},
+    {"t": "p", "text": "The colours are the whole language. **Green** faces are flat enough to stand on. **Red** faces are too steep, so they are walls. Everything in the preview follows the **Walk slope** slider while you drag it."},
+    {"t": "h", "text": "Collides: yes, no, or ask the folder"},
+    {"t": "p", "text": "The first question is whether this object collides **at all**."},
+    {"t": "fig", "id": "collides-rule", "caption": "Every object has a Collides setting. Most of them let their folder answer.", "labels": {"alt": "The Collides setting can be Solid, Folder or Phantom; Folder defers to the folder's own tag", "collides": "Collides", "solid": "Solid", "folder": "Folder · …", "phantom": "Phantom", "solidr": "always bumps", "phantomr": "walk right through", "tag": "the folder's tag", "t1": "Auto: trees and rocks yes,", "t2": "grass and tiny things no", "t3": "or Solid / Phantom"}},
+    { "t": "table", "head": ["Setting", "What it does"], "rows": [
+      ["**Folder**", "Follows the folder the object is filed in. Click the little tag beside a folder's name in the library to change it. Everything in the folder obeys, unless it has its own setting. A **Grass** folder set to Phantom means you never think about grass again."],
+      ["**Solid**", "Always collides, using the shape you pick below. Even grass. Even a daisy, if you insist."],
+      ["**Phantom**", "Walk straight through. The Shape and Walking sections grey out, since there is nothing left to shape."]
+    ] },
+    {"t": "p", "text": "A folder tag has one more choice, **Auto**. It is the folder using its judgement: rocks and walls collide as themselves, trees collide as their trunk, and grass, bushes and anything tiny are let through. (A swaying plant counts as a tree only if its trunk is slim compared to its width; grass is nothing but crown, so it never does.) On an object, Collides is just Folder, Solid or Phantom; once you pick Solid, the Shape section below decides what it is solid **as**."},
+    {"t": "h", "text": "Shape: what it collides as"},
+    {"t": "fig", "id": "collision-shapes", "caption": "The four shapes. The ghost is the model; the colour is the shape that does the bumping.", "labels": {"alt": "Four collision shapes: Auto hull around a rock, primitives on a hut, a trunk post on a tree, a multi-part mesh on an arch", "auto": "Auto", "auto2": "a hull of the model", "prim": "Primitive", "prim2": "shapes you place", "trunk": "Trunk", "trunk2": "a post, as tall as it", "mesh": "Mesh", "mesh2": "your own parts"}},
+    { "t": "table", "head": ["Shape", "What it is"], "rows": [
+      ["**Auto**", "The outline of the model you see, wrapped tight like cling film, or a trunk for a swaying tree. Perfect for a rock: it stops you at the rock, and you can walk up its gentle sides. It fills in hollows, so an arch becomes a lump (see Pieces below)."],
+      ["**Primitive**", "A list of simple shapes you place yourself: **Box**, **Plane**, **Cylinder**, **Capsule** or **Sphere**. Great for huts, fences and anything with straight edges."],
+      ["**Trunk**", "A post as tall as the model. Drag the ring's ● handle in the preview, or use the **Radius** slider; **Measure** puts the measured radius back. The right answer for a tree, where you want to bump the trunk and not the whole crown."],
+      ["**Mesh**", "A collision model you made elsewhere, with a **Replace…** and a **Clear** under it. It collides as one solid, gap-free piece **per part**, so a hollow or arched shape needs several parts. Pick the Mesh button to upload one (`.glb`, `.gltf` or `.fbx`)."]
+    ] },
+    {"t": "p", "text": "The line under the buttons says what you will really bump into, for example “3 primitives — 11 of 14 faces walkable.”"},
+    {"t": "h", "text": "Primitives"},
+    { "t": "list", "items": [
+      "Click a shape in the preview, or its row in the list, to select it. **+ Add primitive** adds a box, the dropdown on a row changes its type, and × removes it.",
+      "Drag its ▢ corners and ● faces to size it, the ◆ in the middle to move it, and the coloured rings to turn it (hold [[Shift]] to turn in 15° steps). The sliders underneath do the same thing with numbers.",
+      "A **Plane** is a thin slab that collides from both sides. Tilt one up a staircase and you walk up it like a ramp, so one plane is a whole staircase as far as your feet are concerned."
+    ] },
+    {"t": "h", "text": "Generate: let the editor do the first draft"},
+    {"t": "p", "text": "Dragging boxes onto a castle is nobody's idea of a good afternoon. Pick a method beside **Generate** and press it. It fills the primitive list from the model; the list it replaces is gone, but everything it makes can be edited, added to or deleted."},
+    { "t": "table", "head": ["Method", "What you get"], "rows": [
+      ["**Box**", "One box around the whole model."],
+      ["**Hull**", "One shape wrapped around it, like Auto but as an editable part."],
+      ["**Pieces**", "Several shapes that follow the hollows. An arch keeps its doorway; a bowl keeps its inside. The **Pieces** slider (2 to 32) is the number it aims for. It is a target, not a promise: the engine may give you a few more. It can take a moment for a heavy model."]
+    ] },
+    {"t": "h", "text": "Walking: the slope"},
+    {"t": "fig", "id": "walk-slope", "caption": "A face flatter than the Walk slope carries you. A steeper one is a wall.", "labels": {"alt": "A rock with flat faces coloured green and steep faces coloured red, beside an angle diagram", "you": "you", "angle": "Walk slope", "limit": "steeper = wall", "carry": "carries you", "block": "stops you", "key": "50° by default, which is also what the ground uses"}},
+    {"t": "p", "text": "**Walk slope** is the steepest face you can stand on, from 10° to 89°. The default is 50°, the same as the ground, so a rock feels like part of the hill. Lower it and the rock gets harder to climb; raise it and you can scale it like a goat."},
+    {"t": "h", "text": "Walk on it: the navmesh's opinion"},
+    {"t": "p", "text": "There is a second, separate question that lives in the **Import options** tab: **Walk on it**. Collision is what your body bumps into **right now**, as you walk. The **navmesh** is the map of walkable ground that characters use to plan where they can go. **Walk on it** says what the navmesh bake is allowed to put on that map."},
+    { "t": "table", "head": ["Setting", "What it does"], "rows": [
+      ["**No**", "A plain obstacle. The navmesh routes around it and never over it."],
+      ["**Box top**", "The flat top of its bounding box counts as ground (platforms, flat roofs, a table)."],
+      ["**Collision mesh**", "Every upward face of the uploaded collision mesh counts, so pitched roofs and stairs are real. This needs a collision mesh."]
+    ] },
+    {"t": "tip", "text": "Walking onto a rock by hand needs only the Collision tab. Walk on it matters when something **plans** its walk across the object, and when you bake the navmesh."},
+    {"t": "banter", "text": "The physics engine does not know what a tree is. It knows there is a post. It is very good at posts."}
+  ]
+}

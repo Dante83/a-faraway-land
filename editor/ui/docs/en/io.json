@@ -81,6 +81,10 @@
     {
       "t": "tip",
       "text": "Models, sounds and cookies all land in a **library** first, and you pick from the library when you place them. The one-time import is just stocking the shelves."
+    },
+    {
+      "t": "banter",
+      "text": "The library is a cloakroom for your files. Hand them in once, and collect as many copies as you like."
     }
   ]
 }

@@ -2997,11 +2997,11 @@ function CompilePopover({ onClose }) {
               )}
               {done && result && !result.features.lighting && (
                 <div className="row" style={{ marginTop: 8, opacity: 0.75 }}>
-                  {/* The compile bakes now, so "you forgot to bake" is no longer the cause.
-                      The parked light bake is in-memory and dies with the tab. */}
+                  {/* The compile bakes the lighting itself (reusing a fresh bake), so a build
+                      without it means that bake failed or had nothing to trace. */}
                   <span>
-                    No baked lighting in this build — bake the lighting and compile in the
-                    same session, without reloading.
+                    No baked lighting in this build — the lighting bake failed or produced
+                    nothing. The console says why; fix that and compile again.
                   </span>
                 </div>
               )}

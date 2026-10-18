@@ -648,7 +648,7 @@
       '',
       '    <!-- A-Frame from CDN. Everything below is served from this folder, so the build',
       '         works from any static host and any subdirectory. -->',
-      '    <script src="https://aframe.io/releases/1.7.0/aframe.min.js"></script>',
+      '    <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>',
       '',
       tags,
       '  </head>',

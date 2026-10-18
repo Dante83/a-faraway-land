@@ -9,11 +9,11 @@ import { FIGURES } from "./docs/figures.jsx";
 
 const ALAND_GITHUB_URL = "https://github.com/Dante83/a-faraway-land";
 
-// Inline markup the chapter JSON may use: **bold**, `code`, [[Key]] for a keycap, {{Icon}} for the
+// Inline markup the chapter JSON may use: **bold**, `code`, [text](https://…) for a link, [[Key]] for a keycap, {{Icon}} for the
 // editor's own icon (any name in icons.jsx). An unknown icon name shows as visible text, on purpose.
 function inline(text, keyBase) {
   const out = [];
-  const re = /(\*\*[^*]+\*\*|`[^`]+`|\[\[[^\]]+\]\]|\{\{[^}]+\}\})/g;
+  const re = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]\[]+\]\(https:\/\/[^)\s]+\)|\[\[[^\]]+\]\]|\{\{[^}]+\}\})/g;
   let last = 0, m, n = 0;
   const s = String(text == null ? "" : text);
   while ((m = re.exec(s))) {
@@ -21,6 +21,10 @@ function inline(text, keyBase) {
     const t = m[0], k = keyBase + "-" + n++;
     if (t.startsWith("**")) out.push(<strong key={k}>{t.slice(2, -2)}</strong>);
     else if (t.startsWith("`")) out.push(<code key={k}>{t.slice(1, -1)}</code>);
+    else if (t.startsWith("[") && t.indexOf("](") > 0) {
+      const at = t.indexOf("](");
+      out.push(<a key={k} href={t.slice(at + 2, -1)} target="_blank" rel="noopener noreferrer">{t.slice(1, at)}</a>);
+    }
     else if (t.startsWith("{{")) {
       const name = t.slice(2, -2).trim(), C = I[name];
       out.push(C ? <span key={k} className="doc-ico" title={name}><C /></span> : <span key={k}>{`⟦${name}⟧`}</span>);
@@ -48,6 +52,7 @@ function Block({ b, i, ui }) {
     case "tip":    return <div className="tip">{inline(b.text, k)}</div>;
     case "warn":   return <div className="warn">{inline(b.text, k)}</div>;
     case "banter": return <div className="banter">{inline(b.text, k)}</div>;
+    case "code":   return <pre className="doc-code"><code>{b.text}</code></pre>;
     case "keys":   return (
       <table className="keys"><tbody>{b.rows.map((r, j) => (
         <tr key={j}><td>{inline(r[0], k + j + "a")}</td><td>{inline(r[1], k + j + "b")}</td></tr>

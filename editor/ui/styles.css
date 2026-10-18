@@ -1483,6 +1483,8 @@ canvas.thumb { display: block; }   /* live layer-preview thumbnails (no inline b
 .doc-article table.keys td:first-child { white-space: nowrap; width: 1%; }
 .doc-article strong { color: var(--text); font-weight: 500; }
 .doc-article .warn { padding: 8px 12px; background: var(--bg-panel-2); border: 1px solid var(--warn); border-left-width: 3px; border-radius: var(--r); font-size: 11.5px; line-height: 1.5; color: var(--text); margin: 0 0 12px; }
+.doc-article pre.doc-code { margin: 0 0 12px; padding: 10px 12px; background: var(--bg-panel-2); border: 1px solid var(--border); border-radius: var(--r); overflow-x: auto; font: 11px/1.55 var(--font-mono); color: var(--text); white-space: pre; }
+.doc-article pre.doc-code code { font: inherit; background: none; padding: 0; }
 .doc-article .banter { padding: 2px 0 2px 12px; border-left: 2px solid var(--accent); font-style: italic; font-size: 12px; line-height: 1.6; color: var(--text-dim); margin: 0 0 12px; }
 .doc-blurb { font-size: 13px !important; color: var(--text) !important; }
 .doc-toc { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; margin: 0 0 18px; padding: 8px 0; border-top: 1px solid var(--border-soft); border-bottom: 1px solid var(--border-soft); }
@@ -1518,6 +1520,10 @@ canvas.thumb { display: block; }   /* live layer-preview thumbnails (no inline b
 .fg-ring { fill: none; stroke: var(--accent); stroke-width: 1.5; }
 .fg-dot { fill: var(--accent); }
 .fg-region { fill: var(--accent); opacity: 0.35; }
+.fg-carry { fill: var(--good); fill-opacity: 0.55; stroke: var(--good); stroke-width: 1.5; stroke-linejoin: round; }
+.fg-block { fill: var(--danger); fill-opacity: 0.5; stroke: var(--danger); stroke-width: 1.5; stroke-linejoin: round; }
+.fg-ghost { fill: var(--text-faint); fill-opacity: 0.25; stroke: var(--text-faint); stroke-width: 1; stroke-linejoin: round; }
+.fg-gizmo { fill: var(--accent); stroke: var(--bg-app); stroke-width: 1; }
 
 
 .about-body { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 28px 24px; text-align: center; }

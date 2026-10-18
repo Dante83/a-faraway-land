@@ -1,0 +1,49 @@
+{
+  "id": "buoyancy",
+  "group": "world",
+  "order": 15,
+  "title": "Buoyancy",
+  "blurb": "Make an object float: a box for the water to push on, a density, and a hull that keeps the sea out.",
+  "blocks": [
+    {"t": "p", "text": "A buoyant object bobs on the water of the running world, rides the waves, and heels over in a gust. To make one, open the object's **Configure import** window, go to **Import options** and tick **Is buoyant**. A **Buoyancy** tab appears. The first time you tick it, the box is sized from the model; unticking keeps the box, so ticking again does not lose your work."},
+    {"t": "warn", "text": "The editor viewport has no live water for objects to float on, so nothing bobs while you edit. Judge it in the Buoyancy tab's preview and in the compiled world."},
+    {"t": "h", "text": "The tab, tour"},
+    {"t": "fig", "id": "buoyancy-tab-map", "caption": "The Buoyancy tab. The big preview shows your object in its box, with the waterline drawn on it.", "labels": {"alt": "The Buoyancy tab: a boat in a dashed box on a waterline, with Box collider, Density, Water mask and Preview sections on the right", "preview": "your object, in its box", "waterline": "waterline · 0.30 m deep", "box": "Box collider", "density": "Density", "floats": "Floats ~49 % under water", "mask": "Water mask", "wind": "Preview"}},
+    {"t": "h", "text": "The box"},
+    {"t": "p", "text": "The water does not push on your model's fine shape. It pushes on a **box**, and that box is what floats. So the box is the most important thing in the tab. The **Width**, **Height** and **Depth** sliders size it in metres, and so does dragging in the preview: drag a ▢ corner or a ● face to stretch it, and drag empty space to turn the view."},
+    {"t": "fig", "id": "buoyancy-box", "caption": "The box sits in the water until its weight is held up. How deep it sinks is height times density, divided by the sea's density.", "labels": {"alt": "A boat inside a dashed box floating on a waterline, with a density line showing materials from cork to steel against the density of sea water", "sea": "sea", "box": "the box collider", "height": "height 1.0 m", "draft": "draft 0.29 m", "rule": "draft = height × density ÷ 1.025", "seaD": "sea 1.025", "cork": "Cork", "hull": "Hull", "pine": "Pine", "oak": "Oak", "ice": "Ice", "sinks": "heavier sinks →", "floats": "lighter floats higher"}},
+    {"t": "tip", "text": "Fit the box to the part of the object that really floats: the hull, not the mast or the flag. A tall box with the same density sinks deeper, because it is a bigger thing to hold up."},
+    {"t": "h", "text": "Density"},
+    {"t": "p", "text": "Density is how heavy the box is for its size, in kilograms per litre. Sea water is **1.025**. Anything lighter floats, and **how much sits under the water** is simply its density divided by the sea's: a Pine box (0.50) floats about half under. Anything heavier sinks, and the tab says so in red: **Sinks, heavier than water**."},
+    { "t": "table", "head": ["Preset", "Density", "Like"], "rows": [
+      ["**Cork**", "0.24", "a buoy; floats high and bobs a lot"],
+      ["**Hull**", "0.30", "a boat: a hull is mostly air"],
+      ["**Pine**", "0.50", "a raft, a crate, a dinghy; this is the default"],
+      ["**Oak**", "0.75", "heavy timber; sits low"],
+      ["**Ice**", "0.92", "an iceberg, with most of it hidden"],
+      ["**Steel**", "7.8", "a lump that sinks; it is there to show you what Sinks looks like"]
+    ] },
+    {"t": "p", "text": "Click a preset, or use the **Density** slider (0.05 to 1.5) for anything in between. The line at the bottom of the preview reads **waterline · N m deep**, which is how far the box goes under."},
+    {"t": "h", "text": "Water mask: no sea inside the boat"},
+    {"t": "p", "text": "A hull is open at the top, so without help the sea runs straight through it and every boat is flooded to the waterline. The **Water mask** hides the sea inside the hull. The mask rides along, bobbing and tilting with the boat."},
+    {"t": "fig", "id": "water-mask", "caption": "Without a mask the sea shows through the hull. With one, the water inside the outline is hidden, from the bottom up.", "labels": {"alt": "A hull with the sea filling its inside on the left, and the same hull with the sea hidden inside by a pink mask on the right", "without": "No mask", "with": "With a mask", "mask": "the pink strip is the mask", "flooded": "a flooded boat"}},
+    { "t": "list", "items": [
+      "**None** is the default. A closed crate has nothing inside to look at, and a mask costs a little.",
+      "**Auto** cuts the hull where the water meets it, and hides the sea inside that outline. **Margin** (0 to 1 m) keeps the mask a little inside the hull so it never hides open water beside the boat.",
+      "**Mesh** uses a part of your model that you made for it: a box that fills a cabin or a well deck, say. Name it in your modelling tool, import again, and pick it from the list. That part is never drawn. The water inside its outline is hidden, from its lowest point up."
+    ] },
+    {"t": "p", "text": "The pink shape in the preview is the mask (hidden again in Sea view). It sits at the bottom of the boat on purpose: the sea is hidden above it, so the troughs of waves stay hidden too."},
+    {"t": "tip", "text": "The mask is a little blurry at the edges, about half a metre. If a sliver of sea shows along the inside of the hull, lower **Margin**. If open water right next to the boat goes missing, raise it."},
+    {"t": "h", "text": "Sea view: checking the mask"},
+    {"t": "p", "text": "The preview normally shows everything as see-through ghosts, which is great for sizing a box and useless for judging a mask. Press **Sea view** (in the Preview section) and the picture changes to what the world will show: the hull goes solid, the sea becomes a solid gridded surface, and the box, its handles and the pink strip step out of the way. Drag to orbit, and look down into the boat."},
+    { "t": "list", "items": [
+      "**Mask on:** sea all around the outside, and a dry hull floor inside.",
+      "**Mask None:** the sea fills the hull, right up to the waterline.",
+      "A thin ring of sea between the mask and the hull wall is the **Margin** at work. If it looks too wide, lower Margin; if sea pokes over the hull's skin, raise it."
+    ] },
+    {"t": "p", "text": "Press **Back to the box** to edit again. The handles are switched off in Sea view so you cannot grab one by accident. **Preview with wind** works in Sea view too, so you can watch the mask ride the waves."},
+    {"t": "h", "text": "Preview with wind"},
+    {"t": "p", "text": "Press **Preview with wind** and the box rides a small stand-in sea in the preview pane, with the **Wind** slider (0 to 20 m/s) setting how rough it is. It is only a preview for judging the bob, and it does not set your world's wind. The sea in the finished world is what a placed object really rides."},
+    {"t": "banter", "text": "A boat that sinks is not a failed boat. It is a very slow submarine."}
+  ]
+}

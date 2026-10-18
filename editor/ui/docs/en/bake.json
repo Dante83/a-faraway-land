@@ -3,22 +3,145 @@
   "group": "output",
   "order": 10,
   "title": "The bakes",
-  "blurb": "A bake is the editor doing a long sum so your players do not have to. There are several, and they are not all the same.",
+  "blurb": "A bake is the editor doing a long sum so your players do not have to. Some you press yourself. Some Compile presses for you.",
   "blocks": [
-    { "t": "warn", "text": "There is **no Bake menu item**. Each bake is a button in its own place, and **Compile Land** runs the ones it needs for you." },
-    { "t": "table", "head": ["Bake", "Where", "What it does", "When you need it"], "rows": [
-      ["**Erosion**", "Terrain layer ⋯ menu", "Carves valleys the way water would, using stream power.", "To make mountains look old."],
-      ["**Shore**", "Terrain layer ⋯ menu", "Shapes the ground where land meets water.", "After placing lakes or the sea."],
-      ["**Insolation**", "Mask generator", "Works out how much sun each spot gets over a year.", "For masks like “moss only on shady slopes”."],
-      ["**Solve Water**", "Water layer", "Derives lakes, rivers and falls from your intents.", "After placing or changing water."],
-      ["**Lighting**", "Lighting layer", "Probes and ambient occlusion for bounced light.", "Before you compile a lit world."],
-      ["**Navmesh**", "Navmesh layer", "Builds the walkable map.", "If anything walks or is spawned."],
-      ["**Acoustic**", "Listen & acoustics", "Terrain and object effects on sound.", "For realistic echo and muffling."]
-    ] },
-    { "t": "h", "text": "Stale bakes" },
-    { "t": "p", "text": "Most bakes remember what the world looked like when they ran. Change the land and the row tells you it is **stale**. Compile Land warns about bakes that failed or are only partly done." },
-    { "t": "h", "text": "Heights and the final flatten" },
-    { "t": "p", "text": "When you compile, all your layers are flattened into the final height tiles. The terrain is clamped to your project's elevation range." },
-    { "t": "tip", "text": "Do the cheap bakes while you work (Draft lighting is a few seconds) and save the expensive ones for just before Compile." }
+    {
+      "t": "p",
+      "text": "There are two kinds of bake. A few change your world in ways **Compile will not redo**, so you run them yourself, and they matter. The rest **Compile runs for you** when they are out of date, so you only press them to tune them or to see the result first."
+    },
+    {
+      "t": "warn",
+      "text": "There is **no Bake menu item**. Each bake is a button in its own place."
+    },
+    {
+      "t": "h",
+      "text": "Bakes you run yourself"
+    },
+    {
+      "t": "p",
+      "text": "**Compile does not run these.** Skip one and the world simply goes without it, so do not forget them."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Bake",
+        "Where",
+        "What it does",
+        "When you need it"
+      ],
+      "rows": [
+        [
+          "**Erosion**",
+          "Terrain layer ⋯ menu",
+          "Carves valleys the way water would, using stream power. It makes a new terrain layer.",
+          "To make mountains look old. Run it again to change it."
+        ],
+        [
+          "**Shore**",
+          "Terrain layer ⋯ menu",
+          "Shapes the ground where land meets water. It makes a new terrain layer.",
+          "After placing lakes or the sea, or whenever the coast moves."
+        ],
+        [
+          "**Insolation**",
+          "Mask generator",
+          "Works out how much sun each spot gets over a year.",
+          "Whenever a mask uses an Insolation step. **Rebake** after you reshape the land."
+        ]
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Bakes Compile runs for you"
+    },
+    {
+      "t": "p",
+      "text": "**Compile Land** re-runs these when they are out of date, in the right order. Press one yourself to change its settings, or to see what it made."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Bake",
+        "Where",
+        "What it does",
+        "What Compile does",
+        "Press it yourself to…"
+      ],
+      "rows": [
+        [
+          "**Solve Water**",
+          "Water layer",
+          "Derives lakes, rivers and falls from your intents.",
+          "Re-solves at the resolution of your last solve.",
+          "See and tune the water, or raise its resolution."
+        ],
+        [
+          "**Lighting**",
+          "Lighting layer",
+          "Probes and ambient occlusion for bounced light.",
+          "Reuses a fresh bake and redoes a stale one, at the quality set in the panel.",
+          "Preview the baked look, or choose a quality."
+        ],
+        [
+          "**Navmesh**",
+          "Navmesh layer",
+          "Builds the walkable map.",
+          "Re-bakes it if the world has any navmesh authoring or an earlier bake.",
+          "Check the overlays after painting walkable or blocked ground."
+        ],
+        [
+          "**Acoustic**",
+          "Listen & acoustics",
+          "Terrain and object effects on sound.",
+          "Re-bakes it if the world has sound or ambience layers.",
+          "Hear echo and muffling while you listen."
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "text": "Compile also re-derives a few things that have no button at all: the wind, the sound of moving water, and the sun's shadows on the ground. Nothing to do there."
+    },
+    {
+      "t": "h",
+      "text": "Which bakes feed masks"
+    },
+    {
+      "t": "p",
+      "text": "A mask reads the world through its steps (see the Masks chapter). Very few of them depend on a bake:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "**Insolation** is the one mask step that **needs its own bake**. Until you press its **Bake**, there is no real sun to read. Press **Rebake** whenever you reshape the land.",
+        "**Height, Slope, Aspect, Curvature and Wind exposure** read the ground directly, as it is right now. No bake. They follow the land live, including land that **Erosion**, **Shore** or **Solve Water's** carved channels have reshaped.",
+        "**Shoreline and Below water** measure against the **sea level** in Project Properties. Not a bake either.",
+        "**Lighting, Navmesh, Acoustic and Solve Water's water surfaces** are not read by any mask."
+      ]
+    },
+    {
+      "t": "h",
+      "text": "Stale bakes"
+    },
+    {
+      "t": "p",
+      "text": "Most bakes remember what the world looked like when they ran. Change the land and the row tells you it is **stale**. Compile redoes the stale ones in the second table for you. It does **not** redo **Erosion**, **Shore** or **Insolation**, so if you reshaped the land under one of those, run it again yourself. Compile Land warns about bakes that failed or are only partly done."
+    },
+    {
+      "t": "h",
+      "text": "Heights and the final flatten"
+    },
+    {
+      "t": "p",
+      "text": "When you compile, all your layers are flattened into the final height tiles. The terrain is clamped to your project's elevation range."
+    },
+    {
+      "t": "tip",
+      "text": "Do the cheap bakes while you work (Draft lighting is a few seconds) and save the expensive ones for Compile. If you leave the lighting quality on Ultra, Compile will take the full five minutes to honour it."
+    },
+    {
+      "t": "banter",
+      "text": "A bake is just a very patient sum. Compile does most of them for you, and the other three sulk until you press the button."
+    }
   ]
 }

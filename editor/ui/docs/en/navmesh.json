@@ -5,16 +5,124 @@
   "title": "Navmesh",
   "blurb": "Where can a person actually walk? The navmesh knows, and you get to argue with it.",
   "blocks": [
-    { "t": "p", "text": "The **navmesh** is the map of walkable ground that characters use to move around. It is built from the land, your roads and your objects, then adjusted by hand with three paint tools." },
-    { "t": "table", "head": ["Tool", "What it does"], "rows": [
-      ["{{Walk}}**Walkable Paint**", "Force an area to be walkable."],
-      ["{{Block}}**Block Paint**", "Force an area to be off limits, like a fence line you did not model."],
-      ["{{Footprint}}**Sink Paint**", "Mark ground as sinking, such as mud or snow. Set the **Sink Depth**."],
-      ["{{Pin}}**Spawn**", "Place spawn points. Toggle labels on or off."]
-    ] },
-    { "t": "p", "text": "The paint tools share Size, Strength and Brush. Hold [[Shift]] to do the opposite." },
-    { "t": "h", "text": "Bake it" },
-    { "t": "p", "text": "In the Navmesh layer's Properties, **Navmesh bake** builds the mesh. If you change the land afterwards, the row shows that the bake is stale. Re-bake before you compile. Debug overlays show you what the mesh decided." },
-    { "t": "tip", "text": "Roads and bridges are walkable on their surface, not at the ground underneath them. If someone seems to walk under a road, re-bake after fixing the road." }
+    {
+      "t": "p",
+      "text": "The **navmesh** is the map of walkable ground that characters use to move around. It is built from the land, your roads and your objects, then adjusted by hand with three paint tools."
+    },
+    {
+      "t": "warn",
+      "text": "A Faraway Land has **no avatar or character system**. Nothing here walks by itself. The navmesh is a map for a character **you** bring or build: it answers “can I stand here, and how slippery is it?”, and your character decides what to do about it. If you are only making a world to look at, you can skip this chapter."
+    },
+    {
+      "t": "table",
+      "head": [
+        "Tool",
+        "What it does"
+      ],
+      "rows": [
+        [
+          "{{Walk}}**Walkable Paint**",
+          "Force an area to be walkable."
+        ],
+        [
+          "{{Block}}**Block Paint**",
+          "Force an area to be off limits, like a fence line you did not model."
+        ],
+        [
+          "{{Footprint}}**Sink Paint**",
+          "Mark ground as sinking, such as mud or snow. Set the **Sink Depth**."
+        ],
+        [
+          "{{Pin}}**Spawn**",
+          "Place spawn points. Toggle labels on or off."
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "text": "The paint tools share Size, Strength and Brush. Hold [[Shift]] to do the opposite."
+    },
+    {
+      "t": "h",
+      "text": "Objects walk on their own"
+    },
+    {
+      "t": "p",
+      "text": "You do not paint around objects. Every object carries its own collision shape, and the physics engine answers for it: a character stops at a wall, steps up a rock's gentle side and stands on a roof. The navmesh covers the **ground** and leaves the objects to physics. For how to shape that, see the **Collision and physics** chapter."
+    },
+    {
+      "t": "h",
+      "text": "Bake it"
+    },
+    {
+      "t": "p",
+      "text": "In the Navmesh layer's Properties, **Navmesh bake** builds the mesh. You usually do not need to press it: **Compile Land** re-bakes it for you if the world has any navmesh authoring. Press it yourself to look at the overlays, which show what the mesh decided. If you change the land afterwards, the row shows that the bake is stale."
+    },
+    {
+      "t": "tip",
+      "text": "Roads and bridges are walkable on their surface, not at the ground underneath them. If someone seems to walk under a road, re-bake after fixing the road."
+    },
+    {
+      "t": "h",
+      "text": "Asking the navmesh (advanced)"
+    },
+    {
+      "t": "p",
+      "text": "This part is for people writing their own character controller. The world answers questions about a point through its **land-terrain** component, once it has loaded. The main one is `getGroundAt`: pass it where you are and, optionally, the height of your feet."
+    },
+    {
+      "t": "code",
+      "text": "const land = document.querySelector('[land-terrain]');\nconst api = land.components['land-terrain'].api;\n\n// Where do I stand? fromY is my feet, so a bridge above my head is ignored.\nconst g = api.getGroundAt(x, z, { fromY: feetY });\nif (g) {\n  feetY = g.y;                        // the ground height here\n  if (g.zone === 3) { /* BLOCKED: refuse the step */ }\n  const speed = walkSpeed * g.traction;   // 0 to 1: how well boots grip\n}\n\n// Lost, or dropped somewhere bad? Find the nearest spot you can stand on.\nconst safe = api.nearestSafePoint(x, z, { maxRadiusM: 30 });   // { x, y, z } or null\n\n// Where does this world want me to begin?\nconst start = api.getSpawnPoint();    // or getSpawnPoint('id')"
+    },
+    {
+      "t": "table",
+      "head": [
+        "You get",
+        "Meaning"
+      ],
+      "rows": [
+        [
+          "`y`, `normal`",
+          "The height and the way the ground faces."
+        ],
+        [
+          "`zone`",
+          "`0` walk, `1` wade, `2` swim, `3` blocked, `4` deep sink."
+        ],
+        [
+          "`traction`",
+          "How well feet grip, 0 to 1. Mud and ice are low."
+        ],
+        [
+          "`slide`, `slideKind`",
+          "Whether and which way the ground pushes you downhill: `none`, `slide`, `tumble` or `fall`."
+        ],
+        [
+          "`sinkM`",
+          "How deep you sink, in metres."
+        ],
+        [
+          "`animTag`",
+          "The kind of ground, for picking a footstep or an animation."
+        ],
+        [
+          "`surfaceId`",
+          "`'terrain'`, or the object or road you are standing on."
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "text": "There is also `getNavmeshAt(x, z)`, which reads the ground only, and `resolveBody(x, z, { radius, fromY, height })`, which pushes a body out of the objects around it and hands back where to stand. Each one answers `null` when it has nothing to say, so check before you use it. If a world was never baked, the answers are worked out live instead."
+    },
+    {
+      "t": "story",
+      "title": "Ode to the Navmesh",
+      "paras": [
+        "Oh, navmesh, quiet map of feet,\nyou know where heroes tread:\nthe meadow, yes; the mud, but slow;\nthe cliff said, \"I'd rather not,\" and fled.",
+        "You paint a fence that isn't there,\nyou paint a swamp for show,\nand no one thanks you for your work\n(until they fall in. Oh.)",
+        "So here's to you, unseen, unsung,\nbeneath each hero's boot.\nYou do the sums so they don't end\nup stuck inside a root."
+      ]
+    }
   ]
 }

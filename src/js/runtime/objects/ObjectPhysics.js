@@ -18,7 +18,7 @@
 //
 //THE BROAD PHASE IS OURS. Every query has to walk the instances near the body anyway — an
 //instance can be re-grounded by a terrain edit (its entry.xf matrix changes in place), placed
-//late (_xfSrc), or start floating (_held) — so that walk IS the candidate filter, the same 8 m
+//late (_xfSrc), or start floating (_held; those are solid too, tested at their live pose) — so that walk IS the candidate filter, the same 8 m
 //hash ObjectColliders uses, and Rapier only does the narrow phase (collider.contactShape /
 //castShape, which need no world.step()). Colliders are created LAZILY for the cells a body
 //visits and evicted when unused, so a 5 000-tree forest costs only the trees near someone.
@@ -438,26 +438,45 @@ ALand.runtime.ObjectPhysics = (function(){
       var gx0 = Math.floor((x0 - reach) / CELL_M), gx1 = Math.floor((x1 + reach) / CELL_M);
       var gz0 = Math.floor((z0 - reach) / CELL_M), gz1 = Math.floor((z1 + reach) / CELL_M);
       var src = entry._xfSrc, ung = entry._ungrounded, held = entry._held;
+      //One instance's colliders: created on first sight, rebuilt when its matrix moved.
+      var visit = function(i){
+        var m = entry.xf.subarray(i * 16, i * 16 + 16);
+        var L = P.live[i];
+        if(L && !_same(L.m, m)){ _drop(P, i); L = null; }   //re-grounded / moved / bobbed: rebuild
+        if(!L){
+          var cols = _create(P.desc, m);
+          L = P.live[i] = { cols: cols, m: Float32Array.from(m), t: tick };
+          for(var k = 0; k < cols.length; k++) byHandle[cols[k].handle] = { entry: entry, i: i };
+          live += cols.length;
+        }
+        L.t = tick;
+        for(var c = 0; c < L.cols.length; c++) cb(L.cols[c], entry, i, P);
+      };
       for(var gx = gx0; gx <= gx1; gx++){
         for(var gz = gz0; gz <= gz1; gz++){
           var list = P.cells[gx + ',' + gz];
           if(!list) continue;
           for(var li = 0; li < list.length; li++){
             var i = list[li];
-            //Not placed yet = not there; floating = riding the sea, not standing on the ground.
-            if(!src || !src[i] || (ung && ung[i]) || (held && held[i])){ _drop(P, i); continue; }
-            var m = entry.xf.subarray(i * 16, i * 16 + 16);
-            var L = P.live[i];
-            if(L && !_same(L.m, m)){ _drop(P, i); L = null; }   //re-grounded / moved: rebuild
-            if(!L){
-              var cols = _create(P.desc, m);
-              L = P.live[i] = { cols: cols, m: Float32Array.from(m), t: tick };
-              for(var k = 0; k < cols.length; k++) byHandle[cols[k].handle] = { entry: entry, i: i };
-              live += cols.length;
-            }
-            L.t = tick;
-            for(var c = 0; c < L.cols.length; c++) cb(L.cols[c], entry, i, P);
+            //Not placed yet = not there. A floating one is handled below, by where it IS now.
+            if(!src || !src[i] || (ung && ung[i])){ _drop(P, i); continue; }
+            if(held && held[i]) continue;
+            visit(i);
           }
+        }
+      }
+      //FLOATING instances (a boat riding the sea, ObjectFloat) are solid too, at the pose the
+      //float solver last wrote into entry.xf. They are NOT looked up by the cell their placement
+      //point fell in: a boat drifts and sways away from it, so they are tested by their live
+      //position. There are only ever a handful, so no hash is needed.
+      if(held && src){
+        for(var hk in held){
+          if(!held.hasOwnProperty(hk) || !held[hk]) continue;
+          var hi = +hk;
+          if(!src[hi] || (ung && ung[hi])){ _drop(P, hi); continue; }
+          var hx = entry.xf[hi * 16 + 12], hz = entry.xf[hi * 16 + 14];
+          if(hx < x0 - reach || hx > x1 + reach || hz < z0 - reach || hz > z1 + reach){ _drop(P, hi); continue; }
+          visit(hi);
         }
       }
     }

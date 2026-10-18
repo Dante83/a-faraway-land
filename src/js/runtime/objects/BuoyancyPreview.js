@@ -19,6 +19,10 @@
 //The box's place on the model is `offset` (box centre minus the model's bounds centre), so the
 //ghost sits at −offset in this frame.
 //
+//SEA VIEW (setSeaView) is the way to CHECK the mask: the hull goes opaque, the sea becomes an opaque
+//gridded surface, and the box, its handles and the pink cap are hidden — so what is left is the
+//thing the world will show: sea outside the hull, and (with a mask) none inside it.
+//
 //THE WAVES ARE NOT a-water's. There is no ocean in this pane; "Preview with wind" runs
 //core/buoyancy's reduced copy of buoyant.js's rigid solver over a small wind sea built from
 //a-water's own peak-frequency formula. It is a preview of the RIDE, honestly labelled as one.
@@ -135,6 +139,7 @@ ALand.runtime = ALand.runtime || {};
   P.detach = function(){
     var p = this.p;
     this.stopWind();
+    if(this._seaView) this.setSeaView(false);
     if(this.root.parent) this.root.parent.remove(this.root);
     this._dropGhost();
     if(p._frameHook) p._frameHook = null;
@@ -152,6 +157,7 @@ ALand.runtime = ALand.runtime || {};
     this.edges.geometry.dispose();
     this._handleGeos.forEach(function(g){ g.dispose(); });
     this.waterGeo.dispose();
+    if(this._grid) this._grid.dispose();
     [this.faces, this.edges, this.fill, this.water].concat(this.handles)
       .forEach(function(o){ o.material.dispose(); });
     this._maskMats.forEach(function(m){ m.dispose(); });
@@ -185,7 +191,8 @@ ALand.runtime = ALand.runtime || {};
     this.ghost = holder;
     this._ghostSrc = src;
     this.frame.add(holder);
-    src.visible = false;                    //the real model is hidden, not modified
+    src.visible = false;
+    if(this._seaView) this._applySeaView();                    //the real model is hidden, not modified
   };
 
   //Show the water mask a draft config asks for (or none). The cap is built by the SAME code the
@@ -209,9 +216,12 @@ ALand.runtime = ALand.runtime || {};
     //Drawn before the sea (3) and writing depth: from above, the sea inside the outline is hidden.
     var hider = new THREE.Mesh(cap.geometry, this._maskMats[1]);
     hider.position.set(-c.x, -c.y + (cap.waterY - cap.capY) + 0.02 * (this._maxDim || 1) / (this.state.scale || 1), -c.z);
-    hider.renderOrder = 1;
+    //After the hull (2), so an OPAQUE hull is already drawn and keeps its floor, and before the sea
+    //(3), which is what it exists to hide. (Sea view draws the hull opaque.)
+    hider.renderOrder = 2.5;
     this.ghost.add(vis); this.ghost.add(hider);
     this._mask = {vis: vis, hider: hider};
+    vis.visible = !this._seaView;
   };
 
   P._dropGhost = function(){
@@ -274,6 +284,7 @@ ALand.runtime = ALand.runtime || {};
     this._maxDim = maxDim;
     var L = Math.max(120, maxDim * 20);
     this.water.scale.set(L, 1, L);
+    if(this._seaView) this._applySeaView();
   };
 
   P._layout = function(){
@@ -285,7 +296,7 @@ ALand.runtime = ALand.runtime || {};
     var fh = Math.max(1e-4, s[1] * f);
     this.fill.scale.set(s[0] * 0.999, fh, s[2] * 0.999);
     this.fill.position.set(0, -s[1] * 0.5 + fh * 0.5, 0);
-    this.fill.visible = !this._sim;
+    this.fill.visible = !this._sim && !this._seaView;
     for(var i = 0; i < this.handles.length; i++){
       var sg = this.handles[i].userData.handle.signs;
       this.handles[i].position.set(sg[0] * s[0] * 0.5, sg[1] * s[1] * 0.5, sg[2] * s[2] * 0.5);
@@ -303,6 +314,48 @@ ALand.runtime = ALand.runtime || {};
     this.frame.matrix.multiplyMatrices(_m1, _m2);
     this.frame.matrixWorldNeedsUpdate = true;
     this.p._target.set(0, this._frameY, 0);
+  };
+
+  //--- sea view ------------------------------------------------------------------------------------
+  P.setSeaView = function(on){
+    on = !!on;
+    if(on === !!this._seaView) return;
+    this._seaView = on;
+    this._applySeaView();
+    if(this.state) this._layout();
+    this.p._dirty = true;
+  };
+
+  P._gridTexture = function(cells){
+    if(!this._grid){
+      var c = document.createElement('canvas'); c.width = c.height = 64;
+      var g = c.getContext('2d');
+      g.fillStyle = '#ffffff'; g.fillRect(0, 0, 64, 64);
+      g.strokeStyle = '#9fb4c8'; g.lineWidth = 3; g.strokeRect(0, 0, 64, 64);
+      var t = new THREE.CanvasTexture(c);
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.anisotropy = 4;
+      this._grid = t;
+    }
+    this._grid.repeat.set(cells, cells);
+    return this._grid;
+  };
+
+  P._applySeaView = function(){
+    var on = !!this._seaView, wm = this.water.material, i;
+    this.faces.visible = this.edges.visible = !on;
+    for(i = 0; i < this.handles.length; i++) this.handles[i].visible = !on;
+    if(this._mask) this._mask.vis.visible = !on;
+    //Opaque hull and sea: the hider can then only matter to the sea, and a hull with no mask
+    //shows its flooded floor, one with a mask shows it dry.
+    this._ghostMats.forEach(function(m){
+      m.transparent = !on; m.opacity = on ? 1 : 0.35; m.depthWrite = on; m.needsUpdate = true;
+    });
+    wm.transparent = !on; wm.opacity = on ? 1 : 0.55; wm.depthWrite = on;
+    var cell = Math.max(0.25, (this._maxDim || 1) / 4);
+    wm.map = on ? this._gridTexture(this.water.scale.x / cell) : null;
+    wm.color.setHex(on ? 0x5b8fb8 : C_WATER);
+    wm.needsUpdate = true;
   };
 
   //--- per frame -----------------------------------------------------------------------------------
@@ -382,7 +435,7 @@ ALand.runtime = ALand.runtime || {};
   };
 
   P._hover = function(e){
-    var h = this._pick(e);
+    var h = this._seaView ? null : this._pick(e);
     if(h === this._hot) return;
     this._hot = h;                          //_tick grows it; colour stays the handle's own
     this.p.renderer.domElement.style.cursor = h ? 'move' : 'grab';
@@ -390,7 +443,7 @@ ALand.runtime = ALand.runtime || {};
   };
 
   P._down = function(e){
-    var h = this._pick(e);
+    var h = this._seaView ? null : this._pick(e);
     if(!h) return false;
     var st = this.state, hd = h.userData.handle;
     //Everything the drag needs, frozen at its start: the OPPOSITE face on each moving axis stays
@@ -471,6 +524,7 @@ ALand.runtime = ALand.runtime || {};
       this._buoy.set(st, onChange);
     };
     OP.clearBuoyancy = function(){ if(this._buoy) this._buoy.detach(); };
+    OP.setBuoyancySeaView = function(on){ if(this._buoy && this._buoy.state) this._buoy.setSeaView(on); };
     OP.setBuoyancyWind = function(on, speed){ if(this._buoy && this._buoy.state) this._buoy.setWind(on, speed); };
     //A swapped or released model takes the ghost with it — the next setBuoyancy rebuilds it.
     var release = OP._release;

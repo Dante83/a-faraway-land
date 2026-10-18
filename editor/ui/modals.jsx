@@ -989,6 +989,7 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
   const [genDetail, setGenDetail] = useState(8);   // …V-HACD's piece count (a hint)
   const [genBusy, setGenBusy] = useState(false);
   const [buoyWind, setBuoyWind] = useState(false); // Buoyancy tab: the wind preview is running
+  const [buoySea, setBuoySea] = useState(false);   // Buoyancy tab: Sea view (opaque hull + sea, to check the water mask)
   const [windSpeed, setWindSpeed] = useState(8);   // …at this wind (m/s). Preview-only, never saved.
   const [matBusy, setMatBusy] = useState(false);   // a map is decoding
   const [matLevel, setMatLevel] = useState(0);     // which LOD level the Materials tab is editing
@@ -1075,6 +1076,10 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
     if (!buoyTab) { if (buoyWind) setBuoyWind(false); return; }
     if (prev && prev.setBuoyancyWind) prev.setBuoyancyWind(buoyWind, windSpeed);
   }, [buoyTab, buoyWind, windSpeed, activeId]);
+  useEffect(() => {
+    if (!buoyTab) { if (buoySea) setBuoySea(false); return; }
+    if (prev && prev.setBuoyancySeaView) prev.setBuoyancySeaView(buoySea);
+  }, [buoyTab, buoySea, activeId, draftCfg.buoyancy && draftCfg.buoyancy.mask]);
   // Spread the stored block first: resolve() returns only size/offset/density, so building the
   // block from it alone would wipe anything else kept there (the water mask) on every slider move.
   const setBuoy = (patch) => setDraftCfg(p => ({ ...p, buoyancy: { ...(p.buoyancy || {}), ...BUm.resolve(p, sel && sel.size), ...patch } }));
@@ -1566,7 +1571,7 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
           {prev
             ? <div ref={inspectPreviewRef} style={{ position: "absolute", inset: 0 }} />
             : <span style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", color: "var(--text-faint)", fontSize: 11 }}>no preview</span>}
-          <div className="buoy-tip" style={{ left: 10, top: 8 }}>drag ▢ corner / ● face to size · drag empty space to rotate</div>
+          <div className="buoy-tip" style={{ left: 10, top: 8 }}>{buoySea ? "sea view · orbit above to look into the hull" : "drag ▢ corner / ● face to size · drag empty space to rotate"}</div>
           <div className="buoy-tip" style={{ left: 10, bottom: 8, color: "var(--accent-text)" }}>
             {sinks ? "sinks · no waterline" : `waterline · ${draft.toFixed(2)} m deep`}
           </div>
@@ -1631,6 +1636,12 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
           <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "12px 0", borderTop: "1px solid var(--border-soft)" }}>
             <span style={{ fontSize: 9.5, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: ".06em" }}>Preview</span>
             <Slider label="Wind" value={windSpeed} min={0} max={20} step={1} unit=" m/s" onChange={(v) => setWindSpeed(+v)} />
+            <button className={`btn ${buoySea ? "active" : ""}`} onClick={() => setBuoySea(v => !v)}
+                    title="Shows what the world will show: the hull solid, the sea solid, and no box or handles in the way. With a water mask there is sea outside the hull and none inside it; without one the sea fills the hull. Drag to look from above."
+                    style={{ width: "100%", justifyContent: "center", marginBottom: 6,
+                             ...(buoySea ? { background: "var(--accent-soft)", borderColor: "var(--accent)", color: "var(--accent-text)" } : {}) }}>
+              {buoySea ? "Back to the box" : "Sea view"}
+            </button>
             <button className={`btn ${buoyWind ? "active" : ""}`} onClick={() => setBuoyWind(w => !w)}
                     title="Rides the box on a small wind sea in this pane, using a copy of a-water's buoyancy solver. The waves are a stand-in for a-water's at this wind; the world's own sea is what a placed object rides."
                     style={{ width: "100%", justifyContent: "center",

@@ -9,7 +9,7 @@
 //  2. THE SLOPE LAW — a face flatter than walkSlope carries (no push); a steeper one blocks.
 //  3. UPLOADED HULLS — the mesh's own parts collide, not their bounding box.
 //  4. THE INSTANCER IS THE AUTHORITY — a re-grounded matrix moves the collider, an unplaced or
-//     floating instance has none, and colliders far from anyone are evicted.
+//     floating instance is solid at its live pose, and colliders far from anyone are evicted.
 //  5. COST — 5 000 trunks, 1 000 queries.
 import fs from 'fs';
 import path from 'path';
@@ -147,7 +147,12 @@ const atToe = (deg) => BODY.stepUpM / Math.tan(deg * Math.PI / 180);
         'a matrix changed in place moves the collider with it');
   W._byAsset.rock.xf.set(xform(0, 0, 0, 0), 0);
   W._byAsset.rock._held = [true];
-  check(!OP.resolve(W, 0.9, 0, BODY).hit, 'a floating (held) instance does not collide');
+  check(OP.resolve(W, 0.9, 0, BODY).hit, 'a floating (held) instance is solid too (a boat blocks a swimmer)');
+  //It drifts: its placement point is 40 m away from where it is now, so only its LIVE position counts.
+  W._byAsset.rock.xf.set(xform(40, 0, 0, 0), 0);
+  check(OP.resolve(W, 40.9, 0, BODY).hit && !OP.resolve(W, 0.9, 0, BODY).hit,
+        'a floating instance collides where it IS, not where it was placed');
+  W._byAsset.rock.xf.set(xform(0, 0, 0, 0), 0);
   W._byAsset.rock._held = null;
   const ghost = world([{ id: 'rock', pts: boxPts(-1, 1, 0, 1.5, -1, 1), at: [[0, 0, 0, 0]], grounded: false }]);
   check(!OP.resolve(ghost, 0.5, 0, BODY).hit, 'an instance the instancer has not placed yet is not there');

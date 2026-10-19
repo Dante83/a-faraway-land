@@ -7,7 +7,7 @@ import { useState } from "react";
 import { useStore } from "./app.jsx";
 import { I } from "./icons.jsx";
 import { useTranslation } from "react-i18next";
-import { tp } from "./i18n.js";
+import { layerName, tp } from "./i18n.js";
 
 const CHUNK_COLOR = { terrain: "#5a8fd0", texture: "#6fae74", objects: "#d0a85a", group: "#888" };
 
@@ -39,7 +39,7 @@ function HistoryPanel({ onClose }) {
           <div className="ic"><I.History /></div>
           <div className="t">{t("History")}
             <span className="s">
-              {scope === "layer" ? (activeLayer ? activeLayer.name : "—") : t("all layers")}
+              {scope === "layer" ? (activeLayer ? layerName(activeLayer.name) : "—") : t("all layers")}
               {" · "}{tp("{count} action", "{count} actions", rows.length)}
             </span>
           </div>
@@ -61,7 +61,7 @@ function HistoryPanel({ onClose }) {
                    className={`hist-row ${r.layerId === activeId ? "on-active" : ""}`}>
                 <span className="hist-num">#{r.action}</span>
                 <span className="hist-chip" style={{ background: CHUNK_COLOR[r.kind] || "#888" }} />
-                <span className="hist-layer">{r.layerName}</span>
+                <span className="hist-layer">{layerName(r.layerName)}</span>
                 <span className="hist-label">{histLabel(r.label, t)}</span>
                 <div className="grow" />
                 <button className="iconbtn" title={t("Delete this action (replays the layer)")}

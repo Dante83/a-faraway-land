@@ -22,7 +22,7 @@
 // not supply falls back to a flat slider.
 import React, { useEffect, useRef, useState } from "react";
 import { I } from "./icons.jsx";
-import { rich, t as T, tn, tp } from "./i18n.js";
+import { intlLocale, rich, t as T, tn, tp } from "./i18n.js";
 import { InfoTip, Seg, Slider, matGrad } from "./leftrail.jsx";
 import { useTranslation } from "react-i18next";
 
@@ -1946,8 +1946,8 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
             )}
 
             <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 6 }}>
-              {aStat(t("Triangles"), a.tris != null ? a.tris.toLocaleString() : "—")}
-              {aStat(t("Vertices"), a.verts != null ? a.verts.toLocaleString() : "—")}
+              {aStat(t("Triangles"), a.tris != null ? a.tris.toLocaleString(intlLocale()) : "—")}
+              {aStat(t("Vertices"), a.verts != null ? a.verts.toLocaleString(intlLocale()) : "—")}
               {aStat(t("Materials"), a.materials != null ? String(a.materials) : "—")}
               {aStat(t("Format"), a.format || "glTF")}
               {aStat(t("Bounds"), a.size ? `${a.size.x.toFixed(1)}×${a.size.y.toFixed(1)}×${a.size.z.toFixed(1)} m` : "—")}
@@ -2000,7 +2000,7 @@ function AssetBrowseModal({ kind, onClose, onSelect }) {
                         <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
                           <span style={{ fontSize: 12, color: "var(--text)" }}>{s.name || `Material ${si + 1}`}</span>
                           <span style={{ fontSize: 10, color: "var(--text-faint)" }}>
-                            {s.tris ? `${s.tris.toLocaleString()} tris` : "—"}
+                            {s.tris ? `${s.tris.toLocaleString(intlLocale())} tris` : "—"}
                             {s.meshes.length ? ` · ${s.meshes.slice(0, 3).join(", ")}${s.meshes.length > 3 ? "…" : ""}` : ""}
                           </span>
                           {s.inherited && (
@@ -2888,7 +2888,7 @@ function CompilePopover({ onClose }) {
                 <span>
                   {indeterminate
                     ? t("flattening layers to tiles — this is the slow part")
-                    : `${state.done.toLocaleString()} / ${state.total.toLocaleString()} files`}
+                    : `${state.done.toLocaleString(intlLocale())} / ${state.total.toLocaleString(intlLocale())} files`}
                 </span>
                 {done && <span className="v">{t("dist/index.html")}</span>}
               </div>
@@ -3716,7 +3716,7 @@ function InsolationModal({ onClose }) {
   const dayDate = new Date(Date.UTC(year, 0, 1) + (doy - 1) * 86400000);
   const pad = (x) => String(x).padStart(2, "0");
   const ymd = `${dayDate.getUTCFullYear()}-${pad(dayDate.getUTCMonth() + 1)}-${pad(dayDate.getUTCDate())}`;
-  const dateLabel = dayDate.toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
+  const dateLabel = dayDate.toLocaleDateString(intlLocale(), { month: "short", day: "numeric", timeZone: "UTC" });
 
   // Save = persist as the default (survives reload) AND set the recipe the panel's Bake/Rebake
   // runs, in generateInsolationField's input shape (doy → date). Then close.

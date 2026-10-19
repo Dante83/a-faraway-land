@@ -26,7 +26,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { I } from "./icons.jsx";
 import { COND_TIME_OPTS, COND_WATER_OPTS, COND_WEATHER_OPTS, CheckSet, RangeCond, Slider } from "./leftrail.jsx";
 import { useTranslation } from "react-i18next";
-import { rich, t as T, tn, tp } from "./i18n.js";
+import { layerName as dispLayer, rich, t as T, tn, tp } from "./i18n.js";
 
 const AMB_PALETTE = (window.ALand && ALand.runtime && ALand.runtime.AmbienceLibrary)
   ? ALand.runtime.AmbienceLibrary.PALETTE
@@ -173,7 +173,7 @@ function AmbienceLibraryModal({ onClose, layerId }) {
   const clipById  = {}; clips.forEach(c => { clipById[c.id] = c; });
 
   const layer = (layerId && B && B.layers) ? B.layers.find(layerId) : null;
-  const layerName = layer ? layer.name : null;
+  const layerName = layer ? dispLayer(layer.name) : null;
 
   const [view, setView]         = useState("browse");   // browse | edit | editStream | addSound | color
   const [selKind, setSelKind]   = useState(null);       // browse selection

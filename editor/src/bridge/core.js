@@ -634,6 +634,7 @@ window.ALandEditor = window.ALandEditor || {};
   B.cameraProj = { type: 'persp', focal: 50 };
   B.setCameraProjection = function(p){
     if(!p || !B._proj) return;
+    if(p.reset && B.cameraProj.defaultFocal) p = Object.assign({}, p, { focal: B.cameraProj.defaultFocal });
     if(p.focal != null){ B.cameraProj.focal = +p.focal; B._proj.setFocal(B.cameraProj.focal); }
     if(p.type != null && p.type !== B.cameraProj.type){
       B.cameraProj.type = p.type;

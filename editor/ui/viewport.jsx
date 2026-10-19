@@ -438,7 +438,7 @@ function ViewportToolStrip({ state, setState }) {
 
   const viewLabel = t((VIEW_MODES.find(v => v.id === state.viewMode) || VIEW_MODES[3]).label);
   const snapLabel = (state.snapStep > 0) ? state.snapStep + "m" : t("Free");
-  const camLabel = (state.camType === "ortho") ? t("Ortho") : t("Persp · {mm}mm", { mm: state.focal });
+  const camLabel = (state.camType === "ortho") ? t("Ortho") : t("Persp · {mm}mm", { mm: Math.round(state.focal) });
 
   // Snap popover keeps a draft so Escape / Cancel can back out. Everything ELSE commits: the
   // preset chips apply on click (a chip is a decision, not a draft edit) and dismissing by
@@ -532,7 +532,9 @@ function ViewportToolStrip({ state, setState }) {
             <div className="vt-pop-h">{t("Camera")}</div>
             <div className="vt-seg">
               <button className={state.camType === "persp" ? "on" : ""}
-                      onClick={() => setCam({ type: "persp", focal: 50 })}><I.Persp /> {t("Persp · 50mm")}</button>
+                      onClick={() => setCam({ type: "persp", reset: true })}
+                      title={t("Back to the project's own camera")}>
+                <I.Persp /> {t("Persp · {mm}mm", { mm: Math.round((window.ALandEditor?.cameraProj?.defaultFocal) || state.focal) })}</button>
               <button className={state.camType === "ortho" ? "on" : ""}
                       title={t("Position the ortho view with the nav tools (pan / zoom / look). It stays until you switch back to perspective.")}
                       onClick={() => setCam({ type: "ortho" })}><I.Ortho /> {t("Ortho")}</button>

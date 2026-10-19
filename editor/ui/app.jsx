@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { layerName } from "./i18n.js";
 import { AmbienceLibraryModal } from "./ambience.jsx";
 import { AboutModal, DocumentationModal } from "./helpdocs.jsx";
 import { HistoryPanel } from "./historypanel.jsx";
@@ -65,7 +66,7 @@ function WorldStatus() {
   return <>
     <div className="sb-item">{t("WORLD")} <span className="v">{size ? `${Math.round(size[0])} × ${Math.round(size[1])} m` : "—"}</span></div>
     <div className="grow" />
-    <div className="sb-item">{t("PAINTING INTO")} <span className="v">{active ? active.name : "—"}</span></div>
+    <div className="sb-item">{t("PAINTING INTO")} <span className="v">{active ? layerName(active.name) : "—"}</span></div>
   </>;
 }
 

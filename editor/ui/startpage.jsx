@@ -24,8 +24,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { I } from "./icons.jsx";
 import { useTranslation } from "react-i18next";
-import { LANGUAGES, readLocale, rich, setLanguage, t as T, tn, tp } from "./i18n.js";
-import { InfoTip, SelectOpts, Slider } from "./leftrail.jsx";
+import { LANGUAGES, readLocale, rich, setLanguage, t as T, timeAgo, tn, tp } from "./i18n.js";
+import { InfoTip, Slider } from "./leftrail.jsx";
 import { groupLabel, useHotkeys } from "./hotkey-ui.jsx";
 
 const START_LS_KEY = "aland.recentProjects";
@@ -53,16 +53,6 @@ function readRecents() {
 }
 function writeRecents(list) {
   try { localStorage.setItem(START_LS_KEY, JSON.stringify(list)); } catch (e) {}
-}
-function timeAgo(ms) {
-  if (!ms) return "—";
-  const d = Date.now() - ms;
-  const units = [[31536000000, "year"], [2592000000, "month"], [604800000, "week"], [86400000, "day"], [3600000, "hour"], [60000, "minute"]];
-  for (const [span, label] of units) {
-    const n = Math.floor(d / span);
-    if (n >= 1) return `${n} ${label}${n === 1 ? "" : "s"} ago`;
-  }
-  return "just now";
 }
 function fmtWorld(world) { return world ? `${world[0]} × ${world[1]} m` : "—"; }
 function fmtRange(vr) { return vr ? `${vr[0]} – ${vr[1]} m` : "—"; }
@@ -1061,9 +1051,17 @@ function PreferencesModal({ onClose }) {
                   <div className="pref-title">{t("Language")}</div>
                   <div className="pref-sub">{t("Choose the language used by the editor interface. Remembered in this browser.")}</div>
                 </div>
-                <div className="pref-content" style={{ maxWidth: 260 }}>
-                  <SelectOpts label="Language" options={LANGUAGES.map((l) => l.name)} value={current.name}
-                              onChange={(name) => { const l = LANGUAGES.find((x) => x.name === name); if (l) { setLang(l.code); setLanguage(l.code); } }} />
+                <div className="pref-content">
+                  <div className="lang-list" role="listbox" aria-label={t("Language")}>
+                    {LANGUAGES.map((l) => (
+                      <button key={l.code} type="button" role="option" aria-selected={l.code === current.code}
+                              className={`lang-item ${l.code === current.code ? "active" : ""}`}
+                              onClick={() => { setLang(l.code); setLanguage(l.code); }}>
+                        <span>{l.name}</span>
+                        {l.code === current.code && <I.Check />}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </>
             )}

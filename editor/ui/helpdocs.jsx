@@ -4,7 +4,7 @@
 import React from "react";
 import { version as EDITOR_VERSION } from "../package.json";
 import { I } from "./icons.jsx";
-import { docsUi, docsChapters, currentDocsLocale } from "./docs-content.js";
+import { docsUi, docsChapters, currentDocsLocale, loadDocs } from "./docs-content.js";
 import { FIGURES } from "./docs/figures.jsx";
 import { useHotkeys } from "./hotkey-ui.jsx";
 import { useTranslation } from "react-i18next";
@@ -60,13 +60,13 @@ function HotkeysBlock() {
     <div className="doc-hotkeys">
       {groups.map((g) => (
         <React.Fragment key={g.name}>
-          <h3 className="doc-hk-group">{g.name}</h3>
+          <h3 className="doc-hk-group">{t(g.name)}</h3>
           <table className="keys"><tbody>{g.rows.map((a) => {
             const caps = hk.caps(a.id);
             return (
               <tr key={a.id}>
                 <td>{caps.length ? caps.map((c, j) => <kbd key={j}>{c}</kbd>) : <span className="todo">{t("unbound")}</span>}</td>
-                <td>{a.label}</td>
+                <td>{t(a.label)}</td>
               </tr>
             );
           })}</tbody></table>
@@ -131,10 +131,15 @@ function Block({ b, i, ui }) {
 
 function DocumentationModal({ onClose }) {
   const { useState, useMemo, useRef, useEffect } = React;
-  const locale = useMemo(currentDocsLocale, []);
-  const ui = useMemo(() => docsUi(locale), [locale]);
-  const chapters = useMemo(() => docsChapters(locale), [locale]);
+  const { i18n } = useTranslation();
+  const locale = i18n.language || currentDocsLocale();
+  // The book's files load on demand (one chunk per file), so the first open waits a moment.
+  const [loaded, setLoaded] = useState(null);
+  useEffect(() => { let live = true; loadDocs(locale).then(() => { if (live) setLoaded(locale); }); return () => { live = false; }; }, [locale]);
+  const ui = useMemo(() => docsUi(locale), [locale, loaded]);
+  const chapters = useMemo(() => docsChapters(locale), [locale, loaded]);
   const [cur, setCur] = useState(chapters.length ? chapters[0].id : null);
+  useEffect(() => { if (!cur && chapters.length) setCur(chapters[0].id); }, [chapters]);
   const [query, setQuery] = useState("");
   const paneRef = useRef(null);
   useEffect(() => { if (paneRef.current) paneRef.current.scrollTop = 0; }, [cur]);

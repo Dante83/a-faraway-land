@@ -36,4 +36,12 @@ export const ENGINE_STRINGS = [
   tn("Smooth"), tn("Clear"), tn("Fill"), tn("Noise"), tn("Max"), tn("Min"), tn("Add"),
   // Buoyancy tab density chips (src/js/core/buoyancy.js BU.PRESETS)
   tn("Cork"), tn("Hull"), tn("Pine"), tn("Oak"), tn("Ice"), tn("Steel"),
+  // Recents list (timeAgo in i18n.js)
+  tn("just now"),
+  // Built-in layer-stack root names (src/js/runtime/layers/LayerStack.js) — Water, Paths, Navmesh etc. are already UI keys
+  tn("Lighting"),
+  // Default layer names (Layer.js _defaultName + LayerStack.js defaultStack), shown via layerName() in i18n.js
+  tn("Terrain Layer"), tn("Texture Layer"), tn("Object Layer"), tn("Sound Layer"), tn("Ambient Bed"), tn("Water Layer"),
+  tn("Paths Layer"), tn("Lighting Layer"), tn("Navmesh Layer"), tn("Base Heightmap"), tn("Rock"), tn("Dirt"), tn("Grass"),
+  tn("Walkable"),
 ];

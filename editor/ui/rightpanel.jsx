@@ -8,7 +8,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "./app.jsx";
 import { I } from "./icons.jsx";
-import { t as T, tn, tp } from "./i18n.js";
+import { layerName, t as T, tn, tp } from "./i18n.js";
 import { InfoTip, Seg, Slider } from "./leftrail.jsx";
 import { MaskSlot, MaskStackRows, maskPropSections, masksRootSelected, selectedMaskId, useMaskLib } from "./masks.jsx";
 import { RoadFixButton } from "./modals.jsx";
@@ -140,29 +140,33 @@ function layerSubtitle(layer) {
 
 // Inline-editable name: single click while the row is ACTIVE (or Enter on the field)
 // edits; Enter/blur commits, Esc cancels. Locked names (root chunks) render as plain text.
-function EditableName({ value, suffix, active, locked, onCommit }) {
+function EditableName({ value, suffix, active, locked, onCommit, isLayer }) {
   const { t } = useTranslation();
   const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(value);
-  if (locked) return <span className="name-text locked">{value}{suffix || ""}</span>;
+  // A layer still wearing the app's default name shows it translated; typing a name makes it the user's own.
+  const shown = isLayer ? layerName(value) : value;
+  const [draft, setDraft] = useState(shown);
+  const commit = (d) => { const v = d.trim(); onCommit(!v || v === shown ? value : v); setEditing(false); };
+  // A built-in chunk root ("Water", "Lighting"…) is not renameable, so its name is ours to translate.
+  if (locked) return <span className="name-text locked">{isLayer ? layerName(value) : value}{suffix || ""}</span>;
   if (editing) {
     return (
       <input className="name-edit" autoFocus value={draft}
              onClick={(e) => e.stopPropagation()}
              onChange={(e) => setDraft(e.target.value)}
-             onBlur={() => { onCommit(draft.trim() || value); setEditing(false); }}
+             onBlur={() => commit(draft)}
              onKeyDown={(e) => {
-               if (e.key === "Enter") { onCommit(draft.trim() || value); setEditing(false); }
-               else if (e.key === "Escape") { setDraft(value); setEditing(false); }
+               if (e.key === "Enter") commit(draft);
+               else if (e.key === "Escape") { setDraft(shown); setEditing(false); }
              }} />
     );
   }
   return (
     <span className="name-text"
           title={t("Click to rename")}
-          onClick={(e) => { if (active) { e.stopPropagation(); setDraft(value); setEditing(true); } }}
-          onDoubleClick={(e) => { e.stopPropagation(); setDraft(value); setEditing(true); }}>
-      {value}{suffix || ""}
+          onClick={(e) => { if (active) { e.stopPropagation(); setDraft(shown); setEditing(true); } }}
+          onDoubleClick={(e) => { e.stopPropagation(); setDraft(shown); setEditing(true); }}>
+      {shown}{suffix || ""}
     </span>
   );
 }
@@ -981,7 +985,7 @@ function StackNode({ node, depth, active, isGroup, chunk, onSelect, onToggleVis,
 
       <div className="meta">
         <div className="name">
-          <EditableName value={node.name} suffix={node.isBase ? "  ⊥" : ""}
+          <EditableName isLayer value={node.name} suffix={node.isBase ? "  ⊥" : ""}
                         active={active} locked={!!node.root}
                         onCommit={(n) => onRename(node.id, n)} />
         </div>

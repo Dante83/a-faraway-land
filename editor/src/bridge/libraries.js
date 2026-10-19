@@ -605,7 +605,10 @@ window.ALandEditor = window.ALandEditor || {};
     //default view; the camera now changes ONLY when the user picks a focal/projection.)
     if(B._proj){
       B.cameraProj.type = 'persp';
-      B.cameraProj.focal = Math.round(B._proj.currentFocal());
+      //The project's own focal length, kept exact so the Camera popover's Perspective button can
+      //restore it (not a hard-coded 50mm).
+      B.cameraProj.defaultFocal = B._proj.currentFocal();
+      B.cameraProj.focal = Math.round(B.cameraProj.defaultFocal);
       if(B.onCameraChange) B.onCameraChange();
     }
     //Apply the active view mode to each patch the INSTANT it's acquired (pooled or newly

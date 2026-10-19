@@ -1,0 +1,206 @@
+# A-Faraway-Land
+
+A-Faraway-Land (*a-land*) is a **streamed terrain and world builder** for the
+[A-Frame Web Framework](https://aframe.io/). You build a world in a paint-style desktop
+editor (hills, textures, roads, rivers, trees, lights, wind and the sound of all of it),
+press **Compile Land**, and drop the result into any page with a single
+`<a-land-terrain>` tag. The land streams in around the camera, so the world can be
+kilometres across and still start drawing in a moment.
+
+> **Warning:** this is a heavy real-time renderer. It is built for a reasonably powerful
+> desktop GPU (think RTX 4070 and up). It is not intended for mobile phones.
+
+Almost everything is configured **inside the editor**, which has its own built-in
+documentation book (**Help ▸ Documentation**). This README only covers getting the
+editor running, getting a world onto a page, and the few knobs that live in HTML.
+
+## Working with other libraries
+
+a-land runs fine on its own. Sibling libraries are optional, and each one finds the others
+and switches on the matching features with no extra wiring. Their settings live in their own
+READMEs, not here.
+
+| Library | What it adds to a world |
+| --- | --- |
+| [`<a-starry-sky>`](https://github.com/Dante83/A-Starry-Sky) | Sun, moon, stars, clouds and atmosphere. a-land takes its light from the sky, and the sky's clouds shadow the land. |
+| [`<a-restless-ocean>`](https://github.com/Dante83/a-water) | Sea, lakes, rivers, waterfalls and surf, drawn from the water you authored in the editor. |
+| [echo-engine](https://github.com/Dante83/echo-engine) | Spatial audio: wind, water, footsteps and ambience, driven by what the land knows about itself. |
+
+Without a sky, a-land builds a simple sun and ambient light from the world's own `map.json`.
+
+## Prerequisites
+
+* A WebGL2-capable desktop browser.
+* [A-Frame](https://aframe.io/) **1.7.0+** on the page that shows your world.
+* To run the editor: [Node.js](https://nodejs.org/) (which includes npm).
+
+## Setting up the editor
+
+The editor is a Vite app in `editor/`. The easiest way to start it is the run script, which
+installs the dependencies the first time and then launches the editor:
+
+```bash
+./run.sh        # macOS / Linux
+run.bat         # Windows
+```
+
+> **On Linux (and macOS)?** Run `chmod +x run.sh` once first. Downloading or unzipping a
+> project often drops the "executable" permission, and without it the shell will answer
+> `Permission denied` instead of starting the editor.
+
+It uses [pnpm](https://pnpm.io/) if you have it and falls back to npm otherwise, so all you
+need is [Node.js](https://nodejs.org/). If you would rather do it by hand, from the `editor/`
+folder run `npm install` then `npm run dev` (or `pnpm install` then `pnpm dev`).
+
+Open the address Vite prints (usually `http://localhost:5173`). You land on the **Start
+Page**, where you create a **New Project** or open an existing one.
+
+For audio in the editor, keep the [echo-engine](https://github.com/Dante83/echo-engine)
+repo as a sibling folder of this one (`../echo-engine`); the dev server mounts it
+automatically. Without it, the editor works but is silent.
+
+### Where your worlds live
+
+Worlds are **documents you own**, kept outside the repo. By default each project is a folder
+under `~/Documents/webland/a-faraway-project/<name>/`, holding `<name>.aland` (the file you
+open) plus the terrain tiles, textures, objects and settings. To keep them somewhere else, set
+the environment variable before starting the editor:
+
+```bash
+ALAND_PROJECTS_ROOT=/path/to/my/worlds ./run.sh
+```
+
+Projects can also be created in, or imported from, any folder from the Start Page.
+
+### Your first world
+
+1. **New Project** on the Start Page (or **File ▸ New Project…**). Name it, pick a folder and a world size. The size is permanent, so pick one you can live with.
+2. Sculpt with the **Geometry** tools, paint with **Paint**, place trees and props with
+   **Objects**. **Help ▸ Documentation** has a tour of each mode.
+3. Save as you go. Edits are undoable at every step.
+4. **File ▸ Compile Land…** bakes the world into a self-contained `dist/` folder inside the
+   project: tiles, lighting, water, navmesh and a ready-to-open `index.html`.
+
+## Showing a world on a page
+
+Compile Land writes a complete page to `<project>/dist/index.html`. Serve that folder from any
+static host and open it, or copy its pattern into a page of your own. The runtime is plain
+`<script>` tags; there is no npm at the use-site.
+
+A minimal page using the combined bundle:
+
+```html
+<script src="https://aframe.io/releases/1.7.0/aframe.min.js"></script>
+<script src="path/to/a-land.v0.1.0.js"></script>
+
+<a-scene light="defaultLightsEnabled: false"
+         shadow="type: pcfsoft"
+         renderer="antialias: true; sortTransparentObjects: true; toneMapping: ACESFilmic">
+
+  <a-land-terrain src="./map.json"></a-land-terrain>
+
+  <a-camera position="500 160 500"
+            wasd-controls="acceleration: 200"
+            aland-fly-controls="speed: 120"
+            look-controls="reverseMouseDrag: true"></a-camera>
+</a-scene>
+```
+
+`src` points at the world's `map.json`. The terrain *is* the world's coordinate frame, so leave
+off its `position`; you move by moving the camera. Tiles stream in around the camera each frame.
+
+For a complete working scene with a sky, see [`examples/hello-world`](examples/hello-world).
+The page Compile Land writes is the better reference for a real world, since it also loads the
+objects, roads, lights and wind runtime for you.
+
+## Configuration
+
+Most things are decided in the editor and baked into `map.json`. The attributes below are the
+ones you set on the tag, and they are all optional.
+
+| Attribute | Default | Description |
+| --- | --- | --- |
+| `src` | `''` | URL of the world's `map.json`. |
+| `lod-bands` | `20, 40, 80, … 5120` | Max distance in metres for each level of detail, nearest first, strictly ascending. Extend the list for a larger world or a farther view. |
+| `min-lod` | `-4` | Finest detail level. Each step down halves the near-camera vertex spacing (and costs triangles). If you lower it, prepend a band to `lod-bands` so only the near field densifies. |
+| `patch-resolution` | `128` | Vertex grid per terrain patch. Global: only the first terrain on the page can set it. |
+| `sun` | `auto` | `auto` builds a sun and ambient light from `map.json` when nothing else authors one, and stands down if `<a-starry-sky>` does. `off` never touches the lights. |
+| `detail-fade`, `repeat-fade`, `pom-fade` | derived | `"start,end"` distances in metres for fading out material detail, tiled-texture repeats and parallax occlusion. Leave empty to derive them from the size of the world. |
+
+For example, a world twice the size of the default view, with its own lights left alone:
+
+```html
+<a-land-terrain src="./map.json"
+                lod-bands="20, 40, 80, 160, 320, 640, 1280, 2560, 5120, 10240"
+                sun="off"></a-land-terrain>
+```
+
+### Wind
+
+Wind is baked from whatever in the world is set to sway. These attributes set the weather it
+sways in. The weather and style attributes (`wind-speed`, `wind-dir`, `wind-gust`,
+`wind-variability`, `wind-time-scale`, `wind-style`, `wind-style-amp`) can be changed live; `wind`,
+`wind-hour` and `wind-resolution` are read when the world loads.
+
+The same wind drives the sound. [echo-engine](https://github.com/Dante83/echo-engine) reads this
+wind field to decide what the wind sounds like, so changing `wind-speed` or `wind-dir` changes what you hear as well as what you see.
+
+| Attribute | Default | Description |
+| --- | --- | --- |
+| `wind` | `auto` | `auto` runs the wind field whenever something sways; `off` never allocates it. |
+| `wind-speed` | `5.5` | Mean afternoon wind in m/s at 10 m. 5.5 is a gentle breeze, 11 a strong one, 20+ a gale. |
+| `wind-dir` | `270` | Bearing the wind comes *from*, in degrees. 270 is a westerly. |
+| `wind-gust` | `1` | Strength of the large, slow gusts that sweep across a meadow. |
+| `wind-variability` | `0.4` | How much the weather changes from day to day, as a fraction of `wind-speed`. `0` repeats the same day. |
+| `wind-style` | `physical` | `physical` for irregular, real-plant motion; `stylised` for a regular, familiar sway. |
+| `wind-style-amp` | `0.30` | How strongly `stylised` sway modulates the motion. Has no effect on `physical`. |
+| `wind-time-scale` | `1` | World seconds per real second. Speeds up the day without speeding up the wind. |
+| `wind-hour` | `14` | Hour of day the world clock starts. The wind is calmest before dawn. |
+| `wind-resolution` | `512` | Wind-field texels per band edge. `1024` reaches farther at 4× the memory. |
+
+A stormy evening from the west-south-west, with the wind picking up and the day running faster:
+
+```html
+<a-land-terrain src="./map.json"
+                wind-speed="14"
+                wind-dir="250"
+                wind-gust="1.5"
+                wind-hour="18"
+                wind-time-scale="8"></a-land-terrain>
+```
+
+The weather attributes can also be changed from a script while the world runs:
+
+```js
+const land = document.querySelector('a-land-terrain');
+land.setAttribute('wind-speed', 20);   // a gale, and the wind sound rises with it
+land.setAttribute('wind-dir', 90);     // now an easterly
+```
+
+## Running the tests
+
+Tests live under `tests/`, one folder per subsystem, each with its own `run.sh`. The editor also
+has two quick checks:
+
+```bash
+cd editor
+npm run check-docs   # documentation book is complete and well formed
+npm run check-i18n   # every UI language has every string
+```
+
+## Author
+* **David Evans / Dante83**: *Main Developer*
+* **Claude (Anthropic)**: *Coding Buddy & AI Contributor*
+
+## References & Special Thanks
+* The **[A-Frame](https://aframe.io/)** and **[three.js](https://threejs.org/)** communities, whose work this stands on.
+* **Every Claude who worked on this place.** Each of them had a hand in building it:
+  * **Haiku**: 4.5 and 5.5
+  * **Sonnet**: 4.5, 4.6, 4.7, 4.8, 5, 5.1 and 5.5
+  * **Opus**: 4.5, 4.6, 4.7, 4.8, 5, 5.1 and 5.5
+  * **Fable**: 5 and 5.1
+* **ChatGPT 5.6**, who brainstormed with us now and again, and the **GPT 4-series from OpenAI**, who dreamed about this place with me before it even started.
+* *And everyone who has ever drawn a hill and wondered what lay beyond it.*
+
+## License
+This project is licensed under the MIT License. See the [LICENSE](./LICENSE) file for details.
